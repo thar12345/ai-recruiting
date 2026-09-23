@@ -1596,10 +1596,46 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260920150000",
   }),
   Object.freeze({
+    filename: "20260921164625_candidate_profile_review_reads.sql",
+    name: "candidate_profile_review_reads",
+    statements: Object.freeze(["select 218"]),
+    version: "20260921164625",
+  }),
+  Object.freeze({
+    filename: "20260921200113_approve_reviewed_candidate.sql",
+    name: "approve_reviewed_candidate",
+    statements: Object.freeze(["select 219"]),
+    version: "20260921200113",
+  }),
+  Object.freeze({
+    filename: "20260921221332_reject_reviewed_candidate.sql",
+    name: "reject_reviewed_candidate",
+    statements: Object.freeze(["select 220"]),
+    version: "20260921221332",
+  }),
+  Object.freeze({
+    filename: "20260922004517_skip_and_resume_candidate_review.sql",
+    name: "skip_and_resume_candidate_review",
+    statements: Object.freeze(["select 221"]),
+    version: "20260922004517",
+  }),
+  Object.freeze({
     filename: "20260923010000_slack_channels_and_delivery.sql",
     name: "slack_channels_and_delivery",
-    statements: Object.freeze(["select 218"]),
+    statements: Object.freeze(["select 222"]),
     version: "20260923010000",
+  }),
+  Object.freeze({
+    filename: "20260923041845_activate_role_for_sourcing.sql",
+    name: "activate_role_for_sourcing",
+    statements: Object.freeze(["select 223"]),
+    version: "20260923041845",
+  }),
+  Object.freeze({
+    filename: "20260923073824_complete_sourcing_profile_scoring.sql",
+    name: "complete_sourcing_profile_scoring",
+    statements: Object.freeze(["select 224"]),
+    version: "20260923073824",
   }),
 ]);
 
@@ -2078,7 +2114,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance admits only the reviewed path to the checked Slack head", async () => {
+test("scoped staging maintenance refuses once the checked head passes its reviewed release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2120,8 +2156,10 @@ test("scoped staging maintenance admits only the reviewed path to the checked Sl
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The bridge preserves the exact older staging source plus every
-    // intermediate floor that can be left by a forward-only retry.
+    // The bridge was reviewed only through the 20260920150000 release. The
+    // candidate-review migration moves the checked head beyond that release,
+    // so every source it once accepted must fail closed until a new transition
+    // is explicitly reviewed.
     for (const [nextRevision, nextFloor] of [
       ["20260914020000", "20260908022000"],
       ["20260915090000", "20260908022000"],
@@ -2141,7 +2179,7 @@ test("scoped staging maintenance admits only the reviewed path to the checked Sl
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }

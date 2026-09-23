@@ -2,9 +2,11 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type {
+  SourcingActivationActionState,
   SourcingApprovalActionState,
   SourcingRunActionState,
 } from "@/features/roles/sourcing-action-state";
+import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -22,9 +24,20 @@ const runSourcingSearchAction = vi.fn<
   ) => Promise<SourcingRunActionState>
 >(async () => ({ status: "idle" }));
 
+const activateRoleForSourcingAction = vi.fn<
+  (
+    previous: SourcingActivationActionState,
+    formData: FormData,
+  ) => Promise<SourcingActivationActionState>
+>(async () => ({ status: "idle" }));
+
 const refresh = vi.fn();
 
 vi.mock("@/features/roles/sourcing-actions", () => ({
+  activateRoleForSourcingAction: (
+    previous: SourcingActivationActionState,
+    formData: FormData,
+  ) => activateRoleForSourcingAction(previous, formData),
   runSourcingSearchAction: (
     previous: SourcingRunActionState,
     formData: FormData,
@@ -69,9 +82,109 @@ const baseView: SourcingWorkspaceView = Object.freeze({
   }),
 });
 
+const activeActivation: SourcingActivationData = {
+  status: "ready",
+  view: {
+    roleId,
+    roleStatus: "active",
+    roleLockVersion: "1",
+    timeZone: "America/Toronto",
+    companyId: "33333333-3333-4333-8333-333333333333",
+    roleBrainVersionId: versionId,
+    companyBrainVersionId: null,
+    strategyId: versionId,
+    strategyVersionId: versionId,
+    strategyLockVersion: "1",
+    readiness: "active",
+  },
+};
+
+const draftActivation: SourcingActivationData = {
+  status: "ready",
+  view: {
+    ...activeActivation.view,
+    roleStatus: "draft",
+    readiness: "ready",
+  },
+};
+
 describe("SourcingControls", () => {
+  it("activates an eligible draft with its viewed fence and does not request a search", async () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={draftActivation}
+        archived={false}
+        view={{
+          ...baseView,
+          approval: {
+            kind: "approved",
+            at: "2026-09-18T09:00:00.000Z",
+            byName: "Sam Whitfield",
+          },
+          runBlockedReason: null,
+        }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    const button = screen.getByRole("button", { name: "Activate Role" });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(activateRoleForSourcingAction).toHaveBeenCalledOnce(),
+    );
+    const [, form] = activateRoleForSourcingAction.mock.calls[0]!;
+    expect(form.get("roleLockVersion")).toBe("1");
+    expect(form.get("strategyVersionId")).toBe(versionId);
+    expect(form.get("timeZone")).toBe("America/Toronto");
+    expect(form.get("idempotencyKey")).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(runSourcingSearchAction).not.toHaveBeenCalled();
+  });
+
+  it("shows the missing prerequisite and closes activation and Run", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={{
+          status: "ready",
+          view: {
+            ...draftActivation.view,
+            readiness: "role_brain_not_approved",
+            roleBrainVersionId: null,
+          },
+        }}
+        archived={false}
+        view={baseView}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Activate Role" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Approve the current Role Brain before activation."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  });
+
+  it("closes both positive controls when the activation read is unavailable", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={{ status: "unavailable" }}
+        archived={false}
+        view={baseView}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Activate Role" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  });
   it("offers Approve strategy and says it is not approved yet", () => {
-    renderWithIntl(<SourcingControls archived={false} view={baseView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={baseView}
+      />,
+    );
     expect(
       screen.getByRole("button", { name: "Approve strategy" }),
     ).toBeEnabled();
@@ -86,7 +199,13 @@ describe("SourcingControls", () => {
     setSourcingStrategyApprovalAction.mockResolvedValueOnce({
       status: "idle",
     });
-    renderWithIntl(<SourcingControls archived={false} view={baseView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={baseView}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Approve strategy" }));
     await waitFor(() =>
       expect(setSourcingStrategyApprovalAction).toHaveBeenCalledOnce(),
@@ -101,6 +220,7 @@ describe("SourcingControls", () => {
   it("disables Approve and names the Role Brain reason", () => {
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{
           ...baseView,
@@ -121,6 +241,7 @@ describe("SourcingControls", () => {
   it("disables Approve and names the empty-strategy reason", () => {
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{ ...baseView, approveBlockedReason: "empty_strategy" }}
       />,
@@ -134,7 +255,13 @@ describe("SourcingControls", () => {
   });
 
   it("disables Approve and Run on an archived Role", () => {
-    renderWithIntl(<SourcingControls archived view={baseView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived
+        view={baseView}
+      />,
+    );
     expect(
       screen.getByRole("button", { name: "Approve strategy" }),
     ).toBeDisabled();
@@ -149,6 +276,7 @@ describe("SourcingControls", () => {
   it("offers Undo approval, shows who approved it and enables Run, once approved", () => {
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{
           ...baseView,
@@ -172,6 +300,7 @@ describe("SourcingControls", () => {
     });
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{
           ...baseView,
@@ -194,6 +323,7 @@ describe("SourcingControls", () => {
   it("disables Undo and names the reason while a search is active", () => {
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{
           ...baseView,
@@ -220,6 +350,7 @@ describe("SourcingControls", () => {
   it("says a stale version was approved but this one is not", () => {
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{
           ...baseView,
@@ -243,7 +374,13 @@ describe("SourcingControls", () => {
       code: "conflict",
       status: "error",
     });
-    renderWithIntl(<SourcingControls archived={false} view={baseView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={baseView}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Approve strategy" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
@@ -256,7 +393,13 @@ describe("SourcingControls", () => {
       approved: true,
       status: "success",
     });
-    renderWithIntl(<SourcingControls archived={false} view={baseView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={baseView}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Approve strategy" }));
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("Strategy approved.");
@@ -279,7 +422,13 @@ const approvedView: SourcingWorkspaceView = Object.freeze({
 describe("SourcingControls Run", () => {
   it("posts the roleId and the selected batch size when Run is clicked", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
-    renderWithIntl(<SourcingControls archived={false} view={approvedView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={approvedView}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
     const [, formData] = runSourcingSearchAction.mock.calls[0]!;
@@ -289,7 +438,13 @@ describe("SourcingControls Run", () => {
   });
 
   it("disables Run and names the not-approved reason", () => {
-    renderWithIntl(<SourcingControls archived={false} view={baseView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={baseView}
+      />,
+    );
     expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
     expect(
       screen.getByText("Approve the strategy before running a search."),
@@ -297,13 +452,25 @@ describe("SourcingControls Run", () => {
   });
 
   it("disables Run on an archived Role even when approved", () => {
-    renderWithIntl(<SourcingControls archived view={approvedView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived
+        view={approvedView}
+      />,
+    );
     expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   });
 
   it("shows a queued confirmation without claiming the run is done", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "queued" });
-    renderWithIntl(<SourcingControls archived={false} view={approvedView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={approvedView}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("Search queued.");
@@ -314,7 +481,13 @@ describe("SourcingControls Run", () => {
       code: "run-active",
       status: "error",
     });
-    renderWithIntl(<SourcingControls archived={false} view={approvedView} />);
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={approvedView}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
@@ -325,6 +498,7 @@ describe("SourcingControls Run", () => {
   it("shows a running status and disables Run while a search is active", () => {
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{
           ...approvedView,
@@ -350,6 +524,7 @@ describe("SourcingControls Run", () => {
   it("reports a completed run's counts and offers Run again", () => {
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{
           ...approvedView,
@@ -376,6 +551,7 @@ describe("SourcingControls Run", () => {
   it("names a failed run's provider-timeout reason", () => {
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{
           ...approvedView,
@@ -399,9 +575,38 @@ describe("SourcingControls Run", () => {
     expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
   });
 
+  it("directs a failed scoring run to retry its saved results", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: "2026-09-23T09:10:00.000Z",
+            createdAt: "2026-09-23T09:05:00.000Z",
+            failureCode: "sourcing_scoring_incomplete",
+            id: "44444444-4444-4444-8444-444444444444",
+            netNewCount: 2,
+            returnedCount: 2,
+            runNumber: 1,
+            status: "failed" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Candidate scoring did not finish. Review the saved results and retry scoring there.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("falls back to the generic failure reason for an unrecognised code", () => {
     renderWithIntl(
       <SourcingControls
+        activation={activeActivation}
         archived={false}
         view={{
           ...approvedView,

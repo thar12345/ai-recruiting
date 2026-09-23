@@ -1,11 +1,14 @@
 "use client";
 
+import { useActionState, useEffect } from "react";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { CircleAlertIcon, UsersIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Empty,
@@ -29,6 +32,12 @@ import type {
   SourcingResultsRowView,
   SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
+import { candidateReviewHref } from "@/features/roles/scoped-review-query";
+import { requestSourcingRunRescoreAction } from "@/features/roles/sourcing-actions";
+import {
+  idleSourcingRescoreActionState,
+  type SourcingRescoreActionState,
+} from "@/features/roles/sourcing-action-state";
 
 import { currentRoleText } from "./sourcing-current-role-text";
 
@@ -48,11 +57,34 @@ const eligibilityKeys = {
 function eligibilityText(
   t: Translate,
   eligibility: SourcingResultsRowView["eligibility"],
+  runStatus: string,
+  fullyScored: boolean,
 ): string {
+  if (eligibility === "eligible" && runStatus === "evaluating") {
+    return t("results.status.scoring");
+  }
+  if (eligibility === "eligible" && runStatus === "failed") {
+    return t(
+      fullyScored
+        ? "results.status.scoredRunIncomplete"
+        : "results.status.scoringIncomplete",
+    );
+  }
   return t(`results.status.${eligibilityKeys[eligibility]}`);
 }
 
-function matchText(t: Translate, row: SourcingResultsRowView): string {
+function matchText(
+  t: Translate,
+  row: SourcingResultsRowView,
+  provisional: boolean,
+): string {
+  if (provisional) {
+    return row.matchScore === null
+      ? t("results.match.provisionalNotRanked")
+      : t("results.match.provisionalScore", {
+          score: Math.round(row.matchScore),
+        });
+  }
   return row.matchScore === null
     ? t("results.match.notRanked")
     : t("results.match.score", { score: Math.round(row.matchScore) });
@@ -136,9 +168,14 @@ function EmptyCard({
   );
 }
 
-function pageHref(roleId: string, rank: number, direction: "after" | "before") {
+function pageHref(
+  roleId: string,
+  runId: string,
+  rank: number,
+  direction: "after" | "before",
+) {
   const param = direction === "after" ? "resultsAfter" : "resultsBefore";
-  return `/roles/${roleId}/sourcing?${param}=${rank}` as const;
+  return `/roles/${roleId}/sourcing?run=${runId}&${param}=${rank}` as const;
 }
 
 function ResultsPagination({
@@ -146,12 +183,14 @@ function ResultsPagination({
   hasPrevious,
   roleId,
   rows,
+  runId,
   t,
 }: Readonly<{
   hasNext: boolean;
   hasPrevious: boolean;
   roleId: string;
   rows: readonly SourcingResultsRowView[];
+  runId: string;
   t: Translate;
 }>) {
   const firstRank = rows[0]?.matchRank;
@@ -171,7 +210,7 @@ function ResultsPagination({
             href={
               firstRank === undefined
                 ? `/roles/${roleId}/sourcing`
-                : pageHref(roleId, firstRank, "before")
+                : pageHref(roleId, runId, firstRank, "before")
             }
             onClick={(event) => {
               if (!hasPrevious || firstRank === undefined) {
@@ -197,7 +236,7 @@ function ResultsPagination({
             href={
               lastRank === undefined
                 ? `/roles/${roleId}/sourcing`
-                : pageHref(roleId, lastRank, "after")
+                : pageHref(roleId, runId, lastRank, "after")
             }
             onClick={(event) => {
               if (!hasNext || lastRank === undefined) {
@@ -330,7 +369,11 @@ function ResultsTable({
                   <span className="sr-only @2xl/results:hidden">
                     {t("results.columns.match")}
                   </span>
-                  {matchText(t, row)}
+                  {matchText(
+                    t,
+                    row,
+                    hasJudgement && view.run.status !== "completed",
+                  )}
                 </TableCell>
                 {hasJudgement ? (
                   <TableCell
@@ -379,7 +422,12 @@ function ResultsTable({
                   <span className="sr-only @2xl/results:hidden">
                     {t("results.columns.status")}
                   </span>
-                  {eligibilityText(t, row.eligibility)}
+                  {eligibilityText(
+                    t,
+                    row.eligibility,
+                    view.run.status,
+                    row.fullyScored,
+                  )}
                 </TableCell>
               </TableRow>
             );
@@ -390,6 +438,7 @@ function ResultsTable({
         hasNext={view.hasNext}
         hasPrevious={view.hasPrevious}
         roleId={roleId}
+        runId={view.run.id}
         rows={view.rows}
         t={t}
       />
@@ -408,6 +457,34 @@ export function SourcingResults({
   roleId,
 }: Readonly<{ data: SourcingResultsData; roleId: string }>) {
   const t = useTranslations("Product.Role.sourcing");
+  const router = useRouter();
+  const [rescoreState, rescoreAction, rescorePending] = useActionState(
+    (previousState: SourcingRescoreActionState, formData: FormData) => {
+      formData.set("idempotencyKey", crypto.randomUUID());
+      return requestSourcingRunRescoreAction(previousState, formData);
+    },
+    idleSourcingRescoreActionState,
+  );
+  const loadedRun =
+    data.status === "ready" && data.view.outcome === "loaded"
+      ? data.view.run
+      : null;
+  const queuedRepairAwaitingRead =
+    rescoreState.status === "queued" &&
+    loadedRun?.id === rescoreState.runId &&
+    loadedRun.status === "failed" &&
+    loadedRun.evaluationJobId === rescoreState.expectedEvaluationJobId;
+
+  useEffect(() => {
+    if (loadedRun?.status !== "evaluating" && !queuedRepairAwaitingRead) return;
+    let ticks = 0;
+    const timer = setInterval(() => {
+      ticks += 1;
+      if (ticks > 90) return;
+      if (document.visibilityState === "visible") router.refresh();
+    }, 2_000);
+    return () => clearInterval(timer);
+  }, [loadedRun?.status, queuedRepairAwaitingRead, router]);
 
   return (
     <Card className="min-w-0">
@@ -430,7 +507,105 @@ export function SourcingResults({
           title={t("results.emptyTitle")}
         />
       ) : (
-        <ResultsTable roleId={roleId} t={t} view={data.view} />
+        <div className="flex flex-col gap-4">
+          <ResultsTable roleId={roleId} t={t} view={data.view} />
+          {data.view.run.judgementCriteriaCount > 0 &&
+          data.view.run.eligibleCount > 0 ? (
+            <p className="px-4 text-sm text-muted-foreground">
+              {t("results.scoredCount", {
+                scored: data.view.run.scoredCount,
+                eligible: data.view.run.eligibleCount,
+              })}
+            </p>
+          ) : null}
+          {data.view.run.status === "failed" &&
+          data.view.run.failureCode === "sourcing_scoring_incomplete" ? (
+            <div className="space-y-3 border-t px-4 pt-4">
+              <Alert variant="destructive">
+                <CircleAlertIcon aria-hidden="true" />
+                <AlertTitle>{t("results.incomplete.title")}</AlertTitle>
+                <AlertDescription>
+                  {t("results.incomplete.description")}
+                </AlertDescription>
+              </Alert>
+              <form action={rescoreAction}>
+                <input name="roleId" type="hidden" value={roleId} />
+                <input name="runId" type="hidden" value={data.view.run.id} />
+                <input
+                  name="expectedEvaluationJobId"
+                  type="hidden"
+                  value={data.view.run.evaluationJobId ?? ""}
+                />
+                <input name="idempotencyKey" type="hidden" value="" />
+                <Button
+                  disabled={rescorePending || queuedRepairAwaitingRead}
+                  type="submit"
+                >
+                  {t("results.incomplete.retry")}
+                </Button>
+              </form>
+              {rescoreState.status === "error" ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {t(`results.incomplete.errors.${rescoreState.code}`)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {data.review?.outcome === "loaded" &&
+          data.view.run.status === "completed" &&
+          data.review.queue.selectedResultId !== null ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <p className="text-sm text-muted-foreground">
+                {t("results.review.description", {
+                  run: data.review.queue.runNumber,
+                })}
+                <span className="block">
+                  {t("results.review.counts", {
+                    pending: data.review.queue.pendingCount,
+                    skipped: data.review.queue.skippedCount,
+                  })}
+                </span>
+              </p>
+              <Link
+                className={buttonVariants()}
+                href={candidateReviewHref(roleId, {
+                  runId: data.review.queue.runId,
+                  pass: "pending",
+                  afterResultId: null,
+                  candidateId: data.review.queue.selectedResultId,
+                })}
+              >
+                {t("results.review.action", {
+                  count: data.review.queue.pendingCount,
+                })}
+              </Link>
+            </div>
+          ) : data.view.run.status === "completed" &&
+            data.review?.outcome === "no_pending_candidates" &&
+            data.review.queue.skippedCount > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <p className="text-sm text-muted-foreground">
+                {t("results.review.counts", {
+                  pending: data.review.queue.pendingCount,
+                  skipped: data.review.queue.skippedCount,
+                })}
+              </p>
+              <Link
+                className={buttonVariants()}
+                href={candidateReviewHref(roleId, {
+                  runId: data.review.queue.runId,
+                  pass: "skipped",
+                  afterResultId: null,
+                  candidateId: null,
+                })}
+              >
+                {t("results.review.reviewSkipped", {
+                  count: data.review.queue.skippedCount,
+                })}
+              </Link>
+            </div>
+          ) : null}
+        </div>
       )}
     </Card>
   );

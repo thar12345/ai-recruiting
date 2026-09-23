@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  loadSourcingWorkspace,
   requestSourcingRun,
   unavailableSourcingProfileJudge,
   type RequestedSourcingRun,
@@ -629,6 +630,12 @@ async function removeJudgementRoleFixture(
       [scenario.roleId],
     );
     await owner.query(
+      `delete from app.sourcing_judgement_batches where run_id in (
+         select id from app.sourcing_runs where role_id = $1::uuid
+       )`,
+      [scenario.roleId],
+    );
+    await owner.query(
       `delete from app.job_runs where subject_id in (
          select id from app.sourcing_runs where role_id = $1::uuid
        )`,
@@ -797,8 +804,8 @@ async function exerciseJudgement(
   if (replay.error !== undefined) fail();
   if (judge.requests.length !== 1) fail();
 
-  // ---- A permanently failing batch leaves its rows unscored and the run
-  // still completes. ----
+  // ---- A permanently failing batch retains the unscored rows and fails
+  // closed. A redelivery cannot buy another provider attempt. ----
   const failedBatchRole = await insertJudgementRoleFixture(
     owner,
     input,
@@ -829,19 +836,70 @@ async function exerciseJudgement(
     secondEvaluationEnvelope,
   );
   if (failedEvaluation.error !== undefined) fail();
-  const secondSettled = await owner.query<{ status: string }>(
-    `select status from app.sourcing_runs where id = $1::uuid`,
-    [second.run.runId],
+  const secondSettled = await owner.query<{
+    failure_code: string | null;
+    status: string;
+  }>(`select status, failure_code from app.sourcing_runs where id = $1::uuid`, [
+    second.run.runId,
+  ]);
+  if (
+    secondSettled.rows[0]?.status !== "failed" ||
+    secondSettled.rows[0]?.failure_code !== "sourcing_scoring_incomplete"
+  ) {
+    fail();
+  }
+  const failedWorkspace = await loadSourcingWorkspace(
+    web,
+    {
+      actorAuthUserId: input.authUserId,
+      actorMemberId: input.memberId,
+    },
+    failedBatchRole.roleId,
   );
-  if (secondSettled.rows[0]?.status !== "completed") fail();
+  if (
+    !failedWorkspace.ok ||
+    failedWorkspace.snapshot.latestRun?.id !== second.run.runId ||
+    failedWorkspace.snapshot.latestRun.status !== "failed" ||
+    failedWorkspace.snapshot.latestRun.failureCode !==
+      "sourcing_scoring_incomplete"
+  ) {
+    fail();
+  }
   const secondResults = await owner.query<{ match_score: string | null }>(
     `select match_score::text from app.sourcing_run_results
      where sourcing_run_id = $1::uuid`,
     [second.run.runId],
   );
   if (secondResults.rows.some((row) => row.match_score !== null)) fail();
+  const failedCoverage = await owner.query<{
+    eligible_count: number;
+    evaluation_count: number;
+  }>(
+    `select pg_catalog.count(*) filter
+       (where result_row.eligibility = 'eligible')::integer as eligible_count,
+       pg_catalog.count(evaluation_row.id)::integer as evaluation_count
+     from app.sourcing_run_results as result_row
+     left join app.candidate_evaluations as evaluation_row
+       on evaluation_row.sourcing_run_result_id = result_row.id
+     where result_row.sourcing_run_id = $1::uuid`,
+    [second.run.runId],
+  );
+  if (
+    failedCoverage.rows[0]?.eligible_count !== 2 ||
+    failedCoverage.rows[0]?.evaluation_count !== 0
+  ) {
+    fail();
+  }
+  const failedReplay = await runEvaluationWorkerOnce(
+    worker,
+    failingJudge,
+    secondEvaluationEnvelope,
+  );
+  if (failedReplay.error !== undefined || failingJudge.requests.length !== 1) {
+    fail();
+  }
 
-  // ---- An unavailable judge (no OPENAI_API_KEY) finalizes the run too. ----
+  // ---- An unavailable judge (no OPENAI_API_KEY) fails closed too. ----
   const unavailableJudgeRole = await insertJudgementRoleFixture(
     owner,
     input,
@@ -865,11 +923,37 @@ async function exerciseJudgement(
     thirdEvaluationEnvelope,
   );
   if (thirdEvaluated.error !== undefined) fail();
-  const thirdSettled = await owner.query<{ status: string }>(
-    `select status from app.sourcing_runs where id = $1::uuid`,
+  const thirdSettled = await owner.query<{
+    failure_code: string | null;
+    status: string;
+  }>(`select status, failure_code from app.sourcing_runs where id = $1::uuid`, [
+    third.run.runId,
+  ]);
+  if (
+    thirdSettled.rows[0]?.status !== "failed" ||
+    thirdSettled.rows[0]?.failure_code !== "sourcing_scoring_incomplete"
+  ) {
+    fail();
+  }
+  const unavailableCoverage = await owner.query<{
+    eligible_count: number;
+    evaluation_count: number;
+  }>(
+    `select pg_catalog.count(*) filter
+       (where result_row.eligibility = 'eligible')::integer as eligible_count,
+       pg_catalog.count(evaluation_row.id)::integer as evaluation_count
+     from app.sourcing_run_results as result_row
+     left join app.candidate_evaluations as evaluation_row
+       on evaluation_row.sourcing_run_result_id = result_row.id
+     where result_row.sourcing_run_id = $1::uuid`,
     [third.run.runId],
   );
-  if (thirdSettled.rows[0]?.status !== "completed") fail();
+  if (
+    unavailableCoverage.rows[0]?.eligible_count !== 2 ||
+    unavailableCoverage.rows[0]?.evaluation_count !== 0
+  ) {
+    fail();
+  }
 
   await removeJudgementRoleFixture(owner, happyPathRole);
   await removeJudgementRoleFixture(owner, failedBatchRole);
@@ -942,6 +1026,12 @@ async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
     await owner.query("delete from app.crust_token_rate_gate where singleton");
     await owner.query(
       `delete from app.outbox_events where aggregate_id in (
+         select id from app.sourcing_runs where role_id = $1::uuid
+       )`,
+      [input.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_judgement_batches where run_id in (
          select id from app.sourcing_runs where role_id = $1::uuid
        )`,
       [input.roleId],

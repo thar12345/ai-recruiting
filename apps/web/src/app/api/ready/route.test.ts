@@ -136,10 +136,10 @@ function databaseHandle(
     loadSourcingRunResultsPage: vi.fn(),
     persistSourcingRunChunk: vi.fn(),
     requestSourcingRun: vi.fn(),
+    requestSourcingRunRescore: vi.fn(),
     beginSourcingRunEvaluation: vi.fn(),
     beginSourcingJudgementBatch: vi.fn(),
-    completeSourcingJudgementBatch: vi.fn(),
-    failSourcingJudgementBatch: vi.fn(),
+    settleSourcingJudgementBatch: vi.fn(),
     finalizeSourcingRunEvaluation: vi.fn(),
     claimCompanyBrainGeneration: vi.fn(),
     claimCompanyBrainOutboxEvents: vi.fn(),
@@ -528,6 +528,14 @@ function databaseHandle(
     resumeEnrollment: vi.fn(),
     reassignEnrollment: vi.fn(),
     resumeMailboxSends: vi.fn(),
+    loadCandidateReviewQueue: vi.fn(),
+    loadCandidateReviewDetail: vi.fn(),
+    approveReviewedCandidate: vi.fn(),
+    rejectReviewedCandidate: vi.fn(),
+    skipReviewedCandidate: vi.fn(),
+    loadUnfinishedCandidateReviewRuns: vi.fn(),
+    loadRoleSourcingActivation: vi.fn(),
+    activateRoleForSourcing: vi.fn(),
   } satisfies Database;
 }
 

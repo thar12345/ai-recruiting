@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { normalizeSourcingSearchRow } from "@provena/application";
 
+import { syntheticDocumentationBackedEducationRow } from "../fixtures/crust/sourcing-search-education-documentation-row.ts";
 import { syntheticSourcingSearchRow } from "../fixtures/crust/sourcing-search-row.ts";
 
 /**
@@ -14,7 +15,7 @@ import { syntheticSourcingSearchRow } from "../fixtures/crust/sourcing-search-ro
  * different titles -- is visible in the normalized `pastEmployment` array
  * for the scorer to merge.
  */
-describe("the synthetic sourcing search row matches the normalizer's schema v2 reading", () => {
+describe("the synthetic sourcing search row matches the normalizer's schema v3 reading", () => {
   it("normalizes every dated field the probe confirmed", async () => {
     const result = await normalizeSourcingSearchRow(
       syntheticSourcingSearchRow,
@@ -25,7 +26,7 @@ describe("the synthetic sourcing search row matches the normalizer's schema v2 r
 
     expect(result.row.currentCompanyName).toBe("Initech Labs");
     const profile = result.row.profileJson as Record<string, unknown>;
-    expect(profile.schemaVersion).toBe(2);
+    expect(profile.schemaVersion).toBe(3);
 
     const current = profile.currentEmployment as readonly Record<
       string,
@@ -50,10 +51,59 @@ describe("the synthetic sourcing search row matches the normalizer's schema v2 r
     const schools = profile.schools as readonly Record<string, unknown>[];
     expect(schools).toEqual([
       {
+        degree: "Bachelor of Science",
+        degreeTruncated: false,
+        description: null,
+        descriptionTruncated: false,
         endDate: { precision: "year", value: "2016" },
+        location: null,
+        locationTruncated: false,
         name: "Example State University",
         startDate: { precision: "year", value: "2012" },
       },
     ]);
+    expect(profile.collectionEvidence).toEqual({
+      currentEmployment: {
+        invalidWithinLimitCount: 0,
+        omittedByLimitCount: 0,
+        receivedCount: 1,
+      },
+      pastEmployment: {
+        invalidWithinLimitCount: 0,
+        omittedByLimitCount: 0,
+        receivedCount: 2,
+      },
+      schools: {
+        invalidWithinLimitCount: 0,
+        omittedByLimitCount: 0,
+        receivedCount: 1,
+      },
+    });
+  });
+});
+
+describe("documentation-backed Search education response fields", () => {
+  it("preserves degree, school description and location.raw as source text", async () => {
+    const result = await normalizeSourcingSearchRow(
+      syntheticDocumentationBackedEducationRow,
+      1,
+    );
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return;
+    expect((result.row.profileJson as Record<string, unknown>).schools).toEqual(
+      [
+        {
+          degree: "Master of Science",
+          degreeTruncated: false,
+          description: "Robotics lab\nGraduate teaching assistant",
+          descriptionTruncated: false,
+          endDate: null,
+          location: "Cambridge, Massachusetts",
+          locationTruncated: false,
+          name: "Example Institute of Technology",
+          startDate: null,
+        },
+      ],
+    );
   });
 });

@@ -522,6 +522,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_judgement_batches",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_results",
       "disposition": "exported"
     },

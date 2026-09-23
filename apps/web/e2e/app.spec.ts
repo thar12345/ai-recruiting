@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { syntheticMemberDisplayName, test } from "./authenticated-test";
-import { waitForLandmark, workspaceMain } from "./landmarks";
+import { workspaceMain } from "./landmarks";
 import { createStoredRoleFixture } from "./roles-dashboard-fixture";
 
 async function openApplicationThemeMenu(page: Page) {
@@ -263,45 +263,6 @@ test.describe("application shell", () => {
     const storedRole = await createStoredRoleFixture(
       syntheticSession.ids.memberId,
     );
-
-    await page.goto(`/roles/${storedRole.roleId}/review`);
-    // The review screen's region is named by its own progress heading, so
-    // waiting on the landmark is the progress assertion. See `landmarks.ts`.
-    await waitForLandmark(
-      page.getByRole("region", { exact: true, name: "Candidate 12 of 87" }),
-    );
-    await page
-      .getByRole("button", { name: role.review.actions.reject })
-      .click();
-
-    const saveRejection = page.getByRole("button", {
-      name: role.review.rejection.saveNext,
-    });
-
-    await expect(saveRejection).toBeDisabled();
-    await page
-      .getByLabel(role.review.rejection.detailLabel)
-      .fill("The role is already too senior for this search.");
-    await expect(saveRejection).toBeEnabled();
-    await saveRejection.click();
-    await expect(
-      page.getByText("Candidate 13 of 87", { exact: true }),
-    ).toBeVisible();
-
-    await page
-      .getByRole("button", { name: role.review.topbar.tableView })
-      .click();
-    await page
-      .getByRole("button", { name: role.review.table.approveTierOne })
-      .click();
-    await expect(
-      page.getByRole("heading", {
-        name: role.review.table.confirmation.approveTitle,
-      }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: role.review.table.confirmation.cancel })
-      .click();
 
     await page.goto(`/roles/${storedRole.roleId}/sourcing`);
     await expect(

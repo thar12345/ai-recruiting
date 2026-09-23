@@ -131,6 +131,7 @@ describe("web authorization inventory", () => {
       "features/outreach/resume-mailbox-sends-actions.ts",
       "features/outreach/sending-actions.ts",
       "features/outreach/sequence-actions.ts",
+      "features/roles/candidate-review-actions.ts",
       "features/roles/role-brain/diff-actions.ts",
       "features/roles/role-brain/generation-actions.ts",
       "features/roles/role-brain/review-actions.ts",

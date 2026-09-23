@@ -1,0 +1,50 @@
+# Slack app manifest for the ADR 0004 compatibility spike. Paste it into
+# "Create New App > From a manifest" in the Provena sandbox after replacing
+# REQUEST_URL with the ngrok address printed by `ngrok http 3999`, keeping the
+# `/api/slack/events` path. No token or secret belongs here; the spike reads
+# them from the shell. The production manifest lives under
+# packages/integrations/src/slack/ once the scopes below are trimmed to what
+# the spike proved necessary (S10).
+display_information:
+  name: Provena (spike)
+  description: Candidate cards with Approve and Pass, for the Slack Connect compatibility test.
+  background_color: "#1F2937"
+features:
+  bot_user:
+    display_name: Provena
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - channels:history
+      - channels:read
+      - groups:history
+      - groups:read
+      - groups:write
+      - conversations.connect:write
+      - conversations.connect:read
+      - conversations.connect:manage
+      - users:read
+      - users:read.email
+settings:
+  event_subscriptions:
+    request_url: REQUEST_URL/api/slack/events
+    bot_events:
+      - message.channels
+      - message.groups
+      - member_joined_channel
+      - member_left_channel
+      - channel_archive
+      - channel_shared
+      - channel_unshared
+      - shared_channel_invite_accepted
+      - shared_channel_invite_approved
+      - shared_channel_invite_declined
+      - shared_channel_invite_received
+  interactivity:
+    is_enabled: true
+    request_url: REQUEST_URL/api/slack/events
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
