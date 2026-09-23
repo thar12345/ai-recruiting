@@ -598,7 +598,7 @@ test.describe("the Sourcing tab's Run", () => {
       .getByRole("button", { name: rejection.saveNext })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Pending review is complete" }),
+      page.getByRole("heading", { name: "Run review complete" }),
     ).toBeFocused();
     await expect(
       page.getByRole("heading", { name: "Candidate 2" }),
