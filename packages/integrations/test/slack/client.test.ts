@@ -352,6 +352,7 @@ describe("createSlackClient", () => {
             botId: null,
             text: "Looks good",
             edited: true,
+            editedAt: "1758542500.000000",
             threadTs: "1758542400.000100",
             files: [
               { name: "cv.pdf", mimetype: "application/pdf", permalink: null },
@@ -363,6 +364,7 @@ describe("createSlackClient", () => {
             botId: "B0PROVENA",
             text: "",
             edited: false,
+            editedAt: null,
             threadTs: null,
             files: [],
           },
