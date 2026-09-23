@@ -17,12 +17,15 @@ const web = fileURLToPath(new URL("../../../", import.meta.url));
  * blanks the gate. Neither suite may run the other's spec.
  */
 describe("Slack browser suite", () => {
-  it("opens only the Slack gate, with local placeholder secrets, on a provider-free server", () => {
+  it("opens Slack and Triage read gates with local placeholder secrets on a provider-free server", () => {
     const webServer = slack.webServer;
     if (webServer === undefined || Array.isArray(webServer)) {
       throw new Error("The Slack browser suite must own one web server.");
     }
-    expect(slack.testMatch).toBe("**/company-slack-channel.spec.ts");
+    expect(slack.testMatch).toEqual([
+      "**/company-slack-channel.spec.ts",
+      "**/slack-submission-delivery.spec.ts",
+    ]);
     expect(webServer).toMatchObject({
       command: "pnpm exec next start --hostname 127.0.0.1 --port 3102",
       env: {
@@ -31,19 +34,23 @@ describe("Slack browser suite", () => {
         SLACK_BOT_TOKEN: "fake-local-only",
         SLACK_CLIENT_APPROVAL_ENABLED: "1",
         SLACK_SIGNING_SECRET: "fake-local-only",
+        TRIAGE_INBOX_ENABLED: "1",
       },
       reuseExistingServer: false,
       url: "http://127.0.0.1:3102/api/health",
     });
     expect(webServer.env).toMatchObject({
       TRIAGE_CLASSIFIER_ENABLED: "",
-      TRIAGE_INBOX_ENABLED: "",
+      TRIAGE_INBOX_ENABLED: "1",
       TRIAGE_REPLY_SEND_ENABLED: "",
     });
   });
 
   it("is the only suite that runs its spec, and the production suite keeps the gate blank", () => {
     expect(production.testIgnore).toContain("**/company-slack-channel.spec.ts");
+    expect(production.testIgnore).toContain(
+      "**/slack-submission-delivery.spec.ts",
+    );
     expect(triage.testMatch).toBe("**/triage-*.spec.ts");
     const webServer = production.webServer;
     if (webServer === undefined || Array.isArray(webServer)) {
