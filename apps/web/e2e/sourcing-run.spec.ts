@@ -231,8 +231,10 @@ test.describe("the Sourcing tab's Run", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
     await page.reload();
+    // The Match and Tier cells carry a narrow-width sr-only column label, so
+    // match the cell's accessible name rather than its raw text content.
     await expect(
-      page.getByText("Not ranked", { exact: true }).first(),
+      page.getByRole("cell", { name: "Not ranked", exact: true }).first(),
     ).toBeVisible();
     await expect(
       page.getByText("1 of 1 candidates fully scored"),

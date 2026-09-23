@@ -77,7 +77,8 @@ function fixtureRows(): readonly SourcingRunResultFixtureRow[] {
 }
 
 async function choose(page: Page, label: string, option: string) {
-  await page.getByRole("combobox", { name: label }).click();
+  // "Page" is a substring of "Rows per page"; match the control's whole name.
+  await page.getByRole("combobox", { name: label, exact: true }).click();
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 
