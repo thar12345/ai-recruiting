@@ -196,6 +196,7 @@ const runFailureKeys = {
   provider_unavailable: "providerUnavailable",
   role_inactive: "roleInactive",
   sourcing_run_spec_invalid: "sourcingRunSpecInvalid",
+  sourcing_scoring_incomplete: "sourcingScoringIncomplete",
   sourcing_search_outcome_unknown: "sourcingSearchOutcomeUnknown",
   workflow_retries_exhausted: "workflowRetriesExhausted",
 } as const;

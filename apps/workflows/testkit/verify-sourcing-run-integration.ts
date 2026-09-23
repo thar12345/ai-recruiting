@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  loadSourcingWorkspace,
   requestSourcingRun,
   unavailableSourcingProfileJudge,
   type RequestedSourcingRun,
@@ -844,6 +845,23 @@ async function exerciseJudgement(
   if (
     secondSettled.rows[0]?.status !== "failed" ||
     secondSettled.rows[0]?.failure_code !== "sourcing_scoring_incomplete"
+  ) {
+    fail();
+  }
+  const failedWorkspace = await loadSourcingWorkspace(
+    web,
+    {
+      actorAuthUserId: input.authUserId,
+      actorMemberId: input.memberId,
+    },
+    failedBatchRole.roleId,
+  );
+  if (
+    !failedWorkspace.ok ||
+    failedWorkspace.snapshot.latestRun?.id !== second.run.runId ||
+    failedWorkspace.snapshot.latestRun.status !== "failed" ||
+    failedWorkspace.snapshot.latestRun.failureCode !==
+      "sourcing_scoring_incomplete"
   ) {
     fail();
   }

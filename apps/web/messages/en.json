@@ -850,6 +850,7 @@
             "providerResponseInvalid": "The search provider's answer couldn't be used.",
             "sourcingSearchOutcomeUnknown": "The search's outcome couldn't be confirmed.",
             "sourcingRunSpecInvalid": "The strategy couldn't be compiled into a search.",
+            "sourcingScoringIncomplete": "Candidate scoring did not finish. Review the saved results and retry scoring there.",
             "roleInactive": "This search stopped because its Role is no longer active. Review the Role state before requesting another search.",
             "workflowRetriesExhausted": "The search couldn't be reached.",
             "unknown": "The search could not finish."
