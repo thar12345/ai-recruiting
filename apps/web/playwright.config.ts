@@ -7,7 +7,9 @@ const baseURL = "http://127.0.0.1:3100";
 // `next build` alone reached Playwright's two-minute server-startup budget.
 // The Triage inbox gate is pinned off so `app.spec.ts` proves the unavailable
 // boundary whatever a developer's `.env.local` opens; the Triage suite owns
-// the gate-on server.
+// the gate-on server. The Slack client-approval gate is blank the same way,
+// so `company-slack-channel-gate-off.spec.ts` proves that boundary here and
+// the Slack suite owns the gate-on stories.
 export default createBrowserSuite({
   baseURL,
   command: "pnpm exec next start --hostname 127.0.0.1 --port 3100",
@@ -19,6 +21,7 @@ export default createBrowserSuite({
     "**/campaign-release-admission.spec.ts",
     "**/campaign-client-review.spec.ts",
     "**/campaign-resume-reflow.spec.ts",
+    "**/company-slack-channel.spec.ts",
     "**/publish-candidates.spec.ts",
     "**/triage-*.spec.ts",
   ],

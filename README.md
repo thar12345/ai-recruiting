@@ -1006,9 +1006,14 @@ with no probed row reads "Not configured". Its independent protected health read
 shows persisted webhook condition, actual-day totals, complete-or-unknown
 mailbox bounce rates, stored limits and halts, unmatched replies and operator
 attention. Complaint rates remain unavailable rather than zero until a supported
-source is proven. The HeyReach card stays an explicit placeholder until its slice lands, and so
-does the Slack card for now: Slack client approval has its phase-1 substrate
-only. Migration `20260923010000` adds the channel, delivery and `withdrawn`
+source is proven. The HeyReach card stays an explicit placeholder until its slice lands.
+The Slack card is stored truth behind the web's `SLACK_CLIENT_APPROVAL_ENABLED`
+gate: the global `slack` connection row and every live channel, each linking to
+its Company page, or "Not configured" without a read. Slack client approval has
+its phase-1 substrate and the first screens: the Company page's Slack channel
+card connects, resends, adds a person, checks and replaces a channel through the
+protected commands, and only its Add-a-person search reaches Slack, listing the
+client team at most once a minute. Migration `20260923010000` adds the channel, delivery and `withdrawn`
 state; `private.submit_from_triage` appends one identifiers-only delivery
 event; `provision-slack-channel-v1`, `invite-slack-channel-member-v1` and
 `check-slack-channels-v1` create and watch one private Slack Connect channel per
@@ -1016,8 +1021,8 @@ Company behind the exact-`1`, default-off `SLACK_CLIENT_APPROVAL_ENABLED` gate
 and `SLACK_BOT_TOKEN`; `POST /api/slack/events` on the web app verifies Slack's
 signature over the exact bytes and stores every event through the web-role
 `private.accept_slack_event`; and `process-slack-inbox-v1` applies invitation
-and membership events. No card is posted, no decision is recorded, no screen
-requests a channel yet, and the gate is off everywhere hosted. Revocation
+and membership events. No card is posted, no decision is recorded, the
+submission commands have no screen yet, and the gate is off everywhere hosted. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Nothing sends email: the

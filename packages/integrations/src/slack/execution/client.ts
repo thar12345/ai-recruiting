@@ -12,12 +12,13 @@ import {
   slackConversationsRepliesResponseSchema,
   slackConversationsUnarchiveResponseSchema,
   slackUsersInfoResponseSchema,
-  slackUsersListResponseSchema,
 } from "@provena/contracts";
 import type { z } from "zod";
 
 import {
   createSlackCall,
+  emptyToNull,
+  listTeamUsersWith,
   mapResult,
   openViewWith,
   postEphemeralWith,
@@ -28,11 +29,6 @@ import {
 /** Slack lists private channels a thousand at a time at most. */
 const conversationsListPageSize = 1000;
 const threadRepliesPageSize = 200;
-const teamUsersPageSize = 200;
-
-function emptyToNull(value: string | null | undefined): string | null {
-  return value === undefined || value === null || value === "" ? null : value;
-}
 
 function nextCursor(
   metadata: Readonly<{ next_cursor?: string | null }> | null | undefined,
@@ -193,28 +189,7 @@ export function createSlackClient(options: SlackClientOptions): SlackPort {
         }),
       ),
 
-    listTeamUsers: async (input) =>
-      mapResult(
-        await call(
-          "users.list",
-          {
-            team_id: input.teamId,
-            limit: teamUsersPageSize,
-            ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
-          },
-          slackUsersListResponseSchema,
-        ),
-        (value) => ({
-          users: value.members.map((member) =>
-            Object.freeze({
-              userId: member.id,
-              displayName: emptyToNull(member.profile?.display_name),
-              title: emptyToNull(member.profile?.title),
-            }),
-          ),
-          nextCursor: nextCursor(value.response_metadata),
-        }),
-      ),
+    listTeamUsers: listTeamUsersWith(call),
 
     postMessage: async (input) =>
       mapResult(

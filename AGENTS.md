@@ -969,7 +969,12 @@ and known or unknown credits through the active-pair protected
 `private.load_enrichment_connection_summary`. Missing reads stay unavailable,
 while persisted first-100/latest-100, cost and non-call figures render only when
 their independently loaded operands are available. The
-HeyReach and Slack cards remain placeholders until their slices land.
+HeyReach card remains a placeholder until its slice lands. The Settings Slack
+card is stored truth behind the web's exact-`1` `SLACK_CLIENT_APPROVAL_ENABLED`
+gate: it reads the global `slack` connection row and every live channel through
+`private.load_slack_connection_summary`, links each channel to its Company page,
+and with the gate off, no probed row or no token reads "Not configured" without
+a read.
 
 ### Slack client approval (phase 1: channel and delivery substrate)
 
@@ -986,8 +991,20 @@ connected channel. The Member commands (`request_slack_channel`,
 `resend_slack_invitation`, `request_slack_channel_member`,
 `request_slack_channel_check`, `withdraw_submission`,
 `retry_submission_delivery`) and reads (`load_company_slack_channel`,
-`load_slack_connection_summary`) exist with grants and pgTAP but no screen calls
-them yet.
+`load_slack_connection_summary`) exist with grants and pgTAP. The Company page's
+Slack channel card is the screen for the channel ones, on its own Suspense
+boundary above Company operations and only with the web's exact-`1`
+`SLACK_CLIENT_APPROVAL_ENABLED` gate: it reads `load_company_slack_channel` and
+renders no channel, an open or failed request, a pending, declined, connected or
+unhealthy channel, and an active Member connects, resends the invitation, adds a
+person, asks for a check or replaces the channel through
+`apps/web/src/features/companies/slack-channel-actions.ts`, each action carrying
+an idempotency key and correlation id, revalidating the page and waking the
+generic outbox best-effort after commit. Nothing there contacts Slack except the
+Add-a-person search, which lists the channel's first client team through
+`slack/interactive`'s `listTeamUsers` at most once a minute per team, filtered
+on the server per submitted query. The submission commands still have no
+screen.
 
 Three workers consume the channel events on the generic outbox lane behind the
 exact-`1`, default-off `SLACK_CLIENT_APPROVAL_ENABLED` gate and `SLACK_BOT_TOKEN`:

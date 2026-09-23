@@ -3,10 +3,9 @@ import {
   CheckCircle2Icon,
   CircleAlertIcon,
   CircleDashedIcon,
-  ClipboardIcon,
   TriangleAlertIcon,
-  UnplugIcon,
 } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -14,7 +13,6 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/product/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -29,6 +27,7 @@ import {
   type SettingsMember,
 } from "@/features/settings/components/member-allowlist";
 import { SendingHealth } from "@/features/settings/components/sending-health";
+import { SlackRetryButton } from "@/features/settings/components/slack-retry-button";
 import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
 import type {
   SettingsCrustCapabilityStatus,
@@ -36,16 +35,23 @@ import type {
 } from "@/features/settings/settings-crust-capability-data";
 import type { SettingsEnrichmentView } from "@/features/settings/settings-enrichment-data";
 import type { SettingsSendingHealthView } from "@/features/settings/settings-sending-health-data";
+import type {
+  SettingsSlackChannelPill,
+  SettingsSlackView,
+} from "@/features/settings/settings-slack-data";
 import { EnrichmentFigures } from "./enrichment-figures";
 
-const connectChannels = ["#warp-provena", "#nimbus-provena"] as const;
-
 /**
- * The tile state a connection with no slice renders. HeyReach and Slack have
- * no stored connection to read, so they say so rather than borrowing the
- * Instantly row's status.
+ * The tile state a connection with no slice renders. HeyReach has no stored
+ * connection to read, so it says so rather than borrowing the Instantly row's
+ * status.
  */
 const placeholderStatus = "pending" as const;
+
+/** The Slack card with nothing loaded: the gate is off, so nothing was read. */
+const slackNotConfigured: SettingsSlackView = Object.freeze({
+  status: "not_configured",
+});
 
 type ConnectionTileStatus = SettingsConnectionView["status"] | "unavailable";
 
@@ -451,6 +457,146 @@ function CrustCapabilities({
   );
 }
 
+function slackPillVariant(
+  pill: SettingsSlackChannelPill,
+): "destructive" | "success" | "warning" {
+  switch (pill) {
+    case "connected":
+      return "success";
+    case "pending":
+      return "warning";
+    default:
+      return "destructive";
+  }
+}
+
+function slackTileStatus(view: SettingsSlackView): ConnectionTileStatus {
+  switch (view.status) {
+    case "connected":
+      return "connected";
+    case "degraded":
+      return "degraded";
+    case "disconnected":
+      return "disconnected";
+    case "unavailable":
+      return "unavailable";
+    default:
+      return "pending";
+  }
+}
+
+/**
+ * OS35–OS38. The card is stored truth: the global `slack` connection row the
+ * five-minute check writes, and every live channel with the state its own
+ * Company page shows. Each row links to that page, which owns every control.
+ */
+function SlackConnectionCard({ view }: Readonly<{ view: SettingsSlackView }>) {
+  const t = useTranslations("Product.Settings.connections");
+  const format = useFormatter();
+
+  function connectedLine(
+    connected: Extract<SettingsSlackView, { status: "connected" | "degraded" }>,
+  ): string {
+    const ago =
+      connected.lastCheckedAt === null
+        ? null
+        : format.relativeTime(
+            new Date(connected.lastCheckedAt),
+            new Date(connected.generatedAt),
+          );
+    if (connected.teamName === null) {
+      return ago === null
+        ? t("slack.connectedNoTeamUnchecked")
+        : t("slack.connectedNoTeam", { ago });
+    }
+    return ago === null
+      ? t("slack.connectedUnchecked", { team: connected.teamName })
+      : t("slack.connected", { ago, team: connected.teamName });
+  }
+
+  return (
+    <ConnectionCard
+      name={t("slack.name")}
+      description={t("slack.description")}
+      status={slackTileStatus(view)}
+    >
+      <div
+        className="flex min-w-0 flex-col gap-3 wrap-anywhere"
+        data-slack-connection={view.status}
+      >
+        {view.status === "unavailable" ? (
+          <>
+            <Alert variant="destructive">
+              <CircleAlertIcon />
+              <AlertDescription>{t("slack.unavailable")}</AlertDescription>
+            </Alert>
+            <div>
+              <SlackRetryButton label={t("slack.tryAgain")} />
+            </div>
+          </>
+        ) : view.status === "not_configured" ? (
+          <p className="text-sm text-muted-foreground">
+            {t("slack.notConfigured")}
+          </p>
+        ) : (
+          <>
+            {view.status === "disconnected" ? (
+              <Alert variant="destructive">
+                <CircleAlertIcon />
+                <AlertDescription>
+                  {t("slack.disconnected", { code: view.code })}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {connectedLine(view)}
+              </p>
+            )}
+            <div className="flex flex-col gap-2">
+              <h2 className="font-heading type-section-title font-semibold">
+                {t("slack.channels")}
+              </h2>
+              {view.channels.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {t("slack.noChannels")}
+                </p>
+              ) : (
+                <ul className="flex min-w-0 flex-col divide-y divide-border rounded-lg border">
+                  {view.channels.map((channel) => (
+                    <li
+                      key={channel.id}
+                      className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <Link
+                        href={`/companies/${channel.companySlug}`}
+                        className="min-w-0 text-sm font-medium wrap-anywhere text-primary underline-offset-4 hover:underline"
+                      >
+                        {t("slack.row", {
+                          channel: `#${channel.channelName}`,
+                          company: channel.companyName,
+                        })}
+                      </Link>
+                      <Badge
+                        variant={slackPillVariant(channel.pill)}
+                        data-slack-channel-state={channel.pill}
+                        className="h-auto min-h-5 max-w-full min-w-0 wrap-anywhere whitespace-normal"
+                      >
+                        {t(`slack.pills.${channel.pill}`, {
+                          company: channel.companyName,
+                        })}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </ConnectionCard>
+  );
+}
+
 export function SettingsScreen({
   connection,
   crustCapabilities,
@@ -458,6 +604,7 @@ export function SettingsScreen({
   currentMemberId,
   members,
   sendingHealth,
+  slack = slackNotConfigured,
   triageInboxEnabled = false,
 }: Readonly<{
   connection: SettingsConnectionView | null;
@@ -466,6 +613,7 @@ export function SettingsScreen({
   currentMemberId: string;
   members: readonly SettingsMember[] | null;
   sendingHealth?: SettingsSendingHealthView;
+  slack?: SettingsSlackView;
   triageInboxEnabled?: boolean;
 }>) {
   const t = useTranslations("Product.Settings");
@@ -534,56 +682,7 @@ export function SettingsScreen({
             description={t("connections.heyReach.description")}
             status={placeholderStatus}
           />
-          <ConnectionCard
-            name={t("connections.slack.name")}
-            description={t("connections.slack.description")}
-            status={placeholderStatus}
-          >
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-2">
-                <h2 className="font-heading type-section-title font-semibold">
-                  {t("connections.slack.channels")}
-                </h2>
-                {connectChannels.map((channel) => (
-                  <div
-                    key={channel}
-                    className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2"
-                  >
-                    <span className="min-w-0 font-medium wrap-anywhere">
-                      {channel}
-                    </span>
-                    <Badge
-                      variant="outline"
-                      className="h-auto min-h-5 max-w-full min-w-0 wrap-anywhere whitespace-normal"
-                    >
-                      {t("connections.slack.connect")}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-              <Separator />
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-2">
-                  <UnplugIcon />
-                  <h2 className="font-heading type-section-title font-semibold">
-                    {t("connections.slack.invite.title")}
-                  </h2>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  {t("connections.slack.invite.description")}
-                </p>
-                <Button
-                  variant="outline"
-                  className="h-auto min-h-8 min-w-0 whitespace-normal"
-                >
-                  <ClipboardIcon data-icon="inline-start" />
-                  <span className="min-w-0 wrap-anywhere">
-                    {t("connections.slack.invite.copy")}
-                  </span>
-                </Button>
-              </div>
-            </div>
-          </ConnectionCard>
+          <SlackConnectionCard view={slack} />
         </div>
       </div>
     </div>

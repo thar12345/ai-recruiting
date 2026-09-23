@@ -5,12 +5,16 @@ vi.mock("@/features/settings/member-actions", () => ({
   addMemberAction: vi.fn(),
   revokeMemberAction: vi.fn(),
 }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { SettingsScreen } from "./settings-screen";
 import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
 import type { SettingsCrustCapabilityView } from "@/features/settings/settings-crust-capability-data";
+import type { SettingsSlackView } from "@/features/settings/settings-slack-data";
 
 const currentMemberId = "00000000-0000-4000-8000-000000000101";
 
@@ -504,5 +508,147 @@ describe("prepared Crust connection card", () => {
     );
     expect(staleCard.getByText("Check stale")).toBeInTheDocument();
     expect(staleCard.getByText("Rate limit not reported.")).toBeInTheDocument();
+  });
+});
+
+describe("SettingsScreen Slack card", () => {
+  function slackCard(): HTMLElement {
+    const heading = screen.getByText("Slack — Provena agent");
+    const card = heading.closest("[data-slot='card']");
+    if (card === null) throw new Error("The Slack card is not rendered.");
+    return card as HTMLElement;
+  }
+
+  function renderSlack(slack: SettingsSlackView) {
+    renderWithIntl(
+      <SettingsScreen
+        connection={connection()}
+        currentMemberId={currentMemberId}
+        members={[]}
+        slack={slack}
+      />,
+    );
+    return within(slackCard());
+  }
+
+  const rows = [
+    {
+      channelName: "provena-warp",
+      companyName: "Warp",
+      companySlug: "warp",
+      id: "00000000-0000-4000-8000-000000000302",
+      pill: "connected" as const,
+    },
+    {
+      channelName: "provena-northwind",
+      companyName: "Northwind",
+      companySlug: "northwind",
+      id: "00000000-0000-4000-8000-000000000402",
+      pill: "unhealthy" as const,
+    },
+    {
+      channelName: "provena-acme",
+      companyName: "Acme",
+      companySlug: "acme",
+      id: "00000000-0000-4000-8000-000000000502",
+      pill: "pending" as const,
+    },
+  ];
+
+  it("OS35 says how to configure Slack and offers nothing else", () => {
+    const card = renderSlack({ status: "not_configured" });
+    expect(card.getByText("Not configured")).toBeInTheDocument();
+    expect(
+      card.getByText(
+        "Set SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET on the web deployment to enable client approvals.",
+      ),
+    ).toBeInTheDocument();
+    expect(card.queryByRole("link")).not.toBeInTheDocument();
+    expect(card.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("OS36 names the workspace, the check time and every channel with its Company link", () => {
+    const card = renderSlack({
+      channels: rows,
+      generatedAt: "2026-01-01T00:00:00.000Z",
+      lastCheckedAt: "2025-12-31T23:55:00.000Z",
+      status: "connected",
+      teamName: "Provena",
+    });
+    expect(
+      card.getByText("Connected", { selector: "[data-connection-status]" }),
+    ).toBeInTheDocument();
+    expect(
+      card.getByText(
+        "Provena bot in workspace Provena · checked 5 minutes ago.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      card.getByRole("link", { name: "#provena-warp · Warp" }),
+    ).toHaveAttribute("href", "/companies/warp");
+    expect(
+      card.getByRole("link", { name: "#provena-northwind · Northwind" }),
+    ).toHaveAttribute("href", "/companies/northwind");
+    expect(card.getByText("Needs attention")).toBeInTheDocument();
+    expect(card.getByText("Waiting for Acme")).toBeInTheDocument();
+    expect(card.getAllByText("Connected")).toHaveLength(2);
+  });
+
+  it("OS36 says when no channel exists yet", () => {
+    const card = renderSlack({
+      channels: [],
+      generatedAt: "2026-01-01T00:00:00.000Z",
+      lastCheckedAt: null,
+      status: "connected",
+      teamName: null,
+    });
+    expect(card.getByText("Provena bot connected.")).toBeInTheDocument();
+    expect(
+      card.getByText(
+        "No Slack Connect channels yet. Connect one from a Company page.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("renders a degraded connection with the degraded tile state", () => {
+    const card = renderSlack({
+      channels: [],
+      generatedAt: "2026-01-01T00:00:00.000Z",
+      lastCheckedAt: "2025-12-31T23:55:00.000Z",
+      status: "degraded",
+      teamName: "Provena",
+    });
+    expect(
+      card.getByText("Degraded", { selector: "[data-connection-status]" }),
+    ).toBeInTheDocument();
+    expect(
+      card.getByText(
+        "Provena bot in workspace Provena · checked 5 minutes ago.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("OS37 quotes the refused token and keeps the Company rows", () => {
+    const card = renderSlack({
+      channels: rows.map((row) => ({ ...row, pill: "unhealthy" as const })),
+      code: "invalid_auth",
+      status: "disconnected",
+    });
+    expect(card.getByText("Disconnected")).toBeInTheDocument();
+    expect(card.getByRole("alert")).toHaveTextContent(
+      "Slack refused the bot's token: invalid_auth. Cards for every Company are held.",
+    );
+    expect(card.getAllByText("Needs attention")).toHaveLength(3);
+    expect(card.getAllByRole("link")).toHaveLength(3);
+  });
+
+  it("OS38 offers Try again and leaves the Instantly card alone", () => {
+    const card = renderSlack({ status: "unavailable" });
+    expect(card.getByText("Status unavailable")).toBeInTheDocument();
+    expect(card.getByRole("alert")).toHaveTextContent(
+      "Slack status could not be loaded.",
+    );
+    expect(card.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(within(instantlyCard()).getByText("Connected")).toBeInTheDocument();
   });
 });

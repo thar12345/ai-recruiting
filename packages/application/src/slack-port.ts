@@ -54,8 +54,14 @@ export type SlackUserInfo = Readonly<{
   realName: string | null;
 }>;
 
+/**
+ * One person a client team lists, with Slack's deleted accounts, bots and
+ * Slackbot already left out; a person with neither name is left out too, so a
+ * screen never has to show a raw id.
+ */
 export type SlackTeamUser = Readonly<{
   userId: string;
+  realName: string | null;
   displayName: string | null;
   title: string | null;
 }>;
