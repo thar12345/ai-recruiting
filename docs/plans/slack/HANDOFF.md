@@ -41,8 +41,17 @@ Additional gaps verified in code before SLK-07 planning:
 - Retired-channel cards must remain decidable (A5); the phase-2 authorization
   summary's word "live" cannot override that requirement.
 
-No merge, gate run, hosted change, Slack call or email has occurred in this
-takeover. The private `provena-slack-rig` container remains on port 55832.
+Current update: #566 CI fix is pushed as `500bd9c7`. #557 required a forward
+merge of main `ea875311`, producing `4006847a`, before GitHub would allow the train; its fresh
+CI is running. Polling (`1ac5c209`) and fixed private-port configuration
+(`b5ddf79d`) are reviewed and integrated in the lead worktree; combined checks
+have passed. No PR has merged and no gate checklist has run yet.
+
+HG preparation has its own Supabase project `provena-slack-hg` on 55920–55924,
+web/workflows 3100/3103 and Inngest 8388/8389, in
+`/private/tmp/provena-slack-hg-rig` (`chore/slack-hg-rig`). Only synthetic product
+data is seeded there. The private migration rehearsal container remains on 55832. Shared QA configuration/services and hosted activation are untouched.
+The progress record lists current branches, commands, CI evidence and rig details.
 
 ## 0. How to work from this document
 
