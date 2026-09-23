@@ -5,7 +5,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions(revision, minimum_runtime_revision, release_sha)
-values ('20260923140000', '20260923041845', null);
+values ('20260923140000', '20260923073824', null);
 
 alter table app.submission_decisions
   add column request_hash text,

@@ -22,7 +22,10 @@ const batchWaveSize = 4;
  * at a time. */
 const shortCircuitFailureCodes: ReadonlySet<string> = new Set([
   "configuration_unavailable",
+  "provider_authentication_failed",
   "provider_credits_exhausted",
+  "provider_permission_denied",
+  "provider_refused",
 ]);
 
 const unexpectedBatchFailure: RunSourcingJudgementBatchOutcome = Object.freeze({
@@ -32,11 +35,8 @@ const unexpectedBatchFailure: RunSourcingJudgementBatchOutcome = Object.freeze({
 });
 
 /**
- * The sole writer this job type's failure ever reaches: whatever batches
- * already scored are already paid for and persisted, so a retries-exhausted
- * evaluation is finalized as completed rather than left stuck evaluating,
- * exactly like the F13 branch `request_sourcing_run`'s own lazy recovery
- * takes for a stalled evaluation job.
+ * Failure may only complete a run with exact evaluation coverage. An
+ * incomplete run remains failed with its saved valid candidate evidence.
  */
 export async function finalizeSourcingRunEvaluationAfterFailure(
   database: Pick<SourcingRunEvaluationPort, "finalizeSourcingRunEvaluation">,
@@ -56,9 +56,10 @@ export async function finalizeSourcingRunEvaluationAfterFailure(
 }
 
 /**
- * F13 (PRO-263). Scores a run's eligible rows against its judgement
- * criteria in bounded batches of twenty-five, waves of four concurrently,
- * then rewrites match_score/match_rank once and completes the run.
+ * Scores a run's eligible rows against its judgement criteria in bounded
+ * batches of twenty-five, waves of four concurrently. Finalization completes
+ * only with exact evaluation coverage; otherwise it retains valid evidence
+ * and marks the run failed for an explicit missing-only repair.
  *
  * Every batch's own provider call and its bounded local retries happen
  * inside that one `score-judgement-batch-${i}` step (`runSourcingJudgementBatchWithRetries`),
@@ -78,12 +79,22 @@ export function createEvaluateSourcingRun(
       id: "evaluate-sourcing-run-v1",
       name: "Score a Role's sourcing run against its judgement criteria",
       onFailure: async ({ event, step }) => {
-        return step.run("finalize-judgement-after-failure", () =>
+        let final = await step.run("finalize-judgement-after-failure", () =>
           finalizeSourcingRunEvaluationAfterFailure(
             database,
             event.data.event.data,
           ),
         );
+        for (let wait = 0; final.outcome === "busy" && wait < 2; wait += 1) {
+          await step.sleep(`wait-for-judgement-claim-${wait}`, "125s");
+          final = await step.run(`finalize-judgement-after-claim-${wait}`, () =>
+            finalizeSourcingRunEvaluationAfterFailure(
+              database,
+              event.data.event.data,
+            ),
+          );
+        }
+        return final;
       },
       retries: 3,
       triggers: [sourcingRunEvaluationRequestedEvent],
@@ -123,9 +134,8 @@ export function createEvaluateSourcingRun(
                   batchIndex,
                 ),
               )
-              // A crash this step's own logic never anticipated must not
-              // abort sibling batches already in flight in this wave; the
-              // batch is simply left unscored on its code score.
+              // An unexpected crash must not abort sibling batches already
+              // in flight. Finalization waits for any live claim to expire.
               .catch(() => unexpectedBatchFailure),
           ),
         );
@@ -140,9 +150,19 @@ export function createEvaluateSourcingRun(
         }
       }
 
-      return step.run("finalize-judgement", () =>
+      let final = await step.run("finalize-judgement", () =>
         database.finalizeSourcingRunEvaluation(jobId),
       );
+      for (let wait = 0; final.outcome === "busy" && wait < 2; wait += 1) {
+        await step.sleep(`wait-for-judgement-claim-${wait}`, "125s");
+        final = await step.run(`finalize-judgement-after-claim-${wait}`, () =>
+          database.finalizeSourcingRunEvaluation(jobId),
+        );
+      }
+      if (final.outcome === "busy") {
+        throw new Error("sourcing_evaluation_claim_busy");
+      }
+      return final;
     },
   );
 }

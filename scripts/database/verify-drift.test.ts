@@ -25,6 +25,7 @@ import {
   type LocalDatabaseDriftResult,
 } from "./verify-drift.js";
 import type { LocalPrismaIntrospectionResult } from "./local-prisma-introspection.js";
+import { LocalPrismaIntrospectionError } from "./local-prisma-introspection.js";
 import type { DatabaseMigrationState } from "./local-database-state.js";
 import type { MigrationFile } from "./migration-contract.js";
 
@@ -113,6 +114,8 @@ interface HarnessOptions {
   readonly dispose?: boolean;
   readonly inventories?: readonly (readonly MigrationFile[] | Error)[];
   readonly projection?: LocalPrismaIntrospectionResult | Error;
+  readonly reporterThrows?: boolean;
+  readonly throwProjection?: unknown;
   readonly prismaSchema?: string | Error;
   readonly states?: readonly (DatabaseMigrationState | Error)[];
   readonly topologies?: readonly LocalSupabaseTopologyVerification[];
@@ -150,6 +153,7 @@ function createHarness(options: HarnessOptions = {}) {
   const dependencies = Object.freeze({
     introspectPrisma: (): LocalPrismaIntrospectionResult => {
       events.push("prisma");
+      if ("throwProjection" in options) throw options.throwProjection;
       if (options.projection instanceof Error) throw options.projection;
       return options.projection ?? projection;
     },
@@ -175,6 +179,12 @@ function createHarness(options: HarnessOptions = {}) {
       events.push("checked-prisma");
       if (options.prismaSchema instanceof Error) throw options.prismaSchema;
       return options.prismaSchema ?? checkedSchema;
+    },
+    reportPrismaDiagnostic: (message: string): void => {
+      events.push(`diagnostic:${message}`);
+      if (options.reporterThrows === true) {
+        throw new Error("planted-sensitive-reporter-error");
+      }
     },
     verifyTopology: async (): Promise<LocalSupabaseTopologyVerification> => {
       topologyCalls += 1;
@@ -309,6 +319,105 @@ test("detects a checked Prisma schema edited during introspection", async () => 
   assert.deepEqual(
     await verifyLocalDatabaseDrift(harness.dependencies, harness.identity),
     { failure: "prisma" },
+  );
+});
+
+test("Prisma drift diagnostics identify the failing phase without exposing raw errors", async () => {
+  const introspection = createHarness({
+    projection: new LocalPrismaIntrospectionError(
+      "The local app schema could not be introspected with pinned Prisma.",
+    ),
+  });
+  assert.deepEqual(
+    await verifyLocalDatabaseDrift(
+      introspection.dependencies,
+      introspection.identity,
+    ),
+    { failure: "prisma" },
+  );
+  assert.ok(
+    introspection.events.includes(
+      "diagnostic:stage=introspection reason=pull_or_sanitize",
+    ),
+  );
+
+  const secret =
+    "postgresql://admin:planted-sensitive@example.invalid/database";
+  const projectionFailure = createHarness({
+    projection: Object.freeze({
+      checkedSchema,
+      firstEnrichedLiveSchema: `${liveSchema}\nmodel Widget {\n  id String @id\n  secret String @default("${secret}")\n  @@schema("app")\n}\n`,
+      secondEnrichedLiveSchema: `${liveSchema}\nmodel Widget {\n  id String @id\n  secret String @default("${secret}")\n  @@schema("app")\n}\n`,
+    }),
+  });
+  assert.deepEqual(
+    await verifyLocalDatabaseDrift(
+      projectionFailure.dependencies,
+      projectionFailure.identity,
+    ),
+    { failure: "prisma" },
+  );
+  assert.ok(
+    projectionFailure.events.includes(
+      "diagnostic:stage=projection reason=mismatch",
+    ),
+  );
+  assert.ok(
+    projectionFailure.events.some((event) =>
+      event.includes("difference=unreviewed_block:missing_checked"),
+    ),
+  );
+  assert.equal(projectionFailure.events.join("\n").includes(secret), false);
+
+  const hostile = new LocalPrismaIntrospectionError("ignored");
+  Object.defineProperty(hostile, "message", {
+    get: () => {
+      throw new Error("planted-sensitive-message-getter");
+    },
+  });
+  const reporterFailure = createHarness({
+    projection: hostile,
+    reporterThrows: true,
+  });
+  assert.deepEqual(
+    await verifyLocalDatabaseDrift(
+      reporterFailure.dependencies,
+      reporterFailure.identity,
+    ),
+    { failure: "prisma" },
+  );
+  assert.ok(
+    reporterFailure.events.includes(
+      "diagnostic:stage=introspection reason=unknown",
+    ),
+  );
+  assert.equal(
+    reporterFailure.events.join("\n").includes("planted-sensitive"),
+    false,
+  );
+
+  const proxyFailure = createHarness({
+    throwProjection: new Proxy(new Error("planted-sensitive-proxy"), {
+      getPrototypeOf: () => {
+        throw new Error("planted-sensitive-prototype");
+      },
+    }),
+  });
+  assert.deepEqual(
+    await verifyLocalDatabaseDrift(
+      proxyFailure.dependencies,
+      proxyFailure.identity,
+    ),
+    { failure: "prisma" },
+  );
+  assert.ok(
+    proxyFailure.events.includes(
+      "diagnostic:stage=introspection reason=unknown",
+    ),
+  );
+  assert.equal(
+    proxyFailure.events.join("\n").includes("planted-sensitive"),
+    false,
   );
 });
 
