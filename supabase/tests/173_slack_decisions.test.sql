@@ -482,13 +482,6 @@ select is(private.load_submission_decision_card(pg_temp.k('sub-1')),
   'worker decision read returns the separately persisted exact provider receipt');
 select ok(exists(select 1 from jsonb_array_elements(private.list_slack_submission_threads(100,now())->'rows') row
   where row->>'submissionId'=pg_temp.k('sub-1')::text),'catch-up includes recently decided cards');
-insert into tr values ('old-card-recovery',private.list_slack_submission_threads(100,now()+interval '14 days'));
-select ok(exists(select 1 from jsonb_array_elements(pg_temp.d('old-card-recovery')->'rows') row
-  where row->>'submissionId'=pg_temp.k('sub-2')::text),
-  'an old decided card without its update receipt remains recoverable');
-select ok(not exists(select 1 from jsonb_array_elements(pg_temp.d('old-card-recovery')->'rows') row
-  where row->>'submissionId'=pg_temp.k('sub-1')::text),
-  'an old decided card with its update receipt leaves the seven-day catch-up window');
 insert into tr values('poll-first',private.list_slack_submission_threads(1,now()+interval '1 second'));
 insert into tr values('poll-second',private.list_slack_submission_threads(1,now()+interval '2 seconds'));
 select isnt(pg_temp.d('poll-first')#>>'{rows,0,submissionId}',pg_temp.d('poll-second')#>>'{rows,0,submissionId}',

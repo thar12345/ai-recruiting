@@ -359,3 +359,27 @@ remain uncompleted.
   test correction: 713 workflow and 2,866 web tests, plus both builds. Both
   lanes still need final integration review. SLK-13 UI is committed at
   `5aa8980c2`; its full check and integration review remain pending.
+
+## 2026-09-23 — contract CI repair, forward merges and HG-1 gate-off
+
+- #563's reviewed forward-merge head `40e3c1a69` was pushed for fresh exact-head
+  CI. #564's forward merge `9fab826d6` is committed but unpushed while its
+  full check runs. No merge or check result is inferred from an earlier head.
+- PR #572's Database foundation failed the existing
+  `06_candidate_pipeline_transitions.test.sql` graph assertion: the new
+  Approve→Pass edge made sixteen legal edges while that test expected fifteen.
+  Reviewed commit `d058d499c` updates the SQL expectation and domain graph,
+  with a correction-history path and reason-required coverage. Private 55832
+  suites 06, 173 and 174 passed 208 assertions; the subsequent full
+  `pnpm check` exited zero. Push the new head and await fresh exact-head CI.
+- SLK-10, SLK-11 and SLK-12 have committed cross-lane integration through
+  SLK-12 head `d7271eba6`. SLK-13's reviewed integration is committed at
+  `dae23bfa5`. Final integrated validation remains.
+- HG-1 gate-off OS9 and OS35 displayed the contracted copy with no Slack
+  controls; screenshots are `hg1-os9-gate-off.png` and
+  `hg1-os35-gate-off.png` in the private evidence directory. The private web
+  gate was restored afterward and Settings again showed Connected. The Warp
+  owner invitation is still pending in Slack; bot removal/replacement remain
+  unfinished. The owner approved signing the Warp account out and requesting
+  a Thar Test sign-in code to continue the check. No real client or candidate
+  message was sent, and no hosted activation occurred.
