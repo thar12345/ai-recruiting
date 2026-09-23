@@ -1543,6 +1543,9 @@ external enrichment discovery probe. The children recheck reuse, suppression,
 publication order and admission; missing or stale contacts do not gain paid-call
 permission from that hint. This supports controlled known-contact QA without
 claiming a real external lookup.
+Before worker registration, Members reports no enrichment failure and keeps
+the batch recovering. Missing current-generation work never becomes a failed
+attempt with a null identifier.
 
 A separate default-off `scoped_acceptance_v1` implementation is being verified
 for one campaign/mailbox, initially up to three frozen recipients and nine
