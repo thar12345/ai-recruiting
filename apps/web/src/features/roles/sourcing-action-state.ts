@@ -100,3 +100,25 @@ export type SourcingRunActionState =
 export const idleSourcingRunActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingRunActionState);
+
+export type SourcingActivationActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ status: "success" }>
+  | Readonly<{
+      status: "error";
+      code:
+        | "invalid-request"
+        | "conflict"
+        | "not-found"
+        | "role-inactive"
+        | "company-inactive"
+        | "time-zone-missing"
+        | "role-brain-not-approved"
+        | "strategy-not-approved"
+        | "strategy-empty"
+        | "unavailable";
+    }>;
+
+export const idleSourcingActivationActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingActivationActionState);

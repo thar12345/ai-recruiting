@@ -796,11 +796,42 @@
             "unavailable": "The change could not be saved. Try again."
           }
         },
+        "activation": {
+          "title": "Role activation",
+          "activate": "Activate Role",
+          "pending": "Activating…",
+          "timeZone": "Reviewed time zone: {timeZone}",
+          "unavailable": "Activation status is unavailable. Reload the page before continuing.",
+          "success": "Role activated. Saved runs can now be reviewed.",
+          "reason": {
+            "ready": "The approved Role Brain and sourcing strategy are ready. Activation does not start a search.",
+            "active": "Active · ready for sourcing and candidate review.",
+            "roleInactive": "This Role cannot be activated from its current state.",
+            "companyInactive": "The Company must be active before this Role can be activated.",
+            "timeZoneMissing": "Set a valid Role time zone before activation.",
+            "roleBrainNotApproved": "Approve the current Role Brain before activation.",
+            "strategyNotApproved": "Approve the current sourcing strategy before activation.",
+            "strategyEmpty": "Add at least one supported filter before activation."
+          },
+          "error": {
+            "invalidRequest": "That activation request could not be understood.",
+            "conflict": "The Role or its approved inputs changed. The page is up to date; review them before activating.",
+            "notFound": "This Role could no longer be found.",
+            "roleInactive": "This Role cannot be activated from its current state.",
+            "companyInactive": "The Company must be active before this Role can be activated.",
+            "timeZoneMissing": "Set a valid Role time zone before activation.",
+            "roleBrainNotApproved": "Approve the current Role Brain before activation.",
+            "strategyNotApproved": "Approve the current sourcing strategy before activation.",
+            "strategyEmpty": "Add at least one supported filter before activation.",
+            "unavailable": "Activation is temporarily unavailable. Nothing changed."
+          }
+        },
         "run": {
           "title": "Run the search",
           "run": "Run",
           "runAgain": "Run again",
           "notApproved": "Approve the strategy before running a search.",
+          "roleInactive": "This Role must be Active before running a search.",
           "batchSizeLabel": "Candidates to fetch",
           "queued": "Queued…",
           "running": "Running…",
@@ -819,6 +850,7 @@
             "providerResponseInvalid": "The search provider's answer couldn't be used.",
             "sourcingSearchOutcomeUnknown": "The search's outcome couldn't be confirmed.",
             "sourcingRunSpecInvalid": "The strategy couldn't be compiled into a search.",
+            "roleInactive": "This search stopped because its Role is no longer active. Review the Role state before requesting another search.",
             "workflowRetriesExhausted": "The search couldn't be reached.",
             "unknown": "The search could not finish."
           },
@@ -828,7 +860,7 @@
             "invalidRequest": "That request could not be understood.",
             "notFound": "This Role could no longer be found.",
             "roleBrainNotApproved": "The Role Brain must be approved before running a search.",
-            "roleLocked": "This Role is archived, so running a search isn't available.",
+            "roleLocked": "Activate this Role before running a search.",
             "runActive": "A search is already running for this Role.",
             "strategyNotApproved": "Approve the strategy before running a search.",
             "unavailable": "The search could not be requested. Try again."
@@ -928,6 +960,7 @@
         "approval": {
           "title": "Review decision",
           "description": "Approve this candidate into the Ready pool or reject them with a saved reason.",
+          "activateRoleLink": "Review Role activation on Sourcing.",
           "approve": "Approve",
           "saving": "Approving…",
           "saved": "This candidate was approved into the Ready pool.",

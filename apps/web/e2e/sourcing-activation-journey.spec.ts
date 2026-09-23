@@ -1,0 +1,329 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  expect,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
+import { Client } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import {
+  readCandidateApprovalFootprint,
+  readNewestSourcingRunIdentity,
+  readReviewPublicationFootprint,
+  readRoleActivationFootprint,
+} from "./sourcing-fixture";
+import { settleActivationJourneyJob } from "./sourcing-activation-worker-bridge";
+import { runSourcingWorkerBridge } from "./sourcing-worker-bridge";
+
+const roles = englishMessages.Product.Roles;
+const role = englishMessages.Product.Role;
+const sourcing = role.sourcing;
+const review = role.review;
+const rejection = englishMessages.Product.rejection;
+const uuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+async function createSyntheticCompany(memberId: string) {
+  const id = randomUUID();
+  const suffix = id.slice(0, 8);
+  const company = {
+    id,
+    name: `Activation Journey ${suffix}`,
+    slug: `activation-journey-${suffix}`,
+  };
+  const owner = new Client({
+    application_name: "provena_e2e_activation_journey_prerequisite",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  try {
+    await owner.connect();
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.companies (id, name, slug, status, time_zone, created_by_member_id)
+       values ($1::uuid, $2::text, $3::text, 'active', 'America/Toronto', $4::uuid)`,
+      [company.id, company.name, company.slug, memberId],
+    );
+    await owner.query("commit");
+    return company;
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+async function submitAction(page: Page, button: Locator) {
+  const response = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "POST" &&
+      "next-action" in candidate.request().headers(),
+  );
+  await button.click();
+  expect((await response).ok()).toBe(true);
+}
+
+async function attachScreenshot(page: Page, testInfo: TestInfo, name: string) {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true });
+  await testInfo.attach(name, { path, contentType: "image/png" });
+}
+
+test("a created Draft crosses Brain, strategy, activation, search, and saved candidate review", async ({
+  page,
+  syntheticSession,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const company = await createSyntheticCompany(syntheticSession.ids.memberId);
+  const title = `Synthetic Engineer ${randomUUID().slice(0, 8)}`;
+
+  await page.goto("/roles");
+  await page.getByRole("button", { name: roles.create.trigger }).click();
+  const create = page.getByRole("dialog", { name: roles.create.title });
+  await create
+    .getByRole("button", { name: roles.create.company.triggerLabel })
+    .click();
+  await create.getByLabel(roles.create.company.label).fill(company.name);
+  const companyOption = page
+    .getByRole("option")
+    .filter({ hasText: company.name });
+  await expect(companyOption).toHaveCount(1);
+  await companyOption.click();
+  await create.getByLabel(roles.create.roleTitle.label).fill(title);
+  await Promise.all([
+    page.waitForURL(/\/roles\/[0-9a-f-]+$/u),
+    create.getByRole("button", { name: roles.create.submit }).click(),
+  ]);
+  const roleId = new URL(page.url()).pathname.split("/").at(-1);
+  if (!roleId || !uuid.test(roleId))
+    throw new Error("Create Role did not return a Role ID");
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(
+    page.getByText(role.header.status.draft, { exact: true }),
+  ).toBeVisible();
+  expect(await readRoleActivationFootprint(roleId)).toMatchObject({
+    status: "draft",
+    runCount: 0,
+    searchJobs: 0,
+    activationAudits: 0,
+  });
+
+  const transcript = page
+    .locator('[data-slot="card"]')
+    .filter({ hasText: role.overview.transcript.liveDescription });
+  await transcript
+    .getByLabel(role.overview.transcript.pasteLabel)
+    .fill(
+      "Manager: TypeScript is required for this synthetic engineering role.",
+    );
+  await submitAction(
+    page,
+    transcript.getByRole("button", {
+      name: role.overview.transcript.savePaste,
+    }),
+  );
+  const brain = page
+    .locator('[data-slot="card"]')
+    .filter({ hasText: role.overview.brain.title });
+  await submitAction(
+    page,
+    brain.getByRole("button", { name: role.overview.brain.generation.extract }),
+  );
+  await expect(
+    brain.getByText(role.overview.brain.generation.processingTitle),
+  ).toBeVisible();
+  expect((await settleActivationJourneyJob("brain", roleId)).portCalls).toBe(1);
+  await page.reload();
+  await expect(brain.getByText("Draft (v1)")).toBeVisible();
+  await brain
+    .getByRole("button", { name: role.overview.brain.approve })
+    .click();
+  const brainApproval = page.getByRole("dialog", {
+    name: role.overview.brain.approvalDialog.title,
+  });
+  await submitAction(
+    page,
+    brainApproval.getByRole("button", {
+      name: role.overview.brain.approvalDialog.confirm,
+    }),
+  );
+  await expect(brain.getByText("Approved (v1)")).toBeVisible();
+  await page.getByRole("link", { name: role.header.tabs.sourcing }).click();
+  await expect(page).toHaveURL(`/roles/${roleId}/sourcing`);
+  await expect(
+    page.getByText(role.header.status.draft, { exact: true }),
+  ).toBeVisible();
+
+  await page
+    .getByLabel(sourcing.chat.inputLabel, { exact: true })
+    .fill("Find synthetic engineers with TypeScript experience");
+  await submitAction(
+    page,
+    page.getByRole("button", { name: sourcing.chat.send, exact: true }),
+  );
+  expect((await settleActivationJourneyJob("chat", roleId)).portCalls).toBe(1);
+  await page.reload();
+  await expect(page.getByText("Engineer", { exact: true })).toBeVisible();
+  await submitAction(
+    page,
+    page.getByRole("button", { name: sourcing.approval.approve }),
+  );
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(role.header.status.draft, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: sourcing.run.run }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText(sourcing.run.roleInactive, { exact: true }),
+  ).toBeVisible();
+  expect(await readRoleActivationFootprint(roleId)).toMatchObject({
+    status: "draft",
+    runCount: 0,
+    searchJobs: 0,
+    activationAudits: 0,
+  });
+
+  await submitAction(
+    page,
+    page.getByRole("button", { name: sourcing.activation.activate }),
+  );
+  await expect(
+    page.getByText(role.header.status.active, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: sourcing.run.run }),
+  ).toBeEnabled();
+  expect(await readRoleActivationFootprint(roleId)).toEqual({
+    status: "active",
+    runCount: 0,
+    searchJobs: 0,
+    activationAudits: 1,
+  });
+  await expectNoAccessibilityViolations({
+    attachmentName: "created-role-activation-desktop-axe",
+    page,
+    testInfo,
+  });
+  await attachScreenshot(
+    page,
+    testInfo,
+    "synthetic-sourcing-created-activation-desktop",
+  );
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+  await expectNoAccessibilityViolations({
+    attachmentName: "created-role-activation-narrow-axe",
+    page,
+    testInfo,
+  });
+  await attachScreenshot(
+    page,
+    testInfo,
+    "synthetic-sourcing-created-activation-320",
+  );
+
+  await submitAction(
+    page,
+    page.getByRole("button", { name: sourcing.run.run }),
+  );
+  const queued = await readNewestSourcingRunIdentity(roleId);
+  const settled = await runSourcingWorkerBridge(roleId, queued.runId, 3);
+  expect(settled).toMatchObject({
+    status: "completed",
+    searchCalls: 1,
+    forbiddenNetworkAttempts: 0,
+  });
+  await page.reload();
+  await page.getByRole("link", { name: "Review · 3 remaining" }).click();
+  await expect(
+    page.getByRole("button", { name: review.approval.approve }),
+  ).toBeEnabled();
+  await expectNoAccessibilityViolations({
+    attachmentName: "created-role-review-narrow-axe",
+    page,
+    testInfo,
+  });
+  await attachScreenshot(
+    page,
+    testInfo,
+    "synthetic-sourcing-created-review-320",
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectNoAccessibilityViolations({
+    attachmentName: "created-role-review-desktop-axe",
+    page,
+    testInfo,
+  });
+  await attachScreenshot(
+    page,
+    testInfo,
+    "synthetic-sourcing-created-review-desktop",
+  );
+
+  await page.getByRole("button", { name: review.approval.approve }).click();
+  await expect(
+    page.getByRole("heading", { name: "Worker Candidate 002" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: rejection.trigger }).click();
+  await page
+    .getByRole("dialog", { name: rejection.title })
+    .getByRole("button", { name: rejection.standards.too_senior })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Worker Candidate 003" }),
+  ).toBeFocused();
+  await submitAction(
+    page,
+    page.getByRole("button", { name: review.skip.action }),
+  );
+  expect(await readReviewPublicationFootprint(roleId)).toMatchObject({
+    batches: 0,
+    memberships: [],
+    publicationOutbox: [],
+    reviewResults: [
+      { fullName: "Worker Candidate 001", disposition: "approved" },
+      { fullName: "Worker Candidate 002", disposition: "rejected" },
+      { fullName: "Worker Candidate 003", disposition: "skipped" },
+    ],
+  });
+  expect(await readCandidateApprovalFootprint(roleId)).toMatchObject({
+    ready: 1,
+    memberships: 0,
+    enrichmentOutbox: 0,
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: review.finish.pendingCompleteTitle }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: "Review skipped (1)" }),
+  ).toHaveAttribute(
+    "href",
+    `/roles/${roleId}/review?run=${queued.runId}&pass=skipped`,
+  );
+  expect(await readRoleActivationFootprint(roleId)).toMatchObject({
+    status: "active",
+    runCount: 1,
+    searchJobs: 1,
+    activationAudits: 1,
+  });
+});

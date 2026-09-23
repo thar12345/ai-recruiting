@@ -1844,3 +1844,12 @@ export {
 
 export { runScopedSendingStop } from "./scoped-sending-stop.ts";
 export type { ScopedSendingStopStore } from "./scoped-sending-stop.ts";
+export {
+  activateRoleForSourcing,
+  loadRoleSourcingActivation,
+  type ActivateRoleForSourcingCommand,
+  type ActivateRoleForSourcingOutcome,
+  type RoleSourcingActivationActor,
+  type RoleSourcingActivationPort,
+  type RoleSourcingActivationSnapshot,
+} from "./role-sourcing-activation.ts";

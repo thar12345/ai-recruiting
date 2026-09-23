@@ -33,6 +33,7 @@ import type {
   CampaignMembersSnapshotPort,
   CampaignSequencePort,
   SourcingWorkspacePort,
+  RoleSourcingActivationPort,
   SourcingChatTurnPort,
   SourcingRunPort,
   SourcingRunEvaluationPort,
@@ -137,6 +138,7 @@ import { createCampaignReviewRepository } from "./campaign-review-repository.ts"
 import { createCampaignSendingStateRepository } from "./campaign-sending-state-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
+import { createRoleSourcingActivationRepository } from "./role-sourcing-activation-repository.ts";
 import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
 import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
@@ -297,6 +299,7 @@ export interface Database
     CampaignMembersSnapshotPort,
     CampaignSequencePort,
     SourcingWorkspacePort,
+    RoleSourcingActivationPort,
     SourcingChatTurnPort,
     SourcingRunPort,
     CandidateReviewPort,
@@ -598,6 +601,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingWorkspace = createSourcingWorkspaceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const roleSourcingActivation = createRoleSourcingActivationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2600,6 +2607,22 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingWorkspace.loadSourcingWorkspace(...arguments_);
+    },
+    loadRoleSourcingActivation: async (
+      ...arguments_: Parameters<
+        RoleSourcingActivationPort["loadRoleSourcingActivation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleSourcingActivation.loadRoleSourcingActivation(...arguments_);
+    },
+    activateRoleForSourcing: async (
+      ...arguments_: Parameters<
+        RoleSourcingActivationPort["activateRoleForSourcing"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleSourcingActivation.activateRoleForSourcing(...arguments_);
     },
     saveSourcingStrategyEdit: async (
       ...arguments_: Parameters<

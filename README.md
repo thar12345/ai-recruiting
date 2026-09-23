@@ -1168,7 +1168,14 @@ Review skipped starts an explicit pass that ends even if every candidate is
 skipped again. Approve and Reject remain available for skipped candidates.
 Sourcing lists unfinished completed runs with run-wide pending/skipped counts
 and links to resume review or open that run's results; a newer run does not
-replace those links or the run pinned in an open review. The finish screen's
+replace those links or the run pinned in an open review. Sourcing strategy
+approval leaves a newly created Role in Draft. A Member explicitly
+activates it on Sourcing after reviewing its stored time zone, current approved
+Role Brain and approved nonempty strategy. Activation records the Role
+transition, an idempotency receipt and a redacted audit; it starts no provider search, enrichment or publication.
+Run and decisions on saved completed runs require the Role to be Active. A
+historical completed Draft run stays readable and becomes reviewable through
+the same activation control, without another search. The finish screen's
 Ready count names candidates from that run currently in Ready; Publish remains
 a separate action. The sourcing worker creates the surfaced candidacies that
 review can approve. A Member then selects the publication subset from Outreach's
@@ -1210,7 +1217,8 @@ is live too (F5): `private.set_sourcing_strategy_approval` points
 `app.strategies.latest_approved_version_id` at an exact version rather than a
 boolean, so any later edit or completed turn withdraws approval by arithmetic
 with no separate write, approving refuses an empty spec, and withdrawing is
-refused only while a search is active. Running the search is live too (F6,
+refused only while a search is active. Approval does not activate the Role.
+Running the search is live too (F6,
 PRO-256): Run compiles the approved version through the same F1 compiler,
 `private.request_sourcing_run` takes the strategy's row lock to serialize
 against approval and writes one durable run, job and outbox row, and

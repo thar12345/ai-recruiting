@@ -575,6 +575,13 @@ function Profile({
             {detail.approvalAvailability.available
               ? t("approval.description")
               : approvalReason()}
+            {detail.approvalAvailability.reason === "role_inactive" ? (
+              <span className="block">
+                <Link href={`/roles/${roleId}/sourcing` as Route}>
+                  {t("approval.activateRoleLink")}
+                </Link>
+              </span>
+            ) : null}
           </CardDescription>
         </CardHeader>
         <CardContent>
