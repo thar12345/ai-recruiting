@@ -364,8 +364,9 @@ select is((select outcome from private.request_sourcing_run(
 set local role provena_migrator;
 update app.roles set status='paused'::app.role_status where id='00000000-0000-4000-8000-000000015631';
 reset role;
-select is((select outcome from private.claim_sourcing_run(j.id) from app.job_runs j
-  where j.idempotency_key='active-request'),'role_inactive',
+select is((select outcome from private.claim_sourcing_run(
+  (select j.id from app.job_runs j where j.idempotency_key='active-request'))),
+  'role_inactive',
   'a queued legacy job refuses its provider claim after Role pause');
 select is((select j.status::text||':'||r.status::text||':'||r.failure_code
   from app.job_runs j join app.sourcing_runs r on r.job_run_id=j.id
