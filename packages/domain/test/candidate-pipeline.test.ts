@@ -27,7 +27,7 @@ const member: CandidateTransitionActor = Object.freeze({
 const expectedGraph: Readonly<
   Record<CandidatePipelineState, readonly CandidatePipelineState[]>
 > = Object.freeze({
-  client_approved: ["introduced"],
+  client_approved: ["client_passed", "introduced"],
   client_passed: ["client_approved"],
   cpl_approved: ["published"],
   cpl_rejected: [],
@@ -43,8 +43,8 @@ const expectedGraph: Readonly<
 });
 
 /**
- * Every path from `surfaced` to a terminal state, enumerated by hand from the
- * PRD's §3.0 pipeline plus the two documented shortcuts.
+ * Representative paths from `surfaced` to a terminal state, including both
+ * correction directions and the two documented shortcuts.
  */
 const legalPaths: readonly (readonly CandidatePipelineState[])[] = [
   ["surfaced", "cpl_rejected"],
@@ -55,6 +55,21 @@ const legalPaths: readonly (readonly CandidatePipelineState[])[] = [
     "in_sequence",
     "replied",
     "submitted",
+    "client_passed",
+    "client_approved",
+    "introduced",
+    "scheduled",
+    "interviewing",
+    "offer",
+  ],
+  [
+    "surfaced",
+    "cpl_approved",
+    "published",
+    "in_sequence",
+    "replied",
+    "submitted",
+    "client_approved",
     "client_passed",
     "client_approved",
     "introduced",
@@ -137,7 +152,7 @@ describe("candidate pipeline graph", () => {
     }
   });
 
-  it("keeps rejection and offer terminal while a client pass can be corrected", () => {
+  it("keeps rejection and offer terminal while either client decision can be corrected", () => {
     const terminal = candidatePipelineStates.filter(
       isTerminalCandidatePipelineState,
     );
@@ -228,6 +243,7 @@ describe("evaluateCandidateTransition", () => {
     for (const [from, to] of [
       ["surfaced", "cpl_rejected"],
       ["submitted", "client_passed"],
+      ["client_approved", "client_passed"],
     ] as const) {
       for (const reason of [null, "", "   "]) {
         expect(
