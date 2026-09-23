@@ -162,7 +162,7 @@ export async function verifyStagingMaintenance(
       await jsonGet(
         "https://api.inngest.com/v2/apps/provena-workflows",
         env.INNGEST_API_KEY!,
-        { "X-Inngest-Env": "staging" },
+        {},
         fetchApi,
       ),
     ).data,

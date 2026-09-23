@@ -2192,7 +2192,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance refuses once the checked head passes its release", async () => {
+test("scoped staging maintenance refuses a checked head beyond its reviewed release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2234,10 +2234,9 @@ test("scoped staging maintenance refuses once the checked head passes its releas
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The bridge was reviewed for the transition that ends at the scoped
-    // Sending acceptance revision. The sourcing chat tool revisions merged
-    // above it, so every source it once accepted is refused until an operator
-    // reviews the transition that ends at the current checked head.
+    // The bridge is reviewed only through 20260920150000. This branch raises
+    // the head and runtime floor beyond that release, so even its previously
+    // reviewed source pairs must fail closed until a new transition is reviewed.
     for (const [nextRevision, nextFloor] of [
       ["20260914020000", "20260908022000"],
       ["20260915090000", "20260908022000"],
@@ -2248,6 +2247,11 @@ test("scoped staging maintenance refuses once the checked head passes its releas
       ["20260919120000", "20260918222914"],
       ["20260919130000", "20260919120000"],
       ["20260920010000", "20260920010000"],
+      ["20260920110000", "20260920010000"],
+      ["20260920120000", "20260920110000"],
+      ["20260920130000", "20260920120000"],
+      ["20260920140000", "20260920130000"],
+      ["20260920150000", "20260920150000"],
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
@@ -2282,6 +2286,8 @@ test("scoped staging maintenance refuses once the checked head passes its releas
       ["20260919120000", "20260919120000"],
       ["20260918160000", "20260917042941"],
       ["20260920020000", "20260920010000"],
+      ["20260920130000", "20260920110000"],
+      ["20260920150000", "20260920140000"],
     ]) {
       revision = invalidRevision!;
       floor = invalidFloor!;
