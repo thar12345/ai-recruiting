@@ -184,6 +184,14 @@ describe("sending webhook repository", () => {
         receivedAt: now,
       },
     ]);
+    // The provider filter is a literal on the six-argument overload: a Slack
+    // delivery in the shared inbox must never be claimed as an Instantly one.
+    const claimSql = execute.mock.calls
+      .map(([strings]) => strings.join("?"))
+      .find((sql) => sql.includes("private.claim_webhook_deliveries"));
+    expect(claimSql).toMatch(
+      /claim_webhook_deliveries\(\s*'instantly'::pg_catalog\.text,\s*\?::pg_catalog\.text,/u,
+    );
 
     await expect(
       repository.findSendingEnrollment({

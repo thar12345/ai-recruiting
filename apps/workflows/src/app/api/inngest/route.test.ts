@@ -192,7 +192,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 44,
+      function_count: 50,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -348,6 +348,7 @@ describe("Inngest serve route", () => {
       ).toEqual([
         ["provena-workflows-accept-reply-v1", 1],
         ["provena-workflows-accept-reply-v1-failure", 1],
+        ["provena-workflows-check-slack-channels-v1", 2],
         ["provena-workflows-classify-reply-v1", 1],
         ["provena-workflows-classify-reply-v1-failure", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
@@ -374,11 +375,16 @@ describe("Inngest serve route", () => {
         ["provena-workflows-generate-role-brain-v1", 1],
         ["provena-workflows-generate-role-brain-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
+        ["provena-workflows-invite-slack-channel-member-v1", 1],
+        ["provena-workflows-invite-slack-channel-member-v1-failure", 1],
         ["provena-workflows-join-ready-sending-mailboxes-v1", 1],
         ["provena-workflows-launch-campaign-v1", 1],
         ["provena-workflows-launch-campaign-v1-failure", 1],
+        ["provena-workflows-process-slack-inbox-v1", 2],
         ["provena-workflows-process-webhook-inbox-v1", 2],
         ["provena-workflows-provision-role-sending-v1", 2],
+        ["provena-workflows-provision-slack-channel-v1", 1],
+        ["provena-workflows-provision-slack-channel-v1-failure", 1],
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
         ["provena-workflows-recover-scoped-sending-stops-v1", 1],

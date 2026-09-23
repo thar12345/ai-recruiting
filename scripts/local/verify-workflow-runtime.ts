@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 44;
+export const workflowRuntimeFunctionCount = 50;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -89,6 +89,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
   Object.freeze([
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
+    ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],
     ["dispatch-a2-outbox-v1", 2],
@@ -115,11 +116,16 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["generate-role-brain-v1", 1],
     ["generate-role-brain-v1-failure", 1],
     ["infrastructure-canary", 0],
+    ["invite-slack-channel-member-v1", 1],
+    ["invite-slack-channel-member-v1-failure", 1],
     ["join-ready-sending-mailboxes-v1", 1],
     ["launch-campaign-v1", 1],
     ["launch-campaign-v1-failure", 1],
+    ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
     ["provision-role-sending-v1", 2],
+    ["provision-slack-channel-v1", 1],
+    ["provision-slack-channel-v1-failure", 1],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
     ["recover-scoped-sending-stops-v1", 1],

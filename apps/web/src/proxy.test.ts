@@ -44,7 +44,7 @@ describe("root Auth proxy", () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(["/api/health", "/api/ready"])(
+  it.each(["/api/health", "/api/ready", "/api/slack/events"])(
     "preserves the %s operational contract without touching Auth",
     async (pathname) => {
       const response = await proxy(request(pathname));
@@ -160,20 +160,24 @@ describe("root Auth proxy", () => {
     );
   });
 
-  it.each(["/api", "/api/candidates", "/api/health/internal"])(
-    "maps anonymous human API %s to JSON 401",
-    async (pathname) => {
-      const response = await proxy(request(pathname));
+  it.each([
+    "/api",
+    "/api/candidates",
+    "/api/health/internal",
+    "/api/slack",
+    "/api/slack/events/other",
+    "/api/slack/events-private",
+    "/api/slack/eventsX",
+    "/api/slackish/events",
+  ])("maps anonymous human API %s to JSON 401", async (pathname) => {
+    const response = await proxy(request(pathname));
 
-      expect(response.status).toBe(401);
-      expect(response.headers.get("content-type")).toContain(
-        "application/json",
-      );
-      await expect(response.json()).resolves.toEqual({
-        status: "unauthenticated",
-      });
-    },
-  );
+    expect(response.status).toBe(401);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    await expect(response.json()).resolves.toEqual({
+      status: "unauthenticated",
+    });
+  });
 
   it.each([
     ["/roles", 503, ""],
