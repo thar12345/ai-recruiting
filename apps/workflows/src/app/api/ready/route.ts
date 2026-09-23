@@ -114,6 +114,7 @@ async function checkReadiness(request: Request): Promise<Response> {
       instantlyProviderExecutionEnabled:
         config.instantlyProviderExecutionEnabled,
       sendingReleaseEnabled: config.sendingReleaseEnabled,
+      slackClientApprovalEnabled: config.slackClientApprovalEnabled,
       snd06InactiveCampaignEnabled: config.snd06InactiveCampaignEnabled,
       ...(config.triageReplyDrill === undefined
         ? {}

@@ -286,6 +286,9 @@ jobs:
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
+          SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
           INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
@@ -907,7 +910,18 @@ jobs:
                   "sendingReleaseEnabled",
                   "status"
                 ] and
-                  (.sendingReleaseEnabled | type == "boolean"))
+                  (.sendingReleaseEnabled | type == "boolean")) or
+                ((keys | sort) == [
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "sendingReleaseEnabled",
+                  "slackClientApprovalEnabled",
+                  "status"
+                ] and
+                  (.sendingReleaseEnabled | type == "boolean") and
+                  (.slackClientApprovalEnabled | type == "boolean"))
               ) and
                 .status == "ready" and
                 ([
@@ -1037,6 +1051,23 @@ jobs:
                   (.contactEnrichmentEnabled | type == "boolean") and
                   (.instantlyProviderExecutionEnabled | type == "boolean") and
                   (.sendingReleaseEnabled | type == "boolean") and
+                  (.snd06InactiveCampaignEnabled | type == "boolean")) or
+                ((keys | sort) == [
+                  "contactEnrichmentEnabled",
+                  "instantlyProviderExecutionEnabled",
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "sendingReleaseEnabled",
+                  "slackClientApprovalEnabled",
+                  "snd06InactiveCampaignEnabled",
+                  "status"
+                ] and
+                  (.contactEnrichmentEnabled | type == "boolean") and
+                  (.instantlyProviderExecutionEnabled | type == "boolean") and
+                  (.sendingReleaseEnabled | type == "boolean") and
+                  (.slackClientApprovalEnabled | type == "boolean") and
                   (.snd06InactiveCampaignEnabled | type == "boolean"))
               ) and
                 .status == "ready" and
@@ -1212,7 +1243,18 @@ jobs:
                   "sendingReleaseEnabled",
                   "status"
                 ] and
-                  (.sendingReleaseEnabled | type == "boolean"))
+                  (.sendingReleaseEnabled | type == "boolean")) or
+                ((keys | sort) == [
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "sendingReleaseEnabled",
+                  "slackClientApprovalEnabled",
+                  "status"
+                ] and
+                  (.sendingReleaseEnabled | type == "boolean") and
+                  (.slackClientApprovalEnabled | type == "boolean"))
               ) and
               .status == "ready" and
               .minimumRuntimeSchemaRevision == $floor and
@@ -1327,6 +1369,23 @@ jobs:
                 (.contactEnrichmentEnabled | type == "boolean") and
                 (.instantlyProviderExecutionEnabled | type == "boolean") and
                 (.sendingReleaseEnabled | type == "boolean") and
+                (.snd06InactiveCampaignEnabled | type == "boolean")) or
+              ((keys | sort) == [
+                "contactEnrichmentEnabled",
+                "instantlyProviderExecutionEnabled",
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "sendingReleaseEnabled",
+                "slackClientApprovalEnabled",
+                "snd06InactiveCampaignEnabled",
+                "status"
+              ] and
+                (.contactEnrichmentEnabled | type == "boolean") and
+                (.instantlyProviderExecutionEnabled | type == "boolean") and
+                (.sendingReleaseEnabled | type == "boolean") and
+                (.slackClientApprovalEnabled | type == "boolean") and
                 (.snd06InactiveCampaignEnabled | type == "boolean"))
             ) and
             .status == "ready" and
@@ -1355,6 +1414,8 @@ jobs:
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
           INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
@@ -1396,6 +1457,8 @@ jobs:
             --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --env="TRIAGE_CLASSIFIER_ENABLED=${TRIAGE_CLASSIFIER_ENABLED}" \
             --env="TRIAGE_REPLY_SEND_ENABLED=${TRIAGE_REPLY_SEND_ENABLED}" \
+            --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
+            --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INSTANTLY_WEBHOOK_SECRET=${INSTANTLY_WEBHOOK_SECRET}" \
@@ -1419,6 +1482,7 @@ jobs:
           EXPECTED_CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           EXPECTED_TRIAGE_REPLY_DRILL_SEND_ID: ${{ vars.TRIAGE_REPLY_DRILL_SEND_ID }}
           EXPECTED_TRIAGE_REPLY_DRILL_EXPIRES_AT: ${{ vars.TRIAGE_REPLY_DRILL_EXPIRES_AT }}
           EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
@@ -1469,6 +1533,7 @@ jobs:
             --arg expected_contact_enrichment_enabled "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" \
             --arg expected_instantly_provider_execution_enabled "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
             --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_slack_client_approval_enabled "${EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED}" \
             --arg expected_drill_send_id "${EXPECTED_TRIAGE_REPLY_DRILL_SEND_ID}" \
             --arg expected_drill_expires_at "${EXPECTED_TRIAGE_REPLY_DRILL_EXPIRES_AT}" \
             --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
@@ -1485,6 +1550,7 @@ jobs:
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
               "sendingReleaseEnabled",
+              "slackClientApprovalEnabled",
               "snd06InactiveCampaignEnabled",
               "status"
             ] and
@@ -1492,10 +1558,12 @@ jobs:
             (.contactEnrichmentEnabled | type == "boolean") and
             (.instantlyProviderExecutionEnabled | type == "boolean") and
             (.sendingReleaseEnabled | type == "boolean") and
+            (.slackClientApprovalEnabled | type == "boolean") and
             (.snd06InactiveCampaignEnabled | type == "boolean") and
             .contactEnrichmentEnabled == ($expected_contact_enrichment_enabled == "1") and
             .instantlyProviderExecutionEnabled == ($expected_instantly_provider_execution_enabled == "1") and
             .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .slackClientApprovalEnabled == ($expected_slack_client_approval_enabled == "1") and
             .snd06InactiveCampaignEnabled == ($expected_snd06_inactive_campaign_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
@@ -1583,6 +1651,7 @@ jobs:
           EXPECTED_CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           EXPECTED_TRIAGE_REPLY_DRILL_SEND_ID: ${{ vars.TRIAGE_REPLY_DRILL_SEND_ID }}
           EXPECTED_TRIAGE_REPLY_DRILL_EXPIRES_AT: ${{ vars.TRIAGE_REPLY_DRILL_EXPIRES_AT }}
           EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
@@ -1653,6 +1722,7 @@ jobs:
             --arg expected_contact_enrichment_enabled "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" \
             --arg expected_instantly_provider_execution_enabled "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
             --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_slack_client_approval_enabled "${EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED}" \
             --arg expected_drill_send_id "${EXPECTED_TRIAGE_REPLY_DRILL_SEND_ID}" \
             --arg expected_drill_expires_at "${EXPECTED_TRIAGE_REPLY_DRILL_EXPIRES_AT}" \
             --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
@@ -1669,6 +1739,7 @@ jobs:
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
               "sendingReleaseEnabled",
+              "slackClientApprovalEnabled",
               "snd06InactiveCampaignEnabled",
               "status"
             ] and
@@ -1676,10 +1747,12 @@ jobs:
             (.contactEnrichmentEnabled | type == "boolean") and
             (.instantlyProviderExecutionEnabled | type == "boolean") and
             (.sendingReleaseEnabled | type == "boolean") and
+            (.slackClientApprovalEnabled | type == "boolean") and
             (.snd06InactiveCampaignEnabled | type == "boolean") and
             .contactEnrichmentEnabled == ($expected_contact_enrichment_enabled == "1") and
             .instantlyProviderExecutionEnabled == ($expected_instantly_provider_execution_enabled == "1") and
             .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .slackClientApprovalEnabled == ($expected_slack_client_approval_enabled == "1") and
             .snd06InactiveCampaignEnabled == ($expected_snd06_inactive_campaign_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
@@ -1977,6 +2050,9 @@ jobs:
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
+          SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
@@ -2012,6 +2088,9 @@ jobs:
             --env="TRIAGE_CLASSIFIER_ENABLED=${TRIAGE_CLASSIFIER_ENABLED}" \
             --env="TRIAGE_REPLY_SEND_ENABLED=${TRIAGE_REPLY_SEND_ENABLED}" \
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
+            --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
+            --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
+            --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="NEXT_PUBLIC_APP_ENV=staging" \
             --env="NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}" \
             --env="NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}" \
@@ -2054,6 +2133,7 @@ jobs:
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -2084,13 +2164,15 @@ jobs:
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
             --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" \
-            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" '
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_slack_client_approval_enabled "${EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED}" '
             (keys | sort) == [
               "minimumRuntimeSchemaRevision",
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
               "sendingReleaseEnabled",
+              "slackClientApprovalEnabled",
               "status"
             ] and
             .status == "ready" and
@@ -2098,7 +2180,8 @@ jobs:
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
             .schemaRevision == $head and
-            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1")
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .slackClientApprovalEnabled == ($expected_slack_client_approval_enabled == "1")
           ' "${response_file}" > /dev/null
 
       - name: Record staging web candidate identity
@@ -2201,6 +2284,7 @@ jobs:
       - name: Check canonical staging web readiness
         env:
           EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -2227,13 +2311,15 @@ jobs:
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
             --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" \
-            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" '
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_slack_client_approval_enabled "${EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED}" '
             (keys | sort) == [
               "minimumRuntimeSchemaRevision",
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
               "sendingReleaseEnabled",
+              "slackClientApprovalEnabled",
               "status"
             ] and
             .status == "ready" and
@@ -2241,7 +2327,8 @@ jobs:
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
             .schemaRevision == $head and
-            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1")
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .slackClientApprovalEnabled == ($expected_slack_client_approval_enabled == "1")
           ' "${response_file}" > /dev/null
 
       - name: Record deployment evidence

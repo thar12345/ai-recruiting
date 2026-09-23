@@ -38,6 +38,7 @@ const config = Object.freeze({
   instantlyProviderExecutionEnabled: false,
   snd06InactiveCampaignEnabled: false,
   sendingReleaseEnabled: false,
+  slackClientApprovalEnabled: false,
 } as const);
 
 const loadConfig = vi.mocked(loadWorkflowsReadinessConfig);
@@ -598,6 +599,7 @@ describe("workflows readiness route", () => {
       schemaRevision: MAX_SCHEMA_REVISION,
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
+      slackClientApprovalEnabled: false,
       status: "ready",
     });
     expect(createRuntimeDatabase).toHaveBeenCalledWith(config.databaseUrl, {
@@ -627,6 +629,26 @@ describe("workflows readiness route", () => {
       triageReplyDrill,
     });
   });
+  it("reports the resolved Slack client-approval state", async () => {
+    loadConfig.mockReturnValue({ ...config, slackClientApprovalEnabled: true });
+    createRuntimeDatabase.mockReturnValue(
+      databaseHandle({
+        currentRevision: MAX_SCHEMA_REVISION,
+        minimumRuntimeRevision: "20260827114317",
+        status: "compatible",
+      }),
+    );
+
+    const response = await GET(readinessRequest());
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      sendingReleaseEnabled: false,
+      slackClientApprovalEnabled: true,
+      status: "ready",
+    });
+  });
+
   it("maps a database failure to a safe unavailable response", async () => {
     createRuntimeDatabase.mockImplementation(() => {
       throw new Error("postgresql://secret@database.invalid");

@@ -1846,6 +1846,37 @@ export {
 export { runScopedSendingStop } from "./scoped-sending-stop.ts";
 export type { ScopedSendingStopStore } from "./scoped-sending-stop.ts";
 export {
+  slackPortMethods,
+  slackProviderNotConfiguredError,
+  unavailableSlackPort,
+  type SlackAuthIdentity,
+  type SlackCallFailure,
+  type SlackChannelInfo,
+  type SlackMessageMetadata,
+  type SlackPort,
+  type SlackPortMethod,
+  type SlackResult,
+  type SlackTeamUser,
+  type SlackThreadMessage,
+  type SlackUserInfo,
+} from "./slack-port.ts";
+export {
+  createFakeSlackPort,
+  fakeSlackBotUserId,
+  fakeSlackFailures,
+  fakeSlackTeamId,
+  type FakeSlackCall,
+  type FakeSlackPort,
+  type FakeSlackScript,
+} from "./slack-fakes.ts";
+export {
+  signActionReference,
+  verifyActionReference,
+  type SlackActionReferenceClaims,
+  type SlackActionReferenceRefusalReason,
+  type SlackActionReferenceVerification,
+} from "./slack-action-reference.ts";
+export {
   activateRoleForSourcing,
   loadRoleSourcingActivation,
   type ActivateRoleForSourcingCommand,

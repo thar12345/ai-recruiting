@@ -53,6 +53,9 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "TRIAGE_INBOX_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
   "TRIAGE_REPLY_SEND_ENABLED",
+  "SLACK_CLIENT_APPROVAL_ENABLED",
+  "SLACK_SIGNING_SECRET",
+  "SLACK_BOT_TOKEN",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -87,6 +90,8 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INSTANTLY_API_KEY",
   "INSTANTLY_WEBHOOK_SECRET",
   "CRUSTDATA_API_KEY",
+  "SLACK_CLIENT_APPROVAL_ENABLED",
+  "SLACK_BOT_TOKEN",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -115,6 +120,9 @@ const webServerSchema = z.object({
   TRIAGE_INBOX_ENABLED: optionalEnabledSchema,
   TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
   TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
+  SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
+  SLACK_SIGNING_SECRET: optionalStringSchema,
+  SLACK_BOT_TOKEN: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -145,6 +153,8 @@ const workflowsSchema = z.object({
   INSTANTLY_API_KEY: optionalStringSchema,
   INSTANTLY_WEBHOOK_SECRET: optionalStringSchema,
   CRUSTDATA_API_KEY: optionalStringSchema,
+  SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
+  SLACK_BOT_TOKEN: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -187,6 +197,14 @@ export interface WebServerConfig {
    * `reply_send_disabled` while it is off.
    */
   readonly triageReplySendEnabled: boolean;
+  /**
+   * Exact-`1` `SLACK_CLIENT_APPROVAL_ENABLED`, the same switch the workers
+   * read. With it on, web must hold both `SLACK_SIGNING_SECRET` for the
+   * ingress routes and `SLACK_BOT_TOKEN` for the interactive replies.
+   */
+  readonly slackClientApprovalEnabled: boolean;
+  readonly slackSigningSecret?: string;
+  readonly slackBotToken?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -231,6 +249,13 @@ export interface WorkflowsConfig
   readonly instantlyApiKey?: string;
   readonly instantlyWebhookSecret?: string;
   readonly crustDataApiKey?: string;
+  /**
+   * Exact-`1` `SLACK_CLIENT_APPROVAL_ENABLED`. With `SLACK_BOT_TOKEN` it
+   * selects the Slack Web API client for the Slack workers; otherwise every
+   * Slack call answers `provider_not_configured`.
+   */
+  readonly slackClientApprovalEnabled: boolean;
+  readonly slackBotToken?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -295,6 +320,30 @@ function validateLocalInngest(
   );
 }
 
+/**
+ * The Slack client-approval gate is a release decision, so a secret may sit
+ * configured while it is off; the gate on without its secrets would fail at the
+ * first Slack request instead of at startup, so it is refused here by name.
+ */
+function validateSlackClientApproval(
+  appEnv: AppEnv,
+  enabled: "1" | undefined,
+  secrets: Readonly<Record<string, string | undefined>>,
+  issues: ConfigIssue[],
+): void {
+  for (const [path, value] of Object.entries(secrets)) {
+    if (value === undefined) {
+      if (enabled === "1") {
+        issues.push(
+          configIssue(path, "is required with SLACK_CLIENT_APPROVAL_ENABLED"),
+        );
+      }
+      continue;
+    }
+    pushIssue(issues, rejectPlaceholder(appEnv, path, value));
+  }
+}
+
 function validateCommonRuntime(
   appEnv: AppEnv,
   appVersion: string,
@@ -345,6 +394,9 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     TRIAGE_INBOX_ENABLED: environment.TRIAGE_INBOX_ENABLED,
     TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
     TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
+    SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
+    SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
+    SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -420,6 +472,15 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     issues,
     validateInternalServiceToken(parsed.APP_ENV, parsed.INTERNAL_SERVICE_TOKEN),
   );
+  validateSlackClientApproval(
+    parsed.APP_ENV,
+    parsed.SLACK_CLIENT_APPROVAL_ENABLED,
+    {
+      SLACK_SIGNING_SECRET: parsed.SLACK_SIGNING_SECRET,
+      SLACK_BOT_TOKEN: parsed.SLACK_BOT_TOKEN,
+    },
+    issues,
+  );
   validateLocalInngest(
     parsed.APP_ENV,
     parsed.INNGEST_DEV,
@@ -449,6 +510,13 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     triageInboxEnabled: parsed.TRIAGE_INBOX_ENABLED === "1",
     triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
     triageReplySendEnabled: parsed.TRIAGE_REPLY_SEND_ENABLED === "1",
+    slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
+    ...(parsed.SLACK_SIGNING_SECRET === undefined
+      ? {}
+      : { slackSigningSecret: parsed.SLACK_SIGNING_SECRET }),
+    ...(parsed.SLACK_BOT_TOKEN === undefined
+      ? {}
+      : { slackBotToken: parsed.SLACK_BOT_TOKEN }),
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),
@@ -495,6 +563,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
     INSTANTLY_WEBHOOK_SECRET: environment.INSTANTLY_WEBHOOK_SECRET,
     CRUSTDATA_API_KEY: environment.CRUSTDATA_API_KEY,
+    SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
+    SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -633,6 +703,12 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  validateSlackClientApproval(
+    parsed.APP_ENV,
+    parsed.SLACK_CLIENT_APPROVAL_ENABLED,
+    { SLACK_BOT_TOKEN: parsed.SLACK_BOT_TOKEN },
+    issues,
+  );
 
   validateLocalInngest(
     parsed.APP_ENV,
@@ -681,6 +757,10 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.CRUSTDATA_API_KEY === undefined
       ? {}
       : { crustDataApiKey: parsed.CRUSTDATA_API_KEY }),
+    slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
+    ...(parsed.SLACK_BOT_TOKEN === undefined
+      ? {}
+      : { slackBotToken: parsed.SLACK_BOT_TOKEN }),
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),

@@ -53,6 +53,9 @@ export function createLocalEnvironmentBundle(
     TRIAGE_INBOX_ENABLED: "",
     TRIAGE_CLASSIFIER_ENABLED: "",
     TRIAGE_REPLY_SEND_ENABLED: "",
+    SLACK_CLIENT_APPROVAL_ENABLED: "",
+    SLACK_SIGNING_SECRET: "",
+    SLACK_BOT_TOKEN: "",
   } as const;
   const workflows = {
     ...sharedEnvironment,
@@ -67,6 +70,8 @@ export function createLocalEnvironmentBundle(
     TRIAGE_REPLY_SEND_ENABLED: "",
     INSTANTLY_API_KEY: "",
     INSTANTLY_WEBHOOK_SECRET: "",
+    SLACK_CLIENT_APPROVAL_ENABLED: "",
+    SLACK_BOT_TOKEN: "",
   } as const;
 
   parseWebServerEnv(web);

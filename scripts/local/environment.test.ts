@@ -40,6 +40,13 @@ test("builds validated web and worker environment projections", () => {
   assert.equal("TRIAGE_INBOX_ENABLED" in bundle.workflows, false);
   assert.equal(bundle.root.TRIAGE_CLASSIFIER_ENABLED, "");
   assert.equal(bundle.root.TRIAGE_INBOX_ENABLED, "");
+  assert.equal(bundle.web.SLACK_CLIENT_APPROVAL_ENABLED, "");
+  assert.equal(bundle.web.SLACK_SIGNING_SECRET, "");
+  assert.equal(bundle.web.SLACK_BOT_TOKEN, "");
+  assert.equal(bundle.workflows.SLACK_CLIENT_APPROVAL_ENABLED, "");
+  assert.equal(bundle.workflows.SLACK_BOT_TOKEN, "");
+  assert.equal("SLACK_SIGNING_SECRET" in bundle.workflows, false);
+  assert.equal(bundle.root.SLACK_SIGNING_SECRET, "");
   assert.equal("DATABASE_URL" in bundle.workflows, false);
   assert.equal(bundle.root.DATABASE_URL, localWebDatabaseUrl);
   assert.equal(bundle.root.WORKER_DATABASE_URL, localWorkerDatabaseUrl);

@@ -29,6 +29,7 @@ const workflowsConfigKeys = [
   "sentryDsn",
   "snd06InactiveCampaignEnabled",
   "sendingReleaseEnabled",
+  "slackClientApprovalEnabled",
   "triageClassifierEnabled",
   "triageReplySendEnabled",
   "workerDatabaseUrl",
@@ -59,6 +60,7 @@ describe("workflows environment", () => {
       openAiApiKey: "test-only-openai-key",
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
+      slackClientApprovalEnabled: false,
       triageClassifierEnabled: false,
       triageReplySendEnabled: false,
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
@@ -208,6 +210,81 @@ describe("workflows environment", () => {
         TRIAGE_REPLY_SEND_ENABLED: "true",
       }),
     ).toThrow(/TRIAGE_REPLY_SEND_ENABLED/u);
+  });
+
+  it("defaults the Slack client-approval gate off and accepts only literal one with the token", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).slackClientApprovalEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "",
+      }).slackClientApprovalEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      SLACK_CLIENT_APPROVAL_ENABLED: "1",
+      SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+    });
+    expect(enabled.slackClientApprovalEnabled).toBe(true);
+    expect(enabled.slackBotToken).toBe("test-only-slack-bot-token");
+    expect(enabled.triageReplySendEnabled).toBe(false);
+    expect(enabled.instantlyProviderExecutionEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "true",
+        SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+      }),
+    ).toThrow(/SLACK_CLIENT_APPROVAL_ENABLED/u);
+  });
+
+  it("requires the Slack bot token by name once the gate is on", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "1",
+      }),
+    ).toThrow(/SLACK_BOT_TOKEN/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "1",
+        SLACK_BOT_TOKEN: "",
+      }),
+    ).toThrow(/SLACK_BOT_TOKEN/u);
+  });
+
+  it("keeps the Slack bot token optional while the gate is off", () => {
+    const withToken = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+    });
+    expect(withToken.slackClientApprovalEnabled).toBe(false);
+    expect(withToken.slackBotToken).toBe("test-only-slack-bot-token");
+    expect(Object.keys(parseWorkflowsEnv(hostedWorkflowsEnv))).not.toContain(
+      "slackBotToken",
+    );
+    expect(
+      parseWorkflowsEnv({ ...localWorkflowsEnv, SLACK_BOT_TOKEN: "" })
+        .slackBotToken,
+    ).toBeUndefined();
+  });
+
+  it("rejects a hosted placeholder Slack bot token", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_BOT_TOKEN: "fake-local-only",
+      }),
+    ).toThrow(/SLACK_BOT_TOKEN/u);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...localWorkflowsEnv,
+        SLACK_BOT_TOKEN: "fake-local-only",
+      }),
+    ).not.toThrow();
   });
 
   it("defaults the SND-06 provider capability off and enables only exact 1", () => {

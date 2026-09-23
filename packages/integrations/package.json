@@ -18,6 +18,10 @@
       "default": "./src/outreach/instantly/index.ts"
     },
     "./role-brain/openai": "./src/role-brain/openai-role-brain.ts",
+    "./slack/ingress": "./src/slack/ingress/index.ts",
+    "./slack/interactive": "./src/slack/interactive/index.ts",
+    "./slack/execution": "./src/slack/execution/index.ts",
+    "./slack/compose": "./src/slack/compose/index.ts",
     "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts",
     "./sourcing-chat/openai": "./src/sourcing-chat/openai-sourcing-chat.ts",
     "./sourcing-chat/canned": "./src/sourcing-chat/canned.ts",

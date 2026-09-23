@@ -113,6 +113,27 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("allows the shared Slack client-approval decision and bot token on both runtime boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "SLACK_CLIENT_APPROVAL_ENABLED",
+        "SLACK_BOT_TOKEN",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("staging", [
+        "SLACK_CLIENT_APPROVAL_ENABLED",
+        "SLACK_BOT_TOKEN",
+      ]),
+    ).not.toThrow();
+  });
+
+  it("allows the web-only Slack signing secret on hosted web", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["SLACK_SIGNING_SECRET"]),
+    ).not.toThrow();
+  });
+
   it("allows the web-only Triage inbox gate on hosted web", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["TRIAGE_INBOX_ENABLED"]),
@@ -123,6 +144,7 @@ describe("deployment environment boundaries", () => {
     "DATABASE_URL",
     "WORKFLOWS_INTERNAL_BASE_URL",
     "TRIAGE_INBOX_ENABLED",
+    "SLACK_SIGNING_SECRET",
   ])("rejects web-only %s from hosted workflows", (name) => {
     expect(() =>
       assertWorkflowsDeploymentBoundary("production", [name]),

@@ -1,0 +1,8 @@
+{
+  "ok": true,
+  "channel": {
+    "id": "C0CHANNEL1",
+    "name": "warp-provena",
+    "is_private": true
+  }
+}

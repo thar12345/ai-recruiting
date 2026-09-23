@@ -1,0 +1,53 @@
+{
+  "type": "view_submission",
+  "team": {
+    "id": "T0PROVENA",
+    "domain": "provena-synthetic"
+  },
+  "user": {
+    "id": "U0CLIENT1",
+    "username": "client.synthetic",
+    "name": "client.synthetic",
+    "team_id": "T0WARP"
+  },
+  "api_app_id": "A0PROVENA1",
+  "token": "synthetic-verification-token",
+  "trigger_id": "1759000011000.123456789.synthetictrigger0000000000000002",
+  "view": {
+    "id": "V0VIEW3",
+    "team_id": "T0PROVENA",
+    "type": "modal",
+    "callback_id": "submission.pass_modal.v1",
+    "private_metadata": "00000000-0000-4000-8000-000000000001.c29tZW5vbmNl.1759000000.0000000000000000000000000000000000000000000000000000000000000000",
+    "blocks": [],
+    "state": {
+      "values": {
+        "pass_reasons": {
+          "reasons": {
+            "type": "checkboxes",
+            "selected_options": []
+          }
+        },
+        "pass_note": {
+          "note": {
+            "type": "plain_text_input",
+            "value": null
+          }
+        }
+      }
+    },
+    "hash": "1759000011.synthetic",
+    "title": {
+      "type": "plain_text",
+      "text": "Synthetic",
+      "emoji": true
+    },
+    "app_id": "A0PROVENA1",
+    "external_id": "",
+    "app_installed_team_id": "T0PROVENA",
+    "bot_id": "B0BOT1"
+  },
+  "response_urls": [],
+  "is_enterprise_install": false,
+  "enterprise": null
+}

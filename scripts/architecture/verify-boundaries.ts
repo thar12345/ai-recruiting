@@ -161,6 +161,22 @@ async function main() {
         ruleId: "no-restricted-syntax",
         source: 'void import("@provena/integrations/slack/ingress");',
       },
+      {
+        allowed: true,
+        name: "Slack interactive replies",
+        source: 'import "@provena/integrations/slack/interactive";',
+      },
+      {
+        allowed: true,
+        name: "dynamic Slack interactive replies literal",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/slack/interactive");',
+      },
+      {
+        allowed: true,
+        name: "Slack Block Kit composition",
+        source: 'import "@provena/integrations/slack/compose";',
+      },
       ...["workflows", "workflows-readiness", "release", "test"].map(
         (subpath) => ({
           allowed: false,
@@ -219,8 +235,24 @@ async function main() {
       },
       {
         allowed: false,
+        name: "dynamic provider execution",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/slack/execution");',
+      },
+      {
+        allowed: false,
+        name: "nested Slack interactive internals",
+        source: 'import "@provena/integrations/slack/interactive/internal";',
+      },
+      {
+        allowed: false,
         name: "unreviewed provider subpath",
         source: 'import "@provena/integrations/slack/internal";',
+      },
+      {
+        allowed: false,
+        name: "another provider's interactive subpath",
+        source: 'import "@provena/integrations/instantly/interactive";',
       },
       {
         allowed: false,

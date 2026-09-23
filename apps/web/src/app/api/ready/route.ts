@@ -111,6 +111,7 @@ async function checkReadiness(request: Request): Promise<Response> {
       runtimeMinimumSchemaRevision: WEB_MIN_SCHEMA_REVISION,
       schemaRevision: compatibility.currentRevision,
       sendingReleaseEnabled: config.sendingReleaseEnabled,
+      slackClientApprovalEnabled: config.slackClientApprovalEnabled,
       status: "ready",
     },
     { status: 200, headers: responseHeaders },

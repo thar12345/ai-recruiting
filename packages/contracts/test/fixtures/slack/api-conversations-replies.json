@@ -1,0 +1,51 @@
+{
+  "ok": true,
+  "messages": [
+    {
+      "type": "message",
+      "subtype": "bot_message",
+      "text": "Synthetic Candidate for Staff Engineer",
+      "ts": "1758999000.000200",
+      "thread_ts": "1758999000.000200",
+      "bot_id": "B0BOT1",
+      "reply_count": 2,
+      "blocks": []
+    },
+    {
+      "type": "message",
+      "user": "U0CLIENT1",
+      "user_team": "T0WARP",
+      "team": "T0WARP",
+      "text": "Thanks, we would like to meet this candidate on Thursday.",
+      "ts": "1759000001.000100",
+      "thread_ts": "1758999000.000200",
+      "edited": {
+        "user": "U0CLIENT1",
+        "ts": "1759000002.000000"
+      },
+      "parent_user_id": "U0PROVENA1"
+    },
+    {
+      "type": "message",
+      "subtype": "file_share",
+      "user": "U0CLIENT1",
+      "user_team": "T0WARP",
+      "team": "T0WARP",
+      "text": "",
+      "ts": "1759000012.000100",
+      "thread_ts": "1758999000.000200",
+      "files": [
+        {
+          "id": "F0FILE1",
+          "name": "synthetic-notes.pdf",
+          "mimetype": "application/pdf",
+          "permalink": "https://synthetic.slack.com/files/U0CLIENT1/F0FILE1/synthetic-notes.pdf"
+        }
+      ]
+    }
+  ],
+  "has_more": true,
+  "response_metadata": {
+    "next_cursor": "bmV4dF90czoxNzU5MDAwMDEyMDAwMTAw"
+  }
+}

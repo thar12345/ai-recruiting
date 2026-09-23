@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "view": {
+    "id": "V0VIEW1",
+    "team_id": "T0PROVENA",
+    "type": "modal",
+    "callback_id": "submission.approve_modal.v1",
+    "private_metadata": "00000000-0000-4000-8000-000000000001.c29tZW5vbmNl.1759000000.0000000000000000000000000000000000000000000000000000000000000000",
+    "blocks": [],
+    "state": {
+      "values": {}
+    },
+    "hash": "1759000011.synthetic",
+    "title": {
+      "type": "plain_text",
+      "text": "Synthetic",
+      "emoji": true
+    },
+    "app_id": "A0PROVENA1",
+    "bot_id": "B0BOT1"
+  }
+}

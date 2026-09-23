@@ -32,6 +32,7 @@ export const WEB_READINESS_ENVIRONMENT_NAMES = [
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
   "SENDING_RELEASE_ENABLED",
+  "SLACK_CLIENT_APPROVAL_ENABLED",
   "SENTRY_DSN",
 ] as const;
 
@@ -47,6 +48,10 @@ const webReadinessSchema = z.object({
     (value) => (value === "" ? undefined : value),
     z.literal("1").optional(),
   ),
+  SLACK_CLIENT_APPROVAL_ENABLED: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.literal("1").optional(),
+  ),
   SENTRY_DSN: optionalStringSchema,
 });
 
@@ -56,6 +61,7 @@ export interface WebReadinessConfig {
   readonly databaseUrl: string;
   readonly healthcheckToken: string;
   readonly sendingReleaseEnabled: boolean;
+  readonly slackClientApprovalEnabled: boolean;
 }
 
 export function parseWebReadinessEnv(
@@ -72,6 +78,7 @@ export function parseWebReadinessEnv(
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
     OTEL_EXPORTER_OTLP_HEADERS: environment.OTEL_EXPORTER_OTLP_HEADERS,
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
+    SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SENTRY_DSN: environment.SENTRY_DSN,
   });
   if (!result.success) {
@@ -121,5 +128,6 @@ export function parseWebReadinessEnv(
     databaseUrl: parsed.DATABASE_URL,
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
+    slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
   });
 }

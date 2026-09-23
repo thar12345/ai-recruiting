@@ -28,6 +28,7 @@ const baseConfig = Object.freeze({
   sendingReleaseEnabled: false,
   triageClassifierEnabled: false,
   triageReplySendEnabled: false,
+  slackClientApprovalEnabled: false,
   contactEnrichmentEnabled: false,
   instantlyProviderExecutionEnabled: true,
   appEnv: "local",
