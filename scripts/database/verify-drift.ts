@@ -12,9 +12,14 @@ import {
 import { verifyLocalSupabaseDiffResult } from "./local-supabase-diff.js";
 import {
   introspectLocalPrismaProjection,
+  LocalPrismaIntrospectionError,
   readCheckedPrismaSchema,
 } from "./local-prisma-introspection.js";
-import { verifyPrismaProjection } from "./prisma-projection.js";
+import {
+  prismaProjectionDifferenceCoordinates,
+  PrismaProjectionError,
+  verifyPrismaProjection,
+} from "./prisma-projection.js";
 import {
   runLocalSupabaseLifecycleOperation,
   systemLocalSupabaseLifecycleDependencies,
@@ -43,6 +48,7 @@ export type LocalDatabaseDriftResult = LocalSupabaseLifecycleResult<
 
 export interface LocalDatabaseDriftDependencies extends LocalSupabaseLifecycleDependencies {
   readonly introspectPrisma: () => LocalPrismaIntrospectionResult;
+  readonly reportPrismaDiagnostic?: (message: string) => void;
   readonly readPrismaSchema: () => string;
   readonly readDatabaseState: () => Promise<DatabaseMigrationState>;
   readonly readInventory: () => Promise<readonly MigrationFile[]>;
@@ -77,7 +83,64 @@ const systemDependencies = Object.freeze({
   readInventory: (): Promise<readonly MigrationFile[]> =>
     readCheckedMigrationInventory(),
   readPrismaSchema: (): string => readCheckedPrismaSchema(),
+  reportPrismaDiagnostic: (message: string): void =>
+    console.error(`Prisma drift diagnostic: ${message}`),
 } satisfies LocalDatabaseDriftDependencies);
+
+function reportPrismaDiagnostic(
+  context: LocalSupabaseLifecycleContext,
+  dependencies: LocalDatabaseDriftDependencies,
+  message: string,
+): void {
+  try {
+    if (!context.identityIsCurrent()) return;
+    dependencies.reportPrismaDiagnostic?.(message);
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
+  }
+}
+
+function introspectionReason(caught: unknown): string {
+  try {
+    if (!(caught instanceof LocalPrismaIntrospectionError)) return "unknown";
+    switch (caught.message) {
+      case "The local Prisma introspection URL is invalid.":
+        return "url";
+      case "The checked Prisma schema did not pass the pinned Prisma checks.":
+        return "checked_schema";
+      case "The isolated Prisma introspection workspace could not be verified.":
+        return "workspace";
+      case "The checked Prisma schema could not be verified safely.":
+        return "checked_schema_read";
+      case "The repository-pinned Prisma CLI installation could not be verified.":
+        return "installation";
+      case "The local app schema could not be introspected with pinned Prisma.":
+        return "pull_or_sanitize";
+      case "The isolated Prisma introspection workspace could not be removed safely.":
+        return "cleanup";
+      default:
+        return "unknown";
+    }
+  } catch {
+    return "unknown";
+  }
+}
+
+function projectionReason(caught: unknown): string {
+  try {
+    if (!(caught instanceof PrismaProjectionError)) return "unknown";
+    switch (caught.message) {
+      case "Repeated Prisma introspection produced different query projections.":
+        return "nonrepeatable";
+      case "The checked Prisma query projection does not match the migrated app schema.":
+        return "mismatch";
+      default:
+        return "projection_validation";
+    }
+  } catch {
+    return "unknown";
+  }
+}
 
 function failure(
   value: Extract<
@@ -153,12 +216,43 @@ async function executeDriftVerification(
   let projection: LocalPrismaIntrospectionResult;
   try {
     projection = dependencies.introspectPrisma();
+  } catch (caught) {
+    reportPrismaDiagnostic(
+      context,
+      dependencies,
+      `stage=introspection reason=${introspectionReason(caught)}`,
+    );
+    return componentFailure(context, "prisma", caught);
+  }
+  try {
     verifyPrismaProjection(
       projection.checkedSchema,
       projection.firstEnrichedLiveSchema,
       projection.secondEnrichedLiveSchema,
     );
   } catch (caught) {
+    reportPrismaDiagnostic(
+      context,
+      dependencies,
+      `stage=projection reason=${projectionReason(caught)}`,
+    );
+    try {
+      const coordinates = prismaProjectionDifferenceCoordinates(
+        projection.checkedSchema,
+        projection.firstEnrichedLiveSchema,
+        projection.secondEnrichedLiveSchema,
+      );
+      for (const coordinate of coordinates) {
+        reportPrismaDiagnostic(
+          context,
+          dependencies,
+          `difference=${coordinate}`,
+        );
+      }
+    } catch (diagnosticFailure) {
+      sinkRejectedLocalSupabasePromise(diagnosticFailure);
+      reportPrismaDiagnostic(context, dependencies, "difference=unavailable");
+    }
     return componentFailure(context, "prisma", caught);
   }
 
@@ -188,6 +282,11 @@ async function executeDriftVerification(
 
   try {
     if (dependencies.readPrismaSchema() !== projection.checkedSchema) {
+      reportPrismaDiagnostic(
+        context,
+        dependencies,
+        "stage=checked_schema reason=changed_during_run",
+      );
       return failure("prisma");
     }
   } catch (caught) {

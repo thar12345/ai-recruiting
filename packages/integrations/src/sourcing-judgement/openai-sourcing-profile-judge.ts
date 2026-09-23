@@ -64,8 +64,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function failure(
   errorCode: SourcingProfileJudgementFailureCode,
   retryable: boolean,
+  usage?: Readonly<{ inputTokenCount: number; outputTokenCount: number }>,
+  reason?: "malformed_json" | "response_incomplete",
 ): SourcingProfileJudgeOutcome {
-  return Object.freeze({ errorCode, outcome: "failed", retryable });
+  return Object.freeze({
+    errorCode,
+    outcome: "failed",
+    retryable,
+    ...(usage ?? {}),
+    ...(reason === undefined
+      ? {}
+      : {
+          diagnostics: Object.freeze({
+            expectedCount: 0,
+            validCount: 0,
+            missingCount: 0,
+            invalidCount: 0,
+            reasons: Object.freeze({ [reason]: 1 }),
+          }),
+        }),
+  });
 }
 
 function containsRefusal(response: Response): boolean {
@@ -144,26 +162,39 @@ export function createOpenAISourcingProfileJudgeFromSender(
         return failure(classified.errorCode, classified.retryable);
       }
 
+      const usage = {
+        inputTokenCount: response.usage?.input_tokens ?? 0,
+        outputTokenCount: response.usage?.output_tokens ?? 0,
+      };
       if (containsRefusal(response)) {
-        return failure("provider_refused", false);
+        return failure("provider_refused", false, usage);
       }
       if (response.error !== null && response.error !== undefined) {
         const classified = classifyOpenAIResponseError(response.error);
-        return failure(classified.errorCode, classified.retryable);
+        return failure(classified.errorCode, classified.retryable, usage);
       }
-      // A truncated response decided nothing about the batch, so the attempt
-      // is worth repeating rather than recorded as invalid output.
+      // Truncation is a paid invalid output, not a transport outage.
       if (
         response.incomplete_details !== null &&
         response.incomplete_details !== undefined
       ) {
-        return failure("provider_unavailable", true);
+        return failure(
+          "sourcing_profile_judgement_output_invalid",
+          true,
+          usage,
+          "response_incomplete",
+        );
       }
       let output: unknown;
       try {
         output = JSON.parse(response.output_text);
       } catch {
-        return failure("sourcing_profile_judgement_output_invalid", false);
+        return failure(
+          "sourcing_profile_judgement_output_invalid",
+          true,
+          usage,
+          "malformed_json",
+        );
       }
       return Object.freeze({
         // Cost is priced from usage by the operations lane, as every OpenAI

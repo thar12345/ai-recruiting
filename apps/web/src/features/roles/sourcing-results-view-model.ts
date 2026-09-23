@@ -45,6 +45,10 @@ export type SourcingResultsRunView = Readonly<{
   batchSize: number;
   completedAt: string | null;
   createdAt: string;
+  eligibleCount: number;
+  scoredCount: number;
+  missingCount: number;
+  evaluationJobId: string | null;
   failureCode: string | null;
   id: string;
   /** F13 (PRO-263): how many judgement ranking criteria the pinned version
@@ -99,6 +103,10 @@ export function toSourcingResultsView(
       batchSize: result.run.batchSize,
       completedAt: result.run.completedAt?.toISOString() ?? null,
       createdAt: result.run.createdAt.toISOString(),
+      eligibleCount: result.run.eligibleCount,
+      scoredCount: result.run.scoredCount,
+      missingCount: result.run.missingCount,
+      evaluationJobId: result.run.evaluationJobId,
       failureCode: result.run.failureCode,
       id: result.run.id,
       judgementCriteriaCount: result.run.judgementCriteriaCount,

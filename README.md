@@ -1392,12 +1392,17 @@ identity-stripped through the same seven-key projection F9's
 `preview_people` tool trusts. `sourcing-judgement-blend.ts` blends each
 verdict with the row's own persisted F7 signal scores into a `0..100`
 score and a `1..3` tier, and `finalize_sourcing_run_evaluation` rewrites
-`match_score`/`match_rank` once and completes the run. The results table
+`match_score`/`match_rank` only after every eligible result has one complete,
+run-pinned evaluation. A no-judgement strategy stores honest deterministic
+or Not ranked evidence without an AI run. The results table
 adds Tier and Reason columns once a run's pinned version carries a
 judgement criterion, shows a quiet "Scoring candidates…" note while the run
-is `evaluating`, and re-orders once when the pass finishes. A permanently
-failed batch leaves its rows on their F7 code score, readable as "Not
-fully scored" -- the run still completes either way.
+is `evaluating`, and re-orders once when the pass finishes. A missing or
+invalid model result retains independently valid peer evaluations and gets
+at most three durable attempts per original twenty-five-result cohort. If
+coverage remains incomplete, the run fails visibly with exact scored counts;
+Retry scoring reuses the saved profiles and strategy without another search.
+Review and publication require complete evidence from the approval's run.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

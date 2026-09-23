@@ -141,6 +141,7 @@ values
   ('slack_client_policy'),
   ('slack_thread_events'),
   ('sourcing_chat_turns'),
+  ('sourcing_judgement_batches'),
   ('sourcing_run_results'),
   ('sourcing_runs'),
   ('strategies'),
