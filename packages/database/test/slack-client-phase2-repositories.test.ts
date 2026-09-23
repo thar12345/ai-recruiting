@@ -169,6 +169,27 @@ describe("Slack phase2 protected adapters", () => {
       await expect(port.authorizeSlackAction(action)).resolves.toEqual(result);
     },
   );
+  it("binds thread context to connection/channel/root and refuses malformed input before SQL", async () => {
+    const execute = fixture({ schemaVersion: 1, outcome: "unmatched" });
+    const port = createSlackClientThreadRepository(execute, safe);
+    const input = {
+      providerConnectionId: id,
+      channelId: "C0SYNTH",
+      threadTs: "100.001",
+      actorUserId: null,
+    };
+    await expect(port.loadSlackThreadContext(input)).resolves.toEqual({
+      schemaVersion: 1,
+      outcome: "unmatched",
+    });
+    expect(sql(execute)).toContain("private.load_slack_thread_context");
+    expect(values(execute)).toEqual([id, "C0SYNTH", "100.001", null]);
+    execute.mockClear();
+    await expect(
+      port.loadSlackThreadContext({ ...input, providerConnectionId: "bad" }),
+    ).rejects.toThrow("safe Slack database failure");
+    expect(execute).not.toHaveBeenCalled();
+  });
   it("loads an exact worker decision receipt and rejects a cross-submission result", async () => {
     const result = {
       schemaVersion: 1,
@@ -188,6 +209,7 @@ describe("Slack phase2 protected adapters", () => {
       },
       cardUpdatedAt: null,
       noticeTs: null,
+      deciderUserId: "U0SYNTH",
     };
     const execute = fixture(result);
     const port = createSlackClientThreadRepository(execute, safe);

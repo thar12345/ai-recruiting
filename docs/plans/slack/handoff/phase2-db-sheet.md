@@ -139,9 +139,11 @@ receipt. The SLK07 four-argument withdrawal marker remains unchanged.
 
 Thread list returns `{schemaVersion:1, rows:[{submissionId, connectionId,
 channelId, threadTs, status, decision: Decision|null, cardUpdatedAt:string|null}]}`.
-Bound 1..100; pending cards or activity/decision in preceding seven days, never
-listed first then oldest last-handed-out time for fairness. Sensitive content is
-reloaded inside worker steps.
+Bound 1..100; pending cards, activity/decision in the preceding seven days, or
+approved/passed cards still missing their decision-card update receipt. Missing
+receipts remain eligible regardless of age; reply capture stays bounded to the
+preceding seven days. Never listed first, then oldest last-handed-out time for
+fairness. Sensitive content is reloaded inside worker steps.
 Chase returns `{schemaVersion:1, raisedCount}`; bound 1..100.
 
 Internal (no runtime execute grant):
@@ -231,7 +233,7 @@ eligible threads. A failed provider poll remains eligible on its next rotation.
 ## Exact worker decision-card read
 
 `load_submission_decision_card(p_submission_id uuid)` is worker-only and returns
-`loaded` with `{submissionId, decision: Decision, cardUpdatedAt: string|null,
+`loaded` with `{submissionId, decision: Decision, deciderUserId: string, cardUpdatedAt: string|null,
 noticeTs: string|null}`. `not_found` has no additional fields and includes a
 Submission without an immutable client decision. Receipt fields are paired.
 The existing delivery reader continues to supply pinned channel, card timestamp
@@ -239,3 +241,13 @@ and content; this read introduces no Member impersonation or polling-list lookup
 
 Task `hiringManagerName` is nullable persisted Role intake identity, with blank
 names normalized to null. It supplies the chase greeting without a separate read.
+
+`load_slack_thread_context(provider_connection_id uuid, channel_id text,
+thread_ts text, actor_user_id text)` is worker-only. It matches the exact original
+connection, channel and root, including retired cards, before returning `matched`
+with `{submissionId, installationTeamId, botUserId, actor:null|{teamId,displayName}}`.
+Actor lookup is scoped to connection and user; more than one workspace match is
+unknown (`actor:null`). `unmatched` contains no identities. Unknown authors may
+then be resolved through a recorded users.info effect; edits/deletes use the
+stored author and require no user lookup. `deciderUserId` is the original external
+actor's Slack user ID for the decided-card mention, not a change to Decision.

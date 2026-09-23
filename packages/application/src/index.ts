@@ -2076,6 +2076,10 @@ export {
   parseListSlackSubmissionThreadsResult,
   type RaisePendingClientChaseTasksResult,
   parseRaisePendingClientChaseTasksResult,
+  type LoadSlackThreadContextInput,
+  type LoadSlackThreadContextResult,
+  parseLoadSlackThreadContextInput,
+  parseLoadSlackThreadContextResult,
   type SlackThreadStore,
 } from "./slack-client-threads.ts";
 

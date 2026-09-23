@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(73);
+select plan(84);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -367,6 +367,24 @@ select ok(has_function_privilege('provena_web',
 select ok(not has_function_privilege('provena_web',
   'private.complete_operator_task_for(text,uuid,text,text,uuid)','EXECUTE'),
   'Members cannot directly mark unfinished work completed');
+set local role provena_migrator;
+insert into tk(label,id) select 'slack-connection',id from app.provider_connections where provider='slack' and scope_type='global';
+select ok(has_function_privilege('provena_worker','private.load_slack_thread_context(uuid,text,text,text)','EXECUTE')
+  and not has_function_privilege('provena_web','private.load_slack_thread_context(uuid,text,text,text)','EXECUTE'),
+  'thread context is granted only to the worker runtime');
+set local role provena_worker;
+select is(private.load_slack_thread_context(pg_temp.k('slack-connection'),'C0SYNCH01','1700000000.000001','U0NEWUSER'),
+  jsonb_build_object('schemaVersion',1,'outcome','matched','submissionId',pg_temp.k('sub-1'),
+    'installationTeamId','T0SYNTH01','botUserId','U0SYNBOT1','actor',null),
+  'an exact card supplies installation identity but does not invent an unknown author');
+select is(private.load_slack_thread_context(pg_temp.k('slack-connection'),'C0OTHER01','1700000000.000001','U0NEWUSER'),
+  '{"schemaVersion":1,"outcome":"unmatched"}'::jsonb,'wrong channel context exposes no identity');
+select is(private.load_slack_thread_context(pg_temp.tid(9998),'C0SYNCH01','1700000000.000001','U0NEWUSER'),
+  '{"schemaVersion":1,"outcome":"unmatched"}'::jsonb,'wrong connection context exposes no identity');
+select is(private.load_slack_thread_context(pg_temp.k('slack-connection'),'C0SYNCH01','1999999999.000001','U0NEWUSER'),
+  '{"schemaVersion":1,"outcome":"unmatched"}'::jsonb,'unknown root context exposes no identity');
+select throws_ok(format('select private.load_slack_thread_context(null,%L,%L,null)','C0SYNCH01','1700000000.000001'),
+  '22023',null,'thread context rejects malformed ownership before lookup');
 select ok(has_function_privilege('provena_worker','private.load_submission_decision_card(uuid)','EXECUTE')
   and not has_function_privilege('provena_web','private.load_submission_decision_card(uuid)','EXECUTE'),
   'only workers may load the original decision card receipt');
@@ -434,9 +452,17 @@ insert into tr values ('known',pg_temp.decide(3,'known-once','pass',array['alrea
 select is(pg_temp.dv('known','outcome'),'recorded','code-only already-known feedback is valid');
 select isnt(pg_temp.d('known')->'suppressionId','null'::jsonb,'already-known stores Company suppression atomically');
 set local role provena_worker;
+select is(private.load_slack_thread_context(pg_temp.k('slack-connection'),'C0SYNCH01','1700000000.000001','U0CLIENT1')->'actor',
+  jsonb_build_object('teamId','T0CLIENT1','displayName','Synthetic client'),
+  'the verified thread returns its already recorded external author');
+set local role provena_migrator;
+do $body$ begin perform private.upsert_slack_external_actor(pg_temp.k('slack-connection'),'T0OTHERTEAM','U0CLIENT1','Different synthetic identity',now()); end $body$;
+set local role provena_worker;
+select is(private.load_slack_thread_context(pg_temp.k('slack-connection'),'C0SYNCH01','1700000000.000001','U0CLIENT1')->'actor',
+  'null'::jsonb,'ambiguous workspace matches never invent an author team');
 select is(private.load_submission_decision_card(pg_temp.k('sub-1')),
   jsonb_build_object('schemaVersion',1,'outcome','loaded','submissionId',pg_temp.k('sub-1'),
-    'decision',pg_temp.d('approve')->'decision','cardUpdatedAt',null,'noticeTs',null),
+    'decision',pg_temp.d('approve')->'decision','deciderUserId','U0CLIENT1','cardUpdatedAt',null,'noticeTs',null),
   'worker decision read reloads original history before a provider receipt exists');
 select is(private.mark_submission_decision_card_updated(pg_temp.k('sub-1'),
   (pg_temp.d('approve')#>>'{decision,id}')::uuid,'1999999999.000001','1700000002.000001','Synthetic approval notice.',now())->>'outcome',
@@ -452,7 +478,7 @@ select is(private.mark_submission_decision_card_updated(pg_temp.k('sub-1'),
   'conflict','receipt replay must preserve the original composer text');
 select is(private.load_submission_decision_card(pg_temp.k('sub-1')),
   jsonb_build_object('schemaVersion',1,'outcome','loaded','submissionId',pg_temp.k('sub-1'),
-    'decision',pg_temp.d('approve')->'decision','cardUpdatedAt',now(),'noticeTs','1700000002.000001'),
+    'decision',pg_temp.d('approve')->'decision','deciderUserId','U0CLIENT1','cardUpdatedAt',now(),'noticeTs','1700000002.000001'),
   'worker decision read returns the separately persisted exact provider receipt');
 select ok(exists(select 1 from jsonb_array_elements(private.list_slack_submission_threads(100,now())->'rows') row
   where row->>'submissionId'=pg_temp.k('sub-1')::text),'catch-up includes recently decided cards');
@@ -460,6 +486,13 @@ insert into tr values('poll-first',private.list_slack_submission_threads(1,now()
 insert into tr values('poll-second',private.list_slack_submission_threads(1,now()+interval '2 seconds'));
 select isnt(pg_temp.d('poll-first')#>>'{rows,0,submissionId}',pg_temp.d('poll-second')#>>'{rows,0,submissionId}',
   'successive bounded polls advance beyond the first thread');
+insert into tr values ('old-card-recovery',private.list_slack_submission_threads(100,now()+interval '14 days'));
+select ok(exists(select 1 from jsonb_array_elements(pg_temp.d('old-card-recovery')->'rows') row
+  where row->>'submissionId'=pg_temp.k('sub-2')::text),
+  'an old decided card without its update receipt remains recoverable');
+select ok(not exists(select 1 from jsonb_array_elements(pg_temp.d('old-card-recovery')->'rows') row
+  where row->>'submissionId'=pg_temp.k('sub-1')::text),
+  'an old decided card with its update receipt leaves the seven-day catch-up window');
 select throws_ok($$select private.list_slack_submission_threads(101,now())$$,'22023',null,'catch-up has a hard database bound');
 set local role provena_migrator;
 select is((select count(*)::integer from app.submission_decisions where submission_id=pg_temp.k('sub-1')),1,'only one original Approve exists');
@@ -503,6 +536,9 @@ select ok(exists(select 1 from app.operator_tasks where submission_id=pg_temp.k(
   'Pass attention stays open while correction raises the intro task');
 
 update app.slack_channels set status='revoked',retired_at=now() where id=pg_temp.du('st','slack_channel_id');
+set local role provena_worker;
+select is(private.load_slack_thread_context(pg_temp.k('slack-connection'),'C0SYNCH01','1700000000.000001',null)->>'outcome',
+  'matched','retired original cards still have a capture context');
 set local role provena_web;
 select is(private.authorize_slack_action(pg_temp.k('sub-4'),pg_temp.k('nonce-4'),'C0SYNCH01','T0CLIENT1','U0CLIENT1')->>'outcome',
   'ok','retiring the original channel does not invalidate its existing card');

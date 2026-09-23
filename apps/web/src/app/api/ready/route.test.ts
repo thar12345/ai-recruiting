@@ -523,6 +523,7 @@ function databaseHandle(
     markSubmissionDecisionCardUpdated: vi.fn(),
     listSlackSubmissionThreads: vi.fn(),
     loadSubmissionDecisionCard: vi.fn(),
+    loadSlackThreadContext: vi.fn(),
     raisePendingClientChaseTasks: vi.fn(),
     loadMemberSendingFacetsWithClientDecisions: vi.fn(),
     requestTriageReplySend: vi.fn(),

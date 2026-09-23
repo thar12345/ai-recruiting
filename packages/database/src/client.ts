@@ -2762,6 +2762,13 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return slackOperatorTasks.restoreOperatorTask(...arguments_);
     },
+    loadSlackThreadContext: async (
+      ...arguments_: Parameters<SlackThreadStore["loadSlackThreadContext"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackClientThreads.loadSlackThreadContext(...arguments_);
+    },
     loadSubmissionDecisionCard: async (
       ...arguments_: Parameters<SlackThreadStore["loadSubmissionDecisionCard"]>
     ) => {
