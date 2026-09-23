@@ -66,6 +66,23 @@ attempts, never an Inngest step retry), so a persisted step error can never
 carry a profile or a criterion's text. An outcome whose settlement is
 genuinely unknown is recorded as unknown, never replayed as if it had failed.
 
+**PRO-296 amendment (September 23, 2026): profile judgement uses a durable,
+closed retry budget.** This is a narrow exception for the existing F13
+judgement capability, not an expansion of Crust search or chat-tool retries.
+Each original cohort of at most twenty-five saved eligible results has at
+most three claimed model attempts per evaluation job, including attempts
+whose worker crashes or lease expires after dispatch. A token and lease fence
+each attempt; a replay cannot reset the count or call the model again under
+the old claim. Valid candidate evaluations from a partially invalid response
+are retained atomically with safe diagnostics and measured usage, and later
+claims contain only unresolved profiles. A structurally invalid or truncated
+response can spend the remaining bounded attempts. After exhaustion the run
+fails incomplete; only an explicit active-Member Retry scoring request starts
+a new bounded evaluation job against the same saved profiles and strategy.
+No repair calls Crust or enrichment, and no historical score, review decision
+or publication is rewritten. The same profile and criterion content controls
+on persisted step outputs and errors still apply.
+
 **One tool per capability, with its own per-turn cap enforced in code, not by
 the model.** Each of F8-F12 added exactly one function tool (`resolve`,
 `preview_people`, `explore_values`, `find_companies`) or one built-in tool
@@ -103,9 +120,9 @@ it records only what it can prove -- that a page was read.
   (twenty-five profiles, waves of four) independently of how many rows a run
   returns, so a 500-row run's worst case is a fixed multiple of a 100-row
   run's, not a new shape.
-- Nothing here authorizes retrying a paid call automatically in a future
-  change without a new ADR; "reconcile from evidence" and "retry the same
-  call" remain different operations everywhere this pattern appears.
+- Outside the exact F13 profile-judgement exception above, this ADR does not
+  authorize a new automatic paid-call retry policy; "reconcile from evidence"
+  and "retry the same call" remain different operations.
 - The approval-pointer shape means a lasting product decision (e.g. "approval
   survives a specific class of edit") is expressed as what counts as "the
   current version," not as a new boolean column.

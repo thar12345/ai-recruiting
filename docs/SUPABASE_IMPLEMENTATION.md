@@ -432,7 +432,7 @@ not weaken release verification.
 
 The checked maximum and both runtime minimums are `20260923140000`,
 SLK-09’s decision and thread contract revision. The database compatibility floor is
-`20260923041845`, PRO-295’s active-only Sourcing revision; later Slack
+`20260923073824`, the sourcing profile scoring revision; later Slack
 migrations preserve that floor. The four review migrations add protected reads
 (`20260921164625`), approval (`20260921200113`), rejection with feedback
 (`20260921221332`) and Skip/resume (`20260922004517`) in that order. Apply

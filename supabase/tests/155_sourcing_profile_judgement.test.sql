@@ -1,10 +1,8 @@
--- F13 (PRO-263): LLM-scored judgement criteria. Proves the five new
--- worker-only doors, the complete_sourcing_run/request_sourcing_run
--- evaluating branch, the single-statement match_rank rewrite, replay
--- safety, grants and the seeded prompt.
+-- F13 (PRO-263) with PRO-296 durable scoring: profile judgement remains
+-- run-pinned, complete coverage is required, and attempts settle atomically.
 begin;
 
-select plan(35);
+select plan(39);
 
 select ok(
   exists (
@@ -72,7 +70,7 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- Grants: worker-only for the five new doors
+-- Grants: worker-only scoring doors and no old settlement bypass
 -- ---------------------------------------------------------------------------
 
 select is(
@@ -93,13 +91,18 @@ select is(
     from (values
       ('begin_sourcing_run_evaluation', 'private.begin_sourcing_run_evaluation(uuid)'),
       ('begin_sourcing_judgement_batch', 'private.begin_sourcing_judgement_batch(uuid,integer)'),
-      ('complete_sourcing_judgement_batch', 'private.complete_sourcing_judgement_batch(uuid,uuid,jsonb,integer,integer,bigint)'),
-      ('fail_sourcing_judgement_batch', 'private.fail_sourcing_judgement_batch(uuid,uuid,text)'),
+      ('settle_sourcing_judgement_batch', 'private.settle_sourcing_judgement_batch(uuid,integer,uuid,uuid,jsonb,jsonb,text,boolean,integer,integer,bigint)'),
       ('finalize_sourcing_run_evaluation', 'private.finalize_sourcing_run_evaluation(uuid)')
     ) as function_row(function_name, signature)
   ),
-  'begin_sourcing_judgement_batch:false:true,begin_sourcing_run_evaluation:false:true,complete_sourcing_judgement_batch:false:true,fail_sourcing_judgement_batch:false:true,finalize_sourcing_run_evaluation:false:true',
-  'every new judgement door is worker-only'
+  'begin_sourcing_judgement_batch:false:true,begin_sourcing_run_evaluation:false:true,finalize_sourcing_run_evaluation:false:true,settle_sourcing_judgement_batch:false:true',
+  'every judgement scoring door is worker-only'
+);
+
+select ok(
+  pg_catalog.to_regprocedure('private.complete_sourcing_judgement_batch(uuid,uuid,jsonb,integer,integer,bigint)') is null
+  and pg_catalog.to_regprocedure('private.fail_sourcing_judgement_batch(uuid,uuid,text)') is null,
+  'old complete and fail doors cannot bypass token-bound atomic settlement'
 );
 
 select is(
@@ -307,11 +310,13 @@ select is(
   'no duplicate strategy_criteria row from the replayed begin call'
 );
 
-select outcome, ai_run_id, criteria_json, rows_json
+select outcome, ai_run_id, claim_token, attempt_number, criteria_json, rows_json
 from private.begin_sourcing_judgement_batch(:'s1_eval_job_id'::uuid, 0)
 \gset s1_batch_
 
 select is(:'s1_batch_outcome'::text, 'claimed', 'begin_sourcing_judgement_batch claims batch 0');
+select is(:'s1_batch_attempt_number'::integer,1,
+  'the durable first claim consumes exactly one attempt');
 select is(
   (select pg_catalog.jsonb_array_length(:'s1_batch_rows_json'::jsonb)),
   2,
@@ -339,29 +344,29 @@ select candidacy_id from app.sourcing_run_results where id = :'s1_row_b_result_i
 
 -- Row A (provider_rank 1, currently ahead) scores low; row B (provider_rank
 -- 2, currently behind) scores high -- finalize must swap their match_rank.
-select outcome, scored_count from private.complete_sourcing_judgement_batch(
-  :'s1_eval_job_id'::uuid, :'s1_batch_ai_run_id'::uuid,
-  format(
+select format(
     '[{"resultId":"%s","score":0,"tier":3,"rankingReason":"No payments evidence found.","thresholdsVersion":1,"assessments":[{"strategyCriterionId":"%s","outcome":"missed","scoreContribution":0,"explanation":"No mention of payments work in the profile."}]},{"resultId":"%s","score":100,"tier":1,"rankingReason":"Built payments infrastructure at two prior companies.","thresholdsVersion":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Led the payments platform build twice."}]}]',
     :'s1_row_a_result_id', :'s1_crit_criterion_id',
     :'s1_row_b_result_id', :'s1_crit_criterion_id'
-  )::jsonb,
-  50, 30, 0
+  )::jsonb as rows_json \gset s1_payload_
+select outcome, scored_count from private.settle_sourcing_judgement_batch(
+  :'s1_eval_job_id'::uuid,0,:'s1_batch_ai_run_id'::uuid,
+  :'s1_batch_claim_token'::uuid,:'s1_payload_rows_json'::jsonb,
+  '{"expectedCount":2,"validCount":2,"missingCount":0,"invalidCount":0,"reasons":{}}'::jsonb,
+  null,false,50,30,0
 ) \gset s1_complete_batch_
 
-select is(:'s1_complete_batch_outcome'::text || ':' || :'s1_complete_batch_scored_count'::integer, 'completed:2', 'complete_sourcing_judgement_batch scores both rows');
+select is(:'s1_complete_batch_outcome'::text || ':' || :'s1_complete_batch_scored_count'::integer, 'settled:2', 'atomic settlement scores both rows');
 
 -- Idempotent replay: the same ai_run_id, already succeeded, replays without
 -- writing a second evaluation.
-select outcome, scored_count from private.complete_sourcing_judgement_batch(
-  :'s1_eval_job_id'::uuid, :'s1_batch_ai_run_id'::uuid,
-  format(
-    '[{"resultId":"%s","score":0,"tier":3,"rankingReason":"No payments evidence found.","thresholdsVersion":1,"assessments":[{"strategyCriterionId":"%s","outcome":"missed","scoreContribution":0,"explanation":"No mention of payments work in the profile."}]}]',
-    :'s1_row_a_result_id', :'s1_crit_criterion_id'
-  )::jsonb,
-  50, 30, 0
+select outcome, scored_count from private.settle_sourcing_judgement_batch(
+  :'s1_eval_job_id'::uuid,0,:'s1_batch_ai_run_id'::uuid,
+  :'s1_batch_claim_token'::uuid,:'s1_payload_rows_json'::jsonb,
+  '{"expectedCount":2,"validCount":2,"missingCount":0,"invalidCount":0,"reasons":{}}'::jsonb,
+  null,false,50,30,0
 ) \gset s1_complete_batch_replay_
-select is(:'s1_complete_batch_replay_outcome'::text, 'replayed', 'a replayed complete_sourcing_judgement_batch call is idempotent');
+select is(:'s1_complete_batch_replay_outcome'::text, 'replayed', 'an exact settlement replay is idempotent');
 select is(
   (select pg_catalog.count(*)::integer from app.candidate_evaluations where sourcing_run_result_id in (:'s1_row_a_result_id'::uuid, :'s1_row_b_result_id'::uuid)),
   2,
@@ -408,8 +413,7 @@ select outcome from private.finalize_sourcing_run_evaluation(:'s1_eval_job_id'::
 select is(:'s1_finalize_replay_outcome'::text, 'replayed', 'finalize_sourcing_run_evaluation replays safely once the job has succeeded');
 
 -- ---------------------------------------------------------------------------
--- Scenario 2: a permanently failed batch leaves its row on its code score
--- and the run still completes.
+-- Scenario 2: a refused batch leaves the run visibly incomplete.
 -- ---------------------------------------------------------------------------
 
 select created.job_id, created.run_id from private.request_sourcing_run(
@@ -430,10 +434,14 @@ select is(:'s2_completed_outcome'::text, 'evaluating', 'scenario 2 also moves to
 
 select id as job_id from app.job_runs where job_type = 'evaluate-sourcing-run-v1' and idempotency_key = :'s2_run_id' \gset s2_eval_
 select outcome, batch_count from private.begin_sourcing_run_evaluation(:'s2_eval_job_id'::uuid) \gset s2_begin_run_
-select outcome, ai_run_id from private.begin_sourcing_judgement_batch(:'s2_eval_job_id'::uuid, 0) \gset s2_batch_
+select outcome, ai_run_id, claim_token from private.begin_sourcing_judgement_batch(:'s2_eval_job_id'::uuid, 0) \gset s2_batch_
 
-select outcome from private.fail_sourcing_judgement_batch(:'s2_eval_job_id'::uuid, :'s2_batch_ai_run_id'::uuid, 'provider_refused') \gset s2_fail_
-select is(:'s2_fail_outcome'::text, 'failed', 'fail_sourcing_judgement_batch settles the batch failed');
+select outcome from private.settle_sourcing_judgement_batch(
+  :'s2_eval_job_id'::uuid,0,:'s2_batch_ai_run_id'::uuid,
+  :'s2_batch_claim_token'::uuid,'[]'::jsonb,
+  '{"expectedCount":1,"validCount":0,"missingCount":1,"invalidCount":0,"reasons":{}}'::jsonb,
+  'provider_refused',false,0,0,0) \gset s2_fail_
+select is(:'s2_fail_outcome'::text, 'settled', 'a refused attempt settles its exact token');
 select is(
   (select status::text from app.ai_runs where id = :'s2_batch_ai_run_id'::uuid),
   'failed',
@@ -442,15 +450,22 @@ select is(
 select is(
   (select pg_catalog.count(*)::integer from app.candidate_evaluations ce join app.sourcing_run_results r on r.id = ce.sourcing_run_result_id where r.sourcing_run_id = :'s2_run_id'::uuid),
   0,
-  'fail_sourcing_judgement_batch writes no evaluation'
+  'refused settlement writes no evaluation'
 );
 
 -- Replaying fail on an already-failed AI run is a safe no-op.
-select outcome from private.fail_sourcing_judgement_batch(:'s2_eval_job_id'::uuid, :'s2_batch_ai_run_id'::uuid, 'provider_refused') \gset s2_fail_replay_
-select is(:'s2_fail_replay_outcome'::text, 'replayed', 'a replayed fail_sourcing_judgement_batch call is idempotent');
+select outcome from private.settle_sourcing_judgement_batch(
+  :'s2_eval_job_id'::uuid,0,:'s2_batch_ai_run_id'::uuid,
+  :'s2_batch_claim_token'::uuid,'[]'::jsonb,
+  '{"expectedCount":1,"validCount":0,"missingCount":1,"invalidCount":0,"reasons":{}}'::jsonb,
+  'provider_refused',false,0,0,0) \gset s2_fail_replay_
+select is(:'s2_fail_replay_outcome'::text, 'replayed', 'an exact failed settlement replay is idempotent');
 
 select outcome, scored_count from private.finalize_sourcing_run_evaluation(:'s2_eval_job_id'::uuid) \gset s2_finalize_
-select is(:'s2_finalize_outcome'::text || ':' || :'s2_finalize_scored_count'::integer, 'completed:0', 'the run still completes even though its only batch permanently failed');
+select is(:'s2_finalize_outcome'::text || ':' || :'s2_finalize_scored_count'::integer, 'failed:0', 'finalization refuses to complete an unscored eligible result');
+select is((select eligible_count::text||':'||scored_count::text||':'||missing_count::text
+  from private.sourcing_run_evaluation_coverage(:'s2_run_id'::uuid)),
+  '1:0:1','failed scoring preserves the exact missing result count');
 
 select is(
   (select match_score is null and match_rank = 1 from app.sourcing_run_results where sourcing_run_id = :'s2_run_id'::uuid),
@@ -478,6 +493,12 @@ select outcome from private.persist_sourcing_run_chunk(
 
 select outcome from private.complete_sourcing_run(:'s3_job_id'::uuid, :'s3_claim_claim_token'::uuid, 1, 0, null) \gset s3_completed_
 select is(:'s3_completed_outcome'::text, 'completed', 'a pinned version with no judgement criterion still completes directly, exactly as F6/F7 left it');
+select is((select ce.evaluation_kind||':'||ce.score::text||':'||ce.tier::text||':'||
+    (ce.ai_run_id is null)::text from app.candidate_evaluations ce
+    join app.sourcing_run_results rr on rr.id=ce.sourcing_run_result_id
+    where rr.sourcing_run_id=:'s3_run_id'::uuid),
+  'deterministic:0.0000:3:true',
+  'a signal-only score is persisted as deterministic evidence without an AI run');
 select ok(
   not exists (
     select 1 from app.job_runs
@@ -487,8 +508,8 @@ select ok(
 );
 
 -- ---------------------------------------------------------------------------
--- Scenario 4: stale-recovery. An evaluation job with no heartbeat for one
--- lease horizon is finalized as completed, not failed, by the next request.
+-- Scenario 4: a stale evaluation job is failed as incomplete before a new
+-- search can start. Its prior result never becomes a completed review run.
 -- ---------------------------------------------------------------------------
 
 select created.job_id, created.run_id from private.request_sourcing_run(
@@ -526,14 +547,14 @@ select is(:'s4_recovery_outcome'::text, 'created', 'a stale evaluation does not 
 
 select is(
   (select status::text from app.sourcing_runs where id = :'s4_run_id'::uuid),
-  'completed',
-  'the stale evaluation job is finalized as completed, never failed'
+  'failed',
+  'the stale evaluation remains failed while its result lacks scoring evidence'
 );
 
 select is(
   (select status::text from app.job_runs where id = :'s4_eval_job_id'::uuid),
-  'succeeded',
-  'the stale evaluation job itself settles succeeded'
+  'failed',
+  'the stale evaluation job itself settles failed'
 );
 
 select * from finish();

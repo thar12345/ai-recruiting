@@ -6,8 +6,7 @@ import {
   runSourcingJudgementBatchWithRetries,
   runSourcingRun,
   type CompleteSourcingChatTurnCommand,
-  type CompleteSourcingJudgementBatchCommand,
-  type FailSourcingJudgementBatchCommand,
+  type SettleSourcingJudgementBatchCommand,
   type SourcingChatAgentPort,
   type SourcingChatRecentTurn,
   type SourcingChatTurnClaim,
@@ -504,12 +503,14 @@ function createCanaryRunPort(
       });
     },
     requestSourcingRun: unreachable,
+    requestSourcingRunRescore: unreachable,
     rows: () => Object.freeze([...persisted]),
   };
 }
 
-function createCanaryRunEvaluationPort(
+export function createCanaryRunEvaluationPort(
   jobId: string,
+  runId: string,
   criteria: readonly SourcingJudgementBatchCriterion[],
   batches: readonly (readonly Readonly<{
     id: string;
@@ -517,11 +518,19 @@ function createCanaryRunEvaluationPort(
   }>[])[],
   prompt: SourcingCanaryPromptRow,
 ): SourcingRunEvaluationPort & {
-  readonly completions: () => readonly CompleteSourcingJudgementBatchCommand[];
-  readonly failures: () => readonly FailSourcingJudgementBatchCommand[];
+  readonly settlements: () => readonly SettleSourcingJudgementBatchCommand[];
 } {
-  const completions: CompleteSourcingJudgementBatchCommand[] = [];
-  const failures: FailSourcingJudgementBatchCommand[] = [];
+  const settlements: SettleSourcingJudgementBatchCommand[] = [];
+  const scored = new Set<string>();
+  const attempts = new Map<number, number>();
+  const claims = new Map<
+    number,
+    Readonly<{ aiRunId: string; claimToken: string }>
+  >();
+  const settledClaims = new Map<
+    string,
+    Readonly<{ command: string; scoredCount: number }>
+  >();
   return {
     beginSourcingJudgementBatch: async (command) => {
       if (command.jobId !== jobId) {
@@ -530,7 +539,22 @@ function createCanaryRunEvaluationPort(
       const batch = batches[command.batchIndex];
       if (batch === undefined)
         return Object.freeze({ outcome: "stale" as const });
-      const rows: SourcingJudgementBatchRow[] = batch.map((entry) =>
+      const unresolved = batch.filter((entry) => !scored.has(entry.id));
+      if (unresolved.length === 0) {
+        return Object.freeze({ outcome: "already_scored" as const });
+      }
+      if (claims.has(command.batchIndex)) {
+        return Object.freeze({ outcome: "busy" as const });
+      }
+      const attemptNumber = (attempts.get(command.batchIndex) ?? 0) + 1;
+      if (attemptNumber > 3) {
+        return Object.freeze({ outcome: "retry_exhausted" as const });
+      }
+      attempts.set(command.batchIndex, attemptNumber);
+      const aiRunId = randomUUID();
+      const claimToken = randomUUID();
+      claims.set(command.batchIndex, { aiRunId, claimToken });
+      const rows: SourcingJudgementBatchRow[] = unresolved.map((entry) =>
         Object.freeze({
           profileJson: entry.row.profileJson,
           resultId: entry.id,
@@ -538,7 +562,9 @@ function createCanaryRunEvaluationPort(
         }),
       );
       return Object.freeze({
-        aiRunId: randomUUID(),
+        aiRunId,
+        attemptNumber,
+        claimToken,
         criteria,
         model: prompt.model,
         outcome: "claimed" as const,
@@ -548,20 +574,91 @@ function createCanaryRunEvaluationPort(
       });
     },
     beginSourcingRunEvaluation: unreachable,
-    completeSourcingJudgementBatch: async (command) => {
-      completions.push(command);
+    settleSourcingJudgementBatch: async (command) => {
+      if (command.jobId !== jobId) {
+        return Object.freeze({ outcome: "stale" as const, scoredCount: null });
+      }
+      const key = `${command.batchIndex}:${command.aiRunId}:${command.claimToken}`;
+      const serialized = JSON.stringify(command);
+      const replay = settledClaims.get(key);
+      if (replay !== undefined) {
+        return Object.freeze({
+          outcome:
+            replay.command === serialized
+              ? ("replayed" as const)
+              : ("stale" as const),
+          scoredCount:
+            replay.command === serialized ? replay.scoredCount : null,
+        });
+      }
+      const claim = claims.get(command.batchIndex);
+      const batch = batches[command.batchIndex];
+      if (
+        claim === undefined ||
+        batch === undefined ||
+        claim.aiRunId !== command.aiRunId ||
+        claim.claimToken !== command.claimToken ||
+        command.diagnostics.expectedCount !==
+          batch.filter((entry) => !scored.has(entry.id)).length ||
+        command.diagnostics.validCount !== command.rows.length ||
+        command.diagnostics.missingCount !==
+          command.diagnostics.expectedCount - command.rows.length ||
+        (command.errorCode === null &&
+          command.diagnostics.missingCount !== 0) ||
+        new Set(command.rows.map((row) => row.resultId)).size !==
+          command.rows.length ||
+        command.rows.some(
+          (row) =>
+            !batch.some((entry) => entry.id === row.resultId) ||
+            scored.has(row.resultId),
+        )
+      ) {
+        return Object.freeze({ outcome: "stale" as const, scoredCount: null });
+      }
+      settlements.push(command);
+      for (const row of command.rows) scored.add(row.resultId);
+      claims.delete(command.batchIndex);
+      settledClaims.set(key, {
+        command: serialized,
+        scoredCount: command.rows.length,
+      });
       return Object.freeze({
-        outcome: "completed" as const,
+        outcome: "settled" as const,
         scoredCount: command.rows.length,
       });
     },
-    completions: () => Object.freeze([...completions]),
-    failSourcingJudgementBatch: async (command) => {
-      failures.push(command);
-      return Object.freeze({ outcome: "failed" as const });
+    settlements: () => Object.freeze([...settlements]),
+    finalizeSourcingRunEvaluation: async (requestedJobId) => {
+      if (requestedJobId !== jobId) {
+        return Object.freeze({
+          eligibleCount: null,
+          outcome: "not_found" as const,
+          runId: null,
+          scoredCount: null,
+        });
+      }
+      if (claims.size > 0) {
+        return Object.freeze({
+          eligibleCount: batches.reduce((sum, batch) => sum + batch.length, 0),
+          outcome: "busy" as const,
+          runId,
+          scoredCount: scored.size,
+        });
+      }
+      const eligibleCount = batches.reduce(
+        (sum, batch) => sum + batch.length,
+        0,
+      );
+      return Object.freeze({
+        eligibleCount,
+        outcome:
+          scored.size === eligibleCount
+            ? ("completed" as const)
+            : ("failed" as const),
+        runId,
+        scoredCount: scored.size,
+      });
     },
-    failures: () => Object.freeze([...failures]),
-    finalizeSourcingRunEvaluation: unreachable,
   };
 }
 
@@ -620,6 +717,7 @@ async function invokeRunCase(
   ];
   const evaluationPort = createCanaryRunEvaluationPort(
     jobId,
+    runId,
     criteria,
     batches,
     context.profileJudgementPrompt,
@@ -657,23 +755,28 @@ async function invokeRunCase(
     ),
   );
 
-  const completions = evaluationPort.completions();
-  const failures = evaluationPort.failures();
+  const settlements = evaluationPort.settlements();
+  const finalization =
+    await evaluationPort.finalizeSourcingRunEvaluation(jobId);
   const tierHistogram: Record<string, number> = {};
   let inputTokens = 0;
   let outputTokens = 0;
   let scoredCount = 0;
-  for (const completion of completions) {
-    inputTokens += completion.inputTokenCount;
-    outputTokens += completion.outputTokenCount;
-    for (const row of completion.rows) {
+  for (const settlement of settlements) {
+    inputTokens += settlement.inputTokenCount;
+    outputTokens += settlement.outputTokenCount;
+    for (const row of settlement.rows) {
       scoredCount += 1;
       const tierKey = String(row.tier);
       tierHistogram[tierKey] = (tierHistogram[tierKey] ?? 0) + 1;
     }
   }
 
-  const errorCategory = failures.length > 0 ? "provider_failure" : null;
+  const errorCategory =
+    finalization.outcome === "completed" &&
+    finalization.scoredCount === rows.length
+      ? null
+      : "provider_failure";
   return Object.freeze({
     crustCreditsUsed: (port.creditsUsedMilli() ?? 0) / 1000,
     errorCategory,
