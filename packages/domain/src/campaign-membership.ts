@@ -33,6 +33,7 @@ export const campaignPublicationExclusionReasons = Object.freeze([
   "suppressed",
   "already_published",
   "not_in_ready_pool",
+  "scoring_incomplete",
 ] as const);
 export type CampaignPublicationExclusionReason =
   (typeof campaignPublicationExclusionReasons)[number];

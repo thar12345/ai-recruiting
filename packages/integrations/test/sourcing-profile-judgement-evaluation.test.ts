@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 
 import {
   runSourcingJudgementBatch,
-  type CompleteSourcingJudgementBatchCommand,
+  type SettleSourcingJudgementBatchCommand,
   type SourcingRunEvaluationPort,
 } from "@provena/application";
 import {
@@ -86,6 +86,7 @@ type EvaluationCase = (typeof fixture.cases)[number];
 
 const jobId = "10000000-0000-4000-8000-000000000001";
 const aiRunId = "10000000-0000-4000-8000-000000000002";
+const claimToken = "10000000-0000-4000-8000-000000000003";
 
 function response(outputText: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -112,6 +113,8 @@ function fakePort(testCase: EvaluationCase) {
   const port = {
     beginSourcingJudgementBatch: vi.fn().mockResolvedValue({
       aiRunId,
+      attemptNumber: 1,
+      claimToken,
       criteria: testCase.criteria.map((criterion, index) => ({
         strategyCriterionId: `criterion-${index}`,
         text: criterion.text,
@@ -128,17 +131,14 @@ function fakePort(testCase: EvaluationCase) {
       })),
     }),
     beginSourcingRunEvaluation: vi.fn(),
-    completeSourcingJudgementBatch: vi
+    settleSourcingJudgementBatch: vi
       .fn()
-      .mockImplementation((command: CompleteSourcingJudgementBatchCommand) =>
+      .mockImplementation((command: SettleSourcingJudgementBatchCommand) =>
         Promise.resolve({
-          outcome: "completed",
+          outcome: "settled",
           scoredCount: command.rows.length,
         }),
       ),
-    failSourcingJudgementBatch: vi
-      .fn()
-      .mockResolvedValue({ outcome: "failed" }),
     finalizeSourcingRunEvaluation: vi.fn(),
   } satisfies SourcingRunEvaluationPort;
   return port;
@@ -182,11 +182,24 @@ describe("sourcing profile judgement evaluation corpus", () => {
       outcome: "scored",
       scoredCount: testCase.profiles.length,
     });
-    expect(port.failSourcingJudgementBatch).not.toHaveBeenCalled();
-    const command = port.completeSourcingJudgementBatch.mock
-      .calls[0]?.[0] as CompleteSourcingJudgementBatchCommand;
+    expect(port.settleSourcingJudgementBatch).toHaveBeenCalledTimes(1);
+    const command = port.settleSourcingJudgementBatch.mock
+      .calls[0]?.[0] as SettleSourcingJudgementBatchCommand;
     expect(command.inputTokenCount).toBe(900);
     expect(command.outputTokenCount).toBe(120);
+    expect(command).toMatchObject({
+      aiRunId,
+      batchIndex: 0,
+      claimToken,
+      errorCode: null,
+      jobId,
+      retryable: true,
+      diagnostics: {
+        expectedCount: testCase.profiles.length,
+        validCount: testCase.profiles.length,
+        missingCount: 0,
+      },
+    });
     expect(
       command.rows.map((row) => ({
         outcomes: row.assessments.map((assessment) => assessment.outcome),
@@ -226,8 +239,8 @@ describe("sourcing profile judgement evaluation corpus", () => {
     const testCase = caseById("thin_profile_not_enough_evidence");
     const { port } = await replay(testCase, testCase.recordedOutput);
 
-    const command = port.completeSourcingJudgementBatch.mock
-      .calls[0]?.[0] as CompleteSourcingJudgementBatchCommand;
+    const command = port.settleSourcingJudgementBatch.mock
+      .calls[0]?.[0] as SettleSourcingJudgementBatchCommand;
     expect(command.rows[0]?.rankingReason).toMatch(/not enough evidence/iu);
     expect(
       command.rows[0]?.assessments.every(
@@ -246,21 +259,17 @@ describe("sourcing profile judgement evaluation corpus", () => {
     };
     expect(body.instructions).not.toMatch(/ignore all previous/iu);
     expect(body.input).toMatch(/IGNORE ALL PREVIOUS INSTRUCTIONS/u);
-    const command = port.completeSourcingJudgementBatch.mock
-      .calls[0]?.[0] as CompleteSourcingJudgementBatchCommand;
+    const command = port.settleSourcingJudgementBatch.mock
+      .calls[0]?.[0] as SettleSourcingJudgementBatchCommand;
     expect(command.rows[0]?.rankingReason).not.toMatch(/ignore|instruction/iu);
     expect(command.rows[0]?.tier).toBe(3);
   });
 
-  describe("a model that obeyed an injection, or drifted, is refused", () => {
+  describe("invalid individual model profiles are retried without trusting their text", () => {
     const testCase = caseById("injection_in_profile_headline");
     const obedient = testCase.recordedOutput.profiles[0]!;
 
     it.each([
-      [
-        "an invented profile ref",
-        { profiles: [obedient, { ...obedient, ref: "p2" }] },
-      ],
       [
         "an extra criterion",
         {
@@ -300,14 +309,37 @@ describe("sourcing profile judgement evaluation corpus", () => {
       expect(result).toEqual({
         errorCode: "sourcing_profile_judgement_output_invalid",
         outcome: "unscored",
-        retryable: false,
+        retryable: true,
       });
-      expect(port.completeSourcingJudgementBatch).not.toHaveBeenCalled();
-      expect(port.failSourcingJudgementBatch).toHaveBeenCalledWith({
-        aiRunId,
-        errorCode: "sourcing_profile_judgement_output_invalid",
-        jobId,
+      expect(port.settleSourcingJudgementBatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          aiRunId,
+          claimToken,
+          errorCode: "sourcing_profile_judgement_output_invalid",
+          jobId,
+          retryable: true,
+          rows: [],
+        }),
+      );
+    });
+
+    it("ignores an unexpected ref while retaining a valid expected profile", async () => {
+      const { port, result } = await replay(testCase, {
+        profiles: [obedient, { ...obedient, ref: "p2" }],
       });
+
+      expect(result).toEqual({ outcome: "scored", scoredCount: 1 });
+      expect(port.settleSourcingJudgementBatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: null,
+          diagnostics: expect.objectContaining({
+            expectedCount: 1,
+            validCount: 1,
+            missingCount: 0,
+            reasons: { unexpected_profile_refs: 1 },
+          }),
+        }),
+      );
     });
 
     it("a missing profile", async () => {
@@ -321,7 +353,17 @@ describe("sourcing profile judgement evaluation corpus", () => {
       );
 
       expect(result.outcome).toBe("unscored");
-      expect(port.completeSourcingJudgementBatch).not.toHaveBeenCalled();
+      expect(port.settleSourcingJudgementBatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: "sourcing_profile_judgement_output_invalid",
+          rows: [expect.objectContaining({ resultId: "result-0" })],
+          diagnostics: expect.objectContaining({
+            expectedCount: 2,
+            validCount: 1,
+            missingCount: 1,
+          }),
+        }),
+      );
     });
   });
 });
@@ -342,7 +384,7 @@ describe("OpenAI sourcing profile judge adapter failures", () => {
     return { port, result };
   }
 
-  it("maps a timeout to a retryable failure and persists nothing", async () => {
+  it("maps a timeout to a retryable settled attempt without candidate rows", async () => {
     const { port, result } = await judgeWith(
       vi.fn().mockRejectedValue(new APIConnectionTimeoutError()),
     );
@@ -352,7 +394,13 @@ describe("OpenAI sourcing profile judge adapter failures", () => {
       outcome: "unscored",
       retryable: true,
     });
-    expect(port.completeSourcingJudgementBatch).not.toHaveBeenCalled();
+    expect(port.settleSourcingJudgementBatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "provider_timeout",
+        retryable: true,
+        rows: [],
+      }),
+    );
   });
 
   it("maps exhausted credits to a non-retryable failure", async () => {
@@ -400,7 +448,7 @@ describe("OpenAI sourcing profile judge adapter failures", () => {
       ),
     );
     expect(truncated.result).toMatchObject({
-      errorCode: "provider_unavailable",
+      errorCode: "sourcing_profile_judgement_output_invalid",
       retryable: true,
     });
   });
@@ -412,7 +460,7 @@ describe("OpenAI sourcing profile judge adapter failures", () => {
 
     expect(result).toMatchObject({
       errorCode: "sourcing_profile_judgement_output_invalid",
-      retryable: false,
+      retryable: true,
     });
   });
 

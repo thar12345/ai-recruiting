@@ -1,21 +1,83 @@
-/**
- * The identity-stripped, model-facing profile projection F9's
- * `preview_people` tool introduced (`sourcing-chat-tools.ts`) and F13's
- * profile judge reuses for the same reason: display-neutral fields only --
- * never a name, LinkedIn URL, photo or provider id (owner decision).
- * `profileJson` schema v2 is exactly `sourcing-run-normalizer.ts`'s own
- * reading, so these keys already exclude every identity field.
- */
+import { partialDateDayBounds } from "@provena/domain";
+import type { PartialCalendarDate } from "@provena/domain";
+
+/** The identity-stripped profile shape shared by `preview_people` and the
+ * profile judge. Every nested object is reconstructed so future snapshot
+ * display fields cannot silently become model input. */
 export function toModelPreviewSample(
   profileJson: Record<string, unknown>,
 ): unknown {
   return {
-    currentCompanyName: profileJson.currentCompanyName ?? null,
-    currentEmployment: profileJson.currentEmployment ?? [],
-    currentTitle: profileJson.currentTitle ?? null,
-    headline: profileJson.headline ?? null,
-    location: profileJson.location ?? null,
-    pastEmployment: profileJson.pastEmployment ?? [],
-    schools: profileJson.schools ?? [],
+    currentCompanyName: text(profileJson.currentCompanyName, 300),
+    currentEmployment: employment(profileJson.currentEmployment),
+    currentTitle: text(profileJson.currentTitle, 300),
+    headline: text(profileJson.headline, 500),
+    location: text(profileJson.location, 300),
+    pastEmployment: employment(profileJson.pastEmployment),
+    schools: education(profileJson.schools),
   };
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown, maximum: number): string | null {
+  return typeof value === "string" && value.length <= maximum ? value : null;
+}
+
+function companyId(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value
+    : null;
+}
+
+function date(value: unknown): PartialCalendarDate | null {
+  if (!record(value)) return null;
+  if (
+    value.precision !== "day" &&
+    value.precision !== "month" &&
+    value.precision !== "year"
+  ) {
+    return null;
+  }
+  if (typeof value.value !== "string") return null;
+  const candidate: PartialCalendarDate = {
+    precision: value.precision,
+    value: value.value,
+  };
+  return partialDateDayBounds(candidate) === null ? null : candidate;
+}
+
+function employment(value: unknown): readonly unknown[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .slice(0, 10)
+    .filter(record)
+    .map((entry) => ({
+      companyId: companyId(entry.companyId),
+      employerName: text(entry.employerName, 300),
+      endDate: date(entry.endDate),
+      startDate: date(entry.startDate),
+      title: text(entry.title, 300),
+    }));
+}
+
+function education(value: unknown): readonly unknown[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .slice(0, 10)
+    .filter(record)
+    .flatMap((entry) => {
+      const name = text(entry.name ?? entry.school, 300);
+      return name === null
+        ? []
+        : [
+            {
+              endDate: date(entry.endDate),
+              name,
+              startDate: date(entry.startDate),
+            },
+          ];
+    });
 }

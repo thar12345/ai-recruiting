@@ -1,6 +1,11 @@
 import "server-only";
 
 export {
+  createCandidateReviewRepository,
+  type CandidateReviewQueryExecutor,
+} from "./candidate-review-repository.ts";
+
+export {
   createLocalOutreachAcceptanceRepository,
   LocalOutreachAcceptanceRepositoryError,
   type CreateLocalOutreachAcceptanceRunInput,

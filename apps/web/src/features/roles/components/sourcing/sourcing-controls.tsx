@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useId, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import {
@@ -8,6 +8,7 @@ import {
   CheckIcon,
   CircleAlertIcon,
   PlayIcon,
+  PowerIcon,
   Undo2Icon,
 } from "lucide-react";
 
@@ -29,13 +30,16 @@ import {
 } from "@provena/contracts";
 
 import {
+  activateRoleForSourcingAction,
   runSourcingSearchAction,
   setSourcingStrategyApprovalAction,
 } from "@/features/roles/sourcing-actions";
 import {
+  idleSourcingActivationActionState,
   idleSourcingApprovalActionState,
   idleSourcingRunActionState,
   type SourcingApprovalActionState,
+  type SourcingActivationActionState,
   type SourcingRunActionState,
 } from "@/features/roles/sourcing-action-state";
 import type {
@@ -45,6 +49,7 @@ import type {
   SourcingUndoBlockedReason,
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
+import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 
 const pollIntervalMilliseconds = 2_000;
 const maximumPollTicks = 90;
@@ -189,7 +194,9 @@ const runFailureKeys = {
   provider_response_invalid: "providerResponseInvalid",
   provider_timeout: "providerTimeout",
   provider_unavailable: "providerUnavailable",
+  role_inactive: "roleInactive",
   sourcing_run_spec_invalid: "sourcingRunSpecInvalid",
+  sourcing_scoring_incomplete: "sourcingScoringIncomplete",
   sourcing_search_outcome_unknown: "sourcingSearchOutcomeUnknown",
   workflow_retries_exhausted: "workflowRetriesExhausted",
 } as const;
@@ -233,6 +240,165 @@ function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
   }
 }
 
+const activationReasonKeys = {
+  ready: "ready",
+  active: "active",
+  role_inactive: "roleInactive",
+  company_inactive: "companyInactive",
+  time_zone_missing: "timeZoneMissing",
+  role_brain_not_approved: "roleBrainNotApproved",
+  strategy_not_approved: "strategyNotApproved",
+  strategy_empty: "strategyEmpty",
+} as const;
+
+const activationErrorKeys = {
+  "invalid-request": "invalidRequest",
+  conflict: "conflict",
+  "not-found": "notFound",
+  "role-inactive": "roleInactive",
+  "company-inactive": "companyInactive",
+  "time-zone-missing": "timeZoneMissing",
+  "role-brain-not-approved": "roleBrainNotApproved",
+  "strategy-not-approved": "strategyNotApproved",
+  "strategy-empty": "strategyEmpty",
+  unavailable: "unavailable",
+} as const;
+
+function ActivationFeedback({
+  id,
+  state,
+  t,
+}: Readonly<{
+  id: string;
+  state: SourcingActivationActionState;
+  t: Translate;
+}>) {
+  if (state.status === "idle") return null;
+  if (state.status === "success") {
+    return (
+      <div className="px-4 pb-4">
+        <Alert aria-live="polite" id={id} role="status" variant="success">
+          <AlertDescription>{t("activation.success")}</AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+  return (
+    <div className="px-4 pb-4">
+      <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+        <AlertDescription>
+          {t(`activation.error.${activationErrorKeys[state.code]}`)}
+        </AlertDescription>
+      </Alert>
+    </div>
+  );
+}
+
+function SourcingActivationControl({
+  activation,
+}: Readonly<{ activation: SourcingActivationData }>) {
+  const t = useTranslations("Product.Role.sourcing");
+  const reasonId = useId();
+  const feedbackId = useId();
+  const requestKey = useRef<{ fence: string; key: string } | null>(null);
+  const [state, formAction, pending] = useActionState(
+    (previous: SourcingActivationActionState, formData: FormData) => {
+      const fence = [
+        "roleId",
+        "roleLockVersion",
+        "timeZone",
+        "companyId",
+        "roleBrainVersionId",
+        "companyBrainVersionId",
+        "strategyId",
+        "strategyVersionId",
+        "strategyLockVersion",
+      ]
+        .map((name) => formData.get(name))
+        .join("|");
+      if (requestKey.current?.fence !== fence) {
+        requestKey.current = { fence, key: crypto.randomUUID() };
+      }
+      formData.set("idempotencyKey", requestKey.current.key);
+      return activateRoleForSourcingAction(previous, formData);
+    },
+    idleSourcingActivationActionState,
+  );
+  const view = activation.status === "ready" ? activation.view : null;
+  const canActivate =
+    view?.readiness === "ready" &&
+    view.roleStatus === "draft" &&
+    view.timeZone !== null &&
+    view.roleBrainVersionId !== null &&
+    view.strategyId !== null &&
+    view.strategyVersionId !== null &&
+    view.strategyLockVersion !== null;
+  const reason =
+    view === null
+      ? t("activation.unavailable")
+      : t(`activation.reason.${activationReasonKeys[view.readiness]}`);
+  return (
+    <>
+      <form action={formAction} aria-busy={pending}>
+        <input name="roleId" type="hidden" value={view?.roleId ?? ""} />
+        <input
+          name="roleLockVersion"
+          type="hidden"
+          value={view?.roleLockVersion ?? ""}
+        />
+        <input name="timeZone" type="hidden" value={view?.timeZone ?? ""} />
+        <input name="companyId" type="hidden" value={view?.companyId ?? ""} />
+        <input
+          name="roleBrainVersionId"
+          type="hidden"
+          value={view?.roleBrainVersionId ?? ""}
+        />
+        <input
+          name="companyBrainVersionId"
+          type="hidden"
+          value={view?.companyBrainVersionId ?? ""}
+        />
+        <input name="strategyId" type="hidden" value={view?.strategyId ?? ""} />
+        <input
+          name="strategyVersionId"
+          type="hidden"
+          value={view?.strategyVersionId ?? ""}
+        />
+        <input
+          name="strategyLockVersion"
+          type="hidden"
+          value={view?.strategyLockVersion ?? ""}
+        />
+        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h2 className="type-card-title">{t("activation.title")}</h2>
+            <p className="type-caption text-muted-foreground" id={reasonId}>
+              {reason}
+            </p>
+            {view?.timeZone ? (
+              <p className="type-caption text-muted-foreground">
+                {t("activation.timeZone", { timeZone: view.timeZone })}
+              </p>
+            ) : null}
+          </div>
+          {view?.roleStatus === "active" ? null : (
+            <Button
+              aria-describedby={reasonId}
+              disabled={!canActivate || pending}
+              type="submit"
+            >
+              <PowerIcon aria-hidden="true" data-icon="inline-start" />
+              {pending ? t("activation.pending") : t("activation.activate")}
+            </Button>
+          )}
+        </div>
+      </form>
+      <ActivationFeedback id={feedbackId} state={state} t={t} />
+      <Separator />
+    </>
+  );
+}
+
 /**
  * The Run row's caption when no run has ever been requested: the same
  * blocked reason the button itself is disabled for, or a non-breaking space
@@ -259,9 +425,14 @@ function runReadyLineText(
  * settles without a manual reload.
  */
 export function SourcingControls({
+  activation,
   archived,
   view,
-}: Readonly<{ archived: boolean; view: SourcingWorkspaceView }>) {
+}: Readonly<{
+  activation: SourcingActivationData;
+  archived: boolean;
+  view: SourcingWorkspaceView;
+}>) {
   const t = useTranslations("Product.Role.sourcing");
   const format = useFormatter();
   const router = useRouter();
@@ -284,6 +455,10 @@ export function SourcingControls({
     },
     idleSourcingRunActionState,
   );
+  const roleActive =
+    activation.status === "ready" &&
+    activation.view.roleStatus === "active" &&
+    activation.view.readiness === "active";
 
   // The request action refreshes the route once it queues the run, but the
   // worker settles it later. Keep polling while it is active and the tab is
@@ -416,6 +591,8 @@ export function SourcingControls({
 
       <Separator />
 
+      <SourcingActivationControl activation={activation} />
+
       <form action={runFormAction} aria-busy={isRunPending}>
         <input name="roleId" type="hidden" value={view.roleId} />
         <input name="batchSize" type="hidden" value={batchSize} />
@@ -424,9 +601,11 @@ export function SourcingControls({
           <div className="flex min-w-0 flex-col gap-0.5">
             <h2 className="type-card-title">{t("run.title")}</h2>
             <p className="type-caption text-muted-foreground" id={runReasonId}>
-              {view.latestRun === null
-                ? runReadyLineText(t, archived, view.runBlockedReason)
-                : runStatusText(t, view.latestRun)}
+              {!roleActive
+                ? t("run.roleInactive")
+                : view.latestRun === null
+                  ? runReadyLineText(t, archived, view.runBlockedReason)
+                  : runStatusText(t, view.latestRun)}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -457,6 +636,7 @@ export function SourcingControls({
                 isRunPending ||
                 view.runActive ||
                 archived ||
+                !roleActive ||
                 view.runBlockedReason !== null
               }
               type="submit"

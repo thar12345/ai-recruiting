@@ -1,10 +1,8 @@
 import type {
   BeginSourcingJudgementBatchPortResult,
   BeginSourcingRunEvaluationPortResult,
-  CompleteSourcingJudgementBatchCommand,
-  CompleteSourcingJudgementBatchPortResult,
-  FailSourcingJudgementBatchCommand,
-  FailSourcingJudgementBatchPortResult,
+  SettleSourcingJudgementBatchCommand,
+  SettleSourcingJudgementBatchPortResult,
   FinalizeSourcingRunEvaluationPortResult,
   SourcingJudgementBatchCriterion,
   SourcingJudgementBatchRow,
@@ -130,6 +128,7 @@ const beginRunSettledOutcomes: ReadonlySet<string> = new Set([
   "already_settled",
   "not_found",
   "stale",
+  "role_inactive",
 ]);
 
 function mapBeginRun(value: unknown): BeginSourcingRunEvaluationPortResult {
@@ -143,7 +142,8 @@ function mapBeginRun(value: unknown): BeginSourcingRunEvaluationPortResult {
     beginRunSettledOutcomes.has(row.outcome)
   ) {
     return Object.freeze({
-      outcome: row.outcome as "already_settled" | "not_found" | "stale",
+      outcome: row.outcome as
+        "already_settled" | "not_found" | "stale" | "role_inactive",
     });
   }
   if (
@@ -166,6 +166,8 @@ function mapBeginRun(value: unknown): BeginSourcingRunEvaluationPortResult {
 
 const beginBatchKeys = [
   "aiRunId",
+  "claimToken",
+  "attemptNumber",
   "criteriaJson",
   "model",
   "outcome",
@@ -176,8 +178,11 @@ const beginBatchKeys = [
 
 const beginBatchSettledOutcomes: ReadonlySet<string> = new Set([
   "already_scored",
+  "busy",
+  "retry_exhausted",
   "prompt_unavailable",
   "stale",
+  "role_inactive",
 ]);
 
 function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
@@ -191,7 +196,13 @@ function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
     beginBatchSettledOutcomes.has(row.outcome)
   ) {
     return Object.freeze({
-      outcome: row.outcome as "already_scored" | "prompt_unavailable" | "stale",
+      outcome: row.outcome as
+        | "already_scored"
+        | "busy"
+        | "retry_exhausted"
+        | "prompt_unavailable"
+        | "stale"
+        | "role_inactive",
     });
   }
   if (
@@ -204,11 +215,20 @@ function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
     throw new Error("Invalid sourcing judgement batch begin result.");
   }
   const aiRunId = readUuid(row.aiRunId);
-  if (aiRunId === null) {
+  const claimToken = readUuid(row.claimToken);
+  if (
+    aiRunId === null ||
+    claimToken === null ||
+    !Number.isSafeInteger(row.attemptNumber) ||
+    (row.attemptNumber as number) < 1 ||
+    (row.attemptNumber as number) > 3
+  ) {
     throw new Error("Invalid sourcing judgement batch begin result.");
   }
   return Object.freeze({
     aiRunId,
+    attemptNumber: row.attemptNumber as number,
+    claimToken,
     criteria: readCriteria(row.criteriaJson),
     model: row.model,
     outcome: "claimed" as const,
@@ -220,16 +240,16 @@ function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
 
 const completeBatchKeys = ["outcome", "scoredCount"] as const;
 
-function mapCompleteBatch(
+function mapSettleBatch(
   value: unknown,
-): CompleteSourcingJudgementBatchPortResult {
+): SettleSourcingJudgementBatchPortResult {
   const rows = exactRows(value, completeBatchKeys);
   if (rows === null || rows.length !== 1) {
     throw new Error("Invalid sourcing judgement batch completion result.");
   }
   const row = rows[0]!;
   if (
-    row.outcome !== "completed" &&
+    row.outcome !== "settled" &&
     row.outcome !== "not_found" &&
     row.outcome !== "replayed" &&
     row.outcome !== "stale"
@@ -240,24 +260,6 @@ function mapCompleteBatch(
     outcome: row.outcome,
     scoredCount: typeof row.scoredCount === "number" ? row.scoredCount : null,
   });
-}
-
-function mapOutcomeOnly<T extends string>(
-  value: unknown,
-  allowed: readonly T[],
-): T {
-  const rows = exactRows(value, ["outcome"]);
-  if (rows === null || rows.length !== 1) {
-    throw new Error("Invalid sourcing judgement batch command result.");
-  }
-  const outcome = rows[0]!.outcome;
-  if (
-    typeof outcome !== "string" ||
-    !(allowed as readonly string[]).includes(outcome)
-  ) {
-    throw new Error("Invalid sourcing judgement batch command result.");
-  }
-  return outcome as T;
 }
 
 const finalizeKeys = [
@@ -276,8 +278,11 @@ function mapFinalize(value: unknown): FinalizeSourcingRunEvaluationPortResult {
   if (
     row.outcome !== "already_settled" &&
     row.outcome !== "completed" &&
+    row.outcome !== "failed" &&
+    row.outcome !== "busy" &&
     row.outcome !== "not_found" &&
-    row.outcome !== "replayed"
+    row.outcome !== "replayed" &&
+    row.outcome !== "role_inactive"
   ) {
     throw new Error("Invalid sourcing run evaluation finalize result.");
   }
@@ -326,6 +331,7 @@ export function createSourcingRunEvaluationRepository(
         }
         const rows = await execute`
           select outcome, ai_run_id as "aiRunId",
+            claim_token as "claimToken", attempt_number as "attemptNumber",
             prompt_template as "promptTemplate",
             output_schema_json as "outputSchemaJson", model,
             criteria_json as "criteriaJson", rows_json as "rowsJson"
@@ -338,16 +344,19 @@ export function createSourcingRunEvaluationRepository(
         throw createError();
       }
     },
-    async completeSourcingJudgementBatch(
-      command: CompleteSourcingJudgementBatchCommand,
+    async settleSourcingJudgementBatch(
+      command: SettleSourcingJudgementBatchCommand,
     ) {
       try {
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
+        const claimToken = normalizeUuid(command.claimToken);
         if (
           jobId === null ||
           aiRunId === null ||
-          command.rows.length === 0 ||
+          claimToken === null ||
+          !Number.isSafeInteger(command.batchIndex) ||
+          command.batchIndex < 0 ||
           command.rows.length > 25 ||
           !Number.isSafeInteger(command.inputTokenCount) ||
           command.inputTokenCount < 0 ||
@@ -363,42 +372,21 @@ export function createSourcingRunEvaluationRepository(
         }
         const rows = await execute`
           select outcome, scored_count as "scoredCount"
-          from private.complete_sourcing_judgement_batch(
-            ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
+          from private.settle_sourcing_judgement_batch(
+            ${jobId}::pg_catalog.uuid,
+            ${command.batchIndex}::pg_catalog.int4,
+            ${aiRunId}::pg_catalog.uuid,
+            ${claimToken}::pg_catalog.uuid,
             ${JSON.stringify(command.rows)}::pg_catalog.jsonb,
+            ${JSON.stringify(command.diagnostics)}::pg_catalog.jsonb,
+            ${command.errorCode}::pg_catalog.text,
+            ${command.retryable}::pg_catalog.bool,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
             ${command.costMinor}::pg_catalog.int8
           )
         `;
-        return mapCompleteBatch(rows);
-      } catch {
-        throw createError();
-      }
-    },
-    async failSourcingJudgementBatch(
-      command: FailSourcingJudgementBatchCommand,
-    ) {
-      try {
-        const jobId = normalizeUuid(command.jobId);
-        const aiRunId = normalizeUuid(command.aiRunId);
-        if (jobId === null || aiRunId === null) {
-          return Object.freeze({ outcome: "not_found" as const });
-        }
-        const rows = await execute`
-          select outcome from private.fail_sourcing_judgement_batch(
-            ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
-            ${command.errorCode}::pg_catalog.text
-          )
-        `;
-        return Object.freeze({
-          outcome: mapOutcomeOnly(rows, [
-            "failed",
-            "not_found",
-            "replayed",
-            "stale",
-          ]),
-        } satisfies FailSourcingJudgementBatchPortResult);
+        return mapSettleBatch(rows);
       } catch {
         throw createError();
       }

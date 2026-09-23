@@ -67,6 +67,7 @@ function database(): SourcingRunPort {
       persistedCount: 2,
     }),
     requestSourcingRun: vi.fn(),
+    requestSourcingRunRescore: vi.fn(),
   };
 }
 
@@ -175,6 +176,7 @@ describe("execute-sourcing-run-v1", () => {
     ["busy"],
     ["abandoned"],
     ["rate_limited"],
+    ["role_inactive"],
   ] as const)(
     "returns %s without calling the search adapter",
     async (outcome) => {
