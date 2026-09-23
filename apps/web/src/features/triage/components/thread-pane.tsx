@@ -580,6 +580,14 @@ function ReadyThread({
       {footer.kind === "unmatched" ? null : (
         <ActionRow
           footer={footer}
+          awaitingClientDelivery={
+            model.clientDelivery?.status === "ready"
+              ? model.clientDelivery.delivery !== null &&
+                ["awaiting_delivery", "posting", "post_failed"].includes(
+                  model.clientDelivery.delivery.status,
+                )
+              : model.clientDelivery?.status !== "unavailable"
+          }
           onDecide={decide}
           onReload={reload}
           onReply={openReply}

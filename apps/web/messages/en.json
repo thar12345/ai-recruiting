@@ -3235,6 +3235,8 @@
           "no_inbound_to_answer": "Reply is off: there is no reply here to answer."
         },
         "reload": "Reload",
+        "submittedReceipt": "Submitted by {name} · {date}",
+        "submittedReceiptNoDate": "Submitted by {name}",
         "closed": {
           "submitted": "Submitted by {name} · {date} · awaiting client delivery",
           "declined": "Declined by {name} · {date}",
