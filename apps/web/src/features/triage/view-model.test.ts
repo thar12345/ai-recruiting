@@ -36,6 +36,7 @@ const sendId = "c0000000-0000-4000-8000-0000000000aa";
 /** The action row of a thread a reply can be sent from. */
 const replyReady = Object.freeze({
   latestReplySend: null,
+  introSendEligible: false,
   mailboxUsable: true,
   providerConnected: true,
   recipientSuppressed: false,
@@ -62,6 +63,7 @@ function send(
   return {
     ambiguous: false,
     bodyText: null,
+    isIntro: false,
     createdAt: generatedAt,
     errorCode: null,
     live: false,
@@ -106,6 +108,7 @@ function thread(
     },
     actionRow: {
       latestReplySend: null,
+      introSendEligible: false,
       mailboxUsable: null,
       providerConnected: null,
       recipientSuppressed: null,
@@ -121,6 +124,8 @@ function thread(
       unmatchedLinking: false,
     },
     candidacyId: "c0000000-0000-4000-8000-000000000001",
+    roleSchedulingUrl: null,
+    introSentAt: null,
     candidate: {
       currentCompanyName: "Plaid",
       currentTitle: "SDR II",

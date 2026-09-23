@@ -216,15 +216,19 @@ describe("sourcingRunBatchSizeSchema", () => {
 });
 
 describe("sourcingRunFailFunctionCodes", () => {
-  it("excludes the two codes written only by protected settlement paths", () => {
+  it("excludes codes written only by protected settlement paths", () => {
     expect(sourcingRunFailFunctionCodes).not.toContain(
       "workflow_retries_exhausted",
     );
     expect(sourcingRunFailFunctionCodes).not.toContain("role_inactive");
+    expect(sourcingRunFailFunctionCodes).not.toContain(
+      "sourcing_scoring_incomplete",
+    );
     expect(sourcingRunFailureCodes).toContain("workflow_retries_exhausted");
     expect(sourcingRunFailureCodes).toContain("role_inactive");
+    expect(sourcingRunFailureCodes).toContain("sourcing_scoring_incomplete");
     expect(sourcingRunFailFunctionCodes.length).toBe(
-      sourcingRunFailureCodes.length - 2,
+      sourcingRunFailureCodes.length - 3,
     );
   });
 });

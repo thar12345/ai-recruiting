@@ -186,6 +186,7 @@ describe("requestTriageReplySend", () => {
       "Happy to share more about the team.",
       ids.draft,
       true,
+      false,
     ]);
   });
 
@@ -313,6 +314,7 @@ const emptyClaim = {
   companyId: null,
   companyName: null,
   conversationId: null,
+  isIntro: null,
   leaseExpiresAt: null,
   mailboxAddress: null,
   outcome: "not_found",
@@ -334,6 +336,7 @@ const claimed = {
   companyId: ids.company,
   companyName: "Warp",
   conversationId: ids.conversation,
+  isIntro: false,
   leaseExpiresAt: lease,
   mailboxAddress: "sam@warp-talent.example",
   outcome: "claimed",
@@ -362,6 +365,7 @@ describe("claimTriageReplySend", () => {
         companyId: ids.company,
         companyName: "Warp",
         conversationId: ids.conversation,
+        isIntro: false,
         leaseExpiresAt: lease.toISOString(),
         mailboxAddress: "sam@warp-talent.example",
         replyToExternalEmailId: "instantly-email-1",
@@ -374,7 +378,7 @@ describe("claimTriageReplySend", () => {
       outcome: "claimed",
     });
     expect(sql(execute)).toContain("from private.claim_triage_reply_send(");
-    expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([ids.send]);
+    expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([ids.send, ids.send]);
   });
 
   it.each([
@@ -931,6 +935,7 @@ describe("reconciliation", () => {
   const due = {
     ambiguousAt: new Date("2026-09-17T09:40:00.000Z"),
     bodyText: "Happy to share more.",
+    isIntro: false,
     companyName: "Warp",
     expectedProviderThreadId: null,
     mailboxAddress: "sam@warp-talent.example",
@@ -953,6 +958,7 @@ describe("reconciliation", () => {
       {
         ambiguousAt: "2026-09-17T09:40:00.000Z",
         bodyText: "Happy to share more.",
+        isIntro: false,
         companyName: "Warp",
         expectedProviderThreadId: null,
         mailboxAddress: "sam@warp-talent.example",
@@ -965,6 +971,9 @@ describe("reconciliation", () => {
       },
     ]);
     expect(execute.mock.calls[0]?.slice(1)).toStrictEqual([now, 50]);
+    expect(sql(execute)).toContain(
+      'private.triage_reply_send_is_intro(send_id) as "isIntro"',
+    );
   });
 
   it.each([0, 51, 1.5])(

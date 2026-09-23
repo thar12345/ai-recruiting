@@ -529,6 +529,7 @@ function thread(overrides: Record<string, unknown> = {}) {
     },
     actionRow: {
       latestReplySend: null,
+      introSendEligible: false,
       mailboxUsable: true,
       providerConnected: true,
       recipientSuppressed: false,
@@ -616,6 +617,8 @@ function thread(overrides: Record<string, unknown> = {}) {
     receivingMailboxAddress: null,
     roleId: ids.role,
     roleTitle: "Staff Platform Engineer",
+    roleSchedulingUrl: "https://cal.example/sam",
+    introSentAt: null,
     sequence: {
       heldRoles: [{ roleId: ids.second, roleTitle: "Data Engineer" }],
       stoppedAt: at,
@@ -642,6 +645,7 @@ const queuedSend = {
   bodyText: null,
   createdAt: at,
   errorCode: null,
+  isIntro: false,
   live: true,
   onThisThread: true,
   sendId: ids.conversation,
@@ -746,6 +750,7 @@ describe("loadTriageThread", () => {
           candidate: null,
           actionRow: {
             latestReplySend: null,
+            introSendEligible: false,
             mailboxUsable: null,
             providerConnected: null,
             recipientSuppressed: null,

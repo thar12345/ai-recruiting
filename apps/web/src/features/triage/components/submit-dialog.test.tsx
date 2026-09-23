@@ -77,6 +77,7 @@ function thread(triageLockVersion = 4): TriageThreadView {
     acknowledgement: { handoffState: null, outcome: null, refused: false },
     actionRow: {
       latestReplySend: null,
+      introSendEligible: false,
       mailboxUsable: null,
       providerConnected: null,
       recipientSuppressed: null,
@@ -92,6 +93,8 @@ function thread(triageLockVersion = 4): TriageThreadView {
       unmatchedLinking: true,
     },
     candidacyId: "c0000000-0000-4000-8000-000000000001",
+    roleSchedulingUrl: null,
+    introSentAt: null,
     candidate: {
       currentCompanyName: "Plaid",
       currentTitle: "SDR II",

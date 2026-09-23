@@ -575,6 +575,34 @@ describe("SourcingControls Run", () => {
     expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
   });
 
+  it("directs a failed scoring run to retry its saved results", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: "2026-09-23T09:10:00.000Z",
+            createdAt: "2026-09-23T09:05:00.000Z",
+            failureCode: "sourcing_scoring_incomplete",
+            id: "44444444-4444-4444-8444-444444444444",
+            netNewCount: 2,
+            returnedCount: 2,
+            runNumber: 1,
+            status: "failed" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Candidate scoring did not finish. Review the saved results and retry scoring there.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("falls back to the generic failure reason for an unrecognised code", () => {
     renderWithIntl(
       <SourcingControls

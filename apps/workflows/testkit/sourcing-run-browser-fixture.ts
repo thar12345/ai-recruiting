@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { SourcingProfileJudgePort } from "@provena/application";
 import { createDatabase } from "@provena/database";
 import {
   FakeSourcingProfileJudge,
@@ -16,27 +17,63 @@ import { createEvaluateSourcingRun } from "../src/inngest/evaluate-sourcing-run.
 import { createExecuteSourcingRun } from "../src/inngest/execute-sourcing-run.js";
 import { createOutboxDispatcher } from "../src/inngest/outbox-dispatcher.js";
 
-type FixtureRequest = Readonly<{
-  judgement: "failed" | "succeeded";
+type RunRequest = Readonly<{
+  judgement:
+    "failed" | "succeeded" | "partial_then_success" | "partial_exhausted";
   kind: "run";
   resultCount: number;
   roleId: string;
   runId: string;
 }>;
 
+type RepairRequest = Readonly<{
+  evaluationJobId: string;
+  kind: "repair";
+  roleId: string;
+  runId: string;
+}>;
+
+type FixtureRequest = RunRequest | RepairRequest;
+
+const uuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
 function parseFixtureRequest(value: unknown): FixtureRequest | null {
   if (!record(value)) return null;
+  if (value.kind === "repair") {
+    if (
+      Object.keys(value).sort().join(",") !==
+        "evaluationJobId,kind,roleId,runId" ||
+      typeof value.evaluationJobId !== "string" ||
+      !uuid.test(value.evaluationJobId) ||
+      typeof value.roleId !== "string" ||
+      !uuid.test(value.roleId) ||
+      typeof value.runId !== "string" ||
+      !uuid.test(value.runId)
+    )
+      return null;
+    return Object.freeze({
+      evaluationJobId: value.evaluationJobId,
+      kind: "repair",
+      roleId: value.roleId,
+      runId: value.runId,
+    });
+  }
   if (
     Object.keys(value).sort().join(",") !==
     "judgement,kind,resultCount,roleId,runId"
   ) {
     return null;
   }
-  const uuid =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
   if (
     value.kind !== "run" ||
-    (value.judgement !== "failed" && value.judgement !== "succeeded") ||
+    typeof value.judgement !== "string" ||
+    ![
+      "failed",
+      "succeeded",
+      "partial_then_success",
+      "partial_exhausted",
+    ].includes(String(value.judgement)) ||
     typeof value.roleId !== "string" ||
     !uuid.test(value.roleId) ||
     typeof value.runId !== "string" ||
@@ -49,7 +86,7 @@ function parseFixtureRequest(value: unknown): FixtureRequest | null {
     return null;
   }
   return Object.freeze({
-    judgement: value.judgement,
+    judgement: value.judgement as RunRequest["judgement"],
     kind: "run",
     resultCount: value.resultCount,
     roleId: value.roleId,
@@ -139,6 +176,52 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function fixtureJudge(scenario: RunRequest["judgement"]): Readonly<{
+  port: SourcingProfileJudgePort;
+  requestSizes: number[];
+}> {
+  const fake = new FakeSourcingProfileJudge(
+    scenario === "failed"
+      ? Object.freeze({
+          errorCode: "provider_refused" as const,
+          kind: "failure" as const,
+          retryable: false,
+        })
+      : "succeeded",
+  );
+  const requestSizes: number[] = [];
+  const port: SourcingProfileJudgePort = {
+    judge: async (request) => {
+      requestSizes.push(request.rows.length);
+      const response = await fake.judge(request);
+      if (
+        response.outcome !== "succeeded" ||
+        (scenario !== "partial_then_success" &&
+          scenario !== "partial_exhausted") ||
+        (scenario === "partial_then_success" && requestSizes.length > 1)
+      ) {
+        return response;
+      }
+      if (
+        !record(response.output) ||
+        !Array.isArray(response.output.profiles)
+      ) {
+        throw new Error("Synthetic judge output shape changed");
+      }
+      // The last profile is missing from an otherwise valid model response.
+      // A retry must carry only that unresolved result, and the exhausted
+      // scenario proves the durable three-attempt boundary.
+      return Object.freeze({
+        ...response,
+        output: Object.freeze({
+          profiles: response.output.profiles.slice(0, -1),
+        }),
+      });
+    },
+  };
+  return Object.freeze({ port, requestSizes });
+}
+
 async function dispatch(
   worker: ReturnType<typeof createDatabase>,
   jobId: string,
@@ -163,18 +246,30 @@ async function dispatch(
   if (dispatcherId !== "dispatch-outbox-v1") {
     throw new Error("Unexpected dispatcher registration");
   }
-  const result = await new InngestTestEngine({ function: dispatcher }).execute({
-    events: [
-      { data: { cron: "*/1 * * * *" }, name: "inngest/scheduled.timer" },
-    ],
-  });
-  if (result.error !== undefined) throw new Error("Dispatcher rejected");
-  const published = publisher.published.filter(
-    (event) =>
-      event.eventName === eventName &&
-      record(event.envelope) &&
-      event.envelope.recordId === jobId,
-  );
+  const exactPublications = () =>
+    publisher.published.filter(
+      (event) =>
+        event.eventName === eventName &&
+        record(event.envelope) &&
+        event.envelope.recordId === jobId,
+    );
+  for (
+    let sweep = 0;
+    sweep < 100 && exactPublications().length === 0;
+    sweep += 1
+  ) {
+    const before = publisher.published.length;
+    const result = await new InngestTestEngine({
+      function: dispatcher,
+    }).execute({
+      events: [
+        { data: { cron: "*/1 * * * *" }, name: "inngest/scheduled.timer" },
+      ],
+    });
+    if (result.error !== undefined) throw new Error("Dispatcher rejected");
+    if (publisher.published.length === before) break;
+  }
+  const published = exactPublications();
   if (published.length !== 1) {
     throw new Error("Expected one exact worker envelope");
   }
@@ -184,7 +279,7 @@ async function dispatch(
   });
 }
 
-async function runFixture(request: FixtureRequest) {
+async function runFixture(request: RunRequest) {
   // The authenticated Playwright worker owns and verifies the disposable local
   // Supabase session before this child can be forked. Acquiring that exclusive
   // lifecycle lock again here would reject the worker that already guards us.
@@ -249,6 +344,7 @@ async function runFixture(request: FixtureRequest) {
 
     let evaluationId: string | null = null;
     let judgeCalls = 0;
+    let judgeRequestSizes: number[] = [];
     let state = await owner.query<{ status: string }>(
       "select status from app.sourcing_runs where id = $1::uuid",
       [run.runId],
@@ -270,16 +366,8 @@ async function runFixture(request: FixtureRequest) {
         "provena/sourcing-run.evaluation.requested.v1",
         networkAttempts,
       );
-      const judge = new FakeSourcingProfileJudge(
-        request.judgement === "failed"
-          ? Object.freeze({
-              errorCode: "provider_refused" as const,
-              kind: "failure" as const,
-              retryable: false,
-            })
-          : "succeeded",
-      );
-      const evaluate = createEvaluateSourcingRun(client, worker, judge);
+      const judge = fixtureJudge(request.judgement);
+      const evaluate = createEvaluateSourcingRun(client, worker, judge.port);
       const registeredEvaluationId = functionId(evaluate);
       if (registeredEvaluationId !== "evaluate-sourcing-run-v1") {
         throw new Error("Unexpected evaluation worker registration");
@@ -298,7 +386,8 @@ async function runFixture(request: FixtureRequest) {
         throw new Error("Evaluation worker rejected");
       }
       evaluationId = registeredEvaluationId;
-      judgeCalls = judge.requests.length;
+      judgeCalls = judge.requestSizes.length;
+      judgeRequestSizes = judge.requestSizes;
       state = await owner.query<{ status: string }>(
         "select status from app.sourcing_runs where id = $1::uuid",
         [run.runId],
@@ -325,7 +414,11 @@ async function runFixture(request: FixtureRequest) {
       [run.runId],
     );
     if (
-      state.rows[0]?.status !== "completed" ||
+      state.rows[0]?.status !==
+        (request.judgement === "failed" ||
+        request.judgement === "partial_exhausted"
+          ? "failed"
+          : "completed") ||
       search.requests.length !== 1 ||
       networkAttempts.value !== 0 ||
       persisted.rows.length !== request.resultCount ||
@@ -345,6 +438,7 @@ async function runFixture(request: FixtureRequest) {
       dispatcherFunctionId: dispatched.dispatcherId,
       evaluationFunctionId: evaluationId,
       judgeCalls,
+      judgeRequestSizes,
       jobId: run.jobId,
       forbiddenNetworkAttempts: networkAttempts.value,
       profileSchemaVersions: [
@@ -366,6 +460,107 @@ async function runFixture(request: FixtureRequest) {
   }
 }
 
+async function repairFixture(request: RepairRequest) {
+  const owner = new Client({
+    application_name: "provena_e2e_sourcing_repair_worker_owner",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  const worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
+  const networkAttempts = { value: 0 };
+  try {
+    await owner.connect();
+    const exact = await owner.query<{ id: string }>(
+      `select job_row.id
+       from app.job_runs as job_row
+       join app.sourcing_runs as run_row on run_row.id = job_row.subject_id
+       where job_row.id = $1::uuid
+         and job_row.job_type = 'evaluate-sourcing-run-v1'
+         and run_row.id = $2::uuid
+         and run_row.role_id = $3::uuid`,
+      [request.evaluationJobId, request.runId, request.roleId],
+    );
+    if (exact.rows.length !== 1)
+      throw new Error("Repair job identity mismatch");
+    const dispatched = await dispatch(
+      worker,
+      request.evaluationJobId,
+      "provena/sourcing-run.evaluation.requested.v1",
+      networkAttempts,
+    );
+    const client = new Inngest({
+      id: "approval-flow-sourcing-repair-worker",
+      isDev: true,
+      fetch: async () => {
+        networkAttempts.value += 1;
+        throw new Error("provider_network_forbidden");
+      },
+    });
+    const judge = fixtureJudge("succeeded");
+    const evaluate = createEvaluateSourcingRun(client, worker, judge.port);
+    if (functionId(evaluate) !== "evaluate-sourcing-run-v1") {
+      throw new Error("Unexpected evaluation worker registration");
+    }
+    const evaluated = await new InngestTestEngine({
+      function: evaluate,
+    }).execute({
+      events: [
+        {
+          data: dispatched.envelope,
+          name: "provena/sourcing-run.evaluation.requested.v1",
+        },
+      ],
+    });
+    if (evaluated.error !== undefined)
+      throw new Error("Repair worker rejected");
+    const persisted = await owner.query<{
+      evaluationId: string | null;
+      profileSnapshotId: string;
+      resultId: string;
+    }>(
+      `select result_row.id as "resultId",
+         result_row.profile_snapshot_id as "profileSnapshotId",
+         evaluation_row.id as "evaluationId"
+       from app.sourcing_run_results as result_row
+       left join app.candidate_evaluations as evaluation_row
+         on evaluation_row.sourcing_run_result_id = result_row.id
+       where result_row.sourcing_run_id = $1::uuid
+         and result_row.eligibility = 'eligible'
+       order by result_row.provider_rank asc, result_row.id asc`,
+      [request.runId],
+    );
+    const status = await owner.query<{ status: string }>(
+      `select status from app.sourcing_runs where id = $1::uuid`,
+      [request.runId],
+    );
+    if (
+      status.rows[0]?.status !== "completed" ||
+      persisted.rows.some((row) => row.evaluationId === null) ||
+      networkAttempts.value !== 0
+    )
+      throw new Error("Repair did not complete exact saved run");
+    return Object.freeze({
+      dispatcherFunctionId: dispatched.dispatcherId,
+      evaluationFunctionId: "evaluate-sourcing-run-v1",
+      evaluationIds: persisted.rows.map((row) => row.evaluationId!),
+      evaluationJobId: request.evaluationJobId,
+      forbiddenNetworkAttempts: networkAttempts.value,
+      judgeCalls: judge.requestSizes.length,
+      judgeRequestSizes: judge.requestSizes,
+      kind: "repaired",
+      profileSnapshotIds: persisted.rows.map((row) => row.profileSnapshotId),
+      resultIds: persisted.rows.map((row) => row.resultId),
+      runId: request.runId,
+      searchCalls: 0,
+      status: status.rows[0].status,
+    });
+  } finally {
+    await worker.close().catch(() => undefined);
+    await owner.end().catch(() => undefined);
+  }
+}
+
 function send(message: unknown, exitCode: number): void {
   if (process.send === undefined) process.exit(1);
   process.send(message, (error) => process.exit(error === null ? exitCode : 1));
@@ -377,8 +572,14 @@ process.once("message", (message: unknown) => {
     send({ kind: "error", message: "invalid child request" }, 1);
     return;
   }
-  void runFixture(request).then(
-    (result) => send({ kind: "settled", ...result }, 0),
+  void (
+    request.kind === "repair" ? repairFixture(request) : runFixture(request)
+  ).then(
+    (result) =>
+      send(
+        { kind: request.kind === "repair" ? "repaired" : "settled", ...result },
+        0,
+      ),
     (error: unknown) =>
       send(
         {

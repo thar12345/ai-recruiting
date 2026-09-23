@@ -198,6 +198,8 @@ export type TriageThreadReplySendView = Readonly<{
   live: boolean;
   /** False when the send answers a sibling thread of the same candidacy. */
   onThisThread: boolean;
+  /** This exact send was requested as the post-approval intro. */
+  isIntro: boolean;
   sendId: string;
   sentAt: string | null;
   sentByMemberDisplayName: string | null;
@@ -221,6 +223,8 @@ export type TriageThreadView = Readonly<{
    */
   actionRow: Readonly<{
     latestReplySend: TriageThreadReplySendView | null;
+    /** Exact approved submission with unfinished intro task and no sent intro. */
+    introSendEligible: boolean;
     /** The thread's mailbox exists and is not retired, halted or failed. */
     mailboxUsable: boolean | null;
     providerConnected: boolean | null;
@@ -325,7 +329,11 @@ export type TriageThreadView = Readonly<{
   personId: string | null;
   receivingMailboxAddress: string | null;
   roleId: string | null;
+  /** The current Role scheduling link, from the protected thread read. */
+  roleSchedulingUrl: string | null;
   roleTitle: string | null;
+  /** Any confirmed intro send for this candidacy, even after later replies. */
+  introSentAt: string | null;
   sequence: Readonly<{
     heldRoles: readonly Readonly<{ roleId: string; roleTitle: string }>[];
     stoppedAt: string | null;

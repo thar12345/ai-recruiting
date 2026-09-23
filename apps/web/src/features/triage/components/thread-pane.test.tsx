@@ -147,6 +147,7 @@ function thread(
     acknowledgement: { handoffState: null, outcome: null, refused: false },
     actionRow: {
       latestReplySend: null,
+      introSendEligible: false,
       mailboxUsable: null,
       providerConnected: null,
       recipientSuppressed: null,
@@ -162,6 +163,8 @@ function thread(
       unmatchedLinking: false,
     },
     candidacyId: "c0000000-0000-4000-8000-000000000001",
+    roleSchedulingUrl: null,
+    introSentAt: null,
     candidate: {
       currentCompanyName: "Plaid",
       currentTitle: "SDR II",
@@ -2087,6 +2090,7 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
       {
         actionRow: {
           latestReplySend: null,
+          introSendEligible: false,
           mailboxUsable: true,
           providerConnected: true,
           recipientSuppressed: false,
@@ -2134,6 +2138,7 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
     return {
       ambiguous: false,
       bodyText: null,
+      isIntro: false,
       createdAt: generatedAt,
       errorCode: null,
       live: false,

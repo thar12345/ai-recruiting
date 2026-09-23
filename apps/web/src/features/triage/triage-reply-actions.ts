@@ -348,6 +348,8 @@ export async function sendTriageReplyAction(
           return blocked(result.outcome);
         case "thread_closed":
         case "thread_unmatched":
+        case "intro_not_approved":
+        case "intro_already_sent":
           return stale;
         case "invalid_body":
           return refused("invalid");
