@@ -1594,7 +1594,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 53 and
+            .function_count == 54 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1780,7 +1780,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 53 and
+            .function_count == 54 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1834,7 +1834,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 53 and
+                .data.functionCount == 54 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -1860,9 +1860,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=53" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=54" && \
               jq --exit-status '
-                (.data | length) == 53 and
+                (.data | length) == 54 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -1920,6 +1920,7 @@ jobs:
               "send-triage-reply-v1",
               "send-triage-reply-v1-failure",
               "stop-enrollment-v1",
+              "sync-slack-threads-v1",
               "update-submission-card-v1"
                 ] and
                 ([.data[] | [.id, (.triggers | length)]] | sort) == [
@@ -1975,6 +1976,7 @@ jobs:
               ["send-triage-reply-v1", 1],
               ["send-triage-reply-v1-failure", 1],
               ["stop-enrollment-v1", 2],
+              ["sync-slack-threads-v1", 1],
               ["update-submission-card-v1", 1]
                 ] and
                 (.page.hasMore // false) == false

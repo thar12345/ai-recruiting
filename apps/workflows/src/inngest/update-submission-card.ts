@@ -1,5 +1,7 @@
 import {
   updateSubmissionCard,
+  updateSubmissionDecisionCard,
+  type SlackDecisionCardPorts,
   type SlackSubmissionPorts,
 } from "@provena/application";
 import {
@@ -11,6 +13,7 @@ import { NonRetriableError, RetryAfterError, type Inngest } from "inngest";
 export function createUpdateSubmissionCard(
   inngest: Inngest,
   ports: SlackSubmissionPorts,
+  decisionPorts?: SlackDecisionCardPorts,
 ) {
   return inngest.createFunction(
     {
@@ -26,12 +29,18 @@ export function createUpdateSubmissionCard(
       );
       if (!parsed.success)
         throw new NonRetriableError("submission_update_event_invalid");
-      if (parsed.data.reason !== "withdrawn")
+      if (parsed.data.reason !== "withdrawn" && decisionPorts === undefined)
         throw new NonRetriableError("submission_decision_not_enabled");
       return step.run("update-submission-card", async () => {
         let outcome;
         try {
-          outcome = await updateSubmissionCard(ports, parsed.data.recordId);
+          outcome =
+            parsed.data.reason === "withdrawn" || decisionPorts === undefined
+              ? await updateSubmissionCard(ports, parsed.data.recordId)
+              : await updateSubmissionDecisionCard(
+                  decisionPorts,
+                  parsed.data.recordId,
+                );
         } catch {
           throw new Error("submission_update_failed");
         }

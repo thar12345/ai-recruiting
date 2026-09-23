@@ -1036,9 +1036,12 @@ withdrawal notice. Both workers also require `SLACK_SIGNING_SECRET`. Triage
 shows delivery state with Withdraw/Retry, and Outreach Members shows the
 protected client-delivery projection. Migration `20260923140000` adds protected
 decision, correction, thread-history and operator-task contracts, documented in
-[the phase-2 wire sheet](docs/plans/slack/handoff/phase2-db-sheet.md). Their
-interactivity, thread workers and Tasks screen are not wired yet: buttons still
-return the phase-1 refusal, and no intro send path exists. The gate is off
+[the phase-2 wire sheet](docs/plans/slack/handoff/phase2-db-sheet.md).
+`process-slack-inbox-v1` now captures known card-thread messages and revisions;
+`update-submission-card-v1` updates decided cards and posts a deduped notice;
+`sync-slack-threads-v1` catches up selected threads from the card root every ten
+minutes. Buttons still return the phase-1 refusal until interactive ingress
+lands, and the Tasks screen and intro send path are not wired. The gate is off
 everywhere hosted.
 The provider-free browser/worker acceptance journey and synthetic signed replay
 fixtures are documented in [phase-1 acceptance](docs/plans/slack/handoff/phase1-acceptance.md),
