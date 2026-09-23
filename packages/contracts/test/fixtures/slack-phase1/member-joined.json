@@ -1,0 +1,7 @@
+{
+  "provenance": "sanitized-reconstruction",
+  "contentType": "application/json",
+  "timestamp": "1790064000",
+  "signature": "v0=b4166ac640b0e5c0810dcf9d5a568cd4aca14ffb5c8538a0258460106c49592c",
+  "body": "{\n  \"token\": \"synthetic-verification-token\",\n  \"team_id\": \"T0PROVENA\",\n  \"api_app_id\": \"A0PROVENA1\",\n  \"event\": {\n    \"type\": \"member_joined_channel\",\n    \"user\": \"U0CLIENT1\",\n    \"channel\": \"C0CHANNEL1\",\n    \"channel_type\": \"G\",\n    \"team\": \"T0WARP\",\n    \"inviter\": \"U0PROVENA1\",\n    \"event_ts\": \"1759000004.000500\"\n  },\n  \"type\": \"event_callback\",\n  \"event_id\": \"Ev0PROVENA04\",\n  \"event_time\": 1759000000,\n  \"authorizations\": [\n    {\n      \"enterprise_id\": null,\n      \"team_id\": \"T0PROVENA\",\n      \"user_id\": \"U0PROVENA1\",\n      \"is_bot\": true,\n      \"is_enterprise_install\": false\n    }\n  ],\n  \"event_context\": \"1-message-T0PROVENA-C0CHANNEL1\",\n  \"is_ext_shared_channel\": true\n}\n"
+}
