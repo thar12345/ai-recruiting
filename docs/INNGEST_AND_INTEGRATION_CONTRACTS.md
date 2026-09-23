@@ -800,6 +800,19 @@ Return `401` for a failed machine signature without revealing why. Return succes
 
 ## Slack Connect contract
 
+Checked phase 1 now includes channel provisioning, signed inbox ingestion,
+submission-card delivery and withdrawal. The checked adapter uses typed Fetch
+calls behind its Slack ports; the receiver requirement below describes the
+target boundary. Delivery freezes its first-claim channel/content, uses a
+Submission-scoped effect plus per-chunk receipts, and reconciles uncertain
+responses through Slack metadata on that original channel. An absent history
+match is not permission to repeat an uncertain post. Durable rate-limit timing
+also fences the minute recovery sweep. Only a persisted successful card receipt
+moves the candidate to Submitted. Triage and Members read the delivery state;
+Approve/Pass still return the phase-1 refusal and thread events remain
+informational. Decision modals and thread synchronization below are phase-2
+contracts, not checked behavior. Hosted activation remains disabled.
+
 V1 has one Provena-workspace installation and HTTPS transport. Configure the Slack app manifest in a checked-in redacted template under `packages/integrations/src/slack/manifest.yaml`; environment-specific URLs/IDs are injected during setup, and tokens are never in the manifest.
 
 Use Bolt's schemas, middleware contracts, and Web API client behind a small Fetch-compatible custom Receiver owned by the Next.js Route Handler. The receiver must preserve raw bytes for signature verification before decoding Events API, block-action, and view-submission payloads; it must not start an Express listener or another HTTP server inside Vercel.
@@ -813,7 +826,7 @@ Minimum bot scopes are reviewed against actual methods and begin with `chat:writ
 - Approve uses the button's short-lived `trigger_id` to open a confirmation modal synchronously. Its note field is optional; no decision exists until the modal submission is durably accepted and processed idempotently. A supplied note is normalized as a client message/decision note.
 - Pass uses the button's short-lived `trigger_id` to open a feedback modal synchronously with Role Brain anti-pattern quick picks and free text. Modal metadata contains a short-lived opaque action reference. Submission validation rejects empty feedback via Slack field errors; no Pass decision exists until a non-empty modal is durably accepted.
 - Opening either modal is the sole synchronous Slack Web API exception on ingress. Acknowledge the button within three seconds after `views.open`; acknowledge a valid view submission only after the protected database command commits, and return Slack field errors within the same deadline for invalid feedback.
-- Every action verifies the Slack channel is active and mapped to the Submission's Company/Role, the actor is present in that Connect channel context, the action reference is fresh, and the Submission is still pending.
+- Every action verifies the Slack channel is the Submission's original mapped Company/Role channel (a retired channel remains valid for its existing cards), the actor is present in that Connect channel context, the action reference is fresh, and the Submission is still pending.
 - A repeated or stale action receives an already-decided/stale UI response and cannot overwrite the decision.
 
 ### Threads

@@ -70,9 +70,49 @@
   preparation. No human-gate checklist is marked complete. Chrome confirms the
   Warp Spike sandbox is signed in as Thar Test.
 
-Next: finish combined checks and push the polling/private-port prerequisites,
-merge #557 when current CI passes, then update and merge each successor in order.
-Run HG-1 after #566 merges, record each checklist result and restore step 1.
-Continue the three disjoint SLK-07 lanes meanwhile. Their integration worktree is
-`/private/tmp/provena-slack07-delivery` (`feat/slack-07-delivery`); the web lane is
-`/private/tmp/provena-slack07-web` (`feat/slack-07-web-delivery`, base `500bd9c7`).
+## 2026-09-23 — submission delivery integration
+
+- #566 pushed at `0433621e`; current CI is Verify
+  [35829272834](https://github.com/provena-eng/provena-os/actions/runs/35829272834)
+  and Database [35829272832](https://github.com/provena-eng/provena-os/actions/runs/35829272832).
+  #557 Database passed; Verify is running browser tests. No merge yet.
+- SLK-07 source commits: schema `666e7795`, workers `c918cacb`, web
+  `3a2afb0d`, browser fixtures `6b6ac653`, all independently reviewed. The lead
+  `feat/slack-07-delivery` worktree at `/private/tmp/provena-slack07-delivery`
+  integrates them as `cb9dcbca`, `f8353e1a`, `4383d786`, `510ace40`.
+  Its sole export conflict was independently reviewed before completion.
+- Migration `20260923120000` rehearsed through all 219 migrations on private
+  port 55832; 143 Slack and 131 foundation assertions passed. Worker/config/
+  script focused suites passed 561 assertions. Web lane passed application 32,
+  focused web 31 and existing web 141 tests, typecheck and lint. Playwright
+  discovers nine Slack tests, including the two new delivery cases; execution
+  remains CI evidence. Combined `pnpm check` is running; its result is pending
+  before the PR. The first pass stopped at one formatting defect, now corrected.
+- Delivery retains original channel/content, chunk receipts and durable
+  rate-limit backoff. Uncertain sends require recovery evidence; pending
+  transcript work is resumed. Failure attention stays open until successful
+  delivery. The versioned Members projection preserves the old read contract.
+- Preliminary HG UI evidence at `/private/tmp/provena-slack-hg-evidence/`:
+  `company-os1-1440.png`, `company-os1-768.png`, `company-os1-390.png` and
+  `connect-prefill.png`. No horizontal overflow at the three widths; the
+  screenshot confirms the approved owned-email and channel prefill. DOM/AX
+  values redact that email. No invitation sent and no HG checklist completed.
+- The only callback gateway is local on 55926; only POST `/api/slack/events`
+  forwards, unsigned requests fail 401 and UI routes fail 404. Automatic review
+  rejected the initial whole-app tunnel and later selecting an existing work
+  Google login for Slack admin. Owner questions are pending for the narrower
+  gateway exposure and account selection. No rejected action was retried.
+- Linear PRO-279 records integration and remaining combined checks; PRO-278
+  records preliminary UI evidence and the two pending permissions. No ticket
+  claims a gate passed.
+- SLK-08 fixture branch `feat/slack-08-fixtures` at
+  `/private/tmp/provena-slack08-fixtures`, commit `c8057ddb`, contains four
+  synthetic signed vectors and focused route/processor replay coverage. Eight
+  route and two processor tests pass; independent review recomputed signatures.
+  Provenance explicitly distinguishes reconstructed fixtures from captured raw
+  spike payloads. No full check, PR or provider action yet.
+
+Next: finish SLK-07 combined checks and open its PR on #566. Merge #557 when
+current CI passes, then retarget/update and validate each successor in order.
+Run HG-1 after #566 merges and required sandbox access is approved; record each
+checklist result and restore step 1. Prepare SLK-08 on its own lanes meanwhile.

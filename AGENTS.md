@@ -244,8 +244,9 @@ by hand until a producer returns with Sourcing's rework: the dialog offers no
 draft and asks for none, and says there is no stored profile to ground it in
 with no Try again. `private.submit_from_triage` closes the thread
 as Submitted and holds the submission as `awaiting_delivery` with a frozen
-transcript and LinkedIn URL; the candidacy does not move and nothing is posted
-to Slack. The Role overview's Submissions card is still fixture-backed. With
+transcript and LinkedIn URL; that command does not move the candidacy or call
+Slack. The gated delivery worker posts asynchronously and moves the candidacy
+only after recording a successful card receipt. The Role overview's Submissions card is still fixture-backed. With
 the web runtime's exact-`1` `TRIAGE_REPLY_SEND_ENABLED` open, Reply is offered
 from the thread read's send facts — off with its reason while the gate is
 closed, the mailbox is retired or unusable, Instantly is disconnected, the
@@ -976,11 +977,11 @@ gate: it reads the global `slack` connection row and every live channel through
 and with the gate off, no probed row or no token reads "Not configured" without
 a read.
 
-### Slack client approval (phase 1: channel and delivery substrate)
+### Slack client approval (phase 1: channels and submission delivery)
 
 Client approval runs in Slack Connect: one private channel per Company, created
 by Provena's own bot, with a submission card the client answers. Phase 1 lays
-the substrate and posts nothing a client can see. Migration `20260923010000`
+the channel and recoverable submission-delivery path. Migration `20260923010000`
 gives `app.submissions` a `withdrawn` status and its delivery, lease and
 withdrawal columns, gives `app.slack_channels` its invitation, health and
 retirement columns with one live channel per Company, and adds
@@ -1003,8 +1004,8 @@ an idempotency key and correlation id, revalidating the page and waking the
 generic outbox best-effort after commit. Nothing there contacts Slack except the
 Add-a-person search, which lists the channel's first client team through
 `slack/interactive`'s `listTeamUsers` at most once a minute per team, filtered
-on the server per submitted query. The submission commands still have no
-screen.
+on the server per submitted query. The card refreshes while channel work is
+pending and watches connected health, pausing while hidden or a dialog is open.
 
 Three workers consume the channel events on the generic outbox lane behind the
 exact-`1`, default-off `SLACK_CLIENT_APPROVAL_ENABLED` gate and `SLACK_BOT_TOKEN`:
@@ -1020,12 +1021,32 @@ deliveries enter through `POST /api/slack/events` on the web app — exempt from
 the session proxy, signature-verified over the exact bytes, bounded at 64 KiB —
 which answers the URL challenge, stores every `event_callback` through the
 web-role `private.accept_slack_event` into the shared webhook inbox, and answers
-a button press or window submission with a "could not record" ephemeral until
-the decision handler lands. `process-slack-inbox-v1` claims only Slack rows
+a button press with a "could not record" ephemeral until the decision handler
+lands; window submissions are acknowledged without recording a decision. `process-slack-inbox-v1` claims only Slack rows
 through the provider-filtered `claim_webhook_deliveries` and applies the
 invitation and channel-membership events; thread messages finalise as
-informational until phase 2. Nothing here posts a card, records a decision or
-sends an intro, and the gate is off in every hosted environment.
+informational until phase 2.
+
+Migration `20260923120000` adds pinned delivery snapshots, transcript-chunk
+receipts, durable retry timing and a versioned Member delivery projection.
+`post-submission-card-v1` consumes delivery intent and also resumes bounded
+unfinished work every minute. It freezes the original channel and card/transcript
+content on first claim, posts through a Submission-scoped provider effect, and
+settles the Slack receipt and `replied` to `submitted` transition together.
+Transcript chunks retain independent receipts, so a crash resumes the missing
+chunks. An uncertain post searches Slack metadata on the original channel,
+including after replacement; missing evidence holds the attempt rather than
+blindly posting again. Slack rate-limit delays survive event replay and the
+minute sweep. The saved Open card link comes from Slack's permalink API.
+`update-submission-card-v1` handles withdrawal with a card update and a deduped
+thread notice. These two workers require the exact gate, bot token and signing
+secret; content stays inside sensitive steps and events carry identifiers only.
+Triage shows held, sending, failed, delivered and withdrawn state with protected
+Withdraw and Retry actions. Outreach Members adds the client-delivery line from
+`load_member_sending_facets_with_client_delivery`, without inventing enrollment.
+Local tests inject provider fakes. Buttons still return the phase-1 refusal;
+no decision or intro is implemented, and the gate is off in every hosted
+environment.
 
 ### What is still inactive
 
@@ -1104,7 +1125,7 @@ provider scope remain audit-visible under bounded durable backoff, while direct
 event replay can recheck them immediately after repair. Permanent Resume rejection terminates;
 permanent mandatory Stop rejection stays open with an operator task. Nothing
 sends email, and no HeyReach integration is wired; Slack is limited to the
-phase-1 substrate described above. The authenticated
+phase-1 channels and submission delivery described above. The authenticated
 Instantly webhook intake is the exception described above; its checked runtime
 makes no provider call. Contact Enrichment also uses the separate account-discovery
 factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing

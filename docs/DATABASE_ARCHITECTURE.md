@@ -933,6 +933,18 @@ Grounding displayed as “grounded in: profile, reply.” Columns: `message_draf
 
 Candidate cards sent to the client's Slack channel.
 
+The checked phase-1 delivery implementation uses `awaiting_delivery`, `posting`,
+`pending`, `post_failed` and `withdrawn`. Migration `20260923120000` adds `delivery_channel_id`,
+`delivery_snapshot_json`, `delivery_resume_after`, `card_permalink`, withdrawal
+receipts and `app.submission_slack_transcript_chunks`. First claim freezes the
+original channel and rendered source content. Worker-only settlement persists
+the card receipt and candidate transition atomically; per-chunk receipts permit
+recovery after settlement. Uncertain attempts retain their original channel
+through replacement. Protected Triage reads and the additive
+`load_member_sending_facets_with_client_delivery` projection expose this state
+without changing the older facet contract. Decision, correction and thread-sync
+commands remain later slices.
+
 | Column                      | Type                | Rules                                                            |
 | --------------------------- | ------------------- | ---------------------------------------------------------------- |
 | `id`                        | `uuid`              | PK                                                               |
@@ -954,9 +966,9 @@ Candidate cards sent to the client's Slack channel.
 | `lock_version`              | `bigint`            | Optimistic concurrency projection                                |
 | `created_at`, `updated_at`  | `timestamptz`       | Required                                                         |
 
-UQ `(candidacy_id, attempt_number)` and a partial UQ on `candidacy_id WHERE status IN ('posting', 'pending')` permits one in-flight client-review attempt. Use `(role_id, post_requested_at)` for operational posting retries, plus a partial index `(role_id, posted_at) WHERE status = 'pending'` for decision aging/chase jobs.
+UQ `(candidacy_id, attempt_number)` and a partial UQ on `candidacy_id WHERE status IN ('awaiting_delivery', 'posting', 'pending')` permits one in-flight client-review attempt. Use `(role_id, post_requested_at)` for operational posting retries, plus a partial index `(role_id, posted_at) WHERE status = 'pending'` for decision aging/chase jobs.
 
-The Submit click creates the Submission in `posting` status and an outbox event in one transaction; it does **not** move the Candidate yet. Only after the Slack API succeeds, and the external message reference plus `posted_at` are durably stored, does one transaction set the Submission to `pending` and transition `replied -> submitted`. A failed call sets `post_failed` and retries with the same idempotency key, so a Slack outage cannot appear as funnel delivery or time-to-first-submitted success.
+The Submit click creates the Submission in `awaiting_delivery` status and an outbox event in one transaction; it does **not** move the Candidate yet. A worker claim moves it to `posting`. Only after the Slack API succeeds, and the external message reference plus `posted_at` are durably stored, does one transaction set the Submission to `pending` and transition `replied -> submitted`. Exhausted definite failures set `post_failed`; explicit Retry creates fresh outbox intent while retaining the Submission-scoped provider effect. A Slack outage cannot appear as funnel delivery or time-to-first-submitted success.
 
 #### `submission_decisions`
 

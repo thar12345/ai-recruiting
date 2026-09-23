@@ -302,10 +302,10 @@ login or AI output quality.
 ## Scoped Sending staging maintenance
 
 The separate `scoped_sending_contract_bridge` input supports the exact
-`20260914020000` / `20260908022000` to `20260923010000` / `20260920150000`
+`20260914020000` / `20260908022000` to `20260923120000` / `20260920150000`
 transition. That reviewed path includes the original scoped-Sending boundary,
-the five subsequent Sourcing chat/profile revisions and the Slack channel
-revision, which keeps the `20260920150000` floor. It is staging-only,
+the five subsequent Sourcing chat/profile revisions and the Slack channel and
+delivery-recovery revisions, which keep the `20260920150000` floor. It is staging-only,
 defaults off, and cannot be combined with the historical bridge, empty upgrade
 or bootstrap inputs. Source readiness, canonical/bridge identities, closed
 Auth and positive Sending/provider gates, and archived Inngest admission are
