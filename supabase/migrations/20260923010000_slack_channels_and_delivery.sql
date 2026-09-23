@@ -751,9 +751,11 @@ begin
 end
 $function$;
 
+-- A declined invitation may go to a different person without replacing the
+-- channel: an address given here replaces the stored one, none keeps it.
 create function private.resend_slack_invitation(
   p_actor_member_id uuid, p_actor_auth_user_id uuid, p_channel_id uuid,
-  p_idempotency_key uuid, p_correlation_id uuid)
+  p_idempotency_key uuid, p_correlation_id uuid, p_invite_email text default null)
 returns table (outcome text, outbox_event_id uuid, was_replayed boolean)
 language plpgsql
 volatile
@@ -763,6 +765,7 @@ as $function$
 declare
   channel_record app.slack_channels%rowtype;
   idempotency_record app.idempotency_records%rowtype;
+  normalized_email text;
   command_hash text;
   new_outbox_id uuid;
 begin
@@ -781,6 +784,14 @@ begin
       message = 'Slack invitation resend input is invalid.';
   end if;
 
+  if p_invite_email is not null then
+    normalized_email := private.normalize_email(p_invite_email);
+    if normalized_email is null then
+      return query select 'invalid_request'::text, null::uuid, false;
+      return;
+    end if;
+  end if;
+
   select channel_row.* into channel_record
   from app.slack_channels as channel_row
   where channel_row.id = p_channel_id and channel_row.retired_at is null
@@ -794,7 +805,8 @@ begin
     pg_catalog.jsonb_build_object(
       'command', 'resend_slack_invitation',
       'actorMemberId', p_actor_member_id,
-      'channelId', p_channel_id)::text,
+      'channelId', p_channel_id,
+      'inviteEmail', normalized_email)::text,
     'UTF8'), 'sha256'), 'hex');
 
   select record_row.* into idempotency_record
@@ -834,6 +846,7 @@ begin
 
   -- A declined or expired invitation is sent again, so it reads as sent.
   update app.slack_channels as channel_row set
+    invited_email = coalesce(normalized_email, channel_row.invited_email),
     invite_state = 'sent',
     invite_last_sent_at = pg_catalog.transaction_timestamp(),
     updated_at = pg_catalog.transaction_timestamp()
@@ -847,7 +860,9 @@ begin
     'member'::app.actor_kind, p_actor_member_id, p_correlation_id,
     pg_catalog.jsonb_build_object(
       'companyId', channel_record.company_id,
-      'previousInviteState', channel_record.invite_state),
+      'previousInviteState', channel_record.invite_state,
+      'addressChanged', normalized_email is not null
+        and normalized_email is distinct from channel_record.invited_email::text),
     pg_catalog.transaction_timestamp()
   );
 
@@ -3388,7 +3403,7 @@ revoke all privileges on function
   private.mark_slack_channel_healthy_internal(uuid, jsonb, uuid),
   private.mark_slack_channel_unhealthy_internal(uuid, text, uuid),
   private.request_slack_channel(uuid, uuid, uuid, text, text, uuid, uuid, uuid),
-  private.resend_slack_invitation(uuid, uuid, uuid, uuid, uuid),
+  private.resend_slack_invitation(uuid, uuid, uuid, uuid, uuid, text),
   private.request_slack_channel_member(uuid, uuid, uuid, text, uuid, uuid),
   private.request_slack_channel_check(uuid, uuid, uuid, uuid),
   private.withdraw_submission(uuid, uuid, uuid, bigint, uuid, uuid),
@@ -3415,7 +3430,7 @@ from public, anon, authenticated, service_role, authenticator,
 
 grant execute on function
   private.request_slack_channel(uuid, uuid, uuid, text, text, uuid, uuid, uuid),
-  private.resend_slack_invitation(uuid, uuid, uuid, uuid, uuid),
+  private.resend_slack_invitation(uuid, uuid, uuid, uuid, uuid, text),
   private.request_slack_channel_member(uuid, uuid, uuid, text, uuid, uuid),
   private.request_slack_channel_check(uuid, uuid, uuid, uuid),
   private.withdraw_submission(uuid, uuid, uuid, bigint, uuid, uuid),
@@ -3531,8 +3546,8 @@ comment on function private.mark_slack_channel_unhealthy_internal(uuid, text, uu
   'Moves a locked channel to disconnected with a reason; on the edge raises the task; internal.';
 comment on function private.request_slack_channel(uuid, uuid, uuid, text, text, uuid, uuid, uuid) is
   'Web: a Member asks for a Company''s Slack channel under a name no channel has held, optionally replacing the live one, which retires now.';
-comment on function private.resend_slack_invitation(uuid, uuid, uuid, uuid, uuid) is
-  'Web: sends the pending channel''s email invitation again, at most once an hour.';
+comment on function private.resend_slack_invitation(uuid, uuid, uuid, uuid, uuid, text) is
+  'Web: sends the pending channel''s email invitation again, at most once an hour, to the stored address or a new one.';
 comment on function private.request_slack_channel_member(uuid, uuid, uuid, text, uuid, uuid) is
   'Web: asks the worker to invite a Slack user to a connected channel; the id is kept on the channel.';
 comment on function private.request_slack_channel_check(uuid, uuid, uuid, uuid) is

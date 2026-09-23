@@ -12,7 +12,7 @@
 --   request;
 -- - an elapsed hour on an invitation (time passing).
 begin;
-select plan(70);
+select plan(71);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -142,7 +142,7 @@ select ok(
 create temporary table slk_fn(signature text primary key, grantee text) on commit drop;
 insert into slk_fn values
   ('private.request_slack_channel(uuid,uuid,uuid,text,text,uuid,uuid,uuid)', 'provena_web'),
-  ('private.resend_slack_invitation(uuid,uuid,uuid,uuid,uuid)', 'provena_web'),
+  ('private.resend_slack_invitation(uuid,uuid,uuid,uuid,uuid,text)', 'provena_web'),
   ('private.request_slack_channel_member(uuid,uuid,uuid,text,uuid,uuid)', 'provena_web'),
   ('private.request_slack_channel_check(uuid,uuid,uuid,uuid)', 'provena_web'),
   ('private.withdraw_submission(uuid,uuid,uuid,bigint,uuid,uuid)', 'provena_web'),
@@ -492,6 +492,27 @@ set local role provena_migrator;
 update app.slack_channels set invite_last_sent_at = now() - interval '61 minutes', invite_state = 'declined'
 where id = pg_temp.du('st-a', 'slack_channel_id');
 set local role provena_web;
+insert into tr select 'rs-bad-address', to_jsonb(r) from private.resend_slack_invitation(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.du('st-a', 'slack_channel_id'), pg_temp.tid(5205), pg_temp.tid(900), 'not an address') as r;
+insert into tr select 'rs-new-address', to_jsonb(r) from private.resend_slack_invitation(pg_temp.tid(11), pg_temp.tid(1),
+  pg_temp.du('st-a', 'slack_channel_id'), pg_temp.tid(5206), pg_temp.tid(900), ' Other.Person@Example.test ') as r;
+set local role provena_migrator;
+select ok(
+  pg_temp.dv('rs-bad-address', 'outcome') = 'invalid_request'
+  and not exists(select 1 from app.idempotency_records where idempotency_key = pg_temp.tid(5205)::text)
+  and pg_temp.dv('rs-new-address', 'outcome') = 'requested'
+  and (select invited_email::text = 'other.person@example.test' and invite_state = 'sent'
+         and invite_last_sent_at = pg_catalog.transaction_timestamp()
+       from app.slack_channels where id = pg_temp.du('st-a', 'slack_channel_id'))
+  and exists(select 1 from app.audit_events where action = 'slack.invitation_resent'
+       and resource_id = pg_temp.du('st-a', 'slack_channel_id')
+       and after_json ->> 'addressChanged' = 'true' and after_json ->> 'previousInviteState' = 'declined'
+       and after_json::text not like '%example.test%'),
+  'a declined invitation can be sent to a new address, which replaces the stored one and is audited as a change without the address; a bad address is refused and writes nothing');
+-- Another hour passes for the plain resend.
+update app.slack_channels set invite_last_sent_at = now() - interval '61 minutes'
+where id = pg_temp.du('st-a', 'slack_channel_id');
+set local role provena_web;
 insert into tr select 'rs-a', to_jsonb(r) from private.resend_slack_invitation(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.du('st-a', 'slack_channel_id'), pg_temp.tid(5204), pg_temp.tid(900)) as r;
 insert into tr select 'rs-a-replay', to_jsonb(r) from private.resend_slack_invitation(pg_temp.tid(11), pg_temp.tid(1),
@@ -533,7 +554,7 @@ select ok(
            'candidacyId', null, 'recordId', pg_temp.du('st-a', 'slack_channel_id'),
            'inviteKind', 'email')
        from app.outbox_events as event_row where event_row.id = pg_temp.du('rs-a', 'outbox_event_id')),
-  'after an hour a declined invitation is sent again: the event names the channel and the kind, the row reads sent');
+  'after an hour an invitation is sent again to the stored address: the event names the channel and the kind, the row reads sent');
 
 set local role provena_web;
 insert into tr select 'mb-not-connected', to_jsonb(r) from private.request_slack_channel_member(pg_temp.tid(11), pg_temp.tid(1),
@@ -623,7 +644,7 @@ select ok(
   pg_temp.d('ld-channel') = pg_catalog.jsonb_build_object(
     'schemaVersion', 1, 'id', pg_temp.du('st-a', 'slack_channel_id'), 'companyId', pg_temp.tid(20),
     'channelExternalId', 'C0SYNCH01', 'installationTeamId', 'T0SYNTH01',
-    'invitedEmail', 'client.person@example.test', 'inviteId', 'I0INVITE1B',
+    'invitedEmail', 'other.person@example.test', 'inviteId', 'I0INVITE1B',
     'inviteState', 'accepted', 'status', 'connected', 'healthReason', null,
     'retired', false, 'pendingMemberUserIds', '["U0CLIENT2"]'::jsonb)
   and (select pending_member_user_ids_json = '[]'::jsonb
@@ -814,7 +835,7 @@ select ok(
   pg_temp.d('cc-a') ->> 'outcome' = 'loaded' and (pg_temp.d('cc-a') ->> 'schemaVersion')::integer = 1
   and pg_temp.d('cc-a') -> 'channel' = pg_catalog.jsonb_build_object(
     'id', pg_temp.du('st-a', 'slack_channel_id'), 'channelName', 'provena-slack-company-a',
-    'status', 'connected', 'inviteState', 'accepted', 'invitedEmail', 'client.person@example.test',
+    'status', 'connected', 'inviteState', 'accepted', 'invitedEmail', 'other.person@example.test',
     'inviteSentAt', (select invite_sent_at from app.slack_channels where id = pg_temp.du('st-a', 'slack_channel_id')),
     'inviteLastSentAt', pg_catalog.transaction_timestamp(), 'healthReason', null,
     'lastCheckedAt', pg_catalog.transaction_timestamp(), 'remoteTeamCount', 1,
