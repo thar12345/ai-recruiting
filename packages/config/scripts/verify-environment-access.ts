@@ -340,6 +340,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 ]);
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
+  [
+    "apps/web/src/features/tasks/components/tasks-refresher.tsx",
+    new Set(["setInterval", "clearInterval"]),
+  ],
   ["scripts/operators/scoped-sending-health-cases.ts", new Set(["fetch"])],
   // The Members refresh owner checks visible overlays and owns one browser timer.
   [

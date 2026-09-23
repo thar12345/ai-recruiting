@@ -14,6 +14,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import {
   BriefcaseBusinessIcon,
   Building2Icon,
+  ListTodoIcon,
   ChevronUpIcon,
   InboxIcon,
   LogOutIcon,
@@ -50,12 +51,12 @@ import { ThemeMenuGroup } from "@/components/product/theme-menu-group";
 import { useSequenceDraftStore } from "@/features/outreach/sequence-drafts";
 import { signOut } from "@/lib/auth/actions";
 
-type ShellRoute = "/roles" | "/triage" | "/companies" | "/settings";
+type ShellRoute = "/roles" | "/triage" | "/companies" | "/settings" | "/tasks";
 
 type NavigationItem = {
   href: ShellRoute;
   icon: ComponentType;
-  labelKey: "roles" | "triage" | "companies" | "settings";
+  labelKey: "roles" | "triage" | "companies" | "settings" | "tasks";
 };
 
 const navigationItems: readonly NavigationItem[] = [
@@ -79,6 +80,7 @@ const navigationItems: readonly NavigationItem[] = [
     icon: SettingsIcon,
     labelKey: "settings",
   },
+  { href: "/tasks", icon: ListTodoIcon, labelKey: "tasks" },
 ] as const;
 
 const subscribe = () => () => undefined;
@@ -96,6 +98,10 @@ export function AppShell({
   member,
   readTriageUnread,
   triageUnread,
+  tasksEnabled = false,
+  tasksOpen = null,
+  tasksReadAt = 0,
+  readTasksOpen = null,
 }: {
   children: React.ReactNode;
   member: AppShellMember;
@@ -111,6 +117,11 @@ export function AppShell({
    * and then no badge is drawn.
    */
   triageUnread: number | null;
+  tasksEnabled?: boolean;
+  tasksOpen?: number | null;
+  /** Identifies a new server read even when its count matches an older read. */
+  tasksReadAt?: number;
+  readTasksOpen?: (() => Promise<number | null>) | null;
 }) {
   const t = useTranslations("Product.Shell");
   const draftStore = useSequenceDraftStore();
@@ -145,6 +156,10 @@ export function AppShell({
                 <PrimaryNavigation
                   readTriageUnread={readTriageUnread}
                   triageUnread={triageUnread}
+                  tasksEnabled={tasksEnabled}
+                  tasksOpen={tasksOpen}
+                  tasksReadAt={tasksReadAt}
+                  readTasksOpen={readTasksOpen}
                 />
               </nav>
             </SidebarGroupContent>
@@ -222,14 +237,19 @@ export function AppShell({
  * page. A newer count from the layout (a refresh) wins, and a read that fails
  * draws no badge rather than zero.
  */
-function useTriageUnread(
+function useNavigationCount(
   pathname: string,
   fromLayout: number | null,
   read: (() => Promise<number | null>) | null,
+  layoutReadAt = 0,
 ): number | null {
-  const [state, setState] = useState({ count: fromLayout, fromLayout });
-  if (state.fromLayout !== fromLayout) {
-    setState({ count: fromLayout, fromLayout });
+  const [state, setState] = useState({
+    count: fromLayout,
+    fromLayout,
+    layoutReadAt,
+  });
+  if (state.fromLayout !== fromLayout || state.layoutReadAt !== layoutReadAt) {
+    setState({ count: fromLayout, fromLayout, layoutReadAt });
   }
   const drawnPathname = useRef(pathname);
 
@@ -244,7 +264,7 @@ function useTriageUnread(
     return () => {
       current = false;
     };
-  }, [pathname, read]);
+  }, [pathname, read, layoutReadAt]);
 
   return state.count;
 }
@@ -252,15 +272,29 @@ function useTriageUnread(
 function PrimaryNavigation({
   readTriageUnread,
   triageUnread: triageUnreadFromLayout,
+  tasksEnabled,
+  tasksOpen: tasksOpenFromLayout,
+  tasksReadAt,
+  readTasksOpen,
 }: {
   readTriageUnread: (() => Promise<number | null>) | null;
   triageUnread: number | null;
+  tasksEnabled: boolean;
+  tasksOpen: number | null;
+  tasksReadAt: number;
+  readTasksOpen: (() => Promise<number | null>) | null;
 }) {
   const pathname = usePathname();
-  const triageUnread = useTriageUnread(
+  const triageUnread = useNavigationCount(
     pathname,
     triageUnreadFromLayout,
     readTriageUnread,
+  );
+  const tasksOpen = useNavigationCount(
+    pathname,
+    tasksOpenFromLayout,
+    readTasksOpen,
+    tasksReadAt,
   );
   const t = useTranslations("Product.Shell");
   const format = useFormatter();
@@ -275,13 +309,16 @@ function PrimaryNavigation({
   return (
     <SidebarMenu>
       {navigationItems.map((item) => {
+        if (item.href === "/tasks" && !tasksEnabled) return null;
         const Icon = item.icon;
         const isActive =
           pathname === item.href || pathname.startsWith(`${item.href}/`);
         const badge =
           item.href === "/triage" && triageUnread !== null && triageUnread > 0
             ? triageUnread
-            : null;
+            : item.href === "/tasks" && tasksOpen !== null && tasksOpen > 0
+              ? tasksOpen
+              : null;
 
         return (
           <SidebarMenuItem key={item.href}>
@@ -293,7 +330,9 @@ function PrimaryNavigation({
                   aria-label={
                     badge === null
                       ? undefined
-                      : t("triageUnread", { count: badge })
+                      : item.href === "/tasks"
+                        ? t("tasksOpen", { count: badge })
+                        : t("triageUnread", { count: badge })
                   }
                 />
               }

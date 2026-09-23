@@ -56,7 +56,9 @@
         "description": "Navigate between Provena OS workspaces.",
         "toggle": "Open navigation",
         "close": "Close navigation"
-      }
+      },
+      "tasks": "Tasks",
+      "tasksOpen": "Tasks, {count, number} open"
     },
     "Auth": {
       "appName": "Provena OS",
@@ -3672,6 +3674,70 @@
           "unavailable": "The request could not be saved. Try again."
         }
       }
+    },
+    "Tasks": {
+      "title": "Tasks",
+      "emptyTitle": "Nothing needs you right now.",
+      "emptyDescription": "Client decisions, deliveries that failed and cards waiting too long show up here.",
+      "unavailable": "Tasks could not be loaded.",
+      "tryAgain": "Try again",
+      "dismissed": "Dismissed this week ({count, number})",
+      "dismissNamed": "Dismiss: {task}",
+      "restore": "Restore",
+      "restoreNamed": "Restore: {task}",
+      "openTasks": "Open tasks",
+      "truncated": "Showing the newest 100 tasks.",
+      "unknownCandidate": "This candidate",
+      "linkUnavailable": "The link is not available yet.",
+      "showChase": "Chase template",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Could not copy. Select and copy the message below.",
+      "roleCompany": "{role} · {company}",
+      "age": {
+        "minutes": "{count, number}m",
+        "hours": "{count, number}h",
+        "days": "{count, number}d"
+      },
+      "sentences": {
+        "approved": "{company} approved {candidate} — send the intro",
+        "passed": "{company} passed on {candidate} — {reason}",
+        "passedWithoutReason": "{company} passed on {candidate}",
+        "chase": "{candidate}'s card has waited {days, number} days — chase {company}",
+        "delivery": "Could not deliver {candidate}'s card — {reason}",
+        "channel": "{company}'s Slack channel needs attention — {reason}",
+        "chaseWithoutAge": "{candidate}'s card is waiting for a decision — chase {company}"
+      },
+      "reasons": {
+        "bot_removed": "bot removed",
+        "archived": "channel archived",
+        "client_disconnected": "client disconnected",
+        "token_invalid": "token invalid",
+        "transport_failed": "Slack could not be reached",
+        "rate_limited": "Slack asked us to wait",
+        "retry_budget_exhausted": "delivery retries exhausted",
+        "provider_not_configured": "Slack is not configured",
+        "unknown": "try delivery again"
+      },
+      "chase": {
+        "named": "Hi {first}, {candidate} has been waiting for a decision since {date}. Could you take a look when you get a moment?",
+        "unnamed": "Hi, {candidate} has been waiting for a decision since {date}. Could you take a look when you get a moment?",
+        "dateUnavailable": "The posting date is not available yet."
+      },
+      "errors": {
+        "unavailable": "That change could not be saved. Try again.",
+        "invalid": "That task could not be changed. Reload and try again.",
+        "not_enabled": "Tasks are not available.",
+        "not_found": "That task is no longer available to you.",
+        "not_open": "That task is no longer open.",
+        "not_dismissed": "That task is no longer dismissed.",
+        "restore_expired": "That task was dismissed more than a week ago.",
+        "work_completed": "That work is already complete.",
+        "dedupe_conflict": "An open task already covers this work.",
+        "idempotency_conflict": "That task changed. Reload and try again."
+      },
+      "taskDismissed": "Task dismissed.",
+      "taskRestored": "Task restored."
     }
   },
   "DesignSystem": {

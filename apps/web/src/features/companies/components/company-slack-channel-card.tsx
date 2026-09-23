@@ -581,7 +581,7 @@ export function CompanySlackChannelCard({
   }
 
   return (
-    <Card data-slack-channel-card={state.kind}>
+    <Card id="slack-channel" data-slack-channel-card={state.kind}>
       <SlackStateRefresher
         intervalMs={
           state.kind === "none" || state.kind === "failed"

@@ -111,3 +111,95 @@ describe("AppShell Triage badge", () => {
     ).toBeVisible();
   });
 });
+
+describe("AppShell Tasks badge", () => {
+  beforeEach(() => {
+    navigationState.pathname = "/roles";
+  });
+  it("adds the fifth entry only when enabled and announces its open count", () => {
+    const view = renderWithIntl(
+      <AppShell member={member} readTriageUnread={null} triageUnread={null}>
+        <p>content</p>
+      </AppShell>,
+    );
+    expect(
+      navigation().queryByRole("link", { name: /Tasks/u }),
+    ).not.toBeInTheDocument();
+    view.rerender(
+      <AppShell
+        member={member}
+        readTriageUnread={null}
+        triageUnread={null}
+        tasksEnabled
+        tasksOpen={4}
+      >
+        <p>content</p>
+      </AppShell>,
+    );
+    const link = navigation().getByRole("link", { name: "Tasks, 4 open" });
+    expect(link).toHaveAttribute("href", "/tasks");
+    expect(navigation().getAllByRole("link")).toHaveLength(5);
+    expect(
+      link.parentElement?.querySelector('[data-sidebar="menu-badge"]'),
+    ).toHaveAttribute("aria-hidden", "true");
+  });
+  it("refreshes on navigation, hides failed reads, and follows refreshed layout counts", async () => {
+    const read = vi
+      .fn<() => Promise<number | null>>()
+      .mockResolvedValueOnce(2)
+      .mockRejectedValueOnce(new Error("synthetic"));
+    const shell = (count: number | null) => (
+      <AppShell
+        member={member}
+        readTriageUnread={null}
+        triageUnread={null}
+        tasksEnabled
+        tasksOpen={count}
+        readTasksOpen={read}
+      >
+        <p>content</p>
+      </AppShell>
+    );
+    const view = renderWithIntl(shell(4));
+    navigationState.pathname = "/tasks";
+    await act(async () => view.rerender(shell(4)));
+    expect(
+      navigation().getByRole("link", { name: "Tasks, 2 open" }),
+    ).toBeVisible();
+    navigationState.pathname = "/settings";
+    await act(async () => view.rerender(shell(4)));
+    expect(navigation().getByRole("link", { name: "Tasks" })).toBeVisible();
+    view.rerender(shell(1));
+    expect(
+      navigation().getByRole("link", { name: "Tasks, 1 open" }),
+    ).toBeVisible();
+    view.rerender(shell(0));
+    expect(navigation().getByRole("link", { name: "Tasks" })).toBeVisible();
+  });
+  it("replaces a navigation count with a fresh same-count server read", async () => {
+    const read = vi.fn<() => Promise<number | null>>().mockResolvedValue(2);
+    const shell = (readAt: number) => (
+      <AppShell
+        member={member}
+        readTriageUnread={null}
+        triageUnread={null}
+        tasksEnabled
+        tasksOpen={4}
+        tasksReadAt={readAt}
+        readTasksOpen={read}
+      >
+        <p>content</p>
+      </AppShell>
+    );
+    const view = renderWithIntl(shell(1));
+    navigationState.pathname = "/tasks";
+    await act(async () => view.rerender(shell(1)));
+    expect(
+      navigation().getByRole("link", { name: "Tasks, 2 open" }),
+    ).toBeVisible();
+    view.rerender(shell(2));
+    expect(
+      navigation().getByRole("link", { name: "Tasks, 4 open" }),
+    ).toBeVisible();
+  });
+});
