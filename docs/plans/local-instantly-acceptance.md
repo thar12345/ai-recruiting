@@ -593,7 +593,7 @@ Local display fixes after the frozen 10:05 validation snapshot:
   Browser inspection confirmed the negative-reply recipient's preview no longer prints HTML and his
   Members row reads Not interested / Marked not interested Sep 23.
 
-Additive migration `20260923010000_project_member_reply_classification.sql`
+Additive migration `20260923010001_project_member_reply_classification.sql`
 was rehearsed on the isolated DinD QA database and applied to the operator at
 01:51:48.789 UTC. SHA256:
 `e3ff85e661f80b0bad3ef93d869399604a1deed39cc2424ca53c331eb3d9f633`.

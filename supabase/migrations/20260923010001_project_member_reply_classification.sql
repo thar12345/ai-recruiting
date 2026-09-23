@@ -23,7 +23,7 @@ begin
 end $patch$;
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260923010000','20260921150000',null);
+values('20260923010001','20260921150000',null);
 reset search_path;
 reset role;
 commit;

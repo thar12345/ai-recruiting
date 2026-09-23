@@ -436,9 +436,12 @@ contracts. The final migration changes the lasting weekday sending window to
 09:00–20:00 Toronto time, stored as 08:00–19:00 America/Chicago, only after
 scoped calendar restoration and active sending authority have cleared. The local QA calendar and its grant remain
 private operator data and are not carried to staging.
-It also raises the recorded compatibility floors for seven interleaved
-Candidate Review and Sending revisions after the independent branches merged;
+It also raises the recorded compatibility floors for eight interleaved
+Candidate Review, Slack and Sending revisions after the independent branches merged;
 their migration files and application data remain unchanged.
+
+SLK-03's `20260923010000` Slack schema is included in this combined ledger.
+Its runtime remains separately gated for a later Slack release.
 
 The earlier candidate-review checkpoint had maximum and web minimum
 `20260922004517`; its worker minimum and database compatibility floor were
@@ -449,6 +452,13 @@ them before deploying the web build that requires their commands. The final
 migration retains the earlier five-argument queue read as a wrapper, while
 the current web uses its pass-aware overload.
 
+SLK-03's (PRO-274) `20260923010000` revision follows the review migrations
+and precedes sourcing activation and scoring. It adds Slack channel and
+submission delivery doors and reshapes `load_role_identity` without changing
+its columns. At that revision it raises the head alone, leaving the then-current
+`20260920150000` floor intact. The later sourcing revisions raise both runtime
+minimums and the database floor to the checked maximum.
+
 Review rollback may remove the UI but must preserve review actions, feedback,
 state events, replay receipts, snapshots and publication history. Do not delete
 decisions or reset dispositions to make an older interface appear unchanged.
@@ -458,7 +468,7 @@ compatibility. The [Approval Flow acceptance plan](plans/pro-271-approval-flow-a
 records the rollout and verification boundary. Hosted execution remains a
 separate operator action.
 
-F13's (PRO-263) `sourcing_profile_judgement` revision established the current
+F13's (PRO-263) `sourcing_profile_judgement` revision established the earlier
 worker/database floor: it widens `complete_sourcing_run`'s return outcome set (a new
 `evaluating` value) and reshapes `load_sourcing_run_results_page`
 (`judgementCriteriaCount`, `tier`, `rankingReason`, `fullyScored`), both doors

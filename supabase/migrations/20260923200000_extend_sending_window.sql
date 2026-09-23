@@ -50,7 +50,7 @@ begin
       message = 'sending_window_change_policy_mismatch';
   end if;
 
-  -- Independently authored Sending and Candidate Review revisions interleaved
+  -- Independently authored Sending, Candidate Review and Slack revisions interleaved
   -- after merge. Preserve their applied files and raise only their recorded
   -- compatibility floors after both lineages are present.
   if not exists (
@@ -63,6 +63,10 @@ begin
       '20260921221332', '20260922004517'
     ) and minimum_runtime_revision = '20260920150000'
   ) <> 4 or not exists (
+    select 1 from app.schema_revisions
+    where revision = '20260923010000'
+      and minimum_runtime_revision = '20260920150000'
+  ) or not exists (
     select 1 from app.schema_revisions
     where revision = '20260923041845'
       and minimum_runtime_revision = '20260923041845'
@@ -81,7 +85,8 @@ update app.schema_revisions
 set minimum_runtime_revision = '20260921150000'
 where revision in (
   '20260921164625', '20260921200113',
-  '20260921221332', '20260922004517'
+  '20260921221332', '20260922004517',
+  '20260923010000'
 );
 
 update app.schema_revisions

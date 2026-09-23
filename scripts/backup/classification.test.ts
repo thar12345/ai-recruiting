@@ -59,7 +59,7 @@ test("loads the checked production classification", () => {
       name: "app.sending_policy",
     },
   ]);
-  assert.equal(exported.length, 157);
+  assert.equal(exported.length, 158);
   for (const name of [
     "app.triage_reply_send_history_corrections",
     "app.contact_bounce_applications",

@@ -550,6 +550,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.slack_channel_requests",
+      "disposition": "exported"
+    },
+    {
       "name": "app.slack_channels",
       "disposition": "exported"
     },

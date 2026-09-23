@@ -145,6 +145,7 @@ values
   ('sequence_send_plans'),
   ('sequence_slot_fulfillments'),
   ('sequence_step_executions'),
+  ('slack_channel_requests'),
   ('slack_channels'),
   ('slack_installations'),
   ('sourcing_chat_turns'),
@@ -426,7 +427,7 @@ select is(
     "run_status": ["queued", "running", "evaluating", "partially_completed", "completed", "failed", "cancelled"],
     "sequence_status": ["pending", "active", "stopping", "paused", "completed_no_response", "replied", "bounced", "suppressed", "stopped", "failed"],
     "strategy_version_source": ["brain_generated", "prompt_generated", "feedback_adjusted", "human_edit", "expansion"],
-    "submission_status": ["draft", "posting", "pending", "approved", "passed", "bypassed", "post_failed", "awaiting_delivery"],
+    "submission_status": ["draft", "posting", "pending", "approved", "passed", "bypassed", "post_failed", "awaiting_delivery", "withdrawn"],
     "work_status": ["pending", "processing", "succeeded", "failed", "dead_lettered", "cancelled"]
   }'::jsonb,
   'the app schema exposes exactly the accepted stable domain enums and labels'
@@ -590,6 +591,7 @@ values
   ('submission_decisions', 'submission_decisions_source_actor_decision_check'),
   ('submissions', 'submissions_decided_check'),
   ('submissions', 'submissions_posted_check'),
+  ('submissions', 'submissions_withdrawn_check'),
   ('webhook_inbox', 'webhook_inbox_identity_check');
 
 select is(

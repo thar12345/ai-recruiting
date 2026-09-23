@@ -1,5 +1,5 @@
 begin;
-select plan(6);
+select plan(7);
 
 select ok(
   exists (
@@ -18,6 +18,13 @@ select is(
     ) and minimum_runtime_revision = '20260921150000'),
   4,
   'the merged Candidate Review lineage retains its migrations with nondecreasing runtime floors'
+);
+
+select is(
+  (select minimum_runtime_revision from app.schema_revisions
+    where revision = '20260923010000'),
+  '20260921150000',
+  'the interleaved Slack revision keeps the combined compatibility floor monotonic'
 );
 
 select is(
