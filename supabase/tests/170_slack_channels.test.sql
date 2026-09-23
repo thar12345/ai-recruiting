@@ -60,7 +60,7 @@ select is(
        and pg_catalog.pg_get_expr(index_row.indpred, index_row.indrelid) like '%status%'
    ) as dependent),
   array['submissions_awaiting_delivery_company_idx', 'submissions_card_update_check', 'submissions_decided_check',
-    'submissions_delivery_hold_check', 'submissions_delivery_lease_check',
+    'submissions_decision_card_receipt_check', 'submissions_delivery_hold_check', 'submissions_delivery_lease_check',
     'submissions_one_open_post_idx', 'submissions_pending_posted_idx',
     'submissions_posted_check', 'submissions_transcript_posted_check',
     'submissions_triage_origin_check', 'submissions_withdrawn_check'],

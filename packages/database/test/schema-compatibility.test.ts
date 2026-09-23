@@ -69,10 +69,10 @@ describe("schema compatibility", () => {
     // and reshapes `load_role_identity`'s body without changing its columns,
     // so neither runtime window moves with it.
     // PRO-295 raises the database floor to preserve active-only Sourcing.
-    // SLK-07 requires its delivery recovery doors on both runtimes.
-    expect(MAX_SCHEMA_REVISION).toBe("20260923120000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923120000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923120000");
+    // SLK-09 requires its decision and thread doors on both runtimes.
+    expect(MAX_SCHEMA_REVISION).toBe("20260923140000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923140000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923140000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923041845");
   });
   it.each([

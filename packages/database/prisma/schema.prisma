@@ -626,6 +626,7 @@ model company_suppressions {
   members_company_suppressions_revoked_by_member_idTomembers members?                             @relation("company_suppressions_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   contact_safety_checks                                      contact_safety_checks[]
   import_rows                                                import_rows[]
+  submission_decisions                                       submission_decisions[]
   suppression_events                                         suppression_events[]
   triggered_suppression_applications                         triggered_suppression_applications[]
 
@@ -1124,6 +1125,7 @@ model feedback_events {
   source_id                       String                            @db.Uuid
   campaign_version_id             String?                           @db.Uuid
   campaign_step_id                String?                           @db.Uuid
+  role_brain_version_id           String?                           @db.Uuid
   campaign_copy_drafts            campaign_copy_drafts[]
   members                         members?                          @relation(fields: [actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   people                          people?                           @relation(fields: [actor_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1133,6 +1135,7 @@ model feedback_events {
   candidacies                     candidacies?                      @relation(fields: [candidacy_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "feedback_events_candidacy_id_fkey")
   roles                           roles                             @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "feedback_events_company_role_fkey")
   external_actors                 external_actors?                  @relation(fields: [external_actor_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  role_brain_versions             role_brain_versions?              @relation(fields: [role_brain_version_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   strategy_versions               strategy_versions?                @relation(fields: [strategy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   submissions                     submissions?                      @relation(fields: [submission_id, role_id, company_id], references: [id, role_id, company_id], onUpdate: NoAction, map: "feedback_events_submission_id_fkey")
   message_draft_jobs              message_draft_jobs[]
@@ -1583,6 +1586,7 @@ model members {
   oauth_states                                                            oauth_states[]
   operator_activity_intervals                                             operator_activity_intervals[]
   operator_tasks                                                          operator_tasks[]
+  operator_tasks_operator_tasks_dismissed_by_member_idTomembers           operator_tasks[]                            @relation("operator_tasks_dismissed_by_member_idTomembers")
   provider_campaign_transitions                                           provider_campaign_transitions[]
   provider_connections                                                    provider_connections[]
   replies                                                                 replies[]
@@ -1617,6 +1621,7 @@ model members {
   strategy_expansion_proposals                                            strategy_expansion_proposals[]
   strategy_feedback_reviews                                               strategy_feedback_reviews[]                 @relation("strategy_feedback_reviews_acted_by")
   strategy_versions                                                       strategy_versions[]
+  submission_decision_corrections                                         submission_decision_corrections[]
   submission_decisions                                                    submission_decisions[]
   submissions                                                             submissions[]
   submissions_submissions_withdrawn_by_member_idTomembers                 submissions[]                               @relation("submissions_withdrawn_by_member_idTomembers")
@@ -1766,10 +1771,15 @@ model messages {
   recorded_at                                                                           DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   raw_payload_retention_expires_at                                                      DateTime?                        @db.Timestamptz(6)
   content_availability                                                                  String                           @default("available")
+  slack_attachments_json                                                                Json                             @default("[]")
+  slack_edited_at                                                                       DateTime?                        @db.Timestamptz(6)
+  slack_deleted_at                                                                      DateTime?                        @db.Timestamptz(6)
+  slack_last_event_at                                                                   DateTime?                        @db.Timestamptz(6)
   contact_safety_checks                                                                 contact_safety_checks[]
   message_delivery_events                                                               message_delivery_events[]
   message_drafts                                                                        message_drafts[]
   message_participants                                                                  message_participants[]
+  message_revisions                                                                     message_revisions[]
   candidacies_messages_candidacy_id_person_idTocandidacies                              candidacies?                     @relation("messages_candidacy_id_person_idTocandidacies", fields: [candidacy_id, person_id], references: [id, person_id], onDelete: Restrict, onUpdate: NoAction, map: "messages_candidacy_person_fkey")
   candidacies_messages_candidacy_id_role_idTocandidacies                                candidacies?                     @relation("messages_candidacy_id_role_idTocandidacies", fields: [candidacy_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "messages_candidacy_role_fkey")
   companies                                                                             companies?                       @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1787,6 +1797,7 @@ model messages {
   webhook_inbox                                                                         webhook_inbox?                   @relation(fields: [webhook_inbox_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "messages_webhook_inbox_id_fkey")
   replies                                                                               replies?
   sequence_step_executions                                                              sequence_step_executions?
+  slack_thread_events                                                                   slack_thread_events[]
   submission_transcript_messages                                                        submission_transcript_messages[]
   triage_reply_sends                                                                    triage_reply_sends[]
 
@@ -1838,29 +1849,32 @@ model operator_activity_intervals {
 }
 
 model operator_tasks {
-  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  type               String
-  assigned_member_id String?         @db.Uuid
-  company_id         String?         @db.Uuid
-  role_id            String?         @db.Uuid
-  role_request_id    String?         @db.Uuid
-  candidacy_id       String?         @db.Uuid
-  submission_id      String?         @db.Uuid
-  message_draft_id   String?         @db.Uuid
-  status             String          @default("open")
-  due_at             DateTime?       @db.Timestamptz(6)
-  created_at         DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  completed_at       DateTime?       @db.Timestamptz(6)
-  dedupe_key         String          @unique(map: "operator_tasks_active_dedupe_key", where: raw("(status = 'open'::text)"))
-  webhook_inbox_id   String?         @db.Uuid
-  members            members?        @relation(fields: [assigned_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  candidacies        candidacies?    @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  companies          companies?      @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  message_drafts     message_drafts? @relation(fields: [message_draft_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  roles              roles?          @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  role_requests      role_requests?  @relation(fields: [role_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  submissions        submissions?    @relation(fields: [submission_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  webhook_inbox      webhook_inbox?  @relation(fields: [webhook_inbox_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "operator_tasks_webhook_inbox_fkey")
+  id                                                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  type                                                   String
+  assigned_member_id                                     String?         @db.Uuid
+  company_id                                             String?         @db.Uuid
+  role_id                                                String?         @db.Uuid
+  role_request_id                                        String?         @db.Uuid
+  candidacy_id                                           String?         @db.Uuid
+  submission_id                                          String?         @db.Uuid
+  message_draft_id                                       String?         @db.Uuid
+  status                                                 String          @default("open")
+  due_at                                                 DateTime?       @db.Timestamptz(6)
+  created_at                                             DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at                                           DateTime?       @db.Timestamptz(6)
+  dedupe_key                                             String          @unique(map: "operator_tasks_active_dedupe_key", where: raw("(status = 'open'::text)"))
+  webhook_inbox_id                                       String?         @db.Uuid
+  dismissed_at                                           DateTime?       @db.Timestamptz(6)
+  dismissed_by_member_id                                 String?         @db.Uuid
+  members                                                members?        @relation(fields: [assigned_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  candidacies                                            candidacies?    @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  companies                                              companies?      @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members_operator_tasks_dismissed_by_member_idTomembers members?        @relation("operator_tasks_dismissed_by_member_idTomembers", fields: [dismissed_by_member_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  message_drafts                                         message_drafts? @relation(fields: [message_draft_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  roles                                                  roles?          @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  role_requests                                          role_requests?  @relation(fields: [role_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  submissions                                            submissions?    @relation(fields: [submission_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  webhook_inbox                                          webhook_inbox?  @relation(fields: [webhook_inbox_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "operator_tasks_webhook_inbox_fkey")
 
   @@index([assigned_member_id, status, due_at], map: "operator_tasks_assignee_status_due_idx")
   @@schema("app")
@@ -2032,6 +2046,7 @@ model provider_connections {
   feedback_events                                                                           feedback_events[]
   integration_sync_cursors                                                                  integration_sync_cursors[]
   message_delivery_events                                                                   message_delivery_events[]
+  message_revisions                                                                         message_revisions[]
   messages_messages_provider_connection_idToprovider_connections                            messages[]                                   @relation("messages_provider_connection_idToprovider_connections")
   messages_messages_sender_provider_connection_idToprovider_connections                     messages[]                                   @relation("messages_sender_provider_connection_idToprovider_connections")
   person_identifiers                                                                        person_identifiers[]
@@ -2050,6 +2065,7 @@ model provider_connections {
   sending_release_effect_admissions                                                         sending_release_effect_admissions[]
   sequence_enrollments                                                                      sequence_enrollments[]
   slack_installations                                                                       slack_installations[]
+  slack_thread_events                                                                       slack_thread_events[]
   submission_decisions                                                                      submission_decisions[]
   suppression_events                                                                        suppression_events[]
   triage_reply_sends                                                                        triage_reply_sends[]
@@ -2393,6 +2409,7 @@ model role_brain_versions {
   created_at                                                                            DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   campaign_copy_drafts                                                                  campaign_copy_drafts[]
   campaign_versions                                                                     campaign_versions[]
+  feedback_events                                                                       feedback_events[]
   role_brain_approvals                                                                  role_brain_approvals?
   role_brain_change_sets_role_brain_change_sets_applied_version_idTorole_brain_versions role_brain_change_sets[] @relation("role_brain_change_sets_applied_version_idTorole_brain_versions")
   role_brain_change_sets_role_brain_change_sets_base_version_idTorole_brain_versions    role_brain_change_sets[] @relation("role_brain_change_sets_base_version_idTorole_brain_versions")
@@ -3139,26 +3156,31 @@ model strategy_versions {
 }
 
 model submission_decisions {
-  id                           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  submission_id                String                @unique @db.Uuid
-  decision                     String
-  decision_source              String
-  note_text                    String?
-  feedback_event_id            String?               @db.Uuid
-  actor_kind                   actor_kind
-  actor_member_id              String?               @db.Uuid
-  actor_person_id              String?               @db.Uuid
-  external_actor_id            String?               @db.Uuid
-  actor_provider_connection_id String?               @db.Uuid
-  occurred_at                  DateTime              @db.Timestamptz(6)
-  recorded_at                  DateTime              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  slack_interaction_id         String?               @unique(map: "submission_decisions_slack_interaction_key")
-  members                      members?              @relation(fields: [actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  people                       people?               @relation(fields: [actor_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  provider_connections         provider_connections? @relation(fields: [actor_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  external_actors              external_actors?      @relation(fields: [external_actor_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  feedback_events              feedback_events?      @relation(fields: [feedback_event_id, submission_id], references: [id, submission_id], onUpdate: NoAction, map: "submission_decisions_feedback_event_id_fkey")
-  submissions                  submissions           @relation(fields: [submission_id], references: [id], onUpdate: NoAction)
+  id                              String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submission_id                   String                            @unique @db.Uuid
+  decision                        String
+  decision_source                 String
+  note_text                       String?
+  feedback_event_id               String?                           @db.Uuid
+  actor_kind                      actor_kind
+  actor_member_id                 String?                           @db.Uuid
+  actor_person_id                 String?                           @db.Uuid
+  external_actor_id               String?                           @db.Uuid
+  actor_provider_connection_id    String?                           @db.Uuid
+  occurred_at                     DateTime                          @db.Timestamptz(6)
+  recorded_at                     DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  slack_interaction_id            String?                           @unique(map: "submission_decisions_slack_interaction_key")
+  request_hash                    String?
+  company_suppression_id          String?                           @db.Uuid
+  client_snapshot_json            Json?
+  submission_decision_corrections submission_decision_corrections[]
+  members                         members?                          @relation(fields: [actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  people                          people?                           @relation(fields: [actor_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_connections            provider_connections?             @relation(fields: [actor_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  company_suppressions            company_suppressions?             @relation(fields: [company_suppression_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  external_actors                 external_actors?                  @relation(fields: [external_actor_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  feedback_events                 feedback_events?                  @relation(fields: [feedback_event_id, submission_id], references: [id, submission_id], onUpdate: NoAction, map: "submission_decisions_feedback_event_id_fkey")
+  submissions                     submissions                       @relation(fields: [submission_id], references: [id], onUpdate: NoAction)
 
   @@schema("app")
 }
@@ -3202,10 +3224,14 @@ model submissions {
   delivery_resume_after                                                                          DateTime?                            @db.Timestamptz(6)
   card_permalink                                                                                 String?
   withdrawal_notice_external_id                                                                  String?
+  slack_thread_last_listed_at                                                                    DateTime?                            @db.Timestamptz(6)
+  decision_card_updated_at                                                                       DateTime?                            @db.Timestamptz(6)
+  decision_notice_external_id                                                                    String?
   conversations_conversations_submission_id_company_id_role_id_candidacy_idTosubmissions         conversations[]                      @relation("conversations_submission_id_company_id_role_id_candidacy_idTosubmissions")
   feedback_events                                                                                feedback_events[]
   message_drafts_message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions       message_drafts[]                     @relation("message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions")
   operator_tasks                                                                                 operator_tasks[]
+  submission_decision_corrections                                                                submission_decision_corrections[]
   submission_decisions                                                                           submission_decisions?
   submission_slack_transcript_chunks                                                             submission_slack_transcript_chunks[]
   submission_transcript_messages                                                                 submission_transcript_messages[]
@@ -4521,5 +4547,70 @@ model submission_slack_transcript_chunks {
 
   @@id([submission_id, ordinal])
   @@unique([submission_id, message_ts])
+  @@schema("app")
+}
+
+model message_revisions {
+  id                        String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  message_id                String               @db.Uuid
+  provider_connection_id    String               @db.Uuid
+  external_event_id         String
+  kind                      String
+  previous_body_text        String
+  new_body_text             String?
+  previous_attachments_json Json
+  new_attachments_json      Json?
+  occurred_at               DateTime             @db.Timestamptz(6)
+  recorded_at               DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  messages                  messages             @relation(fields: [message_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider_connections      provider_connections @relation(fields: [provider_connection_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([provider_connection_id, external_event_id])
+  @@index([message_id, occurred_at, id], map: "message_revisions_message_idx")
+  @@schema("app")
+}
+
+model slack_client_policy {
+  singleton           Boolean @id @default(true)
+  business_days       Int     @default(3)
+  time_zone           String  @default("America/New_York")
+  local_delay_seconds Int?
+
+  @@schema("app")
+}
+
+model slack_thread_events {
+  provider_connection_id String               @db.Uuid
+  external_event_id      String
+  message_id             String               @db.Uuid
+  request_hash           String
+  recorded_at            DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  messages               messages             @relation(fields: [message_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider_connections   provider_connections @relation(fields: [provider_connection_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([provider_connection_id, external_event_id])
+  @@schema("app")
+}
+
+model submission_decision_corrections {
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submission_id        String               @db.Uuid
+  original_decision_id String               @db.Uuid
+  role_id              String               @db.Uuid
+  company_id           String               @db.Uuid
+  decision             String
+  note_text            String
+  actor_member_id      String               @db.Uuid
+  occurred_at          DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  recorded_at          DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  idempotency_key      String               @db.Uuid
+  request_hash         String
+  correlation_id       String               @db.Uuid
+  submissions          submissions          @relation(fields: [submission_id, role_id, company_id], references: [id, role_id, company_id], onDelete: NoAction, onUpdate: NoAction, map: "submission_decision_correctio_submission_id_role_id_compan_fkey")
+  members              members              @relation(fields: [actor_member_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  submission_decisions submission_decisions @relation(fields: [original_decision_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([actor_member_id, idempotency_key], map: "submission_decision_correctio_actor_member_id_idempotency_k_key")
+  @@index([submission_id, occurred_at(sort: Desc), id(sort: Desc)], map: "submission_decision_corrections_latest_idx")
   @@schema("app")
 }

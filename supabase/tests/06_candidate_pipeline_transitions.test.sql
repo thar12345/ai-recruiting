@@ -122,6 +122,7 @@ values
   ('replied', 'submitted'),
   ('submitted', 'client_approved'),
   ('submitted', 'client_passed'),
+  ('client_passed', 'client_approved'),
   ('submitted', 'introduced'),
   ('client_approved', 'introduced'),
   ('introduced', 'scheduled'),
@@ -394,8 +395,8 @@ reset role;
 
 select is(
   :contracted_edge_count,
-  14,
-  'the pipeline contract is exactly fourteen edges'
+  15,
+  'the pipeline contract is exactly fifteen edges'
 );
 
 select is(

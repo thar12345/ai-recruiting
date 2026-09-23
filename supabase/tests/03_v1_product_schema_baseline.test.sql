@@ -69,6 +69,7 @@ values
   ('message_draft_sources'),
   ('message_drafts'),
   ('message_participants'),
+  ('message_revisions'),
   ('messages'),
   ('oauth_states'),
   ('operator_activity_intervals'),
@@ -137,6 +138,8 @@ values
   ('slack_channel_requests'),
   ('slack_channels'),
   ('slack_installations'),
+  ('slack_client_policy'),
+  ('slack_thread_events'),
   ('sourcing_chat_turns'),
   ('sourcing_run_results'),
   ('sourcing_runs'),
@@ -148,6 +151,7 @@ values
   ('strategy_feedback_reviews'),
   ('strategy_versions'),
   ('submission_decisions'),
+  ('submission_decision_corrections'),
   ('submission_slack_transcript_chunks'),
   ('submission_transcript_messages'),
   ('submissions'),
@@ -1635,6 +1639,7 @@ values
   ('feedback_events'),
   ('intake_transcripts'),
   ('message_delivery_events'),
+  ('message_revisions'),
   ('message_draft_sources'),
   ('operator_activity_intervals'),
   ('person_profile_snapshots'),
@@ -1651,7 +1656,9 @@ values
   ('strategy_criteria'),
   ('strategy_feedback_review_inputs'),
   ('strategy_versions'),
+  ('slack_thread_events'),
   ('submission_decisions'),
+  ('submission_decision_corrections'),
   ('submission_slack_transcript_chunks'),
   ('submission_transcript_messages'),
   ('suppression_events'),
@@ -1778,7 +1785,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 46 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 49 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;
