@@ -265,11 +265,10 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   await expect(
     page.getByText(sourcing.results.filters.noMatchesTitle),
   ).toBeVisible();
-  await choose(
-    page,
-    sourcing.results.filters.tier,
-    sourcing.results.filters.all,
-  );
+  // Tier 3 is "below 50", so intersecting it with the "80 and above" band is
+  // empty by construction. The explicit empty state and its Clear filters
+  // escape are reached through composed filters, not a single one.
+  await choose(page, sourcing.results.filters.tier, "Tier 3");
 
   await choose(
     page,
