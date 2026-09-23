@@ -59,7 +59,7 @@ test("loads the checked production classification", () => {
       name: "app.sending_policy",
     },
   ]);
-  assert.equal(exported.length, 145);
+  assert.equal(exported.length, 146);
   for (const name of [
     "app.contact_bounce_applications",
     "app.crust_token_rate_gate",
@@ -98,6 +98,7 @@ test("loads the checked production classification", () => {
     "app.local_outreach_acceptance_runs",
     "app.triggered_suppression_applications",
     "app.mailbox_send_ledger",
+    "app.submission_slack_transcript_chunks",
   ]) {
     assert.deepEqual(
       exported.find((entry) => entry.name === name),
