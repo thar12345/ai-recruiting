@@ -396,7 +396,9 @@ test.describe("the Sourcing tab's Run", () => {
       fixture.roleId,
     );
     await page.getByRole("link", { name: "Review · 2 remaining" }).click();
-    await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 1" }),
+    ).toBeFocused();
     const before = testInfo.outputPath("candidate-review-before.png");
     const approvedUrl = page.url();
     await page.screenshot({ path: before, fullPage: true });
@@ -419,42 +421,6 @@ test.describe("the Sourcing tab's Run", () => {
       ready: footprintBefore.ready + 1,
       memberships: footprintBefore.memberships,
       enrichmentOutbox: footprintBefore.enrichmentOutbox,
-    });
-    await page.goto(approvedUrl);
-    await expect(
-      page.getByText("This candidate was approved into the Ready pool."),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Approve" }),
-    ).not.toBeVisible();
-    await page.reload();
-    await expect(
-      page.getByText("This candidate was approved into the Ready pool."),
-    ).toBeVisible();
-    const after = testInfo.outputPath("candidate-review-after.png");
-    await page.screenshot({ path: after, fullPage: true });
-    await testInfo.attach("candidate-review-after-desktop", {
-      path: after,
-      contentType: "image/png",
-    });
-    await page.setViewportSize({ width: 320, height: 800 });
-    expect(
-      await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth >
-          document.documentElement.clientWidth,
-      ),
-    ).toBe(false);
-    const phone = testInfo.outputPath("candidate-review-after-320.png");
-    await page.screenshot({ path: phone, fullPage: true });
-    await testInfo.attach("candidate-review-after-320", {
-      path: phone,
-      contentType: "image/png",
-    });
-    await expectNoAccessibilityViolations({
-      attachmentName: "candidate-review-saved-320-axe",
-      page,
-      testInfo,
     });
 
     // Confirm the same persisted candidate reaches the real protected Ready
@@ -509,6 +475,46 @@ test.describe("the Sourcing tab's Run", () => {
       ready: footprintAfter.ready + 1,
       reviewActions: footprintAfter.reviewActions + 1,
     });
+
+    // A terminal candidate canonicalizes to the next pending result while the
+    // pass is active. Once the pass is complete, its pinned profile and saved
+    // decision remain directly browsable for audit.
+    await page.goto(approvedUrl);
+    await expect(
+      page.getByText("This candidate was approved into the Ready pool."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Approve" }),
+    ).not.toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText("This candidate was approved into the Ready pool."),
+    ).toBeVisible();
+    const after = testInfo.outputPath("candidate-review-after.png");
+    await page.screenshot({ path: after, fullPage: true });
+    await testInfo.attach("candidate-review-after-desktop", {
+      path: after,
+      contentType: "image/png",
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      ),
+    ).toBe(false);
+    const phone = testInfo.outputPath("candidate-review-after-320.png");
+    await page.screenshot({ path: phone, fullPage: true });
+    await testInfo.attach("candidate-review-after-320", {
+      path: phone,
+      contentType: "image/png",
+    });
+    await expectNoAccessibilityViolations({
+      attachmentName: "candidate-review-saved-320-axe",
+      page,
+      testInfo,
+    });
   });
 
   test("rejects persisted results with quick-pick and custom reasons without side effects", async ({
@@ -521,11 +527,10 @@ test.describe("the Sourcing tab's Run", () => {
     await settleQueuedSourcingRun(fixture.roleId, [
       fixtureRow(1),
       fixtureRow(2),
-      fixtureRow(3),
     ]);
     await page.reload();
     const before = await readCandidateRejectionFootprint(fixture.roleId);
-    await page.getByRole("link", { name: "Review · 3 remaining" }).click();
+    await page.getByRole("link", { name: "Review · 2 remaining" }).click();
     await expect(
       page.getByRole("heading", { name: "Candidate 1" }),
     ).toBeFocused();
@@ -593,8 +598,11 @@ test.describe("the Sourcing tab's Run", () => {
       .getByRole("button", { name: rejection.saveNext })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Candidate 3" }),
+      page.getByRole("heading", { name: "Pending review is complete" }),
     ).toBeFocused();
+    await expect(
+      page.getByRole("heading", { name: "Candidate 2" }),
+    ).toBeVisible();
     expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual({
       ...before,
       reviewActions: before.reviewActions + 2,
