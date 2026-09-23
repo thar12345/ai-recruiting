@@ -25,6 +25,12 @@ const action = {
   teamId: "T0SYNTH",
   userId: "U0SYNTH",
 };
+const context = {
+  providerConnectionId: id,
+  channelId: "C0SYNTH",
+  threadTs: "100.001",
+  actorUserId: null,
+};
 const sweep = { limit: 25, now: new Date("2026-09-23T12:00:00Z") };
 
 describe("Slack phase2 runtime authority", () => {
@@ -64,6 +70,9 @@ describe("Slack phase2 runtime authority", () => {
     ] as const) {
       const database = createDatabase(url, { runtime });
       await expect(
+        database.loadSlackThreadContext(context),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
         database.loadSubmissionDecisionCard({ submissionId: id }),
       ).rejects.toBeInstanceOf(RuntimeDatabaseError);
       await expect(
@@ -87,6 +96,9 @@ describe("Slack phase2 runtime authority", () => {
     );
     const worker = createDatabase(url, { runtime: "worker" });
     await worker.close();
+    await expect(worker.loadSlackThreadContext(context)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
     await expect(
       worker.loadSubmissionDecisionCard({ submissionId: id }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);

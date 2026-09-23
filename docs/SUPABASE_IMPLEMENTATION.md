@@ -430,8 +430,8 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and both runtime minimums are `20260923120000`,
-SLK-07’s delivery recovery revision. The database compatibility floor is
+The checked maximum and both runtime minimums are `20260923140000`,
+SLK-09’s decision and thread contract revision. The database compatibility floor is
 `20260923041845`, PRO-295’s active-only Sourcing revision; later Slack
 migrations preserve that floor. The four review migrations add protected reads
 (`20260921164625`), approval (`20260921200113`), rejection with feedback

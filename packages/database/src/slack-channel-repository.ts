@@ -199,11 +199,20 @@ function readLabel(createError: ErrorFactory, value: unknown): string {
   return value;
 }
 
-function readNullableLabel(
+/** SQL returns an edge such as pending->connected, or null without an edge. */
+function readNullableTransition(
   createError: ErrorFactory,
   value: unknown,
 ): string | null {
-  return value === null ? null : readLabel(createError, value);
+  if (value === null) return null;
+  if (typeof value !== "string") throw createError("invalid_result");
+  const edge =
+    /^(pending|connected|degraded|disconnected|revoked)->(pending|connected|degraded|disconnected|revoked)$/u.exec(
+      value,
+    );
+  if (edge === null || edge[0] !== value || edge[1] === edge[2])
+    throw createError("invalid_result");
+  return value;
 }
 
 function readCount(createError: ErrorFactory, value: unknown): number {
@@ -516,7 +525,7 @@ export function createSlackChannelRepository(
           createError,
           row.reRequestedDeliveryCount,
         ),
-        transitioned: readNullableLabel(createError, row.transitioned),
+        transitioned: readNullableTransition(createError, row.transitioned),
       });
     },
   };
