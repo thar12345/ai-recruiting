@@ -72,6 +72,7 @@ import { createReconcileSending } from "../../../inngest/reconcile-sending";
 import { createReleaseSends } from "../../../inngest/release-sends";
 import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { createCheckSlackChannels } from "../../../inngest/check-slack-channels";
+import { createRaisePendingClientChases } from "../../../inngest/raise-pending-client-chases";
 import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-channel-member";
 import { createPostSubmissionCard } from "../../../inngest/post-submission-card";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
@@ -401,6 +402,11 @@ function createHandlers(config: WorkflowsConfig) {
         createProvisionSlackChannel(client, database, slack),
         createInviteSlackChannelMember(client, database, slack),
         createCheckSlackChannels(client, database, slack),
+        createRaisePendingClientChases(
+          client,
+          database,
+          config.slackClientApprovalEnabled === true,
+        ),
       ],
     }),
   };
