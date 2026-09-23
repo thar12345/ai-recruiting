@@ -520,6 +520,8 @@ function databaseHandle(
     rejectReviewedCandidate: vi.fn(),
     skipReviewedCandidate: vi.fn(),
     loadUnfinishedCandidateReviewRuns: vi.fn(),
+    loadRoleSourcingActivation: vi.fn(),
+    activateRoleForSourcing: vi.fn(),
   } satisfies Database;
 }
 

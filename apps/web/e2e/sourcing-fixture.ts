@@ -440,6 +440,63 @@ export async function createSourcingFixture(
   return Object.freeze({ ...role, companyId, memberId });
 }
 
+/** Reproduces a completed run created before PRO-295 on a still-Draft Role.
+ * This isolated upgrade fixture preserves the run, results and search audit;
+ * it is separate from the create-to-review acceptance journey. */
+export async function markHistoricalCompletedRunDraft(
+  roleId: string,
+  runId: string,
+) {
+  return withOwnerClient("provena-e2e-historical-draft-run", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const run = await owner.query<{ status: string }>(
+        `select status::text from app.sourcing_runs where id=$1::uuid and role_id=$2::uuid for update`,
+        [runId, roleId],
+      );
+      if (run.rows[0]?.status !== "completed")
+        throw new Error(fixtureFailureMessage);
+      const updated = await owner.query(
+        `update app.roles set status='draft'::app.role_status, activated_at=null,
+          lock_version=lock_version+1 where id=$1::uuid and status='active'::app.role_status`,
+        [roleId],
+      );
+      if (updated.rowCount !== 1) throw new Error(fixtureFailureMessage);
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
+  });
+}
+
+export async function readRoleActivationFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-role-activation-footprint",
+    async (owner) => {
+      const result = await owner.query<{
+        status: string;
+        runCount: number;
+        activationAudits: number;
+        searchJobs: number;
+      }>(
+        `select r.status::text status,
+      (select count(*)::int from app.sourcing_runs sr where sr.role_id=r.id) "runCount",
+      (select count(*)::int from app.audit_events ae where ae.resource_id=r.id
+        and ae.action='role.activated_for_sourcing') "activationAudits",
+      (select count(*)::int from app.job_runs j join app.sourcing_runs sr
+        on sr.job_run_id=j.id where sr.role_id=r.id) "searchJobs"
+      from app.roles r where r.id=$1::uuid`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
+    },
+  );
+}
+
 /**
  * The Role's stored strategy, standing in for F3's future agent turn: nothing
  * yet creates a strategy root, so the fixture writes it directly. `spec` is

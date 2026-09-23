@@ -169,6 +169,7 @@ const claimSettledOutcomes: ReadonlySet<string> = new Set([
   "busy",
   "not_found",
   "rate_limited",
+  "role_inactive",
 ]);
 
 function mapClaim(value: unknown): ClaimSourcingRunPortResult {
@@ -189,6 +190,7 @@ function mapClaim(value: unknown): ClaimSourcingRunPortResult {
           | "busy"
           | "not_found"
           | "rate_limited"
+          | "role_inactive"
         ),
     });
   }
@@ -284,7 +286,11 @@ function mapComplete(value: unknown): CompleteSourcingRunPortResult {
     throw new Error("Invalid sourcing run completion result.");
   }
   const row = rows[0]!;
-  if (row.outcome === "stale" || row.outcome === "lease_expired") {
+  if (
+    row.outcome === "stale" ||
+    row.outcome === "lease_expired" ||
+    row.outcome === "role_inactive"
+  ) {
     return Object.freeze({
       netNewCount: null,
       outcome: row.outcome,

@@ -122,7 +122,12 @@ export type SourcingRunClaim = Readonly<{
 export type ClaimSourcingRunPortResult =
   | Readonly<{
       outcome:
-        "abandoned" | "already_settled" | "busy" | "not_found" | "rate_limited";
+        | "abandoned"
+        | "already_settled"
+        | "busy"
+        | "not_found"
+        | "rate_limited"
+        | "role_inactive";
     }>
   | Readonly<{ claim: SourcingRunClaim; outcome: "claimed" }>;
 
@@ -138,7 +143,13 @@ export type CompleteSourcingRunPortResult = Readonly<{
    * criterion and at least one eligible row -- the search job itself still
    * succeeded, exactly like "completed"; a separate evaluate-sourcing-run-v1
    * job now owns finishing the run. */
-  outcome: "completed" | "evaluating" | "replayed" | "stale" | "lease_expired";
+  outcome:
+    | "completed"
+    | "evaluating"
+    | "replayed"
+    | "stale"
+    | "lease_expired"
+    | "role_inactive";
   runId: string | null;
 }>;
 
@@ -197,7 +208,12 @@ export type RunSourcingRunOutcome =
    * job, or a token-pace refusal) -- nothing further to do. */
   | Readonly<{
       outcome:
-        "abandoned" | "already_settled" | "busy" | "not_found" | "rate_limited";
+        | "abandoned"
+        | "already_settled"
+        | "busy"
+        | "not_found"
+        | "rate_limited"
+        | "role_inactive";
     }>
   /** A chunk write or the completion call found a stale or expired lease
    * mid-attempt: the paid call already ran, but neither the run nor its job
@@ -379,6 +395,10 @@ export async function runSourcingRun(
     quarantinedCount: normalized.quarantinedCount + identityConflictTotal,
     returnedCount: searchOutcome.profiles.length,
   });
+
+  if (completeResult.outcome === "role_inactive") {
+    return Object.freeze({ outcome: "role_inactive" as const });
+  }
 
   if (
     (completeResult.outcome === "completed" ||

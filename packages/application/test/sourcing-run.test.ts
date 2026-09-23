@@ -148,6 +148,22 @@ describe("runSourcingRun", () => {
     expect(search.search).not.toHaveBeenCalled();
   });
 
+  it("never calls the search adapter after inactive Role claim settlement", async () => {
+    const port = fakePort({
+      claimSourcingRun: vi.fn().mockResolvedValue({ outcome: "role_inactive" }),
+    });
+    const search = fakeSearch({
+      dispatched: false,
+      metadata: { creditsUsedMilli: null },
+      outcome: "failed",
+      errorCode: "provider_not_configured",
+    });
+    expect(await runSourcingRun(port, search, "job-1", clock)).toEqual({
+      outcome: "role_inactive",
+    });
+    expect(search.search).not.toHaveBeenCalled();
+  });
+
   it("fails closed as sourcing_run_spec_invalid when the pinned spec no longer compiles", async () => {
     const port = fakePort({
       claimSourcingRun: vi.fn().mockResolvedValue({

@@ -1647,7 +1647,13 @@ and the model's next round.
 
 A completed run's plain-English _judgement_ ranking criteria are scored too
 now (F13, PRO-263), the pass F7 counted as `judgementPending` and the
-Sourcing tab labelled "Scored in a later pass". Once F6/F7's search and
+Sourcing tab labelled "Scored in a later pass". Strategy approval leaves a
+new Role Draft; a separate guarded Activate Role command checks the reviewed
+time zone and current Brain/strategy pointers, writes the Role transition,
+idempotency record and redacted audit, and never requests a search. Run admission and saved-run review require
+Active. Historical completed Draft runs remain readable and can be reviewed
+after normal activation without searching again. Unfinished Draft jobs fail
+with `role_inactive` before dispatch or completion. Once F6/F7's search and
 code-only ranking persist a run's rows, `private.complete_sourcing_run`
 checks the pinned version's ranking for a judgement criterion and at least
 one eligible row; when both hold, the run moves to `evaluating` instead of

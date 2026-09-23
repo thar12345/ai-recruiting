@@ -15,11 +15,8 @@ import { sourcingProfileSnapshotSchema } from "./sourcing-profile.ts";
  * argument is built from.
  */
 
-/** Adding a code needs a migration replacing `sourcing_runs_failure_code_check`
- * and the matching allow-list in `private.fail_sourcing_run`, so this list and
- * the SQL move together or not at all. `workflow_retries_exhausted` is written
- * only by `dead_letter_sourcing_run` and request-time lazy recovery, never by
- * a direct `fail_sourcing_run` call. */
+/** Failure codes on a persisted run. Dedicated recovery and inactive-Role
+ * settlement paths write their own codes outside `private.fail_sourcing_run`. */
 export const sourcingRunFailureCodes = [
   "configuration_unavailable",
   "provider_authentication_failed",
@@ -32,15 +29,15 @@ export const sourcingRunFailureCodes = [
   "provider_response_invalid",
   "sourcing_search_outcome_unknown",
   "sourcing_run_spec_invalid",
+  "role_inactive",
   "workflow_retries_exhausted",
 ] as const;
 
 export type SourcingRunFailureCode = (typeof sourcingRunFailureCodes)[number];
 
-/** The codes `private.fail_sourcing_run` itself accepts -- every failure code
- * except the two settled by dedicated recovery/dead-letter doors. */
+/** The codes `private.fail_sourcing_run` itself accepts. */
 export const sourcingRunFailFunctionCodes = sourcingRunFailureCodes.filter(
-  (code) => code !== "workflow_retries_exhausted",
+  (code) => code !== "workflow_retries_exhausted" && code !== "role_inactive",
 );
 
 export type SourcingRunFailFunctionCode =

@@ -270,6 +270,22 @@ describe("evaluate-sourcing-run-v1", () => {
     expect(judge.judge).not.toHaveBeenCalled();
     expect(db.finalizeSourcingRunEvaluation).not.toHaveBeenCalled();
   });
+
+  it("does not judge an evaluation fenced by inactive Role admission", async () => {
+    const db = database(3);
+    (
+      db.beginSourcingRunEvaluation as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({
+      outcome: "role_inactive",
+    });
+    const judge = { judge: vi.fn() };
+
+    const result = await workflow(db, judge).execute({ events: [event()] });
+
+    expect(result.result).toEqual({ outcome: "role_inactive" });
+    expect(judge.judge).not.toHaveBeenCalled();
+    expect(db.finalizeSourcingRunEvaluation).not.toHaveBeenCalled();
+  });
 });
 
 describe("finalizeSourcingRunEvaluationAfterFailure", () => {

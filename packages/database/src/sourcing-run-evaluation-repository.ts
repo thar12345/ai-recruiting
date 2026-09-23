@@ -130,6 +130,7 @@ const beginRunSettledOutcomes: ReadonlySet<string> = new Set([
   "already_settled",
   "not_found",
   "stale",
+  "role_inactive",
 ]);
 
 function mapBeginRun(value: unknown): BeginSourcingRunEvaluationPortResult {
@@ -143,7 +144,8 @@ function mapBeginRun(value: unknown): BeginSourcingRunEvaluationPortResult {
     beginRunSettledOutcomes.has(row.outcome)
   ) {
     return Object.freeze({
-      outcome: row.outcome as "already_settled" | "not_found" | "stale",
+      outcome: row.outcome as
+        "already_settled" | "not_found" | "stale" | "role_inactive",
     });
   }
   if (
@@ -178,6 +180,7 @@ const beginBatchSettledOutcomes: ReadonlySet<string> = new Set([
   "already_scored",
   "prompt_unavailable",
   "stale",
+  "role_inactive",
 ]);
 
 function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
@@ -191,7 +194,8 @@ function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
     beginBatchSettledOutcomes.has(row.outcome)
   ) {
     return Object.freeze({
-      outcome: row.outcome as "already_scored" | "prompt_unavailable" | "stale",
+      outcome: row.outcome as
+        "already_scored" | "prompt_unavailable" | "stale" | "role_inactive",
     });
   }
   if (
@@ -277,7 +281,8 @@ function mapFinalize(value: unknown): FinalizeSourcingRunEvaluationPortResult {
     row.outcome !== "already_settled" &&
     row.outcome !== "completed" &&
     row.outcome !== "not_found" &&
-    row.outcome !== "replayed"
+    row.outcome !== "replayed" &&
+    row.outcome !== "role_inactive"
   ) {
     throw new Error("Invalid sourcing run evaluation finalize result.");
   }

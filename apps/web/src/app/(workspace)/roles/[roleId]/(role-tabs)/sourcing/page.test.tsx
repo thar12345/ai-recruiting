@@ -60,6 +60,9 @@ const readySourcing = {
 } satisfies SourcingWorkspaceData;
 
 const mocks = vi.hoisted(() => ({
+  loadSourcingActivationData: vi.fn(async () => ({
+    status: "unavailable" as const,
+  })),
   loadCandidateReviewRunsData: vi.fn(async () => ({
     status: "ready" as const,
     view: { nextBeforeRunNumber: null, runs: [] },
@@ -84,6 +87,9 @@ vi.mock("@/features/roles/role-workspace-data", () => ({
 }));
 vi.mock("@/features/roles/sourcing-data", () => ({
   loadSourcingWorkspaceData: mocks.loadSourcingWorkspaceData,
+}));
+vi.mock("@/features/roles/sourcing-activation-data", () => ({
+  loadSourcingActivationData: mocks.loadSourcingActivationData,
 }));
 vi.mock("@/features/roles/sourcing-results-data", () => ({
   loadSourcingResultsData: mocks.loadSourcingResultsData,

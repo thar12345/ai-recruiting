@@ -216,13 +216,15 @@ describe("sourcingRunBatchSizeSchema", () => {
 });
 
 describe("sourcingRunFailFunctionCodes", () => {
-  it("excludes workflow_retries_exhausted, the dead-letter/lazy-recovery-only code", () => {
+  it("excludes the two codes written only by protected settlement paths", () => {
     expect(sourcingRunFailFunctionCodes).not.toContain(
       "workflow_retries_exhausted",
     );
+    expect(sourcingRunFailFunctionCodes).not.toContain("role_inactive");
     expect(sourcingRunFailureCodes).toContain("workflow_retries_exhausted");
+    expect(sourcingRunFailureCodes).toContain("role_inactive");
     expect(sourcingRunFailFunctionCodes.length).toBe(
-      sourcingRunFailureCodes.length - 1,
+      sourcingRunFailureCodes.length - 2,
     );
   });
 });
