@@ -1042,6 +1042,37 @@ begin
   return private.slack_outcome('recorded');
 end
 $function$;
+-- Match the original card before exposing installation or author identity.
+create function private.load_slack_thread_context(
+  p_provider_connection_id uuid,p_channel_id text,p_thread_ts text,p_actor_user_id text)
+returns jsonb language plpgsql stable security definer set search_path = '' as $function$
+declare matched record; actor_document jsonb;
+begin
+  if p_provider_connection_id is null or p_channel_id is null
+    or p_channel_id !~ '^[A-Z][A-Z0-9]{1,63}$' or p_thread_ts is null
+    or p_thread_ts !~ '^[0-9]{1,20}\.[0-9]{1,9}$'
+    or (p_actor_user_id is not null and p_actor_user_id !~ '^[A-Z][A-Z0-9]{1,63}$') then
+    raise exception using errcode='22023',message='Slack thread context input is invalid.'; end if;
+  select s.id as submission_id,i.team_id,i.bot_user_id into matched
+  from app.submissions s join app.slack_channels ch on ch.id=s.delivery_channel_id
+    join app.slack_installations i on i.id=ch.slack_installation_id
+    join app.conversations c on c.id=s.slack_conversation_id
+  where i.provider_connection_id=p_provider_connection_id and c.provider_connection_id=p_provider_connection_id
+    and ch.channel_id=p_channel_id and s.slack_message_external_id=p_thread_ts;
+  if matched is null then return private.slack_outcome('unmatched'); end if;
+  if p_actor_user_id is not null then
+    select case when count(*)=1 then (pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'teamId',a.external_workspace_id,'displayName',a.display_name)))->0 else null end
+    into actor_document from app.external_actors a
+    where a.provider_connection_id=p_provider_connection_id and a.provider='slack'
+      and a.external_user_id=p_actor_user_id;
+  end if;
+  return private.slack_outcome('matched')||pg_catalog.jsonb_build_object(
+    'submissionId',matched.submission_id,'installationTeamId',matched.team_id,
+    'botUserId',matched.bot_user_id,'actor',actor_document);
+end
+$function$;
+
 create function private.load_submission_decision_card(p_submission_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $function$
 declare s app.submissions%rowtype; decision_document jsonb;
@@ -1051,7 +1082,9 @@ begin
   decision_document:=private.slack_decision_document(s.id);
   if s.id is null or decision_document is null then return private.slack_outcome('not_found'); end if;
   return private.slack_outcome('loaded')||pg_catalog.jsonb_build_object('submissionId',s.id,
-    'decision',decision_document,'cardUpdatedAt',s.decision_card_updated_at,'noticeTs',s.decision_notice_external_id);
+    'decision',decision_document,'deciderUserId',(select external_user_id from app.external_actors
+      where id=(decision_document->>'externalActorId')::uuid),
+    'cardUpdatedAt',s.decision_card_updated_at,'noticeTs',s.decision_notice_external_id);
 end
 $function$;
 
@@ -1863,6 +1896,8 @@ revoke all on table app.slack_client_policy from public,anon,authenticated,servi
 grant select on table app.slack_client_policy to provena_backup;
 create policy slack_client_policy_backup_select on app.slack_client_policy for select to provena_backup using(true);
 revoke all privileges on function private.complete_slack_operator_task(text,text,uuid) from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_backup;
+revoke all privileges on function private.load_slack_thread_context(uuid,text,text,text) from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_backup;
+grant execute on function private.load_slack_thread_context(uuid,text,text,text) to provena_worker;
 revoke all privileges on function private.load_submission_decision_card(uuid) from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_backup;
 grant execute on function private.load_submission_decision_card(uuid) to provena_worker;
 revoke all privileges on function private.slack_outcome(text) from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_backup;

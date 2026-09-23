@@ -228,6 +228,7 @@ function readLoadSubmissionDecisionCardResult(value: unknown) {
     "decision",
     "cardUpdatedAt",
     "noticeTs",
+    "deciderUserId",
   ]);
   const cardUpdatedAt = v.nullable(row.cardUpdatedAt, v.timestamp);
   const noticeTs = v.nullable(row.noticeTs, v.slackTs);
@@ -237,6 +238,7 @@ function readLoadSubmissionDecisionCardResult(value: unknown) {
     outcome: "loaded" as const,
     submissionId: v.uuid(row.submissionId),
     decision: readSlackClientDecision(row.decision),
+    deciderUserId: v.slackId(row.deciderUserId),
     cardUpdatedAt,
     noticeTs,
   });
@@ -247,8 +249,65 @@ export type LoadSubmissionDecisionCardResult = ReturnType<
 export function parseLoadSubmissionDecisionCardResult(value: unknown) {
   return v.parse(value, readLoadSubmissionDecisionCardResult);
 }
+function readLoadSlackThreadContextInput(value: unknown) {
+  const row = v.object(value, [
+    "providerConnectionId",
+    "channelId",
+    "threadTs",
+    "actorUserId",
+  ]);
+  return Object.freeze({
+    providerConnectionId: v.uuid(row.providerConnectionId),
+    channelId: v.slackId(row.channelId),
+    threadTs: v.slackTs(row.threadTs),
+    actorUserId: v.nullable(row.actorUserId, v.slackId),
+  });
+}
+export type LoadSlackThreadContextInput = ReturnType<
+  typeof readLoadSlackThreadContextInput
+>;
+export function parseLoadSlackThreadContextInput(value: unknown) {
+  return v.parse(value, readLoadSlackThreadContextInput);
+}
+function readLoadSlackThreadContextResult(value: unknown) {
+  const row = v.versioned(value);
+  if (row.outcome !== "matched")
+    return v.refusal(value, ["unmatched"] as const);
+  v.object(row, [
+    "schemaVersion",
+    "outcome",
+    "submissionId",
+    "installationTeamId",
+    "botUserId",
+    "actor",
+  ]);
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    outcome: "matched" as const,
+    submissionId: v.uuid(row.submissionId),
+    installationTeamId: v.slackId(row.installationTeamId),
+    botUserId: v.slackId(row.botUserId),
+    actor: v.nullable(row.actor, (value) => {
+      const actor = v.object(value, ["teamId", "displayName"]);
+      return Object.freeze({
+        teamId: v.slackId(actor.teamId),
+        displayName: v.nullable(actor.displayName, v.text),
+      });
+    }),
+  });
+}
+export type LoadSlackThreadContextResult = ReturnType<
+  typeof readLoadSlackThreadContextResult
+>;
+export function parseLoadSlackThreadContextResult(value: unknown) {
+  return v.parse(value, readLoadSlackThreadContextResult);
+}
+
 /** Sensitive thread content is read or written only inside worker steps. */
 export interface SlackThreadStore {
+  loadSlackThreadContext(
+    input: LoadSlackThreadContextInput,
+  ): Promise<LoadSlackThreadContextResult>;
   loadSubmissionDecisionCard(
     input: LoadSubmissionDecisionCardInput,
   ): Promise<LoadSubmissionDecisionCardResult>;

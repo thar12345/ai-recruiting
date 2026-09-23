@@ -1,4 +1,6 @@
 import {
+  parseLoadSlackThreadContextInput,
+  parseLoadSlackThreadContextResult,
   parseLoadSubmissionDecisionCardInput,
   parseLoadSubmissionDecisionCardResult,
   parseRecordSlackThreadMessageInput,
@@ -20,6 +22,15 @@ export function createSlackClientThreadRepository(
 ): SlackThreadStore {
   const { checked, call } = slackClientRepositoryValues(createError);
   return {
+    async loadSlackThreadContext(input) {
+      const p = checked(input, parseLoadSlackThreadContextInput);
+      return call(
+        () => execute`select private.load_slack_thread_context(
+        ${p.providerConnectionId}::uuid, ${p.channelId}::text, ${p.threadTs}::text,
+        ${p.actorUserId}::text) as result`,
+        parseLoadSlackThreadContextResult,
+      );
+    },
     async loadSubmissionDecisionCard(input) {
       const p = checked(input, parseLoadSubmissionDecisionCardInput);
       const result = await call(

@@ -15,6 +15,8 @@ import {
   parseMarkSubmissionDecisionCardUpdatedInput,
   parseListSlackSubmissionThreadsResult,
   parseLoadSubmissionDecisionCardResult,
+  parseLoadSlackThreadContextInput,
+  parseLoadSlackThreadContextResult,
   parseRaisePendingClientChaseTasksResult,
   parseSlackOperatorTask,
   parseLoadOperatorTasksResult,
@@ -211,16 +213,69 @@ describe("phase2 Slack decision boundaries", () => {
       ).toBeNull();
     },
   );
+  it("requires exact matched thread identity and keeps unknown threads content-free", () => {
+    const input = {
+      providerConnectionId: id,
+      channelId: "C0SYNTH",
+      threadTs: "100.001",
+      actorUserId: null,
+    };
+    expect(parseLoadSlackThreadContextInput(input)).toEqual(input);
+    expect(
+      parseLoadSlackThreadContextInput({ ...input, threadTs: "bad" }),
+    ).toBeNull();
+    const result = {
+      schemaVersion: 1,
+      outcome: "matched",
+      submissionId: id,
+      installationTeamId: "T0SYNTH",
+      botUserId: "U0BOT",
+      actor: null,
+    };
+    expect(parseLoadSlackThreadContextResult(result)).toEqual(result);
+    expect(
+      parseLoadSlackThreadContextResult({
+        ...result,
+        actor: { teamId: "T0CLIENT", displayName: "Synthetic Client" },
+      }),
+    ).not.toBeNull();
+    expect(
+      parseLoadSlackThreadContextResult({
+        ...result,
+        actor: { teamId: null, displayName: "Synthetic Client" },
+      }),
+    ).toBeNull();
+    expect(
+      parseLoadSlackThreadContextResult({
+        schemaVersion: 1,
+        outcome: "unmatched",
+        actor: null,
+      }),
+    ).toBeNull();
+    expect(
+      parseLoadSlackThreadContextResult({
+        schemaVersion: 1,
+        outcome: "unmatched",
+      }),
+    ).not.toBeNull();
+  });
   it("requires an immutable decision and a paired provider receipt for the exact worker read", () => {
     const result = {
       schemaVersion: 1,
       outcome: "loaded",
       submissionId: id,
       decision,
+      deciderUserId: "U0SYNTH",
       cardUpdatedAt: null,
       noticeTs: null,
     };
     expect(parseLoadSubmissionDecisionCardResult(result)).toEqual(result);
+    expect(
+      parseLoadSubmissionDecisionCardResult({
+        ...result,
+        deciderUserId: undefined,
+      }),
+    ).toBeNull();
     expect(
       parseLoadSubmissionDecisionCardResult({ ...result, cardUpdatedAt: at }),
     ).toBeNull();
