@@ -35,6 +35,7 @@ export type TriageOperation =
   | "submit"
   | "withdraw_submission"
   | "retry_submission_delivery"
+  | "record_submission_correction"
   | "tag";
 
 export const notEnabled = Object.freeze({

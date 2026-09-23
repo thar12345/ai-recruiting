@@ -1,5 +1,8 @@
 import { screen } from "@testing-library/react";
-import type { SendingMemberClientDelivery } from "@provena/application";
+import type {
+  SendingMemberClientDecisionDelivery,
+  SendingMemberClientDelivery,
+} from "@provena/application";
 import { describe, expect, it } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -18,7 +21,7 @@ const delivery: SendingMemberClientDelivery = {
   postedAt: "2025-12-30T00:00:00Z",
   withdrawnAt: null,
 };
-function draw(overrides: Partial<SendingMemberClientDelivery>) {
+function draw(overrides: Partial<SendingMemberClientDecisionDelivery>) {
   const member: MemberView = {
     id,
     fullName: "Alex Kim",
@@ -77,5 +80,68 @@ describe("Members client delivery lines", () => {
     draw({ conversationId: null });
     expect(screen.getByText("With Warp · 2d.")).toBeVisible();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("shows the effective corrected decision while keeping Replied and the Triage link", () => {
+    const correction = {
+      id,
+      decision: "pass" as const,
+      memberId: id,
+      memberName: "Hayk",
+      note: "Warp changed its mind.",
+      occurredAt: "2025-12-31T00:00:00Z",
+    };
+    draw({
+      decision: null,
+      correction,
+    });
+    expect(screen.getByText("Replied")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Passed Dec 31." }),
+    ).toHaveAttribute("href", `/triage?thread=${id}`);
+  });
+
+  it("uses the first Pass reason as a lower-case sentence fragment", () => {
+    draw({
+      decision: {
+        id,
+        decision: "pass",
+        externalActorId: id,
+        actorName: "Jane Doe",
+        workspaceId: "T0SYNTH",
+        occurredAt: "2025-12-31T00:00:00Z",
+        note: null,
+        reasonCodes: ["too_senior"],
+        reasonLabels: ["Too senior"],
+        roleBrainVersionId: id,
+      },
+      correction: null,
+    });
+    expect(
+      screen.getByRole("link", { name: "Passed Dec 31 · too senior." }),
+    ).toHaveAttribute("href", `/triage?thread=${id}`);
+  });
+
+  it("preserves acronyms in a Brain-derived Pass reason", () => {
+    draw({
+      decision: {
+        id,
+        decision: "pass",
+        externalActorId: id,
+        actorName: "Jane Doe",
+        workspaceId: "T0SYNTH",
+        occurredAt: "2025-12-31T00:00:00Z",
+        note: null,
+        reasonCodes: [`brain:${id}`],
+        reasonLabels: ["API background missing"],
+        roleBrainVersionId: id,
+      },
+      correction: null,
+    });
+    expect(
+      screen.getByRole("link", {
+        name: "Passed Dec 31 · API background missing.",
+      }),
+    ).toBeVisible();
   });
 });

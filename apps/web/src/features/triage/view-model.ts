@@ -1,4 +1,5 @@
 import { triageReplySendUnknownOutcomeCode } from "@provena/application";
+import type { SubmissionClientState } from "@provena/application";
 import type { SubmissionDeliveryState } from "./submission-delivery-state";
 import type {
   ReplyClassificationErrorCode,
@@ -970,6 +971,7 @@ export type TriageLabelControl =
     }>;
 
 export type TriageThreadViewModel = Readonly<{
+  clientState?: SubmissionClientState | null;
   clientDelivery?: SubmissionDeliveryState;
   banners: readonly TriageBanner[];
   /** The header overflow's Classify again (§C). */
@@ -1226,6 +1228,7 @@ export function toTriageThreadView(
     conflict?: TriageThreadConflict | null;
     replySendEnabled?: boolean;
     clientDelivery?: SubmissionDeliveryState;
+    clientState?: SubmissionClientState | null;
   }> = {},
 ): TriageThreadViewModel {
   const conflict = options.conflict ?? null;
@@ -1233,6 +1236,7 @@ export function toTriageThreadView(
   const recognition = recogniseTriageThreadFacts(thread.facts);
   const recognised = recognition.kind === "recognised";
   return Object.freeze({
+    clientState: options.clientState ?? null,
     clientDelivery: options.clientDelivery ?? { status: "disabled" as const },
     banners: recognised ? toTriageBanners(thread, conflict) : Object.freeze([]),
     classifyAgainOffered:

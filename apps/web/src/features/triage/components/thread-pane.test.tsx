@@ -41,6 +41,9 @@ vi.mock("@/features/triage/submission-delivery-actions", () => ({
   withdrawSubmissionAction: vi.fn(),
   retrySubmissionDeliveryAction: vi.fn(),
 }));
+vi.mock("@/features/triage/submission-correction-actions", () => ({
+  recordSubmissionDecisionCorrectionAction: vi.fn(),
+}));
 const replyActions = vi.hoisted(() => ({
   loadReplyDraftStateAction: vi.fn(),
   requestReplyDraftAction: vi.fn(),

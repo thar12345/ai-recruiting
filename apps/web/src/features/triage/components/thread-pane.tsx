@@ -30,6 +30,10 @@ import {
   type TriageThreadViewModel,
 } from "../view-model";
 import { ActionRow } from "./action-row";
+import {
+  ClientDecisionPanel,
+  ClientSlackThread,
+} from "./client-decision-panel";
 import { DeclineDialog } from "./decline-dialog";
 import { LabelControl, type TriageRelabelConfirmation } from "./label-control";
 import { MessageHistory, ThreadScrollBody } from "./message-history";
@@ -192,6 +196,9 @@ function ReadyThread({
           ...(latest.clientDelivery === undefined
             ? {}
             : { clientDelivery: latest.clientDelivery }),
+          ...(latest.clientState === undefined
+            ? {}
+            : { clientState: latest.clientState }),
         });
   const { thread } = model;
   const { conversationId, triageLockVersion, triageState } = thread;
@@ -405,15 +412,23 @@ function ReadyThread({
     model.footer.kind === "action_row"
       ? keptReply
       : null;
-  const history = <MessageHistory thread={thread} />;
+  const history = (
+    <>
+      <MessageHistory thread={thread} />
+      <ClientSlackThread state={model.clientState} />
+    </>
+  );
   const banners = (
     <>
-      <SubmissionDeliveryBanner
-        state={model.clientDelivery}
-        generatedAt={model.generatedAt}
-        submittedByName={model.thread.closing.handledByDisplayName}
-        candidateName={model.thread.candidate?.name ?? null}
-      />
+      {model.clientState?.decision || model.clientState?.correction ? null : (
+        <SubmissionDeliveryBanner
+          state={model.clientDelivery}
+          generatedAt={model.generatedAt}
+          submittedByName={model.thread.closing.handledByDisplayName}
+          candidateName={model.thread.candidate?.name ?? null}
+        />
+      )}
+      <ClientDecisionPanel state={model.clientState} />
       <ThreadBanners
         banners={model.banners.filter(
           (banner) =>
