@@ -1,5 +1,3 @@
-import type { SlackChannelHealthReason } from "@provena/domain";
-
 import type {
   SlackChannelObservation,
   SlackChannelToCheck,
@@ -247,32 +245,30 @@ function observationOf(
   correlationId: string,
   info: SlackChannelInfo,
 ): SlackChannelObservation {
+  // The installation's own team is listed among a shared channel's teams and
+  // is not a client presence. A channel with no remote team — never shared,
+  // or shared with nobody left — reads as healthy with none: the bot is in
+  // it and it is not archived, and the database lets an observation carrying
+  // no remote team neither promote the channel nor treat it as lost, because
+  // only a remote team or a member's join says the client is there.
   const remoteTeamIds = info.sharedTeamIds.filter(
     (id) => id !== target.installationTeamId,
   );
-  const unhealthy = (
-    healthReason: SlackChannelHealthReason,
-  ): SlackChannelObservation =>
-    Object.freeze({
+  if (info.isArchived) {
+    return Object.freeze({
       channelId: target.channelId,
       correlationId,
-      healthReason,
+      healthReason: "archived",
       observed: "unhealthy",
       remoteTeamIds,
     });
-  if (info.isArchived) return unhealthy("archived");
-  // A channel nobody outside Provena has joined yet is still waiting for the
-  // client, which the database reads as pending; only a channel that was
-  // shared and has no remote team left has lost its client.
-  if (info.isExtShared && remoteTeamIds.length === 0) {
-    return unhealthy("client_disconnected");
   }
   return Object.freeze({
     channelId: target.channelId,
     correlationId,
     healthReason: null,
     observed: "healthy",
-    remoteTeamIds,
+    remoteTeamIds: info.isExtShared ? remoteTeamIds : [],
   });
 }
 

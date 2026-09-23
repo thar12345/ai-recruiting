@@ -281,6 +281,94 @@ describe("provision Slack channel", () => {
     });
   });
 
+  it("never adopts the channel the request replaces: its name is taken", async () => {
+    const replacedId = testUuid(0x5120);
+    const slack = createFakeSlackPort();
+    // The retired channel still holds the name at Slack.
+    const existing = await slack.createPrivateChannel({ name: requestedName });
+    if (!existing.ok) throw new Error("fixture");
+    database.addChannel({
+      channelId: replacedId,
+      channelName: requestedName,
+      externalId: existing.value.channelId,
+      invitedEmail: inviteEmail,
+      retired: true,
+      status: "revoked",
+    });
+    database.addRequest({
+      companyId,
+      inviteEmail,
+      replacesChannelId: replacedId,
+      requestId,
+      requestedName,
+    });
+    const before = slack.calls.length;
+
+    const result = await run(provisioner(slack));
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      failureCode: "name_taken",
+      outcome: "failed",
+    });
+    expect(slack.calls.slice(before).map(({ method }) => method)).toEqual([
+      "findChannelByName",
+    ]);
+    expect(database.requests.get(requestId)).toMatchObject({
+      failureCode: "name_taken",
+      status: "failed",
+    });
+    expect(database.channels.size).toBe(1);
+    expect(stepErrors).toEqual([]);
+  });
+
+  it("retries a by-name lookup whose transport failed instead of treating it as undecided", async () => {
+    const fake = createFakeSlackPort();
+    const slack: SlackPort = {
+      ...fake,
+      findChannelByName: () => Promise.reject(new Error("socket hang up")),
+    };
+
+    const result = await run(provisioner(slack));
+
+    expect(result.error).toMatchObject({
+      message: "provision_slack_channel_retry:transport_failed",
+      name: "RetryAfterError",
+    });
+    expect(fake.calls).toEqual([]);
+    expect(database.idempotency.records.size).toBe(0);
+    expect(database.alerts.alerts).toEqual([]);
+    expect(database.requests.get(requestId)?.status).toBe("requested");
+  });
+
+  it("reports installation_missing as its own retry reason and keeps the request open", async () => {
+    const slack = createFakeSlackPort();
+    const settle = database.settleSlackChannelRequest;
+    database.settleSlackChannelRequest = async (settlement) =>
+      settlement.outcome === "created"
+        ? {
+            outcome: "installation_missing",
+            reRequestedDeliveryCount: 0,
+            slackChannelId: null,
+          }
+        : settle(settlement);
+
+    const result = await run(provisioner(slack));
+
+    expect(result.error).toMatchObject({
+      message: "provision_slack_channel_retry:installation_missing",
+      name: "RetryAfterError",
+    });
+    expect(logged.at(-1)).toMatchObject({
+      fields: expect.objectContaining({ reason_code: "installation_missing" }),
+      message: "slack_channel_provision_completed",
+    });
+    expect(database.requests.get(requestId)?.status).toBe("requested");
+    expect(
+      [...database.idempotency.records.values()].map(({ status }) => status),
+    ).toEqual(["completed", "completed"]);
+  });
+
   it("settles name_taken as failed with that code and no retry", async () => {
     const slack = createFakeSlackPort({
       createPrivateChannel: fakeSlackFailures.nameTaken,

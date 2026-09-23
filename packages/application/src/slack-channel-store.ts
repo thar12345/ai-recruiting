@@ -58,7 +58,13 @@ export type SlackChannelRequestSettlement =
     }>;
 
 export type SlackChannelRequestSettlementResult = Readonly<{
-  outcome: "created" | "failed" | "already_settled" | "not_found";
+  /** `installation_missing`: no probe has recorded the installation yet; the settle is owed again. */
+  outcome:
+    | "created"
+    | "failed"
+    | "already_settled"
+    | "not_found"
+    | "installation_missing";
   slackChannelId: string | null;
   reRequestedDeliveryCount: number;
 }>;

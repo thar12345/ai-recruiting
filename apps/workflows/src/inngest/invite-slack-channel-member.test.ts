@@ -204,6 +204,97 @@ describe("invite Slack channel member", () => {
     assertNoPersonalData("invite logs", logged);
   });
 
+  it("settles exactly the ids the effect carried, leaving one added between attempts pending", async () => {
+    const slack = createFakeSlackPort();
+    const settle = database.settleSlackChannelMemberInvite;
+    let refused = false;
+    database.settleSlackChannelMemberInvite = async (settlement) => {
+      if (!refused) {
+        refused = true;
+        throw new Error("database_unavailable");
+      }
+      return settle(settlement);
+    };
+    const fn = inviter(slack);
+    const first = await run(fn, userEvent);
+    expect(first.error).toMatchObject({
+      message: "invite_slack_channel_member_failed",
+    });
+    // A Member asks for one more before the retry; its own event follows.
+    database.addChannel({
+      channelId,
+      externalId: channelExternalId,
+      invitedEmail,
+      pendingMemberUserIds: [...pendingUserIds, "U0LATE03"],
+      status: "connected",
+    });
+
+    // The load step is memoised by Inngest across attempts, so the retry
+    // sees the ids the first attempt pinned, not the list as it is now.
+    stepErrors = [];
+    const second = await new InngestTestEngine({ function: fn }).execute({
+      events: [userEvent],
+      steps: [
+        {
+          handler: () => ({
+            pendingMemberUserIds: pendingUserIds,
+            retired: false,
+            status: "connected",
+          }),
+          id: "load-channel",
+        },
+      ],
+      transformCtx: (ctx) => ({ ...mockCtx(ctx), attempt: 1 }),
+    });
+
+    expect(second.error).toBeUndefined();
+    expect(second.result).toMatchObject({
+      invitedCount: 2,
+      outcome: "invited",
+      replayed: true,
+    });
+    expect(slack.calls).toHaveLength(1);
+    expect(database.memberSettlements).toEqual([
+      expect.objectContaining({
+        externalUserIds: pendingUserIds,
+        outcome: "invited",
+      }),
+    ]);
+    expect(database.channels.get(channelId)?.pendingMemberUserIds).toEqual([
+      "U0LATE03",
+    ]);
+  });
+
+  it("refuses to settle a replayed effect against a different set of ids", async () => {
+    const slack = createFakeSlackPort();
+    const fn = inviter(slack);
+    await run(fn, userEvent);
+
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [userEvent],
+      steps: [
+        {
+          handler: () => ({
+            pendingMemberUserIds: [...pendingUserIds, "U0LATE03"],
+            retired: false,
+            status: "connected",
+          }),
+          id: "load-channel",
+        },
+      ],
+      transformCtx: (ctx) => ({ ...mockCtx(ctx), attempt: 1 }),
+    });
+
+    expect(result.result).toMatchObject({
+      failureCode: "fingerprint_conflict",
+      outcome: "failed",
+    });
+    expect(slack.calls).toHaveLength(1);
+    expect(database.alerts.openDedupeKeys).toEqual([
+      `provider_effect:slack_channel_invite_users:${outboxEventId}`,
+    ]);
+  });
+
   it("replays a completed invite without a second Slack call", async () => {
     const slack = createFakeSlackPort();
     const fn = inviter(slack);

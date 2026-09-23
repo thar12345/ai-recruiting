@@ -96,7 +96,7 @@ const channelInfoById: Readonly<Record<string, SlackChannelInfo>> =
     }),
     C0PENDING: info({}),
     C0UNSHARED: info({
-      isExtShared: true,
+      isExtShared: false,
       sharedTeamIds: [slackFixtureInstallationTeamId],
     }),
   });
@@ -246,7 +246,7 @@ describe("check Slack channels", () => {
 
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
-      counts: { healthy: 2, listed: 5, notFound: 1, skipped: 0, unhealthy: 2 },
+      counts: { healthy: 3, listed: 5, notFound: 1, skipped: 0, unhealthy: 1 },
       errorCode: null,
       outcome: "observed",
       reasonCode: null,
@@ -292,10 +292,12 @@ describe("check Slack channels", () => {
         remoteTeamIds: [clientTeamId],
       },
       {
+        // Never shared: the bot is present, no client is, and the database
+        // must not read an empty remote list as a presence.
         channelId: unsharedId,
         correlationId,
-        healthReason: "client_disconnected",
-        observed: "unhealthy",
+        healthReason: null,
+        observed: "healthy",
         remoteTeamIds: [],
       },
       {

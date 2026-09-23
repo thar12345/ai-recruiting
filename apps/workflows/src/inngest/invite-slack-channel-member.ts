@@ -38,9 +38,16 @@ export type InviteSlackChannelMemberDatabase = OperatorAlertPort &
   ProviderEffectStore &
   SlackChannelWorkerStore;
 
-/** What the load step persists: whether the channel is live and what kind of invite it owes. */
+/**
+ * What the load step persists: whether the channel is live and, for a user
+ * invite, the exact Slack user ids this run invites. Pinning them here is
+ * what lets a retry of the invite step settle the ids the effect carried
+ * rather than whatever the channel's pending list says by then; a Slack
+ * user id is an opaque provider identifier, not personal data, and the
+ * email invite pins nothing because the address is reloaded in the step.
+ */
 export type InviteSlackChannelMemberChannelSummary = Readonly<{
-  pendingMemberCount: number;
+  pendingMemberUserIds: readonly string[] | null;
   retired: boolean;
   status: string;
 }>;
@@ -184,7 +191,10 @@ export function createInviteSlackChannelMember(
             throw new NonRetriableError("slack_channel_not_found");
           }
           return Object.freeze({
-            pendingMemberCount: loaded.pendingMemberUserIds.length,
+            pendingMemberUserIds:
+              envelope.inviteKind === "user"
+                ? loaded.pendingMemberUserIds
+                : null,
             retired: loaded.retired,
             status: loaded.status,
           });
@@ -205,7 +215,8 @@ export function createInviteSlackChannelMember(
 
       const summary = channel.retired
         ? skipped("channel_retired")
-        : envelope.inviteKind === "user" && channel.pendingMemberCount === 0
+        : envelope.inviteKind === "user" &&
+            (channel.pendingMemberUserIds?.length ?? 0) === 0
           ? skipped("nothing_pending")
           : await step.run(
               "invite",
@@ -218,6 +229,7 @@ export function createInviteSlackChannelMember(
                     inviteKind: envelope.inviteKind,
                     now: dependencies.now,
                     outboxEventId: envelope.outboxEventId,
+                    pendingMemberUserIds: channel.pendingMemberUserIds,
                   });
                 } catch (cause) {
                   throw new Error("invite_slack_channel_member_failed", {

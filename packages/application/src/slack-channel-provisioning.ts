@@ -1,6 +1,8 @@
-import type {
-  ProviderEffectFingerprint,
-  ProviderReconciliationOutcome,
+import {
+  deriveEffectSubject,
+  provenaEffectSubjectNamespace,
+  type ProviderEffectFingerprint,
+  type ProviderReconciliationOutcome,
 } from "@provena/domain";
 
 import type { OperatorAlertPort } from "./operator-alerts.ts";
@@ -81,6 +83,15 @@ export type InviteSlackChannelMemberCommand = Readonly<{
   now: () => Date;
   /** The invite event's id: the effect's subject and its idempotency. */
   outboxEventId: string;
+  /**
+   * For a user invite, the ids the caller pinned before the effect ran and
+   * carries across its retries. The effect invites exactly these and settles
+   * exactly these; the channel's pending list is never re-read for it, so an
+   * id a Member adds between attempts stays pending for its own event. The
+   * set is also bound into the effect's request fingerprint, so a replay
+   * naming a different set is refused rather than settled.
+   */
+  pendingMemberUserIds: readonly string[] | null;
 }>;
 
 export type InviteSlackChannelMemberResult =
@@ -185,6 +196,34 @@ async function performSlackCall<T>(
   return rejected(result);
 }
 
+/**
+ * One Slack read inside an effect. A read has no side effect, so a thrown
+ * fetch says only that the answer is owed again: it is a retryable
+ * rejection, never an undecided one the reconciliation would have to settle.
+ */
+async function performSlackRead<T>(
+  run: EffectRun,
+  call: () => Promise<SlackResult<T>>,
+  accepted: (value: T) => ProviderCallOutcome,
+): Promise<ProviderCallOutcome> {
+  let result: SlackResult<T>;
+  try {
+    result = await call();
+  } catch {
+    return Object.freeze({
+      errorCode: "transport_failed",
+      kind: "transient",
+      outcome: "rejected",
+      retryable: true,
+    });
+  }
+  if (result.ok) return accepted(result.value);
+  if (result.error === "ratelimited") {
+    run.ratelimitSeconds = result.retryAfterSeconds ?? null;
+  }
+  return rejected(result);
+}
+
 type EffectRun = {
   readonly correlationId: string;
   readonly now: () => Date;
@@ -238,6 +277,7 @@ async function runSlackEffect(
     perform: () => Promise<ProviderCallOutcome>;
     reconcile: () => Promise<ProviderReconciliationOutcome>;
     resourceType: string;
+    requestFingerprintToken?: string;
   }>,
 ): Promise<SlackEffectOutcome> {
   run.ratelimitSeconds = null;
@@ -248,6 +288,9 @@ async function runSlackEffect(
       perform: effect.perform,
       reconcile: effect.reconcile,
       resourceType: effect.resourceType,
+      ...(effect.requestFingerprintToken === undefined
+        ? {}
+        : { requestFingerprintToken: effect.requestFingerprintToken }),
     },
     { leaseSeconds: effectLeaseSeconds, now: run.now() },
   );
@@ -324,10 +367,15 @@ function fingerprint(
   return Object.freeze({ effectName, provider: "slack", subjectId });
 }
 
-/** Slack lists what the bot can see; a channel it made is one of them. */
+/**
+ * Slack lists what the bot can see; a channel it made is one of them. The
+ * channel this request replaces still carries its name until the request
+ * settles, so finding it proves only that the create never happened.
+ */
 async function reconcileChannelByName(
   slack: SlackPort,
   name: string,
+  replacedExternalId: string | null,
   now: () => Date,
 ): Promise<ProviderReconciliationOutcome> {
   let found: SlackResult<Readonly<{ channelId: string | null }>>;
@@ -346,7 +394,8 @@ async function reconcileChannelByName(
       state: "indeterminate",
     });
   }
-  return found.value.channelId === null
+  return found.value.channelId === null ||
+    found.value.channelId === replacedExternalId
     ? Object.freeze({ observedAt, state: "absent" })
     : Object.freeze({
         externalId: found.value.channelId,
@@ -358,22 +407,30 @@ async function reconcileChannelByName(
 /**
  * Create the channel, adopting one of that name the bot can already see: a
  * run that crashed after `conversations.create` left one behind, and Slack
- * would answer `name_taken` for it.
+ * would answer `name_taken` for it. The one channel never adopted is the
+ * one this request replaces: it is retired, not reused, so its name is
+ * taken exactly as Slack would say.
  */
 async function performCreateChannel(
   run: EffectRun,
   slack: SlackPort,
   name: string,
+  replacedExternalId: string | null,
 ): Promise<ProviderCallOutcome> {
   // The lookup is a read: an accepted answer with no id means nothing of
   // that name is visible, and the create then follows.
-  const found = await performSlackCall(
+  const found = await performSlackRead(
     run,
     () => slack.findChannelByName({ name }),
     (value) =>
       Object.freeze({ externalId: value.channelId, outcome: "accepted" }),
   );
-  if (found.outcome !== "accepted" || found.externalId !== null) return found;
+  if (found.outcome !== "accepted") return found;
+  if (found.externalId !== null) {
+    return found.externalId === replacedExternalId
+      ? rejected({ error: "name_taken", ok: false })
+      : found;
+  }
   return performSlackCall(
     run,
     () => slack.createPrivateChannel({ name }),
@@ -428,25 +485,39 @@ export async function provisionSlackChannel(
     });
   }
 
-  const settleFailed = async (
-    failureCode: string,
-  ): Promise<ProvisionSlackChannelResult> => {
-    await ports.store.settleSlackChannelRequest({
-      correlationId: command.correlationId,
-      failureCode,
-      outcome: "failed",
-      requestId: request.requestId,
-    });
-    return finishProvision(run, { failureCode, outcome: "failed" });
-  };
   const retry = (
-    outcome: Extract<SlackEffectOutcome, { outcome: "retry" }>,
+    outcome: Readonly<{ reasonCode: string; retryAfterSeconds: number | null }>,
   ): Promise<ProvisionSlackChannelResult> =>
     finishProvision(run, {
       outcome: "retry",
       reasonCode: outcome.reasonCode,
       retryAfterSeconds: outcome.retryAfterSeconds,
     });
+  const settleFailed = async (
+    failureCode: string,
+  ): Promise<ProvisionSlackChannelResult> => {
+    const settled = await ports.store.settleSlackChannelRequest({
+      correlationId: command.correlationId,
+      failureCode,
+      outcome: "failed",
+      requestId: request.requestId,
+    });
+    if (settled.outcome === "installation_missing") {
+      return retry({
+        reasonCode: "installation_missing",
+        retryAfterSeconds: null,
+      });
+    }
+    return finishProvision(run, { failureCode, outcome: "failed" });
+  };
+
+  // The replaced channel keeps its name until this request settles; its
+  // external id is what the by-name lookup must refuse to adopt.
+  const replaced =
+    request.replacesChannelId === null
+      ? null
+      : await ports.store.loadSlackChannelForWorker(request.replacesChannelId);
+  const replacedExternalId = replaced?.externalId ?? null;
 
   const created = await runSlackEffect(run, {
     fingerprint: fingerprint(
@@ -454,9 +525,19 @@ export async function provisionSlackChannel(
       command.outboxEventId,
     ),
     perform: () =>
-      performCreateChannel(run, ports.slack, request.requestedName),
+      performCreateChannel(
+        run,
+        ports.slack,
+        request.requestedName,
+        replacedExternalId,
+      ),
     reconcile: () =>
-      reconcileChannelByName(ports.slack, request.requestedName, command.now),
+      reconcileChannelByName(
+        ports.slack,
+        request.requestedName,
+        replacedExternalId,
+        command.now,
+      ),
     resourceType: channelResourceType,
   });
   if (created.outcome === "failed") return settleFailed(created.failureCode);
@@ -497,6 +578,14 @@ export async function provisionSlackChannel(
     return finishProvision(run, {
       outcome: "already_settled",
       status: "created",
+    });
+  }
+  if (settled.outcome === "installation_missing") {
+    // The probe has not recorded the installation yet; the effects are
+    // complete and replay, so the settle is simply owed again.
+    return retry({
+      reasonCode: "installation_missing",
+      retryAfterSeconds: null,
     });
   }
   if (settled.outcome !== "created") {
@@ -616,7 +705,7 @@ export async function inviteSlackChannelMember(
     });
   }
 
-  const userIds = channel.pendingMemberUserIds;
+  const userIds = command.pendingMemberUserIds ?? [];
   if (userIds.length === 0) {
     return finishInvite(run, {
       inviteKind: "user",
@@ -627,6 +716,10 @@ export async function inviteSlackChannelMember(
     fingerprint: fingerprint(
       slackChannelInviteUsersEffectName,
       command.outboxEventId,
+    ),
+    requestFingerprintToken: deriveEffectSubject(
+      provenaEffectSubjectNamespace,
+      [...userIds].sort(),
     ),
     perform: () =>
       performSlackCall(

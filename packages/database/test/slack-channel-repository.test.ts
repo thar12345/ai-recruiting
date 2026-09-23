@@ -180,7 +180,7 @@ describe("Slack channel repository", () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
-  it("treats an answer outside the closed settlement outcomes as the write being refused", async () => {
+  it("answers installation_missing as its own outcome and refuses an unknown one", async () => {
     const execute = vi.fn<SlackChannelQueryExecutor>(async () => [
       {
         outcome: "installation_missing",
@@ -190,6 +190,24 @@ describe("Slack channel repository", () => {
     ]);
     const repository = createSlackChannelRepository(execute);
 
+    await expect(
+      repository.settleSlackChannelRequest({
+        channelExternalId: "C0FIXTURE01",
+        channelName: "provena-fixture-co",
+        correlationId,
+        inviteId: "I0FIRST",
+        outcome: "created",
+        requestId,
+      }),
+    ).resolves.toMatchObject({ outcome: "installation_missing" });
+
+    execute.mockResolvedValueOnce([
+      {
+        outcome: "surprise",
+        reRequestedDeliveryCount: 0,
+        slackChannelId: null,
+      },
+    ]);
     await expectRepositoryError(
       repository.settleSlackChannelRequest({
         correlationId,

@@ -104,6 +104,7 @@ const settlementOutcomes: ReadonlySet<string> = new Set([
   "already_settled",
   "created",
   "failed",
+  "installation_missing",
   "not_found",
 ]);
 
@@ -338,9 +339,8 @@ export function createSlackChannelRepository(
         typeof row.outcome !== "string" ||
         !settlementOutcomes.has(row.outcome)
       ) {
-        // `installation_missing` — the probe has not created the
-        // installation yet — and any other answer is the function refusing
-        // the write; the worker retries it and the request stays open.
+        // Any other answer is the function refusing the write; the worker
+        // retries it and the request stays open.
         throw createError("query_failed");
       }
       return Object.freeze({
