@@ -3,6 +3,12 @@ import { type NextRequest, NextResponse } from "next/server";
 import { refreshProxySession } from "@/lib/supabase/proxy-session";
 
 const operationalPaths = new Set(["/api/health", "/api/ready"]);
+/**
+ * Slack posts here with no Member session; the route authenticates every
+ * request itself by signature over the raw body, and a session redirect or
+ * JSON 401 would answer Slack's retry loop instead.
+ */
+const providerIngressPaths = new Set(["/api/slack/events"]);
 const authTransitionPaths = new Set(["/auth/callback", "/not-authorized"]);
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
@@ -48,7 +54,11 @@ function unavailableResponse(isApi: boolean): NextResponse {
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const pathname = request.nextUrl.pathname;
 
-  if (isStaticPath(pathname) || operationalPaths.has(pathname)) {
+  if (
+    isStaticPath(pathname) ||
+    operationalPaths.has(pathname) ||
+    providerIngressPaths.has(pathname)
+  ) {
     return NextResponse.next();
   }
 

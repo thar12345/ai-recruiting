@@ -994,6 +994,45 @@ while persisted first-100/latest-100, cost and non-call figures render only when
 their independently loaded operands are available. The
 HeyReach and Slack cards remain placeholders until their slices land.
 
+### Slack client approval (phase 1: channel and delivery substrate)
+
+Client approval runs in Slack Connect: one private channel per Company, created
+by Provena's own bot, with a submission card the client answers. Phase 1 lays
+the substrate and posts nothing a client can see. Migration `20260923010000`
+gives `app.submissions` a `withdrawn` status and its delivery, lease and
+withdrawal columns, gives `app.slack_channels` its invitation, health and
+retirement columns with one live channel per Company, and adds
+`app.slack_channel_requests`. `private.submit_from_triage` now also appends one
+identifiers-only `provena/submission.delivery.requested.v1` row, and
+`private.load_role_identity.slack_channel_configured` reads true only for a
+connected channel. The Member commands (`request_slack_channel`,
+`resend_slack_invitation`, `request_slack_channel_member`,
+`request_slack_channel_check`, `withdraw_submission`,
+`retry_submission_delivery`) and reads (`load_company_slack_channel`,
+`load_slack_connection_summary`) exist with grants and pgTAP but no screen calls
+them yet.
+
+Three workers consume the channel events on the generic outbox lane behind the
+exact-`1`, default-off `SLACK_CLIENT_APPROVAL_ENABLED` gate and `SLACK_BOT_TOKEN`:
+`provision-slack-channel-v1` creates the private channel (adopting one it already
+made by name after a crash) and sends the Slack Connect invitation by email,
+`invite-slack-channel-member-v1` resends it or invites by user id, and
+`check-slack-channels-v1` probes `auth.test` every five minutes, writes the
+`slack` provider connection and installation rows, and observes each live
+channel's health; the database owns every state edge, the operator task it
+raises and the held deliveries it re-requests. Without the gate or token every
+Slack call answers `provider_not_configured` and no channel is touched. Slack
+deliveries enter through `POST /api/slack/events` on the web app — exempt from
+the session proxy, signature-verified over the exact bytes, bounded at 64 KiB —
+which answers the URL challenge, stores every `event_callback` through the
+web-role `private.accept_slack_event` into the shared webhook inbox, and answers
+a button press or window submission with a "could not record" ephemeral until
+the decision handler lands. `process-slack-inbox-v1` claims only Slack rows
+through the provider-filtered `claim_webhook_deliveries` and applies the
+invitation and channel-membership events; thread messages finalise as
+informational until phase 2. Nothing here posts a card, records a decision or
+sends an intro, and the gate is off in every hosted environment.
+
 ### What is still inactive
 
 The checked live-local Outreach acceptance primitives are provider-inert safety
@@ -1070,7 +1109,8 @@ cannot starve controls that can progress. Repairable ineligibility and unavailab
 provider scope remain audit-visible under bounded durable backoff, while direct
 event replay can recheck them immediately after repair. Permanent Resume rejection terminates;
 permanent mandatory Stop rejection stays open with an operator task. Nothing
-sends email, and no Slack or HeyReach integration is wired. The authenticated
+sends email, and no HeyReach integration is wired; Slack is limited to the
+phase-1 substrate described above. The authenticated
 Instantly webhook intake is the exception described above; its checked runtime
 makes no provider call. Contact Enrichment also uses the separate account-discovery
 factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing

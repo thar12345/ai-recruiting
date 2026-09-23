@@ -55,6 +55,7 @@ import type {
   OutboxDispatchPort,
   ProviderIdempotencyPort,
   ProvisioningStore,
+  SlackChannelWorkerStore,
   RoleBrainDiffPort,
   RoleBrainPort,
   RoleBrainGenerationPort,
@@ -183,6 +184,7 @@ import {
   createProvisioningRepository,
   type ProvisioningDatabaseStore,
 } from "./provisioning-repository.ts";
+import { createSlackChannelRepository } from "./slack-channel-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import {
   createSendingHistoryCandidateSource,
@@ -200,6 +202,10 @@ import {
   type SendingWebhookMaintenanceStore,
   type SendingWebhookStore,
 } from "./sending-webhook-repository.ts";
+import {
+  createSlackInboxRepository,
+  type SlackInboxStore,
+} from "./slack-inbox-repository.ts";
 import { createSettingsSendingHealthRepository } from "./sending-settings-health-repository.ts";
 import {
   createSendingReplyRepository,
@@ -324,6 +330,7 @@ export interface Database
     OutboxDispatchPort,
     ProviderEffectStore,
     ProvisioningDatabaseStore,
+    SlackChannelWorkerStore,
     RoleBrainDiffPort,
     RoleBrainGenerationPort,
     RoleBrainPort,
@@ -348,6 +355,7 @@ export interface Database
     RoleSubmissionsReadPort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
+    SlackInboxStore,
     SendingHistoryCursorStore,
     SendingMailHistoryStore,
     InboundObservationStorePort,
@@ -751,6 +759,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const slackInbox = createSlackInboxRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const sendingHistory = createSendingHistoryRepository(
     executeMemberAccessQuery,
     createSendingHistoryCandidateSource(
@@ -806,6 +818,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const provisioning = createProvisioningRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const slackChannels = createSlackChannelRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1623,6 +1639,46 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sendingWebhooks.recordSendingWebhookFailure(...arguments_);
+    },
+    // The Slack ingress route runs in the web deployable, so accept is the one
+    // Slack inbox member the web runtime holds; the rest are the processor's.
+    acceptSlackEvent: async (
+      ...arguments_: Parameters<SlackInboxStore["acceptSlackEvent"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackInbox.acceptSlackEvent(...arguments_);
+    },
+    claimSlackEvents: async (
+      ...arguments_: Parameters<SlackInboxStore["claimSlackEvents"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return slackInbox.claimSlackEvents(...arguments_);
+    },
+    finalizeSlackEvent: async (
+      ...arguments_: Parameters<SlackInboxStore["finalizeSlackEvent"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return slackInbox.finalizeSlackEvent(...arguments_);
+    },
+    recordSlackEventFailure: async (
+      ...arguments_: Parameters<SlackInboxStore["recordSlackEventFailure"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return slackInbox.recordSlackEventFailure(...arguments_);
+    },
+    recordSlackInviteEvent: async (
+      ...arguments_: Parameters<SlackInboxStore["recordSlackInviteEvent"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return slackInbox.recordSlackInviteEvent(...arguments_);
     },
     ensureConversation: async (
       ...arguments_: Parameters<ReplyCaptureStorePort["ensureConversation"]>
@@ -2503,6 +2559,79 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return provisioning.recordSendingInboxOrderFailed(...arguments_);
+    },
+    // The Slack channel workers' store, reachable from the worker runtime only.
+    loadSlackChannelRequest: async (
+      ...arguments_: Parameters<
+        SlackChannelWorkerStore["loadSlackChannelRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackChannels.loadSlackChannelRequest(...arguments_);
+    },
+    settleSlackChannelRequest: async (
+      ...arguments_: Parameters<
+        SlackChannelWorkerStore["settleSlackChannelRequest"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackChannels.settleSlackChannelRequest(...arguments_);
+    },
+    loadSlackChannelForWorker: async (
+      ...arguments_: Parameters<
+        SlackChannelWorkerStore["loadSlackChannelForWorker"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackChannels.loadSlackChannelForWorker(...arguments_);
+    },
+    recordSlackInviteResent: async (
+      ...arguments_: Parameters<
+        SlackChannelWorkerStore["recordSlackInviteResent"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackChannels.recordSlackInviteResent(...arguments_);
+    },
+    settleSlackChannelMemberInvite: async (
+      ...arguments_: Parameters<
+        SlackChannelWorkerStore["settleSlackChannelMemberInvite"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackChannels.settleSlackChannelMemberInvite(...arguments_);
+    },
+    listSlackChannelsToCheck: async (
+      ...arguments_: Parameters<
+        SlackChannelWorkerStore["listSlackChannelsToCheck"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackChannels.listSlackChannelsToCheck(...arguments_);
+    },
+    recordSlackConnectionProbe: async (
+      ...arguments_: Parameters<
+        SlackChannelWorkerStore["recordSlackConnectionProbe"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackChannels.recordSlackConnectionProbe(...arguments_);
+    },
+    recordSlackChannelObservation: async (
+      ...arguments_: Parameters<
+        SlackChannelWorkerStore["recordSlackChannelObservation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackChannels.recordSlackChannelObservation(...arguments_);
     },
     loadCampaignCopyDraftState: async (
       ...arguments_: Parameters<
