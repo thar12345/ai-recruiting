@@ -108,20 +108,16 @@ legacy, and unavailable states remain explicit after reload. The index and
 detail use deterministic initials rather than Crunchbase logos; no
 Crunchbase integration or hosted provider activation has been performed.
 
-The Role Sourcing screen keeps the `2f` composition while drawing a hard truth
-boundary through it. The Strategy card is a live, independently failing
-PostgreSQL-backed workspace with exact generation/retry state, provenance,
-typed Filters and Criteria editors, exact-current approval, and a visible
-future-A5 readiness result. An ordinary save replaces one block and requires a
-reason; the dedicated hard-exclusion editor is the only bounded two-block save.
-The adjacent Strategy agent is a durable private conversation with a keyboard-
-operable log, controlled answer/pushback/refusal states, and explicit proposal
-cards. It never treats chat text as confirmation: applying a proposal requires
-the dedicated current-base confirmation control and a separate contradiction
-acknowledgement when present. The page starts no Sourcing Run. The run,
-candidate, expansion, review, and import composition below it remains only a
-static A5 design preview: it is labelled “Sourcing preview — sample data, not
-saved.” and every control is disabled and non-submitting.
+The Role Sourcing and Review routes now read persisted strategy, run and profile
+state. Review opens a completed run's saved profiles and records Approve,
+required-reason Reject and Skip through protected commands. Progress survives
+reload and unfinished older runs remain reachable. Approve enters Ready; the
+Member separately selects and confirms publication from Outreach. Expansion,
+import, bulk decisions, AI highlights, company logos and paid profile enrichment
+are outside this slice. The [repository README](../../README.md) owns the
+current implementation boundary; [PRD V1-SCR-7/8](../PRD.md) owns the intended
+interaction, and the [Approval Flow acceptance plan](../plans/pro-271-approval-flow-acceptance.md)
+records verification and rollout status.
 
 The checked revocation guarantee is application denial on the next guarded
 request. The web runtime has no Auth Admin credential and does not globally

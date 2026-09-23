@@ -17,6 +17,8 @@ import type { SourcingProfileJudgementVerdict } from "@provena/contracts";
 export type SourcingRunSearchFakeScenario =
   /** A fixed set of synthetic profile rows, as a real accepted response would carry. */
   | "accepted"
+  /** Caller-supplied synthetic provider rows for an integration fixture. */
+  | Readonly<{ kind: "accepted"; profiles: readonly unknown[] }>
   /** An empty accepted response: the search ran and returned nobody. */
   | "empty"
   | "ambiguous"
@@ -154,6 +156,15 @@ export class FakeSourcingRunSearch implements SourcingRunSearchPort {
     const metadata = Object.freeze({
       creditsUsedMilli: this.#creditsUsedMilli,
     });
+
+    if (typeof scenario === "object" && scenario.kind === "accepted") {
+      return Object.freeze({
+        dispatched: true,
+        metadata,
+        outcome: "accepted" as const,
+        profiles: scenario.profiles.slice(0, request.limit),
+      }) satisfies SourcingRunSearchOutcome;
+    }
 
     if (typeof scenario === "object") {
       return Object.freeze({

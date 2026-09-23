@@ -50,6 +50,7 @@ test("keeps the local synthetic-session exception and Auth hook exact", () => {
       "auth.email",
       "auth.sms",
       "auth.rate_limit",
+      "auth.external.google",
       "auth.hook.before_user_created",
     ],
   );
@@ -58,7 +59,7 @@ test("keeps the local synthetic-session exception and Auth hook exact", () => {
     authSections.map((section) => [section.name, assignments(section)]),
   );
   assert.deepEqual(byName.get("auth"), {
-    additional_redirect_urls: "[]",
+    additional_redirect_urls: '["http://127.0.0.1:3000/auth/callback"]',
     enable_anonymous_sign_ins: "false",
     enable_signup: "true",
     enabled: "true",
@@ -68,6 +69,13 @@ test("keeps the local synthetic-session exception and Auth hook exact", () => {
   assert.deepEqual(byName.get("auth.sms"), { enable_signup: "false" });
   assert.deepEqual(byName.get("auth.rate_limit"), {
     sign_in_sign_ups: "10000",
+  });
+  assert.deepEqual(byName.get("auth.external.google"), {
+    client_id: '"env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"',
+    enabled: "true",
+    redirect_uri: '"http://127.0.0.1:54321/auth/v1/callback"',
+    secret: '"env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET)"',
+    skip_nonce_check: "false",
   });
   assert.deepEqual(byName.get("auth.hook.before_user_created"), {
     enabled: "true",

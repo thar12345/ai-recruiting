@@ -488,9 +488,23 @@ Canonical identity keys. Columns: `id`, `person_id`, `kind` (`linkedin_url`, `pr
 
 #### `person_profile_snapshots`
 
-Immutable professional-profile evidence. Columns: `id`, `person_id`, `provider_connection_id`, `external_profile_id`, `profile_schema_version`, normalized `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, and `country_code`, nullable `photo_url`, `evidence_scope` (`search`, `profile_enrich`, `import`), `profile_json`, `content_checksum`, `observed_at`, `created_at`, nullable `source_import_row_id`. UQ `(provider_connection_id, external_profile_id, content_checksum)`. Index `(person_id, observed_at DESC)`. Refreshing the Person never rewrites a snapshot other work has already used. `evidence_scope` records which Crustdata call produced the snapshot, because V1 makes two paid per-person calls at different moments and only one of them is expected to carry honors or summary text: profile enrichment runs at review on Tier 1 only (V1-REV-13), and contact enrichment runs at publish (V1-OUT-17). A search-scoped snapshot missing those fields is complete, not defective.
+Immutable professional-profile evidence. Columns: `id`, `person_id`, `provider_connection_id`, `external_profile_id`, `profile_schema_version`, normalized `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, and `country_code`, nullable `photo_url`, `evidence_scope` (`search`, `profile_enrich`, `import`), `profile_json`, `content_checksum`, `observed_at`, `created_at`, nullable `source_import_row_id`. UQ `(provider_connection_id, external_profile_id, content_checksum)`. Index `(person_id, observed_at DESC)`. Refreshing the Person never rewrites a snapshot other work has already used. `evidence_scope` records which Crustdata call produced the snapshot. The original V1 target split profile enrichment at Tier-1 review from contact enrichment at publish, but the rebuilt candidate-review path currently reads only its persisted Search snapshot and makes no per-card enrichment call. A search-scoped snapshot missing enrichment-only fields is complete, not defective.
 
-Profile schema version 1 stores provider/API and evidence scope; nullable provider ID, canonical LinkedIn URL, full and component names, headline, photo and location; ordered current/past employment with actual company/title/description/date/primary-role fields; partial education; and per-field availability (`present`, `absent`, `not_entitled`, `not_requested`, `unsupported`) plus scalar and collection truncation metadata. Dates retain day/month/year precision rather than inventing a day. Full display names are not split heuristically. Stable snapshot field IDs are the only evidence references accepted from scoring. `content_checksum` is lowercase SHA-256 over the canonical normalized snapshot alone: trim-stable NFC strings, object keys in UTF-8 byte order and schema-defined array order; observation/record metadata is outside the hash. Search normalization strips contact addresses, phones and unrelated payload data even if the provider sends them, and a conflicting canonical identifier becomes `identity_conflict` rather than a name-based merge. Successful normalized snapshots are standard operational history; bounded raw provider receipts are restricted payloads retained for 30 days after successful processing and up to 90 days while an unresolved failure or ambiguous charge remains, then removed by controlled cleanup rather than cascade.
+The rebuilt Sourcing producer writes profile schema version 3 prospectively and
+keeps v1/v2 readable. V3 contains the existing identity and ordered structural
+employment fields, partial month/year dates, and school name/year fields. It
+also preserves bounded Search-returned school `degree`, `description`, and
+`location.raw` source text, with per-field truncation flags and collection
+counts that distinguish missing evidence, invalid entries inside the retained
+window, and entries omitted by the unchanged first-ten cap. Search role
+descriptions and `field_of_study` are absent because their returned shapes are
+not established. The contract is an explicit allow-list: contact addresses,
+phone numbers and arbitrary nested provider data are excluded, and the model
+projection independently retains only its earlier structural fields.
+`content_checksum` covers the canonical normalized snapshot, including the v3
+detail and evidence metadata. A completed run pins the exact immutable snapshot
+it reviewed; a later profile never rewrites that result, and opening review
+performs no provider call or historical backfill.
 
 #### `person_highlights`
 
@@ -1277,10 +1291,54 @@ F2/F5/F6/F7); and F13's `begin_sourcing_run_evaluation`,
 both under **People, Candidacies, and review** above -- reference the two
 tables documented in this domain; the reset migration re-declares both FKs
 verbatim against the recreated tables, so a pre-reset row and a rebuilt row
-are bound the same way. Neither `review_actions` nor `review_bulk_operations`
-gained a column or a writer in F1-F13: no shipped Sourcing command opens a
-Review Action, and the Review Queue these two tables back remains
-fixture-backed for sourcing results (`docs/PRD.md` **3.3 CPL Review Queue**).
+are bound the same way. Neither table gained a column or a writer in F1-F13.
+PRO-265 subsequently added the persisted, run-pinned Review readers, and
+PRO-266 adds `private.approve_reviewed_candidate`, executable by `provena_web`
+alone. An active Member can approve the exact eligible pending result from a
+completed run on an active Role with a currently approved Role Brain. The
+command rechecks Company scope, suppression, the viewed profile and strategy,
+and the candidacy's expected state and lock version under the same root-lock
+order as Publish. It appends the Review Action, calls the protected
+`surfaced → cpl_approved` transition, updates the result's disposition and review
+time, and records an audit event in one transaction. The existing Ready reader
+then includes the candidacy; approval creates no Campaign Membership,
+enrichment intent, or provider effect.
+
+The Member-scoped approval idempotency record binds the exact request to its
+decision receipt, including the Review Action, state event, audit event, actor,
+time, and resulting lock version. Its expiry is PostgreSQL `infinity`, preserving
+the original receipt after later lifecycle or pipeline changes. A replay still
+requires current read authorization; it returns the receipt before applying
+the mutable admission conditions for a new approval. No table or backup
+classification changes are needed.
+
+PRO-267 adds `private.reject_reviewed_candidate`, also executable by
+`provena_web` alone. It preserves the approval command and uses the same
+admission, root-lock order and Member-scoped idempotency namespace. Its request
+hash includes the action and complete reason identity, so a key reused across
+Approve and Reject conflicts. The command resolves a versioned standard reason,
+an item in the Role's current approved Brain, or bounded custom text. It saves
+the source identity and exact text in `feedback_events.structured_feedback_json`,
+links the `cpl_rejection` feedback to one rejecting Review Action, calls
+`surfaced → cpl_rejected`, updates the result disposition, and records audit
+evidence and the permanent receipt in one transaction. A later Brain change
+cannot rewrite saved feedback; a new request with a stale Brain choice is
+refused. The protected detail read returns the saved snapshot and the currently
+available reason options. Rejection affects only the exact Role's candidacy,
+which is excluded by the existing Ready and Publish gates. It creates no
+Company suppression, Campaign Membership or outbox intent.
+`review_bulk_operations` remains without a shipped command (`docs/PRD.md`
+**3.3 CPL Review Queue**).
+
+PRO-268 adds `private.skip_reviewed_candidate` in the same protected command
+family and idempotency namespace. Skip appends an attributed Review Action,
+sets only the run result's review disposition and time, and records IDs-only
+audit evidence. It leaves the surfaced Candidacy and lock unchanged and creates
+no feedback, state event, enrichment, membership, outbox or provider work.
+Approve and Reject accept an exact expected `pending` or `skipped` disposition;
+their existing hashes and replay receipts remain unchanged. Pass-aware queue
+reads use a forward-only skipped cursor, and a bounded Role-scoped reader lists
+older completed runs that still have actionable pending or skipped work.
 `strategy_expansion_proposals`, `strategy_feedback_review_inputs`, and
 `strategy_feedback_reviews` are precreated shells this rebuild does not use;
 `sourcing_runs.strategy_feedback_review_id` still points at the last of

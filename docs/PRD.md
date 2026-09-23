@@ -114,7 +114,28 @@ A quick example. Warp needs a Sr SDR; the CPL types “founding SDRs who worked 
 
 ### 3.3 CPL Review Queue
 
-**What happens:** the CPL flies through the batch, approving or rejecting, and every rejection teaches the system. This screen is where CPL hours go — treat its speed as a feature.
+**What happens:** the CPL flies through the batch, approving or rejecting, and every rejection records the judgment for later learning. This screen is where CPL hours go — treat its speed as a feature.
+
+**Current Approval Flow boundary (2026-09-22):** a completed sourcing run opens
+its saved profiles and pinned scoring evidence in Review (V1-SCR-7/8). Approve
+moves the candidacy into Ready; Reject atomically saves the required reason,
+feedback and Role-specific terminal decision; Skip leaves it surfaced for a
+finite, explicitly started revisit pass. Only the separate Publish selection
+creates campaign membership and contact-enrichment intent. Stored feedback does
+not automatically rewrite the current sourcing strategy. Bulk actions
+(V1-REV-9), company logos (V1-REV-11), AI highlights and paid profile enrichment
+(V1-REV-13) remain target capabilities outside this delivered slice.
+
+The card uses the exact run-result snapshot. New v3 snapshots can include
+verified education degree, school description and location; older v1/v2
+snapshots cannot recover fields already discarded. Current/past employment and
+education collections remain bounded, with known truncation shown and partial
+dates preserved. Employment descriptions and field of study remain unavailable
+until their returned source shapes are verified. Missing photos, history or
+AI judgement render as missing evidence rather than invented content or failed
+criteria. Review makes no per-card enrichment request. The
+[Approval Flow acceptance plan](plans/pro-271-approval-flow-acceptance.md)
+records verification status and residual limits.
 
 - **V1-REV-1 (CPL):** The review queue shows one candidate card at a time.
 - **V1-REV-2:** A card shows: name, headline, current company and tenure, Tier, the ranking reason, and a LinkedIn link — plus the profile media and work history required by V1-REV-11/12.
@@ -362,9 +383,11 @@ A Run control with the batch-size selector (100 to 500, default 300), enabled on
 
 Below: the run status — queued, running, a completed count, or a named failure — and, once complete, the results table: one row per candidate with Tier, score, reason, Match/Growth trajectory/Tenure, current company and title, and a LinkedIn link. A judgement-scored run shows a brief “Scoring candidates…” note while judging is still in progress and re-orders once it finishes.
 
-There is no Expand prompt, no Review Queue hop and no import controls on this tab in the shipped design (V1-SRC-13/14/15/16/17/26 remain deferred, tracked as a follow-up in the Strategy + Sourcing v2 Linear project); a result becomes a Candidacy directly, and Publish (V1-OUT-14 onward) surfaces it from there.
+There is no Expand prompt or import control on this tab in the shipped design (V1-SRC-13/14/15/16/17/26 remain deferred, tracked as a follow-up in the Strategy + Sourcing v2 Linear project). A completed persisted run opens its saved profiles in the Review route. Approve atomically records the decision and moves the exact surfaced Candidacy into Ready. Reject requires a reason and atomically records feedback and the rejected decision for that Role. Skip durably defers the result without changing its surfaced Candidacy or starting enrichment, publication, or sending; unfinished runs remain discoverable on Sourcing. Publish (V1-OUT-14 onward) remains a separate explicit step.
 
 #### V1-SCR-8 — Review Queue (opened from a run; full-screen focus mode)
+
+The current slice browses the completed run's saved profiles and pinned scoring evidence with Previous/Next navigation. Approve, Reject, and Skip are live for an eligible pending or skipped result and advance only after persistence is confirmed. Reject opens a dialog: a standard or current approved Role Brain reason saves on the second click; custom text uses Save & next. The protected detail retains the saved reason; active review resumes past a terminal selection and shows that reason below the finish state when it is the last-action anchor. Skip appends an attributed action and leaves the candidate available in a deliberate, finite skipped pass. Pending and skipped progress is shared across Members, and older unfinished runs can be resumed from Sourcing. Bulk decisions shown in the target design are not available yet.
 
 One large centered candidate card: profile photo, name, headline, current company + tenure, tier badge, ranking reason, matched-vs-missed criteria, LinkedIn link (opens a new tab).
 

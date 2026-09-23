@@ -134,6 +134,14 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exit", "on", "once", "send"]),
   ],
   [
+    "apps/workflows/testkit/sourcing-run-browser-fixture.ts",
+    new Set(["exit", "once", "send"]),
+  ],
+  [
+    "apps/workflows/testkit/sourcing-activation-browser-worker.ts",
+    new Set(["exit", "once", "send"]),
+  ],
+  [
     "apps/workflows/testkit/verify-enrichment-integration.ts",
     new Set(["once", "removeListener"]),
   ],
@@ -226,6 +234,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/local/verify-auth-member-access.ts", new Set(["argv", "exitCode"])],
   [
+    "scripts/local/verify-candidate-review-concurrency.ts",
+    new Set(["argv", "stdout"]),
+  ],
+  [
     "scripts/local/verify-campaign-sequence-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -311,6 +323,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "scripts/local/instantly-reply-spike.ts",
     new Set(["argv", "exitCode", "stdout"]),
+  ],
+  [
+    "scripts/local/slack-connect-spike.ts",
+    new Set(["argv", "exitCode", "on", "stdout"]),
   ],
   [
     "scripts/providers/outreach-spikes/crust-probe.mjs",
@@ -451,6 +467,12 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ["scripts/providers/instantly-observe.ts", new Set(["INSTANTLY_API_KEY"])],
   // TRI-13's owner-run spike reads only its key, once, and only under `--go`.
   ["scripts/local/instantly-reply-spike.ts", new Set(["INSTANTLY_API_KEY"])],
+  // ADR 0004's owner-run Slack Connect spike reads its sandbox app's two
+  // secrets from the shell; no app or worker reads them.
+  [
+    "scripts/local/slack-connect-spike.ts",
+    new Set(["SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"]),
+  ],
   // Historical, manually invoked evidence tools. Each reads only its own key once;
   // these entries do not grant any runtime import or provider-call capability.
   [
@@ -1820,6 +1842,16 @@ function verifyRuleFixtures(): number {
         'const entry = process.argv[1]; process.on("message", () => process.send?.({ ok: true })); process.once("SIGTERM", () => process.exit(1));',
     },
     {
+      path: "apps/workflows/testkit/sourcing-run-browser-fixture.ts",
+      source:
+        'process.once("message", () => process.send?.({ ok: true }, () => process.exit(0)));',
+    },
+    {
+      path: "apps/workflows/testkit/sourcing-activation-browser-worker.ts",
+      source:
+        'process.once("message", () => process.send?.({ ok: true }, () => process.exit(0)));',
+    },
+    {
       path: "apps/web/src/features/outreach/components/members-refresher.tsx",
       source:
         "window.getComputedStyle(document.body); const timer = window.setInterval(() => {}, 20000); window.clearInterval(timer);",
@@ -1930,6 +1962,8 @@ function verifyRuleFixtures(): number {
     ...[
       "apps/web/e2e/campaign-control-worker-fixture.ts",
       "apps/workflows/testkit/sending-campaign-browser-worker.ts",
+      "apps/workflows/testkit/sourcing-run-browser-fixture.ts",
+      "apps/workflows/testkit/sourcing-activation-browser-worker.ts",
     ].flatMap((path) =>
       [
         "const environment = process.env;",

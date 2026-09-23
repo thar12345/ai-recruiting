@@ -58,7 +58,9 @@ export async function publishCampaignMembersAction(
   }
   if (result.outcome === "published" || result.outcome === "replayed") {
     try {
-      revalidatePath(`/roles/${request.roleId}/outreach`);
+      // Publication removes rows from the Role-wide Ready pool shown in both
+      // Review and Outreach, so invalidate the shared Role layout once.
+      revalidatePath(`/roles/${request.roleId}`, "layout");
     } catch {
       // A refresh failure cannot erase an already-committed publication.
     }
