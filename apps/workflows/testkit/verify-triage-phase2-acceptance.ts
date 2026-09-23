@@ -1443,6 +1443,7 @@ async function sentReplySend(harness: Harness): Promise<void> {
       companyId: story.fixture.companyId,
       companyName: expected.company_name,
       conversationId: reply.conversationId,
+      isIntro: false,
       leaseExpiresAt: "…",
       mailboxAddress: expected.mailbox_address,
       replyToExternalEmailId: reply.externalEmailId,
