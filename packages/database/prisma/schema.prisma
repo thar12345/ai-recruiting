@@ -398,12 +398,12 @@ model candidate_evaluations {
   ai_run_id                                                                                                                                         String?                  @db.Uuid
   score                                                                                                                                             Decimal?                 @db.Decimal(8, 4)
   tier                                                                                                                                              Int?                     @db.SmallInt
-  evaluation_kind                                                                                                                                   String                   @default("judgement")
   ranking_reason                                                                                                                                    String
   thresholds_version                                                                                                                                Int
   created_at                                                                                                                                        DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  evaluation_kind                                                                                                                                   String                   @default("judgement")
   candidacies                                                                                                                                       candidacies[]
-  ai_runs                                                                                                                                           ai_runs?                 @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction)
+  ai_runs                                                                                                                                           ai_runs?                 @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   person_profile_snapshots                                                                                                                          person_profile_snapshots @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "candidate_evaluations_profile_snapshot_id_fkey")
   sourcing_run_results_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                                              sourcing_run_results?    @relation("candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results", fields: [sourcing_run_result_id, candidacy_id], references: [id, candidacy_id], onUpdate: NoAction, map: "candidate_evaluations_result_candidacy_fkey")
   sourcing_run_results_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results sourcing_run_results     @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results", fields: [sourcing_run_result_id, role_id, person_id, profile_snapshot_id, strategy_version_id], references: [id, role_id, person_id, profile_snapshot_id, strategy_version_id], onUpdate: NoAction, map: "candidate_evaluations_run_result_id_fkey")
@@ -2904,11 +2904,11 @@ model sourcing_judgement_batches {
   lease_expires_at    DateTime?     @db.Timestamptz(6)
   created_at          DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at          DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  job_runs            job_runs      @relation(fields: [evaluation_job_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  sourcing_runs       sourcing_runs @relation(fields: [run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  job_runs            job_runs      @relation(fields: [evaluation_job_id], references: [id], onUpdate: NoAction)
+  sourcing_runs       sourcing_runs @relation(fields: [run_id], references: [id], onUpdate: NoAction)
   ai_runs             ai_runs?      @relation(fields: [current_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
-  @@id([evaluation_job_id, batch_index], map: "sourcing_judgement_batches_pkey")
+  @@id([evaluation_job_id, batch_index])
   @@index([lease_expires_at], map: "sourcing_judgement_batches_due_idx", where: raw("(status = 'processing'::text)"))
   @@index([run_id, evaluation_job_id], map: "sourcing_judgement_batches_run_idx")
   @@schema("app")
