@@ -9,8 +9,8 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
 import {
-  sourcingResultsPageSize,
   toSourcingResultsView,
+  type SourcingResultsPageQuery,
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 import { requireActiveMember } from "@/lib/auth/require-member";
@@ -34,12 +34,11 @@ export type SourcingResultsData =
  */
 export async function loadSourcingResultsData(
   roleId: string,
-  page: Readonly<{
-    afterRank: number | null;
-    beforeRank: number | null;
-    runId: string | null;
-    runInvalid: boolean;
-  }>,
+  page: SourcingResultsPageQuery &
+    Readonly<{
+      runId: string | null;
+      runInvalid: boolean;
+    }>,
 ): Promise<SourcingResultsData> {
   if (page.runInvalid) return Object.freeze({ status: "unavailable" });
   const actor = await requireActiveMember();
@@ -53,9 +52,11 @@ export async function loadSourcingResultsData(
     const result = await loadSourcingRunResultsPage(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
-      afterRank: page.afterRank,
-      beforeRank: page.beforeRank,
-      limit: sourcingResultsPageSize,
+      page: page.page,
+      pageSize: page.pageSize,
+      company: page.company,
+      tier: page.tier,
+      score: page.score,
       roleId,
       runId: page.runId,
     });

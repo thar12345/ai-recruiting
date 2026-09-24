@@ -235,6 +235,22 @@ describe("sourcing profile judgement evaluation corpus", () => {
     expect(body.input).toContain('"ref":"p1"');
   });
 
+  it("numbers each criterion from zero exactly as assessments must echo it", async () => {
+    const testCase = caseById("clear_met");
+    const { sender } = await replay(testCase, testCase.recordedOutput);
+
+    const body = sender.create.mock.calls[0]?.[0] as { input: string };
+    const input = JSON.parse(body.input) as {
+      untrustedRequest: { criteria: unknown };
+    };
+    expect(input.untrustedRequest.criteria).toEqual(
+      testCase.criteria.map((criterion, index) => ({
+        criterion: index,
+        text: criterion.text,
+      })),
+    );
+  });
+
   it("never invents evidence for a thin profile", async () => {
     const testCase = caseById("thin_profile_not_enough_evidence");
     const { port } = await replay(testCase, testCase.recordedOutput);

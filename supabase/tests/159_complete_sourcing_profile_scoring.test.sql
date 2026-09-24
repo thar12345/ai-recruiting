@@ -2,7 +2,7 @@
 -- complete-evidence review admission. All provider data below is synthetic.
 begin;
 
-select plan(85);
+select plan(88);
 
 select ok(exists (select 1 from app.schema_revisions
   where revision='20260923073824'
@@ -242,6 +242,26 @@ select is((select status::text||':'||failure_code from app.sourcing_runs
 select is((select id from app.candidate_evaluations
   where sourcing_run_result_id=:'first_result_id'::uuid),
   :'original_evaluation_id'::uuid,'failure preserves the valid evaluation ID');
+reset role;
+grant provena_web to postgres with inherit false, set true;
+set local role provena_web;
+select is((select pagination_json->>'totalCount' from private.load_sourcing_run_results_filtered_page(
+  '00000000-0000-4000-8000-000000015911','00000000-0000-4000-8000-000000015901',
+  '00000000-0000-4000-8000-000000015931',:'judged_run_id'::uuid,
+  1,25,null,'not_fully_scored','all')),
+  '1','failed run filter exposes only the eligible missing evaluation');
+select is((select rows_json->0->>'evaluatedScore' from private.load_sourcing_run_results_filtered_page(
+  '00000000-0000-4000-8000-000000015911','00000000-0000-4000-8000-000000015901',
+  '00000000-0000-4000-8000-000000015931',:'judged_run_id'::uuid,
+  1,25,null,'1','80_plus')),
+  '90.0000','failed run retains the complete saved numeric judgement');
+select is((select run_json->>'missingCount' from private.load_sourcing_run_results_filtered_page(
+  '00000000-0000-4000-8000-000000015911','00000000-0000-4000-8000-000000015901',
+  '00000000-0000-4000-8000-000000015931',:'judged_run_id'::uuid,
+  1,25,null,'1','80_plus')),
+  '1','filtered failed page still reports whole-run missing coverage');
+reset role;
+set local role provena_migrator;
 
 -- Simulate a legacy completed label with missing evidence. The protected
 -- approval and queue must still refuse it, before any Ready transition.

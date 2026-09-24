@@ -465,6 +465,40 @@ export async function markHistoricalCompletedRunDraft(
   });
 }
 
+/** Reproduces a Draft created under a Company that never recorded a time
+ * zone, which is how Create Role leaves every new Role today. */
+export async function makeZonelessDraftRole(roleId: string) {
+  return withOwnerClient("provena-e2e-zoneless-draft-role", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const updated = await owner.query(
+        `update app.roles set status='draft'::app.role_status, activated_at=null,
+          time_zone=null, lock_version=lock_version+1
+          where id=$1::uuid and status='active'::app.role_status`,
+        [roleId],
+      );
+      if (updated.rowCount !== 1) throw new Error(fixtureFailureMessage);
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
+  });
+}
+
+export async function readRoleTimeZone(roleId: string) {
+  return withOwnerClient("provena-e2e-read-role-time-zone", async (owner) => {
+    const result = await owner.query<{ timeZone: string | null }>(
+      `select time_zone as "timeZone" from app.roles where id=$1::uuid`,
+      [roleId],
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error(fixtureFailureMessage);
+    return row.timeZone;
+  });
+}
+
 export async function readRoleActivationFootprint(roleId: string) {
   return withOwnerClient(
     "provena-e2e-role-activation-footprint",
@@ -914,6 +948,23 @@ function fixtureNormalizedRow(
   };
 }
 
+/** Browser expectations use the same pure, pinned scorer as worker settlement. */
+export function scoreSourcingFixtureRows(
+  specInput: unknown,
+  rows: readonly SourcingRunResultFixtureRow[],
+) {
+  const spec = sourcingSearchSpecSchema.parse(specInput);
+  const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
+  return scoreSourcingRunRows(
+    spec,
+    normalizedRows.map((row) => ({
+      profileJson: row.profileJson as Record<string, unknown>,
+      providerRank: row.providerRank as number,
+    })),
+    { asOfDateUtc: new Date().toISOString().slice(0, 10) },
+  );
+}
+
 /**
  * F6. Claim the newest run the real Run button just queued, persist its
  * result rows and complete it through the exact worker-only doors
@@ -950,16 +1001,8 @@ export async function settleQueuedSourcingRun(
       // F7 (PRO-257): the real, pure scorer -- not a fixture approximation --
       // ranks every row against the run's own pinned spec before persisting,
       // exactly as `runSourcingRun` does in production.
-      const spec = sourcingSearchSpecSchema.parse(specJson);
       const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
-      const scores = scoreSourcingRunRows(
-        spec,
-        normalizedRows.map((row) => ({
-          profileJson: row.profileJson as Record<string, unknown>,
-          providerRank: row.providerRank as number,
-        })),
-        { asOfDateUtc: new Date().toISOString().slice(0, 10) },
-      );
+      const scores = scoreSourcingFixtureRows(specJson, rows);
       const scoreByProviderRank = new Map(
         scores.map((score) => [score.providerRank, score]),
       );

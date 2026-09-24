@@ -43,7 +43,6 @@ const readiness = [
   "active",
   "role_inactive",
   "company_inactive",
-  "time_zone_missing",
   "role_brain_not_approved",
   "strategy_not_approved",
   "strategy_empty",
@@ -167,8 +166,8 @@ export function createRoleSourcingActivationRepository(
           ].some((value) => value === null) ||
           (command.expectedCompanyBrainVersionId !== null &&
             companyBrainVersionId === null) ||
-          command.expectedTimeZone.length === 0 ||
-          command.expectedTimeZone.length > 255 ||
+          command.reviewedTimeZone.length === 0 ||
+          command.reviewedTimeZone.length > 255 ||
           command.expectedRoleLockVersion < BigInt(0) ||
           command.expectedStrategyLockVersion < BigInt(0)
         )
@@ -180,7 +179,7 @@ export function createRoleSourcingActivationRepository(
           from private.activate_role_for_sourcing(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${roleId}::pg_catalog.uuid, ${command.expectedRoleLockVersion}::pg_catalog.int8,
-            ${command.expectedTimeZone}::pg_catalog.text, ${companyId}::pg_catalog.uuid,
+            ${command.reviewedTimeZone}::pg_catalog.text, ${companyId}::pg_catalog.uuid,
             ${roleBrainVersionId}::pg_catalog.uuid, ${companyBrainVersionId}::pg_catalog.uuid,
             ${strategyId}::pg_catalog.uuid, ${strategyVersionId}::pg_catalog.uuid,
             ${command.expectedStrategyLockVersion}::pg_catalog.int8,

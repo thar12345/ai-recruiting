@@ -1253,8 +1253,13 @@ not_reviewable`), and F7's `match_score` (0-100), `match_rank` (dense,
 is idempotent per `(sourcing_run_id, provider_rank)` (unique) and resolves
 eligibility as an existing Candidacy, then an active Company suppression,
 then a freshly opened one, inside the transaction that opens the Candidacy.
-The results page's keyset moved from `provider_rank` (F6) to `match_rank`
-(F7).
+The older results reader's keyset moved from `provider_rank` (F6) to
+`match_rank` (F7). PRO-297's additive protected reader returns one filtered
+page, whole-run scoring summary and company options from the selected run's
+exact profile snapshots. It uses bounded offset pagination in stable
+`(match_rank, result id)` order and clamps a direct page request after counting
+the intersected Company, Tier and Score filters. Numeric filters use only
+complete exact evaluation evidence; a provisional match score never qualifies.
 
 #### `sourcing_chat_turns`
 

@@ -15,7 +15,6 @@ export type RoleSourcingActivationSnapshot = Readonly<{
     | "active"
     | "role_inactive"
     | "company_inactive"
-    | "time_zone_missing"
     | "role_brain_not_approved"
     | "strategy_not_approved"
     | "strategy_empty";
@@ -30,7 +29,8 @@ export type ActivateRoleForSourcingCommand = RoleSourcingActivationActor &
   Readonly<{
     roleId: string;
     expectedRoleLockVersion: bigint;
-    expectedTimeZone: string;
+    /** The IANA time zone the Member confirmed; activation stores it. */
+    reviewedTimeZone: string;
     expectedCompanyId: string;
     expectedRoleBrainVersionId: string;
     expectedCompanyBrainVersionId: string | null;

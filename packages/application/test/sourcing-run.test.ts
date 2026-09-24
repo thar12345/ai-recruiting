@@ -380,8 +380,17 @@ describe("runSourcingRun", () => {
 describe("loadSourcingRunResultsPage", () => {
   it("maps a loaded page", async () => {
     const portResult: LoadSourcingRunResultsPagePortResult = {
-      hasNext: false,
-      hasPrevious: false,
+      companyOptions: [],
+      pagination: {
+        page: 1,
+        pageSize: 25,
+        totalCount: 0,
+        totalPages: 0,
+        rangeStart: 0,
+        rangeEnd: 0,
+        hasPrevious: false,
+        hasNext: false,
+      },
       outcome: "loaded",
       rows: [],
       run: {
@@ -406,9 +415,11 @@ describe("loadSourcingRunResultsPage", () => {
     });
     const result = await loadSourcingRunResultsPage(port, {
       ...actor,
-      afterRank: null,
-      beforeRank: null,
-      limit: 50,
+      page: 1,
+      pageSize: 25,
+      company: null,
+      tier: "all",
+      score: "all",
       roleId: "role-1",
     });
     expect(result.ok).toBe(true);
@@ -422,9 +433,11 @@ describe("loadSourcingRunResultsPage", () => {
     });
     const result = await loadSourcingRunResultsPage(port, {
       ...actor,
-      afterRank: null,
-      beforeRank: null,
-      limit: 50,
+      page: 1,
+      pageSize: 25,
+      company: null,
+      tier: "all",
+      score: "all",
       roleId: "role-1",
     });
     expect(result).toMatchObject({

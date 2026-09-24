@@ -801,6 +801,14 @@
           "activate": "Activate Role",
           "pending": "Activating…",
           "timeZone": "Reviewed time zone: {timeZone}",
+          "timeZoneField": {
+            "label": "Role time zone",
+            "description": "Confirm the time zone this Role works in. Activation saves it.",
+            "placeholder": "Search time zones",
+            "empty": "No matching time zone.",
+            "clear": "Clear time zone",
+            "trigger": "Show time zones"
+          },
           "unavailable": "Activation status is unavailable. Reload the page before continuing.",
           "success": "Role activated. Saved runs can now be reviewed.",
           "reason": {
@@ -808,7 +816,6 @@
             "active": "Active · ready for sourcing and candidate review.",
             "roleInactive": "This Role cannot be activated from its current state.",
             "companyInactive": "The Company must be active before this Role can be activated.",
-            "timeZoneMissing": "Set a valid Role time zone before activation.",
             "roleBrainNotApproved": "Approve the current Role Brain before activation.",
             "strategyNotApproved": "Approve the current sourcing strategy before activation.",
             "strategyEmpty": "Add at least one supported filter before activation."
@@ -819,7 +826,7 @@
             "notFound": "This Role could no longer be found.",
             "roleInactive": "This Role cannot be activated from its current state.",
             "companyInactive": "The Company must be active before this Role can be activated.",
-            "timeZoneMissing": "Set a valid Role time zone before activation.",
+            "timeZoneMissing": "Choose a valid time zone before activating.",
             "roleBrainNotApproved": "Approve the current Role Brain before activation.",
             "strategyNotApproved": "Approve the current sourcing strategy before activation.",
             "strategyEmpty": "Add at least one supported filter before activation.",
@@ -873,6 +880,23 @@
           "emptyDescription": "Run a search to see candidates here.",
           "emptyAfterRunTitle": "No candidates found",
           "emptyAfterRunDescription": "This search returned no eligible candidates.",
+          "tableScrollLabel": "Candidate results table; scroll horizontally for all columns",
+          "filters": {
+            "title": "Filter candidates",
+            "company": "Company",
+            "tier": "Tier",
+            "score": "Score",
+            "pageSize": "Rows per page",
+            "all": "All",
+            "companyNotRecorded": "Company not recorded",
+            "unknownSelectedCompany": "Selected company (not in this run)",
+            "score80Plus": "80 and above",
+            "score50To80": "50 to below 80",
+            "scoreBelow50": "Below 50",
+            "clear": "Clear filters",
+            "noMatchesTitle": "No matching candidates",
+            "noMatchesDescription": "Try changing or clearing the filters."
+          },
           "unavailableTitle": "Results aren't available right now",
           "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
           "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
@@ -903,9 +927,10 @@
             "status": "Status"
           },
           "match": {
-            "score": "{score, number}",
+            "score": "{score}",
             "notRanked": "Not ranked",
-            "provisionalScore": "{score, number} · signal-only, scoring incomplete",
+            "notJudged": "Not judged",
+            "provisionalScore": "{score} · signal-only, scoring incomplete",
             "provisionalNotRanked": "Not ranked · scoring incomplete"
           },
           "tier": {
@@ -943,6 +968,10 @@
           "linkedinLink": "LinkedIn profile for {name}",
           "noCurrentRole": "Not available",
           "pagination": {
+            "label": "Candidate result pages",
+            "pageLabel": "Page",
+            "ofPages": "of {pages, number}",
+            "range": "{start, number}–{end, number} of {total, number} candidates",
             "previous": "Previous",
             "next": "Next"
           },

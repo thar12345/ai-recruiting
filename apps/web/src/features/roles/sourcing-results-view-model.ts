@@ -1,42 +1,56 @@
 import type {
+  SourcingResultsPageSize,
+  SourcingResultsScoreFilter,
+  SourcingResultsTierFilter,
+} from "@provena/contracts";
+import type {
   SourcingRunResultEligibility,
   SourcingRunResultsPageResult,
   SourcingSignalScores,
 } from "@provena/application";
 
-/**
- * F6's results table: the newest completed `crust_search` run's summary plus
- * a keyset page of its rows, now match-ranked (F7, PRO-257).
- */
+export const sourcingResultsPageSize: SourcingResultsPageSize = 25;
+export const sourcingResultsQueryKeys = [
+  "run",
+  "resultsPage",
+  "resultsPageSize",
+  "resultsCompany",
+  "resultsTier",
+  "resultsScore",
+  "resultsAfter",
+  "resultsBefore",
+] as const;
 
-export const sourcingResultsPageSize = 50;
+export type SourcingResultsPageQuery = Readonly<{
+  page: number;
+  pageSize: SourcingResultsPageSize;
+  company: string | null;
+  tier: SourcingResultsTierFilter;
+  score: SourcingResultsScoreFilter;
+}>;
 
 export type SourcingResultsTrajectoryView =
   SourcingSignalScores["facts"]["trajectory"];
 export type SourcingResultsTenureView = SourcingSignalScores["facts"]["tenure"];
 
 export type SourcingResultsRowView = Readonly<{
+  resultId: string;
   candidacyId: string | null;
   currentCompanyName: string | null;
   currentTitle: string | null;
   eligibility: SourcingRunResultEligibility;
-  /** F13 (PRO-263): true once this exact row has a judgement evaluation on
-   * the run's pinned strategy version. */
   fullyScored: boolean;
+  evaluationKind: "judgement" | "deterministic" | "not_ranked" | null;
+  evaluatedScore: number | null;
   fullName: string;
   headline: string | null;
-  /** Signal criteria never scored by a judgement pass (a run with no
-   * judgement criteria at all reads this as its full pending count); the
-   * same value on every row of one run. */
   judgementPending: number;
   linkedinUrl: string | null;
   matchRank: number;
   matchScore: number | null;
   providerRank: number;
-  /** The blended reason F13 stores, null until this row is fully scored. */
   rankingReason: string | null;
   tenure: SourcingResultsTenureView;
-  /** 1..3, null until this row is fully scored. */
   tier: number | null;
   trajectory: SourcingResultsTrajectoryView;
 }>;
@@ -51,8 +65,6 @@ export type SourcingResultsRunView = Readonly<{
   evaluationJobId: string | null;
   failureCode: string | null;
   id: string;
-  /** F13 (PRO-263): how many judgement ranking criteria the pinned version
-   * carries -- 0 means this run never enters `evaluating` at all. */
   judgementCriteriaCount: number;
   netNewCount: number;
   returnedCount: number;
@@ -60,32 +72,46 @@ export type SourcingResultsRunView = Readonly<{
   status: string;
 }>;
 
+export type SourcingResultsPaginationView = Readonly<{
+  page: number;
+  pageSize: SourcingResultsPageSize;
+  totalCount: number;
+  totalPages: number;
+  rangeStart: number;
+  rangeEnd: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+}>;
+
 export type SourcingResultsView =
   | Readonly<{ outcome: "no_completed_run" }>
   | Readonly<{
-      hasNext: boolean;
-      hasPrevious: boolean;
       outcome: "loaded";
       rows: readonly SourcingResultsRowView[];
       run: SourcingResultsRunView;
+      companyOptions: readonly Readonly<{ value: string; label: string }>[];
+      pagination: SourcingResultsPaginationView;
     }>;
 
 export function toSourcingResultsView(
   result: SourcingRunResultsPageResult & Readonly<{ ok: true }>,
 ): SourcingResultsView {
   return Object.freeze({
-    hasNext: result.hasNext,
-    hasPrevious: result.hasPrevious,
     outcome: "loaded" as const,
+    companyOptions: result.companyOptions,
+    pagination: result.pagination,
     rows: Object.freeze(
       result.rows.map((row) =>
         Object.freeze({
+          resultId: row.resultId,
           candidacyId: row.candidacyId,
           currentCompanyName: row.currentCompanyName,
           currentTitle: row.currentTitle,
           eligibility: row.eligibility,
-          fullName: row.fullName,
           fullyScored: row.fullyScored,
+          evaluationKind: row.evaluationKind,
+          evaluatedScore: row.evaluatedScore,
+          fullName: row.fullName,
           headline: row.headline,
           judgementPending: row.signalScores.judgementPending,
           linkedinUrl: row.linkedinUrl,
@@ -118,26 +144,96 @@ export function toSourcingResultsView(
   });
 }
 
-const rankPattern = /^[1-9][0-9]{0,9}$/u;
+const pagePattern = /^[1-9][0-9]*$/u;
+const controlPattern = /[\u0000-\u001f\u007f]/u;
+const maximumPage = 2_147_483_647;
 
-function parseRank(value: string | string[] | undefined): number | null {
-  if (typeof value !== "string" || !rankPattern.test(value)) return null;
-  return Number(value);
+function single(value: string | string[] | undefined): string | null {
+  return typeof value === "string" ? value : null;
 }
 
-/**
- * `?resultsAfter=` and `?resultsBefore=` are mutually exclusive cursors over
- * `matchRank` (F7; they paged `providerRank` through F6) -- posting both, or
- * either one malformed, resets to the first page rather than guessing which
- * the Member meant.
- */
+function parsePage(value: string | string[] | undefined): number {
+  const raw = single(value);
+  if (raw === null || !pagePattern.test(raw)) return 1;
+  if (raw.length > 10) return maximumPage;
+  return Math.min(Number(raw), maximumPage);
+}
+
+export function validSourcingCompanyToken(value: string): boolean {
+  if (value === "unknown") return true;
+  if (!value.startsWith("name:")) return false;
+  const name = value.slice(5);
+  return (
+    name.length >= 1 &&
+    Array.from(name).length <= 300 &&
+    name.replace(/^ +| +$/gu, "") === name &&
+    !controlPattern.test(name)
+  );
+}
+
 export function parseSourcingResultsPage(
   searchParams: Readonly<Record<string, string | string[] | undefined>>,
-): Readonly<{ afterRank: number | null; beforeRank: number | null }> {
-  const afterRank = parseRank(searchParams.resultsAfter);
-  const beforeRank = parseRank(searchParams.resultsBefore);
-  if (afterRank !== null && beforeRank !== null) {
-    return Object.freeze({ afterRank: null, beforeRank: null });
+): SourcingResultsPageQuery {
+  const rawSize = single(searchParams.resultsPageSize);
+  const rawCompany = single(searchParams.resultsCompany);
+  const rawTier = single(searchParams.resultsTier);
+  const rawScore = single(searchParams.resultsScore);
+  return Object.freeze({
+    page: parsePage(searchParams.resultsPage),
+    pageSize: rawSize === "50" ? 50 : rawSize === "100" ? 100 : 25,
+    company:
+      rawCompany !== null && validSourcingCompanyToken(rawCompany)
+        ? rawCompany
+        : null,
+    tier:
+      rawTier === "1" ||
+      rawTier === "2" ||
+      rawTier === "3" ||
+      rawTier === "not_fully_scored"
+        ? rawTier
+        : "all",
+    score:
+      rawScore === "80_plus" ||
+      rawScore === "50_to_80" ||
+      rawScore === "below_50"
+        ? rawScore
+        : "all",
+  });
+}
+
+/** One URL constructor preserves independent query state, removes old cursors,
+ * and pins the exact loaded run on every deliberate results interaction. */
+export function sourcingResultsHref(
+  roleId: string,
+  currentSearch: string,
+  state: SourcingResultsPageQuery,
+  pinRunId?: string,
+): string {
+  const params = new URLSearchParams(currentSearch);
+  for (const key of sourcingResultsQueryKeys) {
+    if (key !== "run") params.delete(key);
   }
-  return Object.freeze({ afterRank, beforeRank });
+  if (pinRunId !== undefined) params.set("run", pinRunId);
+  if (state.page !== 1) params.set("resultsPage", String(state.page));
+  if (state.pageSize !== 25)
+    params.set("resultsPageSize", String(state.pageSize));
+  if (state.company !== null) params.set("resultsCompany", state.company);
+  if (state.tier !== "all") params.set("resultsTier", state.tier);
+  if (state.score !== "all") params.set("resultsScore", state.score);
+  const query = params.toString();
+  return `/roles/${roleId}/sourcing${query.length === 0 ? "" : `?${query}`}`;
+}
+
+/** Only these keys determine which server result belongs to the live URL.
+ * Independent review-list pagination may change without invalidating this read. */
+export function sourcingResultsQuerySignature(
+  params:
+    Readonly<Record<string, string | string[] | undefined>> | URLSearchParams,
+): string {
+  const values = sourcingResultsQueryKeys.map((key) => {
+    if (params instanceof URLSearchParams) return params.getAll(key);
+    const value = params[key];
+    return value === undefined ? [] : Array.isArray(value) ? value : [value];
+  });
+  return JSON.stringify(values);
 }

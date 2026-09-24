@@ -189,7 +189,7 @@ describe("activateRoleForSourcingAction", () => {
         actorMemberId,
         roleId,
         expectedRoleLockVersion: BigInt(7),
-        expectedTimeZone: "America/Toronto",
+        reviewedTimeZone: "America/Toronto",
         expectedCompanyId: companyId,
         expectedRoleBrainVersionId: brainVersionId,
         expectedCompanyBrainVersionId: null,

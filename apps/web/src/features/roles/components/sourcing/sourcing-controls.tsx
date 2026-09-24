@@ -50,6 +50,10 @@ import type {
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
 import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
+import {
+  RoleTimeZoneField,
+  useSuggestedTimeZone,
+} from "@/features/roles/components/sourcing/role-time-zone-field";
 
 const pollIntervalMilliseconds = 2_000;
 const maximumPollTicks = 90;
@@ -245,7 +249,6 @@ const activationReasonKeys = {
   active: "active",
   role_inactive: "roleInactive",
   company_inactive: "companyInactive",
-  time_zone_missing: "timeZoneMissing",
   role_brain_not_approved: "roleBrainNotApproved",
   strategy_not_approved: "strategyNotApproved",
   strategy_empty: "strategyEmpty",
@@ -300,6 +303,8 @@ function SourcingActivationControl({
   const t = useTranslations("Product.Role.sourcing");
   const reasonId = useId();
   const feedbackId = useId();
+  const timeZoneId = useId();
+  const timeZoneDescriptionId = useId();
   const requestKey = useRef<{ fence: string; key: string } | null>(null);
   const [state, formAction, pending] = useActionState(
     (previous: SourcingActivationActionState, formData: FormData) => {
@@ -325,10 +330,18 @@ function SourcingActivationControl({
     idleSourcingActivationActionState,
   );
   const view = activation.status === "ready" ? activation.view : null;
+  const suggestedTimeZone = useSuggestedTimeZone(view?.timeZone ?? null);
+  // `undefined` means the Member has not touched the field, so the stored or
+  // browser suggestion shows; a cleared field is an explicit `null`.
+  const [chosenTimeZone, setChosenTimeZone] = useState<
+    string | null | undefined
+  >(undefined);
+  const timeZone =
+    chosenTimeZone === undefined ? suggestedTimeZone : chosenTimeZone;
   const canActivate =
     view?.readiness === "ready" &&
     view.roleStatus === "draft" &&
-    view.timeZone !== null &&
+    timeZone !== null &&
     view.roleBrainVersionId !== null &&
     view.strategyId !== null &&
     view.strategyVersionId !== null &&
@@ -346,7 +359,7 @@ function SourcingActivationControl({
           type="hidden"
           value={view?.roleLockVersion ?? ""}
         />
-        <input name="timeZone" type="hidden" value={view?.timeZone ?? ""} />
+        <input name="timeZone" type="hidden" value={timeZone ?? ""} />
         <input name="companyId" type="hidden" value={view?.companyId ?? ""} />
         <input
           name="roleBrainVersionId"
@@ -375,21 +388,33 @@ function SourcingActivationControl({
             <p className="type-caption text-muted-foreground" id={reasonId}>
               {reason}
             </p>
-            {view?.timeZone ? (
+            {view?.roleStatus === "active" && view.timeZone ? (
               <p className="type-caption text-muted-foreground">
                 {t("activation.timeZone", { timeZone: view.timeZone })}
               </p>
             ) : null}
           </div>
           {view?.roleStatus === "active" ? null : (
-            <Button
-              aria-describedby={reasonId}
-              disabled={!canActivate || pending}
-              type="submit"
-            >
-              <PowerIcon aria-hidden="true" data-icon="inline-start" />
-              {pending ? t("activation.pending") : t("activation.activate")}
-            </Button>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+              {view?.roleStatus === "draft" ? (
+                <RoleTimeZoneField
+                  describedById={timeZoneDescriptionId}
+                  disabled={pending}
+                  id={timeZoneId}
+                  value={timeZone}
+                  onValueChange={setChosenTimeZone}
+                />
+              ) : null}
+              <Button
+                aria-describedby={reasonId}
+                className="sm:mt-6"
+                disabled={!canActivate || pending}
+                type="submit"
+              >
+                <PowerIcon aria-hidden="true" data-icon="inline-start" />
+                {pending ? t("activation.pending") : t("activation.activate")}
+              </Button>
+            </div>
           )}
         </div>
       </form>

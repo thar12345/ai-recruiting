@@ -22,6 +22,9 @@ import {
   type SourcingRunNormalizedRow,
   type SourcingRunResultEligibility,
   type SourcingRunScoredRow,
+  type SourcingResultsPageSize,
+  type SourcingResultsTierFilter,
+  type SourcingResultsScoreFilter,
   type SourcingSignalScores,
 } from "@provena/contracts";
 
@@ -456,14 +459,17 @@ export async function runSourcingRun(
 
 export type SourcingRunResultsPageCommand = SourcingRunActor &
   Readonly<{
-    afterRank: number | null;
-    beforeRank: number | null;
-    limit: number;
+    page: number;
+    pageSize: SourcingResultsPageSize;
+    company: string | null;
+    tier: SourcingResultsTierFilter;
+    score: SourcingResultsScoreFilter;
     roleId: string;
     runId?: string | null;
   }>;
 
 export type SourcingRunResultRow = Readonly<{
+  resultId: string;
   candidacyId: string | null;
   currentCompanyName: string | null;
   currentTitle: string | null;
@@ -474,6 +480,8 @@ export type SourcingRunResultRow = Readonly<{
    * true when the run has no judgement criteria at all is not implied here;
    * the caller reads `judgementCriteriaCount` on the run summary for that. */
   fullyScored: boolean;
+  evaluationKind: "judgement" | "deterministic" | "not_ranked" | null;
+  evaluatedScore: number | null;
   fullName: string;
   headline: string | null;
   linkedinUrl: string | null;
@@ -507,13 +515,24 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
   status: string;
 }>;
 
+export type SourcingResultsPagination = Readonly<{
+  page: number;
+  pageSize: SourcingResultsPageSize;
+  totalCount: number;
+  totalPages: number;
+  rangeStart: number;
+  rangeEnd: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+}>;
+
 export type LoadSourcingRunResultsPagePortResult =
   | Readonly<{
-      hasNext: boolean;
-      hasPrevious: boolean;
       outcome: "loaded";
       rows: readonly SourcingRunResultRow[];
       run: SourcingRunResultsPageRunSummary;
+      companyOptions: readonly Readonly<{ value: string; label: string }>[];
+      pagination: SourcingResultsPagination;
     }>
   | Readonly<{
       outcome:
@@ -525,11 +544,11 @@ export type LoadSourcingRunResultsPagePortResult =
 
 export type SourcingRunResultsPageResult =
   | Readonly<{
-      hasNext: boolean;
-      hasPrevious: boolean;
       ok: true;
       rows: readonly SourcingRunResultRow[];
       run: SourcingRunResultsPageRunSummary;
+      companyOptions: readonly Readonly<{ value: string; label: string }>[];
+      pagination: SourcingResultsPagination;
     }>
   | Readonly<{
       error: Readonly<{
@@ -550,8 +569,8 @@ export async function loadSourcingRunResultsPage(
   const result = await port.loadSourcingRunResultsPage(command);
   if (result.outcome === "loaded") {
     return Object.freeze({
-      hasNext: result.hasNext,
-      hasPrevious: result.hasPrevious,
+      companyOptions: result.companyOptions,
+      pagination: result.pagination,
       ok: true as const,
       rows: result.rows,
       run: result.run,

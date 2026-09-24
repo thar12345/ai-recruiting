@@ -1,30 +1,59 @@
 import { act, fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  push: vi.fn(),
   refresh: vi.fn(),
+  replace: vi.fn(),
+  search: "",
   requestSourcingRunRescoreAction: vi.fn(),
 }));
 vi.mock("@/features/roles/sourcing-actions", () => ({
   requestSourcingRunRescoreAction: mocks.requestSourcingRunRescoreAction,
 }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: mocks.refresh }),
+  useRouter: () => ({
+    push: mocks.push,
+    refresh: mocks.refresh,
+    replace: mocks.replace,
+  }),
+  useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
-import type { SourcingResultsRunView } from "@/features/roles/sourcing-results-view-model";
+import {
+  sourcingResultsQuerySignature,
+  type SourcingResultsPageQuery,
+} from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
-
 import { SourcingResults } from "./sourcing-results";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
-
-const loadedRow = Object.freeze({
+const runId = "33333333-3333-4333-8333-333333333333";
+const idsOtherRun = "44444444-4444-4444-8444-444444444444";
+const query: SourcingResultsPageQuery = Object.freeze({
+  page: 1,
+  pageSize: 25,
+  company: null,
+  tier: "all",
+  score: "all",
+});
+const signalScores = Object.freeze({
+  tenure: Object.freeze({ averageMonths: 35, currentMonths: 35, employers: 1 }),
+  trajectory: Object.freeze({
+    label: "steady" as const,
+    promotions: 1,
+    spanMonths: 47,
+  }),
+});
+const row = Object.freeze({
+  resultId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   candidacyId: "22222222-2222-4222-8222-222222222222",
   currentCompanyName: "Ramp",
   currentTitle: "Founding AE",
   eligibility: "eligible" as const,
+  evaluationKind: "judgement" as const,
+  evaluatedScore: 79.9999,
   fullName: "Jane Doe",
   fullyScored: true,
   headline: "Sales leader",
@@ -33,48 +62,11 @@ const loadedRow = Object.freeze({
   matchRank: 1,
   matchScore: 83.2,
   providerRank: 1,
-  rankingReason: null,
-  tenure: Object.freeze({
-    averageMonths: 35,
-    currentMonths: 35,
-    employers: 1,
-  }),
-  tier: null,
-  trajectory: Object.freeze({
-    label: "steady" as const,
-    promotions: 1,
-    spanMonths: 47,
-  }),
+  rankingReason: "Strong match",
+  tier: 2,
+  ...signalScores,
 });
-
-const noHistoryRow = Object.freeze({
-  candidacyId: "44444444-4444-4444-8444-444444444444",
-  currentCompanyName: "Notion",
-  currentTitle: "AE",
-  eligibility: "eligible" as const,
-  fullName: "Sam Rivera",
-  fullyScored: true,
-  headline: null,
-  judgementPending: 0,
-  linkedinUrl: null,
-  matchRank: 2,
-  matchScore: null,
-  providerRank: 2,
-  rankingReason: null,
-  tenure: Object.freeze({
-    averageMonths: null,
-    currentMonths: null,
-    employers: 1,
-  }),
-  tier: null,
-  trajectory: Object.freeze({
-    label: "unknown" as const,
-    promotions: 0,
-    spanMonths: null,
-  }),
-});
-
-const loadedRun = Object.freeze({
+const run = Object.freeze({
   batchSize: 300,
   eligibleCount: 1,
   scoredCount: 1,
@@ -83,369 +75,432 @@ const loadedRun = Object.freeze({
   completedAt: "2026-09-18T09:12:00.000Z",
   createdAt: "2026-09-18T09:10:00.000Z",
   failureCode: null,
-  id: "33333333-3333-4333-8333-333333333333",
-  judgementCriteriaCount: 0,
+  id: runId,
+  judgementCriteriaCount: 1,
   netNewCount: 5,
   returnedCount: 30,
   runNumber: 2,
   status: "completed",
 });
-
-const judgementRow = Object.freeze({
-  candidacyId: "55555555-5555-4555-8555-555555555555",
-  currentCompanyName: "Ramp",
-  currentTitle: "Founding AE",
-  eligibility: "eligible" as const,
-  fullName: "Alex Kim",
-  fullyScored: true,
-  headline: "Payments builder",
-  judgementPending: 0,
-  linkedinUrl: null,
-  matchRank: 1,
-  matchScore: 91.5,
-  providerRank: 1,
-  rankingReason: "Built payments infrastructure at two prior companies.",
-  tenure: Object.freeze({ averageMonths: 24, currentMonths: 24, employers: 2 }),
-  tier: 1,
-  trajectory: Object.freeze({
-    label: "fast" as const,
-    promotions: 2,
-    spanMonths: 24,
-  }),
-});
-
-const notFullyScoredRow = Object.freeze({
-  ...judgementRow,
-  candidacyId: "66666666-6666-4666-8666-666666666666",
-  fullName: "Jordan Lee",
-  fullyScored: false,
-  matchRank: 2,
-  providerRank: 2,
-  rankingReason: null,
-  tier: null,
-});
-
-const judgementRun = Object.freeze({
-  ...loadedRun,
-  judgementCriteriaCount: 1,
-});
-
-const evaluatingRun = Object.freeze({
-  ...judgementRun,
-  completedAt: null,
-  status: "evaluating",
-});
-
-const failedScoringRun = Object.freeze({
-  ...judgementRun,
-  eligibleCount: 2,
-  scoredCount: 1,
-  missingCount: 1,
-  evaluationJobId: "77777777-7777-4777-8777-777777777777",
-  failureCode: "sourcing_scoring_incomplete",
-  status: "failed",
-});
-
-function failedScoringData(
-  run: SourcingResultsRunView = failedScoringRun,
+function data(
+  overrides: Partial<
+    NonNullable<Extract<SourcingResultsData, { status: "ready" }>["view"]>
+  > = {},
 ): SourcingResultsData {
-  return Object.freeze({
+  return {
     status: "ready",
-    view: Object.freeze({
-      hasNext: false,
-      hasPrevious: false,
-      outcome: "loaded" as const,
-      rows: Object.freeze([judgementRow, notFullyScoredRow]),
+    view: {
+      outcome: "loaded",
+      rows: [row],
       run,
-    }),
-  });
+      companyOptions: [
+        { value: "name:Ramp", label: "Ramp" },
+        { value: "unknown", label: "Company not recorded" },
+      ],
+      pagination: {
+        page: 1,
+        pageSize: 25,
+        totalCount: 1,
+        totalPages: 1,
+        rangeStart: 1,
+        rangeEnd: 1,
+        hasPrevious: false,
+        hasNext: false,
+      },
+      ...overrides,
+    },
+  };
+}
+function render(dataValue: SourcingResultsData, state = query) {
+  return renderWithIntl(
+    <SourcingResults
+      data={dataValue}
+      roleId={roleId}
+      query={state}
+      querySignature={sourcingResultsQuerySignature(
+        new URLSearchParams(mocks.search),
+      )}
+    />,
+  );
 }
 
 describe("SourcingResults", () => {
-  it("shows exact incomplete counts, guards review and offers repair of the saved run", () => {
-    renderWithIntl(
-      <SourcingResults data={failedScoringData()} roleId={roleId} />,
+  beforeEach(() => {
+    mocks.search = "";
+    mocks.push.mockClear();
+    mocks.replace.mockClear();
+    mocks.refresh.mockClear();
+    mocks.requestSourcingRunRescoreAction.mockReset();
+  });
+  it("renders exact persisted score near the Tier threshold and the separate columns", () => {
+    render(data());
+    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    expect(screen.getByText("Founding AE · Ramp")).toBeInTheDocument();
+    expect(screen.getByText("79.9999")).toBeInTheDocument();
+    expect(screen.getByText("Tier 2")).toBeInTheDocument();
+    expect(screen.getByText("Strong match")).toBeInTheDocument();
+    expect(screen.getByText("Ready to publish")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "LinkedIn profile for Jane Doe" }),
+    ).toHaveAttribute("href", "https://www.linkedin.com/in/jane-doe");
+    expect(screen.getByText("1–1 of 1 candidates")).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Tier" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows below-50 evidence without rounding it into the next score band", () => {
+    render(data({ rows: [{ ...row, evaluatedScore: 49.9999, tier: 3 }] }));
+    expect(screen.getByText("49.9999")).toBeInTheDocument();
+    expect(screen.getByText("Tier 3")).toBeInTheDocument();
+  });
+
+  it("distinguishes completed not-ranked from incomplete and ineligible rows", () => {
+    render(
+      data({
+        rows: [
+          {
+            ...row,
+            evaluationKind: "not_ranked",
+            evaluatedScore: null,
+            tier: null,
+          },
+          {
+            ...row,
+            resultId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            fullName: "Incomplete",
+            fullyScored: false,
+            evaluationKind: null,
+            evaluatedScore: null,
+            tier: null,
+            rankingReason: null,
+          },
+          {
+            ...row,
+            resultId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            fullName: "Duplicate",
+            eligibility: "duplicate",
+            fullyScored: false,
+            evaluationKind: null,
+            evaluatedScore: null,
+            tier: null,
+            rankingReason: null,
+          },
+        ],
+        pagination: {
+          page: 1,
+          pageSize: 25,
+          totalCount: 3,
+          totalPages: 1,
+          rangeStart: 1,
+          rangeEnd: 3,
+          hasPrevious: false,
+          hasNext: false,
+        },
+      }),
+    );
+    expect(screen.getAllByText("Not ranked").length).toBeGreaterThan(0);
+    expect(screen.getByText("Not fully scored")).toBeInTheDocument();
+    expect(screen.getByText("Not scored")).toBeInTheDocument();
+  });
+
+  it("renders localized filter values on a restored deep link", () => {
+    mocks.search =
+      "run=" +
+      runId +
+      "&resultsCompany=name%3ARamp&resultsTier=not_fully_scored&resultsScore=80_plus";
+    const state = {
+      ...query,
+      company: "name:Ramp",
+      tier: "not_fully_scored" as const,
+      score: "80_plus" as const,
+    };
+    render(data(), state);
+    expect(screen.getByRole("combobox", { name: "Company" })).toHaveTextContent(
+      "Ramp",
+    );
+    expect(screen.getByRole("combobox", { name: "Tier" })).toHaveTextContent(
+      "Not fully scored",
+    );
+    expect(screen.getByRole("combobox", { name: "Score" })).toHaveTextContent(
+      "80 and above",
+    );
+    mocks.search = "";
+  });
+
+  it("localizes unknown and unmatched selected company labels", () => {
+    mocks.search = "resultsCompany=unknown";
+    const { rerender } = render(data(), { ...query, company: "unknown" });
+    expect(screen.getByRole("combobox", { name: "Company" })).toHaveTextContent(
+      "Company not recorded",
+    );
+    mocks.search = "resultsCompany=name%3AUnlisted";
+    rerender(
+      <SourcingResults
+        data={data()}
+        roleId={roleId}
+        query={{ ...query, company: "name:Unlisted" }}
+        querySignature={sourcingResultsQuerySignature(
+          new URLSearchParams(mocks.search),
+        )}
+      />,
+    );
+    expect(screen.getByRole("combobox", { name: "Company" })).toHaveTextContent(
+      "Selected company (not in this run)",
+    );
+    mocks.search = "";
+  });
+
+  it("keeps filters and the selected run in page links", () => {
+    const state = { ...query, company: "name:Ramp", pageSize: 50 as const };
+    mocks.search =
+      "reviewRunsBefore=3&resultsCompany=name%3ARamp&resultsPageSize=50";
+    render(
+      data({
+        pagination: {
+          page: 1,
+          pageSize: 50,
+          totalCount: 124,
+          totalPages: 3,
+          rangeStart: 1,
+          rangeEnd: 50,
+          hasPrevious: false,
+          hasNext: true,
+        },
+      }),
+      state,
+    );
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?reviewRunsBefore=3&run=${runId}&resultsPage=2&resultsPageSize=50&resultsCompany=name%3ARamp`,
+    );
+    expect(screen.getByText("1–50 of 124 candidates")).toBeInTheDocument();
+    mocks.search = "";
+  });
+
+  it("shows an empty filtered page with controls and whole-run counts", () => {
+    const filtered = data({
+      rows: [],
+      run: { ...run, eligibleCount: 124, scoredCount: 124 },
+      pagination: {
+        page: 1,
+        pageSize: 25,
+        totalCount: 0,
+        totalPages: 0,
+        rangeStart: 0,
+        rangeEnd: 0,
+        hasPrevious: false,
+        hasNext: false,
+      },
+    });
+    const review = {
+      outcome: "loaded" as const,
+      queue: {
+        runId,
+        runNumber: 2,
+        runStatus: "completed",
+        strategyVersionId: runId,
+        storedCount: 124,
+        pendingCount: 57,
+        approvedCount: 0,
+        rejectedCount: 0,
+        skippedCount: 3,
+        unavailableCount: 0,
+        readyCount: 0,
+        pass: "pending" as const,
+        afterResultId: null,
+        recoveryAfterResultId: null,
+        selectedResultId: row.resultId,
+        selectedReviewable: true,
+        selectedPosition: 1,
+        previousResultId: null,
+        nextResultId: null,
+      },
+    };
+    expect(filtered.status).toBe("ready");
+    if (filtered.status !== "ready") throw new Error("Fixture must be ready.");
+    render(
+      { status: "ready", view: filtered.view, review },
+      { ...query, score: "below_50" },
+    );
+    expect(screen.getByText("No matching candidates")).toBeInTheDocument();
+    expect(
+      screen.getByText("124 of 124 candidates fully scored"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Score" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Review · 57 remaining" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("57 pending · 3 skipped")).toBeInTheDocument();
+  });
+
+  it("keeps repair tied to the full failed run", () => {
+    render(
+      data({
+        run: {
+          ...run,
+          eligibleCount: 2,
+          scoredCount: 1,
+          missingCount: 1,
+          status: "failed",
+          failureCode: "sourcing_scoring_incomplete",
+        },
+      }),
     );
     expect(
       screen.getByText("1 of 2 candidates fully scored"),
     ).toBeInTheDocument();
     expect(screen.getAllByText("Scoring incomplete").length).toBeGreaterThan(0);
-    expect(screen.getByText("Scored — run incomplete")).toBeInTheDocument();
-    expect(
-      screen.getAllByText("92 · signal-only, scoring incomplete"),
-    ).toHaveLength(2);
     expect(screen.queryByText("Ready to publish")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: /Review ·/u }),
-    ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
   });
 
-  it("stops polling after evaluation settles and permits another retry after failure", () => {
+  it("polls only a live evaluation and stops after terminal failure", () => {
     vi.useFakeTimers();
     try {
-      mocks.refresh.mockClear();
-      const { rerender } = renderWithIntl(
-        <SourcingResults
-          data={failedScoringData({
-            ...failedScoringRun,
-            status: "evaluating",
-          })}
-          roleId={roleId}
-        />,
+      const { rerender } = render(
+        data({ run: { ...run, status: "evaluating" } }),
       );
-      act(() => {
-        vi.advanceTimersByTime(2_000);
-      });
-      expect(mocks.refresh).toHaveBeenCalledOnce();
+      act(() => vi.advanceTimersByTime(2_000));
+      expect(mocks.refresh).toHaveBeenCalled();
+      mocks.refresh.mockClear();
       rerender(
         <SourcingResults
-          data={failedScoringData({
-            ...failedScoringRun,
-            evaluationJobId: "88888888-8888-4888-8888-888888888888",
-          })}
+          data={data({ run: { ...run, status: "failed" } })}
           roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
         />,
       );
-      mocks.refresh.mockClear();
-      act(() => {
-        vi.advanceTimersByTime(4_000);
-      });
+      act(() => vi.advanceTimersByTime(4_000));
       expect(mocks.refresh).not.toHaveBeenCalled();
-      expect(
-        screen.getByRole("button", { name: "Retry scoring" }),
-      ).toBeEnabled();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("does not carry a queued repair fence onto another selected run", async () => {
-    const successorId = "88888888-8888-4888-8888-888888888888";
+  it("does not carry a queued repair fence onto another run", async () => {
+    const jobId = "88888888-8888-4888-8888-888888888888";
+    const failed = {
+      ...run,
+      eligibleCount: 2,
+      scoredCount: 1,
+      missingCount: 1,
+      evaluationJobId: jobId,
+      status: "failed",
+      failureCode: "sourcing_scoring_incomplete",
+    };
     mocks.requestSourcingRunRescoreAction.mockResolvedValueOnce({
       status: "queued",
-      jobId: successorId,
-      runId: failedScoringRun.id,
-      expectedEvaluationJobId: failedScoringRun.evaluationJobId,
+      jobId,
+      runId,
+      expectedEvaluationJobId: jobId,
     });
-    const { rerender } = renderWithIntl(
-      <SourcingResults data={failedScoringData()} roleId={roleId} />,
-    );
+    const { rerender } = render(data({ run: failed }));
     const retry = screen.getByRole("button", { name: "Retry scoring" });
-    await act(async () => {
-      fireEvent.submit(retry.closest("form")!);
-    });
-    expect(mocks.requestSourcingRunRescoreAction).toHaveBeenCalledOnce();
+    await act(async () => fireEvent.submit(retry.closest("form")!));
     expect(retry).toBeDisabled();
     rerender(
       <SourcingResults
-        data={failedScoringData({
-          ...failedScoringRun,
-          id: "99999999-9999-4999-8999-999999999999",
-        })}
+        data={data({ run: { ...failed, id: idsOtherRun } })}
         roleId={roleId}
+        query={query}
+        querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
       />,
     );
     expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
   });
-  it("shows the no-run empty state and offers no pagination", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({ outcome: "no_completed_run" as const }),
+
+  it("permits retry after the successor evaluation fails, and stops polling", async () => {
+    const oldJob = "88888888-8888-4888-8888-888888888888";
+    const newJob = "99999999-9999-4999-8999-999999999999";
+    const failed = {
+      ...run,
+      eligibleCount: 2,
+      scoredCount: 1,
+      missingCount: 1,
+      evaluationJobId: oldJob,
+      status: "failed",
+      failureCode: "sourcing_scoring_incomplete",
+    };
+    mocks.requestSourcingRunRescoreAction.mockResolvedValueOnce({
+      status: "queued",
+      jobId: newJob,
+      runId,
+      expectedEvaluationJobId: oldJob,
     });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getByText("No candidates yet")).toBeInTheDocument();
-    expect(
-      screen.getByText("Run a search to see candidates here."),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    const { rerender } = render(data({ run: failed }));
+    const retry = screen.getByRole("button", { name: "Retry scoring" });
+    await act(async () => fireEvent.submit(retry.closest("form")!));
+    expect(retry).toBeDisabled();
+    rerender(
+      <SourcingResults
+        data={data({ run: { ...failed, evaluationJobId: newJob } })}
+        roleId={roleId}
+        query={query}
+        querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Retry scoring" })).toBeEnabled();
+    vi.useFakeTimers();
+    try {
+      act(() => vi.advanceTimersByTime(4_000));
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("shows the unavailable state independently of a successful strategy read", () => {
-    const data: SourcingResultsData = Object.freeze({ status: "unavailable" });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
+  it("replaces a clamped page but ignores stale URL state", () => {
+    mocks.search = `run=${runId}&resultsPage=99&reviewRunsBefore=3`;
+    const state = { ...query, page: 99 };
+    const { rerender } = render(
+      data({
+        pagination: {
+          page: 5,
+          pageSize: 25,
+          totalCount: 124,
+          totalPages: 5,
+          rangeStart: 101,
+          rangeEnd: 124,
+          hasPrevious: true,
+          hasNext: false,
+        },
+      }),
+      state,
+    );
+    expect(mocks.replace).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?run=${runId}&reviewRunsBefore=3&resultsPage=5`,
+      { scroll: false },
+    );
+    mocks.replace.mockClear();
+    mocks.search = `run=${runId}&resultsPage=4&reviewRunsBefore=3`;
+    rerender(
+      <SourcingResults
+        data={data()}
+        roleId={roleId}
+        query={state}
+        querySignature={sourcingResultsQuerySignature(
+          new URLSearchParams(`run=${runId}&resultsPage=99&reviewRunsBefore=3`),
+        )}
+      />,
+    );
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("shows unavailable and no-run states", () => {
+    const { rerender } = render({ status: "unavailable" });
     expect(
       screen.getByText("Results aren't available right now"),
     ).toBeInTheDocument();
-  });
-
-  it("shows the completed-but-empty state distinctly from never having run", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({
-        hasNext: false,
-        hasPrevious: false,
-        outcome: "loaded" as const,
-        rows: Object.freeze([]),
-        run: loadedRun,
-      }),
-    });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getByText("No candidates found")).toBeInTheDocument();
-    expect(
-      screen.getByText("This search returned no eligible candidates."),
-    ).toBeInTheDocument();
-  });
-
-  it("renders a row, its LinkedIn link, its status text and its match/trajectory/tenure columns", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({
-        hasNext: false,
-        hasPrevious: false,
-        outcome: "loaded" as const,
-        rows: Object.freeze([loadedRow]),
-        run: loadedRun,
-      }),
-    });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
-    expect(screen.getByText("Founding AE · Ramp")).toBeInTheDocument();
-    expect(screen.getByText("Ready to publish")).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "LinkedIn profile for Jane Doe" }),
-    ).toHaveAttribute("href", "https://www.linkedin.com/in/jane-doe");
-    expect(screen.getByText("Run 2 · 30 returned · 5 new")).toBeInTheDocument();
-    expect(screen.getByText("83")).toBeInTheDocument();
-    expect(
-      screen.getByText("Steady growth — 1 promotion in 3.9 yrs"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("avg 2.9 yrs")).toBeInTheDocument();
-  });
-
-  it("shows Not ranked and Not enough history for a row the scorer could not rank", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({
-        hasNext: false,
-        hasPrevious: false,
-        outcome: "loaded" as const,
-        rows: Object.freeze([noHistoryRow]),
-        run: loadedRun,
-      }),
-    });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getByText("Not ranked")).toBeInTheDocument();
-    expect(screen.getAllByText("Not enough history")).toHaveLength(2);
-    // This run's pinned version carries no judgement criteria, so no
-    // scoring note and no Tier/Reason columns render at all.
-    expect(screen.getByText("Run 2 · 30 returned · 5 new")).toBeInTheDocument();
-    expect(screen.queryByText("Tier")).not.toBeInTheDocument();
-    expect(screen.queryByText("Reason")).not.toBeInTheDocument();
-  });
-
-  it("shows a quiet scoring note while a judgement pass is still running", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({
-        hasNext: false,
-        hasPrevious: false,
-        outcome: "loaded" as const,
-        rows: Object.freeze([judgementRow]),
-        run: evaluatingRun,
-      }),
-    });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(
-      screen.getByText("Run 2 · 30 returned · 5 new · Scoring candidates…"),
-    ).toBeInTheDocument();
-  });
-
-  it("shows the Tier and Reason columns for a run with judgement criteria", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({
-        hasNext: false,
-        hasPrevious: false,
-        outcome: "loaded" as const,
-        rows: Object.freeze([judgementRow]),
-        run: judgementRun,
-      }),
-    });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getByText("Tier 1")).toBeInTheDocument();
-    expect(
-      screen.getByText("Built payments infrastructure at two prior companies."),
-    ).toBeInTheDocument();
-  });
-
-  it("marks a completed run's row not fully scored when a batch never reached it", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({
-        hasNext: false,
-        hasPrevious: false,
-        outcome: "loaded" as const,
-        rows: Object.freeze([notFullyScoredRow]),
-        run: judgementRun,
-      }),
-    });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getByText("Not fully scored")).toBeInTheDocument();
-    expect(
-      screen.getByText("Scoring did not finish for this candidate."),
-    ).toBeInTheDocument();
-  });
-
-  it("reads an unscored row as still scoring while the run is evaluating", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({
-        hasNext: false,
-        hasPrevious: false,
-        outcome: "loaded" as const,
-        rows: Object.freeze([notFullyScoredRow]),
-        run: evaluatingRun,
-      }),
-    });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getAllByText("Scoring…")).toHaveLength(2);
-    expect(screen.queryByText("Not fully scored")).not.toBeInTheDocument();
-  });
-
-  it("never marks a row that was not eligible to be judged as not fully scored", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({
-        hasNext: false,
-        hasPrevious: false,
-        outcome: "loaded" as const,
-        rows: Object.freeze([
-          Object.freeze({
-            ...notFullyScoredRow,
-            candidacyId: null,
-            eligibility: "duplicate" as const,
-          }),
-        ]),
-        run: judgementRun,
-      }),
-    });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getByText("Not scored")).toBeInTheDocument();
-    expect(screen.queryByText("Not fully scored")).not.toBeInTheDocument();
-  });
-
-  it("disables Previous on the first page and enables Next when more rows exist", () => {
-    const data: SourcingResultsData = Object.freeze({
-      status: "ready",
-      view: Object.freeze({
-        hasNext: true,
-        hasPrevious: false,
-        outcome: "loaded" as const,
-        rows: Object.freeze([loadedRow]),
-        run: loadedRun,
-      }),
-    });
-    renderWithIntl(<SourcingResults data={data} roleId={roleId} />);
-    expect(screen.getByRole("link", { name: "Previous" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
+    rerender(
+      <SourcingResults
+        data={{ status: "ready", view: { outcome: "no_completed_run" } }}
+        roleId={roleId}
+        query={query}
+        querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
+      />,
     );
-    const next = screen.getByRole("link", { name: "Next" });
-    expect(next).toHaveAttribute("aria-disabled", "false");
-    expect(next).toHaveAttribute(
-      "href",
-      `/roles/${roleId}/sourcing?run=${loadedRun.id}&resultsAfter=1`,
-    );
+    expect(screen.getByText("No candidates yet")).toBeInTheDocument();
   });
 });

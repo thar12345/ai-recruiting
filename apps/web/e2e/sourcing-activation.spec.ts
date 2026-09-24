@@ -5,10 +5,12 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
   createSourcingFixture,
+  makeZonelessDraftRole,
   markHistoricalCompletedRunDraft,
   readNewestSourcingRunIdentity,
   readReviewPublicationFootprint,
   readRoleActivationFootprint,
+  readRoleTimeZone,
   seedSourcingStrategy,
 } from "./sourcing-fixture";
 import { runSourcingWorkerBridge } from "./sourcing-worker-bridge";
@@ -214,5 +216,75 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   await testInfo.attach("synthetic-sourcing-review-320", {
     path: reviewNarrow,
     contentType: "image/png",
+  });
+});
+
+test.describe("a Role that never recorded a time zone", () => {
+  test.use({ timezoneId: "America/Chicago" });
+
+  test("is activated with the time zone its Member reviews on the Sourcing tab", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await makeZonelessDraftRole(fixture.roleId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      spec,
+      "Current title includes Engineer",
+      "No ranking criteria yet.",
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+
+    const field = page.getByRole("combobox", {
+      name: sourcing.activation.timeZoneField.label,
+    });
+    await expect(field).toHaveValue("America/Chicago");
+    const activate = page.getByRole("button", {
+      name: sourcing.activation.activate,
+    });
+    await expect(activate).toBeEnabled();
+
+    await page
+      .getByRole("button", { name: sourcing.activation.timeZoneField.trigger })
+      .click();
+    await field.fill("Tokyo");
+    await page.getByRole("option", { name: "Asia/Tokyo" }).click();
+    await expect(field).toHaveValue("Asia/Tokyo");
+    await expectNoAccessibilityViolations({
+      attachmentName: "zoneless-role-activation-axe",
+      page,
+      testInfo,
+    });
+
+    await activate.click();
+    await expect(
+      page.getByText(role.header.status.active, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        sourcing.activation.timeZone.replace("{timeZone}", "Asia/Tokyo"),
+      ),
+    ).toBeVisible();
+    expect(await readRoleTimeZone(fixture.roleId)).toBe("Asia/Tokyo");
+    expect(await readRoleActivationFootprint(fixture.roleId)).toMatchObject({
+      status: "active",
+      runCount: 0,
+      activationAudits: 1,
+    });
+    await expect(
+      page.getByRole("button", { name: sourcing.run.run }),
+    ).toBeEnabled();
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      ),
+    ).toBe(false);
   });
 });

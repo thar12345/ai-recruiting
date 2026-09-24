@@ -1404,14 +1404,18 @@ the route while a search is active and reports the newest run's status by
 name -- queued, running, a completed count, or one of the closed failure
 codes -- with an unrecognised or reconciliation-only code reading as one
 honest "could not finish" rather than inventing a seventh state. The results
-table beneath it is `private.load_sourcing_run_results_page`: the newest
-**completed-or-evaluating** run's summary plus a fifty-row keyset page on
-`match_rank` (F7; `provider_rank` through F6), read through its own
-independent Suspense boundary and `?resultsAfter=`/`?resultsBefore=` cursor,
+table beneath it reads `private.load_sourcing_run_results_filtered_page`:
+the newest completed, evaluating or scoring-incomplete run's summary plus a
+server-filtered page ordered by `(match_rank, result id)`. It defaults to 25
+rows, offers 50 and 100, and intersects Company, Tier and Score before
+pagination. The page and filters live in `?resultsPage=`,
+`?resultsPageSize=`, `?resultsCompany=`, `?resultsTier=` and `?resultsScore=`;
+an interaction pins `?run=`. The older cursor reader remains available for
+rolling compatibility. This read has its own independent Suspense boundary,
 so a slow or failed results read never blocks the strategy or Run cards
 above it, and `no_completed_run` reads as an honest empty state distinct
-from a completed run that found nothing. F13 (below) is what widens this
-read past `completed` alone.
+from a completed run that found nothing. Scoring and review counts remain
+whole-run values even when the filtered page is empty.
 
 A completed run's table is code-ranked, not AI-judged (F7, PRO-257). A ranking
 criterion gained parameter slots -- `values`/`companyIds` for `company_set`,
@@ -1759,9 +1763,11 @@ and the model's next round.
 A completed run's plain-English _judgement_ ranking criteria are scored too
 now (F13, PRO-263), the pass F7 counted as `judgementPending` and the
 Sourcing tab labelled "Scored in a later pass". Strategy approval leaves a
-new Role Draft; a separate guarded Activate Role command checks the reviewed
-time zone and current Brain/strategy pointers, writes the Role transition,
-idempotency record and redacted audit, and never requests a search. Run admission and saved-run review require
+new Role Draft; a separate guarded Activate Role command checks the current
+Brain/strategy pointers and a valid IANA time zone the Member chose on the
+activation card, stores that zone with the Role transition, idempotency record
+and redacted audit, and never requests a search. Nothing else sets a Role's
+time zone: it is copied from a Company that no command gives one. Run admission and saved-run review require
 Active. Historical completed Draft runs remain readable and can be reviewed
 after normal activation without searching again. Unfinished Draft jobs fail
 with `role_inactive` before dispatch or completion. Once F6/F7's search and

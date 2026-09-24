@@ -1221,9 +1221,11 @@ Sourcing lists unfinished completed runs with run-wide pending/skipped counts
 and links to resume review or open that run's results; a newer run does not
 replace those links or the run pinned in an open review. Sourcing strategy
 approval leaves a newly created Role in Draft. A Member explicitly
-activates it on Sourcing after reviewing its stored time zone, current approved
-Role Brain and approved nonempty strategy. Activation records the Role
-transition, an idempotency receipt and a redacted audit; it starts no provider search, enrichment or publication.
+activates it on Sourcing after choosing its time zone, which the card
+suggests from the Role's stored zone or else the browser's, with its current
+approved Role Brain and approved nonempty strategy. Activation stores the
+reviewed time zone with the Role transition, an idempotency receipt and a
+redacted audit; it starts no provider search, enrichment or publication.
 Run and decisions on saved completed runs require the Role to be Active. A
 historical completed Draft run stays readable and becomes reviewable through
 the same activation control, without another search. The finish screen's

@@ -41,10 +41,12 @@ The local QA grant, recipients and temporary Tokyo calendar are private local
 database records and do not carry to staging. The staging release must make its
 own exact grant and activate only the reviewed gates after maintenance.
 
-The prepared combined release ends at schema head `20260923200000`, with web
-and worker minimum `20260923120000` and global floor `20260923073824`. It includes the
-Sending/Triage QA corrections, current Sourcing revisions, the Slack channel,
-delivery and recovery revisions and guarded UI substrate, and the lasting 09:00–20:00 Toronto weekday
+The prepared combined release ends at schema head `20260924060000`, with web
+minimum `20260924060000`, worker minimum `20260923140000` and global floor
+`20260923073824`. It includes the Sending/Triage QA corrections, current
+Sourcing revisions (including filtered results and the reviewed activation time
+zone), the Slack channel, delivery, recovery, decision and thread revisions and
+guarded UI substrate, and the lasting 09:00–20:00 Toronto weekday
 sending-window change. Slack workers are registered by this source, but
 `SLACK_CLIENT_APPROVAL_ENABLED` stays off and the Slack credentials stay absent
 for this staging deployment. Slack runtime activation is reserved for a later
@@ -56,7 +58,7 @@ must not be selected as a shortcut. Production has no new exception.
 ## Prepare the exact maintenance transition
 
 The explicit `scoped_sending_contract_bridge` input selects only the reviewed
-`20260914020000` / `20260908022000` to `20260923200000` / `20260923073824`
+`20260914020000` / `20260908022000` to `20260924060000` / `20260923073824`
 transition. The path includes the scoped-Sending, Triage, Sourcing and stored
 Slack revisions, including its registered workers,
 through that head. It defaults off and cannot be combined with either historical

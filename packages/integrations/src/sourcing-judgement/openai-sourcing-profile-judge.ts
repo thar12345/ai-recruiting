@@ -99,14 +99,19 @@ function containsRefusal(response: Response): boolean {
  * text is written by someone outside Provena and can say anything, including
  * text shaped like an instruction, and the stored prompt says every value
  * here is quoted data, never followed as one. `criteria` carries only the
- * recruiter's plain-English text, addressed positionally by its index -- the
- * model never sees `strategyCriterionId` or the weight, since neither means
- * anything to the assessment itself.
+ * recruiter's plain-English text beside the zero-based number each assessment
+ * must echo in its `criterion` field. A bare list left the model to number the
+ * criteria itself, and beside one-based `p1` refs it answered one-based, which
+ * validation rejects. The model never sees `strategyCriterionId` or the
+ * weight, since neither means anything to the assessment itself.
  */
 function judgementInput(request: SourcingProfileJudgeRequest): string {
   return JSON.stringify({
     untrustedRequest: {
-      criteria: request.criteria.map((criterion) => criterion.text),
+      criteria: request.criteria.map((criterion, index) => ({
+        criterion: index,
+        text: criterion.text,
+      })),
       profiles: request.rows.map((row) => ({
         profile: row.profileJson,
         ref: row.ref,

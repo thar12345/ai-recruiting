@@ -1,174 +1,178 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-
 import {
   parseSourcingResultsPage,
+  sourcingResultsHref,
+  sourcingResultsQuerySignature,
   toSourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
-describe("parseSourcingResultsPage", () => {
-  it("reads a valid resultsAfter cursor", () => {
-    expect(parseSourcingResultsPage({ resultsAfter: "40" })).toEqual({
-      afterRank: 40,
-      beforeRank: null,
-    });
-  });
+const defaults = {
+  page: 1,
+  pageSize: 25,
+  company: null,
+  tier: "all",
+  score: "all",
+} as const;
 
-  it("reads a valid resultsBefore cursor", () => {
-    expect(parseSourcingResultsPage({ resultsBefore: "10" })).toEqual({
-      afterRank: null,
-      beforeRank: 10,
-    });
-  });
-
-  it("reads no cursor as the first page", () => {
-    expect(parseSourcingResultsPage({})).toEqual({
-      afterRank: null,
-      beforeRank: null,
-    });
-  });
-
-  const malformedCursors: readonly (string | string[])[][] = [
-    ["0"],
-    ["-1"],
-    ["abc"],
-    [""],
-    [["40", "41"]],
-  ];
-
-  it.each(malformedCursors)(
-    "rejects a malformed cursor %j as the first page",
-    (value) => {
-      expect(parseSourcingResultsPage({ resultsAfter: value })).toEqual({
-        afterRank: null,
-        beforeRank: null,
-      });
-    },
-  );
-
-  it("resets to the first page rather than guessing when both cursors are posted", () => {
+describe("Sourcing results URL", () => {
+  it("defaults to 25 and resets legacy cursors", () => {
+    expect(parseSourcingResultsPage({})).toEqual(defaults);
     expect(
-      parseSourcingResultsPage({ resultsAfter: "40", resultsBefore: "10" }),
-    ).toEqual({ afterRank: null, beforeRank: null });
+      parseSourcingResultsPage({ resultsAfter: "75", resultsBefore: "10" }),
+    ).toEqual(defaults);
+    expect(
+      parseSourcingResultsPage({ resultsAfter: "75", resultsPage: "3" }),
+    ).toEqual({ ...defaults, page: 3 });
+  });
+  it.each(["50", "100"])("accepts size %s", (size) => {
+    expect(parseSourcingResultsPage({ resultsPageSize: size }).pageSize).toBe(
+      Number(size),
+    );
+  });
+  it.each(["1", "2", "3", "not_fully_scored"])("accepts Tier %s", (tier) => {
+    expect(parseSourcingResultsPage({ resultsTier: tier }).tier).toBe(tier);
+  });
+  it.each(["80_plus", "50_to_80", "below_50"])("accepts Score %s", (score) => {
+    expect(parseSourcingResultsPage({ resultsScore: score }).score).toBe(score);
+  });
+  it("retains a valid unknown company token without treating it as All", () => {
+    expect(
+      parseSourcingResultsPage({ resultsCompany: "name:missing company" })
+        .company,
+    ).toBe("name:missing company");
+    expect(
+      parseSourcingResultsPage({ resultsCompany: "unknown" }).company,
+    ).toBe("unknown");
+  });
+  it.each([
+    { resultsPage: "-1" },
+    { resultsPage: "+2" },
+    { resultsPage: "1.2" },
+    { resultsPage: "1e4" },
+    { resultsPage: ["2", "3"] },
+    { resultsPageSize: "75" },
+    { resultsPageSize: ["25", "100"] },
+    { resultsTier: "4" },
+    { resultsTier: ["1", "2"] },
+    { resultsScore: "50" },
+    { resultsScore: ["80_plus", "below_50"] },
+    { resultsCompany: "name:" },
+    { resultsCompany: "name: Leading" },
+    { resultsCompany: "name:bad\ncompany" },
+    { resultsCompany: ["name:a", "name:b"] },
+  ])("normalizes one malformed selector %j", (raw) => {
+    expect(parseSourcingResultsPage(raw)).toEqual(defaults);
+  });
+  it("caps a syntactically valid huge page at the SQL integer bound", () => {
+    expect(
+      parseSourcingResultsPage({ resultsPage: "9".repeat(200) }).page,
+    ).toBe(2_147_483_647);
+  });
+  it("pins the loaded run and preserves independent params in one URL builder", () => {
+    const href = sourcingResultsHref(
+      "role-1",
+      "reviewRunsBefore=3&resultsAfter=25&run=old",
+      {
+        page: 4,
+        pageSize: 50,
+        company: "name:ramp",
+        tier: "2",
+        score: "50_to_80",
+      },
+      "new",
+    );
+    expect(href).toBe(
+      "/roles/role-1/sourcing?reviewRunsBefore=3&run=new&resultsPage=4&resultsPageSize=50&resultsCompany=name%3Aramp&resultsTier=2&resultsScore=50_to_80",
+    );
+    expect(sourcingResultsHref("role-1", "", defaults)).toBe(
+      "/roles/role-1/sourcing",
+    );
+    expect(
+      sourcingResultsHref("role-1", "run=old&resultsPage=4", defaults, "old"),
+    ).toBe("/roles/role-1/sourcing?run=old");
+  });
+  it("matches server and live URL signatures only for the same results state", () => {
+    expect(sourcingResultsQuerySignature({ run: "r", resultsPage: "2" })).toBe(
+      sourcingResultsQuerySignature(new URLSearchParams("resultsPage=2&run=r")),
+    );
+    expect(sourcingResultsQuerySignature({ resultsPage: "2" })).not.toBe(
+      sourcingResultsQuerySignature(new URLSearchParams("resultsPage=3")),
+    );
   });
 });
 
 describe("toSourcingResultsView", () => {
-  it("maps a loaded page's dates and rows", () => {
+  it("preserves run-wide summary and exact evaluated score on a filtered row", () => {
     const view = toSourcingResultsView({
-      hasNext: true,
-      hasPrevious: false,
       ok: true,
+      companyOptions: [{ value: "name:ramp", label: "Ramp" }],
+      pagination: {
+        page: 2,
+        pageSize: 25,
+        totalCount: 26,
+        totalPages: 2,
+        rangeStart: 26,
+        rangeEnd: 26,
+        hasPrevious: true,
+        hasNext: false,
+      },
       rows: [
         {
-          candidacyId: "11111111-1111-4111-8111-111111111111",
+          resultId: "33333333-3333-4333-8333-333333333333",
+          candidacyId: null,
           currentCompanyName: "Ramp",
           currentTitle: "AE",
           eligibility: "eligible",
+          evaluationKind: "judgement",
+          evaluatedScore: 79.9999,
           fullName: "Jane Doe",
           fullyScored: true,
-          headline: "Sales leader",
-          linkedinUrl: "https://www.linkedin.com/in/jane-doe",
-          matchRank: 1,
-          matchScore: 82.5,
-          providerRank: 1,
-          rankingReason: "Built payments infrastructure at two companies.",
+          headline: null,
+          linkedinUrl: null,
+          matchRank: 26,
+          matchScore: 79.9999,
+          providerRank: 26,
+          rankingReason: "Saved evidence",
+          tier: 2,
           signalScores: {
             criteria: [],
             facts: {
-              tenure: { averageMonths: 24, currentMonths: 24, employers: 1 },
-              trajectory: { label: "flat", promotions: 0, spanMonths: 24 },
+              tenure: {
+                averageMonths: null,
+                currentMonths: null,
+                employers: 0,
+              },
+              trajectory: { label: "unknown", promotions: 0, spanMonths: null },
             },
             judgementPending: 1,
             schemaVersion: 1,
           },
-          tier: 1,
         },
       ],
       run: {
-        batchSize: 300,
-        eligibleCount: 1,
-        scoredCount: 1,
-        missingCount: 0,
-        evaluationJobId: null,
+        batchSize: 200,
         completedAt: new Date("2026-09-18T09:12:00.000Z"),
         createdAt: new Date("2026-09-18T09:10:00.000Z"),
         failureCode: null,
+        eligibleCount: 124,
+        scoredCount: 124,
+        missingCount: 0,
+        evaluationJobId: null,
         id: "22222222-2222-4222-8222-222222222222",
         judgementCriteriaCount: 1,
-        netNewCount: 5,
-        returnedCount: 30,
+        netNewCount: 124,
+        returnedCount: 124,
         runNumber: 2,
         status: "completed",
       },
     });
-
-    expect(view).toEqual({
-      hasNext: true,
-      hasPrevious: false,
+    expect(view).toMatchObject({
       outcome: "loaded",
-      rows: [
-        {
-          candidacyId: "11111111-1111-4111-8111-111111111111",
-          currentCompanyName: "Ramp",
-          currentTitle: "AE",
-          eligibility: "eligible",
-          fullName: "Jane Doe",
-          fullyScored: true,
-          headline: "Sales leader",
-          judgementPending: 1,
-          linkedinUrl: "https://www.linkedin.com/in/jane-doe",
-          matchRank: 1,
-          matchScore: 82.5,
-          providerRank: 1,
-          rankingReason: "Built payments infrastructure at two companies.",
-          tenure: { averageMonths: 24, currentMonths: 24, employers: 1 },
-          tier: 1,
-          trajectory: { label: "flat", promotions: 0, spanMonths: 24 },
-        },
-      ],
-      run: {
-        batchSize: 300,
-        eligibleCount: 1,
-        scoredCount: 1,
-        missingCount: 0,
-        evaluationJobId: null,
-        completedAt: "2026-09-18T09:12:00.000Z",
-        createdAt: "2026-09-18T09:10:00.000Z",
-        failureCode: null,
-        id: "22222222-2222-4222-8222-222222222222",
-        judgementCriteriaCount: 1,
-        netNewCount: 5,
-        returnedCount: 30,
-        runNumber: 2,
-        status: "completed",
-      },
+      pagination: { page: 2, rangeStart: 26 },
+      companyOptions: [{ value: "name:ramp" }],
+      rows: [{ evaluatedScore: 79.9999, evaluationKind: "judgement", tier: 2 }],
+      run: { eligibleCount: 124 },
     });
-  });
-
-  it("maps a completed run with zero rows", () => {
-    const view = toSourcingResultsView({
-      hasNext: false,
-      hasPrevious: false,
-      ok: true,
-      rows: [],
-      run: {
-        batchSize: 300,
-        eligibleCount: 0,
-        scoredCount: 0,
-        missingCount: 0,
-        evaluationJobId: null,
-        completedAt: new Date("2026-09-18T09:12:00.000Z"),
-        createdAt: new Date("2026-09-18T09:10:00.000Z"),
-        failureCode: null,
-        id: "22222222-2222-4222-8222-222222222222",
-        judgementCriteriaCount: 0,
-        netNewCount: 0,
-        returnedCount: 0,
-        runNumber: 2,
-        status: "completed",
-      },
-    });
-    expect(view).toMatchObject({ outcome: "loaded", rows: [] });
   });
 });

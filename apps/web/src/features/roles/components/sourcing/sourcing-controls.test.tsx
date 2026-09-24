@@ -140,6 +140,64 @@ describe("SourcingControls", () => {
     expect(runSourcingSearchAction).not.toHaveBeenCalled();
   });
 
+  it("suggests the browser time zone for a Role that has none and posts the Member's choice", async () => {
+    activateRoleForSourcingAction.mockClear();
+    const chicago = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Chicago",
+    }).resolvedOptions();
+    const resolvedOptions = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue(chicago);
+    try {
+      renderWithIntl(
+        <SourcingControls
+          activation={{
+            status: "ready",
+            view: { ...draftActivation.view, timeZone: null },
+          }}
+          archived={false}
+          view={baseView}
+        />,
+      );
+      const field = screen.getByRole("combobox", { name: "Role time zone" });
+      await waitFor(() => expect(field).toHaveValue("America/Chicago"));
+      expect(
+        screen.getByRole("button", { name: "Activate Role" }),
+      ).toBeEnabled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Show time zones" }));
+      fireEvent.change(field, { target: { value: "Tokyo" } });
+      fireEvent.click(
+        await screen.findByRole("option", { name: "Asia/Tokyo" }),
+      );
+      await waitFor(() => expect(field).toHaveValue("Asia/Tokyo"));
+      fireEvent.click(screen.getByRole("button", { name: "Activate Role" }));
+      await waitFor(() =>
+        expect(activateRoleForSourcingAction).toHaveBeenCalledOnce(),
+      );
+      const [, form] = activateRoleForSourcingAction.mock.calls[0]!;
+      expect(form.get("timeZone")).toBe("Asia/Tokyo");
+    } finally {
+      resolvedOptions.mockRestore();
+    }
+  });
+
+  it("shows the stored zone read-only once the Role is Active", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={baseView}
+      />,
+    );
+    expect(
+      screen.queryByRole("combobox", { name: "Role time zone" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Reviewed time zone: America/Toronto"),
+    ).toBeInTheDocument();
+  });
+
   it("shows the missing prerequisite and closes activation and Run", () => {
     renderWithIntl(
       <SourcingControls

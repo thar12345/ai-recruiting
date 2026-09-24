@@ -208,38 +208,51 @@ describe("Role Sourcing route", () => {
     expect(isValidElement(resultsSuspense)).toBe(true);
     const resultsSection = resultsSuspense.props.children;
     expect(resultsSection.props).toMatchObject({
-      page: { afterRank: null, beforeRank: null },
+      page: { page: 1, pageSize: 25, company: null, tier: "all", score: "all" },
       roleId,
     });
   });
 
-  it("parses a valid ?resultsAfter= cursor into the results section", async () => {
+  it("parses a direct filtered page into the results section", async () => {
     mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
     mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
     const screen = (await renderSection({
-      resultsAfter: "40",
+      resultsPage: "3",
+      resultsPageSize: "50",
+      resultsCompany: "name:Ramp",
+      resultsTier: "2",
+      resultsScore: "50_to_80",
     })) as ReactElement<{
       resultsSection: ReactElement<{ children: ReactElement }>;
     }>;
     const resultsSection = screen.props.resultsSection.props.children;
     expect(resultsSection.props).toMatchObject({
-      page: { afterRank: 40, beforeRank: null },
+      page: {
+        page: 3,
+        pageSize: 50,
+        company: "name:Ramp",
+        tier: "2",
+        score: "50_to_80",
+      },
       roleId,
     });
   });
 
-  it("resets to the first page rather than guessing when both cursors are posted", async () => {
+  it("ignores legacy cursors and invalid new filters", async () => {
     mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
     mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
     const screen = (await renderSection({
       resultsAfter: "40",
       resultsBefore: "10",
+      resultsPage: "0",
+      resultsTier: "99",
+      resultsScore: "fake",
     })) as ReactElement<{
       resultsSection: ReactElement<{ children: ReactElement }>;
     }>;
     const resultsSection = screen.props.resultsSection.props.children;
     expect(resultsSection.props).toMatchObject({
-      page: { afterRank: null, beforeRank: null },
+      page: { page: 1, pageSize: 25, company: null, tier: "all", score: "all" },
       roleId,
     });
   });

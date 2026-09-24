@@ -68,6 +68,42 @@ export const sourcingRunBatchSizeSchema = z.union(
   sourcingRunBatchSizes.map((size) => z.literal(size)),
 );
 
+/** Closed controls for the persisted Sourcing results read. */
+export const sourcingResultsPageSizes = [25, 50, 100] as const;
+export const sourcingResultsPageSizeSchema = z.union(
+  sourcingResultsPageSizes.map((size) => z.literal(size)),
+);
+export type SourcingResultsPageSize = z.infer<
+  typeof sourcingResultsPageSizeSchema
+>;
+
+export const sourcingResultsTierFilters = [
+  "all",
+  "1",
+  "2",
+  "3",
+  "not_fully_scored",
+] as const;
+export const sourcingResultsTierFilterSchema = z.enum(
+  sourcingResultsTierFilters,
+);
+export type SourcingResultsTierFilter = z.infer<
+  typeof sourcingResultsTierFilterSchema
+>;
+
+export const sourcingResultsScoreFilters = [
+  "all",
+  "80_plus",
+  "50_to_80",
+  "below_50",
+] as const;
+export const sourcingResultsScoreFilterSchema = z.enum(
+  sourcingResultsScoreFilters,
+);
+export type SourcingResultsScoreFilter = z.infer<
+  typeof sourcingResultsScoreFilterSchema
+>;
+
 /** `linkedin.com/in/<slug>` canonicalized with the `https://www.` scheme this
  * feature stores, mirroring `normalizeSuppressionLinkedInUrl`'s own slug
  * character set (`packages/domain/src/company-suppression.ts`). */

@@ -9,7 +9,11 @@ import {
 } from "@/features/roles/components/sourcing/sourcing-skeleton";
 import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
 import { loadSourcingResultsData } from "@/features/roles/sourcing-results-data";
-import { parseSourcingResultsPage } from "@/features/roles/sourcing-results-view-model";
+import {
+  parseSourcingResultsPage,
+  sourcingResultsQuerySignature,
+  type SourcingResultsPageQuery,
+} from "@/features/roles/sourcing-results-view-model";
 import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { loadSourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import { requireMember } from "@/lib/auth/require-member";
@@ -32,16 +36,23 @@ async function SourcingResultsSection({
   page,
   roleId,
 }: {
-  page: Readonly<{
-    afterRank: number | null;
-    beforeRank: number | null;
-    runId: string | null;
-    runInvalid: boolean;
-  }>;
+  page: SourcingResultsPageQuery &
+    Readonly<{
+      runId: string | null;
+      runInvalid: boolean;
+      querySignature: string;
+    }>;
   roleId: string;
 }) {
   const data = await loadSourcingResultsData(roleId, page);
-  return <SourcingResults data={data} roleId={roleId} />;
+  return (
+    <SourcingResults
+      data={data}
+      roleId={roleId}
+      query={page}
+      querySignature={page.querySignature}
+    />
+  );
 }
 
 async function SourcingSection({
@@ -80,7 +91,7 @@ async function SourcingSection({
  * Suspense boundary so the tab shows a skeleton while its read is in flight
  * rather than blocking the route. The results table below it is a second,
  * independent read behind its own Suspense boundary, keyed on the
- * `?resultsAfter=`/`?resultsBefore=` provider-rank cursor: a slow or failed
+ * URL-backed filtered page: a slow or failed
  * results page never blocks the strategy or Run cards above it.
  */
 export default async function RoleSourcingPage(
@@ -100,6 +111,7 @@ export default async function RoleSourcingPage(
     ...pagination,
     runId: parsedRun.kind === "valid" ? parsedRun.value : null,
     runInvalid: parsedRun.kind === "invalid",
+    querySignature: sourcingResultsQuerySignature(searchParams),
   });
 
   return (

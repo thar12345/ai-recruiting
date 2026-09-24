@@ -95,7 +95,7 @@ export async function activateRoleForSourcingAction(
       actorMemberId: actor.id,
       roleId: data.roleId,
       expectedRoleLockVersion: BigInt(data.roleLockVersion),
-      expectedTimeZone: data.timeZone,
+      reviewedTimeZone: data.timeZone,
       expectedCompanyId: data.companyId,
       expectedRoleBrainVersionId: data.roleBrainVersionId,
       expectedCompanyBrainVersionId: data.companyBrainVersionId || null,

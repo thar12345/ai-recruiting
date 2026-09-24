@@ -68,8 +68,10 @@ describe("schema compatibility", () => {
     // the shared floor to 20260923073824. SLK-07 delivery recovery and SLK-09
     // decisions/threads raise both runtime minimums in turn. The Toronto
     // sending window advances the checked head without raising those minimums.
-    expect(MAX_SCHEMA_REVISION).toBe("20260923200000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923140000");
+    // PRO-297's filtered read and the reviewed activation time zone are both
+    // web-only, so only the web minimum follows them to the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20260924060000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260924060000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923140000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
   });
