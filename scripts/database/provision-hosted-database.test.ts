@@ -1788,22 +1788,28 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260923120000",
   }),
   Object.freeze({
-    filename: "20260923121336_paginate_filter_sourcing_results.sql",
-    name: "paginate_filter_sourcing_results",
-    statements: Object.freeze(["select 250"]),
-    version: "20260923121336",
-  }),
-  Object.freeze({
     filename: "20260923140000_slack_decisions_and_threads.sql",
     name: "slack_decisions_and_threads",
-    statements: Object.freeze(["select 251"]),
+    statements: Object.freeze(["select 250"]),
     version: "20260923140000",
   }),
   Object.freeze({
     filename: "20260923200000_extend_sending_window.sql",
     name: "extend_sending_window",
-    statements: Object.freeze(["select 252"]),
+    statements: Object.freeze(["select 251"]),
     version: "20260923200000",
+  }),
+  Object.freeze({
+    filename: "20260924050000_paginate_filter_sourcing_results.sql",
+    name: "paginate_filter_sourcing_results",
+    statements: Object.freeze(["select 252"]),
+    version: "20260924050000",
+  }),
+  Object.freeze({
+    filename: "20260924060000_review_role_time_zone_at_activation.sql",
+    name: "review_role_time_zone_at_activation",
+    statements: Object.freeze(["select 253"]),
+    version: "20260924060000",
   }),
 ]);
 

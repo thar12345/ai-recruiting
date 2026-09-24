@@ -194,7 +194,7 @@ grant execute on function private.load_sourcing_run_results_filtered_page(
   uuid,uuid,uuid,uuid,integer,integer,text,text,text) to provena_web;
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260923121336','20260923073824',null);
+values('20260924050000','20260923073824',null);
 reset search_path;
 reset role;
 commit;

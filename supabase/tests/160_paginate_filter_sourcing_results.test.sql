@@ -3,7 +3,7 @@
 begin;
 select plan(54);
 
-select ok(exists(select 1 from app.schema_revisions where revision='20260923121336'
+select ok(exists(select 1 from app.schema_revisions where revision='20260924050000'
   and minimum_runtime_revision='20260923073824'),
   'filtered read raises the head while preserving the shared runtime floor');
 select is(pg_catalog.has_function_privilege('provena_web',

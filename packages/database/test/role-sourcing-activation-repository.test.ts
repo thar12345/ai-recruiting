@@ -38,7 +38,7 @@ const command: ActivateRoleForSourcingCommand = {
   actorMemberId: ids.member,
   roleId: ids.role,
   expectedRoleLockVersion: 7n,
-  expectedTimeZone: "America/Toronto",
+  reviewedTimeZone: "America/Toronto",
   expectedCompanyId: ids.company,
   expectedRoleBrainVersionId: ids.brain,
   expectedCompanyBrainVersionId: null,

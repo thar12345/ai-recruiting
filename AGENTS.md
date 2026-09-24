@@ -1763,9 +1763,11 @@ and the model's next round.
 A completed run's plain-English _judgement_ ranking criteria are scored too
 now (F13, PRO-263), the pass F7 counted as `judgementPending` and the
 Sourcing tab labelled "Scored in a later pass". Strategy approval leaves a
-new Role Draft; a separate guarded Activate Role command checks the reviewed
-time zone and current Brain/strategy pointers, writes the Role transition,
-idempotency record and redacted audit, and never requests a search. Run admission and saved-run review require
+new Role Draft; a separate guarded Activate Role command checks the current
+Brain/strategy pointers and a valid IANA time zone the Member chose on the
+activation card, stores that zone with the Role transition, idempotency record
+and redacted audit, and never requests a search. Nothing else sets a Role's
+time zone: it is copied from a Company that no command gives one. Run admission and saved-run review require
 Active. Historical completed Draft runs remain readable and can be reviewed
 after normal activation without searching again. Unfinished Draft jobs fail
 with `role_inactive` before dispatch or completion. Once F6/F7's search and

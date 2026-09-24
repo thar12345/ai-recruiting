@@ -801,6 +801,14 @@
           "activate": "Activate Role",
           "pending": "Activating…",
           "timeZone": "Reviewed time zone: {timeZone}",
+          "timeZoneField": {
+            "label": "Role time zone",
+            "description": "Confirm the time zone this Role works in. Activation saves it.",
+            "placeholder": "Search time zones",
+            "empty": "No matching time zone.",
+            "clear": "Clear time zone",
+            "trigger": "Show time zones"
+          },
           "unavailable": "Activation status is unavailable. Reload the page before continuing.",
           "success": "Role activated. Saved runs can now be reviewed.",
           "reason": {
@@ -808,7 +816,6 @@
             "active": "Active · ready for sourcing and candidate review.",
             "roleInactive": "This Role cannot be activated from its current state.",
             "companyInactive": "The Company must be active before this Role can be activated.",
-            "timeZoneMissing": "Set a valid Role time zone before activation.",
             "roleBrainNotApproved": "Approve the current Role Brain before activation.",
             "strategyNotApproved": "Approve the current sourcing strategy before activation.",
             "strategyEmpty": "Add at least one supported filter before activation."
@@ -819,7 +826,7 @@
             "notFound": "This Role could no longer be found.",
             "roleInactive": "This Role cannot be activated from its current state.",
             "companyInactive": "The Company must be active before this Role can be activated.",
-            "timeZoneMissing": "Set a valid Role time zone before activation.",
+            "timeZoneMissing": "Choose a valid time zone before activating.",
             "roleBrainNotApproved": "Approve the current Role Brain before activation.",
             "strategyNotApproved": "Approve the current sourcing strategy before activation.",
             "strategyEmpty": "Add at least one supported filter before activation.",

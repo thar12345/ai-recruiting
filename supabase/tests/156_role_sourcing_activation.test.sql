@@ -245,10 +245,10 @@ update app.roles set time_zone=null where id='00000000-0000-4000-8000-0000000156
 reset role;
 select is((select outcome from private.activate_role_for_sourcing(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',
-  0,'America/Toronto','00000000-0000-4000-8000-000000015621',
+  0,'Not/A_Zone','00000000-0000-4000-8000-000000015621',
   '00000000-0000-4000-8000-000000015651',null,'00000000-0000-4000-8000-000000015661',
   '00000000-0000-4000-8000-000000015671',0,'00000000-0000-4000-8000-000000015699','00000000-0000-4000-8000-000000015698')),
-  'time_zone_missing','a missing stored time zone blocks activation');
+  'time_zone_missing','an unknown reviewed time zone blocks activation');
 set local role provena_migrator;
 update app.roles set time_zone='America/Toronto' where id='00000000-0000-4000-8000-000000015631';
 reset role;
@@ -278,14 +278,14 @@ select is((select outcome from private.activate_role_for_sourcing(
 select is((select outcome from private.activate_role_for_sourcing(
   '00000000-0000-4000-8000-000000015611',
   '00000000-0000-4000-8000-000000015601',
-  '00000000-0000-4000-8000-000000015631',0,'America/New_York',
+  '00000000-0000-4000-8000-000000015631',0,'',
   '00000000-0000-4000-8000-000000015621',
   '00000000-0000-4000-8000-000000015651',null,
   '00000000-0000-4000-8000-000000015661',
   '00000000-0000-4000-8000-000000015671',0,
   '00000000-0000-4000-8000-000000015691',
-  '00000000-0000-4000-8000-000000015692')),'conflict',
-  'a changed reviewed time zone is a conflict');
+  '00000000-0000-4000-8000-000000015692')),'time_zone_missing',
+  'an empty reviewed time zone is refused before the operand fence');
 select is((select outcome from private.activate_role_for_sourcing(
   '00000000-0000-4000-8000-000000015611',
   '00000000-0000-4000-8000-000000015601',
