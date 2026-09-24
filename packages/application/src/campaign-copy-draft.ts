@@ -536,6 +536,11 @@ function draftSources(claim: CampaignCopyDraftClaim) {
         : [claim.jobDescription.text]),
     ]),
     salaryBand: Object.freeze(sectionTexts("role_brain", "salary_band")),
+    // The protected claim emits mailbox sources as "First Last -- Title".
+    // Keep these identities separate from third parties in the Brain/JD.
+    senderNames: Object.freeze(
+      sectionTexts("mailbox", "sender").map((text) => text.split(" -- ")[0]!),
+    ),
   });
 }
 

@@ -720,6 +720,25 @@ async function relabelSurvivesSlowClassification(
 /** Story 3: a reply after handling and the enrollment's stop reopens the thread. */
 async function lateReplyReopens(harness: Harness): Promise<void> {
   const story = await createStory(harness);
+  const classifyPendingReply = async (messageId: string) => {
+    assert.equal(await badge(harness, story), 0);
+    const job = await one<{ id: string }>(
+      harness.owner,
+      "select id::text from app.reply_classification_jobs where message_id=$1::uuid",
+      [messageId],
+    );
+    const events = forMessage(
+      await dispatch(harness, [triageClassificationRunRequestedEventName]),
+      job.id,
+    );
+    assert.equal(events.length, 1);
+    await classifyDelivery(
+      harness,
+      events[0]!,
+      new FakeReplyClassifier("success"),
+    );
+    assert.equal(await badge(harness, story), 1);
+  };
   const threadId = "tri07-late-thread-" + randomUUID();
   const firstReply = {
     body: "Not the right time for me.",
@@ -737,6 +756,7 @@ async function lateReplyReopens(harness: Harness): Promise<void> {
   assert.equal((await acceptDelivery(harness, handoff)).outcome, "accepted");
 
   const web = webPorts(harness);
+  await classifyPendingReply(first.messageId);
   assert.deepEqual(await badge(harness, story), 1);
   const opened = await web.threads.openTriageThread({
     actor: story.actor,
@@ -803,7 +823,8 @@ async function lateReplyReopens(harness: Harness): Promise<void> {
     reopened_from_outcome: "declined",
     triage_state: "unread",
   });
-  assert.deepEqual(await badge(harness, story), 1);
+  // Reopening is immediate; the inbox waits for the new reply's classification.
+  assert.deepEqual(await badge(harness, story), 0);
 
   const [lateHandoff] = forMessage(
     await dispatch(harness, [replyHandoffEventName]),
@@ -814,6 +835,7 @@ async function lateReplyReopens(harness: Harness): Promise<void> {
     (await acceptDelivery(harness, lateHandoff)).outcome,
     "accepted",
   );
+  await classifyPendingReply(late.messageId);
   const reloaded = await web.reads.loadTriageThread({
     actor: story.actor,
     conversationId: first.conversationId,
@@ -1025,8 +1047,11 @@ async function agedHandoffsAcceptedWithoutBudget(
     ["triage_ack_refused:" + failed.messageId],
   );
   assert.equal(refused.open, 1);
-  assert.equal(await badge(harness, pendingStory), 1);
-  assert.equal(await badge(harness, failedStory), 1);
+  // Acceptance queues classification; neither new job has produced a label yet.
+  assert.equal(after.pending.classification_state, "requested");
+  assert.equal(after.failed.classification_state, "requested");
+  assert.equal(await badge(harness, pendingStory), 0);
+  assert.equal(await badge(harness, failedStory), 0);
 }
 
 async function handoffOutboxCount(
@@ -1043,14 +1068,15 @@ async function handoffOutboxCount(
 }
 
 /**
- * Connects the lane's clients, creates its own workspace-scoped Instantly
- * connection and runs `stories` in order, closing every client afterwards.
+ * Connects the lane's clients, selects a synthetic Instantly connection and
+ * runs `stories` in order, closing every client afterwards.
  * `label` names this lane's rows, so two lanes on one database stay apart.
  */
 export async function runTriageAcceptanceStories(
   databaseUrl: string,
   label: string,
   stories: readonly (readonly [string, (harness: Harness) => Promise<void>])[],
+  globalSending = false,
 ): Promise<void> {
   const connect = async (name: string, role: string | null) => {
     const client = new Client({
@@ -1091,8 +1117,8 @@ export async function runTriageAcceptanceStories(
     clients.push(worker);
     const web = await connect(`provena_${label}_acceptance_web`, "provena_web");
     clients.push(web);
-    const connectionId = randomUUID();
-    const publicId = randomUUID();
+    let connectionId: string = randomUUID();
+    let publicId: string = randomUUID();
     const creatorAuthUserId = randomUUID();
     const creatorMemberId = randomUUID();
     await fixtureOwner.query("begin");
@@ -1111,22 +1137,33 @@ export async function runTriageAcceptanceStories(
           `${label.toUpperCase()} acceptance connection owner`,
         ],
       );
-      // A workspace-scoped connection of its own, so this lane never contends
-      // with the global connection another lane may hold.
-      await fixtureOwner.query(
-        `insert into app.provider_connections(
-           id,provider,scope_type,scope_key,display_name,status,connected_at,
-           config_json,capabilities_json,public_id,created_by_member_id)
-         values($1::uuid,'instantly','workspace',$2,$3,
-           'connected',now(),'{}','{}',$4::uuid,$5::uuid)`,
-        [
-          connectionId,
-          `${label}-${connectionId}`,
-          `${label.toUpperCase()} acceptance`,
-          publicId,
-          creatorMemberId,
-        ],
-      );
+      // Positive reply sending needs the canonical global identity mapping.
+      // Reuse an earlier synthetic lane's connection without changing its health.
+      const existing = globalSending
+        ? await fixtureOwner.query<{ id: string; public_id: string }>(
+            "select id,public_id from app.provider_connections where provider='instantly' and scope_type='global' and scope_key='global'",
+          )
+        : { rows: [] };
+      if (existing.rows[0]) {
+        connectionId = existing.rows[0].id;
+        publicId = existing.rows[0].public_id;
+      } else {
+        await fixtureOwner.query(
+          `insert into app.provider_connections(
+             id,provider,scope_type,scope_key,display_name,status,connected_at,
+             config_json,capabilities_json,public_id,created_by_member_id)
+           values($1::uuid,'instantly',$6,$2,$3,
+             'connected',now(),'{}','{}',$4::uuid,$5::uuid)`,
+          [
+            connectionId,
+            globalSending ? "global" : `${label}-${connectionId}`,
+            `${label.toUpperCase()} acceptance`,
+            publicId,
+            creatorMemberId,
+            globalSending ? "global" : "workspace",
+          ],
+        );
+      }
       await fixtureOwner.query("commit");
     } catch (error) {
       await fixtureOwner.query("rollback").catch(() => undefined);

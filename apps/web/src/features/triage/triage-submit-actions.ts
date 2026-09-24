@@ -199,6 +199,11 @@ export async function requestSubmitNoteDraftAction(
             reason: "not_configured" as const,
             status: "failed" as const,
           });
+        case "content_unavailable":
+          return Object.freeze({
+            reason: "could_not_finish" as const,
+            status: "failed" as const,
+          });
         case "thread_closed":
         case "thread_unmatched":
           return stale;

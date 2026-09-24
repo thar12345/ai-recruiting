@@ -127,6 +127,11 @@ class FakeReconcileDatabase implements ReconcileProviderDatabase {
   recordProviderConnectionProbe = (
     ...arguments_: Parameters<InMemorySendingSyncStore["recordConnectionProbe"]>
   ) => this.store.recordConnectionProbe(...arguments_);
+  recordSendingMailboxIdentityObservation = (
+    ...arguments_: Parameters<
+      InMemorySendingSyncStore["recordIdentityObservation"]
+    >
+  ) => this.store.recordIdentityObservation(...arguments_);
   recordSendingInboxObservation = (
     ...arguments_: Parameters<InMemorySendingSyncStore["recordObservation"]>
   ) => this.store.recordObservation(...arguments_);

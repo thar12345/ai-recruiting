@@ -185,6 +185,7 @@ test("uses one system lock when ambient temporary directories differ", (t) => {
       {
         encoding: "utf8",
         env: {
+          NODE_NO_WARNINGS: "1",
           SUPABASE_NO_UPDATE_NOTIFIER: "1",
           SUPABASE_TELEMETRY_DISABLED: "1",
           TEMP: alternateTemporaryDirectory,

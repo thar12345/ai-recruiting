@@ -55,8 +55,8 @@ export function createTriageReplySendPort(
   const ordinary = create(options.fetchApi);
   const drill = config.triageReplyDrill;
   if (drill === undefined) return ordinary;
-  if (config.appEnv !== "staging")
-    throw new Error("triage_reply_drill_requires_staging");
+  if (config.appEnv !== "staging" && config.appEnv !== "local")
+    throw new Error("triage_reply_drill_requires_staging_or_local");
   const now = options.now ?? Date.now;
   const canDispatch = (sendId: string) =>
     sendId === drill.sendId && now() < Date.parse(drill.expiresAt);

@@ -27,6 +27,7 @@ export { sendingDomainStatuses, type SendingDomainStatus };
  * provider: an identity that has sent is frozen.
  */
 export type SyncMailboxCandidate = Readonly<{
+  identityRevision: string;
   email: string;
   firstName: string;
   hasSent: boolean;
@@ -132,7 +133,20 @@ export type ConnectionQuery = Readonly<{ provider: SendingSyncProvider }>;
 export type ConnectionProbeRecord = ConnectionProbe &
   Readonly<{ provider: SendingSyncProvider }>;
 
+export type MailboxIdentityObservation = Readonly<{
+  sendingInboxId: string;
+  identityRevision: string;
+  providerMappingId: string | null;
+  email: string;
+  firstName: string;
+  lastName: string;
+  observedAt: Date;
+}>;
+
 export interface SendingSyncStore {
+  readonly recordIdentityObservation: (
+    write: MailboxIdentityObservation,
+  ) => Promise<"verified" | "mismatch" | "stale">;
   /** Live mailboxes on live domains, never-synced first, then oldest sync. */
   readonly listMailboxesForSync: (
     query: SyncBatchQuery,

@@ -2,6 +2,7 @@ import "server-only";
 
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
 
+import { toTriageMessageBodies } from "./message-body-data";
 import type { SubmissionDeliveryState } from "./submission-delivery-state";
 
 import { runTriageRead, triageReadRefused } from "./triage-read";
@@ -42,9 +43,12 @@ export async function loadTriageThreadData(
         }
         return Object.freeze({
           status: "ready" as const,
-          view: toTriageThreadView(result.thread, result.generatedAt, {
-            replySendEnabled: triageReplySendEnabled(),
-            clientDelivery,
+          view: Object.freeze({
+            ...toTriageThreadView(result.thread, result.generatedAt, {
+              replySendEnabled: triageReplySendEnabled(),
+              clientDelivery,
+            }),
+            messageBodies: toTriageMessageBodies(result.thread.messages ?? []),
           }),
         });
       }
