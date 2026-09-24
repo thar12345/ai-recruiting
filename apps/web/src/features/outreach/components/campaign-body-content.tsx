@@ -69,9 +69,9 @@ export function campaignBodyContent(model: CampaignBodyModel): ReactNode {
   return model.map(renderBlock);
 }
 
-/** The typographic frame both readers share, so stored copy reads alike. */
+/** Paragraphs retain a blank line of separation in every editor and reader. */
 export const campaignBodyClassName =
-  "[&_a]:underline [&_li]:ml-4 [&_p]:my-1 [&_ul]:my-1 [&_ul]:list-disc";
+  "[&_a]:underline [&_li]:ml-4 [&_p]:my-4 [&_ul]:my-4 [&_ul]:list-disc [&>:first-child]:mt-0 [&>:last-child]:mb-0";
 
 /** Restore the editable shape without reactivating pasted attributes or parsing
  * markup. The original source remains the save payload until the body is edited;

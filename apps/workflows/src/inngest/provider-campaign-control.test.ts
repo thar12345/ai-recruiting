@@ -30,6 +30,9 @@ import {
   type ProviderCampaignTransitionKind,
 } from "./provider-campaign-control";
 
+import { bindScopedSendingDatabase } from "../lib/scoped-sending-database";
+import { createProviderCampaignControlRunner } from "../lib/sending-day-control";
+
 const companyId = testUuid(0x5701);
 const roleId = testUuid(0x5702);
 const transitionId = testUuid(0x5703);
@@ -396,6 +399,141 @@ describe("provider campaign controls", () => {
         .mocked(target.execute)
         .mock.calls.map(([input]) => input.priorUnknownSettlement),
     ).toEqual([null, continuation, continuation]);
+  });
+
+  it("retries an unavailable identity inside its checkpoint and reloads after recovery", async () => {
+    const target = runner("resume");
+    vi.mocked(target.loadTransition)
+      .mockResolvedValueOnce({ outcome: "unavailable" })
+      .mockResolvedValue({ outcome: "ready", transitionKind: "resume" });
+    const fn = createProviderCampaignControl(
+      new Inngest({ id: "sending-load-recovery-test", isDev: true }),
+      target,
+    );
+    const completed = new Map<string, unknown>();
+    await expect(runInteractiveAttempt(fn, 0, completed)).rejects.toMatchObject(
+      {
+        name: "RetryAfterError",
+        message: "provider_campaign_control_load_retry",
+      },
+    );
+    expect(completed.has("load-transition")).toBe(false);
+    await expect(
+      runInteractiveAttempt(fn, 1, completed),
+    ).resolves.toMatchObject({
+      command: "resume",
+      outcome: "complete",
+    });
+    expect(target.loadTransition).toHaveBeenCalledTimes(2);
+    expect(target.execute).toHaveBeenCalledTimes(1);
+    expect(target.recordExhausted).not.toHaveBeenCalled();
+  });
+
+  it("defers a legacy unavailable checkpoint without executing or failing durable intent", async () => {
+    const target = runner("resume");
+    const fn = createProviderCampaignControl(
+      new Inngest({ id: "sending-legacy-load-checkpoint-test", isDev: true }),
+      target,
+    );
+    const completed = new Map<string, unknown>([
+      ["load-transition", { outcome: "unavailable" }],
+    ]);
+    await expect(
+      runInteractiveAttempt(fn, providerCampaignControlRetries, completed),
+    ).resolves.toEqual({
+      command: null,
+      controlsVisited: 0,
+      failureCode: null,
+      outcome: "blocked",
+    });
+    expect(target.loadTransition).not.toHaveBeenCalled();
+    expect(target.execute).not.toHaveBeenCalled();
+    expect(target.recordExhausted).not.toHaveBeenCalled();
+  });
+
+  it("keeps an outside-window scoped Resume pending and lets later discovery execute it", async () => {
+    let clock = Date.parse("2026-09-22T22:55:00Z");
+    const opens = Date.parse("2026-09-22T23:00:00Z");
+    const providerCampaignId = testUuid(0x5901);
+    const raw = {
+      listScopedSendingWork: vi.fn(async () => ({
+        outcome: "ready",
+        providerCampaignId,
+        pendingTransitions: clock < opens ? [] : [{ transitionId }],
+      })),
+      listScopedSendingDayCommands: vi.fn(async () =>
+        clock < opens ? [] : [{ transitionId }],
+      ),
+      loadSendingDayCommand: vi.fn(async () => ({
+        outcome: "ready",
+        providerCampaignId,
+        transitionId,
+        transitionKind: "resume",
+      })),
+      loadNextSendingDayControl: vi.fn(async (request: unknown) => ({
+        outcome: clock < opens ? "blocked" : "complete",
+        request,
+      })),
+      failSendingDayCommand: vi.fn(async () => "failed"),
+    };
+    const bound = bindScopedSendingDatabase(
+      raw as unknown as Parameters<typeof bindScopedSendingDatabase>[0],
+      {
+        sendingScopedAcceptance: { grantId: testUuid(0x5902) },
+        instantlyApiKey: "synthetic-window-test-key",
+      },
+    );
+    const provider = {
+      pauseCampaign: vi.fn(),
+      updateCampaignSequence: vi.fn(),
+      configureCampaignDay: vi.fn(),
+      activateCampaign: vi.fn(),
+      readCampaign: vi.fn(),
+    };
+    const target = createProviderCampaignControlRunner({
+      store: bound as unknown as Parameters<
+        typeof createProviderCampaignControlRunner
+      >[0]["store"],
+      provider,
+      sanitizer: { sanitizeBody: () => ({ ok: false, refusals: [] }) },
+      now: () => new Date(clock),
+    });
+    const fn = createProviderCampaignControl(
+      new Inngest({ id: "sending-scoped-window-test", isDev: true }),
+      target,
+    );
+    await expect(
+      runInteractiveAttempt(fn, 0, new Map()),
+    ).resolves.toMatchObject({
+      command: "resume",
+      outcome: "blocked",
+      controlsVisited: 0,
+    });
+    expect(raw.failSendingDayCommand).not.toHaveBeenCalled();
+    for (const method of Object.values(provider))
+      expect(method).not.toHaveBeenCalled();
+    const discovery = {
+      grantId: testUuid(0x5902),
+      providerCredentialSha256: "synthetic",
+      limit: 50,
+    };
+    await expect(
+      bound.listScopedSendingDayCommands(discovery),
+    ).resolves.toEqual([]);
+    clock = opens + 60_000;
+    await expect(
+      bound.listScopedSendingDayCommands(discovery),
+    ).resolves.toEqual([{ transitionId }]);
+    // The due sweep performs a fresh execution; the old blocked invocation is
+    // complete, and it has not terminally changed the stored human command.
+    await expect(
+      runInteractiveAttempt(fn, 0, new Map()),
+    ).resolves.toMatchObject({
+      command: "resume",
+      outcome: "complete",
+    });
+    expect(raw.loadNextSendingDayControl).toHaveBeenCalledTimes(2);
+    expect(raw.failSendingDayCommand).not.toHaveBeenCalled();
   });
 
   it("does not acknowledge unavailable loads or thrown execution failures", async () => {

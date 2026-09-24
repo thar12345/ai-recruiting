@@ -523,7 +523,18 @@ function createEffect(
       // The existing executor validates exact rejection kinds and outcomes.
       if (
         raw?.outcome === "rejected" &&
-        exact(raw, ["outcome", "errorCode", "kind", "retryable"]) &&
+        exact(raw, [
+          "outcome",
+          "errorCode",
+          "kind",
+          "retryable",
+          ...(Object.hasOwn(raw, "retryAfterMs") ? ["retryAfterMs"] : []),
+        ]) &&
+        (!Object.hasOwn(raw, "retryAfterMs") ||
+          raw.retryAfterMs === null ||
+          (typeof raw.retryAfterMs === "number" &&
+            Number.isSafeInteger(raw.retryAfterMs) &&
+            raw.retryAfterMs >= 0)) &&
         typeof raw.errorCode === "string" &&
         typeof raw.kind === "string" &&
         [
@@ -557,9 +568,13 @@ function createEffect(
       }
       return { outcome: "ambiguous", reasonCode: "campaign_create_unknown" };
     },
-    reconcile: async (context, acceptedExternalId) => {
+    reconcile: async (
+      context,
+      acceptedExternalId,
+      authorizeInactiveDraftRepair,
+    ) => {
       const started = clock.now().valueOf();
-      const deadline = context.deadline.valueOf();
+      let deadline = context.deadline.valueOf();
       const readContext = () => ({ ...context, deadline: new Date(deadline) });
       const inTime = () => {
         const now = clock.now().valueOf();
@@ -664,6 +679,7 @@ function createEffect(
           // Readback diagnostics must never change the fail-closed launch result.
         }
         const safeSwitchFields: readonly InactiveCampaignMismatchField[] = [
+          "evergreen",
           "stopOnReply",
           "openTracking",
           "linkTracking",
@@ -675,11 +691,19 @@ function createEffect(
         // safe switch set together with the frozen sequence, then require a
         // fresh, literal readback; provider nulls and contrary booleans remain
         // unknown rather than being normalized into the requested values.
-        if (
-          !mayReassertCreatedDraft ||
-          !mismatches.every((field) => safeSwitchFields.includes(field))
-        )
+        if (!mismatches.every((field) => safeSwitchFields.includes(field)))
           return uncertain();
+        if (!mayReassertCreatedDraft) {
+          // Read-only recovery remains possible under holds. A corrective PATCH
+          // needs fresh current authority after the exact draft was identified.
+          const repairDeadline = await authorizeInactiveDraftRepair?.();
+          if (
+            typeof repairDeadline !== "number" ||
+            !Number.isFinite(repairDeadline)
+          )
+            return uncertain();
+          deadline = Math.min(deadline, repairDeadline);
+        }
         if (!inTime()) return uncertain();
         const updated = record(
           await provider.updateCampaignSequence(

@@ -53,6 +53,7 @@ export type OutreachInboxView = Readonly<{
    * then a matter of record, so the card offers no correction and says why.
    */
   hasSent: boolean;
+  identityStatus: "pending" | "verified" | "mismatch";
   healthScore: number | null;
   /** True when the last provider report is older than the staleness window. */
   healthSyncStale: boolean;
@@ -210,6 +211,7 @@ function toInboxView(
     elapsedHours: readiness.gate.elapsedHours,
     email: readiness.inbox.email,
     hasSent: readiness.inbox.hasSent,
+    identityStatus: readiness.inbox.identityStatus,
     healthScore: readiness.gate.healthScore,
     // A mailbox never reported on is not stale: there is no report to age.
     healthSyncStale:

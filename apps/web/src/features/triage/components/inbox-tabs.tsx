@@ -30,7 +30,7 @@ export function InboxTabs({ query, tabs }: InboxTabsProps) {
   const t = useTranslations("Product.Triage.tabs");
   const { listPending, navigateList } = useTriageRefresher();
   return (
-    <div className="max-w-full min-w-0 overflow-x-auto">
+    <div className="max-w-full min-w-0 overflow-x-auto overflow-y-hidden pb-1">
       <TabsList variant="line" aria-label={t("ariaLabel")}>
         {tabs.map(({ count, tab }) => {
           const href = triageHref({ ...query, tab });

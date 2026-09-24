@@ -390,7 +390,7 @@ describe("InboxList", () => {
     [
       "other",
       "Nothing in Other.",
-      "Replies that need a human read, and anything waiting for a label, land here.",
+      "Replies that need a human read or help getting a label land here.",
     ],
     [
       "unmatched",

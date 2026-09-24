@@ -664,12 +664,20 @@ function sameResource(a: SendingControlIntent, b: SendingControlIntent) {
     a.desiredGeneration === b.desiredGeneration
   );
 }
-function model(source: SendingDayPolicySource): SendingWindow | null {
+function model(
+  source: SendingDayPolicySource,
+  scopedAuthority?: ScopedSendingAuthority,
+): SendingWindow | null {
   const allowance = deriveSendingDayAllowance(source),
     window = resolveSendingDayWindow(source.policyDay, source.policy);
+  // A scoped grant can lower the policy allowance, never raise it. Its exact
+  // identity, copy, day and allowance are checked separately before dispatch.
   return allowance.status === "available" &&
     allowance.value.totalAllowance > 0 &&
-    allowance.value.totalAllowance === source.totalAllowance &&
+    Math.min(
+      allowance.value.totalAllowance,
+      scopedAuthority?.totalAllowance ?? allowance.value.totalAllowance,
+    ) === source.totalAllowance &&
     window.status === "available"
     ? window.value
     : null;
@@ -697,7 +705,7 @@ function localReadiness(
   if (intent.operation === "pause") return { window: null };
   if (!("copy" in source) || safety === null)
     return { reason: "day_authorization_required" };
-  const window = model(source),
+  const window = model(source, safety.scopedAuthority),
     day = sendingPolicyDayAt(now, source.policy.timeZone);
   if (
     window === null ||
@@ -778,6 +786,7 @@ function localReadiness(
 function snapshotMatches(
   raw: unknown,
   prepared: PreparedSendingDayControl,
+  requireDayConfiguration = true,
 ): boolean {
   const value = record(raw),
     { intent, source, serialization } = prepared;
@@ -825,7 +834,7 @@ function snapshotMatches(
     return false;
   // The Resume update changes copy while inactive. Its day configuration is a
   // separate authorize_day effect and may still refer to the prior day here.
-  if (intent.operation === "update") return true;
+  if (intent.operation === "update" || !requireDayConfiguration) return true;
   return (
     value.dailyLimit === source.totalAllowance &&
     value.dailyMaxLeads === 30 &&
@@ -844,12 +853,15 @@ type DayProvider = Pick<
   | "configureCampaignDay"
   | "activateCampaign"
   | "readCampaign"
+  | "listCampaignLeads"
+  | "listCampaignSubsequences"
 >;
 function bindEffect(
   prepared: PreparedSendingDayControl,
   provider: DayProvider,
   clock: Readonly<{ now(): Date }>,
   observe: (readback: SendingDayReadback) => void,
+  scopedAuthority?: ScopedSendingAuthority,
 ): SendingControlEffect {
   const { intent, source, serialization } = prepared;
   const uncertain = () => ({
@@ -907,7 +919,18 @@ function bindEffect(
       const kind = kinds.find((known) => known === raw?.kind);
       if (
         raw?.outcome === "rejected" &&
-        exact(raw, ["outcome", "errorCode", "kind", "retryable"]) &&
+        exact(raw, [
+          "outcome",
+          "errorCode",
+          "kind",
+          "retryable",
+          ...(Object.hasOwn(raw, "retryAfterMs") ? ["retryAfterMs"] : []),
+        ]) &&
+        (!Object.hasOwn(raw, "retryAfterMs") ||
+          raw.retryAfterMs === null ||
+          (typeof raw.retryAfterMs === "number" &&
+            Number.isSafeInteger(raw.retryAfterMs) &&
+            raw.retryAfterMs >= 0)) &&
         typeof raw.errorCode === "string" &&
         kind !== undefined &&
         typeof raw.retryable === "boolean"
@@ -920,38 +943,159 @@ function bindEffect(
         };
       return { outcome: "ambiguous", reasonCode: "day_control_unknown" };
     },
-    reconcile: async (context, acceptedId) => {
-      const before = clock.now().valueOf(),
-        deadline = context.deadline.valueOf();
+    reconcile: async (context, acceptedId, authorizeInactiveCampaignRepair) => {
+      const before = clock.now().valueOf();
+      let deadline = context.deadline.valueOf();
+      const inTime = () => {
+        const now = clock.now().valueOf();
+        return (
+          Number.isFinite(before) &&
+          Number.isFinite(now) &&
+          now >= before &&
+          now < deadline
+        );
+      };
+      const readContext = () => ({ ...context, deadline: new Date(deadline) });
       if (
-        !Number.isFinite(before) ||
-        before >= deadline ||
+        !inTime() ||
         (acceptedId !== null && acceptedId !== source.externalId)
       )
         return uncertain();
-      const raw = record(
-        await provider.readCampaign(source.externalId, {
-          ...context,
-          deadline: new Date(deadline),
-        }),
+      let raw = record(
+        await provider.readCampaign(source.externalId, readContext()),
       );
-      const after = clock.now().valueOf();
       if (
-        !Number.isFinite(after) ||
-        after < before ||
-        after >= deadline ||
+        !inTime() ||
         raw?.outcome !== "accepted" ||
-        !exact(raw, ["outcome", "value"]) ||
-        !snapshotMatches(raw.value, prepared)
+        !exact(raw, ["outcome", "value"])
       )
         return uncertain();
+      if (!snapshotMatches(raw.value, prepared)) {
+        // Only a scoped, still-empty inactive campaign can reassert the frozen
+        // day configuration. Original ambiguity remains until strict readback;
+        // this never authorizes activation, lead upload, or a replacement effect.
+        const safeInactiveCopy = (value: unknown) => {
+          const snapshot = record(value);
+          return (
+            snapshotMatches(value, prepared, false) &&
+            snapshot?.evergreen === false &&
+            snapshot.stopOnReply === true &&
+            snapshot.openTracking === false &&
+            snapshot.linkTracking === false &&
+            snapshot.unsubscribeHeader === false
+          );
+        };
+        if (
+          intent.operation !== "configure_day" ||
+          scopedAuthority === undefined ||
+          !("copy" in source) ||
+          authorizeInactiveCampaignRepair === undefined ||
+          provider.listCampaignLeads === undefined ||
+          provider.listCampaignSubsequences === undefined ||
+          !safeInactiveCopy(raw.value)
+        )
+          return uncertain();
+        for (const inventory of [
+          provider.listCampaignSubsequences,
+          provider.listCampaignLeads,
+        ]) {
+          let cursor: string | null = null;
+          const previousCursors: string[] = [];
+          let exhausted = false;
+          for (let pageNumber = 0; pageNumber < 3; pageNumber++) {
+            if (!inTime()) return uncertain();
+            const result = record(
+              await inventory(
+                {
+                  campaignId: source.externalId,
+                  cursor,
+                  previousCursors: [...previousCursors],
+                  limit: 100,
+                },
+                readContext(),
+              ),
+            );
+            const page = record(result?.value);
+            if (
+              !inTime() ||
+              result?.outcome !== "accepted" ||
+              !exact(result, ["outcome", "value"]) ||
+              page === null ||
+              !exact(page, ["items", "nextCursor", "pagination"]) ||
+              !Array.isArray(page.items) ||
+              page.items.length !== 0
+            )
+              return uncertain();
+            if (page.pagination === "exhausted" && page.nextCursor === null) {
+              exhausted = true;
+              break;
+            }
+            if (
+              page.pagination !== "more" ||
+              typeof page.nextCursor !== "string" ||
+              page.nextCursor.length === 0 ||
+              page.nextCursor.length > 2048 ||
+              previousCursors.includes(page.nextCursor)
+            )
+              return uncertain();
+            cursor = page.nextCursor;
+            previousCursors.push(cursor);
+          }
+          if (!exhausted) return uncertain();
+        }
+        if (!inTime()) return uncertain();
+        const current = record(
+          await provider.readCampaign(source.externalId, readContext()),
+        );
+        if (
+          !inTime() ||
+          current?.outcome !== "accepted" ||
+          !exact(current, ["outcome", "value"]) ||
+          !safeInactiveCopy(current.value)
+        )
+          return uncertain();
+        // The callback rechecks owner/lifecycle and earns fresh scoped admission
+        // after all provider reads, immediately before the corrective PATCH.
+        const repairDeadline = await authorizeInactiveCampaignRepair();
+        if (
+          typeof repairDeadline !== "number" ||
+          !Number.isFinite(repairDeadline)
+        )
+          return uncertain();
+        deadline = Math.min(deadline, repairDeadline);
+        if (!inTime()) return uncertain();
+        const configured = record(
+          await provider.configureCampaignDay(
+            { campaignId: source.externalId, day: dayInput(source) },
+            readContext(),
+          ),
+        );
+        if (
+          !inTime() ||
+          configured?.outcome !== "accepted" ||
+          !exact(configured, ["outcome", "value"]) ||
+          record(configured.value)?.id !== source.externalId
+        )
+          return uncertain();
+        raw = record(
+          await provider.readCampaign(source.externalId, readContext()),
+        );
+        if (
+          !inTime() ||
+          raw?.outcome !== "accepted" ||
+          !exact(raw, ["outcome", "value"]) ||
+          !snapshotMatches(raw.value, prepared)
+        )
+          return uncertain();
+      }
+      const after = clock.now().valueOf();
       if (
         (intent.operation === "configure_day" ||
           intent.operation === "activate") &&
         "copy" in source &&
         serialization !== null
       ) {
-        const window = model(source),
+        const window = model(source, scopedAuthority),
           day = sendingPolicyDayAt(new Date(after), source.policy.timeZone);
         // Historical matching readback remains evidence, but cannot install a
         // current-day authorization after an expired day/window.
@@ -1153,9 +1297,15 @@ export async function ensureProviderCampaignDayAuthorization(
       const result = await executeSendingControl(
         {
           store,
-          effect: bindEffect(prepared, ports.provider, clock, (value) => {
-            readback = value;
-          }),
+          effect: bindEffect(
+            prepared,
+            ports.provider,
+            clock,
+            (value) => {
+              readback = value;
+            },
+            safety?.scopedAuthority,
+          ),
         },
         {
           intent,

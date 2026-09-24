@@ -78,12 +78,17 @@ export function bindScopedSendingDatabase<T extends ScopedBindingStore>(
       input: Parameters<
         SendingDayAuthorizationDatabaseStore["loadSendingDayCommand"]
       >[0],
-    ) =>
-      (await transition(input.transitionId))
-        ? (store.loadSendingDayCommand?.(input) ?? {
-            outcome: "unavailable" as const,
-          })
-        : { outcome: "unavailable" as const },
+    ) => {
+      // Loading canonical IDs is not positive dispatch. Keep the selected
+      // campaign's human intent readable while its daily window is closed;
+      // the day candidate and every effect still require current authority.
+      const loaded = await store.loadSendingDayCommand?.(input);
+      return loaded?.outcome === "ready" &&
+        loaded.transitionId === input.transitionId &&
+        (await selected(loaded.providerCampaignId))
+        ? loaded
+        : { outcome: "unavailable" as const };
+    },
     failSendingDayCommand: async (id: string, code: string) =>
       (await transition(id))
         ? (store.failSendingDayCommand?.(id, code) ?? ("missing" as const))

@@ -324,6 +324,7 @@ describe("Sending member row projection", () => {
               matchStatus: { kind: "known", value: "matched" },
               triageStatus: { kind: "known", value: "unread" },
               handoffState: { kind: "known", value: "accepted" },
+              classificationState: { kind: "known", value: "labelled" },
               receivedAt: "2026-09-10T11:30:00.000Z",
             },
           }),
@@ -332,7 +333,7 @@ describe("Sending member row projection", () => {
     ).toMatchObject({
       kind: "replied",
       receivedAt: "2026-09-10T11:30:00.000Z",
-      triage: "unavailable",
+      triage: "accepted",
       outcome: null,
     });
   });
@@ -353,6 +354,7 @@ describe("Sending member row projection", () => {
               matchStatus: { kind: "known", value: "matched" },
               triageStatus: { kind: "known", value: "handled" },
               handoffState: { kind: "known", value: "accepted" },
+              classificationState: { kind: "known", value: "labelled" },
               receivedAt: "2026-09-03T11:30:00.000Z",
             },
             triageOutcome,
@@ -420,7 +422,6 @@ describe("Sending member row projection", () => {
     });
 
     it.each([
-      { kind: "known", value: "not_interested" },
       { kind: "known", value: "dismissed" },
       { kind: "unknown", raw: "withdrawn" },
     ] as const)("describes no line for %j", (outcome) => {
@@ -432,6 +433,16 @@ describe("Sending member row projection", () => {
           reasonSource: null,
         }),
       ).toMatchObject({ kind: "replied", outcome: null });
+    });
+    it("projects the confirmed Not interested decision", () => {
+      expect(
+        repliedWith({
+          outcome: known("not_interested"),
+          handledAt,
+          reasonSummary: null,
+          reasonSource: null,
+        }),
+      ).toMatchObject({ outcome: { kind: "not_interested", handledAt } });
     });
   });
 });

@@ -156,13 +156,24 @@ enrollment-control, webhook-processing and redaction workers,
 `provision-role-sending-v1`,
 `execute-provider-command-v1` and `renew-sending-days-v1` Sending workers, and
 Triage's `accept-reply-v1`, `classify-reply-v1` and
-`generate-message-draft-v1` with their failure handlers. Their
+`generate-message-draft-v1` with their failure handlers. The bounded exact-send
+reply response-loss drill accepts staging and local-with-loopback-database
+configuration only. It withholds unrelated sends, keeps expired selections
+closed, and uses ordinary reconciliation; production rejects the selector. Their
 SND-07 runner uses worker-only database doors and the reviewed Instantly
 campaign adapter; missing provider configuration fails closed. Each provider
 effect still requires its exact durable transition, current generation and
 current-day authorization. Launch and Join emit their provider-command event
 only after inactive creation; Pause, Resume and Resume-sends emit it with their
-transition, with one idempotent event per transition. Renewal opens the
+transition, with one idempotent event per transition. Inactive-create recovery
+never issues another create. After an exhaustive unique Draft match, a mismatch
+limited to the safe switches can authorize one corrective PATCH under a fresh
+exact owner/effect fence, readiness check and applicable authority admission.
+This includes omitted evergreen, tracking and unsubscribe-header flags: absence
+is unknown, not false. The PATCH reasserts frozen copy and safe switches, and a
+fresh read must match before confirmation. Failed authorization or uncertain
+readback retains the original ambiguous create; historical read-only success
+can still settle after mutable readiness changes. Renewal opens the
 inbox-owned day ledger from one authoritative database timestamp and rotates
 discovery through its own `sending_day_renewal` integration cursor, leaving
 provider-observation freshness untouched. Pre-call and
@@ -1068,7 +1079,9 @@ The checked `SendingCampaignPort` Instantly adapter is explicitly constructed
 with an injected transport. `release-sends-v1` is its sole production lead-add
 caller, and composition selects it only when the independent exact-`1`
 `SENDING_RELEASE_ENABLED` gate and `INSTANTLY_API_KEY` are both present. The
-worker recovers unfinished batches before fresh admission, fingerprints its
+worker wakes every thirty minutes on every day, independent of the stored
+timezone and window; PostgreSQL remains the release authority. It recovers
+unfinished batches before fresh admission, fingerprints its
 ordered control with the database-authored batch hash, rechecks every safety
 operand, then records a fenced dispatch marker immediately before HTTP. An
 expired claim with no marker can release its matching effect and requeue; after
