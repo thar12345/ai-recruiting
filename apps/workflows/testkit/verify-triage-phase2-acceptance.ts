@@ -1221,6 +1221,33 @@ async function makeThreadReplyable(
   conversationId: string,
 ): Promise<void> {
   const f = story.fixture;
+  await harness.worker.query(
+    "select private.record_sending_inbox_provisioned($1,$2)",
+    [f.inboxId, f.mailboxAddress],
+  );
+  const identity = await one<{
+    identity_revision: bigint;
+    provider_mapping_id: string;
+    first_name: string;
+    last_name: string;
+  }>(
+    harness.owner,
+    "select identity_revision,provider_mapping_id,first_name,last_name from app.sending_inboxes where id=$1",
+    [f.inboxId],
+  );
+  const verified = await one<{ status: string }>(
+    harness.worker,
+    "select private.record_sending_mailbox_identity_observation($1,$2,$3,$4,$5,$6,clock_timestamp()) as status",
+    [
+      f.inboxId,
+      identity.identity_revision,
+      identity.provider_mapping_id,
+      f.mailboxAddress,
+      identity.first_name,
+      identity.last_name,
+    ],
+  );
+  assert.equal(verified.status, "verified");
   await harness.owner.query(
     `update app.sending_domains set status='ready' where id=$1::uuid`,
     [f.sendingDomainId],
@@ -1595,17 +1622,22 @@ async function refusedReplySend(harness: Harness): Promise<void> {
 export async function verifyTriagePhase2Acceptance(
   databaseUrl: string,
 ): Promise<void> {
-  await runTriageAcceptanceStories(databaseUrl, "tri12", [
+  await runTriageAcceptanceStories(
+    databaseUrl,
+    "tri12",
     [
-      "Decline does not suppress and Not interested does",
-      declineAndNotInterested,
+      [
+        "Decline does not suppress and Not interested does",
+        declineAndNotInterested,
+      ],
+      ["Submit drafts a note and holds the submission", submitAndHold],
+      ["an unmatched reply linked by hand", unmatchedLinkedByHand],
+      ["two Members acting on one thread", twoMembersConflict],
+      [
+        "a reply sent through the real reply-send repository",
+        replySendThroughTheRealRepository,
+      ],
     ],
-    ["Submit drafts a note and holds the submission", submitAndHold],
-    ["an unmatched reply linked by hand", unmatchedLinkedByHand],
-    ["two Members acting on one thread", twoMembersConflict],
-    [
-      "a reply sent through the real reply-send repository",
-      replySendThroughTheRealRepository,
-    ],
-  ]);
+    true,
+  );
 }

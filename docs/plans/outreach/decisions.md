@@ -159,7 +159,8 @@ notes where they conflict. Requirements drafts must bake these in, not re-open t
 - S8 Enrollments paused for `mailbox_unusable` stay paused until a Member presses Resume (same
   mailbox) or Reassign (another warm mailbox, accepting the sender change).
 - S9 Release run every 30 minutes inside the send window.
-- S10 Send window 08:00–16:00 America/Chicago, Mon–Fri; window and zone are stored policy values.
+- S10 (revised 2026-09-23) Send window 08:00–19:00 America/Chicago, Mon–Fri,
+  equivalent to 09:00–20:00 Toronto; window and zone are stored policy values.
 - S11 Auto-halt a mailbox at bounce ≥ 2.0% or complaint ≥ 0.10% after ≥ 50 sends; all three stored
   settings. Halt stops releases to that mailbox, members show "paused — mailbox health", Settings
   and Outreach show the tripping rate; a Member resumes. Complaints are now the only non-reply

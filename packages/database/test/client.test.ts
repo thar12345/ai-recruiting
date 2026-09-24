@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { normalizeMemberEmail } from "@provena/domain";
+import {
+  MAX_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
+} from "../src/schema-compatibility.js";
 
 const prismaClient = vi.hoisted(() => ({
   disconnect: vi.fn<() => Promise<void>>(),
@@ -902,15 +906,15 @@ describe("runtime database client", () => {
     async (runtime) => {
       prismaClient.queryRaw.mockResolvedValue([
         {
-          currentRevision: "20260923160000",
-          minimumRuntimeRevision: "20260923140000",
+          currentRevision: MAX_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         },
       ]);
       const database = createDatabase(connectionString, { runtime });
 
       await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-        currentRevision: "20260923160000",
-        minimumRuntimeRevision: "20260923140000",
+        currentRevision: MAX_SCHEMA_REVISION,
+        minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         status: "compatible",
       });
       expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
@@ -934,7 +938,6 @@ describe("runtime database client", () => {
       await database.close();
     },
   );
-
   // Both runtimes stopped referencing the Strategy and Sourcing lanes at the
   // removal revision, so a database older than it is refused for either.
   it.each(["web-readiness", "worker-readiness"] as const)(

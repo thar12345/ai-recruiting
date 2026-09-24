@@ -121,6 +121,44 @@ describe("SequencePreview", () => {
     ).toBeVisible();
   });
 
+  it("preserves paragraph boundaries and explicit blank lines in the resolved preview", () => {
+    const body: CampaignBodyModel = [
+      {
+        kind: "paragraph",
+        children: [
+          { kind: "text", text: "Hi {first_name}," },
+          { kind: "break" },
+          { kind: "break" },
+          { kind: "text", text: "One role to discuss." },
+        ],
+      },
+      {
+        kind: "paragraph",
+        children: [
+          { kind: "text", text: "Thanks" },
+          { kind: "break" },
+          { kind: "text", text: "{sender_first_name}" },
+        ],
+      },
+    ];
+    renderWithIntl(
+      <SequencePreview
+        context={context()}
+        steps={[step({ body })]}
+        unsaved={false}
+      />,
+    );
+    const region = within(email(1)).getByRole("region", {
+      name: "Step 1 message",
+    });
+    const paragraphs = region.querySelectorAll("p");
+    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs[0]).toHaveTextContent("Hi Sample,One role to discuss.");
+    expect(paragraphs[0]?.querySelectorAll("br")).toHaveLength(2);
+    expect(paragraphs[1]).toHaveTextContent("ThanksPriya");
+    expect(paragraphs[1]?.querySelectorAll("br")).toHaveLength(1);
+  });
+
   it("F4: composes the closing as two greyed lines under a Provena label", () => {
     renderWithIntl(
       <SequencePreview context={context()} steps={[step()]} unsaved={false} />,
@@ -316,6 +354,7 @@ describe("toCampaignPreviewSenders", () => {
         email: `${firstName.toLowerCase()}@warpcareers.example`,
         firstName,
         hasSent: false,
+        identityStatus: "verified",
         healthScore: null,
         healthSyncStale: false,
         id,

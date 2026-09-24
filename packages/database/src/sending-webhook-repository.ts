@@ -915,6 +915,7 @@ export function createSendingWebhookRepository(
       );
       const row = oneRow(rows, createError);
       const outcomes = new Set([
+        "triage_reply_pending",
         "attribution_conflict",
         "duplicate",
         "not_found",

@@ -60,6 +60,8 @@ insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email
   select inbox_id,domain_id,pg_temp.launch_id(39021),'sam',('sam@launch-count-' || slot || '.example')::extensions.citext,
     'Sam','Fixture','Head of Talent','ready',true,now()-interval '500 hours',99,
     pg_temp.launch_id(39031) from launch_cases;
+\ir fixtures/sending-mailbox-identity.psql
+
 insert into app.campaigns(id,company_id,role_id,created_by_member_id)
   select campaign_id,pg_temp.launch_id(39021),role_id,pg_temp.launch_id(39011) from launch_cases;
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,created_by_member_id,origin,content_hash)

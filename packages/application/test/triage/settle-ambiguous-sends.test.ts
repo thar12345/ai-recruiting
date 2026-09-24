@@ -106,6 +106,37 @@ const listed = (
   Object.freeze({ items, nextCursor, outcome: "listed" });
 
 describe("settleAmbiguousTriageReplySends", () => {
+  it("settles escaped formatted replies with literal angle brackets from history without another send", async () => {
+    const bodyText = "R&D uses < and >; \"quoted\" & 'literal'.";
+    const observation = sent({
+      bodyText:
+        "R&amp;D uses &lt; and &gt;; &quot;quoted&quot; &amp; &#39;literal&#39;.<br/><br/>Sam Lee<br/>Head of Talent @ Warp",
+    });
+    const { ports, store, listRequests } = harness({
+      due: [due({ bodyText })],
+      history: [listed([observation])],
+    });
+    await settleAmbiguousTriageReplySends(ports, {
+      now: () => now,
+      deadlineAt,
+      endpointBudget,
+      reconcileRunId: runId,
+    });
+    expect(listRequests).toHaveLength(1);
+    expect(store.recordAmbiguousTriageReplySent).toHaveBeenCalledOnce();
+    expect(store.recordAmbiguousTriageReplySent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deliveredBodyText: `${bodyText}\n\nSam Lee\nHead of Talent @ Warp`,
+        providerEmailId: observation.emailId,
+        providerThreadId: threadId,
+        sendId: due().sendId,
+      }),
+    );
+    expect(
+      store.settleUnmatchedAmbiguousTriageReplySend,
+    ).not.toHaveBeenCalled();
+  });
+
   it("stops all rows if admission throws", async () => {
     const { ports, store, listRequests } = harness({
       due: [due(), due({ sendId: "other" })],

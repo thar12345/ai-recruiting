@@ -8,7 +8,7 @@
 -- `handled` closing facts (migration 2's decisions) and a sent sequence step's
 -- message link (Sending's send confirmation, outside this slice).
 begin;
-select plan(45);
+select plan(55);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -273,6 +273,17 @@ insert into tr select 'accept-t1', to_jsonb(accepted)
 from private.accept_reply_handoff(pg_temp.m('t1'), (select generation from tgen),
   false, now(), pg_temp.tid(900)) as accepted;
 set local role provena_migrator;
+
+-- These base read fixtures represent recoverable unavailable classification,
+-- not replies still waiting for intake/classification. Pending visibility is
+-- exercised separately below against the same protected reads.
+update app.replies as reply set classification_state = case
+  when message.content_availability = 'available' then 'not_enabled'
+  else 'awaiting_content' end
+from app.messages as message
+where message.id = reply.message_id and reply.classification_state = 'not_requested'
+  and message.conversation_id in (pg_temp.conv('t1'), pg_temp.conv('t2'),
+    pg_temp.conv('t3'), pg_temp.conv('t5'));
 
 -- Migration 1 has no closing command: this is the handled write migration 2 owns.
 update app.conversations
@@ -598,6 +609,92 @@ select ok(
 select is(pg_temp.d('after-counts') -> 'counts',
   '{"interested": 1, "not_interested": 0, "other": 2, "unmatched": 1}'::jsonb,
   'counts follow the relabel');
+
+-- A matched reply is not a temporary Other item while its classification is
+-- pending. Exercise list, count, nav badge and the visible recovery path together.
+set local role provena_migrator;
+update app.conversations set triage_state='unread' where id=pg_temp.conv('t2');
+update app.replies set classification_state='not_requested',classification_error_code=null
+where message_id=pg_temp.m('t2');
+select ok(not exists(select 1 from app.reply_classification_jobs where message_id=pg_temp.m('t2')),
+  'pending fixture is hidden before any classification job exists');
+
+create function pg_temp.capture_visibility(p_key text) returns void language plpgsql as $fn$
+begin
+  insert into tr values
+    (p_key || '-list', private.load_triage_inbox(pg_temp.tid(12), pg_temp.tid(2),
+      'all_roles','other',null,(select role_id from ts where slot=2),null,false,null,50)),
+    (p_key || '-counts', private.load_triage_counts(pg_temp.tid(12), pg_temp.tid(2),
+      'all_roles',null,(select role_id from ts where slot=2),null)),
+    (p_key || '-badge', private.load_triage_badge(pg_temp.tid(12), pg_temp.tid(2))),
+    (p_key || '-thread', private.load_triage_thread(pg_temp.tid(12),pg_temp.tid(2),pg_temp.conv('t2')));
+end $fn$;
+grant execute on function pg_temp.capture_visibility(text) to provena_web;
+set local role provena_web;
+select pg_temp.capture_visibility('pending-intake');
+set local role provena_migrator;
+select ok(pg_temp.page_ids('pending-intake-list')='{}'::uuid[]
+  and pg_temp.d('pending-intake-counts')->'counts'->>'other'='0',
+  'pre-intake unlabelled reply is absent from list and category counts');
+update app.replies set classification_state='requested' where message_id=pg_temp.m('t2');
+set local role provena_web;
+select pg_temp.capture_visibility('pending-job');
+set local role provena_migrator;
+select ok(pg_temp.page_ids('pending-job-list')='{}'::uuid[]
+  and pg_temp.d('pending-job-counts')->'counts'->>'other'='0'
+  and pg_temp.d('pending-job-badge')->>'count'=pg_temp.d('pending-intake-badge')->>'count',
+  'requested classification stays hidden from rows, counts and nav badge');
+update app.replies set classification_state='failed',classification_error_code='provider_timeout'
+where message_id=pg_temp.m('t2');
+set local role provena_web;
+select pg_temp.capture_visibility('failed-job');
+set local role provena_migrator;
+select ok(pg_temp.page_ids('failed-job-list')=array[pg_temp.conv('t2')]
+  and pg_temp.d('failed-job-counts')->'counts'->>'other'='1'
+  and (pg_temp.d('failed-job-badge')->>'count')::integer=(pg_temp.d('pending-intake-badge')->>'count')::integer+1,
+  'controlled failure becomes visible in Other and contributes to the nav badge');
+select is(pg_temp.d('failed-job-thread')->'thread'->'classification'->>'state','failed',
+  'visible failed thread retains its classification recovery projection');
+update app.replies set classification_state='not_enabled',classification_error_code=null
+where message_id=pg_temp.m('t2');
+set local role provena_web;
+select pg_temp.capture_visibility('disabled-job');
+set local role provena_migrator;
+select ok(pg_temp.page_ids('disabled-job-list')=array[pg_temp.conv('t2')]
+  and pg_temp.d('disabled-job-counts')->'counts'->>'other'='1',
+  'disabled classifier remains visible for manual labeling');
+update app.replies set classification_state='awaiting_content' where message_id=pg_temp.m('t2');
+set local role provena_web;
+select pg_temp.capture_visibility('awaiting-body');
+set local role provena_migrator;
+select ok(pg_temp.page_ids('awaiting-body-list')=array[pg_temp.conv('t2')],
+  'controlled missing-content state remains visible instead of disappearing forever');
+update app.replies set classification_state='not_enabled' where message_id=pg_temp.m('t2');
+set local role provena_web;
+insert into tr select 'manual-pending-label',to_jsonb(result)
+from private.relabel_triage_thread(pg_temp.tid(12),pg_temp.tid(2),pg_temp.conv('t2'),
+  (pg_temp.d('awaiting-body-thread')->'thread'->>'triageLockVersion')::bigint,
+  pg_temp.tid(5002),pg_temp.tid(900),'other') result;
+set local role provena_migrator;
+update app.replies set classification_state='requested' where message_id=pg_temp.m('t2');
+set local role provena_web;
+select pg_temp.capture_visibility('manual-label');
+set local role provena_migrator;
+select ok(pg_temp.d('manual-pending-label')->>'outcome'='relabelled'
+  and pg_temp.page_ids('manual-label-list')=array[pg_temp.conv('t2')]
+  and pg_temp.d('manual-label-counts')->'counts'->>'other'='1',
+  'an existing manual label remains visible even while classifier state is requested');
+set local role provena_worker;
+select pg_temp.reply(2,'t2-new','A later synthetic reply.',false,now());
+set local role provena_web;
+select pg_temp.capture_visibility('latest-pending');
+set local role provena_migrator;
+select ok(pg_temp.page_ids('latest-pending-list')='{}'::uuid[]
+  and pg_temp.d('latest-pending-counts')->'counts'->>'other'='0',
+  'visibility uses the latest reply rather than a prior reply label');
+select ok(not has_function_privilege('provena_web','private.triage_conversation_is_visible(uuid)','EXECUTE')
+  and not has_function_privilege('provena_worker','private.triage_conversation_is_visible(uuid)','EXECUTE'),
+  'shared visibility helper remains internal to the protected reads');
 
 select * from finish();
 rollback;

@@ -464,6 +464,20 @@ async function main(): Promise<void> {
        where capability='triage_submission_note' and version_number=1
          and activated_at is null`,
     );
+    // Positive Sending uses the shared synthetic global connection. Reuse its
+    // identity without changing its health or any other fixture's mappings.
+    const globalConnection = await owner.query<{ id: string }>(
+      "select id from app.provider_connections where provider='instantly' and scope_type='global' and scope_key='global'",
+    );
+    const releaseConnectionId = globalConnection.rows[0]?.id ?? randomUUID();
+    if (globalConnection.rows.length === 0) {
+      await owner.query(
+        `insert into app.provider_connections(id,provider,scope_type,scope_key,
+         display_name,status,connected_at,last_health_check_at,config_json,capabilities_json,created_by_member_id)
+         values($1,'instantly','global','global','TRI08 synthetic sending','connected',now(),now(),'{}','{}',$2)`,
+        [releaseConnectionId, memberId],
+      );
+    }
     // Role C is launched and authorised to release today: Person D is
     // published on it and never enrolled, and has replied from their address
     // to Role C's mailbox without being attributed.
@@ -493,7 +507,7 @@ async function main(): Promise<void> {
         ids.roleC,
         `release-${ids.domainC}.example.test`,
         memberId,
-        connectionId,
+        releaseConnectionId,
       ],
     );
     await owner.query(
@@ -502,7 +516,13 @@ async function main(): Promise<void> {
        warmup_health_score,provider_connection_id)
        values($1,$2,$3,'sam',$4,'Sam','Fixture','Head of Talent','ready',true,
        now()-interval '500 hours',99,$5)`,
-      [ids.inboxC, ids.domainC, ids.company, releaseMailbox, connectionId],
+      [
+        ids.inboxC,
+        ids.domainC,
+        ids.company,
+        releaseMailbox,
+        releaseConnectionId,
+      ],
     );
     await owner.query(
       `insert into app.campaigns(id,company_id,role_id,created_by_member_id)
@@ -528,7 +548,7 @@ async function main(): Promise<void> {
        values($1,$2,'campaign','provider_campaign',$3,$4,'{}',now())`,
       [
         ids.mappingC,
-        connectionId,
+        releaseConnectionId,
         ids.providerCampaignC,
         `tri08-release-${ids.providerCampaignC}`,
       ],
@@ -545,7 +565,7 @@ async function main(): Promise<void> {
         ids.roleC,
         ids.company,
         ids.inboxC,
-        connectionId,
+        releaseConnectionId,
         ids.mappingC,
         ids.versionC,
       ],
@@ -704,7 +724,7 @@ async function main(): Promise<void> {
     await owner.query(
       `insert into app.conversations(id,channel,provider_connection_id,status)
        values($1,'email',$2,'unmatched')`,
-      [ids.unmatchedConversationC, connectionId],
+      [ids.unmatchedConversationC, releaseConnectionId],
     );
     await owner.query(
       `insert into app.messages(id,conversation_id,channel,direction,sender_actor_kind,
@@ -712,7 +732,7 @@ async function main(): Promise<void> {
        occurred_at)
        values($1,$2,'email','inbound','provider',$3,'Synthetic unmatched',$3,
        'delivered',now())`,
-      [ids.unmatchedReplyC, ids.unmatchedConversationC, connectionId],
+      [ids.unmatchedReplyC, ids.unmatchedConversationC, releaseConnectionId],
     );
     await owner.query(
       `insert into app.message_participants(message_id,ordinal,role,actor_kind,
@@ -731,6 +751,32 @@ async function main(): Promise<void> {
        values($1,'unmatched','unread',now(),now(),false)`,
       [ids.unmatchedReplyC],
     );
+    // Use the worker observation door, not manufactured verified columns.
+    await owner.query("set local role provena_worker");
+    await owner.query(
+      "select private.record_sending_inbox_provisioned($1,$2)",
+      [ids.inboxC, releaseMailbox],
+    );
+    await owner.query("set local role provena_migrator");
+    const identity = await owner.query<{
+      identity_revision: string;
+      provider_mapping_id: string;
+    }>(
+      "select identity_revision::text,provider_mapping_id from app.sending_inboxes where id=$1",
+      [ids.inboxC],
+    );
+    await owner.query("set local role provena_worker");
+    const identityResult = await owner.query<{ status: string }>(
+      "select private.record_sending_mailbox_identity_observation($1,$2,$3,$4,'Sam','Fixture',clock_timestamp()) as status",
+      [
+        ids.inboxC,
+        identity.rows[0]!.identity_revision,
+        identity.rows[0]!.provider_mapping_id,
+        releaseMailbox,
+      ],
+    );
+    assert.equal(identityResult.rows[0]?.status, "verified");
+    await owner.query("set local role provena_migrator");
     await owner.query("commit");
 
     const threadVersion = async (

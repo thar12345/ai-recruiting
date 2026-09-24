@@ -32,6 +32,30 @@ insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email
  'ready',true,now()-interval '28 days',99,pg_temp.ss(20)),
  (pg_temp.ss(23),pg_temp.ss(21),pg_temp.ss(10),'other','other@scoped.example.test','Synthetic','Other','Recruiter',
  'ready',true,now()-interval '28 days',99,pg_temp.ss(20));
+-- Ready warm-up is separate from the revision-bound provider identity proof.
+set local role provena_worker;
+select private.record_sending_inbox_provisioned(pg_temp.ss(22),'selected@scoped.example.test');
+select private.record_sending_inbox_provisioned(pg_temp.ss(23),'other@scoped.example.test');
+set local role provena_migrator;
+create temporary table scoped_mailbox_identities as
+select id,identity_revision,provider_mapping_id,email::text,first_name,last_name
+from app.sending_inboxes where id in (pg_temp.ss(22),pg_temp.ss(23));
+grant select on scoped_mailbox_identities to provena_worker;
+set local role provena_worker;
+do $identity$
+declare mailbox record;
+begin
+  for mailbox in select * from scoped_mailbox_identities loop
+    if private.record_sending_mailbox_identity_observation(mailbox.id,mailbox.identity_revision,
+      mailbox.provider_mapping_id,mailbox.email,mailbox.first_name,mailbox.last_name,clock_timestamp())
+      is distinct from 'verified' then
+      raise exception 'Synthetic scoped mailbox identity was not verified';
+    end if;
+  end loop;
+end
+$identity$;
+set local role provena_migrator;
+drop table scoped_mailbox_identities;
 insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
  (pg_temp.ss(30),pg_temp.ss(10),pg_temp.ss(11),pg_temp.ss(2));
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,created_by_member_id,origin,content_hash) values

@@ -4,6 +4,7 @@ import type { SubmissionClientState } from "@provena/application";
 
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
 
+import { toTriageMessageBodies } from "./message-body-data";
 import type { SubmissionDeliveryState } from "./submission-delivery-state";
 
 import { runTriageRead, triageReadRefused } from "./triage-read";
@@ -63,10 +64,13 @@ export async function loadTriageThreadData(
         }
         return Object.freeze({
           status: "ready" as const,
-          view: toTriageThreadView(triage.thread, triage.generatedAt, {
-            replySendEnabled: triageReplySendEnabled(),
-            clientDelivery,
-            clientState,
+          view: Object.freeze({
+            ...toTriageThreadView(triage.thread, triage.generatedAt, {
+              replySendEnabled: triageReplySendEnabled(),
+              clientDelivery,
+              clientState,
+            }),
+            messageBodies: toTriageMessageBodies(triage.thread.messages ?? []),
           }),
         });
       }
