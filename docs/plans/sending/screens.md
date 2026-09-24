@@ -169,7 +169,7 @@ Sending block, one pill and one or two lines per mailbox:
 | SS25 | 14 candidates on this mailbox · 2 waiting                                                            | Links to the Members table filtered by mailbox (decision 4).                                                                                                                                                                                                                                          |
 
 The card footer, once launched, **verbatim**: _Emails go out Monday to Friday,
-08:00–16:00 Central (America/Chicago). Next batch at {time}._ Window and zone
+08:00–19:00 Central (America/Chicago). Next batch at {time}._ Window and zone
 are read from `sending_policy`. The block loads as skeleton lines in place.
 
 ---

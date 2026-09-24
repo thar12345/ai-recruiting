@@ -32,8 +32,8 @@
 -- - an elapsed lease and a send queued a day ago (time passing) and the reply prompt's activation (a
 --   later, separate seed, as suites 135 and 141 activate theirs).
 begin;
-select plan(118);
-grant provena_web, provena_worker to postgres with inherit false, set true;
+select plan(160);
+grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
 create function pg_temp.tid(n integer) returns uuid language sql immutable as $fn$
@@ -441,6 +441,55 @@ $$;
 -- Slots 28 and 29: sends the gate-free sweep expires and raises a task for.
 select pg_temp.slot(slot) from pg_catalog.generate_series(1, 29) as slot;
 
+-- Provider-free account snapshots pass through the production identity recorder.
+set local role provena_worker;
+select private.record_sending_inbox_provisioned(inbox_id,mailbox_address) from ts;
+set local role provena_migrator;
+create temporary table triage_identity_fixture as
+ select id,identity_revision,provider_mapping_id,email::text,first_name,last_name
+ from app.sending_inboxes where id in (select inbox_id from ts);
+grant select on triage_identity_fixture to provena_worker;
+set local role provena_worker;
+select private.record_sending_mailbox_identity_observation(id,identity_revision,provider_mapping_id,
+ email,first_name,last_name,clock_timestamp()) from triage_identity_fixture;
+set local role provena_migrator;
+
+create function pg_temp.outbound_history(p_slot integer,p_resource text,p_at timestamptz default now())
+returns text language sql as $fn$
+ select outcome from ts slot cross join lateral private.recover_outbound_history_send(
+   pg_temp.tid(30),p_resource,'distinct-rfc-id','triage-reply-campaign-'||p_slot,
+   slot.mailbox_address,slot.lead_email,p_at,p_at,pg_temp.sha('triage-history-'||p_resource),pg_temp.tid(900))
+ where slot.slot=p_slot;
+$fn$;
+grant execute on function pg_temp.outbound_history(integer,text,timestamptz) to provena_worker;
+create function pg_temp.stable_send_webhook(p_slot integer,p_resource text)
+returns text language plpgsql security definer as $fn$
+declare slot ts;observation_id_value uuid;inbox_id uuid;dedupe_id uuid;result_value text;
+begin
+ select * into slot from ts where ts.slot=p_slot;
+ select id into observation_id_value from app.sending_observations
+  where provider_connection_id=pg_temp.tid(30) and provider_resource_id=p_resource and source='webhook';
+ if observation_id_value is null then
+  insert into app.webhook_dedupe_keys(provider_connection_id,event_type,payload_sha256,dedupe_key,expires_at)
+  values(pg_temp.tid(30),'email_sent',pg_temp.sha('webhook-'||p_resource),'webhook-'||p_resource,now()+interval '7 days')
+  returning id into dedupe_id;
+  insert into app.webhook_inbox(provider_connection_id,provider,webhook_dedupe_key_id,event_type,payload_json,
+   payload_sha256,signature_verified_at,received_at,next_attempt_at,retention_expires_at,correlation_id)
+  values(pg_temp.tid(30),'instantly',dedupe_id,'email_sent','{}',pg_temp.sha('webhook-'||p_resource),
+   now(),now(),now(),now()+interval '30 days',pg_temp.tid(900)) returning id into inbox_id;
+  select observation_id into observation_id_value from private.record_sending_observation(
+   pg_temp.tid(30),'send','webhook',inbox_id,'email',p_resource,now(),now(),pg_temp.sha('webhook-'||p_resource),
+   slot.enrollment_id,null,pg_temp.tid(900),null,'triage-reply-campaign-'||p_slot,slot.mailbox_address,slot.lead_email,null);
+ end if;
+ select outcome into result_value from private.record_send_confirmed(slot.enrollment_id,observation_id_value,
+  p_resource,null,null,now(),now(),pg_temp.tid(900));
+ return result_value;
+end
+$fn$;
+grant execute on function pg_temp.stable_send_webhook(integer,text) to provena_worker;
+
+
+
 insert into app.role_brains(id, role_id) values (pg_temp.tid(1020), pg_temp.s(1, 'role_id'));
 insert into app.role_brain_versions(
   id, role_brain_id, version_number, source, schema_version,
@@ -847,8 +896,25 @@ select ok(
 -- ---------------------------------------------------------------------------
 
 set local role provena_worker;
+select is(pg_temp.outbound_history(1,'sequence-before-reply',now()-interval '1 minute'),'recorded',
+ 'an ordinary sequence resource is recorded before the queued reply dispatch');
 insert into tr select 'claim-1', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.k('send-1')) as c;
 insert into tr select 'claim-1-busy', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.k('send-1')) as c;
+select is(pg_temp.outbound_history(1,'sequence-before-reply',now()-interval '1 minute'),'duplicate',
+ 'later uncertain reply cannot hold an already accounted sequence resource replay');
+select is(pg_temp.outbound_history(1,'provider-email-1'),'deferred',
+ 'poll before reply receipt defers without treating a Member reply as a sequence send');
+select throws_ok($$select 1/case when pg_temp.outbound_history(1,'provider-email-1') in
+ ('recorded','attribution_pending','conflict','duplicate') then 1 else 0 end$$,
+ '22012',null,'the real page outcome guard refuses deferred history so its cursor cannot advance');
+set local role provena_migrator;
+select ok(not exists(select 1 from app.sending_observations where provider_resource_id='provider-email-1')
+ and not exists(select 1 from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s(1,'inbox_id')),
+ 'deferred reply history creates neither sequence observation nor sending-day debit');
+set local role provena_worker;
+select is(pg_temp.stable_send_webhook(1,'provider-email-1'),'triage_reply_pending',
+ 'stable-ID webhook before reply receipt stays pending for exact Triage reconciliation');
+
 insert into tr select 'claim-unknown', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.tid(4444)) as c;
 insert into tr select 'record-wrong-token', to_jsonb(r) from private.record_triage_reply_sent(pg_temp.k('send-1'),
   pg_temp.tid(4545), 'Delivered.', 'provider-email-1', 'provider-thread-1', now()) as r;
@@ -887,6 +953,149 @@ insert into tr select 'record-1', to_jsonb(r) from private.record_triage_reply_s
   pg_temp.du('claim-1', 'claim_token'),
   'Thanks for asking. The team is remote-first.' || chr(10) || chr(10) || 'Sender Synthetic1' || chr(10) || 'Head of Talent @ Reply Company A',
   'provider-email-1', 'provider-thread-1', now()) as r;
+select is(pg_temp.outbound_history(1,'provider-email-1'),'duplicate',
+ 'receipt-first and deferred-poll replay both recognize the exact Triage provider resource');
+select is(pg_temp.stable_send_webhook(1,'provider-email-1'),'duplicate',
+ 'shared webhook reducer recognizes the canonical Member reply without a sequence message');
+select is(pg_temp.stable_send_webhook(1,'provider-email-1'),'duplicate',
+ 'known reply webhook replay remains harmless');
+select is(pg_temp.outbound_history(1,'provider-email-1'),'duplicate',
+ 'repeated outbound polling does not create another message or receipt');
+select throws_ok($$select pg_temp.outbound_history(2,'provider-email-1')$$,'22023',
+ 'Outbound Triage reply identity conflicts.','known reply ID from another mailbox is refused');
+set local role provena_migrator;
+select ok((select count(*) from app.messages where external_message_id='provider-email-1')=1
+ and exists(select 1 from app.sending_observations o where o.provider_resource_id='provider-email-1'
+   and o.source='webhook' and o.kind='send' and o.application_state='applied'
+   and not exists(select 1 from app.message_delivery_events d where d.sending_observation_id=o.id)
+   and (select count(*) from app.audit_events a where a.resource_id=o.id
+     and a.action='sending.triage_reply_observation_handled')=1)
+ and not exists(select 1 from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s(1,'inbox_id')),
+ 'the Member-authored message remains singular and replies spend no sequence allowance');
+set local role provena_worker;
+
+-- SQL12: reproduce the former polling bug through the retained canonical
+-- reducer, then use only the audited operator correction. The ordinary earlier
+-- sequence resource above is a real send fact and remains counted throughout.
+set local role provena_migrator;
+insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,policy_snapshot_json,
+ send_time_zone,window_start_at,window_end_at,total_allowance,ramp_day,sent_count)
+select pg_temp.s(1,'company_id'),pg_temp.s(1,'inbox_id'),(now() at time zone p.send_time_zone)::date,
+ jsonb_set('{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,"minimumHealthScore":80,"inboxDailySendCap":30},"dayPolicy":{"dailyCap":30,"rampStart":10,"rampIncrement":4,"rampRestartDays":7,"timeZone":"UTC","weekdays":[1,2,3,4,5,6,7],"windowStartMinute":0,"windowEndMinute":1439},"releaseIntervalMinutes":30,"bounceRateHalt":0.02,"complaintRateHalt":0.001,"rateMinimumSends":50}'::jsonb,
+ '{dayPolicy,timeZone}',to_jsonb(p.send_time_zone)),p.send_time_zone,
+ ((now() at time zone p.send_time_zone)::date::timestamp at time zone p.send_time_zone),
+ (((now() at time zone p.send_time_zone)::date::timestamp+interval '23 hours 59 minutes') at time zone p.send_time_zone),10,1,1
+from private.current_sending_policy() p;
+select observation_id into temporary table tr_history_observation from private.record_sending_observation(
+ pg_temp.tid(30),'send','reconcile',null,'email','provider-email-1',now(),now(),pg_temp.sha('old-poll-reply-1'),
+ pg_temp.s(1,'enrollment_id'),null,pg_temp.tid(900),null,'triage-reply-campaign-1',
+ (select mailbox_address from ts where slot=1),(select lead_email from ts where slot=1),null);
+select * into temporary table tr_history_duplicate from private.record_send_confirmed_pre_triage(
+ pg_temp.s(1,'enrollment_id'),(select observation_id from tr_history_observation),null,null,null,now(),now(),pg_temp.tid(900));
+select is((select outcome from tr_history_duplicate),'recorded','fixture reproduces old poll-created duplicate through original reducer');
+select is((select sent_count from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s(1,'inbox_id')),2,
+ 'old reducer debit is visible beside the legitimate earlier sequence send');
+create temporary table tr_history_repair_args as select
+ (select observation_id from tr_history_observation) as observation_id,
+ (select message_id from tr_history_duplicate) as duplicate_id,
+ pg_temp.k('send-1') as triage_send_id,pg_temp.du('record-1','message_id') as canonical_id,
+ (select id from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s(1,'inbox_id')) as ledger_id;
+create temporary table tr_history_original as select
+ (select to_jsonb(o) from app.sending_observations o where id=a.observation_id) observation,
+ (select to_jsonb(m) from app.messages m where id=a.duplicate_id) message,
+ (select to_jsonb(d) from app.message_delivery_events d where sending_observation_id=a.observation_id) delivery
+ from tr_history_repair_args a;
+create temporary table tr_history_corrections(label text,result jsonb);
+grant select on tr_history_repair_args to provena_release_operator;
+grant select on tr_history_observation,tr_history_duplicate to provena_worker;
+grant select,insert on tr_history_corrections to provena_release_operator;
+select ok(not has_function_privilege('provena_worker',
+ 'private.correct_triage_reply_send_history(uuid,uuid,uuid,uuid,uuid,uuid,integer,uuid)','EXECUTE')
+ and has_function_privilege('provena_release_operator',
+ 'private.correct_triage_reply_send_history(uuid,uuid,uuid,uuid,uuid,uuid,integer,uuid)','EXECUTE'),
+ 'only the operator repair door can debit an existing duplicate');
+-- These synthetic subtransactions model an old duplicate that also acquired
+-- downstream state. Rolling them back preserves the exact repairable fixture.
+create function pg_temp.repair_with_dependency(p_kind text) returns text language plpgsql as $fn$
+declare result_value jsonb;a tr_history_repair_args;
+begin
+ select * into a from tr_history_repair_args;
+ begin
+  if p_kind='first_contact' then
+   update app.campaign_memberships set first_sent_at=now() where id=pg_temp.s(1,'membership_id');
+  else
+   insert into app.sequence_step_executions(sequence_enrollment_id,campaign_version_id,provider_connection_id,
+    channel,candidacy_id,campaign_step_id,message_id,status,scheduled_for,sent_at,attempt_number)
+   values(pg_temp.s(1,'enrollment_id'),pg_temp.s(1,'version_id'),pg_temp.tid(30),'email',pg_temp.s(1,'candidacy_id'),
+    (select id from app.campaign_steps where campaign_version_id=pg_temp.s(1,'version_id') and position=1),
+    a.duplicate_id,'sent',now(),now(),1);
+  end if;
+  result_value:=private.correct_triage_reply_send_history(pg_temp.tid(11),pg_temp.tid(1),a.observation_id,
+    a.duplicate_id,a.triage_send_id,a.ledger_id,2,pg_temp.tid(900));
+  raise exception using errcode='P9999',message='Rollback dependency fixture';
+ exception when sqlstate 'P9999' then null;
+ end;
+ return result_value->>'outcome';
+end
+$fn$;
+select is(pg_temp.repair_with_dependency('first_contact'),'refused',
+ 'repair refuses to reverse a send that froze first contact');
+select is(pg_temp.repair_with_dependency('execution'),'refused',
+ 'repair refuses a duplicate already bound to sequence execution');
+
+set local role provena_release_operator;
+insert into tr_history_corrections select 'actor',private.correct_triage_reply_send_history(
+ '14300000-0000-4000-8000-000000000013','14300000-0000-4000-8000-000000000003',
+ a.observation_id,a.duplicate_id,a.triage_send_id,a.ledger_id,2,'14300000-0000-4000-8000-000000000900') from tr_history_repair_args a;
+insert into tr_history_corrections select 'cas',private.correct_triage_reply_send_history(
+ '14300000-0000-4000-8000-000000000011','14300000-0000-4000-8000-000000000001',
+ a.observation_id,a.duplicate_id,a.triage_send_id,a.ledger_id,3,'14300000-0000-4000-8000-000000000900') from tr_history_repair_args a;
+insert into tr_history_corrections select 'identity',private.correct_triage_reply_send_history(
+ '14300000-0000-4000-8000-000000000011','14300000-0000-4000-8000-000000000001',
+ a.observation_id,a.canonical_id,a.triage_send_id,a.ledger_id,2,'14300000-0000-4000-8000-000000000900') from tr_history_repair_args a;
+set local role provena_migrator;
+select is(private.correct_triage_reply_send_history(pg_temp.tid(11),pg_temp.tid(1),
+ (select id from app.sending_observations where provider_resource_id='sequence-before-reply'),
+ (select duplicate_id from tr_history_repair_args),(select triage_send_id from tr_history_repair_args),
+ (select ledger_id from tr_history_repair_args),2,pg_temp.tid(900))->>'outcome','refused',
+ 'a real sequence resource cannot be relabelled as this Triage reply');
+set local role provena_release_operator;
+insert into tr_history_corrections select 'correct',private.correct_triage_reply_send_history(
+ '14300000-0000-4000-8000-000000000011','14300000-0000-4000-8000-000000000001',
+ a.observation_id,a.duplicate_id,a.triage_send_id,a.ledger_id,2,'14300000-0000-4000-8000-000000000900') from tr_history_repair_args a;
+insert into tr_history_corrections select 'replay',private.correct_triage_reply_send_history(
+ '14300000-0000-4000-8000-000000000011','14300000-0000-4000-8000-000000000001',
+ a.observation_id,a.duplicate_id,a.triage_send_id,a.ledger_id,2,'14300000-0000-4000-8000-000000000900') from tr_history_repair_args a;
+set local role provena_migrator;
+select ok((select bool_and(result->>'outcome'='refused') from tr_history_corrections where label in ('actor','cas','identity')),
+ 'inactive actor, wrong exact message and stale debit CAS all refuse');
+select is((select result->>'outcome' from tr_history_corrections where label='correct'),'corrected',
+ 'exact old duplicate receives one audited correction');
+select is((select result->>'outcome' from tr_history_corrections where label='replay'),'replayed',
+ 'exact original repair request replays despite the already-decremented current count');
+select is((select sent_count from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s(1,'inbox_id')),1,
+ 'correction reverses exactly the duplicate debit, preserving the real sequence send');
+select ok((select observation from tr_history_original)=(select to_jsonb(o) from app.sending_observations o where id=(select observation_id from tr_history_repair_args))
+ and (select message from tr_history_original)=(select to_jsonb(m) from app.messages m where id=(select duplicate_id from tr_history_repair_args))
+ and (select delivery from tr_history_original)=(select to_jsonb(d) from app.message_delivery_events d where sending_observation_id=(select observation_id from tr_history_repair_args)),
+ 'original observation, duplicate message and delivery evidence remain byte-for-byte intact');
+select is((select count(*) from app.triage_reply_send_history_corrections where observation_id=(select observation_id from tr_history_repair_args)),1::bigint,
+ 'one immutable correction receipt binds the retained history');
+select throws_ok($$delete from app.triage_reply_send_history_corrections$$,'23514',null,
+ 'correction evidence cannot be deleted');
+select ok(not exists(select 1 from jsonb_array_elements(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>'{thread,messages}') m
+ where m->>'messageId'=(select duplicate_id::text from tr_history_repair_args))
+ and exists(select 1 from jsonb_array_elements(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>'{thread,messages}') m
+ where m->>'messageId'=(select canonical_id::text from tr_history_repair_args)),
+ 'normal thread read hides only the corrected duplicate and retains the canonical Member reply');
+set local role provena_worker;
+select is((select outcome from private.settle_sending_observation_attribution(
+ (select observation_id from tr_history_observation),'14300000-0000-4000-8000-000000099999',
+ pg_temp.s(1,'version_id'),(select message_id from tr_history_duplicate),'provider-email-1','Synthetic body','Synthetic subject',now())),
+ 'conflict','a worker cannot attach late sequence attribution to a corrected reply observation');
+
+
+set local role provena_worker;
 insert into tr select 'record-1-replay', to_jsonb(r) from private.record_triage_reply_sent(pg_temp.k('send-1'),
   pg_temp.du('claim-1', 'claim_token'), 'Anything.', 'provider-email-1', 'provider-thread-1', now()) as r;
 insert into tr select 'claim-1-after', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.k('send-1')) as c;
@@ -1020,6 +1229,8 @@ set local role provena_worker;
 insert into tr select 'claim-2b', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.du('rs-2b', 'send_id')) as c;
 insert into tr select 'settle-2b', pg_catalog.jsonb_build_object('outcome', r.outcome) from private.settle_triage_reply_send(pg_temp.du('rs-2b', 'send_id'),
   pg_temp.du('claim-2b', 'claim_token'), 'ambiguous', 'provider_timeout') as r;
+select is(pg_temp.outbound_history(2,'provider-email-2b'),'deferred',
+ 'lost reply response remains Triage reconciliation work, never a sequence send');
 insert into tr select 'claim-2b-again', to_jsonb(c) from private.claim_triage_reply_send(pg_temp.du('rs-2b', 'send_id')) as c;
 insert into tr select 'record-2b-worker', to_jsonb(r) from private.record_triage_reply_sent(pg_temp.du('rs-2b', 'send_id'),
   pg_temp.du('claim-2b', 'claim_token'), 'Second try.', 'provider-email-2b', 'provider-thread-2b', now()) as r;
@@ -1099,6 +1310,11 @@ insert into tr select 'unmatched-after', to_jsonb(r) from private.settle_unmatch
 insert into tr select 'ambiguous-record-after', to_jsonb(r) from private.record_ambiguous_triage_reply_sent(
   pg_temp.k('send-2b'), 'Second try.', 'provider-email-2b', 'provider-thread-2b', now()) as r;
 set local role provena_migrator;
+
+select is(pg_temp.outbound_history(2,'provider-email-2b'),'deferred',
+ 'unresolved lost-no-evidence receipt never becomes sequence accounting after retry exhaustion');
+select ok(not exists(select 1 from app.sending_observations where provider_resource_id='provider-email-2b'),
+ 'unresolved reply history remains replayable without a fabricated sequence fact');
 
 select ok(
   pg_temp.dv('unmatched-early', 'outcome') = 'pending_second_pass'
@@ -1895,6 +2111,102 @@ select ok(
   and pg_temp.dv('discard-archived', 'outcome') = 'not_found'
   and (select status = 'suggested' from app.message_drafts where id = pg_temp.du('dcomplete-10', 'draft_id')),
   'a draft of an archived Role is not found and stays as it was');
+
+-- SQL14: real correction receipts exclude their retained duplicate from new
+-- inputs, while legacy pinned source rows survive claim-time filtering.
+set local role provena_worker;
+select * from private.dead_letter_message_draft(pg_temp.du('dr-regen','job_id'));
+select pg_temp.reply(1,'source-fix-reply','Synthetic fresh question for a draft.',now());
+set local role provena_migrator;
+update app.messages set body_text = E' \t\n' || U&'\00A0\FEFF'
+where id = pg_temp.tid(701);
+-- A correction excludes even nonblank historical duplicate content.
+update app.messages set body_text = 'Retained historical duplicate.'
+where id = (select duplicate_id from tr_history_repair_args);
+set local role provena_web;
+insert into tr select 'source-request',to_jsonb(r) from private.request_message_draft(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),pg_temp.tid(14001),pg_temp.tid(900),
+ 'candidate_reply',null,null,null,null) r;
+set local role provena_migrator;
+select is(pg_temp.dv('source-request','outcome'),'created','normal Try again can request a corrected-history reply draft');
+select ok(not exists(select 1 from app.ai_run_sources source
+ where source.ai_run_id=pg_temp.du('source-request','ai_run_id')
+ and source.source_id in (pg_temp.tid(701),(select duplicate_id from tr_history_repair_args)))
+ and not (select input_manifest_json->'messageIds' @> to_jsonb(array[pg_temp.tid(701)])
+  or input_manifest_json->'messageIds' @> to_jsonb(array[(select duplicate_id from tr_history_repair_args)])
+  from app.ai_runs where id=pg_temp.du('source-request','ai_run_id')),
+ 'both new manifest and source rows omit whitespace-only and correction-marked messages');
+-- Explicit historical fixture: these two source rows model a pre-fix request
+-- (or a correction committed after that request), not a new command bypass.
+insert into app.ai_run_sources(ai_run_id,ordinal,source_type,source_id,content_checksum,source_label)
+select pg_temp.du('source-request','ai_run_id'),100+row_number() over()::int,'message',m.id,
+ pg_temp.sha(m.body_text),'thread' from app.messages m
+where m.id in (pg_temp.tid(701),(select duplicate_id from tr_history_repair_args));
+create temporary table draft_legacy_sources as select to_jsonb(s) value
+from app.ai_run_sources s where s.ai_run_id=pg_temp.du('source-request','ai_run_id');
+set local role provena_worker;
+insert into tr select 'source-claim',to_jsonb(c) from private.claim_message_draft(pg_temp.du('source-request','job_id')) c;
+set local role provena_migrator;
+select is(pg_temp.dv('source-claim','outcome'),'claimed','legacy bad nonlatest sources do not poison a claim');
+select ok(not exists(select 1 from jsonb_array_elements(pg_temp.d('source-claim')#>'{input_json,messages}') m
+ where m->>'body'='Retained historical duplicate.' or btrim(m->>'body',E' \t\n'||U&'\00A0\FEFF')='')
+ and (select count(*) from jsonb_array_elements(pg_temp.d('source-claim')#>'{input_json,messages}') m
+ where (m->>'isLatestReply')::boolean and m->>'body'='Synthetic fresh question for a draft.')=1,
+ 'legacy projection excludes unusable sources and retains the exact latest inbound');
+select ok(not exists((select value from draft_legacy_sources except
+ select to_jsonb(s) from app.ai_run_sources s where s.ai_run_id=pg_temp.du('source-request','ai_run_id'))
+ union all (select to_jsonb(s) from app.ai_run_sources s where s.ai_run_id=pg_temp.du('source-request','ai_run_id')
+ except select value from draft_legacy_sources)),
+ 'claim leaves every immutable legacy source row unchanged');
+set local role provena_worker;
+select * from private.fail_message_draft(pg_temp.du('source-request','job_id'),pg_temp.du('source-request','ai_run_id'),
+ pg_temp.du('source-claim','claim_token'),'provider_refused',false);
+set local role provena_web;
+insert into tr select 'source-before-blank',to_jsonb(r) from private.request_message_draft(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),pg_temp.tid(14002),pg_temp.tid(900),'candidate_reply',null,null,null,null) r;
+set local role provena_migrator;
+update app.messages set body_text=E' \t\n'||U&'\00A0\FEFF' where id=pg_temp.m('source-fix-reply');
+set local role provena_worker;
+insert into tr select 'source-blank-claim',to_jsonb(c) from private.claim_message_draft(pg_temp.du('source-before-blank','job_id')) c;
+set local role provena_migrator;
+select is(pg_temp.dv('source-blank-claim','outcome'),'input_unavailable','a pinned latest inbound becoming blank fails explicitly before AI');
+select ok((select j.status='failed' and j.error_code='message_draft_input_unavailable'
+ and r.status='failed' and r.claim_token is null and r.lease_expires_at is null
+ and a.status='failed' and a.error_code='message_draft_input_unavailable'
+ from app.message_draft_jobs j join app.job_runs r on r.id=j.job_run_id join app.ai_runs a on a.id=j.ai_run_id
+ where j.id=pg_temp.du('source-before-blank','job_id')),
+ 'unavailable input settles all job rows and releases the lease without retry poisoning');
+set local role provena_web;
+insert into tr select 'source-blank-request',to_jsonb(r) from private.request_message_draft(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),pg_temp.tid(14003),pg_temp.tid(900),'candidate_reply',null,null,null,null) r;
+set local role provena_migrator;
+select is(pg_temp.dv('source-blank-request','outcome'),'content_unavailable','blank latest reply refuses new intent instead of falling back to older content');
+select ok(not exists(select 1 from app.idempotency_records where idempotency_key=pg_temp.tid(14003)::text)
+ and exists(select 1 from app.ai_run_sources where ai_run_id=pg_temp.du('source-before-blank','ai_run_id')
+ and source_id=pg_temp.m('source-fix-reply')),
+ 'refusal writes no intent and failed legacy lineage remains present');
+-- Submission notes share the source predicate but may use a profile alone.
+insert into app.person_profile_snapshots(id,person_id,profile_schema_version,full_name,current_headline,
+ current_company_name,current_title,profile_json,content_checksum,observed_at)
+values(pg_temp.tid(14004),pg_temp.s(1,'person_id'),1,'Synthetic Person','Synthetic engineer',
+ 'Synthetic Company','Engineer','{"summary":{"value":"Builds software.","source":"fixture"}}',repeat('a',64),now());
+update app.ai_prompt_versions set activated_at=now() where capability='triage_submission_note' and version_number=1 and activated_at is null;
+set local role provena_web;
+insert into tr select 'source-note',to_jsonb(r) from private.request_message_draft(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),pg_temp.tid(14005),pg_temp.tid(900),'submission_note',null,null,null,null) r;
+set local role provena_migrator;
+select is(pg_temp.dv('source-note','outcome'),'created','submission drafting remains available with a profile and blank latest reply');
+select ok(not exists(select 1 from app.ai_run_sources where ai_run_id=pg_temp.du('source-note','ai_run_id')
+ and source_id=pg_temp.m('source-fix-reply')),'submission request excludes the blank candidate message');
+insert into app.ai_run_sources(ai_run_id,ordinal,source_type,source_id,content_checksum,source_label)
+values(pg_temp.du('source-note','ai_run_id'),100,'message',pg_temp.m('source-fix-reply'),pg_temp.sha('legacy'),'reply');
+set local role provena_worker;
+insert into tr select 'source-note-claim',to_jsonb(c) from private.claim_message_draft(pg_temp.du('source-note','job_id')) c;
+set local role provena_migrator;
+select ok(pg_temp.dv('source-note-claim','outcome')='claimed'
+ and not exists(select 1 from jsonb_array_elements_text(pg_temp.d('source-note-claim')#>'{input_json,candidateMessages}') body
+ where btrim(body,E' \t\n'||U&'\00A0\FEFF')=''),
+ 'submission claim filters legacy blank sources without losing available older content');
 
 select * from finish();
 rollback;

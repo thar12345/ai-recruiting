@@ -33,6 +33,7 @@ function sources(
       "Warp builds developer tooling and raised $18M in 2025.",
     ],
     salaryBand: ["220,000 to 260,000 USD"],
+    senderNames: ["Alex Morgan", "Jordan Lee"],
     ...overrides,
   };
 }
@@ -51,6 +52,77 @@ function step(
 }
 
 describe("campaign copy grounding", () => {
+  it.each([
+    "I'm Alex Morgan and we're hiring.",
+    "I’m Jordan Lee and we're hiring.",
+    "My name is Alex and we're hiring.",
+    "I'm reaching out about the role. My name is Jordan Lee.",
+  ])("refuses a fixed mailbox identity in machine copy: %s", (text) => {
+    expect(
+      groundCampaignCopyDraft([step(paragraph(text))], sources()),
+    ).toMatchObject({
+      ok: false,
+      violations: [{ code: "fixed_sender_identity", stepNumber: 1 }],
+    });
+  });
+
+  it.each([
+    "Best,\nAlex Morgan\nHead of Talent @ Warp",
+    "Kind regards,\nJordan Lee",
+    "Alex Morgan",
+    "Best, Alex Morgan",
+    "{sender_first_name}",
+  ])("refuses a terminal machine signature: %s", (signature) => {
+    expect(
+      groundCampaignCopyDraft(
+        [step(paragraph(`Would you like to talk?\n${signature}`))],
+        sources(),
+      ),
+    ).toMatchObject({
+      ok: false,
+      violations: [{ code: "sender_signature_in_body", stepNumber: 1 }],
+    });
+  });
+
+  it("detects a signature split across paragraphs, line breaks and link text", () => {
+    const model: CampaignBodyModel = [
+      ...paragraph("Would you like to talk?"),
+      {
+        kind: "paragraph",
+        children: [
+          { kind: "text", text: "Best," },
+          { kind: "break" },
+          {
+            kind: "link",
+            href: "https://warp.example",
+            children: [{ kind: "text", text: "Alex Morgan" }],
+          },
+          { kind: "break" },
+          { kind: "text", text: "Head of Talent @ Warp" },
+        ],
+      },
+    ];
+    expect(groundCampaignCopyDraft([step(model)], sources())).toMatchObject({
+      ok: false,
+      violations: [{ code: "sender_signature_in_body" }],
+    });
+  });
+
+  it.each([
+    "Hi {first_name}, I'm {sender_first_name}. Would you like to talk?",
+    "I'm reaching out about the role. Thanks for considering it.",
+    "Alex Morgan leads the team. Would you like to meet them?",
+    "This is Alex Morgan's team. Would you like to meet them?",
+    "The best candidates enjoy building tools. Is this interesting?",
+  ])(
+    "preserves variable introductions and ordinary grounded prose: %s",
+    (text) => {
+      expect(
+        groundCampaignCopyDraft([step(paragraph(text))], sources()),
+      ).toMatchObject({ ok: true });
+    },
+  );
+
   it("accepts copy whose every claim the sources carry", () => {
     const result = groundCampaignCopyDraft(
       [

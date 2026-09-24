@@ -3,7 +3,7 @@
  * or the drafting agent wrote it (`architecture.md` §3.5, §3.7).
  *
  * A reply is plain text. Markup and entities are refused rather than stripped
- * because Instantly would send them literally, and a `{token}` is refused
+ * because the editor accepts plain text, and a `{token}` is refused
  * because nothing substitutes variables in a reply. The sender's closing is not
  * part of the text; the worker composes it at send time.
  *
@@ -66,14 +66,16 @@ const inertElement = /<(script|style)\b[^<>]*>[\s\S]*?<\/\1>/giu;
  * with every run of whitespace reduced to a single space.
  *
  * Instantly does not return a reply as it was submitted. `POST
- * /api/v2/emails/reply` is given `body.text`, and the listing returns only
+ * /api/v2/emails/reply` historically received only `body.text`, and the listing returned
  * `body.html`, re-wrapped as a whole document — `<!DOCTYPE
  * html><html><head><meta charset><title>Re: {subject}</title></head><body>…` —
  * with submitted blank lines flattened to a single space. A live spike against
  * the provider proved that shape on 2026-09-17. So the `<head>` is dropped
  * before tags are stripped, or the subject would leak into the body; a tag
  * becomes a space rather than nothing; and line structure cannot be part of the
- * key, because the provider does not preserve it.
+ * key, because historical deliveries did not preserve it. New sends also carry
+ * escaped `body.html` with explicit breaks, while matching remains compatible
+ * with both historical flattened replies and formatted replies.
  *
  * Both readers of a sent reply compare by this one function: the product's
  * `settleAmbiguousTriageReplySends` and the owner-run reply spike's
@@ -83,7 +85,7 @@ export function normalizeTriageReplyBodyForMatch(value: string): string {
   let text = value
     .replaceAll(headElement, " ")
     .replaceAll(inertElement, " ")
-    .replaceAll(/<[^<>]*>/gu, " ");
+    .replaceAll(/<\/?[\p{L}!?][^<>]*>/gu, " ");
   for (const [pattern, replacement] of htmlEntities) {
     text = text.replaceAll(pattern, replacement);
   }

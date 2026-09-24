@@ -191,6 +191,13 @@ describe("reading a Role's sequence", () => {
 });
 
 describe("preparing a sequence for storage", () => {
+  it("leaves manually supplied identity and closing review to the composed preview", () => {
+    const prepared = prepareCampaignSequence(sanitizer(), [
+      { ...twoSteps[0]!, body: "I'm Alex Morgan. Best, Alex Morgan" },
+      twoSteps[1]!,
+    ]);
+    expect(prepared.ok).toBe(true);
+  });
   it("stores the sanitised body and only the first step's subject", () => {
     const prepared = prepareCampaignSequence(sanitizer(), twoSteps);
     expect(prepared).toEqual({

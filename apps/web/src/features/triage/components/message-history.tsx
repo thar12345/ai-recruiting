@@ -13,6 +13,16 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
+import {
+  campaignBodyContent,
+  campaignBodyClassName,
+} from "@/features/outreach/components/campaign-body-content";
+import { cn } from "@/lib/utils";
+import type {
+  TriageMessageBodies,
+  TriageMessageBodyView,
+} from "../message-body-view";
+
 type Translate = ReturnType<typeof useTranslations<"Product.Triage">>;
 type Format = ReturnType<typeof useFormatter>;
 
@@ -134,7 +144,13 @@ function recipientLine(
     : t("messages.recipientNoStep", { name });
 }
 
-function MessageBody({ message }: { message: TriageThreadMessage }) {
+function MessageBody({
+  message,
+  bodyView,
+}: {
+  message: TriageThreadMessage;
+  bodyView: TriageMessageBodyView | undefined;
+}) {
   const t = useTranslations("Product.Triage");
   const [showQuoted, setShowQuoted] = useState(false);
   const quotedId = useId();
@@ -143,6 +159,13 @@ function MessageBody({ message }: { message: TriageThreadMessage }) {
       <p className="type-body text-muted-foreground">
         {t("messages.bodyUnavailable")}
       </p>
+    );
+  }
+  if (bodyView !== undefined) {
+    return (
+      <div className={cn("type-body break-words", campaignBodyClassName)}>
+        {campaignBodyContent(bodyView.model)}
+      </div>
     );
   }
   const { quoted, visible } = splitTriageQuotedText(message.body);
@@ -179,11 +202,13 @@ function MessageItem({
   collapsible,
   isNew,
   message,
+  bodyView,
   thread,
 }: {
   collapsible: boolean;
   isNew: boolean;
   message: TriageThreadMessage;
+  bodyView: TriageMessageBodyView | undefined;
   thread: TriageThreadView;
 }) {
   const t = useTranslations("Product.Triage");
@@ -203,7 +228,11 @@ function MessageItem({
   const recipient = recipientLine(message, thread, t);
 
   if (collapsible && !expanded) {
-    const snippet = (message.body ?? t("messages.bodyUnavailable"))
+    const snippet = (
+      bodyView?.text ??
+      message.body ??
+      t("messages.bodyUnavailable")
+    )
       .replace(/\s+/gu, " ")
       .trim()
       .slice(0, collapsedSnippetLength);
@@ -256,7 +285,7 @@ function MessageItem({
         {recipient === null ? null : (
           <p className="type-caption text-muted-foreground">{recipient}</p>
         )}
-        <MessageBody message={message} />
+        <MessageBody message={message} bodyView={bodyView} />
       </div>
     </article>
   );
@@ -284,7 +313,13 @@ export function ThreadScrollBody({ children }: { children: ReactNode }) {
   );
 }
 
-export function MessageHistory({ thread }: { thread: TriageThreadView }) {
+export function MessageHistory({
+  thread,
+  messageBodies = {},
+}: {
+  thread: TriageThreadView;
+  messageBodies?: TriageMessageBodies;
+}) {
   const t = useTranslations("Product.Triage");
   const format = useFormatter();
   const lastMessageRef = useRef<HTMLLIElement>(null);
@@ -349,6 +384,7 @@ export function MessageHistory({ thread }: { thread: TriageThreadView }) {
               collapsible={collapsible.has(message.messageId)}
               isNew={!initialMessageIds.has(message.messageId)}
               message={message}
+              bodyView={messageBodies[message.messageId]}
               thread={thread}
             />
           </li>

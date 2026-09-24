@@ -270,6 +270,20 @@ $$;
 -- withdrawal while waiting, and a second submission after it. Slot 4:
 -- withdrawal while the card is going up. Slot 5: lease fencing.
 select pg_temp.slot(slot) from pg_catalog.generate_series(1, 5) as slot;
+-- The merged Sending contract requires a fresh provider account identity
+-- observation before any Triage reply, including a client intro, can queue.
+set local role provena_worker;
+select private.record_sending_inbox_provisioned(inbox_id, mailbox_address) from ts;
+set local role provena_migrator;
+create temporary table slack_intro_identity_fixture as
+ select id, identity_revision, provider_mapping_id, email::text, first_name, last_name
+ from app.sending_inboxes where id in (select inbox_id from ts);
+grant select on slack_intro_identity_fixture to provena_worker;
+set local role provena_worker;
+select private.record_sending_mailbox_identity_observation(id, identity_revision,
+  provider_mapping_id, email, first_name, last_name, clock_timestamp())
+from slack_intro_identity_fixture;
+set local role provena_migrator;
 set constraints all immediate;
 set constraints all deferred;
 insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,

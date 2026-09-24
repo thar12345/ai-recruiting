@@ -10,6 +10,18 @@ import type {
   SyncMailboxCandidate,
 } from "@provena/application";
 
+const scopedSendingTransitionKinds = [
+  "launch",
+  "join",
+  "pause",
+  "resume",
+  "resume_sends",
+  "authorize_day",
+  "halt",
+] as const;
+type ScopedSendingTransitionKind =
+  (typeof scopedSendingTransitionKinds)[number];
+
 /** Protected identifiers, never event-controlled permission. Scope content stays
  * private to the worker; it is not a log/event payload. */
 export type ScopedSendingWork =
@@ -25,7 +37,7 @@ export type ScopedSendingWork =
         transitionId: string;
         outboxEventId: string;
         correlationId: string;
-        kind: "launch" | "join" | "pause" | "resume";
+        kind: ScopedSendingTransitionKind;
       }>[];
     }>
   | Readonly<{ outcome: "unavailable" }>;
@@ -133,6 +145,9 @@ export interface ScopedSendingDatabaseStore {
   ): Promise<
     readonly Readonly<{ providerCampaignId: string; transitionId: string }>[]
   >;
+  restoreExpiredScopedSendingCalendar(
+    grantId: string,
+  ): Promise<"restored" | "replayed" | "not_due" | "conflict">;
   listScopedSendingStops(
     input: Readonly<{
       grantId: string;
@@ -298,7 +313,7 @@ export function createScopedSendingRepository(
       return rows(
         await execute`select sending_inbox_id as "sendingInboxId",sending_domain_id as "sendingDomainId",email,
         first_name as "firstName",last_name as "lastName",title,warmup_status as "warmupStatus",has_sent as "hasSent",
-        provider_mapping_id as "providerMappingId",last_health_sync_at as "lastHealthSyncAt"
+        identity_revision::text as "identityRevision",provider_mapping_id as "providerMappingId",last_health_sync_at as "lastHealthSyncAt"
         from private.list_scoped_sending_sync_mailboxes(${input.grantId}::uuid,${input.providerCredentialSha256})`,
       ).map((r) => {
         if (
@@ -307,6 +322,7 @@ export function createScopedSendingRepository(
         )
           throw invalid();
         return {
+          identityRevision: text(r.identityRevision),
           sendingInboxId: uuid(r.sendingInboxId),
           sendingDomainId: uuid(r.sendingDomainId),
           email: text(r.email),
@@ -389,7 +405,7 @@ export function createScopedSendingRepository(
         r.grantId !== input.grantId ||
         !Array.isArray(r.memberIds) ||
         r.memberIds.length < 1 ||
-        r.memberIds.length > 3 ||
+        r.memberIds.length > 4 ||
         !Array.isArray(r.pendingTransitions) ||
         (r.currentDay !== null &&
           (typeof r.currentDay !== "string" ||
@@ -408,13 +424,13 @@ export function createScopedSendingRepository(
         currentDay: r.currentDay as string | null,
         pendingTransitions: r.pendingTransitions.map((v) => {
           const t = object(v);
-          if (!["launch", "join", "pause", "resume"].includes(String(t.kind)))
+          if (!scopedSendingTransitionKinds.some((kind) => kind === t.kind))
             throw invalid();
           return {
             transitionId: uuid(t.transitionId),
             outboxEventId: uuid(t.outboxEventId),
             correlationId: uuid(t.correlationId),
-            kind: t.kind as "launch" | "join" | "pause" | "resume",
+            kind: t.kind as ScopedSendingTransitionKind,
           };
         }),
       };
@@ -432,7 +448,7 @@ export function createScopedSendingRepository(
         !/^[a-f0-9]{64}$/u.test(r.payloadSha256) ||
         !Array.isArray(r.members) ||
         r.members.length < 1 ||
-        r.members.length > 3
+        r.members.length > 4
       )
         throw invalid();
       const members = r.members.map((v) => {
@@ -520,6 +536,20 @@ export function createScopedSendingRepository(
         providerCampaignId: uuid(r.providerCampaignId),
         transitionId: uuid(r.transitionId),
       }));
+    },
+    async restoreExpiredScopedSendingCalendar(grantId) {
+      uuid(grantId);
+      const r = result(
+        await execute`select private.restore_expired_scoped_sending_calendar(${grantId}::uuid) as value`,
+      );
+      if (
+        r.schemaVersion !== 1 ||
+        !["restored", "replayed", "not_due", "conflict"].includes(
+          String(r.outcome),
+        )
+      )
+        throw invalid();
+      return r.outcome as "restored" | "replayed" | "not_due" | "conflict";
     },
     async listScopedSendingStops(input) {
       uuid(input.grantId);

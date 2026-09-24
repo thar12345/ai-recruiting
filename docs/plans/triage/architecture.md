@@ -605,6 +605,17 @@ when null; state pill by the §B priority table; "reopened" when
 `reopened_at > handled_at` or the thread is `unread` with a non-null
 `close_outcome` history.
 
+**2026-09-22 product-owner amendment:** before deriving visible categories,
+`private.triage_conversation_is_visible` applies the same latest-reply predicate
+to inbox rows, tab counts and the navigation badge. An unmatched conversation,
+a latest reply with an existing label, or a latest classification in `failed`,
+`not_enabled` or `awaiting_content` remains visible. An unlabelled
+`not_requested`/`requested` reply stays hidden, including the intake interval
+before any job exists and the entire queued/running classification period.
+Failures keep the existing reason and Retry/manual-label path. The helper is
+internal-only; active-Member checks, scoping, pagination and direct thread reads
+keep their existing contracts.
+
 #### Reads (all `provena_web`, active-pair-checked)
 
 Migration 1 ships four reads — inbox, counts, badge and thread — each
@@ -828,7 +839,11 @@ Trigger the new event; `concurrency: [{limit: 4}, {key:
 the send. Step 2 (`send`, **outside any transaction**): `executeProviderEffect`
 with effect name `instantly_email_reply`, subject = send id, `perform` =
 adapter `replyToEmail({ eaccount: mailbox address, replyToUuid, subject, bodyText })`
-over `client.emails.replyTo`, deadline 10 s. Step 3 (`settle`): on
+over `client.emails.replyTo`, deadline 10 s. The adapter sends both the unchanged
+plain-text body and an HTML alternative built by escaping that text and replacing
+newlines with `<br/>`. This preserves blank lines and the composed closing in
+delivered mail; a text-only request was observed to arrive flattened at Gmail.
+The editor and stored receipt remain plain text. Step 3 (`settle`): on
 `accepted` record sent with the returned email id and thread id; on `rejected`
 settle failed with the code; on `ambiguous` settle ambiguous and raise
 `provider_failure` task `triage_reply_send_ambiguous:<sendId>`, which the

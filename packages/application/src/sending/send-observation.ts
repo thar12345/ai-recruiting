@@ -34,7 +34,8 @@ export type SendConfirmationOutcome =
   | "duplicate"
   | "not_found"
   | "observation_mismatch"
-  | "recorded";
+  | "recorded"
+  | "triage_reply_pending";
 
 export type SequenceCompletionOutcome =
   | "already_completed"
@@ -288,6 +289,8 @@ export function createSendConfirmationHandler(
             result.sendingDay !== plan.value.sendingDay
             ? rejected("sending_send_day_disagreement", true)
             : applied;
+        case "triage_reply_pending":
+          return rejected("sending_triage_reply_pending", false);
         case "attribution_conflict":
         case "observation_mismatch":
           // The evidence and the row disagree. A retry re-reads the same rows

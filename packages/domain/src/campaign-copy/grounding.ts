@@ -26,6 +26,8 @@
  * A money figure is the one place the two meet. A currency amount is refused
  * unless the sources carry that exact figure -- so a Company Brain's funding
  * round survives quotation and an invented salary does not.
+ * Machine drafts also reject explicit fixed mailbox-name introductions and
+ * terminal signatures; manual sequence saves retain their preview-based policy.
  */
 
 import type { CampaignBodyInline, CampaignBodyModel } from "./body.ts";
@@ -54,6 +56,8 @@ export type CampaignCopyDraftSources = Readonly<{
   knownText: readonly string[];
   /** `salary_band` item texts, which must not appear however they are phrased. */
   salaryBand: readonly string[];
+  /** Exact current mailbox names, separated from general grounding sources. */
+  senderNames: readonly string[];
 }>;
 
 /** One drafted step, after the shared sanitiser has accepted it. */
@@ -85,6 +89,10 @@ export type CampaignCopyGroundingViolation =
   | Readonly<{
       code: "recipient_knowledge_claimed";
       phrase: string;
+      stepNumber: number;
+    }>
+  | Readonly<{
+      code: "fixed_sender_identity" | "sender_signature_in_body";
       stepNumber: number;
     }>;
 
@@ -134,6 +142,82 @@ function passages(step: CampaignCopyDraftedStep): readonly string[] {
       : [inlineText(block.children)],
   );
   return step.subject === null ? blocks : [step.subject, ...blocks];
+}
+
+/** Preserve paragraph/br boundaries so a signature cannot hide in markup. */
+function bodyLines(step: CampaignCopyDraftedStep): readonly string[] {
+  const lines = (nodes: readonly CampaignBodyInline[]): string =>
+    nodes
+      .map((node): string =>
+        node.kind === "break"
+          ? "\n"
+          : node.kind === "link"
+            ? lines(node.children)
+            : node.text,
+      )
+      .join("");
+  return step.model
+    .flatMap((block) =>
+      block.kind === "list"
+        ? block.items.map((item) => lines(item.children))
+        : [lines(block.children)],
+    )
+    .flatMap((text) => text.split("\n"))
+    .map((text) => text.trim())
+    .filter((text) => text.length > 0);
+}
+
+/** Machine drafts only. Manual copy still relies on the composed preview. */
+function senderViolations(
+  step: CampaignCopyDraftedStep,
+  senderNames: readonly string[],
+): readonly CampaignCopyGroundingViolation[] {
+  const names = senderNames.flatMap((name) => {
+    const normalized = normalizeGroundingText(name);
+    return normalized === "" ? [] : [normalized, normalized.split(" ")[0]!];
+  });
+  const lines = bodyLines(step);
+  const normalizedBody = normalizeGroundingText(lines.join(" "));
+  const introductions = normalizedBody.matchAll(/\b(?:i am|i m|my name is) /gu);
+  const fixedIdentity = [...introductions].some((match) => {
+    const following = normalizedBody.slice(match.index + match[0].length);
+    return names.some(
+      (name) => following === name || following.startsWith(`${name} `),
+    );
+  });
+  const signature = lines.slice(-3).some((line) => {
+    const normalized = normalizeGroundingText(line);
+    const signOffName = normalized.replace(
+      /^(?:best regards|kind regards|best|regards|sincerely|cheers|thanks|thank you) /u,
+      "",
+    );
+    return (
+      /^(?:best|best regards|kind regards|regards|sincerely|cheers|thanks|thank you)$/u.test(
+        normalized,
+      ) ||
+      names.includes(normalized) ||
+      (signOffName !== normalized && names.includes(signOffName)) ||
+      /^\{sender_(?:first_name|title)\}[,.]?$/u.test(line)
+    );
+  });
+  return [
+    ...(fixedIdentity
+      ? [
+          {
+            code: "fixed_sender_identity" as const,
+            stepNumber: step.stepNumber,
+          },
+        ]
+      : []),
+    ...(signature
+      ? [
+          {
+            code: "sender_signature_in_body" as const,
+            stepNumber: step.stepNumber,
+          },
+        ]
+      : []),
+  ];
 }
 
 /**
@@ -192,7 +276,9 @@ function collectViolations(
   knownText: string,
   bannedNumerals: readonly string[],
 ): readonly CampaignCopyGroundingViolation[] {
-  const violations: CampaignCopyGroundingViolation[] = [];
+  const violations: CampaignCopyGroundingViolation[] = [
+    ...senderViolations(step, sources.senderNames),
+  ];
   const { stepNumber } = step;
 
   for (const href of step.links) {

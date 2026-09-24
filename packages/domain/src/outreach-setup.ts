@@ -145,6 +145,7 @@ export type SendingInboxSnapshot = Readonly<{
    * word.
    */
   healthStatus: string;
+  identityStatus: "pending" | "verified" | "mismatch";
   /**
    * True once `app.messages` records mail sent from this mailbox. The person
    * it sends as is then a matter of record and cannot be corrected, because
@@ -202,6 +203,7 @@ export type CampaignLaunchGate =
   | "inbox_unusable"
   | "published_members"
   | "sending_inbox"
+  | "sender_identity"
   | "sequence_version"
   | "warmup_health"
   | "warmup_health_unknown"
@@ -211,6 +213,7 @@ export type CampaignLaunchGate =
 export const campaignLaunchGates = Object.freeze([
   "sequence_version",
   "sending_inbox",
+  "sender_identity",
   "warmup_not_started",
   "warmup_time_floor",
   "warmup_health_unknown",
@@ -343,7 +346,8 @@ export function evaluateSendingInbox(
     effectiveDailyCap: policy.inboxDailySendCap,
     gate,
     inbox,
-    sendable: gate.ready && reason === null,
+    sendable:
+      gate.ready && reason === null && inbox.identityStatus === "verified",
     unusableReason: reason,
   });
 }
@@ -506,6 +510,9 @@ export function evaluateCampaignLaunch(
     }
     if (input.inbox.unusableReason !== null) {
       unmet.push("inbox_unusable");
+    }
+    if (input.inbox.inbox.identityStatus !== "verified") {
+      unmet.push("sender_identity");
     }
   }
 

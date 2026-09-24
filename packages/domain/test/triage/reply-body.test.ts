@@ -84,6 +84,23 @@ describe("normalizeTriageReplyBodyForMatch", () => {
     );
   });
 
+  it("matches escaped transport HTML without discarding valid literal angle brackets", () => {
+    const plain =
+      "R&D uses < and >; \"quoted\" & 'literal'.\n\nSam Lee\nHead of Talent @ Warp";
+    const html =
+      "R&amp;D uses &lt; and &gt;; &quot;quoted&quot; &amp; &#39;literal&#39;.<br/><br/>Sam Lee<br/>Head of Talent @ Warp";
+    expect(sanitizeTriageReplyBody(plain).ok).toBe(true);
+    expect(normalizeTriageReplyBodyForMatch(html)).toBe(
+      normalizeTriageReplyBodyForMatch(plain),
+    );
+    expect(normalizeTriageReplyBodyForMatch(html)).not.toBe(
+      normalizeTriageReplyBodyForMatch(plain.replace("< and >", "")),
+    );
+    expect(normalizeTriageReplyBodyForMatch("Value <3 and >1.")).toBe(
+      "Value <3 and >1.",
+    );
+  });
+
   it("keeps a different body different", () => {
     expect(normalizeTriageReplyBodyForMatch(storedByInstantly)).not.toBe(
       normalizeTriageReplyBodyForMatch(

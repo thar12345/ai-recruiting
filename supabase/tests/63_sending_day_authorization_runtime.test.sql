@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260923160000',
-  'the database head includes Slack intro send contracts after delivery recovery and sourcing activation and scoring'
+  '20260923210000',
+  'the combined head includes Sending, Triage, Candidate Review, Sourcing, Slack intro send and the reconciled runtime floor'
 );
 
 select is(
@@ -130,6 +130,11 @@ insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email
   (pg_temp.s7(61),pg_temp.s7(51),pg_temp.s7(21),'sender',
     'sender@snd07.example'::extensions.citext,'Synthetic','Sender','Recruiter','ready',true,
     timestamptz '2026-08-01 00:00:00+00',99,pg_temp.s7(41),30);
+-- Synthetic matching account proof, independent from this lane's day clock.
+set local role provena_worker;
+select private.record_sending_inbox_provisioned(pg_temp.s7(61),'sender@snd07.example');
+set local role provena_migrator;
+select private.record_sending_mailbox_identity_observation(i.id,i.identity_revision,i.provider_mapping_id,i.email::text,i.first_name,i.last_name,clock_timestamp()) from app.sending_inboxes i where i.id=pg_temp.s7(61);
 insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
   (pg_temp.s7(71),pg_temp.s7(21),pg_temp.s7(31),pg_temp.s7(11));
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,
