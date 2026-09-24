@@ -18,7 +18,7 @@
 -- is the generic outbox dispatcher's write, and a publication time in the past
 -- is time passing.
 begin;
-select plan(182);
+select plan(196);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -1954,6 +1954,112 @@ select ok(
   'the classifier''s disagreement is still recorded as a label event');
 
 -- ---------------------------------------------------------------------------
+-- SQL15: publication failure is produced by the generic fenced dispatcher,
+-- then consumed only by Triage's ordinary per-reply recovery hook.
+set local role provena_worker;
+select pg_temp.reply(14,'pub-terminal','Synthetic publication recovery.',false,now());
+select pg_temp.reply(15,'pub-live','Synthetic live classifier.',false,now());
+select pg_temp.reply(16,'pub-retry','Synthetic retryable publication.',false,now());
+select pg_temp.reply(17,'pub-manual','Synthetic Member-label race.',false,now());
+select pg_temp.reply(18,'pub-expired','Synthetic expired classifier.',false,now());
+insert into tr select 'pub-accept:'||label,to_jsonb(a)
+from unnest(array['pub-terminal','pub-live','pub-retry','pub-manual','pub-expired']) label
+cross join lateral private.accept_reply_handoff(pg_temp.m(label),null,true,now(),pg_temp.tid(900)) a;
+set local role provena_migrator;
+create temporary table publication_cases as
+select label,m.message_id,j.id job_id,j.ai_run_id,r.workflow_outbox_event_id as outbox_event_id
+from tm m join app.reply_classification_jobs j on j.active_message_id=m.message_id
+join app.job_runs r on r.id=j.job_run_id where label like 'pub-%';
+grant select on publication_cases to provena_worker,provena_web;
+select is((select count(*)::int from publication_cases),5,'all publication cases begin with real pending classification intent');
+select ok(not exists(select 1 from publication_cases c where private.triage_conversation_is_visible(pg_temp.conv(c.message_id))),
+ 'healthy pending classifications remain hidden');
+-- Prior synthetic publications are delayed so the next bounded dispatch batch
+-- actually includes these five new events; immutable intent is untouched.
+update app.outbox_events set available_at=now()+interval '1 hour'
+where event_type='provena/triage-classification.run.requested.v1' and status='pending'
+ and id not in(select outbox_event_id from publication_cases);
+set local role provena_worker;
+create temporary table publication_claims as select * from private.claim_outbox_events(
+ 50,300,'triage-publication-fixture',pg_temp.tid(15000),array['provena/triage-classification.run.requested.v1']);
+insert into tr select 'pub-fail:'||c.label,jsonb_build_object('outcome',f.outcome)
+from publication_cases c join publication_claims claim on claim.id=c.outbox_event_id
+cross join lateral private.fail_outbox_event(claim.id,claim.returned_claim_token,'publication_rejected',now(),
+ claim.attempt_count+1,case when c.label='pub-retry' then 'retry' else 'dead_letter' end,
+ case when c.label='pub-retry' then now()+interval '1 minute' end,
+ case when c.label='pub-retry' then null else 'outbox_permanent_failure' end) f;
+insert into tr select 'pub-live-claim',to_jsonb(c) from private.claim_reply_classification(
+ (select job_id from publication_cases where label='pub-live')) c;
+insert into tr select 'pub-expired-claim',to_jsonb(c) from private.claim_reply_classification(
+ (select job_id from publication_cases where label='pub-expired')) c;
+set local role provena_migrator;
+select ok((select count(*)=5 and bool_and(doc->>'outcome'='finalized') from tr where label like 'pub-fail:%'),
+ 'canonical dispatcher finalizes terminal and retryable publication cases');
+-- Time passing, the one non-command operand for expired-claim recovery.
+update app.job_runs set lease_expires_at=now()-interval '1 second'
+where id=(select job_run_id from app.reply_classification_jobs where id=(select job_id from publication_cases where label='pub-expired'));
+select pg_temp.keep_thread('pub-manual-thread',pg_temp.conv(pg_temp.m('pub-manual')));
+set local role provena_web;
+insert into tr select 'pub-manual-label',to_jsonb(r) from private.relabel_triage_thread(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('pub-manual-thread'),pg_temp.kn('pub-manual-thread'),
+ pg_temp.tid(15001),pg_temp.tid(900),'other') r;
+set local role provena_migrator;
+create temporary table publication_original as
+select c.label,to_jsonb(e) event,(select jsonb_agg(to_jsonb(s) order by ordinal) from app.ai_run_sources s where s.ai_run_id=c.ai_run_id) sources
+from publication_cases c join app.outbox_events e on e.id=c.outbox_event_id;
+set local role provena_worker;
+insert into tr select 'pub-due',coalesce(jsonb_agg(jsonb_build_object('message_id',d.message_id)),'[]') from private.list_replies_due_for_classification(50,false) d;
+insert into tr select 'pub-live-recover',to_jsonb(r) from private.request_reply_classification_for_content(
+ pg_temp.m('pub-live'),false,pg_temp.tid(900)) r;
+insert into tr select 'pub-recover:'||c.label,to_jsonb(r) from publication_cases c
+cross join lateral private.request_reply_classification_for_content(c.message_id,false,pg_temp.tid(900)) r
+where c.label in ('pub-terminal','pub-manual','pub-expired');
+-- A duplicate/stale sweep call must not become a paid automatic retry.
+insert into tr select 'pub-terminal-replay',to_jsonb(r) from private.request_reply_classification_for_content(
+ pg_temp.m('pub-terminal'),true,pg_temp.tid(900)) r;
+insert into tr select 'pub-late-old',to_jsonb(c) from private.claim_reply_classification(
+ (select job_id from publication_cases where label='pub-terminal')) c;
+set local role provena_migrator;
+select ok((select count(*)=3 from jsonb_array_elements(pg_temp.d('pub-due')) d
+ where d->>'message_id' in (pg_temp.m('pub-terminal')::text,pg_temp.m('pub-manual')::text,pg_temp.m('pub-expired')::text))
+ and not exists(select 1 from jsonb_array_elements(pg_temp.d('pub-due')) d
+ where d->>'message_id' in (pg_temp.m('pub-live')::text,pg_temp.m('pub-retry')::text)),
+ 'due recovery includes terminal pending and expired jobs regardless of gate/manual label, never a live claim or delayed retry');
+select is(pg_temp.dv('pub-live-recover','outcome'),'classification_in_progress','recovery cannot steal an already claimed live lease');
+select ok((select count(*)=3 and bool_and(doc->>'outcome'='publication_failed') from tr where label like 'pub-recover:%'),
+ 'normal content/recovery hook settles all three eligible jobs without asking for AI');
+select is(pg_temp.dv('pub-terminal-replay','outcome'),'publication_failed','a stale second sweep replays recovery without a new job');
+select is(pg_temp.dv('pub-late-old','outcome'),'stale','late old event cannot reclaim terminalized classification');
+select ok((select count(*)=5 from app.reply_classification_jobs j join publication_cases c on c.message_id=j.message_id)
+ and (select count(*)=3 from app.reply_classification_jobs j join publication_cases c on c.job_id=j.id
+ where j.status='dead_lettered' and j.active_message_id is null),
+ 'recovery frees only terminal jobs and creates no successor');
+select ok((select classification_state='failed' and classification_error_code='workflow_retries_exhausted'
+ from app.replies where message_id=pg_temp.m('pub-terminal'))
+ and private.triage_conversation_is_visible(pg_temp.conv(pg_temp.m('pub-terminal'))),
+ 'exhausted publication becomes an explicit visible classification failure');
+select ok((select current_label='other' and current_label_source='member'
+ from app.replies where message_id=pg_temp.m('pub-manual')),
+ 'terminalizing publication preserves the Member label');
+select ok(not exists(select 1 from publication_original o join publication_cases c using(label)
+ join app.outbox_events e on e.id=c.outbox_event_id
+ where o.event is distinct from to_jsonb(e) or o.sources is distinct from
+ (select jsonb_agg(to_jsonb(s) order by ordinal) from app.ai_run_sources s where s.ai_run_id=c.ai_run_id)),
+ 'original outbox failures and immutable source history remain byte-for-byte unchanged');
+set local role provena_worker;
+insert into tr select 'pub-live-complete',to_jsonb(r) from private.complete_reply_classification(
+ (select job_id from publication_cases where label='pub-live'),(select ai_run_id from publication_cases where label='pub-live'),
+ (pg_temp.dv('pub-live-claim','claim_token'))::uuid,'interested','Synthetic grounded interest.',1,1,0) r;
+set local role provena_web;
+insert into tr select 'pub-human-retry',to_jsonb(r) from private.request_reply_classification(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.m('pub-terminal'),true,pg_temp.tid(900)) r;
+set local role provena_migrator;
+select is(pg_temp.dv('pub-live-complete','outcome'),'completed','the protected live claimant can finish after recovery refuses it');
+select ok(pg_temp.dv('pub-human-retry','outcome')='requested'
+ and (pg_temp.dv('pub-human-retry','job_id'))::uuid<>(select job_id from publication_cases where label='pub-terminal')
+ and not private.triage_conversation_is_visible(pg_temp.conv(pg_temp.m('pub-terminal'))),
+ 'only normal Member Classify again creates a fresh successor and restores pending visibility');
+
 -- Commands refuse a thread whose Role is archived or whose Company is not
 -- active; the reads still load it
 -- ---------------------------------------------------------------------------

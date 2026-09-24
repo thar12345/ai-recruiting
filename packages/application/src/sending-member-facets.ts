@@ -1,3 +1,7 @@
+import {
+  replyClassificationStates,
+  type ReplyClassificationState,
+} from "@provena/domain";
 import type {
   CampaignMemberSendingFacetRead,
   CampaignMemberSendingSummaryRow,
@@ -60,6 +64,7 @@ export type SendingMemberReply = Readonly<{
   matchStatus: KnownOrUnknown<"matched" | "unmatched" | "manually_matched">;
   triageStatus: KnownOrUnknown<"unread" | "open" | "handled" | "manual">;
   handoffState: KnownOrUnknown<"pending" | "accepted" | "failed"> | null;
+  classificationState?: KnownOrUnknown<ReplyClassificationState>;
   receivedAt: string;
 }>;
 /**
@@ -330,6 +335,9 @@ function parseReply(value: unknown): SendingMemberReply | null {
       "triageStatus",
       "receivedAt",
       "handoffState",
+      ...(Object.hasOwn(item, "classificationState")
+        ? ["classificationState"]
+        : []),
     ]) ||
     !uuid(item.messageId) ||
     !timestamp(item.receivedAt)
@@ -349,15 +357,20 @@ function parseReply(value: unknown): SendingMemberReply | null {
   const handoffState = nullable(item.handoffState, (state) =>
     enumValue(state, ["pending", "accepted", "failed"] as const),
   );
+  const classificationState = Object.hasOwn(item, "classificationState")
+    ? enumValue(item.classificationState, replyClassificationStates)
+    : undefined;
   return matchStatus === null ||
     triageStatus === null ||
-    (item.handoffState !== null && handoffState === null)
+    (item.handoffState !== null && handoffState === null) ||
+    classificationState === null
     ? null
     : Object.freeze({
         messageId: item.messageId,
         matchStatus,
         triageStatus,
         handoffState,
+        ...(classificationState === undefined ? {} : { classificationState }),
         receivedAt: item.receivedAt,
       });
 }

@@ -70,6 +70,9 @@ vi.mock("@/features/triage/components/triage-refresher", () => ({
   useTriageRefresher: () => refresher,
 }));
 
+vi.mock("server-only", () => ({}));
+import { toTriageMessageBodies } from "../message-body-data";
+
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import type { RefreshTriageThreadActionState } from "../triage-action-state";
@@ -2442,5 +2445,100 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
     expect(replyButton()).toHaveAttribute("aria-disabled", "true");
     expect(replyButton()).toHaveAccessibleDescription(reason);
     expect(within(decisions()).getByText(reason)).toBeVisible();
+  });
+});
+
+describe("stored sequence HTML presentation", () => {
+  function renderedBodies(messages: readonly TriageThreadMessage[]) {
+    const stored = thread({}, { messages });
+    return renderPane({
+      status: "ready",
+      view: {
+        ...toTriageThreadView(stored, generatedAt),
+        messageBodies: toTriageMessageBodies(stored.messages),
+      },
+    });
+  }
+
+  it("renders real sanitized paragraphs, lists and links while retaining plain quoted replies", () => {
+    const body =
+      '<p>Hello Dana<br><br>Welcome.</p><p>Read <a href="https://example.test/role">the role</a>.</p><ul><li>First detail</li><li>Second detail</li></ul>';
+    const sequence = message({ body });
+    const { container } = renderedBodies([sequence, reply]);
+    expect(screen.getByRole("link", { name: "the role" })).toHaveAttribute(
+      "href",
+      "https://example.test/role",
+    );
+    expect(screen.getByText("First detail").closest("li")).not.toBeNull();
+    expect(
+      screen.getByText("Welcome.", { exact: false }).closest("p"),
+    ).not.toBeNull();
+    expect(
+      screen
+        .getByText("Welcome.", { exact: false })
+        .closest("p")
+        ?.querySelectorAll("br"),
+    ).toHaveLength(2);
+    expect(container.textContent).not.toContain("<p>");
+    expect(
+      screen.getByRole("button", { name: "Show quoted text" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(sequence.body).toBe(body);
+  });
+
+  it("preserves literal blank lines and single-line closings in plain replies", () => {
+    const body = "Hello Sarah,\n\nYes, interested.\n\nThanks\nDana";
+    const { container } = renderedBodies([message(), { ...reply, body }]);
+    const paragraph = Array.from(container.querySelectorAll("p")).find(
+      (element) => element.textContent === body,
+    );
+    expect(paragraph).toBeDefined();
+    expect(paragraph).toHaveClass("whitespace-pre-wrap");
+  });
+
+  it("never reactivates script, image or event attributes from stored HTML", () => {
+    const { container } = renderedBodies([
+      message({
+        body: '<p onclick="alert(1)">Hello<script>alert(2)</script><img src="https://example.test/pixel" onerror="alert(3)"><a href="https://example.test/safe" onclick="alert(4)">Safe link</a></p>',
+      }),
+    ]);
+    expect(
+      container.querySelector("script, img, [onclick], [onerror]"),
+    ).toBeNull();
+    expect(screen.getByRole("link", { name: "Safe link" })).toHaveAttribute(
+      "href",
+      "https://example.test/safe",
+    );
+    expect(container.textContent).not.toContain("alert(2)");
+  });
+
+  it("keeps refused links as escaped text and unavailable bodies unavailable", () => {
+    const raw = '<p><a href="javascript:alert(1)">Unsafe link</a></p>';
+    const { container } = renderedBodies([
+      message({ body: raw }),
+      message({ body: null, contentAvailable: false }),
+    ]);
+    expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(screen.getByText(raw)).toBeVisible();
+    expect(
+      screen.getByText(
+        "Message content not yet available. It usually arrives within a few minutes.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("uses model text for collapsed history instead of leaking HTML tags", () => {
+    renderedBodies([
+      message({ body: "<p>Earlier structured step</p>" }),
+      message({ body: "<p>Latest structured step</p>", stepPosition: 2 }),
+      reply,
+    ]);
+    const collapsed = screen.getByRole("button", {
+      name: /Show the full message from Sarah Chen/,
+    });
+    expect(collapsed).toHaveTextContent("Earlier structured step");
+    expect(collapsed).not.toHaveTextContent("<p>");
+    fireEvent.click(collapsed);
+    expect(screen.getByText("Earlier structured step")).toBeVisible();
   });
 });

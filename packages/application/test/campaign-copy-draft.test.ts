@@ -518,6 +518,48 @@ describe("running one campaign copy draft attempt", () => {
     expect(database.completeCampaignCopyDraft).not.toHaveBeenCalled();
   });
 
+  it("refuses the observed machine identity/signature defect without completing a version", async () => {
+    const database = port({
+      claimCampaignCopyDraft: vi.fn().mockResolvedValue({
+        outcome: "claimed",
+        claim: claim({
+          sources: [
+            {
+              kind: "mailbox",
+              ordinal: 1,
+              section: "sender",
+              text: "Alex Morgan -- Head of Talent",
+            },
+          ],
+        }),
+      }),
+    });
+    const result = await runCampaignCopyDraft(
+      database,
+      drafter(
+        succeeded([
+          {
+            body_html:
+              "<p>Hi there, I'm Alex Morgan. Would you like to talk?</p><p>Best,<br />Alex Morgan<br />Head of Talent at Warp</p>",
+            day_offset: 0,
+            subject: "A role",
+          },
+          validSteps[1],
+        ]),
+      ),
+      sanitizer(),
+      ids.job,
+    );
+    expect(result).toMatchObject({ outcome: "failed" });
+    expect(database.failCampaignCopyDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "campaign_copy_grounding_invalid",
+        retryable: false,
+      }),
+    );
+    expect(database.completeCampaignCopyDraft).not.toHaveBeenCalled();
+  });
+
   it.each([
     [
       "terminal provider",

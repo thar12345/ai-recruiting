@@ -1330,6 +1330,7 @@ select
   '{}'::jsonb
 from app.ai_prompt_versions as prompt_row
 where prompt_row.capability = 'campaign_copy_generation'
+  and prompt_row.activated_at is not null
   and prompt_row.retired_at is null;
 
 create temporary table direct_draft_columns on commit drop as

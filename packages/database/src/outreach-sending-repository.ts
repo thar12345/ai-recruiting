@@ -94,6 +94,7 @@ const inboxKeys = Object.freeze([
   "inboxFirstName",
   "inboxHasSent",
   "inboxHealthStatus",
+  "inboxIdentityStatus",
   "inboxId",
   "inboxLastHealthSyncAt",
   "inboxLastName",
@@ -360,6 +361,10 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
     hasSent: readBoolean(row.inboxHasSent),
     healthScore: readNullableSmallInt(row.inboxWarmupHealthScore, 0, 100),
     healthStatus: readHealthStatus(row.inboxHealthStatus),
+    identityStatus: readMember<SendingInboxSnapshot["identityStatus"]>(
+      row.inboxIdentityStatus,
+      new Set(["pending", "verified", "mismatch"]),
+    ),
     id: readUuid(row.inboxId),
     lastHealthSyncAt: readNullableDate(row.inboxLastHealthSyncAt),
     lastName: readText(row.inboxLastName),
@@ -461,6 +466,7 @@ export function createOutreachSendingRepository(
           as "inboxProviderReportedDailyCap",
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
         loaded.inbox_health_status as "inboxHealthStatus",
+        loaded.inbox_identity_status as "inboxIdentityStatus",
         loaded.inbox_last_health_sync_at as "inboxLastHealthSyncAt",
         loaded.inbox_has_sent as "inboxHasSent",
         loaded.inbox_retired_at as "inboxRetiredAt"

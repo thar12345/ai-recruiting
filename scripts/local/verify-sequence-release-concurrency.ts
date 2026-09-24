@@ -76,6 +76,7 @@ async function requireBlockedBy(
 
 async function seed(
   owner: Client,
+  connectionId: string,
   candidateCount: number,
   allowance = 10,
 ): Promise<Fixture> {
@@ -90,7 +91,7 @@ async function seed(
     brainVersionId: randomUUID(),
     domainId: randomUUID(),
     inboxId: randomUUID(),
-    connectionId: randomUUID(),
+    connectionId,
     campaignId: randomUUID(),
     versionId: randomUUID(),
     mappingId: randomUUID(),
@@ -174,8 +175,8 @@ async function seed(
       ],
     );
     await owner.query(
-      "insert into app.provider_connections(id,provider,scope_type,scope_key,company_id,display_name,status,config_json,capabilities_json,connected_at,created_by_member_id) values($1,'instantly','company',$2::text,$2::uuid,'Synthetic M10 provider','connected','{}','{}',now(),$3)",
-      [fixture.connectionId, fixture.companyId, fixture.memberId],
+      "insert into app.provider_connections(id,provider,scope_type,scope_key,company_id,display_name,status,config_json,capabilities_json,connected_at) values($1,'instantly','global','global',null,'Synthetic M10 provider','connected','{}','{}',now()) on conflict(id) do nothing",
+      [fixture.connectionId],
     );
     await owner.query(
       "insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,first_name,last_name,title,warmup_status,warmup_enabled,warmup_started_at,warmup_health_score,provider_connection_id) values($1,$2,$3,'sam',$4,'Sam','Fixture','Head of Talent','ready',true,now()-interval '500 hours',99,$5)",
@@ -336,6 +337,36 @@ async function seed(
     await owner.query("rollback");
     throw error;
   }
+}
+
+async function verifyMailboxIdentity(
+  owner: Client,
+  worker: Client,
+  fixture: Fixture,
+): Promise<void> {
+  // A synthetic provider account readback uses the same worker-only identity
+  // recorder as reconciliation. Warm-up readiness alone is not identity proof.
+  await worker.query("select private.record_sending_inbox_provisioned($1,$2)", [
+    fixture.inboxId,
+    `sam@${fixture.domainId}.example`,
+  ]);
+  const mailbox = await owner.query<{
+    identity_revision: string;
+    provider_mapping_id: string;
+  }>(
+    "select identity_revision::text,provider_mapping_id from app.sending_inboxes where id=$1",
+    [fixture.inboxId],
+  );
+  const identity = await worker.query<{ status: string }>(
+    "select private.record_sending_mailbox_identity_observation($1,$2,$3,$4,'Sam','Fixture',clock_timestamp()) as status",
+    [
+      fixture.inboxId,
+      mailbox.rows[0]!.identity_revision,
+      mailbox.rows[0]!.provider_mapping_id,
+      `sam@${fixture.domainId}.example`,
+    ],
+  );
+  assert.equal(identity.rows[0]?.status, "verified");
 }
 
 async function release(
@@ -557,9 +588,11 @@ export async function verifySequenceReleaseConcurrency(
     pid(reassign),
   ]);
   const fixtures: Fixture[] = [];
+  const connectionId = randomUUID();
   try {
-    const ledger = await seed(owner, 4, 2);
+    const ledger = await seed(owner, connectionId, 4, 2);
     fixtures.push(ledger);
+    await verifyMailboxIdentity(owner, first, ledger);
     await first.query("begin");
     const won = await release(
       first,
@@ -585,8 +618,9 @@ export async function verifySequenceReleaseConcurrency(
     );
     assert.equal(ledgerCount.rows[0]?.released_count, 2);
 
-    const replay = await seed(owner, 1);
+    const replay = await seed(owner, connectionId, 1);
     fixtures.push(replay);
+    await verifyMailboxIdentity(owner, first, replay);
     const replayRun = randomUUID();
     await first.query("begin");
     const original = await release(
@@ -610,8 +644,9 @@ export async function verifySequenceReleaseConcurrency(
     assert.equal(replayResult.outcome, "replayed");
     assert.equal(replayResult.batch_id, original.batch_id);
 
-    const suppression = await seed(owner, 1);
+    const suppression = await seed(owner, connectionId, 1);
     fixtures.push(suppression);
+    await verifyMailboxIdentity(owner, first, suppression);
     const suppressed = suppression.people[0]!;
     await web.query("begin");
     const suppressionResult = await web.query<{ outcome: string }>(
@@ -642,8 +677,9 @@ export async function verifySequenceReleaseConcurrency(
     await web.query("commit");
     assert.equal((await suppressedRelease).outcome, "nothing_released");
 
-    const releaseBeforeSuppression = await seed(owner, 1);
+    const releaseBeforeSuppression = await seed(owner, connectionId, 1);
     fixtures.push(releaseBeforeSuppression);
+    await verifyMailboxIdentity(owner, first, releaseBeforeSuppression);
     const releaseBeforeSuppressionPerson = releaseBeforeSuppression.people[0]!;
     await first.query("begin");
     const releaseBeforeSuppressionResult = await release(
@@ -674,8 +710,9 @@ export async function verifySequenceReleaseConcurrency(
     await first.query("commit");
     assert.equal((await blockedSuppression).rows[0]?.outcome, "created");
 
-    const suppressionBeforeBounce = await seed(owner, 1);
+    const suppressionBeforeBounce = await seed(owner, connectionId, 1);
     fixtures.push(suppressionBeforeBounce);
+    await verifyMailboxIdentity(owner, first, suppressionBeforeBounce);
     const suppressionBeforeBouncePerson = suppressionBeforeBounce.people[0]!;
     const suppressionBeforeBounceObservation = await prepareBounceObservation(
       owner,
@@ -708,8 +745,9 @@ export async function verifySequenceReleaseConcurrency(
     await web.query("commit");
     assert.equal(await blockedBounce, "recorded");
 
-    const bounceBeforeSuppression = await seed(owner, 1);
+    const bounceBeforeSuppression = await seed(owner, connectionId, 1);
     fixtures.push(bounceBeforeSuppression);
+    await verifyMailboxIdentity(owner, first, bounceBeforeSuppression);
     const bounceBeforeSuppressionPerson = bounceBeforeSuppression.people[0]!;
     const bounceBeforeSuppressionObservation = await prepareBounceObservation(
       owner,
@@ -742,8 +780,9 @@ export async function verifySequenceReleaseConcurrency(
     assert.equal((await suppressionAfterBounce).rows[0]?.outcome, "created");
 
     // A real invalidation race is assembled from persisted outbound evidence.
-    const invalidation = await seed(owner, 1);
+    const invalidation = await seed(owner, connectionId, 1);
     fixtures.push(invalidation);
+    await verifyMailboxIdentity(owner, first, invalidation);
     const invalidationEvidence = await prepareBounceEvidence(
       owner,
       first,
@@ -774,8 +813,9 @@ export async function verifySequenceReleaseConcurrency(
     await second.query("commit");
     assert.equal((await invalidatedRelease).outcome, "nothing_released");
 
-    const releaseBeforeInvalidation = await seed(owner, 1);
+    const releaseBeforeInvalidation = await seed(owner, connectionId, 1);
     fixtures.push(releaseBeforeInvalidation);
+    await verifyMailboxIdentity(owner, first, releaseBeforeInvalidation);
     const reverseInvalidationEvidence = await prepareBounceEvidence(
       owner,
       first,
@@ -814,8 +854,9 @@ export async function verifySequenceReleaseConcurrency(
     // production reassignment command exists here. Commit a same-address
     // successor while bounce waits on the shared membership/channel lock, then
     // prove bounce re-discovers and halts it instead of using a pre-lock snapshot.
-    const reassignment = await seed(owner, 1);
+    const reassignment = await seed(owner, connectionId, 1);
     fixtures.push(reassignment);
+    await verifyMailboxIdentity(owner, first, reassignment);
     const reassignmentObservation = await prepareBounceObservation(
       owner,
       first,
@@ -972,11 +1013,12 @@ export async function verifySequenceReleaseConcurrency(
         ).rows.map(({ id }) => id);
         cleanedTransitionIds.push(...transitionIds);
         await owner.query(
-          "delete from app.audit_events where member_id=$3::uuid or (correlation_id is not null and (resource_id in(select id from app.campaigns where company_id=$1) or resource_id=any($2::uuid[])))",
+          "delete from app.audit_events where member_id=$3::uuid or resource_id=$4::uuid or (correlation_id is not null and (resource_id in(select id from app.campaigns where company_id=$1) or resource_id=any($2::uuid[])))",
           [
             company,
             fixture.people.map((row) => row.contactId),
             fixture.memberId,
+            fixture.inboxId,
           ],
         );
         await owner.query(
@@ -1121,8 +1163,8 @@ export async function verifySequenceReleaseConcurrency(
           fixture.providerCampaignId,
         ]);
         await owner.query(
-          "delete from app.provider_object_mappings where provider_connection_id=$1",
-          [fixture.connectionId],
+          "delete from app.provider_object_mappings where provider_connection_id=$1 and internal_id=any($2::uuid[])",
+          [fixture.connectionId, [fixture.providerCampaignId, fixture.inboxId]],
         );
         await owner.query(
           "delete from app.mailbox_send_ledger where sending_inbox_id=$1",
@@ -1144,9 +1186,6 @@ export async function verifySequenceReleaseConcurrency(
         ]);
         await owner.query("delete from app.sending_domains where id=$1", [
           fixture.domainId,
-        ]);
-        await owner.query("delete from app.provider_connections where id=$1", [
-          fixture.connectionId,
         ]);
         await owner.query(
           "delete from app.role_brain_versions where role_brain_id=$1",
@@ -1173,10 +1212,22 @@ export async function verifySequenceReleaseConcurrency(
         ]);
         await owner.query("set local role provena_migrator");
       }
+      // The shared connection belongs exclusively to this fixture set. Accepted
+      // lead readbacks also append lead mappings, after the initial account and
+      // campaign mappings; remove those only after every fixture is cleaned.
+      await owner.query(
+        "delete from app.provider_object_mappings where provider_connection_id=$1",
+        [connectionId],
+      );
+      await owner.query("delete from app.provider_connections where id=$1", [
+        connectionId,
+      ]);
       await owner.query("commit");
       const fixtureResidue = await owner.query<{ count: string }>(
         `select (
-          (select count(*) from app.audit_events where member_id=any($1::uuid[])) +
+          (select count(*) from app.audit_events where member_id=any($1::uuid[]) or resource_id=any($9::uuid[])) +
+          (select count(*) from app.provider_connections where id=$8::uuid) +
+          (select count(*) from app.provider_object_mappings where provider_connection_id=$8::uuid or internal_id=any($9::uuid[])) +
           (select count(*) from app.members where id=any($1::uuid[])) +
           (select count(*) from auth.users where id=any($2::uuid[])) +
           (select count(*) from app.companies where id=any($3::uuid[])) +
@@ -1209,6 +1260,8 @@ export async function verifySequenceReleaseConcurrency(
             (fixture) =>
               `release_address_conflict:${fixture.inboxId}:${fixture.policyDay}`,
           ),
+          connectionId,
+          fixtures.map((fixture) => fixture.inboxId),
         ],
       );
       assert.equal(fixtureResidue.rows[0]?.count, "0");

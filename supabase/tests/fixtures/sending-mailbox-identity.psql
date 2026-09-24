@@ -1,0 +1,35 @@
+-- Synthetic pgTAP fixture only, included inside the caller's rolled-back
+-- transaction after its mailboxes exist. Use the actual worker doors; do not
+-- manufacture verified columns or weaken the production readiness predicate.
+reset role;
+grant provena_worker to postgres with inherit false, set true;
+set local role provena_migrator;
+create temporary table fixture_mailbox_identity as
+select id,email::text as email,first_name,last_name,identity_revision,provider_mapping_id
+from app.sending_inboxes;
+create temporary table fixture_identity_connection as
+select not exists(select 1 from app.provider_connections
+  where provider='instantly' and scope_type='global' and scope_key='global') as missing;
+grant select on fixture_mailbox_identity,fixture_identity_connection to provena_worker;
+set local role provena_worker;
+select private.record_provider_connection_probe('instantly','connected',null)
+from fixture_identity_connection where missing;
+select private.record_sending_inbox_provisioned(id,email) from fixture_mailbox_identity;
+set local role provena_migrator;
+update fixture_mailbox_identity f set identity_revision=i.identity_revision,
+  provider_mapping_id=i.provider_mapping_id from app.sending_inboxes i where i.id=f.id;
+set local role provena_worker;
+do $fixture$
+declare mailbox record;
+begin
+ for mailbox in select * from fixture_mailbox_identity loop
+  if private.record_sending_mailbox_identity_observation(mailbox.id,mailbox.identity_revision,
+    mailbox.provider_mapping_id,mailbox.email,mailbox.first_name,mailbox.last_name,clock_timestamp())
+    is distinct from 'verified' then
+   raise exception 'Synthetic mailbox identity was not verified through the worker recorder';
+  end if;
+ end loop;
+end
+$fixture$;
+set local role provena_migrator;
+drop table fixture_mailbox_identity,fixture_identity_connection;

@@ -130,6 +130,20 @@ describe("Sending member facet boundary", () => {
     ).toBeNull();
   });
 
+  it("carries reply classification evidence and rejects malformed values", () => {
+    const source = structuredClone(facet);
+    Object.assign(source.members[0]!.enrollment.reply, {
+      classificationState: "requested",
+    });
+    expect(
+      parseSendingMemberFacets(source, query)?.members[0]?.enrollment?.reply
+        ?.classificationState,
+    ).toEqual({ kind: "known", value: "requested" });
+    Object.assign(source.members[0]!.enrollment.reply, {
+      classificationState: 42,
+    });
+    expect(parseSendingMemberFacets(source, query)).toBeNull();
+  });
   it("accepts exact protected page scope only", () => {
     expect(parseSendingMemberFacetsQuery(query)).toEqual(query);
     expect(

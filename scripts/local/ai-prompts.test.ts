@@ -1,0 +1,224 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
+import {
+  planReviewedPromptLifecycle,
+  reviewedLocalPrompts,
+  runPromptLifecycleTransaction,
+  selectReviewedLocalPrompts,
+  type PromptLifecycleRepository,
+} from "./ai-prompts.js";
+
+const promptId = "b7000000-0000-4000-8000-000000000003";
+const expected = reviewedLocalPrompts.find((row) => row.id === promptId)!;
+const hash = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+const row = {
+  ...expected,
+  lifecycle: "inactive",
+  schemaJsonHash: expected.schemaHash,
+  template: "Reviewed template stays inside the repository boundary",
+};
+
+test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
+  assert.equal(reviewedLocalPrompts.length, 2);
+  assert.equal(expected.capability, "triage_reply_draft");
+  assert.equal(expected.version, 1);
+  assert.equal(expected.provider, "openai");
+  assert.equal(expected.model, "gpt-5.6-luna");
+  const migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20260917070000_triage_reply_send.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  ).split("do $triage_reply_draft_prompt_v1$")[1]!;
+  const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(hash(template), expected.templateHash);
+  // Exact reviewed schema in PostgreSQL's jsonb text representation, whose
+  // hash the existing lifecycle command compares with both stored fields.
+  const schemaText =
+    '{"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "maxLength": 4000, "minLength": 1}}, "additionalProperties": false}';
+  assert.deepEqual(JSON.parse(schema), JSON.parse(schemaText));
+  assert.equal(hash(schemaText), expected.schemaHash);
+});
+
+test("campaign v2 inventory pins the new inactive prompt and unchanged response schema", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "campaign_copy_generation",
+  )!;
+  const migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20260921090000_campaign_copy_sender_safe_prompt.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const previous = readFileSync(
+    new URL(
+      "../../supabase/migrations/20260904130000_activate_campaign_copy_drafting.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  const oldSchema = previous.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema && oldSchema);
+  assert.equal(reviewed.version, 2);
+  assert.equal(hash(template), reviewed.templateHash);
+  assert.deepEqual(JSON.parse(schema), JSON.parse(oldSchema));
+  const schemaText =
+    '{"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array", "items": {"type": "object", "required": ["day_offset", "subject", "body_html"], "properties": {"subject": {"type": ["string", "null"], "maxLength": 200}, "body_html": {"type": "string", "maxLength": 10000, "minLength": 1}, "day_offset": {"type": "integer", "maximum": 14, "minimum": 0}}, "additionalProperties": false}, "maxItems": 3, "minItems": 2}}, "additionalProperties": false}';
+  assert.deepEqual(JSON.parse(schema), JSON.parse(schemaText));
+  assert.equal(hash(schemaText), reviewed.schemaHash);
+  assert.deepEqual(
+    planReviewedPromptLifecycle(
+      [
+        {
+          ...reviewed,
+          schemaJsonHash: reviewed.schemaHash,
+          template,
+          lifecycle: "inactive",
+        },
+        {
+          ...reviewed,
+          id: "c6000000-0000-4000-8000-000000000001",
+          schemaJsonHash: reviewed.schemaHash,
+          template: "Prior reviewed campaign template",
+          version: 1,
+          lifecycle: "active",
+        },
+        { ...row, lifecycle: "active" },
+      ],
+      [reviewed],
+    ),
+    [
+      {
+        action: "activate",
+        capability: reviewed.capability,
+        promptId: reviewed.id,
+        retirePromptIds: ["c6000000-0000-4000-8000-000000000001"],
+      },
+    ],
+  );
+});
+
+test("local activation requires explicit reviewed prompt and confirmation", () => {
+  assert.deepEqual(selectReviewedLocalPrompts(["preview", promptId]), {
+    mode: "preview",
+    expectations: [expected],
+  });
+  assert.deepEqual(
+    selectReviewedLocalPrompts([
+      "activate",
+      promptId,
+      "--confirm-reviewed-local",
+    ]),
+    { mode: "activate", expectations: [expected] },
+  );
+  for (const args of [
+    ["activate", promptId],
+    ["activate", "--confirm-reviewed-local"],
+    ["activate", promptId, promptId, "--confirm-reviewed-local"],
+    [
+      "activate",
+      "b7000000-0000-4000-8000-000000000001",
+      "--confirm-reviewed-local",
+    ],
+  ])
+    assert.equal(selectReviewedLocalPrompts(args), null);
+});
+
+test("changed, retired or conflicting stored reply-draft prompts remain refused", () => {
+  for (const patch of [
+    { schemaHash: "0".repeat(64) },
+    { schemaJsonHash: "0".repeat(64) },
+    { templateHash: "0".repeat(64) },
+    { model: "different" },
+    { version: 2 },
+    { lifecycle: "retired" },
+  ])
+    assert.equal(
+      planReviewedPromptLifecycle([{ ...row, ...patch }], [expected]),
+      null,
+    );
+  assert.equal(
+    planReviewedPromptLifecycle(
+      [
+        { ...row, lifecycle: "active" },
+        {
+          ...row,
+          id: "b7000000-0000-4000-8000-000000000099",
+          lifecycle: "active",
+        },
+      ],
+      [expected],
+    ),
+    null,
+  );
+  assert.deepEqual(
+    planReviewedPromptLifecycle([{ ...row, lifecycle: "active" }], [expected]),
+    [
+      {
+        action: "already_active",
+        capability: expected.capability,
+        promptId,
+        retirePromptIds: [],
+      },
+    ],
+  );
+});
+
+test("preview writes nothing and activation touches only the exact reply draft", async () => {
+  for (const mode of ["preview", "activate"] as const) {
+    const activated: string[] = [],
+      retired: string[] = [];
+    let committed = false,
+      closed = false;
+    const repository: PromptLifecycleRepository = {
+      begin: async (readOnly) => {
+        assert.equal(readOnly, mode === "preview");
+      },
+      readSchemaRevision: async () => MAX_SCHEMA_REVISION,
+      loadPrompts: async (capabilities, lockRows) => {
+        assert.deepEqual(capabilities, ["triage_reply_draft"]);
+        assert.equal(lockRows, mode === "activate");
+        return [row];
+      },
+      activate: async (ids) => {
+        activated.push(...ids);
+        return true;
+      },
+      retire: async (ids) => {
+        retired.push(...ids);
+        return true;
+      },
+      commit: async () => {
+        committed = true;
+      },
+      rollback: async () => {
+        throw new Error("Unexpected rollback");
+      },
+      close: async () => {
+        closed = true;
+      },
+    };
+    const result = await runPromptLifecycleTransaction(
+      mode,
+      [expected],
+      async () => true,
+      () => repository,
+    );
+    assert.ok("state" in result);
+    assert.equal(result.state, mode === "preview" ? "previewed" : "activated");
+    assert.deepEqual(activated, mode === "activate" ? [promptId] : []);
+    assert.deepEqual(retired, []);
+    assert.equal(committed, true);
+    assert.equal(closed, true);
+  }
+});

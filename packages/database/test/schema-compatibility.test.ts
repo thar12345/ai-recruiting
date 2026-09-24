@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the activation and active-only Sourcing seam on both runtimes", () => {
+  it("requires the combined Sourcing and Sending runtime floor", () => {
     // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
     // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
     // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
@@ -64,18 +64,44 @@ describe("schema compatibility", () => {
     // silently misreading it, so both floors and the head raise to this
     // revision itself.
     //
-    // SLK-03 (PRO-274) then raises the head alone: it adds the Slack channel
-    // and submission delivery doors, which only a newer web or worker calls,
-    // and reshapes `load_role_identity`'s body without changing its columns,
-    // so neither runtime window moves with it.
-    // Sourcing activation and scoring raise the shared floor to 73824.
-    // SLK-07 raises both runtime minimums, and SLK-09 raises them again for
-    // its decision and thread doors.
-    expect(MAX_SCHEMA_REVISION).toBe("20260923140000");
+    // SLK-03 adds Slack channel doors; sourcing activation and scoring raise
+    // the shared floor to 20260923073824. SLK-07 delivery recovery and SLK-09
+    // decisions/threads raise both runtime minimums in turn. The Toronto
+    // sending window advances the checked head without raising those minimums.
+    expect(MAX_SCHEMA_REVISION).toBe("20260923200000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923140000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923140000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
   });
+  it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
+    "requires draft-input contracts for runtime %s and accepts later additive changes",
+    (runtimeMinimum) => {
+      for (const currentRevision of [
+        "20260920150000",
+        "20260921010000",
+        "20260921095000",
+        "20260921130000",
+        "20260921140000",
+      ]) {
+        expect(
+          evaluateSchemaCompatibility(
+            { currentRevision, minimumRuntimeRevision: "20260920150000" },
+            runtimeMinimum,
+          ).status,
+        ).toBe("incompatible");
+      }
+      for (const currentRevision of [runtimeMinimum, MAX_SCHEMA_REVISION]) {
+        expect(
+          evaluateSchemaCompatibility(
+            { currentRevision, minimumRuntimeRevision: runtimeMinimum },
+            runtimeMinimum,
+          ).status,
+        ).toBe(
+          currentRevision < runtimeMinimum ? "incompatible" : "compatible",
+        );
+      }
+    },
+  );
   it.each([
     {
       currentRevision: MIN_SCHEMA_REVISION,
@@ -131,13 +157,13 @@ describe("schema compatibility", () => {
       evaluateSchemaCompatibility(
         {
           currentRevision: WORKER_MIN_SCHEMA_REVISION,
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          minimumRuntimeRevision: WORKER_MIN_SCHEMA_REVISION,
         },
         WORKER_MIN_SCHEMA_REVISION,
       ),
     ).toEqual({
       currentRevision: WORKER_MIN_SCHEMA_REVISION,
-      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      minimumRuntimeRevision: WORKER_MIN_SCHEMA_REVISION,
       status: "compatible",
     });
   });

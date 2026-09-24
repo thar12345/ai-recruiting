@@ -1,3 +1,5 @@
+import type { TriageMessageBodies } from "./message-body-view";
+
 import { triageReplySendUnknownOutcomeCode } from "@provena/application";
 import type { SubmissionClientState } from "@provena/application";
 import type { SubmissionDeliveryState } from "./submission-delivery-state";
@@ -973,6 +975,8 @@ export type TriageLabelControl =
 export type TriageThreadViewModel = Readonly<{
   clientState?: SubmissionClientState | null;
   clientDelivery?: SubmissionDeliveryState;
+  /** Sanitized sequence presentation prepared only by the server loader. */
+  messageBodies?: TriageMessageBodies;
   banners: readonly TriageBanner[];
   /** The header overflow's Classify again (§C). */
   classifyAgainOffered: boolean;

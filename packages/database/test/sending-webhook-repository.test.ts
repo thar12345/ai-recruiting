@@ -444,6 +444,27 @@ describe("sending webhook repository", () => {
     ).resolves.toEqual({ outcome: "message_unresolved" });
   });
 
+  it("preserves retryable Triage receipt uncertainty from the protected send reducer", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValue([
+        { outcome: "triage_reply_pending", sendingDay: null },
+      ]);
+    const repository = createSendingWebhookRepository(execute);
+    await expect(
+      repository.recordSendConfirmed({
+        correlationId,
+        externalMessageId: null,
+        freezeFirstSentAt: now,
+        observationId,
+        occurredAt: now,
+        sentBodyText: null,
+        sequenceEnrollmentId: enrollmentId,
+        subject: null,
+      }),
+    ).resolves.toEqual({ outcome: "triage_reply_pending", sendingDay: null });
+  });
+
   it("fails closed on malformed recorded bounce evidence and marker outcomes", async () => {
     const execute = vi
       .fn()
