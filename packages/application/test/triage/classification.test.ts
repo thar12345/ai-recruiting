@@ -563,6 +563,25 @@ describe("requestClassificationForArrivedContent", () => {
     };
   }
 
+  it("counts terminal publication recovery without requesting another paid classification", async () => {
+    const port = hookPort([ids.message], {
+      [ids.message]: { outcome: "publication_failed" },
+    });
+    await expect(
+      requestClassificationForArrivedContent(port, {
+        classifierEnabled: false,
+        correlationId: ids.correlation,
+      }),
+    ).resolves.toEqual({
+      deferred: 0,
+      failed: 0,
+      listed: 1,
+      requested: 0,
+      skipped: { publication_failed: 1 },
+    });
+    expect(port.requestReplyClassification).toHaveBeenCalledOnce();
+  });
+
   it("requests each due reply as content_arrived, bounded to fifty", async () => {
     const due = Array.from(
       { length: 50 },

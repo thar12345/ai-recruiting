@@ -182,15 +182,20 @@ export async function enrichPublication(
     return summary("unavailable");
   workItemCount = registered.workItemCount;
   if (workItemCount === 0) return summary("completed");
-  const disposition = probeDisposition(
-    await probeEnrichmentConnection(
-      database,
-      discovery,
-      steps,
-      canonical.correlationId,
-      { now, createProbeToken },
-    ),
-  );
+  // Known contacts need no provider discovery. This hint cannot authorize a
+  // paid lookup: each child still rechecks reuse and durable paid admission.
+  const disposition: ProbeDisposition =
+    registered.allContactsReusable === true
+      ? { outcome: "ready" }
+      : probeDisposition(
+          await probeEnrichmentConnection(
+            database,
+            discovery,
+            steps,
+            canonical.correlationId,
+            { now, createProbeToken },
+          ),
+        );
   const preflight = await steps.run("check-enrichment-discovery", async () => {
     if (disposition.outcome !== "halt") return disposition.outcome;
     try {

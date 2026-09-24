@@ -61,6 +61,7 @@ const snapshot: SendingCampaignSnapshot = {
 function harness() {
   let complete = false;
   const database: ScopedStopDatabase = {
+    restoreExpiredScopedSendingCalendar: vi.fn(async () => "not_due" as const),
     listScopedSendingStops: vi.fn(async () => [
       { obligationId: id(20) },
       { obligationId: id(8) },
@@ -173,6 +174,9 @@ it("recovers a due stop despite another failed obligation and does not repeat a 
     grantId: id(9),
     limit: 10,
   });
+  expect(t.database.restoreExpiredScopedSendingCalendar).toHaveBeenCalledWith(
+    id(9),
+  );
   expect(t.provider.pauseCampaign).toHaveBeenCalledTimes(1);
   const next = await t.run();
   expect(next.error).toBeUndefined();
@@ -196,4 +200,50 @@ it("reports unresolved provider evidence as pending instead of successful shutdo
     unavailable: 1,
   });
   expect(t.provider.pauseCampaign).not.toHaveBeenCalled();
+});
+
+it.each(["conflict", "error"])(
+  "continues remote shutdown when calendar restoration returns %s",
+  async (failure) => {
+    const t = harness();
+    if (failure === "error")
+      vi.mocked(
+        t.database.restoreExpiredScopedSendingCalendar,
+      ).mockRejectedValue(new Error("restoration unavailable"));
+    else
+      vi.mocked(
+        t.database.restoreExpiredScopedSendingCalendar,
+      ).mockResolvedValue("conflict");
+    const result = await t.run();
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      listed: 2,
+      confirmed: 1,
+      pending: 0,
+      unavailable: 2,
+    });
+    expect(t.provider.pauseCampaign).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("restores expired local policy even when no provider is configured", async () => {
+  const t = harness();
+  vi.mocked(t.database.restoreExpiredScopedSendingCalendar).mockResolvedValue(
+    "restored",
+  );
+  const recovery = createScopedSendingStopRecovery({
+    grantId: id(9),
+    database: t.database,
+    provider: null,
+  });
+  expect(await recovery.recover()).toEqual({
+    listed: 0,
+    confirmed: 0,
+    pending: 0,
+    unavailable: 1,
+  });
+  expect(t.database.restoreExpiredScopedSendingCalendar).toHaveBeenCalledWith(
+    id(9),
+  );
+  expect(t.database.listScopedSendingStops).not.toHaveBeenCalled();
 });

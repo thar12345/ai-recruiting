@@ -449,6 +449,33 @@ describe("reconcile-sending-v1 Triage hooks", () => {
     });
   });
 
+  it("recovers a terminal classification publication with the AI gate off and no new request", async () => {
+    const store = triageStore({
+      listRepliesDueForClassification: vi.fn(async () => [messageId(3)]),
+      requestReplyClassification: vi.fn(async () => ({
+        outcome: "publication_failed" as const,
+      })),
+    });
+    logger.info.mockClear();
+    const { function_ } = reconciler({
+      triage: { config: { triageClassifierEnabled: false }, store },
+    });
+    const result = await run(function_);
+    expect(result.error).toBeUndefined();
+    expect(store.requestReplyClassification).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        classifierEnabled: false,
+        messageId: messageId(3),
+        triggerKind: "content_arrived",
+      }),
+    );
+    expect(loggedTriage()).toMatchObject({
+      triage_content_arrived_failed: false,
+      triage_content_arrived_requested_count: 0,
+      triage_content_arrived_skipped_count: 1,
+    });
+  });
+
   it("isolates the content-arrived hook from a failed handoff pass", async () => {
     const store = triageStore({
       listRepliesDueForClassification: vi.fn(async () => [messageId(3)]),

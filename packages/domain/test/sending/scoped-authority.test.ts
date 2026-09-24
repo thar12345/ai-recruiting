@@ -41,6 +41,21 @@ describe("scoped Sending permission is exact authority, not general capability p
     ).toBe(true);
     expect(parsed).not.toHaveProperty("verifiedCapabilities");
   });
+  it("accepts four only with the full additional sequence liability", () => {
+    const amended = {
+      ...grant,
+      memberIds: [...grant.memberIds, id(10)],
+      lifetimeLiabilityLimit: 12,
+    };
+    expect(parseScopedSendingAuthority(amended)).toEqual(amended);
+    expect(
+      parseScopedSendingAuthority({
+        ...amended,
+        memberIds: [...amended.memberIds, id(11)],
+        lifetimeLiabilityLimit: 15,
+      }),
+    ).toBeNull();
+  });
   it.each([
     { verifiedCapabilities: [] },
     { kind: "general_v1" },

@@ -148,7 +148,10 @@ The default state, sketched:
   but that we do not yet know who sent it.
 - Threads whose latest reply has no label yet (awaiting content,
   classification failed or not enabled) appear in **Other**, marked with their
-  state pill (§B). They count toward Other.
+  state pill (§B). They count toward Other. Unlabelled replies whose
+  classification is not requested yet or is in progress stay out of the list,
+  category counts and navigation badge until a label or recoverable failure is
+  available. Existing labels and Unmatched remain visible (2026-09-22 amendment).
 
 **Controls, right of the tabs.**
 
@@ -315,6 +318,16 @@ A row is two lines, and every row is the same two lines, so the list scans.
   thread-identity conflict raised for an operator) shows a muted line at the
   top: **One message may belong to this conversation but could not be
   attached. Provena has been notified; there is nothing for you to do.**
+- Stored sequence HTML is displayed as paragraphs, line breaks, lists and safe
+  links. The server prepares the existing sanitized document model; the client
+  renders React elements and never parses or injects markup. Stored message
+  bodies remain unchanged for attribution. A refused historical body remains
+  escaped text, and missing content keeps its existing placeholder. Inbound
+  messages and human replies remain plain text (2026-09-22 correction). Paragraphs
+  have visible separation in Triage, the sequence editor and its preview;
+  explicit line breaks remain within paragraphs. Incoming normalization preserves
+  blank lines instead of flattening them. Previously stored inbound text that
+  lost blank lines is not reconstructed by guessing where paragraphs belonged.
 - Long messages are shown in full; quoted history the candidate's mail client
   appended is collapsed behind **Show quoted text**. Quoted text is the tail
   of a body from the first line reading "On … wrote:" or from the first run
@@ -640,16 +653,16 @@ message history and banners are the same components.
 The list and the thread are independent reads. One can fail while the other
 works. Draw each.
 
-| Id   | State              | Draw                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ---- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TS49 | Tab empty          | List pane centred: **Nothing in Interested.** then muted **Replies the assistant labels Interested land here.** Per tab: Not interested **Nothing in Not interested.**; Other **Nothing in Other.** / **Replies that need a human read, and anything waiting for a label, land here.**; Unmatched **Nothing to match.** / **Email replies Instantly could not tie to a candidate land here.** Thread pane shows **Select a thread** muted, centred. |
-| TS50 | Whole inbox empty  | All tabs zero: **No replies yet.** / **When a candidate replies to a sequence, the thread appears here.**                                                                                                                                                                                                                                                                                                                                           |
-| TS51 | Loading            | Skeleton rows in the list (six), skeleton lines in the thread; the tab bar shows tabs without counts. Marked busy for screen readers.                                                                                                                                                                                                                                                                                                               |
-| TS52 | List unavailable   | Warning alert in the list pane: **The reply list could not be loaded.** with **Try again**. Tabs show no counts. Thread pane, if a thread was open by link, still loads independently.                                                                                                                                                                                                                                                              |
-| TS53 | Thread unavailable | Warning alert in the thread pane: **This thread could not be loaded.** with **Try again**. List unaffected.                                                                                                                                                                                                                                                                                                                                         |
-| TS54 | Thread not found   | Deep link to a thread that does not exist or the Member cannot see: **That thread does not exist, or it is not one you can see.** with **Back to Triage**.                                                                                                                                                                                                                                                                                          |
-| TS55 | Counts unavailable | If only the counts read fails, tabs show names without numbers and the badge shows no number. Never a zero.                                                                                                                                                                                                                                                                                                                                         |
-| TS56 | Unknown state      | A thread in a state the screen does not recognise shows a neutral pill **Status unavailable** with the raw code in a muted monospace line. Never a guess. All four action-row buttons are off with the reason line **Decisions are off until this thread's state is known.**                                                                                                                                                                        |
+| Id   | State              | Draw                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TS49 | Tab empty          | List pane centred: **Nothing in Interested.** then muted **Replies the assistant labels Interested land here.** Per tab: Not interested **Nothing in Not interested.**; Other **Nothing in Other.** / **Replies that need a human read or help getting a label land here.**; Unmatched **Nothing to match.** / **Email replies Instantly could not tie to a candidate land here.** Thread pane shows **Select a thread** muted, centred. |
+| TS50 | Whole inbox empty  | All tabs zero: **No replies yet.** / **When a candidate replies to a sequence, the thread appears here.**                                                                                                                                                                                                                                                                                                                                |
+| TS51 | Loading            | Skeleton rows in the list (six), skeleton lines in the thread; the tab bar shows tabs without counts. Marked busy for screen readers.                                                                                                                                                                                                                                                                                                    |
+| TS52 | List unavailable   | Warning alert in the list pane: **The reply list could not be loaded.** with **Try again**. Tabs show no counts. Thread pane, if a thread was open by link, still loads independently.                                                                                                                                                                                                                                                   |
+| TS53 | Thread unavailable | Warning alert in the thread pane: **This thread could not be loaded.** with **Try again**. List unaffected.                                                                                                                                                                                                                                                                                                                              |
+| TS54 | Thread not found   | Deep link to a thread that does not exist or the Member cannot see: **That thread does not exist, or it is not one you can see.** with **Back to Triage**.                                                                                                                                                                                                                                                                               |
+| TS55 | Counts unavailable | If only the counts read fails, tabs show names without numbers and the badge shows no number. Never a zero.                                                                                                                                                                                                                                                                                                                              |
+| TS56 | Unknown state      | A thread in a state the screen does not recognise shows a neutral pill **Status unavailable** with the raw code in a muted monospace line. Never a guess. All four action-row buttons are off with the reason line **Decisions are off until this thread's state is known.**                                                                                                                                                             |
 
 Refresh: the list and the open thread refresh every twenty seconds while the
 tab is visible. While any dialog, sheet or composer is open, the list and the
@@ -752,8 +765,11 @@ were typing. Read it before sending.** line (§J, flow R10) can fire.
 Numbered so the product owner can accept or change each in one place. None is
 settled by `requirements.md`; each has a stated reason above.
 
-1. **Unlabelled threads live in Other.** Threads awaiting content, failed or
-   not enabled sit in Other with a state pill, rather than in a fifth tab.
+1. **Recoverable unlabelled threads live in Other.** Threads awaiting content,
+   failed or not enabled sit in Other with a state pill. Unlabelled replies still
+   waiting for intake or classification are hidden from lists/counts/badges;
+   existing labels and Unmatched remain visible (product-owner amendment,
+   2026-09-22).
 2. **Unmatched is separated from the three label tabs by a gap or divider**,
    not a different colour.
 3. **One state badge per row**, in front of the snippet, by the priority

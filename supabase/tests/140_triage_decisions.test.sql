@@ -970,6 +970,12 @@ select ok(
 -- Reads: closing details, Company slug, anti-patterns, availability
 -- ---------------------------------------------------------------------------
 
+-- This stop-readback fixture needs a visible Other row. An unlabeled reply
+-- still awaiting classification is intentionally hidden; a disabled classifier
+-- remains visible for human recovery (the visibility cases live in suite 136).
+update app.replies set classification_state = 'not_enabled'
+where message_id = pg_temp.m('d2') and classification_state = 'not_requested';
+
 set local role provena_web;
 insert into tr values
   ('thread-1', private.load_triage_thread(pg_temp.tid(11), pg_temp.tid(1), pg_temp.k('c1'))),

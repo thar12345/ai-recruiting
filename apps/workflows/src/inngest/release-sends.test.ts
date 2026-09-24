@@ -58,17 +58,15 @@ function checkpointingStep(): Step {
 }
 
 describe("createReleaseSends", () => {
-  it("registers one cron trigger inside the weekday sending window", () => {
+  it("wakes every thirty minutes independently of the stored timezone and window", () => {
     const { client, created } = inngest();
 
     createReleaseSends(client, store, null);
 
     const config = created[0]?.config ?? {};
     expect(config.id).toBe("release-sends-v1");
-    // The stored window is the authority; this only decides when it wakes.
-    expect(config.triggers).toEqual([
-      { cron: "TZ=America/Chicago */30 8-15 * * 1-5" },
-    ]);
+    // Policy changes must not wait for an unrelated hardcoded Chicago window.
+    expect(config.triggers).toEqual([{ cron: "*/30 * * * *" }]);
   });
 
   it("takes one concurrent run per environment and three retries", () => {

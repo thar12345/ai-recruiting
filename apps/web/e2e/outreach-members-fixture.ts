@@ -623,6 +623,21 @@ export async function seedMemberSendingEnrollments(
   });
 }
 
+/** Model a previously launched mailbox whose current warm-up is no longer ready. */
+export async function seedMemberMailboxUnusable(roleId: string): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    const changed = await owner.query(
+      `update app.sending_inboxes inbox set warmup_status='warming'
+       from app.provider_campaigns provider
+       where provider.role_id=$1::uuid and provider.sending_inbox_id=inbox.id
+         and provider.retired_at is null and inbox.retired_at is null`,
+      [roleId],
+    );
+    if (changed.rowCount !== 1)
+      throw new Error("Synthetic unusable mailbox prerequisites missing");
+  });
+}
+
 /** Make the fixture satisfy the exact global Instantly readiness checked by M13. */
 export async function makeMemberResumeRuntimeReady(
   roleId: string,

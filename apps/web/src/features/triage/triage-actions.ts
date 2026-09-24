@@ -339,6 +339,7 @@ export async function classifyAgainAction(
         case "label_set_by_member":
         case "not_enabled":
         case "prompt_unavailable":
+        case "publication_failed":
         case "reply_unmatched":
           return stale;
         case "retry_limit_reached":

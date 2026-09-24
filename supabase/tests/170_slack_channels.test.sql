@@ -28,9 +28,9 @@ set local role provena_migrator;
 -- ---------------------------------------------------------------------------
 
 select ok(exists(select 1 from app.schema_revisions
-    where revision = '20260923010000' and minimum_runtime_revision = '20260920150000'
+    where revision = '20260923010000' and minimum_runtime_revision = '20260921150000'
       and release_sha is null),
-  'the Slack channel revision keeps the previous runtime floor: it adds functions and reshapes only a body');
+  'the Slack channel revision has the combined runtime floor after the forward reconciliation');
 
 select is(
   (select pg_catalog.array_agg(label.enumlabel::text order by label.enumsortorder)

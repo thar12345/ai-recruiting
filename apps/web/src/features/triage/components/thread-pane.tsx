@@ -414,7 +414,10 @@ function ReadyThread({
       : null;
   const history = (
     <>
-      <MessageHistory thread={thread} />
+      <MessageHistory
+        thread={thread}
+        messageBodies={latest.messageBodies ?? {}}
+      />
       <ClientSlackThread state={model.clientState} />
     </>
   );
