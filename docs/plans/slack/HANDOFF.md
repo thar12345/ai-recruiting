@@ -7,7 +7,47 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
-### Live checkpoint — 2026-09-24 03:34 UTC
+### Live checkpoint — 2026-09-24 03:54 UTC
+
+#569 merged main as `c82a146386560c265cb97e2b47a2227a57ba6568`
+after exact Verify 35949010320 and Database 35949010473 passed.
+#572 restacked on that exact main merge as
+`521512786a5a7d70feaac5b793da417b1e4e1e76`, passed independent
+review and full pinned check, and pushed; fresh CI is active. The ordered
+train remains #572 through #580; do not substitute prior CI for a
+retargeted head. #573–#576 remain pushed on their exact preceding
+heads with earlier full checks and fresh CI in progress.
+
+#577's repaired exact #576 head is
+`61ef87e5e6c8e6f2886282e6b6ff036042e8d611`. The old browser
+Verify failed the synthetic `thread_edit` child. Private 55838 replay
+found stale fixture timestamps and a revision count on the email
+conversation. Both test-only fixes and a fixed-vocabulary child
+diagnostic passed independent review, a fresh full check, 251 private
+migrations and 67/67 thread pgTAP assertions; fresh CI is active.
+Do not integrate #577 until exact-head browser CI passes. #578
+Database foundation is green, Verify is
+active; the owner approved its reviewed shared migration once ordered
+predecessors and exact-head CI are green. #579 remains pushed with
+review and full check, CI active. #580 committed its reviewed #579
+integration as `a89895742`; a provisional full pinned check passed
+(2,952 web, 752 workflow tests and both builds). It still needs the
+final reviewed #577 head, final full check, push and fresh CI. #581
+has green CI but remains held as a sibling to avoid retargets.
+
+HG-2 remains on its isolated ports and verified narrow tunnel. The
+synthetic first submission is held until Thar Test joins. The owner
+supplied the first one-time code, but Slack's app reused the existing
+owner session; that workspace session was signed out. The separate
+Developer-sandbox sign-in passed its CAPTCHA and the owner supplied
+its second one-time code. Slack now visibly identifies the account as
+Thar Test. The private invitation is not yet accepted; the browser
+app's navigation clicks are under investigation. The owner approved
+adding their work account
+to the private channel for the later bot-removal check. No card has
+posted, and hosted Slack remains off.
+
+### Earlier live checkpoint — 2026-09-24 03:34 UTC
 
 #569 exact `0da2a8e18` Database foundation 35949010473 is green;
 Verify 35949010320 is running browser tests. Merge only when the

@@ -1,5 +1,38 @@
 # Slack integration progress
 
+## 2026-09-24 03:54 UTC — #569 merged; acceptance check; thread-edit repair
+
+- #569 merged main as `c82a146386560c265cb97e2b47a2227a57ba6568`
+  after exact Verify 35949010320 and Database 35949010473 passed.
+  PRO-283 records the merge and leaves HG-2 explicitly open.
+- #572 restacked exact new main as
+  `521512786a5a7d70feaac5b793da417b1e4e1e76`, passed independent
+  review and full pinned check, and pushed; fresh CI is active.
+  #573–#576 remain
+  pushed on their then-current exact predecessors, with CI active.
+- #577 repaired exact #576 as
+  `61ef87e5e6c8e6f2886282e6b6ff036042e8d611` after old browser
+  Verify failed synthetic `thread_edit`. Private 55838 replay found
+  stale fixture timestamps and a revision count on the email
+  conversation. Its three test-only fixes/diagnostic passed independent
+  review, full pinned check, 251 private migrations and 67/67 thread
+  pgTAP assertions. Fresh Verify/Database CI is active; wait for exact
+  browser CI before integration.
+- #580 committed its reviewed #579 integration as `a89895742`;
+  provisional full pinned Node24 `pnpm check` passed (2,952 web,
+  752 workflow tests, both builds). Final #577 lineage, final full
+  check, push and exact CI remain. No hosted Slack gate changed.
+- The first Thar Test code completed Slack's general sign-in, but
+  the workspace app reused the existing owner session. Signed out
+  that sandbox session, completed the separate Developer-sandbox
+  CAPTCHA, and requested a fresh code to Thar Test. No Gmail inbox
+  was opened.
+- The owner supplied the second code; Developer-sandbox authentication
+  succeeded and the Slack app visibly identifies Thar Test. The
+  private HG-2 invitation is not yet accepted; app navigation clicks
+  are not changing views consistently, so inspect visible state before
+  mutating the invitation. No real client or hosted gate was touched.
+
 ## 2026-09-24 03:34 UTC — phase-3 train and HG-2 sign-in
 
 - #576 exact #575 `841409ea5c17af90bf339b955b3ae28169bc8fbe`
