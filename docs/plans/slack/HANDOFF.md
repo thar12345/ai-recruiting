@@ -41,12 +41,13 @@ Submit again, leaving the connected private rig at step 1 for the
 owner's walkthrough. Hosted Slack remains off; no real candidate or
 client was put on a card.
 
-#579 inherited #578's reviewed repair as
-`58e7084f69ff45af7959707bc20ae71e43c5b128`, passed independent
-review and full pinned Node24 check, and pushed for fresh CI. #578
+#580 merged exact new #579 `58e7084f69ff45af7959707bc20ae71e43c5b128`
+as an independently reviewed, content-identical ancestry merge
+`eb04b412e`; its final pinned Node24 full check is running before
+push and exact CI. #579 itself passed independent review and full
+pinned Node24 check, and pushed for fresh CI. #578
 Database is green, Verify active. #572's exact Verify browser run
-remains the first ordered merge gate. #580 still needs this new #579
-lineage, final full check, push and exact CI.
+remains the first ordered merge gate.
 
 ### Live checkpoint — 2026-09-24 04:08 UTC
 

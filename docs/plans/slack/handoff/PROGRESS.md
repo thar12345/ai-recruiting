@@ -39,7 +39,10 @@
 - #579 inherited #578's reviewed repair as `58e7084f69ff45af7959707bc20ae71e43c5b128`,
   passed independent review and full pinned Node24 check, and pushed
   for fresh CI. #572 Verify browser remains the first merge gate;
-  #578 Database is green and Verify remains active. Hosted Slack is off.
+  #578 Database is green and Verify remains active. #580 merged the
+  exact #579 head as a reviewed, content-identical ancestry commit
+  `eb04b412e`; final full pinned check is running before push and
+  exact CI. Hosted Slack is off.
 
 ## 2026-09-24 04:08 UTC — HG-2 private card delivered
 
