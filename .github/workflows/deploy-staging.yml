@@ -1415,6 +1415,7 @@ jobs:
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
@@ -1458,6 +1459,7 @@ jobs:
             --env="TRIAGE_CLASSIFIER_ENABLED=${TRIAGE_CLASSIFIER_ENABLED}" \
             --env="TRIAGE_REPLY_SEND_ENABLED=${TRIAGE_REPLY_SEND_ENABLED}" \
             --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
+            --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
@@ -1592,7 +1594,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 50 and
+            .function_count == 52 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1778,7 +1780,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 50 and
+            .function_count == 52 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1832,7 +1834,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 50 and
+                .data.functionCount == 52 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -1858,9 +1860,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=50" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=52" && \
               jq --exit-status '
-                (.data | length) == 50 and
+                (.data | length) == 52 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -1900,6 +1902,7 @@ jobs:
               "join-ready-sending-mailboxes-v1",
               "launch-campaign-v1",
               "launch-campaign-v1-failure",
+              "post-submission-card-v1",
               "process-slack-inbox-v1",
               "process-webhook-inbox-v1",
               "provision-role-sending-v1",
@@ -1915,7 +1918,8 @@ jobs:
               "respond-sourcing-chat-v1-failure",
               "send-triage-reply-v1",
               "send-triage-reply-v1-failure",
-              "stop-enrollment-v1"
+              "stop-enrollment-v1",
+              "update-submission-card-v1"
                 ] and
                 ([.data[] | [.id, (.triggers | length)]] | sort) == [
               ["accept-reply-v1", 1],
@@ -1952,6 +1956,7 @@ jobs:
               ["join-ready-sending-mailboxes-v1", 1],
               ["launch-campaign-v1", 1],
               ["launch-campaign-v1-failure", 1],
+              ["post-submission-card-v1", 2],
               ["process-slack-inbox-v1", 2],
               ["process-webhook-inbox-v1", 2],
               ["provision-role-sending-v1", 2],
@@ -1967,7 +1972,8 @@ jobs:
               ["respond-sourcing-chat-v1-failure", 1],
               ["send-triage-reply-v1", 1],
               ["send-triage-reply-v1-failure", 1],
-              ["stop-enrollment-v1", 2]
+              ["stop-enrollment-v1", 2],
+              ["update-submission-card-v1", 1]
                 ] and
                 (.page.hasMore // false) == false
               ' "${functions_file}" > /dev/null; then

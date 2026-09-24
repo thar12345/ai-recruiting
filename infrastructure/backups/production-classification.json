@@ -610,6 +610,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.submission_slack_transcript_chunks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.submission_transcript_messages",
       "disposition": "exported"
     },

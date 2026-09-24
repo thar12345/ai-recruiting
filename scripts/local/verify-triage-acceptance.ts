@@ -11,6 +11,11 @@ import { spawnSync } from "node:child_process";
 
 const lanes = Object.freeze([
   Object.freeze({
+    entry: "verifySlackSubmissionAcceptance",
+    module: "./apps/workflows/testkit/verify-slack-submission-acceptance.ts",
+    name: "Slack submission delivery",
+  }),
+  Object.freeze({
     entry: "verifyTriagePhase1Acceptance",
     module: "./apps/workflows/testkit/verify-triage-phase1-acceptance.ts",
     name: "phase 1",

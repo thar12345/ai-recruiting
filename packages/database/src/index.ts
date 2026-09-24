@@ -331,3 +331,7 @@ export {
   createSlackChannelWebRepository,
   type SlackChannelWebQueryExecutor,
 } from "./slack-channel-web-repository.ts";
+
+export { createSlackSubmissionRepository } from "./slack-submission-repository.ts";
+
+export { createSlackSubmissionWebRepository } from "./slack-submission-web-repository.ts";

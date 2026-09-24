@@ -1239,6 +1239,7 @@ export {
   type SendingMemberControl,
   type SendingMemberReply,
   type SendingMemberTriageOutcome,
+  type SendingMemberClientDelivery,
   type RoleContactCountsQuery,
   type RoleContactCounts,
   type RoleContactCountsPort,
@@ -1974,6 +1975,40 @@ export {
   type SlackConnectionSummaryLoadResult,
   type SlackConnectionView,
 } from "./slack-channel-web.ts";
+export {
+  type SlackSubmissionDelivery,
+  type SlackSubmissionClaim,
+  type SlackSubmissionSettlement,
+  type SlackSubmissionWorkerStore,
+} from "./slack-submission-store.ts";
+export {
+  postSubmissionCard,
+  updateSubmissionCard,
+  type SlackSubmissionComposer,
+  type SlackSubmissionMessage,
+  type SlackSubmissionPorts,
+  type SlackSubmissionResult,
+} from "./slack-submission-delivery.ts";
+export {
+  parseSubmissionDeliveryView,
+  parseLoadSubmissionDeliveryStateInput,
+  parseLoadSubmissionDeliveryStateOutcome,
+  parseWithdrawSubmissionInput,
+  parseWithdrawSubmissionOutcome,
+  parseRetrySubmissionDeliveryInput,
+  parseRetrySubmissionDeliveryOutcome,
+  type SubmissionDeliveryStatus,
+  type SubmissionDeliveryHoldReason,
+  type SubmissionDeliveryView,
+  type LoadSubmissionDeliveryStateInput,
+  type LoadSubmissionDeliveryStateOutcome,
+  type SubmissionDeliveryReadPort,
+  type WithdrawSubmissionInput,
+  type WithdrawSubmissionOutcome,
+  type RetrySubmissionDeliveryInput,
+  type RetrySubmissionDeliveryOutcome,
+  type SubmissionDeliveryCommandPort,
+} from "./slack-submission-web.ts";
 export {
   activateRoleForSourcing,
   loadRoleSourcingActivation,

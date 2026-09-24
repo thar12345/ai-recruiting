@@ -72,6 +72,7 @@ export function createLocalEnvironmentBundle(
     INSTANTLY_WEBHOOK_SECRET: "",
     SLACK_CLIENT_APPROVAL_ENABLED: "",
     SLACK_BOT_TOKEN: "",
+    SLACK_SIGNING_SECRET: "",
   } as const;
 
   parseWebServerEnv(web);

@@ -57,6 +57,9 @@ import type {
   ProvisioningStore,
   SlackChannelWebPort,
   SlackChannelWorkerStore,
+  SlackSubmissionWorkerStore,
+  SubmissionDeliveryReadPort,
+  SubmissionDeliveryCommandPort,
   RoleBrainDiffPort,
   RoleBrainPort,
   RoleBrainGenerationPort,
@@ -185,6 +188,8 @@ import {
   createProvisioningRepository,
   type ProvisioningDatabaseStore,
 } from "./provisioning-repository.ts";
+import { createSlackSubmissionWebRepository } from "./slack-submission-web-repository.ts";
+import { createSlackSubmissionRepository } from "./slack-submission-repository.ts";
 import { createSlackChannelRepository } from "./slack-channel-repository.ts";
 import { createSlackChannelWebRepository } from "./slack-channel-web-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
@@ -333,6 +338,9 @@ export interface Database
     ProviderEffectStore,
     ProvisioningDatabaseStore,
     SlackChannelWorkerStore,
+    SlackSubmissionWorkerStore,
+    SubmissionDeliveryReadPort,
+    SubmissionDeliveryCommandPort,
     SlackChannelWebPort,
     RoleBrainDiffPort,
     RoleBrainGenerationPort,
@@ -821,6 +829,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const provisioning = createProvisioningRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const slackSubmissionWeb = createSlackSubmissionWebRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const slackSubmissions = createSlackSubmissionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2620,6 +2636,111 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return slackChannelWeb.requestSlackChannelCheck(...arguments_);
+    },
+    loadSubmissionDeliveryState: async (
+      ...arguments_: Parameters<
+        SubmissionDeliveryReadPort["loadSubmissionDeliveryState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackSubmissionWeb.loadSubmissionDeliveryState(...arguments_);
+    },
+    withdrawSubmission: async (
+      ...arguments_: Parameters<
+        SubmissionDeliveryCommandPort["withdrawSubmission"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackSubmissionWeb.withdrawSubmission(...arguments_);
+    },
+    retrySubmissionDelivery: async (
+      ...arguments_: Parameters<
+        SubmissionDeliveryCommandPort["retrySubmissionDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackSubmissionWeb.retrySubmissionDelivery(...arguments_);
+    },
+    loadSubmissionDelivery: async (
+      ...arguments_: Parameters<
+        SlackSubmissionWorkerStore["loadSubmissionDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackSubmissions.loadSubmissionDelivery(...arguments_);
+    },
+    claimSubmissionDelivery: async (
+      ...arguments_: Parameters<
+        SlackSubmissionWorkerStore["claimSubmissionDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackSubmissions.claimSubmissionDelivery(...arguments_);
+    },
+    settleSubmissionDelivery: async (
+      ...arguments_: Parameters<
+        SlackSubmissionWorkerStore["settleSubmissionDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackSubmissions.settleSubmissionDelivery(...arguments_);
+    },
+    recordSubmissionTranscriptChunk: async (
+      ...arguments_: Parameters<
+        SlackSubmissionWorkerStore["recordSubmissionTranscriptChunk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackSubmissions.recordSubmissionTranscriptChunk(...arguments_);
+    },
+    recordSubmissionTranscriptPosted: async (
+      ...arguments_: Parameters<
+        SlackSubmissionWorkerStore["recordSubmissionTranscriptPosted"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackSubmissions.recordSubmissionTranscriptPosted(...arguments_);
+    },
+    markSubmissionCardUpdated: async (
+      ...arguments_: Parameters<
+        SlackSubmissionWorkerStore["markSubmissionCardUpdated"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackSubmissions.markSubmissionCardUpdated(...arguments_);
+    },
+    recordSubmissionCardPermalink: async (
+      ...arguments_: Parameters<
+        SlackSubmissionWorkerStore["recordSubmissionCardPermalink"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackSubmissions.recordSubmissionCardPermalink(...arguments_);
+    },
+    deferSubmissionDelivery: async (
+      ...arguments_: Parameters<
+        SlackSubmissionWorkerStore["deferSubmissionDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackSubmissions.deferSubmissionDelivery(...arguments_);
+    },
+    listSubmissionDeliveriesToResume: async (
+      ...arguments_: Parameters<
+        SlackSubmissionWorkerStore["listSubmissionDeliveriesToResume"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return slackSubmissions.listSubmissionDeliveriesToResume(...arguments_);
     },
     // The Slack channel workers' store, reachable from the worker runtime only.
     loadSlackChannelRequest: async (

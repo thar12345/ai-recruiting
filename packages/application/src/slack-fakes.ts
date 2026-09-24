@@ -3,6 +3,7 @@ import {
   type SlackPort,
   type SlackPortMethod,
   type SlackResult,
+  type SlackThreadMessage,
 } from "./slack-port.ts";
 
 /**
@@ -58,6 +59,7 @@ export function createFakeSlackPort(
   let inviteCount = 0;
   let viewCount = 0;
   let messageCount = 0;
+  const messages: { channelId: string; message: SlackThreadMessage }[] = [];
 
   function answer<T>(
     method: SlackPortMethod,
@@ -109,9 +111,27 @@ export function createFakeSlackPort(
         name: channelNamesById.get(input.channelId) ?? null,
       })),
     unarchiveChannel: (input) => answer("unarchiveChannel", input, () => ({})),
+    listChannelHistory: (input) =>
+      answer("listChannelHistory", input, () => ({
+        messages: messages
+          .filter(
+            (row) =>
+              row.channelId === input.channelId &&
+              row.message.threadTs === null,
+          )
+          .map((row) => row.message),
+        nextCursor: null,
+        hasMore: false,
+      })),
     listThreadReplies: (input) =>
       answer("listThreadReplies", input, () => ({
-        messages: [],
+        messages: messages
+          .filter(
+            (row) =>
+              row.channelId === input.channelId &&
+              row.message.threadTs === input.threadTs,
+          )
+          .map((row) => row.message),
         nextCursor: null,
       })),
     getUserInfo: (input) =>
@@ -124,7 +144,25 @@ export function createFakeSlackPort(
     listTeamUsers: (input) =>
       answer("listTeamUsers", input, () => ({ users: [], nextCursor: null })),
     postMessage: (input) =>
-      answer("postMessage", input, () => ({ ts: nextTs() })),
+      answer("postMessage", input, () => {
+        const ts = nextTs();
+        messages.push({
+          channelId: input.channelId,
+          message: {
+            ts,
+            userId: fakeSlackBotUserId,
+            botId: "B0FAKE",
+            text: input.text,
+            edited: false,
+            threadTs: input.threadTs ?? null,
+            files: [],
+            ...(input.metadata === undefined
+              ? {}
+              : { metadata: input.metadata }),
+          },
+        });
+        return { ts };
+      }),
     updateMessage: (input) =>
       answer("updateMessage", input, () => ({ ts: input.ts })),
     postEphemeral: (input) => answer("postEphemeral", input, () => ({})),

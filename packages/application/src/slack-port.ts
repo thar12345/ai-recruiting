@@ -25,6 +25,7 @@ export type SlackThreadMessage = Readonly<{
   text: string;
   edited: boolean;
   threadTs: string | null;
+  metadata?: SlackMessageMetadata;
   files: readonly Readonly<{
     name: string;
     mimetype: string | null;
@@ -91,6 +92,17 @@ export type SlackPort = Readonly<{
   unarchiveChannel(
     input: Readonly<{ channelId: string }>,
   ): Promise<SlackResult<Record<string, never>>>;
+  listChannelHistory(
+    input: Readonly<{ channelId: string; cursor?: string }>,
+  ): Promise<
+    SlackResult<
+      Readonly<{
+        messages: readonly SlackThreadMessage[];
+        nextCursor: string | null;
+        hasMore: boolean;
+      }>
+    >
+  >;
   listThreadReplies(
     input: Readonly<{ channelId: string; threadTs: string; cursor?: string }>,
   ): Promise<
@@ -98,6 +110,7 @@ export type SlackPort = Readonly<{
       Readonly<{
         messages: readonly SlackThreadMessage[];
         nextCursor: string | null;
+        hasMore?: boolean;
       }>
     >
   >;
@@ -118,6 +131,8 @@ export type SlackPort = Readonly<{
       blocks?: readonly unknown[];
       threadTs?: string;
       metadata?: SlackMessageMetadata;
+      /** Explicitly disable Slack parsing for frozen email text. */
+      plainText?: boolean;
     }>,
   ): Promise<SlackResult<Readonly<{ ts: string }>>>;
   updateMessage(
@@ -126,6 +141,7 @@ export type SlackPort = Readonly<{
       ts: string;
       text: string;
       blocks?: readonly unknown[];
+      plainText?: boolean;
     }>,
   ): Promise<SlackResult<Readonly<{ ts: string }>>>;
   postEphemeral(
@@ -153,6 +169,7 @@ export const slackPortMethods = Object.freeze([
   "inviteMembers",
   "getChannelInfo",
   "unarchiveChannel",
+  "listChannelHistory",
   "listThreadReplies",
   "getUserInfo",
   "listTeamUsers",
@@ -178,6 +195,7 @@ export const unavailableSlackPort: SlackPort = Object.freeze({
   inviteMembers: notConfigured,
   getChannelInfo: notConfigured,
   unarchiveChannel: notConfigured,
+  listChannelHistory: notConfigured,
   listThreadReplies: notConfigured,
   getUserInfo: notConfigured,
   listTeamUsers: notConfigured,

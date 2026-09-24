@@ -9,49 +9,82 @@ anything.
 
 ### Codex takeover — 2026-09-23
 
-The five read-only context passes are complete (packages, migration, workers and
-repositories, web, and reference implementations). Current #566 head is
-`6c84efa3`; fixture fix `f0d7922f` is present. Database foundation passed
-[run 35824724835](https://github.com/provena-eng/provena-os/actions/runs/35824724835).
-Verify failed before browser tests in
-[run 35824724864](https://github.com/provena-eng/provena-os/actions/runs/35824724864):
-the mockup generator's three computed imports violate the environment-access
-check. Repair is isolated in `/private/tmp/provena-slack-ci`, branch
-`fix/slack-06-mockup-imports`, based on `6c84efa3`. The main checkout remains
-untouched. The repair passed independent review and full `pnpm check`.
-The owner has given standing merge approval after independent review and CI,
-including shared migration/outbox/registration changes, and will relay X8 to
-Shivam before #564 merges. Sandbox invitation emails to the owner-controlled
-Thar Test account are authorized; hosted activation and candidate email remain
-disabled. Parallel polling and SLK-07 lanes are active.
-See [the progress record](handoff/PROGRESS.md) for current evidence.
+The required five read-only context passes are complete. Current #566 head is
+`0433621e`: fixture fix `f0d7922f`, static mockup imports, Company/Settings
+polling and private-loopback port support are all present. Independent reviews
+and the combined `pnpm check` passed. Exact-head Verify
+[35829272834](https://github.com/provena-eng/provena-os/actions/runs/35829272834)
+and Database [35829272832](https://github.com/provena-eng/provena-os/actions/runs/35829272832)
+are running. Earlier failures are historical, not the current result.
 
-Additional gaps verified in code before SLK-07 planning:
+The owner gave standing merge approval after independent review and required
+CI, including shared migration/outbox/registration changes, and will relay X8
+to Shivam before #564 merges. Owned Thar Test sandbox invitation emails are
+explicitly authorized. Hosted activation and candidate email remain disabled.
+No PR in the train has merged yet. #557 needed a clean forward merge of main
+`ea875311`, producing `4006847a`; its Database job passed and Verify is running
+browser tests. Re-check exact heads before each merge; do not bypass protection.
 
-- The Company Slack card has no polling; worker completion and invitation
-  acceptance require reload today. Repair this for HG-1's promised refresh.
-- Delivery claim returns no content after settlement moves to `pending`.
-  Transcript recovery and withdrawn-card updates need narrow worker reads;
-  X6 and the Triage delivery projection also require SQL, beyond the existing
-  claim/settle commands. Coordinate these migrations and registration before
-  integration.
-- The Slack port has no history/metadata read for nonce recovery. Pin the
-  possibly posted channel across replacement, and preserve transcript text
-  without interpreting stored Slack mention syntax.
-- Retired-channel cards must remain decidable (A5); the phase-2 authorization
-  summary's word "live" cannot override that requirement.
+SLK-07 is integrated in `/private/tmp/provena-slack07-delivery`, branch
+`feat/slack-07-delivery`, based on #566 `0433621e`. Reviewed source commits are
+schema `666e7795`, worker `c918cacb`, web `3a2afb0d` and browser fixtures
+`6b6ac653`; lead integration is now `24c1cf02` before final evidence updates.
+The new migration is `20260923120000`; private replay and focused tests passed.
+Combined `pnpm check` passed at `3e381139`; manual browser verification then
+found and fixed native-bigint withdrawal decoding (`6dea71df`) and a stale
+delivery footer (`24c1cf02`). Their final combined check and a PR stacked on
+#566 remain. PRO-279 is In Progress. SLK-08 signed-fixture preparation is separate at
+`/private/tmp/provena-slack08-fixtures` (`feat/slack-08-fixtures`, `c8057ddb`),
+reviewed and integrated with journey `d8df9ac3` in
+`/private/tmp/provena-slack08-acceptance` (`feat/slack-08-acceptance`,
+`23eaeaeb` before final SLK-07 fixes). PRO-283 is In Progress; no PR yet.
 
-Current update: #566 CI fix is pushed as `500bd9c7`. #557 required a forward
-merge of main `ea875311`, producing `4006847a`, before GitHub would allow the train; its fresh
-CI is running. Polling (`1ac5c209`) and fixed private-port configuration
-(`b5ddf79d`) are reviewed and integrated in the lead worktree; combined checks
-have passed. No PR has merged and no gate checklist has run yet.
+HG rig `/private/tmp/provena-slack-hg-rig` (`chore/slack-hg-rig`, `06b2df22`)
+uses private Supabase project `provena-slack-hg` on 55920–55924, web/workflows
+3100/3103 and Inngest 8388/8389. Its private login page is localhost:55925.
+Synthetic Company screens at 1440, 768 and 390 px and the Connect prefill were
+checked; evidence is `/private/tmp/provena-slack-hg-evidence/`. This is
+preparation, not a completed gate. No invitation has been sent. A local gateway
+on 55926 forwards only bounded POST `/api/slack/events`; all UI paths return
+404 and unsigned callbacks return 401. Public tunneling and selecting the
+existing Google login that may own the Slack app await owner answers after
+automatic approval-review rejections. Do not retry those rejected actions until
+permission arrives. Continue code and CI work meanwhile.
 
-HG preparation has its own Supabase project `provena-slack-hg` on 55920–55924,
-web/workflows 3100/3103 and Inngest 8388/8389, in
-`/private/tmp/provena-slack-hg-rig` (`chore/slack-hg-rig`). Only synthetic product
-data is seeded there. The private migration rehearsal container remains on 55832. Shared QA configuration/services and hosted activation are untouched.
-The progress record lists current branches, commands, CI evidence and rig details.
+A separate UI-only rig `/private/tmp/provena-slack07-visual` uses Auth 55921
+and synthetic app data on 55832 with no worker. Real protected Withdraw and
+Retry now pass in Chrome, with screenshots at
+[SLK-07 evidence](handoff/evidence/slk07/README.md). Never start a real Slack
+worker against these synthetic queued intents. Restore the original HG rig on
+55922 for sandbox gates; the UI-only rig is not HG completion.
+
+Phase-2 corrected Pass semantics await an owner answer: the handoff specifies
+corrected Approve but not whether reverse correction changes the pipeline or
+what happens after Introduced. Implement independent work meanwhile.
+
+Facts learned and encoded in SLK-07:
+
+- First claim freezes the original channel and content. Uncertain posts recover
+  against that channel even after replacement; missing history evidence never
+  authorizes a blind repost. Per-chunk receipts recover transcript delivery after
+  settlement, and rate-limit timing fences both events and the minute sweep.
+- Card action references deterministically expire at `postRequestedAt + 365 days`;
+  phase-2 validation must preserve or explicitly revise this checked contract.
+- X6 uses the additive `load_member_sending_facets_with_client_delivery` read,
+  preserving the exact older facet parser. Delivery workers also require the
+  signing secret, forwarded to workflows only through checked configuration.
+- Retired-channel cards must remain decidable (A5); phase-2 authorization must
+  bind the original channel rather than require it to remain live.
+- The spike retained summaries, not raw signed request bodies. SLK-08 fixtures
+  explicitly record sanitized reconstruction provenance, not captured signatures.
+- Browser accessibility/DOM inspection redacts the sandbox email input, although
+  its actual screenshot shows the prefilled address. Do not infer a missing
+  prefill from redacted DOM values.
+
+Shared QA configuration/services and hosted activation remain untouched. The
+private migration rehearsal remains on 55832. See [PROGRESS](handoff/PROGRESS.md)
+for historical and current evidence. The original snapshots below are marked
+historical; this takeover section is the current state.
 
 ## 0. How to work from this document
 
@@ -117,7 +150,7 @@ bot never chases; a Provena member's button press is refused.
 Three phases: **1** channel + delivery substrate (built, in review), **2**
 decisions/threads/tasks, **3** the intro. Everything sits behind the exact-`1`,
 default-off gate `SLACK_CLIENT_APPROVAL_ENABLED` plus `SLACK_BOT_TOKEN` (both
-apps) and `SLACK_SIGNING_SECRET` (web). No hosted environment sets them. No real
+apps) and `SLACK_SIGNING_SECRET` (web and, from SLK-07, delivery workers). No hosted environment sets them. No real
 client is ever connected during the build.
 
 ### Owner decisions (K1–K19) — binding
@@ -401,9 +434,9 @@ Every migration also: `packages/database/src/schema-compatibility.ts` MAX (+ its
 
 ### Configuration
 
-`SLACK_CLIENT_APPROVAL_ENABLED` (exact `1`, both apps), `SLACK_SIGNING_SECRET` (web), `SLACK_BOT_TOKEN` (both) in `packages/config/src/internal/runtime-env.ts`; readiness reports `slackClientApprovalEnabled`; deploy workflows forward the secrets only while the repository variable is `1`; the provider-free lane blanks all three. The manifest is `packages/integrations/src/slack/manifest.yaml` (spike manifest minus `users:read.email`, plus `channel_unarchive`). The web ESLint boundary admits `@provena/integrations/slack/{ingress,interactive,compose}` and refuses `slack/execution` (`scripts/architecture/verify-boundaries.ts` proves it).
+`SLACK_CLIENT_APPROVAL_ENABLED` (exact `1`, both apps), `SLACK_SIGNING_SECRET` (web and delivery workers), `SLACK_BOT_TOKEN` (both) in `packages/config/src/internal/runtime-env.ts`; readiness reports `slackClientApprovalEnabled`; deploy workflows forward the secrets only while the repository variable is `1`; the provider-free lane blanks all three. The manifest is `packages/integrations/src/slack/manifest.yaml` (spike manifest minus `users:read.email`, plus `channel_unarchive`). The web ESLint boundary admits `@provena/integrations/slack/{ingress,interactive,compose}` and refuses `slack/execution` (`scripts/architecture/verify-boundaries.ts` proves it).
 
-## 5. State of the code (2026-09-23 01:00 EDT)
+## 5. Original code snapshot (2026-09-23 01:00 EDT; see takeover above)
 
 Worktrees under `.claude/worktrees/` (each has `pnpm install` done):
 
@@ -415,9 +448,9 @@ Worktrees under `.claude/worktrees/` (each has `pnpm install` done):
 | `slack-phase1` | `feat/slack-04-workers`    | #564                   | SLK-04 + SLK-05 (workers, route, inbox processor, manifests, boundary docs). **PR #565**, CI green as of the last run.                                                                                                  |
 | `slack-cards`  | `feat/slack-06-cards`      | #565                   | SLK-06 (Company card, Settings card). **PR #566**: `Database foundation` green; `Verify` failed twice on one Playwright test (see §6 step 1). This branch also carries this handoff.                                    |
 
-Merge order (each PR's base is the one above it): #557 (independent) → #563 → #564 → #565 → #566. Merge top-down; after each merge retarget the next PR's base to `main` (GitHub does this automatically when the base branch is deleted, but verify) and let CI re-run. **Coordination rule from the owner**: tell him before merging anything that touches the outbox registry, worker registration or migrations, because a parallel Codex session (Sending/Triage QA) owns the shared local stack — he said he'd be told once and then "just merge"; confirm with him at the start.
+Merge order (each PR's base is the one above it): #557 (independent) → #563 → #564 → #565 → #566. Merge top-down; after each merge retarget the next PR's base to `main` (GitHub does this automatically when the base branch is deleted, but verify) and let CI re-run. **Coordination rule from the owner**: shared migration/outbox/registration work requires coordination. The owner has now given standing approval for independently reviewed changes after required CI, including this train; do not request the same nod again. The shared Sending/Triage QA stack remains off limits.
 
-Linear: project "Slack Integration" (P-PRO-13). PRO-272…277 are In Review with PR links; PRO-278…294 Backlog. Update the ticket state and add the PR link when you open a PR; write the completion record on close.
+Linear: project "Slack Integration" (P-PRO-13). PRO-272…277 are In Review with PR links; PRO-279 is now In Progress; gates remain uncompleted. Other later issues remain Backlog until their implementation starts. Update the ticket state and add the PR link when you open a PR; write the completion record on close.
 
 What each PR contains, in one line each — read the PR descriptions for the full validation records:
 
@@ -438,7 +471,7 @@ Facts learned the hard way (already encoded in the code; do not undo):
 - Sub-agents die at the claude.ai usage limit around 22:50 local; a worktree survives, respawn with the same brief.
 - `pnpm check` web tests time out when two agents run the web suite concurrently; run it alone.
 
-### Uncommitted work and the state of every checkout (verified 2026-09-23 01:10 EDT)
+### Original checkout snapshot (2026-09-23 01:10 EDT; superseded by takeover and PROGRESS)
 
 | Checkout                                                             | Branch @ HEAD                                                                                                                                 | Uncommitted                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

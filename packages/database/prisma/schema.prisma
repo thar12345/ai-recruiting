@@ -2856,7 +2856,8 @@ model slack_channels {
   slack_channels                                                                    slack_channels?          @relation("slack_channelsToslack_channels", fields: [replaced_by_channel_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "slack_channels_replaced_by_fkey")
   other_slack_channels                                                              slack_channels[]         @relation("slack_channelsToslack_channels")
   members                                                                           members?                 @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "slack_channels_requested_by_fkey")
-  submissions                                                                       submissions[]
+  submissions_submissions_delivery_channel_id_company_idToslack_channels            submissions[]            @relation("submissions_delivery_channel_id_company_idToslack_channels")
+  submissions_submissions_slack_channel_id_company_idToslack_channels               submissions[]            @relation("submissions_slack_channel_id_company_idToslack_channels")
 
   @@unique([id, company_id], map: "slack_channels_id_company_key")
   @@unique([slack_installation_id, channel_id], map: "slack_channels_installation_channel_key")
@@ -3221,53 +3222,61 @@ model submission_decisions {
 }
 
 model submissions {
-  id                                                                                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  candidacy_id                                                                                   String                           @unique(map: "submissions_one_open_post_idx", where: raw("(status <> ALL (ARRAY['draft'::app.submission_status, 'approved'::app.submission_status, 'passed'::app.submission_status, 'bypassed'::app.submission_status, 'post_failed'::app.submission_status, 'withdrawn'::app.submission_status]))")) @db.Uuid
-  attempt_number                                                                                 Int                              @db.SmallInt
-  role_id                                                                                        String                           @db.Uuid
-  company_id                                                                                     String                           @db.Uuid
+  id                                                                                             String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  candidacy_id                                                                                   String                               @unique(map: "submissions_one_open_post_idx", where: raw("(status <> ALL (ARRAY['draft'::app.submission_status, 'approved'::app.submission_status, 'passed'::app.submission_status, 'bypassed'::app.submission_status, 'post_failed'::app.submission_status, 'withdrawn'::app.submission_status]))")) @db.Uuid
+  attempt_number                                                                                 Int                                  @db.SmallInt
+  role_id                                                                                        String                               @db.Uuid
+  company_id                                                                                     String                               @db.Uuid
   review_mode                                                                                    String
-  role_brain_version_id                                                                          String                           @db.Uuid
-  status                                                                                         submission_status                @default(draft)
+  role_brain_version_id                                                                          String                               @db.Uuid
+  status                                                                                         submission_status                    @default(draft)
   note_text                                                                                      String
-  source_draft_id                                                                                String?                          @db.Uuid
-  slack_channel_id                                                                               String?                          @db.Uuid
-  slack_conversation_id                                                                          String?                          @db.Uuid
+  source_draft_id                                                                                String?                              @db.Uuid
+  slack_channel_id                                                                               String?                              @db.Uuid
+  slack_conversation_id                                                                          String?                              @db.Uuid
   slack_message_external_id                                                                      String?
-  submitted_by_member_id                                                                         String                           @db.Uuid
-  post_requested_at                                                                              DateTime                         @db.Timestamptz(6)
-  posted_at                                                                                      DateTime?                        @db.Timestamptz(6)
-  decided_at                                                                                     DateTime?                        @db.Timestamptz(6)
-  lock_version                                                                                   BigInt                           @default(0)
-  created_at                                                                                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  submitted_by_member_id                                                                         String                               @db.Uuid
+  post_requested_at                                                                              DateTime                             @db.Timestamptz(6)
+  posted_at                                                                                      DateTime?                            @db.Timestamptz(6)
+  decided_at                                                                                     DateTime?                            @db.Timestamptz(6)
+  lock_version                                                                                   BigInt                               @default(0)
+  created_at                                                                                     DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                     DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   linkedin_url_snapshot                                                                          String?
-  submitted_from_reply_message_id                                                                String?                          @db.Uuid
+  submitted_from_reply_message_id                                                                String?                              @db.Uuid
   delivery_hold_reason                                                                           String?
-  delivery_attempts                                                                              Int                              @default(0) @db.SmallInt
-  delivery_request_count                                                                         Int                              @default(0)
+  delivery_attempts                                                                              Int                                  @default(0) @db.SmallInt
+  delivery_request_count                                                                         Int                                  @default(0)
   delivery_last_error                                                                            String?
-  delivery_claim_token                                                                           String?                          @db.Uuid
-  delivery_lease_expires_at                                                                      DateTime?                        @db.Timestamptz(6)
-  transcript_posted_at                                                                           DateTime?                        @db.Timestamptz(6)
-  withdrawn_at                                                                                   DateTime?                        @db.Timestamptz(6)
-  withdrawn_by_member_id                                                                         String?                          @db.Uuid
-  action_reference_nonce                                                                         String                           @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  conversations_conversations_submission_id_company_id_role_id_candidacy_idTosubmissions         conversations[]                  @relation("conversations_submission_id_company_id_role_id_candidacy_idTosubmissions")
+  delivery_claim_token                                                                           String?                              @db.Uuid
+  delivery_lease_expires_at                                                                      DateTime?                            @db.Timestamptz(6)
+  transcript_posted_at                                                                           DateTime?                            @db.Timestamptz(6)
+  withdrawn_at                                                                                   DateTime?                            @db.Timestamptz(6)
+  withdrawn_by_member_id                                                                         String?                              @db.Uuid
+  action_reference_nonce                                                                         String                               @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  delivery_channel_id                                                                            String?                              @db.Uuid
+  delivery_snapshot_json                                                                         Json?
+  card_updated_at                                                                                DateTime?                            @db.Timestamptz(6)
+  delivery_resume_after                                                                          DateTime?                            @db.Timestamptz(6)
+  card_permalink                                                                                 String?
+  withdrawal_notice_external_id                                                                  String?
+  conversations_conversations_submission_id_company_id_role_id_candidacy_idTosubmissions         conversations[]                      @relation("conversations_submission_id_company_id_role_id_candidacy_idTosubmissions")
   feedback_events                                                                                feedback_events[]
-  message_drafts_message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions       message_drafts[]                 @relation("message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions")
+  message_drafts_message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions       message_drafts[]                     @relation("message_drafts_submission_id_company_id_role_id_candidacy_idTosubmissions")
   operator_tasks                                                                                 operator_tasks[]
   submission_decisions                                                                           submission_decisions?
+  submission_slack_transcript_chunks                                                             submission_slack_transcript_chunks[]
   submission_transcript_messages                                                                 submission_transcript_messages[]
-  candidacies                                                                                    candidacies                      @relation(fields: [candidacy_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "submissions_candidacy_role_fkey")
-  roles                                                                                          roles                            @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "submissions_company_role_fkey")
-  role_brain_versions                                                                            role_brain_versions              @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction)
-  slack_channels                                                                                 slack_channels?                  @relation(fields: [slack_channel_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "submissions_slack_channel_company_fkey")
-  conversations_submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations conversations?                   @relation("submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations", fields: [slack_conversation_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "submissions_slack_conversation_id_fkey")
-  message_drafts_submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts     message_drafts?                  @relation("submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts", fields: [source_draft_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "submissions_source_draft_id_fkey")
-  members                                                                                        members                          @relation(fields: [submitted_by_member_id], references: [id], onUpdate: NoAction)
-  replies                                                                                        replies?                         @relation(fields: [submitted_from_reply_message_id], references: [message_id], onDelete: Restrict, onUpdate: NoAction, map: "submissions_submitted_from_reply_fkey")
-  members_submissions_withdrawn_by_member_idTomembers                                            members?                         @relation("submissions_withdrawn_by_member_idTomembers", fields: [withdrawn_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "submissions_withdrawn_by_fkey")
+  candidacies                                                                                    candidacies                          @relation(fields: [candidacy_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "submissions_candidacy_role_fkey")
+  roles                                                                                          roles                                @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "submissions_company_role_fkey")
+  slack_channels_submissions_delivery_channel_id_company_idToslack_channels                      slack_channels?                      @relation("submissions_delivery_channel_id_company_idToslack_channels", fields: [delivery_channel_id, company_id], references: [id, company_id], onDelete: NoAction, onUpdate: NoAction, map: "submissions_delivery_channel_company_fkey")
+  role_brain_versions                                                                            role_brain_versions                  @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction)
+  slack_channels_submissions_slack_channel_id_company_idToslack_channels                         slack_channels?                      @relation("submissions_slack_channel_id_company_idToslack_channels", fields: [slack_channel_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "submissions_slack_channel_company_fkey")
+  conversations_submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations conversations?                       @relation("submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations", fields: [slack_conversation_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "submissions_slack_conversation_id_fkey")
+  message_drafts_submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts     message_drafts?                      @relation("submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts", fields: [source_draft_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "submissions_source_draft_id_fkey")
+  members                                                                                        members                              @relation(fields: [submitted_by_member_id], references: [id], onUpdate: NoAction)
+  replies                                                                                        replies?                             @relation(fields: [submitted_from_reply_message_id], references: [message_id], onDelete: Restrict, onUpdate: NoAction, map: "submissions_submitted_from_reply_fkey")
+  members_submissions_withdrawn_by_member_idTomembers                                            members?                             @relation("submissions_withdrawn_by_member_idTomembers", fields: [withdrawn_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "submissions_withdrawn_by_fkey")
 
   @@unique([candidacy_id, attempt_number], map: "submissions_candidacy_attempt_key")
   @@unique([id, role_id, company_id], map: "submissions_id_role_company_key")
@@ -4798,5 +4807,18 @@ enum company_fact_source {
   web_research
   member
 
+  @@schema("app")
+}
+
+model submission_slack_transcript_chunks {
+  submission_id String      @db.Uuid
+  ordinal       Int
+  message_ts    String
+  body_text     String
+  created_at    DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  submissions   submissions @relation(fields: [submission_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([submission_id, ordinal])
+  @@unique([submission_id, message_ts])
   @@schema("app")
 }

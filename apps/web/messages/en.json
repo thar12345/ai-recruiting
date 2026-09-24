@@ -3048,6 +3048,14 @@
             "archived": "Stopped because the Role was archived.",
             "by": "Stopped by {name}.",
             "byAt": "Stopped by {name} · {date} UTC."
+          },
+          "client": {
+            "held": "Submitted {date} · waiting for {company} to join Slack.",
+            "failed": "Submitted {date} · could not deliver.",
+            "pending": "With {company} · {count}d.",
+            "withdrawn": "Withdrawn {date}.",
+            "posting": "Submitted {date} · posting to Slack…",
+            "gateOff": "Submitted {date} · Slack is not configured."
           }
         },
         "resumeSends": {
@@ -3448,6 +3456,8 @@
           "no_inbound_to_answer": "Reply is off: there is no reply here to answer."
         },
         "reload": "Reload",
+        "submittedReceipt": "Submitted by {name} · {date}",
+        "submittedReceiptNoDate": "Submitted by {name}",
         "closed": {
           "submitted": "Submitted by {name} · {date} · awaiting client delivery",
           "declined": "Declined by {name} · {date}",
@@ -3661,6 +3671,48 @@
         "retryLimit": "Classify again was already tried three times. Set the label yourself.",
         "alreadyAnnotated": "A note is already saved for this change.",
         "noteNotYours": "A newer label change replaced this one, so the note was not saved."
+      },
+      "client": {
+        "unavailable": "Client delivery status could not be loaded.",
+        "submitted": "Submitted by {member} on {date}",
+        "submittedNoMember": "Submitted on {date}",
+        "held": "{submitted} · Waiting for {company} to join Slack.",
+        "posting": "{submitted} · Posting to Slack…",
+        "gateOff": "{submitted} · Slack is not configured in this environment.",
+        "failed": "{submitted} · Could not deliver: {reason}.",
+        "withClient": "With {company} since {date} · {count, plural, one {# day} other {# days}}.",
+        "transcriptPending": "With {company} since {date} · The email thread is still being posted.",
+        "withdrawn": "Withdrawn by {member} on {date}.",
+        "withdrawnNoMember": "Withdrawn on {date}.",
+        "withdrawnNoDate": "Withdrawn.",
+        "openCompany": "Open Company page",
+        "openCard": "Open card in Slack",
+        "retry": "Retry",
+        "withdraw": "Withdraw",
+        "reload": "Reload",
+        "withdrawTitle": "Withdraw {candidate}'s card?",
+        "withdrawDescription": "The card in Slack will show as withdrawn and lose its buttons. The thread stays. You can submit {candidate} again later.",
+        "conflict": "This submission changed. Reload its current state before trying again.",
+        "retryUnhealthy": "Could not retry: {reason}. Fix the channel first.",
+        "reasons": {
+          "botRemoved": "bot not in channel",
+          "archived": "channel archived in Slack",
+          "clientDisconnected": "client disconnected from the channel",
+          "tokenInvalid": "Slack refused the bot’s token",
+          "noChannel": "waiting for the client to join Slack",
+          "notConfigured": "Slack is not configured in this environment",
+          "channelRetired": "the original Slack channel was replaced",
+          "connectionUnhealthy": "the Slack workspace connection is unhealthy",
+          "unavailable": "Slack could not receive the card"
+        },
+        "errors": {
+          "not_enabled": "Client delivery is not enabled in this environment.",
+          "invalid": "The request could not be read. Reload and try again.",
+          "not_found": "This submission could not be found.",
+          "not_pending": "This card is no longer pending. Reload its current state.",
+          "not_failed": "This delivery no longer needs a retry. Reload its current state.",
+          "unavailable": "The request could not be saved. Try again."
+        }
       }
     }
   },

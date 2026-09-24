@@ -45,6 +45,9 @@ const sampleCalls: Readonly<Record<SlackPortMethod, SampleCall>> = {
   unarchiveChannel: sample({ channelId: "C0FAKE0001" }, (port, input) =>
     port.unarchiveChannel(input),
   ),
+  listChannelHistory: sample({ channelId: "C0FAKE0001" }, (port, input) =>
+    port.listChannelHistory(input),
+  ),
   listThreadReplies: sample(
     { channelId: "C0FAKE0001", threadTs: "1700000000.000001" },
     (port, input) => port.listThreadReplies(input),

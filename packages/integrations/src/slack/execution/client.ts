@@ -6,6 +6,7 @@ import {
   slackChatUpdateResponseSchema,
   slackConversationsCreateResponseSchema,
   slackConversationsInfoResponseSchema,
+  slackConversationsHistoryResponseSchema,
   slackConversationsInviteResponseSchema,
   slackConversationsInviteSharedResponseSchema,
   slackConversationsListResponseSchema,
@@ -48,6 +49,19 @@ function mapThreadMessage(
     text: message.text ?? "",
     edited: message.edited !== undefined && message.edited !== null,
     threadTs: emptyToNull(message.thread_ts),
+    ...(message.metadata == null
+      ? {}
+      : {
+          metadata: {
+            eventType: message.metadata.event_type,
+            eventPayload: Object.fromEntries(
+              Object.entries(message.metadata.event_payload).filter(
+                (entry): entry is [string, string] =>
+                  typeof entry[1] === "string",
+              ),
+            ),
+          },
+        }),
     files: (message.files ?? []).map((file) =>
       Object.freeze({
         name: file.name ?? "",
@@ -156,6 +170,25 @@ export function createSlackClient(options: SlackClientOptions): SlackPort {
         () => ({}),
       ),
 
+    listChannelHistory: async (input) =>
+      mapResult(
+        await call(
+          "conversations.history",
+          {
+            channel: input.channelId,
+            limit: threadRepliesPageSize,
+            include_all_metadata: true,
+            ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+          },
+          slackConversationsHistoryResponseSchema,
+        ),
+        (value) => ({
+          messages: value.messages.map(mapThreadMessage),
+          nextCursor: nextCursor(value.response_metadata),
+          hasMore: value.has_more ?? false,
+        }),
+      ),
+
     listThreadReplies: async (input) =>
       mapResult(
         await call(
@@ -163,6 +196,7 @@ export function createSlackClient(options: SlackClientOptions): SlackPort {
           {
             channel: input.channelId,
             ts: input.threadTs,
+            include_all_metadata: true,
             limit: threadRepliesPageSize,
             ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
           },
@@ -170,6 +204,7 @@ export function createSlackClient(options: SlackClientOptions): SlackPort {
         ),
         (value) => ({
           messages: value.messages.map(mapThreadMessage),
+          hasMore: value.has_more ?? false,
           nextCursor: nextCursor(value.response_metadata),
         }),
       ),
@@ -198,6 +233,15 @@ export function createSlackClient(options: SlackClientOptions): SlackPort {
           {
             channel: input.channelId,
             text: input.text,
+            ...(input.plainText === true
+              ? {
+                  mrkdwn: false,
+                  parse: "none",
+                  link_names: false,
+                  unfurl_links: false,
+                  unfurl_media: false,
+                }
+              : {}),
             ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
             ...(input.threadTs === undefined
               ? {}
@@ -224,6 +268,9 @@ export function createSlackClient(options: SlackClientOptions): SlackPort {
             channel: input.channelId,
             ts: input.ts,
             text: input.text,
+            ...(input.plainText === true
+              ? { mrkdwn: false, parse: "none", link_names: false }
+              : {}),
             ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
           },
           slackChatUpdateResponseSchema,

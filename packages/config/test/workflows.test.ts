@@ -226,9 +226,11 @@ describe("workflows environment", () => {
       ...hostedWorkflowsEnv,
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+      SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
     });
     expect(enabled.slackClientApprovalEnabled).toBe(true);
     expect(enabled.slackBotToken).toBe("test-only-slack-bot-token");
+    expect(enabled.slackSigningSecret).toBe("test-only-slack-signing-secret");
     expect(enabled.triageReplySendEnabled).toBe(false);
     expect(enabled.instantlyProviderExecutionEnabled).toBe(false);
     expect(() =>
@@ -236,8 +238,19 @@ describe("workflows environment", () => {
         ...hostedWorkflowsEnv,
         SLACK_CLIENT_APPROVAL_ENABLED: "true",
         SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+        SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
       }),
     ).toThrow(/SLACK_CLIENT_APPROVAL_ENABLED/u);
+  });
+
+  it("requires the action signing secret when Slack workers are enabled", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "1",
+        SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+      }),
+    ).toThrow(/SLACK_SIGNING_SECRET/u);
   });
 
   it("requires the Slack bot token by name once the gate is on", () => {
@@ -260,6 +273,7 @@ describe("workflows environment", () => {
     const withToken = parseWorkflowsEnv({
       ...hostedWorkflowsEnv,
       SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+      SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
     });
     expect(withToken.slackClientApprovalEnabled).toBe(false);
     expect(withToken.slackBotToken).toBe("test-only-slack-bot-token");

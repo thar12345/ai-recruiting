@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 50;
+export const workflowRuntimeFunctionCount = 52;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -121,6 +121,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["join-ready-sending-mailboxes-v1", 1],
     ["launch-campaign-v1", 1],
     ["launch-campaign-v1-failure", 1],
+    ["post-submission-card-v1", 2],
     ["process-slack-inbox-v1", 2],
     ["process-webhook-inbox-v1", 2],
     ["provision-role-sending-v1", 2],
@@ -137,6 +138,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
     ["stop-enrollment-v1", 2],
+    ["update-submission-card-v1", 1],
   ]);
 
 interface DispatchFixture {

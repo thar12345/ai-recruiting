@@ -7,6 +7,11 @@ import type {
   CampaignMemberSendingSummaryRow,
   CampaignMembersFacetQuery,
 } from "./campaign-members.ts";
+import {
+  parseSubmissionDeliveryStatus,
+  type SubmissionDeliveryStatus,
+  type SubmissionDeliveryHoldReason,
+} from "./slack-submission-web.ts";
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -97,16 +102,29 @@ export type SendingMemberEnrollment = Readonly<{
   reply: SendingMemberReply | null;
   triageOutcome: SendingMemberTriageOutcome | null;
 }>;
+export type SendingMemberClientDelivery = Readonly<{
+  submissionId: string;
+  conversationId: string | null;
+  status: SubmissionDeliveryStatus;
+  holdReason: SubmissionDeliveryHoldReason | null;
+  errorCode: string | null;
+  companyName: string;
+  postRequestedAt: string;
+  postedAt: string | null;
+  withdrawnAt: string | null;
+}>;
 export type SendingMemberFacetRow = CampaignMemberSendingSummaryRow &
   Readonly<{
     anyMailboxReleasable: boolean;
     campaignPaused: boolean;
     candidateFirstName: string | null;
     enrollment: SendingMemberEnrollment | null;
+    /** Absent only on an older caller's schema-v1 projection. */
+    clientDelivery?: SendingMemberClientDelivery | null;
   }>;
 export type SendingMemberFacets = CampaignMemberSendingFacetRead &
   Readonly<{
-    schemaVersion: 1;
+    schemaVersion: 1 | 2;
     companyId: string;
     roleId: string;
     campaignId: string;
@@ -477,6 +495,56 @@ function parseEnrollment(value: unknown): SendingMemberEnrollment | null {
   });
 }
 
+function parseClientDelivery(
+  value: unknown,
+): SendingMemberClientDelivery | null {
+  const row = record(value);
+  if (
+    row === null ||
+    !exact(row, [
+      "submissionId",
+      "conversationId",
+      "status",
+      "holdReason",
+      "errorCode",
+      "companyName",
+      "postRequestedAt",
+      "postedAt",
+      "withdrawnAt",
+    ]) ||
+    !uuid(row.submissionId) ||
+    (row.conversationId !== null && !uuid(row.conversationId)) ||
+    typeof row.companyName !== "string" ||
+    row.companyName.trim() === "" ||
+    row.companyName.length > 400 ||
+    !timestamp(row.postRequestedAt) ||
+    (row.postedAt !== null && !timestamp(row.postedAt)) ||
+    (row.withdrawnAt !== null && !timestamp(row.withdrawnAt)) ||
+    (row.errorCode !== null &&
+      (typeof row.errorCode !== "string" ||
+        !/^[a-z][a-z0-9_]{0,63}$/u.test(row.errorCode))) ||
+    (row.holdReason !== null &&
+      row.holdReason !== "no_channel" &&
+      row.holdReason !== "channel_unhealthy" &&
+      row.holdReason !== "gate_off")
+  )
+    return null;
+  const status = parseSubmissionDeliveryStatus(row.status);
+  return status === null
+    ? null
+    : Object.freeze({
+        submissionId: row.submissionId,
+        conversationId: row.conversationId,
+        status,
+        holdReason: row.holdReason,
+        errorCode: row.errorCode,
+        companyName: row.companyName,
+        postRequestedAt: row.postRequestedAt,
+        postedAt: row.postedAt,
+        withdrawnAt: row.withdrawnAt,
+      });
+}
+
 export function parseSendingMemberFacets(
   value: unknown,
   query: SendingMemberFacetsQuery,
@@ -496,7 +564,7 @@ export function parseSendingMemberFacets(
       "summary",
     ]) ||
     item.outcome !== "loaded" ||
-    item.schemaVersion !== 1 ||
+    (item.schemaVersion !== 1 && item.schemaVersion !== 2) ||
     !uuid(item.companyId) ||
     !uuid(item.roleId) ||
     item.campaignId !== query.campaignId ||
@@ -522,6 +590,7 @@ export function parseSendingMemberFacets(
         "anyMailboxReleasable",
         "summary",
         "enrollment",
+        ...(item.schemaVersion === 2 ? ["clientDelivery"] : []),
       ]) ||
       !uuid(row.membershipId) ||
       typeof row.campaignPaused !== "boolean" ||
@@ -562,6 +631,16 @@ export function parseSendingMemberFacets(
     }
     const enrollment = nullable(row.enrollment, parseEnrollment);
     if (row.enrollment !== null && enrollment === null) return null;
+    const clientDelivery =
+      item.schemaVersion === 1 || row.clientDelivery === null
+        ? null
+        : parseClientDelivery(row.clientDelivery);
+    if (
+      item.schemaVersion === 2 &&
+      row.clientDelivery !== null &&
+      clientDelivery === null
+    )
+      return null;
     members.push(
       Object.freeze({
         membershipId: row.membershipId,
@@ -571,6 +650,7 @@ export function parseSendingMemberFacets(
         anyMailboxReleasable: row.anyMailboxReleasable,
         summary,
         enrollment,
+        clientDelivery,
       }),
     );
   }
@@ -600,7 +680,7 @@ export function parseSendingMemberFacets(
   )
     return null;
   return Object.freeze({
-    schemaVersion: 1,
+    schemaVersion: item.schemaVersion,
     companyId: item.companyId,
     roleId: item.roleId,
     campaignId: query.campaignId,

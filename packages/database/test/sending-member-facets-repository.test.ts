@@ -53,7 +53,7 @@ describe("same-handle Sending member facet repository", () => {
       [],
     ]);
     expect(vi.mocked(execute).mock.calls[0]?.[0].join("?")).toMatch(
-      /private\.load_member_sending_facets\(/u,
+      /private\.load_member_sending_facets_with_client_delivery\(/u,
     );
   });
 

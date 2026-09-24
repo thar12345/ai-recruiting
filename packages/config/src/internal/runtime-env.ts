@@ -92,6 +92,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "CRUSTDATA_API_KEY",
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "SLACK_BOT_TOKEN",
+  "SLACK_SIGNING_SECRET",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -155,6 +156,7 @@ const workflowsSchema = z.object({
   CRUSTDATA_API_KEY: optionalStringSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
+  SLACK_SIGNING_SECRET: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -256,6 +258,7 @@ export interface WorkflowsConfig
    */
   readonly slackClientApprovalEnabled: boolean;
   readonly slackBotToken?: string;
+  readonly slackSigningSecret?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -569,6 +572,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     CRUSTDATA_API_KEY: environment.CRUSTDATA_API_KEY,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
+    SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -711,7 +715,10 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
   validateSlackClientApproval(
     parsed.APP_ENV,
     parsed.SLACK_CLIENT_APPROVAL_ENABLED,
-    { SLACK_BOT_TOKEN: parsed.SLACK_BOT_TOKEN },
+    {
+      SLACK_BOT_TOKEN: parsed.SLACK_BOT_TOKEN,
+      SLACK_SIGNING_SECRET: parsed.SLACK_SIGNING_SECRET,
+    },
     issues,
   );
 
@@ -763,6 +770,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ? {}
       : { crustDataApiKey: parsed.CRUSTDATA_API_KEY }),
     slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
+    ...(parsed.SLACK_SIGNING_SECRET === undefined
+      ? {}
+      : { slackSigningSecret: parsed.SLACK_SIGNING_SECRET }),
     ...(parsed.SLACK_BOT_TOKEN === undefined
       ? {}
       : { slackBotToken: parsed.SLACK_BOT_TOKEN }),

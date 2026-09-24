@@ -73,6 +73,9 @@ import { createReleaseSends } from "../../../inngest/release-sends";
 import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { createCheckSlackChannels } from "../../../inngest/check-slack-channels";
 import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-channel-member";
+import { createPostSubmissionCard } from "../../../inngest/post-submission-card";
+import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
+import { createSlackSubmissionRuntime } from "../../../lib/slack-submission";
 import { createProvisionSlackChannel } from "../../../inngest/provision-slack-channel";
 import { createSlack } from "../../../lib/slack";
 import {
@@ -175,6 +178,11 @@ function createHandlers(config: WorkflowsConfig) {
     telemetry: instantlyTelemetry,
   });
   const slack = createSlack(config, { fetchApi: fetch });
+  const slackSubmissions = createSlackSubmissionRuntime(
+    config,
+    database,
+    slack,
+  );
   const scopedCampaign = createScopedSendingCampaign(
     config,
     { fetchApi: fetch },
@@ -388,6 +396,8 @@ function createHandlers(config: WorkflowsConfig) {
             store: database,
           },
         }),
+        createPostSubmissionCard(client, slackSubmissions),
+        createUpdateSubmissionCard(client, slackSubmissions),
         createProvisionSlackChannel(client, database, slack),
         createInviteSlackChannelMember(client, database, slack),
         createCheckSlackChannels(client, database, slack),

@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import type {
+  SubmissionDeliveryView,
   TriageThreadMessage,
   TriageThreadView,
 } from "@provena/application";
@@ -36,6 +37,10 @@ const submitActions = vi.hoisted(() => ({
   submitFromTriageAction: vi.fn(),
 }));
 vi.mock("@/features/triage/triage-submit-actions", () => submitActions);
+vi.mock("@/features/triage/submission-delivery-actions", () => ({
+  withdrawSubmissionAction: vi.fn(),
+  retrySubmissionDeliveryAction: vi.fn(),
+}));
 const replyActions = vi.hoisted(() => ({
   loadReplyDraftStateAction: vi.fn(),
   requestReplyDraftAction: vi.fn(),
@@ -1365,6 +1370,109 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
     unmatchedLinking: true,
   } as const;
   const closedAt = "2026-09-04T09:00:00.000Z";
+
+  function deliveryThread(
+    status: SubmissionDeliveryView["status"],
+    handledAt: string | null = closedAt,
+  ): TriageRegionData<TriageThreadViewModel> {
+    const withdrawn = status === "withdrawn";
+    const delivered = status === "pending" || withdrawn;
+    const view = thread(
+      {
+        closeOutcome: "submitted",
+        handledAt,
+        triageState: withdrawn ? "open" : "handled",
+        reopenedAt: withdrawn ? generatedAt : null,
+      },
+      {
+        actionRow: { ...thread().actionRow, submissionInFlight: !withdrawn },
+        availability: phaseTwo,
+        closing: {
+          ...thread().closing,
+          closeOutcome: "submitted",
+          handledAt,
+          handledByDisplayName: "Hayk",
+          reopenedAt: withdrawn ? generatedAt : null,
+          reopenedFromOutcome: withdrawn ? "submitted" : null,
+        },
+      },
+    );
+    const delivery: SubmissionDeliveryView = {
+      submissionId: "c0000000-0000-4000-8000-000000000010",
+      status,
+      holdReason: status === "awaiting_delivery" ? "no_channel" : null,
+      errorCode: status === "post_failed" ? "not_in_channel" : null,
+      lockVersion: 2,
+      companyName: "Warp",
+      companySlug: "warp",
+      channelStatus: "connected",
+      channelHealthReason: null,
+      cardUrl: delivered
+        ? "https://synthetic.slack.com/archives/C0SYNTH/p123456"
+        : null,
+      postRequestedAt: closedAt,
+      postedAt: delivered ? closedAt : null,
+      transcriptPostedAt: delivered ? closedAt : null,
+      withdrawnAt: withdrawn ? generatedAt : null,
+      withdrawnByName: withdrawn ? "Hayk" : null,
+    };
+    return {
+      status: "ready",
+      view: toTriageThreadView(view, generatedAt, {
+        clientDelivery: { status: "ready", delivery },
+      }),
+    };
+  }
+
+  it.each([closedAt, null])(
+    "keeps attribution without awaiting delivery after a card receipt (%s)",
+    (at) => {
+      renderPane(deliveryThread("pending", at));
+      expect(
+        screen.getByRole("link", { name: "Open card in Slack" }),
+      ).toBeVisible();
+      expect(
+        within(decisions()).getByText(
+          at === null ? "Submitted by Hayk" : "Submitted by Hayk · Sep 4",
+          { exact: true },
+        ),
+      ).toBeVisible();
+      expect(decisions()).not.toHaveTextContent("awaiting client delivery");
+    },
+  );
+
+  it.each(["awaiting_delivery", "posting", "post_failed"] as const)(
+    "keeps the awaiting receipt while delivery is %s",
+    (status) => {
+      renderPane(deliveryThread(status));
+      expect(decisions()).toHaveTextContent(
+        "Submitted by Hayk · Sep 4 · awaiting client delivery",
+      );
+    },
+  );
+
+  it("does not claim delivery is awaiting while its projection is unavailable", () => {
+    const data = deliveryThread("pending");
+    if (data.status !== "ready") throw new Error("Synthetic thread missing.");
+    renderPane({
+      status: "ready",
+      view: { ...data.view, clientDelivery: { status: "unavailable" } },
+    });
+    expect(decisions()).toHaveTextContent("Submitted by Hayk · Sep 4");
+    expect(decisions()).not.toHaveTextContent("awaiting client delivery");
+  });
+
+  it("restores Submit for the protected reopened withdrawal state", () => {
+    renderPane(deliveryThread("withdrawn"));
+    expect(screen.getByText("Withdrawn by Hayk on Sep 16.")).toBeVisible();
+    expect(
+      within(decisions()).getByRole("button", { name: "Submit" }),
+    ).not.toHaveAttribute("aria-disabled");
+    expect(decisions()).not.toHaveTextContent("awaiting client delivery");
+    expect(
+      within(decisions()).queryByText(/Submitted by/u),
+    ).not.toBeInTheDocument();
+  });
 
   it("offers Submit, Decline and Not interested and keeps Reply off", () => {
     renderPane(

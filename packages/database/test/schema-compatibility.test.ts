@@ -63,14 +63,14 @@ describe("schema compatibility", () => {
     // runtime code reading either result would fail closed rather than
     // silently misreading it, so both floors and the head raise to this
     // revision itself.
-    // SLK-03 (PRO-274) adds the Slack doors at 20260923010000 without
-    // raising either runtime floor. Later sourcing activation and scoring
-    // revisions raise both floors and become the checked head.
-    // PRO-295 adds the activation command/read and replaces the run and
-    // worker settlement doors. Both runtimes now require this head revision.
+    //
+    // SLK-03 adds Slack channel doors; sourcing activation and scoring raise
+    // the shared floor to 20260923073824. SLK-07 delivery recovery raises both
+    // runtime minimums to 20260923120000. The later Toronto sending window
+    // advances the checked head without raising either runtime minimum.
     expect(MAX_SCHEMA_REVISION).toBe("20260923200000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923073824");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923073824");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923120000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923120000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(

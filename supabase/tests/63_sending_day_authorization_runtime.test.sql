@@ -6,7 +6,7 @@ grant provena_worker to postgres with inherit false, set true;
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
   '20260923200000',
-  'the combined head includes Sending, Triage, Candidate Review, Sourcing, stored Slack schema and the Toronto sending window'
+  'the combined head includes Sending, Triage, Candidate Review, Sourcing, Slack delivery recovery and the Toronto sending window'
 );
 
 select is(

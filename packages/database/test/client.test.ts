@@ -901,27 +901,43 @@ describe("runtime database client", () => {
     expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
   });
 
-  it("returns the database compatibility head and floor", async () => {
-    prismaClient.queryRaw.mockResolvedValue([
-      {
+  it.each(["web-readiness", "worker-readiness"] as const)(
+    "returns the database compatibility head and floor for %s",
+    async (runtime) => {
+      prismaClient.queryRaw.mockResolvedValue([
+        {
+          currentRevision: MAX_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+      ]);
+      const database = createDatabase(connectionString, { runtime });
+
+      await expect(database.checkSchemaCompatibility()).resolves.toEqual({
         currentRevision: MAX_SCHEMA_REVISION,
         minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
-      },
-    ]);
-    const database = createDatabase(connectionString, {
-      runtime: "web-readiness",
-    });
+        status: "compatible",
+      });
+      expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
+      await database.close();
+    },
+  );
 
-    await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: MAX_SCHEMA_REVISION,
-      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
-      status: "compatible",
-    });
-    expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
-
-    await database.close();
-  });
-
+  it.each(["web-readiness", "worker-readiness"] as const)(
+    "refuses a database missing Slack delivery recovery for %s",
+    async (runtime) => {
+      prismaClient.queryRaw.mockResolvedValue([
+        {
+          currentRevision: "20260923010000",
+          minimumRuntimeRevision: "20260920150000",
+        },
+      ]);
+      const database = createDatabase(connectionString, { runtime });
+      await expect(database.checkSchemaCompatibility()).resolves.toEqual({
+        status: "incompatible",
+      });
+      await database.close();
+    },
+  );
   // Both runtimes stopped referencing the Strategy and Sourcing lanes at the
   // removal revision, so a database older than it is refused for either.
   it.each(["web-readiness", "worker-readiness"] as const)(

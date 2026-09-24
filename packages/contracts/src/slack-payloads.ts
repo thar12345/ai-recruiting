@@ -121,6 +121,12 @@ const slackEditedSchema = z.object({
 
 /** The message body Slack nests under `message` and `previous_message`. */
 const slackMessageBodySchema = z.object({
+  metadata: z
+    .object({
+      event_type: z.string().max(256),
+      event_payload: z.record(z.string(), z.unknown()),
+    })
+    .nullish(),
   bot_id: slackId.optional(),
   edited: slackEditedSchema.optional(),
   files: z.array(slackFileSchema).max(maximumFilesPerMessage).optional(),
@@ -434,6 +440,9 @@ export const slackConversationsRepliesResponseSchema = slackApiOkSchema.extend({
   messages: z.array(slackMessageBodySchema).max(maximumMessagesPerPage),
   response_metadata: responseMetadata,
 });
+
+export const slackConversationsHistoryResponseSchema =
+  slackConversationsRepliesResponseSchema;
 
 export type SlackConversationsRepliesResponse = z.infer<
   typeof slackConversationsRepliesResponseSchema

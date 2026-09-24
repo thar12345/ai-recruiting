@@ -430,15 +430,17 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260923200000`. Its web, worker and database
-compatibility floor is `20260923073824`, which supplies the active Sourcing
-contracts. The final migration changes the lasting weekday sending window to
+The combined checked head is `20260923200000`. The web and worker runtime
+minimums are `20260923120000` for Slack delivery recovery, while the database
+compatibility floor is `20260923073824` for active Sourcing contracts. The final migration changes the lasting weekday sending window to
 09:00–20:00 Toronto time, stored as 08:00–19:00 America/Chicago, only after
 scoped calendar restoration and active sending authority have cleared. The local QA calendar and its grant remain
 private operator data and are not carried to staging.
 It also raises the recorded compatibility floors for eight interleaved
 Candidate Review, Slack and Sending revisions after the independent branches merged;
 their migration files and application data remain unchanged.
+The `20260923120000` Slack submission delivery recovery revision remains in
+that ordered migration ledger and its runtime stays behind the default-off gate.
 
 SLK-03's `20260923010000` Slack schema is included in this combined ledger.
 Its runtime remains separately gated for a later Slack release.
@@ -457,7 +459,8 @@ and precedes sourcing activation and scoring. It adds Slack channel and
 submission delivery doors and reshapes `load_role_identity` without changing
 its columns. At that revision it raises the head alone, leaving the then-current
 `20260920150000` floor intact. The later sourcing revisions raise both runtime
-minimums and the database floor to the checked maximum.
+minimums and the database floor to `20260923073824`. SLK-07 then raises the
+web and worker minimums to its checked head while preserving that floor.
 
 Review rollback may remove the UI but must preserve review actions, feedback,
 state events, replay receipts, snapshots and publication history. Do not delete

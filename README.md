@@ -769,8 +769,9 @@ replied candidate, so a submission note is written by hand until a snapshot
 producer returns with Sourcing's rework -- the dialog offers no draft, asks for
 none, and says there is no stored profile to ground it in with no Try again. Submitting closes the thread as Submitted and holds the
 submission as `awaiting_delivery` with a frozen transcript and LinkedIn URL; the
-candidacy does not move, nothing is posted to Slack, and the Role overview's
-Submissions card is still fixture-backed. With the web runtime's
+command does not move the candidacy or call Slack. The gated delivery worker
+posts asynchronously and moves the candidacy only after storing the card receipt.
+The Role overview's Submissions card is still fixture-backed. With the web runtime's
 `TRIAGE_REPLY_SEND_ENABLED=1`, Reply is offered from the thread read's send
 facts, each block with its reason line (a health halt or paused campaign blocks
 nothing), and opens an inline composer that drafts a `candidate_reply`,
@@ -1045,8 +1046,16 @@ Company behind the exact-`1`, default-off `SLACK_CLIENT_APPROVAL_ENABLED` gate
 and `SLACK_BOT_TOKEN`; `POST /api/slack/events` on the web app verifies Slack's
 signature over the exact bytes and stores every event through the web-role
 `private.accept_slack_event`; and `process-slack-inbox-v1` applies invitation
-and membership events. No card is posted, no decision is recorded, the
-submission commands have no screen yet, and the gate is off everywhere hosted. Revocation
+and membership events. Migration `20260923120000` adds recoverable card and
+transcript delivery: `post-submission-card-v1` pins content and the original
+channel, stores chunk receipts and rate-limit backoff, and resumes unfinished
+work every minute. Uncertain posts recover by metadata rather than blindly
+posting again. `update-submission-card-v1` updates withdrawn cards and posts one
+withdrawal notice. Both workers also require `SLACK_SIGNING_SECRET`. Triage
+shows delivery state with Withdraw/Retry, and Outreach Members shows the
+protected client-delivery projection. No decision or intro is implemented;
+buttons still return the phase-1 refusal, and the gate is off everywhere hosted.
+Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Nothing sends email: the

@@ -1,6 +1,7 @@
 import type { TriageMessageBodies } from "./message-body-view";
 
 import { triageReplySendUnknownOutcomeCode } from "@provena/application";
+import type { SubmissionDeliveryState } from "./submission-delivery-state";
 import type {
   ReplyClassificationErrorCode,
   TriageBadgeResult,
@@ -971,6 +972,7 @@ export type TriageLabelControl =
     }>;
 
 export type TriageThreadViewModel = Readonly<{
+  clientDelivery?: SubmissionDeliveryState;
   /** Sanitized sequence presentation prepared only by the server loader. */
   messageBodies?: TriageMessageBodies;
   banners: readonly TriageBanner[];
@@ -1227,6 +1229,7 @@ export function toTriageThreadView(
   options: Readonly<{
     conflict?: TriageThreadConflict | null;
     replySendEnabled?: boolean;
+    clientDelivery?: SubmissionDeliveryState;
   }> = {},
 ): TriageThreadViewModel {
   const conflict = options.conflict ?? null;
@@ -1234,6 +1237,7 @@ export function toTriageThreadView(
   const recognition = recogniseTriageThreadFacts(thread.facts);
   const recognised = recognition.kind === "recognised";
   return Object.freeze({
+    clientDelivery: options.clientDelivery ?? { status: "disabled" as const },
     banners: recognised ? toTriageBanners(thread, conflict) : Object.freeze([]),
     classifyAgainOffered:
       recognised && isClassifyAgainOffered(thread, conflict),

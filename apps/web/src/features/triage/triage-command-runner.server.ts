@@ -33,6 +33,8 @@ export type TriageOperation =
   | "search_unmatched"
   | "send_reply"
   | "submit"
+  | "withdraw_submission"
+  | "retry_submission_delivery"
   | "tag";
 
 export const notEnabled = Object.freeze({

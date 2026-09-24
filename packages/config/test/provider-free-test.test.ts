@@ -61,6 +61,7 @@ describe("provider-free test environment", () => {
       OPENAI_API_KEY: "synthetic-openai-key",
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       SLACK_BOT_TOKEN: "synthetic-slack-bot-token",
+      SLACK_SIGNING_SECRET: "synthetic-slack-signing-secret",
     });
     const isolated = providerFreeTestEnvironment({
       ...inherited,

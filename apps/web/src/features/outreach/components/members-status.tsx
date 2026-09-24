@@ -1,6 +1,9 @@
 "use client";
 
 import type { CampaignMemberSummaryBucket } from "@provena/domain";
+import type { SendingMemberClientDelivery } from "@provena/application";
+import type { Route } from "next";
+import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
@@ -58,6 +61,9 @@ export function MemberStatus({ member }: { member: MemberView }) {
   const t = useTranslations("Product.Outreach.members");
   const sendingT = useTranslations("Product.Outreach.sending.memberRows");
   const format = useFormatter();
+  if (member.clientDelivery != null) {
+    return <Badge variant="secondary">{sendingT("status.replied")}</Badge>;
+  }
   if (member.sending.kind !== "unavailable") {
     const status =
       member.sending.kind === "queued"
@@ -195,6 +201,73 @@ function TriageOutcomeLine({ outcome }: { outcome: SendingMemberTriageLine }) {
             ? t(`declineReasons.${outcome.reason.code}`)
             : outcome.reason.text,
       })}
+    </p>
+  );
+}
+
+function ClientDeliveryLine({
+  delivery,
+  observedAt,
+}: {
+  delivery: SendingMemberClientDelivery;
+  observedAt: string | undefined;
+}) {
+  const t = useTranslations("Product.Outreach.sending.memberRows.client");
+  const format = useFormatter();
+  const date = (value: string) => format.dateTime(new Date(value), "dayMonth");
+  let line: string;
+  if (delivery.status === "withdrawn" && delivery.withdrawnAt !== null)
+    line = t("withdrawn", { date: date(delivery.withdrawnAt) });
+  else if (delivery.status === "post_failed")
+    line = t("failed", { date: date(delivery.postRequestedAt) });
+  else if (
+    delivery.status === "pending" &&
+    delivery.postedAt !== null &&
+    observedAt !== undefined
+  )
+    line = t("pending", {
+      company: delivery.companyName,
+      count: String(
+        Math.max(
+          0,
+          Math.floor(
+            (Date.parse(observedAt) - Date.parse(delivery.postedAt)) /
+              86_400_000,
+          ),
+        ),
+      ),
+    });
+  else if (
+    delivery.status === "awaiting_delivery" &&
+    delivery.holdReason === "gate_off"
+  )
+    line = t("gateOff", { date: date(delivery.postRequestedAt) });
+  else if (
+    delivery.status === "awaiting_delivery" &&
+    delivery.holdReason !== null
+  )
+    line = t("held", {
+      date: date(delivery.postRequestedAt),
+      company: delivery.companyName,
+    });
+  else if (
+    delivery.status === "awaiting_delivery" ||
+    delivery.status === "posting"
+  )
+    line = t("posting", { date: date(delivery.postRequestedAt) });
+  else return null;
+  return (
+    <p>
+      {delivery.conversationId === null ? (
+        line
+      ) : (
+        <Link
+          className="underline underline-offset-2"
+          href={`/triage?thread=${delivery.conversationId}` as Route}
+        >
+          {line}
+        </Link>
+      )}
     </p>
   );
 }
@@ -401,7 +474,14 @@ export function MemberDetail({ member }: { member: MemberView }) {
   const enrichmentT = useTranslations("Product.Outreach.enrichment");
   return (
     <div className="space-y-1 type-caption text-muted-foreground">
-      <SendingDetail sending={member.sending} />
+      {member.clientDelivery == null ? (
+        <SendingDetail sending={member.sending} />
+      ) : (
+        <ClientDeliveryLine
+          delivery={member.clientDelivery}
+          observedAt={member.clientDeliveryObservedAt}
+        />
+      )}
       <SendingEvidenceDetail sending={member.sending} />
       {member.blockedReason !== null ? (
         <p>{t(blockedKeys[member.blockedReason])}</p>
@@ -426,7 +506,8 @@ export function MemberDetail({ member }: { member: MemberView }) {
       {member.detailUnavailable === "sending" ? (
         <p>{t("sendingDetailUnavailable")}</p>
       ) : null}
-      {member.bucket === "email_eligible" &&
+      {member.clientDelivery == null &&
+      member.bucket === "email_eligible" &&
       member.sending.kind === "unavailable" ? (
         <p>{t("eligibleDetail")}</p>
       ) : null}

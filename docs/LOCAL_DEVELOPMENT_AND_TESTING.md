@@ -380,6 +380,17 @@ fake-only scaffold does not use or populate with provider credentials. Change ei
 one reviewed repository-wide pass if a collision exists; do not document
 per-developer alternatives as the default.
 
+The Slack handoff's separately provisioned acceptance rig is an explicit
+exception for working alongside an already-running local stack. Checked runtime
+configuration admits only its named loopback ports: web 3100, workflows 3103,
+Supabase API 55921, database 55922 (or the migration rehearsal on 55832), and
+Inngest 8388. It does not change the root lifecycle commands or their fixed
+ports. Do not run those commands against another session's stack; use the
+[Slack handoff](./plans/slack/HANDOFF.md) for the isolated rig's current state,
+provisioning evidence and provider permissions. A synthetic UI-only run can use
+Auth on 55921 and app data on 55832 with a matching synthetic Auth-user/Member binding and no
+running worker; that is screenshot preparation, not provider acceptance.
+
 ## Current root command contract
 
 The table records the implemented root command contract, including the local

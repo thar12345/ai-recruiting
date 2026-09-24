@@ -142,6 +142,7 @@ export {
   slackChatUpdateResponseSchema,
   slackConversationsCreateResponseSchema,
   slackConversationsInfoResponseSchema,
+  slackConversationsHistoryResponseSchema,
   slackConversationsInviteResponseSchema,
   slackConversationsInviteSharedResponseSchema,
   slackConversationsListResponseSchema,
