@@ -62,10 +62,15 @@ const effectiveAcl = (acl: string, owner: string, kind: string) => `(
 export async function readStagingDatabaseInventory(
   client: StagingInventoryClient,
 ): Promise<StagingDatabaseInventory> {
+  // Hosted owner connections receive provena_migrator with NOINHERIT. Assume
+  // that role only for the protected schema-state function, then return to the
+  // owner connection before inventorying Auth, Storage and other schemas.
+  await client.query("set local role provena_migrator");
   const state = await client.query<{
     current_revision: string;
     minimum_runtime_revision: string;
   }>("select * from private.current_schema_state()");
+  await client.query("reset role");
   const row = state.rows[0];
   if (state.rows.length !== 1 || row === undefined)
     throw new Error("staging_backup_inventory_invalid");

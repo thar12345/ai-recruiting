@@ -14,7 +14,11 @@ import {
 } from "./staging-maintenance-snapshot.js";
 import { verifyAgeRelease } from "./staging-maintenance-age.js";
 import { validateStagingCustodyLocation } from "./staging-maintenance-custody.js";
-import { stagingFileRecord } from "./staging-maintenance-inventory.js";
+import {
+  readStagingDatabaseInventory,
+  stagingFileRecord,
+  type StagingInventoryClient,
+} from "./staging-maintenance-inventory.js";
 
 const projectRef = "abcdefghijklmnopqrst";
 const request: StagingSnapshotRequest = {
@@ -47,6 +51,40 @@ const environment = {
   SND06_INACTIVE_CAMPAIGN_ENABLED: "0",
   TRIAGE_REPLY_SEND_ENABLED: "0",
 };
+
+test("staging inventory assumes the non-inherited migrator role only for schema state", async () => {
+  const statements: string[] = [];
+  const client = {
+    query: async (sql: string) => {
+      statements.push(sql);
+      if (sql === "select * from private.current_schema_state()")
+        return {
+          rows: [
+            {
+              current_revision: "20260914020000",
+              minimum_runtime_revision: "20260908022000",
+            },
+          ],
+        };
+      if (sql.includes("from supabase_migrations.schema_migrations"))
+        return { rows: [{ version: "20260914020000" }] };
+      if (sql.includes("from pg_catalog.pg_class c")) return { rows: [] };
+      if (sql.includes("select jsonb_build_object("))
+        return { rows: [{ security: {} }] };
+      return { rows: [] };
+    },
+  } as StagingInventoryClient;
+
+  const inventory = await readStagingDatabaseInventory(client);
+
+  assert.deepEqual(statements.slice(0, 3), [
+    "set local role provena_migrator",
+    "select * from private.current_schema_state()",
+    "reset role",
+  ]);
+  assert.equal(inventory.currentRevision, "20260914020000");
+  assert.deepEqual(inventory.tables, []);
+});
 
 test("capture requires exact staging identity, main, closed positive gates and completed drain", () => {
   assert.doesNotThrow(() =>
