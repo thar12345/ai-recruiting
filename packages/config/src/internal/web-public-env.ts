@@ -80,11 +80,11 @@ function validateSupabaseUrl(
   if (
     parsed.protocol !== "http:" ||
     !isLoopbackHostname(parsed.hostname) ||
-    parsed.port !== "54321"
+    !["54321", "55921"].includes(parsed.port)
   ) {
     return configIssue(
       "NEXT_PUBLIC_SUPABASE_URL",
-      "must use HTTP on loopback port 54321 in local and test",
+      "must use HTTP on loopback port 54321 or 55921 in local and test",
     );
   }
 

@@ -43,6 +43,7 @@ interface UrlRule {
   readonly path: string;
   readonly appEnv: AppEnv;
   readonly localPort: string;
+  readonly localAlternativePorts?: readonly string[];
   readonly requireOriginShape?: boolean;
 }
 
@@ -118,7 +119,8 @@ export function validateEnvironmentUrl(
   if (
     parsed.protocol !== "http:" ||
     !isLoopbackHostname(parsed.hostname) ||
-    parsed.port !== rule.localPort
+    (parsed.port !== rule.localPort &&
+      !rule.localAlternativePorts?.includes(parsed.port))
   ) {
     return configIssue(
       rule.path,
@@ -250,14 +252,14 @@ export function validateRuntimeDatabaseUrl(
     const sslModes = parsed.searchParams.getAll("sslmode");
     if (
       !isLoopbackHostname(parsed.hostname) ||
-      parsed.port !== "54322" ||
+      !["54322", "55832", "55922"].includes(parsed.port) ||
       username !== LOCAL_DATABASE_ROLES[role] ||
       sslModes.length > 1 ||
       (sslModes.length === 1 && sslModes[0] !== "disable")
     ) {
       return configIssue(
         path,
-        `must use the local ${role} login on loopback port 54322`,
+        `must use the local ${role} login on loopback port 54322, 55832 or 55922`,
       );
     }
 

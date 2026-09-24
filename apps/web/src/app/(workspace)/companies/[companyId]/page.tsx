@@ -14,6 +14,10 @@ import {
   CompanyOperationsSkeleton,
   CompanyOperationsSlot,
 } from "@/features/companies/components/company-operations-slot";
+import {
+  CompanySlackChannelSkeleton,
+  CompanySlackChannelSlot,
+} from "@/features/companies/components/company-slack-channel-slot";
 import { requireMember } from "@/lib/auth/require-member";
 
 export default async function CompanyPage(
@@ -45,12 +49,23 @@ export default async function CompanyPage(
         </Suspense>
       }
       operations={
-        <Suspense fallback={<CompanyOperationsSkeleton />}>
-          <CompanyOperationsSlot
-            companyId={identity.companyId}
-            slug={identity.slug}
-          />
-        </Suspense>
+        <>
+          <Suspense
+            fallback={<CompanySlackChannelSkeleton company={identity.name} />}
+          >
+            <CompanySlackChannelSlot
+              companyId={identity.companyId}
+              name={identity.name}
+              slug={identity.slug}
+            />
+          </Suspense>
+          <Suspense fallback={<CompanyOperationsSkeleton />}>
+            <CompanyOperationsSlot
+              companyId={identity.companyId}
+              slug={identity.slug}
+            />
+          </Suspense>
+        </>
       }
     />
   );

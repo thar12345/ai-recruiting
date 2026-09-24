@@ -1583,6 +1583,117 @@
           "identifiersAdded": "{name} was already suppressed. The new identifier now blocks them too.",
           "reactivated": "{name} is suppressed again across every role at this company."
         }
+      },
+      "slack": {
+        "title": "Slack channel",
+        "description": "Where {company} answers submission cards. Cards for this Company are held until the channel is connected.",
+        "loading": "Loading Slack channel",
+        "unavailable": {
+          "title": "Slack channel unavailable",
+          "description": "The Slack channel could not be loaded. The Company Brain, roles and operations remain independent."
+        },
+        "notConfigured": "Slack is not configured in this environment.",
+        "channelName": "#{name}",
+        "none": {
+          "title": "No Slack channel yet.",
+          "description": "Provena creates a private channel and invites {company}'s hiring manager by email. Cards for this Company are held until they join.",
+          "connect": "Connect Slack channel"
+        },
+        "creating": {
+          "line": "Creating the channel…"
+        },
+        "failed": {
+          "nameTaken": "That channel name is taken in Slack. Try another.",
+          "other": "The channel could not be created.",
+          "tryAgain": "Try again"
+        },
+        "pills": {
+          "pending": "Waiting for {company}",
+          "declined": "Declined",
+          "connected": "Connected",
+          "unhealthy": "Needs attention"
+        },
+        "pending": {
+          "line": "Invitation sent to {email} on {date}. Cards are held until someone from {company} joins.",
+          "lineNoEmail": "Invitation sent on {date}. Cards are held until someone from {company} joins.",
+          "adminNote": "If {company}'s Slack admin has to approve connections, ask them to accept Provena.",
+          "resend": "Resend invitation",
+          "resendTooSoon": "Sent less than an hour ago",
+          "resent": "Invitation sent again."
+        },
+        "declined": {
+          "line": "{company} declined the invitation on {date}.",
+          "sendNew": "Send a new invitation"
+        },
+        "connected": {
+          "joined": "{company} joined on {date}",
+          "joinedNoDate": "{company} joined",
+          "people": "{count, plural, one {# person} other {# people}} from {company}",
+          "checked": "checked {ago}",
+          "separator": " · ",
+          "end": ".",
+          "openInSlack": "Open in Slack",
+          "overflow": "More channel actions",
+          "replace": "Replace channel",
+          "personRequested": "Invitation requested. They will be added when Slack confirms."
+        },
+        "unhealthy": {
+          "reasons": {
+            "bot_removed": "Provena's bot was removed from the channel.",
+            "archived": "The channel was archived in Slack.",
+            "client_disconnected": "{company} disconnected from the channel.",
+            "token_invalid": "Slack refused the bot's token: {code}.",
+            "token_invalid_no_code": "Slack refused the bot's token."
+          },
+          "held": "Cards for {company} are held until this is fixed.",
+          "checkAgain": "Check again",
+          "checkRequested": "Check requested. The result shows here within a few minutes."
+        },
+        "dialog": {
+          "connectTitle": "Connect {company}'s Slack channel",
+          "replaceTitle": "Replace {company}'s Slack channel",
+          "resendTitle": "Send a new invitation",
+          "replaceNote": "Cards already posted stay in the old channel and can still be decided there. New cards go to the new channel.",
+          "resendNote": "Slack emails a new invitation to #{name}. Keep the address to invite the same person again, or change it to invite someone else.",
+          "name": "Channel name",
+          "nameHint": "Letters, digits and dashes. Private in Provena's workspace.",
+          "email": "Invite by email",
+          "emailHint": "{company}'s hiring manager. Slack emails them an invitation to join.",
+          "submit": "Create and invite",
+          "submitResend": "Send a new invitation",
+          "submitting": "Requesting…"
+        },
+        "errors": {
+          "name-invalid": "Use letters, digits and dashes only, up to 80 characters.",
+          "email-invalid": "Enter an email address.",
+          "name-claimed": "That channel name is taken in Slack. Try another.",
+          "request-open": "A channel is already being created for this Company.",
+          "channel-live": "This Company already has a live channel. Replace it instead.",
+          "company-archived": "This Company is archived, so no channel can be created.",
+          "forbidden": "Your Member access has changed. Sign in again.",
+          "not-found": "This channel no longer exists. Reload the page.",
+          "too-soon": "Sent less than an hour ago.",
+          "not-pending": "The invitation is no longer pending. Reload the page.",
+          "not-connected": "The channel is not connected. Reload the page.",
+          "not-configured": "Slack is not configured in this environment.",
+          "unavailable": "The request could not be recorded. Try again."
+        },
+        "addPerson": {
+          "title": "Add a person from {company}",
+          "description": "Search {company}'s Slack directory. Provena invites the person you choose to the channel.",
+          "nobodyJoined": "Nobody from {company} has joined the channel yet, so there is no directory to search.",
+          "search": "Search {company}'s people",
+          "searchAction": "Search",
+          "searching": "Searching…",
+          "results": "People",
+          "empty": "No one matches.",
+          "prompt": "Search by name or title.",
+          "unavailable": "{company}'s people could not be loaded from Slack. Try again.",
+          "notConnected": "The channel is not connected, so its people cannot be listed.",
+          "noTitle": "No title",
+          "choose": "Choose a person to add.",
+          "submit": "Add to channel"
+        }
       }
     },
     "Settings": {
@@ -1689,11 +1800,21 @@
           "name": "Slack — Provena agent",
           "description": "Submission cards, client decisions, and Connect thread sync.",
           "channels": "Slack Connect channels",
-          "connect": "Connect",
-          "invite": {
-            "title": "Add a new client",
-            "description": "Invite the Provena-owned app to the shared Connect channel, then select that channel on the role.",
-            "copy": "Copy invite instructions"
+          "notConfigured": "Set SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET on the web deployment to enable client approvals.",
+          "connected": "Provena bot in workspace {team} · checked {ago}.",
+          "connectedNoTeam": "Provena bot connected · checked {ago}.",
+          "connectedUnchecked": "Provena bot in workspace {team}.",
+          "connectedNoTeamUnchecked": "Provena bot connected.",
+          "disconnected": "Slack refused the bot's token: {code}. Cards for every Company are held.",
+          "unavailable": "Slack status could not be loaded.",
+          "tryAgain": "Try again",
+          "noChannels": "No Slack Connect channels yet. Connect one from a Company page.",
+          "row": "{channel} · {company}",
+          "pills": {
+            "pending": "Waiting for {company}",
+            "declined": "Declined",
+            "connected": "Connected",
+            "unhealthy": "Needs attention"
           }
         },
         "crust": {
