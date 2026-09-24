@@ -7,7 +7,7 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
-### Live checkpoint — 2026-09-24 04:38 UTC
+### Live checkpoint — 2026-09-24 04:45 UTC
 
 HG-2 passed Thar Test's first card/button refusal, withdraw and
 resubmit checks. The Approve intro click returned the specified SL22
@@ -43,8 +43,10 @@ client was put on a card.
 
 #580 merged exact new #579 `58e7084f69ff45af7959707bc20ae71e43c5b128`
 as an independently reviewed, content-identical ancestry merge
-`eb04b412e`; its final pinned Node24 full check is running before
-push and exact CI. #579 itself passed independent review and full
+`eb04b412e`; its final pinned Node24 full check passed (2,952 web,
+752 workflow tests and both builds). The reviewed acceptance head
+`b33cdf3dd` pushed to [PR #580](https://github.com/provena-eng/provena-os/pull/580),
+with fresh Verify and Database CI active. #579 itself passed independent review and full
 pinned Node24 check, and pushed for fresh CI. #578
 Database is green, Verify active. #572's exact Verify browser run
 remains the first ordered merge gate.

@@ -1,6 +1,6 @@
 # Slack integration progress
 
-## 2026-09-24 04:38 UTC — HG-2 builder run passed; rig reset
+## 2026-09-24 04:45 UTC — HG-2 builder run passed; rig reset
 
 - Thar Test pressed Approve intro on the first synthetic card. Slack
   displayed the specified SL22 temporary refusal, and the isolated
@@ -41,8 +41,10 @@
   for fresh CI. #572 Verify browser remains the first merge gate;
   #578 Database is green and Verify remains active. #580 merged the
   exact #579 head as a reviewed, content-identical ancestry commit
-  `eb04b412e`; final full pinned check is running before push and
-  exact CI. Hosted Slack is off.
+  `eb04b412e`; final full pinned Node24 check passed (2,952 web,
+  752 workflow tests and both builds). Reviewed head `b33cdf3dd`
+  pushed to #580; fresh Verify and Database CI are active. Hosted
+  Slack is off.
 
 ## 2026-09-24 04:08 UTC — HG-2 private card delivered
 
