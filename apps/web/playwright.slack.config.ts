@@ -11,9 +11,8 @@ const baseURL = "http://127.0.0.1:3102";
  * admitted, and starts the build `test:e2e` already made: run
  * `pnpm --workspace-root run build:test` first when invoking it alone.
  * createBrowserSuite blanks every provider key first; the two Slack secrets
- * are the local placeholders the config accepts, no worker runs, and a
- * request the card records is stored and never executed, so nothing reaches
- * Slack.
+ * are local placeholders. The phase-1 journey executes source worker factories
+ * with injected provider fakes; no worker service or Slack transport runs.
  */
 export default createBrowserSuite({
   baseURL,
@@ -29,5 +28,6 @@ export default createBrowserSuite({
   testMatch: [
     "**/company-slack-channel.spec.ts",
     "**/slack-submission-delivery.spec.ts",
+    "**/slack-phase1-journey.spec.ts",
   ],
 });

@@ -153,3 +153,26 @@ Next: rerun combined checks after the browser-found fixes, open SLK-07 stacked
 on #566, then finish SLK-08 checks and PR. The approved merge train still waits
 on current-head Verify. Both sandbox-access questions remain pending; HG-1/2
 remain uncompleted.
+
+## 2026-09-23 — phase-1 acceptance and phase-2 lanes
+
+- SLK-08 integration `4186c460` includes the reviewed synthetic replay fixtures,
+  real browser-to-worker test journey, and all SLK-07 browser fixes. Combined
+  validation remains pending; [acceptance evidence](phase1-acceptance.md)
+  distinguishes scoped checks, CI execution and uncompleted gates.
+- Separate phase-2 branches/worktrees are `feat/slack-09-schema` /
+  `/private/tmp/provena-slack09-schema`, `feat/slack-09-ports` /
+  `/private/tmp/provena-slack09-ports`, and `feat/slack-09-tests` /
+  `/private/tmp/provena-slack09-tests`. The schema lead owns the single
+  `20260923140000` migration and its wire-contract sheet; the port lane owns
+  strict adapters, and the test lane owns pgTAP/concurrency verification.
+- PRO-284 is In Progress. The owner was reminded of X7 and the later Tasks-shell
+  seam for Shivam. Standing shared-file approval remains in force after review
+  and required CI. Corrected Pass semantics remain a pending owner decision.
+
+- SLK-07 final `pnpm check` passed at `a43a1ff5`, including both builds and
+  2,715 web / 702 workflow / 2,109 database unit tests. Opened
+  [PR #568](https://github.com/provena-eng/provena-os/pull/568) on #566 and moved
+  PRO-279 to In Review with its link and complete local validation record.
+  Exact-head CI remains pending. Final local log:
+  `/private/tmp/provena-slack07-check7.log`.
