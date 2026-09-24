@@ -8,7 +8,6 @@ const blocks = new Set([
   "address",
   "article",
   "blockquote",
-  "br",
   "div",
   "footer",
   "h1",
@@ -33,6 +32,21 @@ const blocks = new Set([
 ]);
 const maximumBodyLength = 32_768;
 
+function boundary(output: string[], count: number): void {
+  let current = 0;
+  for (
+    let index = output.length - 1;
+    index >= 0 && current < count;
+    index -= 1
+  ) {
+    const piece = output[index] ?? "";
+    const trailing = piece.match(/\n*$/u)?.[0].length ?? 0;
+    current += trailing;
+    if (trailing !== piece.length) break;
+  }
+  if (current < count) output.push("\n".repeat(count - current));
+}
+
 function children(node: HtmlNode): readonly HtmlNode[] {
   return "childNodes" in node ? node.childNodes : [];
 }
@@ -45,9 +59,14 @@ function collect(node: HtmlNode, output: string[]): void {
   if ("tagName" in node) {
     const element = node as HtmlElement;
     if (omitted.has(element.tagName)) return;
-    if (blocks.has(element.tagName)) output.push("\n");
+    if (element.tagName === "br") {
+      output.push("\n");
+      return;
+    }
+    const gap = element.tagName === "p" ? 2 : 1;
+    if (blocks.has(element.tagName)) boundary(output, gap);
     for (const child of children(element)) collect(child, output);
-    if (blocks.has(element.tagName)) output.push("\n");
+    if (blocks.has(element.tagName)) boundary(output, gap);
     return;
   }
   for (const child of children(node)) collect(child, output);
@@ -58,7 +77,6 @@ function canonicalText(value: string): string {
     .replace(/\r\n?/gu, "\n")
     .replace(/[\t\f\v ]+/gu, " ")
     .replace(/ *\n */gu, "\n")
-    .replace(/\n{2,}/gu, "\n")
     .trim()
     .slice(0, maximumBodyLength);
 }

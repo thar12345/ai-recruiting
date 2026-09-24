@@ -72,7 +72,7 @@ async function main(): Promise<void> {
   const owner = client("tri14-owner");
   const workerA = client("tri14-a");
   const workerB = client("tri14-b");
-  const connectionId = randomUUID();
+  let connectionId: string = randomUUID();
   const authUserId = randomUUID();
   const memberId = randomUUID();
   const companyId = randomUUID();
@@ -165,6 +165,33 @@ async function main(): Promise<void> {
         [inboxId, domainId, companyId, mailboxAddress, connectionId],
       );
 
+      // Prove the exact synthetic sender through the same worker recorder as sync.
+      await owner.query("set local role provena_worker");
+      await owner.query(
+        "select private.record_sending_inbox_provisioned($1,$2)",
+        [inboxId, mailboxAddress],
+      );
+      await owner.query("set local role provena_migrator");
+      const identity = await owner.query<{
+        identity_revision: string;
+        provider_mapping_id: string;
+      }>(
+        "select identity_revision::text,provider_mapping_id from app.sending_inboxes where id=$1",
+        [inboxId],
+      );
+      await owner.query("set local role provena_worker");
+      const verified = await owner.query<{ status: string }>(
+        "select private.record_sending_mailbox_identity_observation($1,$2,$3,$4,'Sender','Fixture',clock_timestamp()) as status",
+        [
+          inboxId,
+          identity.rows[0]!.identity_revision,
+          identity.rows[0]!.provider_mapping_id,
+          mailboxAddress,
+        ],
+      );
+      assert.equal(verified.rows[0]?.status, "verified");
+      await owner.query("set local role provena_migrator");
+
       for (let index = 0; index < threads; index += 1) {
         const conversationId = randomUUID();
         const outboundId = randomUUID();
@@ -232,14 +259,18 @@ async function main(): Promise<void> {
        values($1,$2,$3,'TRI14 concurrency')`,
       [memberId, authUserId, `tri14-${memberId}@example.test`],
     );
-    await owner.query(
-      `insert into app.provider_connections(id,provider,scope_type,scope_key,
-       display_name,status,connected_at,config_json,capabilities_json,
-       created_by_member_id)
-       values($1,'instantly','workspace',$2,'TRI14 concurrency','connected',now(),
-       '{}','{}',$3)`,
-      [connectionId, `tri14-${connectionId}`, memberId],
+    const globalConnection = await owner.query<{ id: string }>(
+      "select id from app.provider_connections where provider='instantly' and scope_type='global' and scope_key='global'",
     );
+    if (globalConnection.rows[0]) connectionId = globalConnection.rows[0].id;
+    else {
+      await owner.query(
+        `insert into app.provider_connections(id,provider,scope_type,scope_key,
+         display_name,status,connected_at,last_health_check_at,config_json,capabilities_json,created_by_member_id)
+         values($1,'instantly','global','global','TRI14 synthetic sending','connected',now(),now(),'{}','{}',$2)`,
+        [connectionId, memberId],
+      );
+    }
     await owner.query(
       `insert into app.companies(id,name,slug,time_zone,created_by_member_id)
        values($1,'TRI14 reply send',$2,'UTC',$3)`,

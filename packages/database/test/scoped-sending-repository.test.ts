@@ -79,6 +79,80 @@ const readyScope = {
 };
 
 describe("scoped Sending protected repository", () => {
+  it.each([
+    "launch",
+    "join",
+    "pause",
+    "resume",
+    "resume_sends",
+    "authorize_day",
+    "halt",
+  ])(
+    "decodes canonical scoped %s work for the guarded worker",
+    async (kind) => {
+      const work = {
+        outcome: "ready",
+        grantId: scope.grantId,
+        campaignId: id(2),
+        providerCampaignId: id(3),
+        sendingInboxId: id(4),
+        memberIds: [id(5)],
+        currentDay: "2026-09-22",
+        pendingTransitions: [
+          {
+            transitionId: id(6),
+            outboxEventId: id(7),
+            correlationId: id(8),
+            kind,
+          },
+        ],
+      };
+      expect(
+        await store([{ value: work }]).repository.listScopedSendingWork({
+          ...scope,
+          limit: 10,
+        }),
+      ).toEqual(work);
+      const invalidWork = {
+        ...work,
+        pendingTransitions: [
+          { ...work.pendingTransitions[0], kind: "unregistered_command" },
+        ],
+      };
+      await expect(
+        store([{ value: invalidWork }]).repository.listScopedSendingWork({
+          ...scope,
+          limit: 10,
+        }),
+      ).rejects.toThrow("scoped_sending_invalid_result");
+    },
+  );
+  it.each(["restored", "replayed", "not_due", "conflict"] as const)(
+    "returns the protected calendar restoration outcome %s",
+    async (outcome) => {
+      const { repository, execute } = store([
+        { value: { schemaVersion: 1, outcome } },
+      ]);
+      expect(
+        await repository.restoreExpiredScopedSendingCalendar(scope.grantId),
+      ).toBe(outcome);
+      expect(execute.mock.calls[0]?.slice(1)).toEqual([scope.grantId]);
+      expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+        "private.restore_expired_scoped_sending_calendar",
+      );
+    },
+  );
+  it.each([
+    { schemaVersion: 2, outcome: "restored" },
+    { schemaVersion: 1, outcome: "approved" },
+    { outcome: "restored" },
+  ])("rejects malformed calendar restoration evidence %#", async (value) => {
+    await expect(
+      store([{ value }]).repository.restoreExpiredScopedSendingCalendar(
+        scope.grantId,
+      ),
+    ).rejects.toThrow("scoped_sending_invalid_result");
+  });
   it("binds the private scope to parameterized SQL and returns pending identity without inventing lead evidence", async () => {
     const { repository, execute } = store([{ value: readyScope }]);
     expect(
@@ -91,6 +165,24 @@ describe("scoped Sending protected repository", () => {
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
       "private.load_scoped_sending_provider_scope",
     );
+  });
+  it("decodes the amended four-contact scope but refuses a fifth", async () => {
+    const members = Array.from({ length: 5 }, (_, i) => ({
+      ...readyScope.members[0]!,
+      campaignMembershipId: id(100 + i),
+      contactMethodId: id(200 + i),
+      contactValue: `recipient-${i}@example.test`,
+    }));
+    expect(
+      await store([
+        { value: { ...readyScope, members: members.slice(0, 4) } },
+      ]).repository.loadScopedSendingProviderScope(scope),
+    ).toMatchObject({ members: members.slice(0, 4) });
+    await expect(
+      store([
+        { value: { ...readyScope, members } },
+      ]).repository.loadScopedSendingProviderScope(scope),
+    ).rejects.toThrow("scoped_sending_invalid_result");
   });
   it.each([
     { ...readyScope, grantId: id(99) },

@@ -117,6 +117,7 @@ describe("toSubmitNoteDraftFailureReason", () => {
       configuration_unavailable: "not_configured",
       draft_grounding_refused: "grounding_refused",
       message_draft_output_invalid: "output_unusable",
+      message_draft_input_unavailable: "could_not_finish",
       provider_authentication_failed: "could_not_finish",
       provider_credits_exhausted: "out_of_credit",
       provider_permission_denied: "could_not_finish",

@@ -2416,6 +2416,11 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return scopedSending.listScopedSendingDayRenewals(...arguments_);
     },
+    restoreExpiredScopedSendingCalendar: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return scopedSending.restoreExpiredScopedSendingCalendar(...arguments_);
+    },
     listScopedSendingStops: async (...arguments_) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
@@ -2515,6 +2520,13 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingSync.recordProviderConnectionProbe(...arguments_);
+    },
+    recordSendingMailboxIdentityObservation: async (
+      ...arguments_: Parameters<SendingSyncStore["recordIdentityObservation"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.recordSendingMailboxIdentityObservation(...arguments_);
     },
     recordSendingInboxObservation: async (
       ...arguments_: Parameters<SendingSyncStore["recordObservation"]>

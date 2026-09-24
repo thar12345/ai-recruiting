@@ -395,7 +395,12 @@ function ReadyThread({
     model.footer.kind === "action_row"
       ? keptReply
       : null;
-  const history = <MessageHistory thread={thread} />;
+  const history = (
+    <MessageHistory
+      thread={thread}
+      messageBodies={latest.messageBodies ?? {}}
+    />
+  );
   const banners = (
     <ThreadBanners
       banners={model.banners.filter(

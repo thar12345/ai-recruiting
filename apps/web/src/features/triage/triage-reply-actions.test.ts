@@ -373,6 +373,11 @@ describe("requestReplyDraftAction", () => {
     ["replayed", { status: "drafting" }, false],
     ["draft_in_progress", { status: "drafting" }, false],
     [
+      "content_unavailable",
+      { reason: "could_not_finish", status: "failed" },
+      false,
+    ],
+    [
       "prompt_unavailable",
       { reason: "not_configured", status: "failed" },
       false,

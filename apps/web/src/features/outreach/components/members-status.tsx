@@ -64,9 +64,32 @@ export function MemberStatus({ member }: { member: MemberView }) {
         ? member.sending.reason === "no_first_name"
           ? sendingT("status.needsAttention")
           : sendingT("status.queued")
-        : member.sending.kind === "resuming"
-          ? sendingT("status.starting")
-          : sendingT(`status.${member.sending.kind}`);
+        : member.sending.kind === "replied" &&
+            member.sending.outcome?.kind === "not_interested"
+          ? sendingT("status.notInterested")
+          : member.sending.kind === "replied" &&
+              (member.sending.outcome?.kind === "declined" ||
+                member.sending.outcome?.kind === "submitted") &&
+              member.sending.triage !== "processing" &&
+              member.sending.triage !== "pending" &&
+              (member.sending.receivedAt === null ||
+                Date.parse(member.sending.receivedAt) <=
+                  Date.parse(member.sending.outcome.handledAt))
+            ? sendingT(`status.${member.sending.outcome.kind}`)
+            : member.sending.kind === "replied" &&
+                (member.sending.outcome === null ||
+                  member.sending.triage === "processing" ||
+                  member.sending.triage === "pending") &&
+                member.sending.triage !== "accepted"
+              ? member.sending.triage === "processing" ||
+                member.sending.triage === "pending"
+                ? sendingT("status.processingReply")
+                : member.sending.triage === "needs_review"
+                  ? sendingT("status.replyNeedsReview")
+                  : sendingT("status.replyReceived")
+              : member.sending.kind === "resuming"
+                ? sendingT("status.starting")
+                : sendingT(`status.${member.sending.kind}`);
     const warning =
       member.sending.kind === "waiting" ||
       member.sending.kind === "unknown" ||
@@ -160,6 +183,8 @@ function TriageOutcomeLine({ outcome }: { outcome: SendingMemberTriageLine }) {
     timeZone: "UTC",
   });
   if (outcome.kind === "submitted") return <p>{t("submitted", { date })}</p>;
+  if (outcome.kind === "not_interested")
+    return <p>{t("notInterested", { date })}</p>;
   if (outcome.reason === null) return <p>{t("declinedNoReason", { date })}</p>;
   return (
     <p>
@@ -278,7 +303,13 @@ function SendingDetail({ sending }: { sending: SendingMemberView }) {
           <p>
             {sending.triage === "pending"
               ? t("reply.triagePending")
-              : t("reply.triageUnavailable")}
+              : sending.triage === "processing"
+                ? t("reply.triageProcessing")
+                : sending.triage === "needs_review"
+                  ? t("reply.triageNeedsReview")
+                  : sending.triage === "accepted"
+                    ? t("reply.triageAccepted")
+                    : t("reply.triageUnavailable")}
           </p>
         ) : (
           <TriageOutcomeLine outcome={sending.outcome} />

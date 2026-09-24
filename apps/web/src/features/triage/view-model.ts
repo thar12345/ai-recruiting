@@ -1,3 +1,5 @@
+import type { TriageMessageBodies } from "./message-body-view";
+
 import { triageReplySendUnknownOutcomeCode } from "@provena/application";
 import type {
   ReplyClassificationErrorCode,
@@ -969,6 +971,8 @@ export type TriageLabelControl =
     }>;
 
 export type TriageThreadViewModel = Readonly<{
+  /** Sanitized sequence presentation prepared only by the server loader. */
+  messageBodies?: TriageMessageBodies;
   banners: readonly TriageBanner[];
   /** The header overflow's Classify again (§C). */
   classifyAgainOffered: boolean;

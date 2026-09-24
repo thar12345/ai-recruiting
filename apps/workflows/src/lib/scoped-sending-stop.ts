@@ -7,6 +7,9 @@ import {
 } from "@provena/application";
 
 export interface ScopedStopDatabase {
+  restoreExpiredScopedSendingCalendar(
+    grantId: string,
+  ): Promise<"restored" | "replayed" | "not_due" | "conflict">;
   listScopedSendingStops(
     input: Readonly<{ grantId: string; limit: number }>,
   ): Promise<readonly Readonly<{ obligationId: string }>[]>;
@@ -38,7 +41,19 @@ export function createScopedSendingStopRecovery(
   return Object.freeze({
     async recover() {
       const summary = { listed: 0, confirmed: 0, pending: 0, unavailable: 0 };
-      if (input.provider === null) return { ...summary, unavailable: 1 };
+      // Calendar restoration is local cleanup and remains available even when
+      // the provider is unavailable. Its failure must never suppress remote stops.
+      try {
+        const restored =
+          await input.database.restoreExpiredScopedSendingCalendar(
+            input.grantId,
+          );
+        if (restored === "conflict") summary.unavailable++;
+      } catch {
+        summary.unavailable++;
+      }
+      if (input.provider === null)
+        return { ...summary, unavailable: summary.unavailable + 1 };
       const due = await input.database.listScopedSendingStops({
         grantId: input.grantId,
         limit: 10,

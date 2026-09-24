@@ -937,8 +937,8 @@ remain visible; they do not satisfy the final reply-ready obligation.
 
 Sends go out Monday to Friday inside one stored window in one stored US
 timezone, set explicitly on every provider campaign at creation and resume.
-Values (S10): **08:00–16:00 `America/Chicago`**, which is 09:00–17:00 Eastern
-and 06:00–14:00 Pacific. Day offsets are calendar days; a follow-up whose day
+Values (S10, revised September 23, 2026): **08:00–19:00 `America/Chicago`**,
+which is 09:00–20:00 Eastern and 06:00–17:00 Pacific. Day offsets are calendar days; a follow-up whose day
 falls outside the window goes at the next window's opening (documented
 provider behaviour), and Provena's follow-up projection counts it on that day.
 The window and zone live beside the cap in `sending_policy` and change by

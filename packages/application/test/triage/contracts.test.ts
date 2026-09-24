@@ -121,6 +121,7 @@ describe("triage closed sets", () => {
         ...providerCodes,
         "draft_grounding_refused",
         "message_draft_output_invalid",
+        "message_draft_input_unavailable",
       ].sort(),
     );
   });
@@ -135,6 +136,7 @@ describe("triage closed sets", () => {
       "not_enabled",
       "not_found",
       "prompt_unavailable",
+      "publication_failed",
       "reply_unmatched",
       "retry_limit_reached",
     ]);
@@ -143,6 +145,7 @@ describe("triage closed sets", () => {
   it("pins the message draft refusals, refusing an unmatched thread", () => {
     expect(requestMessageDraftRefusals).toStrictEqual([
       "actor_forbidden",
+      "content_unavailable",
       "draft_in_progress",
       "idempotency_conflict",
       "invalid_request",

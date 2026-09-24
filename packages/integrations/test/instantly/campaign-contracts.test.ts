@@ -3,6 +3,7 @@ import type {
   ProviderCampaignSerialization,
   SendingCampaignDay,
 } from "@provena/application";
+import { inactiveCampaignReadbackMismatchFields } from "@provena/application";
 import {
   createInstantlyReplySync,
   createInstantlySendingCampaign,
@@ -243,6 +244,100 @@ describe("campaign contracts over the pinned SDK", () => {
       expect(h.requests[0]?.url.pathname).toBe(`/api/v2/campaigns/${CAMPAIGN}`);
     },
   );
+  it.each(["2026-09-22", "2026-09-23", "2026-09-24"])(
+    "translates Tokyo to an SDK-supported equivalent window on %s",
+    async (policyDay) => {
+      const requested = {
+        ...DAY,
+        policyDay,
+        timezone: "Asia/Tokyo",
+        totalDailyLimit: 3,
+      };
+      const h = harness(({ body }) =>
+        jsonResponse(campaign(body as Record<string, unknown>)),
+      );
+      expect(
+        await h.adapter.configureCampaignDay(
+          { campaignId: CAMPAIGN, day: requested },
+          context(),
+        ),
+      ).toMatchObject({ outcome: "accepted", value: { day: requested } });
+      expect(h.requests).toHaveLength(1);
+      expect(h.requests[0]?.body).toMatchObject({
+        daily_limit: 3,
+        campaign_schedule: {
+          start_date: policyDay,
+          end_date: policyDay,
+          schedules: [
+            {
+              name: "Provena authorized day [tz=Asia/Tokyo]",
+              timezone: "Asia/Dili",
+              timing: { from: "08:00", to: "16:00" },
+            },
+          ],
+        },
+      });
+    },
+  );
+  it.each(["2026-01-12", "2026-07-13"])(
+    "preserves London policy identity across seasonal offsets on %s",
+    async (policyDay) => {
+      const requested = { ...DAY, policyDay, timezone: "Europe/London" };
+      const h = harness(({ body }) =>
+        jsonResponse(campaign(body as Record<string, unknown>)),
+      );
+      expect(
+        await h.adapter.configureCampaignDay(
+          { campaignId: CAMPAIGN, day: requested },
+          context(),
+        ),
+      ).toMatchObject({ outcome: "accepted", value: { day: requested } });
+      expect(h.requests).toHaveLength(1);
+    },
+  );
+  it.each([
+    ["Provena authorized day [tz=Asia/Tokyo]", "America/Chicago", null],
+    ["Provena authorized day [tz=Asia/Tokyo", "Asia/Dili", null],
+    ["Provena authorized day [tz=not-a-zone]", "Asia/Dili", null],
+    ["Provena authorized day", "Asia/Dili", "Asia/Dili"],
+    ["Provena authorized day [tz=Asia/Tokyo]", "Asia/Dili", "Asia/Tokyo"],
+  ])(
+    "requires physical equivalence before trusting marker %s with %s",
+    async (name, timezone, expected) => {
+      const raw = campaign();
+      raw.campaign_schedule.schedules[0]!.name = name;
+      raw.campaign_schedule.schedules[0]!.timezone = timezone;
+      const h = harness(() => jsonResponse(raw));
+      expect(await h.adapter.readCampaign(CAMPAIGN, context())).toMatchObject({
+        outcome: "accepted",
+        value: {
+          day: expected === null ? null : { ...DAY, timezone: expected },
+        },
+      });
+    },
+  );
+  it("refuses a nonexistent DST window before sending a request", async () => {
+    const h = harness(() => jsonResponse(campaign()));
+    expect(
+      await h.adapter.configureCampaignDay(
+        {
+          campaignId: CAMPAIGN,
+          day: {
+            ...DAY,
+            policyDay: "2026-03-08",
+            timezone: "America/New_York",
+            from: "02:15",
+            to: "03:15",
+          },
+        },
+        context(),
+      ),
+    ).toMatchObject({
+      outcome: "rejected",
+      errorCode: "provider_request_invalid",
+    });
+    expect(h.requests).toHaveLength(0);
+  });
   it.each([0, -1, 31, 2.5, NaN])(
     "refuses an unsupported total allowance %s before HTTP",
     async (limit) => {
@@ -322,6 +417,28 @@ describe("campaign contracts over the pinned SDK", () => {
       },
     });
     expect(h.events[0]?.unknownEnumCount).toBe(1);
+  });
+  it("exposes the three omitted switches observed on a real newly created draft to launch verification", async () => {
+    // The local Instantly read on 2026-09-21 omitted these keys entirely.
+    // Keep this response independent of the switches sent by create/update.
+    const observedDraft = campaign({
+      is_evergreen: undefined,
+      link_tracking: undefined,
+      insert_unsubscribe_header: undefined,
+    });
+    const h = harness(() => jsonResponse(observedDraft));
+    const result = await h.adapter.readCampaign(CAMPAIGN, context());
+    expect(result.outcome).toBe("accepted");
+    if (result.outcome !== "accepted") throw new Error("Expected draft read");
+    expect(
+      inactiveCampaignReadbackMismatchFields(result.value, CAMPAIGN, {
+        name: NAME,
+        mailboxEmail: MAILBOX,
+        copy: COPY,
+        day: DAY,
+      }),
+    ).toEqual(["evergreen", "linkTracking", "unsubscribeHeader"]);
+    expect(h.requests).toHaveLength(1);
   });
   it("keeps duplicate-name rows for full-traversal create reconciliation", async () => {
     const h = harness(() =>

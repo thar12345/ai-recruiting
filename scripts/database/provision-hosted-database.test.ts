@@ -1596,46 +1596,196 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260920150000",
   }),
   Object.freeze({
+    filename: "20260921010000_adopt_existing_scoped_sending_campaign.sql",
+    name: "adopt_existing_scoped_sending_campaign",
+    statements: Object.freeze(["select 218"]),
+    version: "20260921010000",
+  }),
+  Object.freeze({
+    filename: "20260921020000_scope_adoption_workspace_effect_checks.sql",
+    name: "scope_adoption_workspace_effect_checks",
+    statements: Object.freeze(["select 219"]),
+    version: "20260921020000",
+  }),
+  Object.freeze({
+    filename: "20260921030000_amend_scoped_sending_calendar.sql",
+    name: "amend_scoped_sending_calendar",
+    statements: Object.freeze(["select 220"]),
+    version: "20260921030000",
+  }),
+  Object.freeze({
+    filename: "20260921040000_fix_scoped_sending_work_discovery.sql",
+    name: "fix_scoped_sending_work_discovery",
+    statements: Object.freeze(["select 221"]),
+    version: "20260921040000",
+  }),
+  Object.freeze({
+    filename: "20260921050000_bound_scoped_sending_day_planning.sql",
+    name: "bound_scoped_sending_day_planning",
+    statements: Object.freeze(["select 222"]),
+    version: "20260921050000",
+  }),
+  Object.freeze({
+    filename: "20260921060000_normalize_current_completed_sending_campaign.sql",
+    name: "normalize_current_completed_sending_campaign",
+    statements: Object.freeze(["select 223"]),
+    version: "20260921060000",
+  }),
+  Object.freeze({
+    filename: "20260921070000_retire_redundant_undispatched_day_activation.sql",
+    name: "retire_redundant_undispatched_day_activation",
+    statements: Object.freeze(["select 224"]),
+    version: "20260921070000",
+  }),
+  Object.freeze({
+    filename: "20260921080000_preserve_no_dispatch_activation_history.sql",
+    name: "preserve_no_dispatch_activation_history",
+    statements: Object.freeze(["select 225"]),
+    version: "20260921080000",
+  }),
+  Object.freeze({
+    filename: "20260921090000_campaign_copy_sender_safe_prompt.sql",
+    name: "campaign_copy_sender_safe_prompt",
+    statements: Object.freeze(["select 226"]),
+    version: "20260921090000",
+  }),
+  Object.freeze({
+    filename: "20260921095000_hide_pending_triage_classification.sql",
+    name: "hide_pending_triage_classification",
+    statements: Object.freeze(["select 227"]),
+    version: "20260921095000",
+  }),
+  Object.freeze({
+    filename: "20260921100000_verify_sending_mailbox_identity.sql",
+    name: "verify_sending_mailbox_identity",
+    statements: Object.freeze(["select 228"]),
+    version: "20260921100000",
+  }),
+  Object.freeze({
+    filename: "20260921110000_exclude_triage_replies_from_sequence_history.sql",
+    name: "exclude_triage_replies_from_sequence_history",
+    statements: Object.freeze(["select 229"]),
+    version: "20260921110000",
+  }),
+  Object.freeze({
+    filename: "20260921120000_correct_triage_reply_sequence_history.sql",
+    name: "correct_triage_reply_sequence_history",
+    statements: Object.freeze(["select 230"]),
+    version: "20260921120000",
+  }),
+  Object.freeze({
+    filename: "20260921130000_continue_scoped_sending_after_human_pause.sql",
+    name: "continue_scoped_sending_after_human_pause",
+    statements: Object.freeze(["select 231"]),
+    version: "20260921130000",
+  }),
+  Object.freeze({
+    filename: "20260921140000_filter_unusable_message_draft_sources.sql",
+    name: "filter_unusable_message_draft_sources",
+    statements: Object.freeze(["select 232"]),
+    version: "20260921140000",
+  }),
+  Object.freeze({
+    filename: "20260921150000_recover_unpublished_reply_classification.sql",
+    name: "recover_unpublished_reply_classification",
+    statements: Object.freeze(["select 233"]),
+    version: "20260921150000",
+  }),
+  Object.freeze({
+    filename: "20260921160000_recover_launch_after_sender_identity_drift.sql",
+    name: "recover_launch_after_sender_identity_drift",
+    statements: Object.freeze(["select 234"]),
+    version: "20260921160000",
+  }),
+  Object.freeze({
     filename: "20260921164625_candidate_profile_review_reads.sql",
     name: "candidate_profile_review_reads",
-    statements: Object.freeze(["select 218"]),
+    statements: Object.freeze(["select 235"]),
     version: "20260921164625",
   }),
   Object.freeze({
     filename: "20260921200113_approve_reviewed_candidate.sql",
     name: "approve_reviewed_candidate",
-    statements: Object.freeze(["select 219"]),
+    statements: Object.freeze(["select 236"]),
     version: "20260921200113",
   }),
   Object.freeze({
     filename: "20260921221332_reject_reviewed_candidate.sql",
     name: "reject_reviewed_candidate",
-    statements: Object.freeze(["select 220"]),
+    statements: Object.freeze(["select 237"]),
     version: "20260921221332",
   }),
   Object.freeze({
     filename: "20260922004517_skip_and_resume_candidate_review.sql",
     name: "skip_and_resume_candidate_review",
-    statements: Object.freeze(["select 221"]),
+    statements: Object.freeze(["select 238"]),
     version: "20260922004517",
   }),
   Object.freeze({
     filename: "20260923010000_slack_channels_and_delivery.sql",
     name: "slack_channels_and_delivery",
-    statements: Object.freeze(["select 222"]),
+    statements: Object.freeze(["select 239"]),
     version: "20260923010000",
+  }),
+  Object.freeze({
+    filename: "20260923010001_project_member_reply_classification.sql",
+    name: "project_member_reply_classification",
+    statements: Object.freeze(["select 240"]),
+    version: "20260923010001",
+  }),
+  Object.freeze({
+    filename: "20260923020000_reuse_contacts_before_provider_discovery.sql",
+    name: "reuse_contacts_before_provider_discovery",
+    statements: Object.freeze(["select 241"]),
+    version: "20260923020000",
+  }),
+  Object.freeze({
+    filename: "20260923030000_amend_scoped_sending_fourth_recipient.sql",
+    name: "amend_scoped_sending_fourth_recipient",
+    statements: Object.freeze(["select 242"]),
+    version: "20260923030000",
+  }),
+  Object.freeze({
+    filename: "20260923040000_preserve_unstarted_enrichment_details.sql",
+    name: "preserve_unstarted_enrichment_details",
+    statements: Object.freeze(["select 243"]),
+    version: "20260923040000",
   }),
   Object.freeze({
     filename: "20260923041845_activate_role_for_sourcing.sql",
     name: "activate_role_for_sourcing",
-    statements: Object.freeze(["select 223"]),
+    statements: Object.freeze(["select 244"]),
     version: "20260923041845",
+  }),
+  Object.freeze({
+    filename: "20260923050000_amend_scoped_sending_daily_allowance.sql",
+    name: "amend_scoped_sending_daily_allowance",
+    statements: Object.freeze(["select 245"]),
+    version: "20260923050000",
+  }),
+  Object.freeze({
+    filename: "20260923060000_reuse_identical_acknowledged_release_copy.sql",
+    name: "reuse_identical_acknowledged_release_copy",
+    statements: Object.freeze(["select 246"]),
+    version: "20260923060000",
+  }),
+  Object.freeze({
+    filename: "20260923070000_require_latest_acknowledged_release_copy.sql",
+    name: "require_latest_acknowledged_release_copy",
+    statements: Object.freeze(["select 247"]),
+    version: "20260923070000",
   }),
   Object.freeze({
     filename: "20260923073824_complete_sourcing_profile_scoring.sql",
     name: "complete_sourcing_profile_scoring",
-    statements: Object.freeze(["select 224"]),
+    statements: Object.freeze(["select 248"]),
     version: "20260923073824",
+  }),
+  Object.freeze({
+    filename: "20260923200000_extend_sending_window.sql",
+    name: "extend_sending_window",
+    statements: Object.freeze(["select 249"]),
+    version: "20260923200000",
   }),
 ]);
 
@@ -2114,7 +2264,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance refuses once the checked head passes its reviewed release", async () => {
+test("scoped staging maintenance accepts only reviewed floor boundaries through the combined release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2156,10 +2306,8 @@ test("scoped staging maintenance refuses once the checked head passes its review
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The bridge was reviewed only through the 20260920150000 release. The
-    // candidate-review migration moves the checked head beyond that release,
-    // so every source it once accepted must fail closed until a new transition
-    // is explicitly reviewed.
+    // Every accepted source is a checked migration with the effective floor
+    // after all earlier revisions. An arbitrary intermediate state is refused.
     for (const [nextRevision, nextFloor] of [
       ["20260914020000", "20260908022000"],
       ["20260915090000", "20260908022000"],
@@ -2175,11 +2323,28 @@ test("scoped staging maintenance refuses once the checked head passes its review
       ["20260920130000", "20260920120000"],
       ["20260920140000", "20260920130000"],
       ["20260920150000", "20260920150000"],
+      ["20260921164625", "20260920150000"],
       ["20260923010000", "20260920150000"],
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.rejects(() =>
+      await assert.doesNotReject(() =>
+        verifyHostedReleaseCompatibility(config, inventory, false, false, true),
+      );
+    }
+    for (const [nextRevision, nextFloor] of [
+      ["20260921100000", "20260921100000"],
+      ["20260921110000", "20260921110000"],
+      ["20260921140000", "20260921140000"],
+      ["20260921150000", "20260921150000"],
+      ["20260923010001", "20260921150000"],
+      ["20260923020000", "20260923020000"],
+      ["20260923041845", "20260923041845"],
+      ["20260923073824", "20260923073824"],
+    ]) {
+      revision = nextRevision!;
+      floor = nextFloor!;
+      await assert.doesNotReject(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
@@ -2212,7 +2377,11 @@ test("scoped staging maintenance refuses once the checked head passes its review
       ["20260920020000", "20260920010000"],
       ["20260920130000", "20260920110000"],
       ["20260920150000", "20260920140000"],
-      ["20260923010000", "20260920140000"],
+      ["20260921150000", "20260920150000"],
+      ["20260921164625", "20260921150000"],
+      ["20260923010001", "20260920150000"],
+      ["20260923020000", "20260921150000"],
+      ["20260923073824", "20260923020000"],
     ]) {
       revision = invalidRevision!;
       floor = invalidFloor!;

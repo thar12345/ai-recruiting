@@ -334,7 +334,11 @@ async function reconcileConfigure(
   const result = await readBack(run, candidate, identity);
   if (!result.ok) return indeterminate(result.failure);
   const observedAt = run.command.now();
-  if (result.mailbox === null || result.mailbox.slowRampEnabled !== true) {
+  if (
+    result.mailbox === null ||
+    result.mailbox.slowRampEnabled !== true ||
+    identityDiffers(candidate, result.mailbox)
+  ) {
     return Object.freeze({ observedAt, state: "absent" });
   }
   if (result.mailbox.warmupStatus === "active") {
@@ -519,6 +523,15 @@ async function observeCandidate(
     return;
   }
 
+  await run.ports.store.recordIdentityObservation({
+    sendingInboxId: candidate.sendingInboxId,
+    identityRevision: candidate.identityRevision,
+    providerMappingId: candidate.providerMappingId,
+    email: observation.email,
+    firstName: observation.firstName,
+    lastName: observation.lastName,
+    observedAt: run.command.now(),
+  });
   const result = await run.ports.store.recordObservation(write);
   run.counts.observed += 1;
   run.ports.telemetry.record(

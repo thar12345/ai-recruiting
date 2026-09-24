@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("requires the activation and active-only Sourcing seam on both runtimes", () => {
+  it("requires the combined Sourcing and Sending runtime floor", () => {
     // F6 adds `request_sourcing_run`, `claim_sourcing_run`,
     // `persist_sourcing_run_chunk`, `complete_sourcing_run`,
     // `fail_sourcing_run`, `dead_letter_sourcing_run` and the recreated
@@ -68,11 +68,40 @@ describe("schema compatibility", () => {
     // revisions raise both floors and become the checked head.
     // PRO-295 adds the activation command/read and replaces the run and
     // worker settlement doors. Both runtimes now require this head revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20260923073824");
+    expect(MAX_SCHEMA_REVISION).toBe("20260923200000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923073824");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923073824");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
   });
+  it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
+    "requires draft-input contracts for runtime %s and accepts later additive changes",
+    (runtimeMinimum) => {
+      for (const currentRevision of [
+        "20260920150000",
+        "20260921010000",
+        "20260921095000",
+        "20260921130000",
+        "20260921140000",
+      ]) {
+        expect(
+          evaluateSchemaCompatibility(
+            { currentRevision, minimumRuntimeRevision: "20260920150000" },
+            runtimeMinimum,
+          ).status,
+        ).toBe("incompatible");
+      }
+      for (const currentRevision of [runtimeMinimum, MAX_SCHEMA_REVISION]) {
+        expect(
+          evaluateSchemaCompatibility(
+            { currentRevision, minimumRuntimeRevision: runtimeMinimum },
+            runtimeMinimum,
+          ).status,
+        ).toBe(
+          currentRevision < runtimeMinimum ? "incompatible" : "compatible",
+        );
+      }
+    },
+  );
   it.each([
     {
       currentRevision: MIN_SCHEMA_REVISION,
@@ -128,13 +157,13 @@ describe("schema compatibility", () => {
       evaluateSchemaCompatibility(
         {
           currentRevision: WORKER_MIN_SCHEMA_REVISION,
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          minimumRuntimeRevision: WORKER_MIN_SCHEMA_REVISION,
         },
         WORKER_MIN_SCHEMA_REVISION,
       ),
     ).toEqual({
       currentRevision: WORKER_MIN_SCHEMA_REVISION,
-      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      minimumRuntimeRevision: WORKER_MIN_SCHEMA_REVISION,
       status: "compatible",
     });
   });

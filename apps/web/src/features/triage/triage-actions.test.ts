@@ -489,6 +489,7 @@ describe("classifyAgainAction", () => {
     "label_set_by_member",
     "not_enabled",
     "prompt_unavailable",
+    "publication_failed",
     "reply_unmatched",
   ])("refreshes %s as stale without waking anything", async (outcome) => {
     mocks.requestReplyClassification.mockResolvedValue({ outcome });
