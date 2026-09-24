@@ -32,7 +32,7 @@ export function driveSlackPhase2Journey(
   messageTs: string | null = null,
 ): Phase2Result {
   return runSyntheticSlackChild<Phase2Result>(
-    `import {runSlackPhase2Journey} from "./apps/workflows/testkit/slack-phase2-journey-runner.ts"; let body=""; for await (const chunk of process.stdin) body+=chunk; const result=await runSlackPhase2Journey(JSON.parse(body)); process.stdout.write("slack_phase2_result:"+JSON.stringify(result)+"\\n");`,
+    `import {runSlackPhase2Journey} from "./apps/workflows/testkit/slack-phase2-journey-runner.ts"; let body=""; for await (const chunk of process.stdin) body+=chunk; try { const result=await runSlackPhase2Journey(JSON.parse(body)); process.stdout.write("slack_phase2_result:"+JSON.stringify(result)+"\\n"); } catch (error) { const message=error instanceof Error ? error.message : ""; const code=message==="phase2_thread_store_failed" ? "thread_store" : message==="phase2_decision_store_failed" ? "decision_store" : error instanceof Error && error.name==="ZodError" ? "payload_invalid" : error instanceof Error && error.name==="AssertionError" ? "fixture_assertion" : "unexpected"; process.stdout.write("slack_phase2_failure:"+code+"\\n"); process.exitCode=1; }`,
     "slack_phase2_result:",
     command,
     {
