@@ -16,7 +16,7 @@ test("OS10–14: five stored task kinds, scoped navigation, chase copy and rever
   );
   const open = tasks.getByRole("list", { name: "Open tasks" });
   const intro = `${fixture.approved.companyName} approved ${taskCandidate(fixture.approved)} — send the intro`;
-  const pass = `${fixture.passed.companyName} passed on ${taskCandidate(fixture.passed)}`;
+  const pass = `${fixture.passed.companyName} passed on ${taskCandidate(fixture.passed)} — synthetic note-only Pass.`;
   const approvalLink = open.getByRole("link").filter({ hasText: intro });
   await expect(approvalLink).toHaveAttribute(
     "href",
