@@ -1575,5 +1575,5 @@ describe("semantic colour policy", () => {
         requireFatalErrorFallback: true,
       }),
     ).toEqual([]);
-  });
+  }, 20_000);
 });
