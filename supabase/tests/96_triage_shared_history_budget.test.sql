@@ -232,6 +232,8 @@ end
 $$;
 
 select pg_temp.slot(1);
+\ir fixtures/sending-mailbox-identity.psql
+
 set constraints all immediate;
 set constraints all deferred;
 set local role provena_worker;

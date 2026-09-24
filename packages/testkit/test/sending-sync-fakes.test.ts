@@ -251,6 +251,7 @@ describe("in-memory sending sync store listing", () => {
       email: "second@sync-lane.example.invalid",
       firstName: "Sample",
       hasSent: false,
+      identityRevision: "1",
       lastHealthSyncAt: null,
       lastName: "Mailbox",
       providerMappingId: null,

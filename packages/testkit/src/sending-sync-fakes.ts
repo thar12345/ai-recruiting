@@ -258,6 +258,7 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
       .slice(0, query.limit)
       .map((inbox) =>
         Object.freeze({
+          identityRevision: "1",
           email: inbox.email,
           firstName: inbox.firstName,
           hasSent: inbox.hasSent,
@@ -272,6 +273,23 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
       );
     return Object.freeze(candidates);
   };
+
+  recordIdentityObservation: SendingSyncStore["recordIdentityObservation"] =
+    async (write) => {
+      const inbox = this.inboxes.get(write.sendingInboxId);
+      if (
+        !inbox ||
+        write.identityRevision !== "1" ||
+        !write.providerMappingId ||
+        write.providerMappingId !== inbox.providerMappingId ||
+        write.email !== inbox.email
+      )
+        return "stale";
+      return write.firstName.trim() === inbox.firstName.trim() &&
+        write.lastName.trim() === inbox.lastName.trim()
+        ? "verified"
+        : "mismatch";
+    };
 
   recordObservation = async (
     write: InboxWarmupWrite,

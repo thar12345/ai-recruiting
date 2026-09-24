@@ -479,8 +479,8 @@ jobs:
           test "${EMPTY_STAGING_UPGRADE}" = "false"
           if [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            test "${TARGET_SCHEMA_HEAD}" = "20260923140000"
-            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20260920150000"
+            test "${TARGET_SCHEMA_HEAD}" = "20260923200000"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20260923073824"
             test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
             test "${EXPECTED_SENDING_RELEASE_ENABLED}" != "1"
             test "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" != "1"
@@ -560,10 +560,10 @@ jobs:
               else
                 jq --exit-status --arg minimum "${target_minimum}" '
                   .status == "ready" and
-                  .schemaRevision == "20260923140000" and
-                  .minimumRuntimeSchemaRevision == "20260920150000" and
+                  .schemaRevision == "20260923200000" and
+                  .minimumRuntimeSchemaRevision == "20260923073824" and
                   .runtimeMinimumSchemaRevision == $minimum and
-                  .runtimeMaximumSchemaRevision == "20260923140000" and
+                  .runtimeMaximumSchemaRevision == "20260923200000" and
                   .sendingReleaseEnabled == false
                 ' "${source_file}" > /dev/null
                 source_deployment_file="${RUNNER_TEMP}/scoped-staging-source-${runtime}-deployment.json"

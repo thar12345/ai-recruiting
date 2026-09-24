@@ -55,6 +55,7 @@ function inbox(
     email: "sarah@warpcareers.com",
     healthScore: 96,
     hasSent: false,
+    identityStatus: "verified",
     healthStatus: "healthy",
     id: "11111111-1111-4111-8111-111111111111",
     lastHealthSyncAt: hoursBefore(1),
@@ -75,6 +76,28 @@ function inbox(
 }
 
 describe("sending inbox readiness", () => {
+  it.each(["pending", "mismatch"] as const)(
+    "blocks a warm mailbox with %s sender identity",
+    (identityStatus) => {
+      const readiness = evaluateSendingInbox(
+        inbox({ identityStatus }),
+        policy,
+        now,
+      );
+      expect(readiness.gate.ready).toBe(true);
+      expect(readiness.unusableReason).toBeNull();
+      expect(readiness.sendable).toBe(false);
+      expect(
+        evaluateCampaignLaunch({
+          clientReviewedVersionId: "current",
+          currentVersionId: "current",
+          inbox: readiness,
+          memberCounts: { ...emptyMemberCounts, eligible: 1 },
+          sequenceIsSendable: true,
+        }),
+      ).toEqual({ ok: false, unmet: ["sender_identity"] });
+    },
+  );
   it("is sendable when the gate opens and the cap resolves", () => {
     const readiness = evaluateSendingInbox(inbox(), policy, now);
 

@@ -6,12 +6,13 @@ the gated Triage tab with all four decisions, Unmatched linking, Submit-and-hold
 and reply drafting and sending.**
 TRI-13 closed on 2026-09-18 when run C ran its cross-mailbox step from a second
 connected mailbox; the provider accepted the reply rather than refusing it, so
-Provena's own derivation of the mailbox from the thread is the only guard. What
-is left is owner-only: TRI-17's ambiguous-send drill against the live provider,
-and the staging gate records on TRI-07, TRI-12 and TRI-17.
-`TRIAGE_INBOX_ENABLED`, `TRIAGE_CLASSIFIER_ENABLED` and
-`TRIAGE_REPLY_SEND_ENABLED` are off by default and no gate record has been
-made, so nothing here is reachable in a deployment yet. `plan.md` § Open items carries the four
+Provena's own derivation of the mailbox from the thread is the only guard. The local TRI-17 ambiguous-send drill passed on September 22: one real POST,
+automatic history settlement and unchanged Sending state. Its
+[local acceptance record](../local-instantly-acceptance.md) also tracks unfinished
+Sending and automatic-drafting checks. Staging TRI-17 and the staging gate
+records on TRI-07, TRI-12 and TRI-17 remain open. All three Triage gates remain
+default-off; the locally enabled gates do not establish hosted readiness.
+`plan.md` § Open items carries the four
 follow-ups the merge left behind.
 
 | File                                                   | Purpose                                                                                                                                                              |

@@ -49,6 +49,7 @@ export type MessageDraftStatus = (typeof messageDraftStatuses)[number];
 export const messageDraftErrorCodes = Object.freeze([
   "configuration_unavailable",
   "draft_grounding_refused",
+  "message_draft_input_unavailable",
   "message_draft_output_invalid",
   "provider_authentication_failed",
   "provider_credits_exhausted",
@@ -157,7 +158,7 @@ export type MessageDraftClaim = Readonly<{
 }>;
 
 export type ClaimMessageDraftPortResult =
-  | Readonly<{ outcome: "not_found" | "stale" }>
+  | Readonly<{ outcome: "input_unavailable" | "not_found" | "stale" }>
   | Readonly<{ outcome: "busy"; retryAt: string }>
   | Readonly<{ claim: MessageDraftClaim; outcome: "claimed" }>;
 
@@ -218,6 +219,7 @@ export type RequestMessageDraftCommand = Readonly<{
 
 export const requestMessageDraftRefusals = Object.freeze([
   "actor_forbidden",
+  "content_unavailable",
   "draft_in_progress",
   "idempotency_conflict",
   "invalid_request",
@@ -500,6 +502,9 @@ export async function runMessageDraft(
     return draftRunResult(jobId, "retryable_failure", {
       retryAt: claimed.retryAt,
     });
+  }
+  if (claimed.outcome === "input_unavailable") {
+    return draftRunResult(jobId, "failed");
   }
   if (claimed.outcome !== "claimed") {
     return draftRunResult(jobId, claimed.outcome);

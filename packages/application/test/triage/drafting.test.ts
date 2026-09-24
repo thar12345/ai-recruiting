@@ -320,6 +320,21 @@ describe("runMessageDraft", () => {
     expect(port.draft).not.toHaveBeenCalled();
   });
 
+  it("ends a database-settled unavailable-input job without AI or another settlement", async () => {
+    const store = storeFor(replyClaim(), {
+      claimMessageDraft: vi
+        .fn()
+        .mockResolvedValue({ outcome: "input_unavailable" }),
+    });
+    const port = drafter();
+    await expect(runMessageDraft(store, port, ids.job)).resolves.toMatchObject({
+      outcome: "failed",
+    });
+    expect(port.draft).not.toHaveBeenCalled();
+    expect(store.failMessageDraft).not.toHaveBeenCalled();
+    expect(store.completeMessageDraft).not.toHaveBeenCalled();
+  });
+
   it.each(["not_found", "stale"] as const)(
     "returns a %s claim without calling the provider",
     async (outcome) => {

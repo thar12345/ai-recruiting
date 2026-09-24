@@ -30,6 +30,8 @@ export type RegisterEnrichmentWorkResult =
       requestOutboxId: string;
       generation: number;
       workItemCount: number;
+      /** A no-call hint; child admission must still recheck every contact. */
+      allContactsReusable?: boolean;
     }>
   | Readonly<{ outcome: "stale_generation" | "unavailable" | "not_found" }>;
 
@@ -45,13 +47,16 @@ export function parseRegisterEnrichmentWorkResult(
     ])
   )
     return { outcome: input.outcome };
-  return enrichmentRecord(input, [
+  const keys = [
     "outcome",
     "batchId",
     "requestOutboxId",
     "generation",
     "workItemCount",
-  ]) &&
+  ] as const;
+  const withReuse = enrichmentRecord(input, [...keys, "allContactsReusable"]);
+  return (enrichmentRecord(input, keys) || withReuse) &&
+    (!withReuse || typeof input.allContactsReusable === "boolean") &&
     enrichmentEnum(input.outcome, ["registered", "replayed"]) &&
     enrichmentUuid(input.batchId) &&
     enrichmentUuid(input.requestOutboxId) &&
@@ -63,6 +68,9 @@ export function parseRegisterEnrichmentWorkResult(
         requestOutboxId: input.requestOutboxId,
         generation: input.generation,
         workItemCount: input.workItemCount,
+        ...(withReuse
+          ? { allContactsReusable: input.allContactsReusable as boolean }
+          : {}),
       }
     : null;
 }

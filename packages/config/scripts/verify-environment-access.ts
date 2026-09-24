@@ -93,6 +93,24 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/e2e/slack-phase1-journey-fixture.ts",
     new Set(["cwd", "execPath"]),
   ],
+  [
+    "scripts/operators/sending-mailbox-identity-alignment.ts",
+    new Set(["argv", "stdout", "stderr", "exitCode"]),
+  ],
+  [
+    "scripts/operators/sending-mailbox-identity-alignment.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
+    "scripts/operators/scoped-sending-calendar.ts",
+    new Set(["argv", "stdout", "stderr", "exitCode"]),
+  ],
+  ["scripts/operators/scoped-sending-calendar.test.ts", new Set(["execPath"])],
+  [
+    "scripts/operators/scoped-sending-adoption.ts",
+    new Set(["argv", "stdout", "stderr", "exitCode"]),
+  ],
+  ["scripts/operators/scoped-sending-adoption.test.ts", new Set(["execPath"])],
   ["scripts/operators/scoped-sending-health.test.ts", new Set(["execPath"])],
   [
     "scripts/operators/scoped-sending-health.ts",
@@ -348,6 +366,12 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 ]);
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
+  [
+    "scripts/operators/sending-mailbox-identity-alignment-cases.ts",
+    new Set(["fetch"]),
+  ],
+  ["scripts/operators/scoped-sending-calendar-cases.ts", new Set(["fetch"])],
+  ["scripts/operators/scoped-sending-adoption-cases.ts", new Set(["fetch"])],
   ["scripts/operators/scoped-sending-health-cases.ts", new Set(["fetch"])],
   // The Members refresh owner checks visible overlays and owns one browser timer.
   [

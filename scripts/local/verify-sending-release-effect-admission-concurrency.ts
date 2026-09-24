@@ -225,6 +225,39 @@ async function createFixture(admin: Client, fixture: Fixture): Promise<void> {
         fixture.connectionId,
       ],
     );
+    // Positive admission requires an actual worker identity observation, even
+    // when every provider result in this disposable fixture is synthetic.
+    await admin.query("reset role");
+    await admin.query("set local session_replication_role=origin");
+    await admin.query("set local role provena_worker");
+    await admin.query(
+      "select private.record_sending_inbox_provisioned($1,$2)",
+      [fixture.inboxId, `sender@snd20b-${fixture.domainId}.example.invalid`],
+    );
+    await admin.query("set local role provena_migrator");
+    const mailbox = await admin.query<{
+      identity_revision: string;
+      provider_mapping_id: string;
+    }>(
+      "select identity_revision::text,provider_mapping_id from app.sending_inboxes where id=$1",
+      [fixture.inboxId],
+    );
+    const observed = mailbox.rows[0];
+    if (observed === undefined) throw new Error();
+    await admin.query("set local role provena_worker");
+    const identity = await admin.query<{ status: string }>(
+      "select private.record_sending_mailbox_identity_observation($1,$2,$3,$4,'Synthetic','Sender',clock_timestamp()) as status",
+      [
+        fixture.inboxId,
+        observed.identity_revision,
+        observed.provider_mapping_id,
+        `sender@snd20b-${fixture.domainId}.example.invalid`,
+      ],
+    );
+    if (identity.rows[0]?.status !== "verified") throw new Error();
+    await admin.query("reset role");
+    await admin.query("set local session_replication_role=replica");
+    await admin.query("set local role provena_migrator");
     await admin.query(
       `insert into app.campaigns(id,company_id,role_id,created_by_member_id)
        values($1,$2,$3,$4)`,

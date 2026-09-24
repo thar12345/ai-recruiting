@@ -75,6 +75,7 @@ const failureCodes = messageDraftErrorCodes.filter(
 
 const requestRefusals = [
   "actor_forbidden",
+  "content_unavailable",
   "draft_in_progress",
   "idempotency_conflict",
   "invalid_request",
@@ -295,7 +296,11 @@ function readCandidateReplyInput(value: unknown): CandidateReplyDraftInput {
 
 function mapClaim(value: unknown): ClaimMessageDraftPortResult {
   const row = readSingleRow(value, claimKeys);
-  if (row.outcome === "not_found" || row.outcome === "stale") {
+  if (
+    row.outcome === "input_unavailable" ||
+    row.outcome === "not_found" ||
+    row.outcome === "stale"
+  ) {
     if (row.leaseExpiresAt !== null || row.claimToken !== null) fail();
     return Object.freeze({ outcome: row.outcome });
   }

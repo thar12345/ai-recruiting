@@ -385,12 +385,81 @@ async function withOwnerClient<T>(
   }
 }
 
+async function syntheticGlobalSendingConnection(
+  owner: Client,
+  memberId: string,
+  candidateId: string,
+): Promise<string> {
+  await owner.query(
+    `insert into app.provider_connections(id,provider,scope_type,scope_key,
+     display_name,status,config_json,capabilities_json,connected_at,last_health_check_at,created_by_member_id)
+     values($1,'instantly','global','global','Synthetic Instantly sending','connected','{}','{}',now(),now(),$2)
+     on conflict(provider,scope_type,scope_key) do nothing`,
+    [candidateId, memberId],
+  );
+  const connection = await owner.query<{ id: string }>(
+    "select id from app.provider_connections where provider='instantly' and scope_type='global' and scope_key='global'",
+  );
+  if (!connection.rows[0])
+    throw new Error("Synthetic global connection missing");
+  return connection.rows[0].id;
+}
+
+/** Synthetic provider readback uses the actual worker-only identity recorder. */
+export async function verifySyntheticSendingMailbox(
+  owner: Client,
+  inboxId: string,
+): Promise<void> {
+  const inbox = await owner.query<{
+    email: string;
+    first_name: string;
+    last_name: string;
+  }>(
+    "select email::text,first_name,last_name from app.sending_inboxes where id=$1",
+    [inboxId],
+  );
+  const row = inbox.rows[0];
+  if (!row) throw new Error("Synthetic mailbox missing");
+  await owner.query("reset role");
+  await owner.query(
+    "grant provena_worker to postgres with inherit false, set true",
+  );
+  await owner.query("set local role provena_worker");
+  await owner.query("select private.record_sending_inbox_provisioned($1,$2)", [
+    inboxId,
+    row.email,
+  ]);
+  await owner.query("set local role provena_migrator");
+  const identity = await owner.query<{
+    identity_revision: string;
+    provider_mapping_id: string;
+  }>(
+    "select identity_revision::text,provider_mapping_id from app.sending_inboxes where id=$1",
+    [inboxId],
+  );
+  await owner.query("set local role provena_worker");
+  const verified = await owner.query<{ status: string }>(
+    "select private.record_sending_mailbox_identity_observation($1,$2,$3,$4,$5,$6,clock_timestamp()) as status",
+    [
+      inboxId,
+      identity.rows[0]!.identity_revision,
+      identity.rows[0]!.provider_mapping_id,
+      row.email,
+      row.first_name,
+      row.last_name,
+    ],
+  );
+  if (verified.rows[0]?.status !== "verified")
+    throw new Error("Synthetic sender identity was not verified");
+  await owner.query("set local role provena_migrator");
+}
+
 export async function createSyntheticProviderCampaign(
   owner: Client,
   roleId: string,
   memberId: string,
   campaignStatus: "launched" | "paused",
-  connectionId = randomUUID(),
+  connectionId: string = randomUUID(),
 ): Promise<void> {
   const fixture = await owner.query<{
     campaign_id: string;
@@ -414,23 +483,11 @@ export async function createSyntheticProviderCampaign(
   if (row === undefined)
     throw new Error("Synthetic provider campaign prerequisites missing");
 
-  const connection = await owner.query<{ id: string }>(
-    `insert into app.provider_connections (
-       id, provider, scope_type, scope_key, company_id, display_name, status,
-       config_json, capabilities_json, connected_at, created_by_member_id
-     ) values (
-       $3::uuid, 'instantly', 'company', $1::text, $1::uuid,
-       'Synthetic Instantly sending', 'connected', '{}'::jsonb, '{}'::jsonb,
-       now(), $2::uuid
-     )
-     on conflict (provider, scope_type, scope_key) do update
-       set status = 'connected', connected_at = coalesce(app.provider_connections.connected_at, now())
-     returning id`,
-    [row.company_id, memberId, connectionId],
+  const storedConnectionId = await syntheticGlobalSendingConnection(
+    owner,
+    memberId,
+    connectionId,
   );
-  const storedConnectionId = connection.rows[0]?.id;
-  if (storedConnectionId === undefined)
-    throw new Error("Synthetic provider connection missing");
 
   await owner.query(
     `update app.sending_inboxes
@@ -438,6 +495,8 @@ export async function createSyntheticProviderCampaign(
       where id = $1::uuid and provider_connection_id is null`,
     [row.sending_inbox_id, storedConnectionId],
   );
+
+  await verifySyntheticSendingMailbox(owner, row.sending_inbox_id);
 
   const providerCampaignId = randomUUID();
   const mappingId = randomUUID();
@@ -594,7 +653,8 @@ export async function createOutreachFixture(
     fail(new Error("Member status overrides require a published fixture."));
   }
   const approveRoleBrain = options.approveRoleBrain ?? false;
-  const connectReadyInbox = options.connectReadyInbox ?? false;
+  const connectReadyInbox =
+    options.connectReadyInbox ?? ["ready", "published", "live"].includes(state);
   const researchCompanyBrain = options.researchCompanyBrain ?? false;
   const companyPrimaryDomain = options.companyPrimaryDomain ?? null;
   const jobDescriptionUrl = options.jobDescriptionUrl ?? null;
@@ -610,7 +670,7 @@ export async function createOutreachFixture(
   // app.messages reaches a mailbox through (id, company_id,
   // provider_connection_id), so a mailbox that has sent has to name the
   // connection its mail went out over.
-  const connectionId = randomUUID();
+  let connectionId: string = randomUUID();
   const conversationId = randomUUID();
   const messageId = randomUUID();
   let minimumHealthScore: number | null = null;
@@ -774,17 +834,10 @@ export async function createOutreachFixture(
 
       if (hasDomain) {
         if (connectReadyInbox) {
-          await owner.query(
-            `insert into app.provider_connections (
-               id, provider, scope_type, scope_key, company_id, display_name,
-               status, config_json, capabilities_json, connected_at,
-               created_by_member_id
-             ) values (
-               $1::uuid, 'instantly', 'company', $2::text, $2::uuid,
-               'Synthetic Instantly sending', 'connected', '{}'::jsonb,
-               '{}'::jsonb, now(), $3::uuid
-             )`,
-            [connectionId, companyId, memberId],
+          connectionId = await syntheticGlobalSendingConnection(
+            owner,
+            memberId,
+            connectionId,
           );
         }
 
@@ -877,6 +930,10 @@ export async function createOutreachFixture(
               connectReadyInbox ? connectionId : null,
             ],
           );
+        }
+
+        if (hasWarmedInbox && connectReadyInbox && !isLive) {
+          await verifySyntheticSendingMailbox(owner, warmedInboxId);
         }
 
         // The client-review pointer is not deferrable, so the campaign is
