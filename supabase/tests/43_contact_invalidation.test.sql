@@ -1,7 +1,7 @@
 -- CE-07/M7: synthetic publication, enrichment and Sending delivery evidence.
 -- No provider is called. Worker doors execute as provena_worker, reads as provena_web.
 begin;
-select plan(125);
+select plan(128);
 grant provena_web,provena_worker to postgres with inherit false,set true;
 create function pg_temp.bx_id(n integer) returns uuid language sql immutable as $fn$
   select ('43000000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;
@@ -111,6 +111,18 @@ select pg_temp.bx_publish(6,pg_temp.bx_id(20),1,pg_temp.bx_id(9001));
 select pg_temp.bx_publish(7,pg_temp.bx_id(20),1,pg_temp.bx_id(9001));
 select pg_temp.bx_publish(8,pg_temp.bx_id(20),1,pg_temp.bx_id(1105));
 select pg_temp.bx_publish(10,pg_temp.bx_id(21),1,pg_temp.bx_id(1106));
+-- A published membership exists before the dispatcher registers any work.
+update app.campaign_publication_batches set enrichment_request_outbox_id=null,
+  enrichment_dispatch_state='unbound',enrichment_generation_started_at=null,
+  enrichment_registered_at=null where id=pg_temp.bx_id(2004);
+set local role provena_web;
+select is(private.load_enrichment_member_facets(pg_temp.bx_id(11),pg_temp.bx_id(1),
+  pg_temp.bx_id(2002),array[pg_temp.bx_id(2201)])#>'{value,details,0,failure}',
+  '{"kind":"none"}'::jsonb,'unregistered work reports no failure, not a null attempt');
+select is(private.load_enrichment_member_facets(pg_temp.bx_id(11),pg_temp.bx_id(1),
+  pg_temp.bx_id(2002),array[pg_temp.bx_id(2201)])#>>'{value,batches,0,retryEligibility,reasonCode}',
+  'recovering','unregistered work keeps its protected recovery state');
+set local role provena_migrator;
 set constraints all immediate;
 set constraints all deferred;
 
@@ -464,6 +476,10 @@ select is((select detail->>'currentWork' from bx_facets,
   pg_catalog.jsonb_array_elements(value#>'{value,details}') as detail
   where name='historic' and detail->>'membershipId'=pg_temp.bx_id(1205)::text),null,
   'no work item exists at the current generation for that member');
+select is((select detail->'failure' from bx_facets,
+  pg_catalog.jsonb_array_elements(value#>'{value,details}') as detail
+  where name='historic' and detail->>'membershipId'=pg_temp.bx_id(1205)::text),
+  '{"kind":"none"}'::jsonb,'absent current-generation work cannot invent a failed attempt');
 select is((select member->'summary'->>'bucket' from bx_facets,
   pg_catalog.jsonb_array_elements(value#>'{value,members}') as member
   where name='historic' and member->>'membershipId'=pg_temp.bx_id(1206)::text),'still_finding',

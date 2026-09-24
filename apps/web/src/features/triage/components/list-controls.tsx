@@ -1,7 +1,7 @@
 "use client";
 
 import type { TriageInboxScope } from "@provena/application";
-import { FilterIcon, SearchIcon, XIcon } from "lucide-react";
+import { FilterIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   startTransition,
@@ -10,6 +10,7 @@ import {
   useOptimistic,
   useRef,
   useState,
+  useTransition,
   type FormEvent,
 } from "react";
 
@@ -423,6 +424,28 @@ function Controls({
   );
 }
 
+function RefreshButton() {
+  const t = useTranslations("Product.Triage.controls");
+  const { refreshNow } = useTriageRefresher();
+  const [pending, startRefresh] = useTransition();
+  return (
+    <Button
+      aria-label={t("refresh")}
+      title={t("refresh")}
+      disabled={pending}
+      onClick={() => startRefresh(refreshNow)}
+      size="icon-sm"
+      type="button"
+      variant="ghost"
+    >
+      <RefreshCwIcon
+        aria-hidden="true"
+        className={pending ? "animate-spin" : undefined}
+      />
+    </Button>
+  );
+}
+
 /**
  * §A controls: scope, Company or Role, search and Show closed. Each change is an
  * address, so a refresh keeps it; scope is written only when chosen here. At
@@ -438,6 +461,7 @@ export function ListControls(props: ListControlsProps) {
       aria-busy={pending}
       className="flex min-w-0 flex-wrap items-center gap-2"
     >
+      <RefreshButton />
       <div className="hidden min-w-0 flex-wrap items-center gap-2 split:flex">
         <Controls {...props} navigate={navigate} />
       </div>

@@ -1,5 +1,4 @@
 import {
-  CreateAISalesAgentConfigOutreachSettingsCampaignScheduleSchedulesInnerTimezone,
   type CreateAISalesAgentConfigOutreachSettingsCampaignScheduleSchedulesInnerDays,
   type Instantly,
 } from "@instantlyai/sdk";
@@ -26,6 +25,10 @@ import {
   sequences,
 } from "./campaign-schemas.ts";
 import type { UnknownEnumTally } from "./telemetry.ts";
+import {
+  encodeCampaignTimezone,
+  decodeCampaignTimezone,
+} from "./campaign-timezone.ts";
 
 const schedule = z.object({
   start_date: z.string().nullish(),
@@ -104,7 +107,7 @@ function mapCampaign(
     parsedDay?.success &&
     weekday !== null &&
     window?.days[String(weekday)] === true
-      ? parsedDay.data
+      ? decodeCampaignTimezone(parsedDay.data, window.name)
       : null;
   return Object.freeze({
     id: raw.id,
@@ -131,12 +134,9 @@ function identifiedCampaign(raw: unknown, id: string, tally: UnknownEnumTally) {
 function dayPayload(input: SendingCampaignDay) {
   const value = requestValue(day, input);
   const weekday = new Date(`${value.policyDay}T12:00:00Z`).getUTCDay();
-  const timezone = requestValue(
-    z.enum(
-      CreateAISalesAgentConfigOutreachSettingsCampaignScheduleSchedulesInnerTimezone,
-    ),
-    value.timezone,
-  );
+  const encoded = encodeCampaignTimezone(value);
+  if (encoded === null) requestValue(z.never(), value);
+  const { timezone, name } = encoded!;
   // The pinned generator names optional properties _0.._6, but sends JSON
   // unchanged. Keep the documented numeric wire names, never underscore keys.
   const days: CreateAISalesAgentConfigOutreachSettingsCampaignScheduleSchedulesInnerDays =
@@ -158,7 +158,7 @@ function dayPayload(input: SendingCampaignDay) {
       end_date: value.policyDay,
       schedules: [
         {
-          name: "Provena authorized day",
+          name,
           timezone,
           timing: { from: value.from, to: value.to },
           days,

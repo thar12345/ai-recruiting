@@ -64,6 +64,7 @@ import type { CampaignSendingStateView } from "../campaign-sending-state-view-mo
 
 /** The gates the "warmed mailbox" row on the card stands for. */
 const inboxGates: ReadonlySet<CampaignLaunchGate> = new Set([
+  "sender_identity",
   "sending_inbox",
   "warmup_not_started",
   "warmup_time_floor",
@@ -151,6 +152,8 @@ function LaunchFeedback({
         return t("launch.reasons.notStarted");
       case "inbox_unusable":
         return t("launch.reasons.inboxUnusable");
+      case "sender_identity":
+        return t("launch.reasons.senderIdentity");
       case "sending_inbox":
         return t("launch.reasons.noInbox");
       case "sequence_version":

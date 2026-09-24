@@ -138,6 +138,7 @@ describe("requestMessageDraft", () => {
 
   it.each([
     "actor_forbidden",
+    "content_unavailable",
     "draft_in_progress",
     "idempotency_conflict",
     "invalid_request",
@@ -458,13 +459,16 @@ describe("claimMessageDraft", () => {
     expect(claim).toHaveLength(2);
   });
 
-  it.each(["not_found", "stale"])("maps %s", async (outcome) => {
-    const { port } = repository([{ ...emptyClaim, outcome }]);
+  it.each(["input_unavailable", "not_found", "stale"])(
+    "maps %s",
+    async (outcome) => {
+      const { port } = repository([{ ...emptyClaim, outcome }]);
 
-    await expect(
-      port.claimMessageDraft({ jobId: ids.job }),
-    ).resolves.toStrictEqual({ outcome });
-  });
+      await expect(
+        port.claimMessageDraft({ jobId: ids.job }),
+      ).resolves.toStrictEqual({ outcome });
+    },
+  );
 
   it("maps busy with the lease expiry", async () => {
     const { port } = repository([

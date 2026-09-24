@@ -330,7 +330,7 @@ export async function runSlackJourney(
       card_url: string | null;
       failure_tasks: number;
     }>(
-      `select s.status::text,s.delivery_hold_reason as hold_reason,s.id as submission_id,s.slack_message_external_id as card_ts,s.transcript_posted_at is not null as transcript_posted,s.card_updated_at is not null as card_updated,s.card_permalink as card_url,(select count(*)::int from app.operator_tasks t where t.submission_id=s.id and t.type='submission_delivery_failed' and t.status='open') as failure_tasks from app.submissions s join app.messages m on m.id=s.submitted_from_reply_message_id where m.conversation_id=$1::uuid order by s.attempt_number desc limit 1`,
+      `select s.status::text,s.delivery_hold_reason as hold_reason,s.id as submission_id,s.slack_message_external_id as card_ts,s.transcript_posted_at is not null as transcript_posted,case when s.status in ('approved','passed') then s.decision_card_updated_at is not null else s.card_updated_at is not null end as card_updated,s.card_permalink as card_url,(select count(*)::int from app.operator_tasks t where t.submission_id=s.id and t.type='submission_delivery_failed' and t.status='open') as failure_tasks from app.submissions s join app.messages m on m.id=s.submitted_from_reply_message_id where m.conversation_id=$1::uuid order by s.attempt_number desc limit 1`,
       [input.conversationId],
     );
     const state = rows.rows[0];

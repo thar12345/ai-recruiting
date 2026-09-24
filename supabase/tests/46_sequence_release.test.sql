@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(199);
+select plan(203);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m10(n integer) returns uuid language sql immutable as $fn$
@@ -166,6 +166,8 @@ insert into app.sending_inboxes(id, sending_domain_id, company_id, local_part, e
   (pg_temp.m10(63), pg_temp.m10(43), pg_temp.m10(22), 'sam',
     'sam@m10-b1.example'::extensions.citext, 'Sam', 'Fixture', 'Head of Talent', 'ready', true,
     now() - interval '500 hours', 99, pg_temp.m10(51));
+
+\ir fixtures/sending-mailbox-identity.psql
 
 insert into app.campaigns(id, company_id, role_id, created_by_member_id) values
   (pg_temp.m10(71), pg_temp.m10(21), pg_temp.m10(31), pg_temp.m10(11)),
@@ -678,6 +680,66 @@ select is((select value #>> '{}' from m10_results where name = 'serialization_mi
   'a projected version without an acknowledged pinned serialization cannot release');
 update app.provider_campaign_serializations set acknowledged_at = now()
 where id = pg_temp.m10(1001);
+
+-- An ordinary Resume may prepare copy after configure-day confirmed the same
+-- payload. Exercise the real release command, preserving the historical row.
+insert into app.provider_campaign_serializations(
+ id,provider_campaign_id,campaign_id,transition_id,source_version_id,
+ payload_hash,step_mapping_json,desired_generation,requested_at,acknowledged_at)
+select pg_temp.m10(1003),provider_campaign_id,campaign_id,pg_temp.m10(95),source_version_id,
+ payload_hash,step_mapping_json,desired_generation,requested_at+interval '1 second',null
+from app.provider_campaign_serializations where id=pg_temp.m10(1001);
+
+-- Only this disposable test disables the immutable trigger to vary the fixture.
+alter table app.provider_campaign_serializations disable trigger user;
+update app.provider_campaign_serializations set payload_hash=repeat('9',64) where id=pg_temp.m10(1003);
+alter table app.provider_campaign_serializations enable trigger user;
+select is((select outcome from private.release_members(pg_temp.m10(61),pg_temp.m10(91),
+ array[(select membership_id from m10_people where slot=1)],pg_temp.m10(1030),'different-copy',pg_temp.m10(1031))),
+ 'copy_not_serialized','a newer different payload cannot reuse an older acknowledgment');
+alter table app.provider_campaign_serializations disable trigger user;
+update app.provider_campaign_serializations set payload_hash=repeat('1',64) where id=pg_temp.m10(1003);
+alter table app.provider_campaign_serializations enable trigger user;
+
+alter table app.provider_campaign_serializations disable trigger user;
+update app.provider_campaign_serializations set pinned_source_json='{"different":true}'::jsonb where id=pg_temp.m10(1003);
+alter table app.provider_campaign_serializations enable trigger user;
+select is((select outcome from private.release_members(pg_temp.m10(61),pg_temp.m10(91),
+ array[(select membership_id from m10_people where slot=1)],pg_temp.m10(1032),'different-source',pg_temp.m10(1033))),
+ 'copy_not_serialized','matching payload alone cannot reuse different pinned source evidence');
+alter table app.provider_campaign_serializations disable trigger user;
+update app.provider_campaign_serializations set pinned_source_json=null where id=pg_temp.m10(1003);
+alter table app.provider_campaign_serializations enable trigger user;
+
+alter table app.provider_campaign_serializations disable trigger user;
+update app.provider_campaign_serializations set desired_generation=2 where id=pg_temp.m10(1003);
+alter table app.provider_campaign_serializations enable trigger user;
+select is((select outcome from private.release_members(pg_temp.m10(61),pg_temp.m10(91),
+ array[(select membership_id from m10_people where slot=1)],pg_temp.m10(1034),'different-generation',pg_temp.m10(1035))),
+ 'copy_not_serialized','an acknowledgment cannot cross the latest preparation generation');
+alter table app.provider_campaign_serializations disable trigger user;
+update app.provider_campaign_serializations set desired_generation=1 where id=pg_temp.m10(1003);
+alter table app.provider_campaign_serializations enable trigger user;
+-- An intervening acknowledgment of different copy invalidates older matching
+-- evidence even if the newest unacknowledged preparation matches that history.
+insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,role_id,
+ company_id,kind,step,state,desired_generation,request_hash,inputs_json,settled_at)
+select pg_temp.m10(1036),provider_campaign_id,campaign_id,role_id,company_id,
+ kind,step,state,desired_generation,repeat('8',64),inputs_json,settled_at
+from app.provider_campaign_transitions where id=pg_temp.m10(97);
+insert into app.provider_campaign_serializations(id,provider_campaign_id,campaign_id,
+ transition_id,source_version_id,payload_hash,step_mapping_json,desired_generation,requested_at,acknowledged_at)
+select pg_temp.m10(1037),provider_campaign_id,campaign_id,pg_temp.m10(1036),source_version_id,
+ repeat('8',64),step_mapping_json,desired_generation,requested_at+interval '0.5 seconds',now()+interval '0.5 seconds'
+from app.provider_campaign_serializations where id=pg_temp.m10(1001);
+select is((select outcome from private.release_members(pg_temp.m10(61),pg_temp.m10(91),
+ array[(select membership_id from m10_people where slot=1)],pg_temp.m10(1038),'superseded-copy',pg_temp.m10(1039))),
+ 'copy_not_serialized','superseded matching evidence cannot override a newer different acknowledgment');
+alter table app.provider_campaign_serializations disable trigger user;
+delete from app.provider_campaign_serializations where id=pg_temp.m10(1037);
+alter table app.provider_campaign_serializations enable trigger user;
+-- Leave the identical unacknowledged preparation in place for the successful
+-- release and exact acknowledged-serialization pin assertions below.
 
 set local role provena_worker;
 insert into m10_results(name, value)

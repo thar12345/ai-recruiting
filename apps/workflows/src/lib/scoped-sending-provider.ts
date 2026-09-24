@@ -94,7 +94,7 @@ export function bindScopedSendingProvider(
       value.grantId === input.grantId &&
       value.providerConnectionId === context.providerConnectionId &&
       value.members.length >= 1 &&
-      value.members.length <= 3 &&
+      value.members.length <= 4 &&
       now() < context.deadline.getTime()
       ? value
       : null;

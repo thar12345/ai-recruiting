@@ -225,10 +225,16 @@ ready mailbox, exact campaign generation and a healthy global Instantly
 connection. If creation may have committed, its exact settlement fence crosses
 durable workflow retries and is reconciled before changed admission can fail
 the transition or permit another create. A matching durable ambiguous-create
-effect can reload its immutable serialization after later warm-up drift, but
+effect can reload its immutable serialization after later warm-up or sender-identity drift, but
 only through reconciliation mode; without that exact liability the current
-readiness gate still holds the work. `release-sends-v1` is the sole checked
-lead-push worker: it recovers unfinished batches before fresh demand, uses the
+readiness gate still holds the work. A unique exact Draft whose only differences
+are safety switches (including an omitted evergreen flag) can receive one
+corrective PATCH after fresh exact-fence readiness and applicable authority
+checks. A subsequent read must verify all fields; missing settings never imply
+false, and uncertainty retains the original create liability. `release-sends-v1` is the sole checked
+lead-push worker: it wakes every thirty minutes independently of timezone or
+weekday, and PostgreSQL enforces the stored sending window and scoped authority.
+It recovers unfinished batches before fresh demand, uses the
 database-authored request hash and a durable dispatch fence, and admits
 permanent or unauthorized provider failure atomically. Lead adoption requires a
 complete listing and a unique provider/enrollment identity with a case-insensitive
@@ -240,7 +246,9 @@ exact-`1` gates default off and are not activated by the
 checked implementation. No Provena worker directly sends email. The readiness thresholds and Provena's
 thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
-complaint halt thresholds.
+complaint halt thresholds. The checked weekday window is 09:00–20:00 Toronto
+time, stored as 08:00–19:00 America/Chicago; the temporary local QA calendar
+and its scoped grant do not configure staging.
 
 The public Launch and Resume controls use the same exact
 `SENDING_RELEASE_ENABLED=1` release decision on the web deployment before they
@@ -730,7 +738,15 @@ Submit dialog is the one screen that requests a draft. The
 default off. Closed, it renders the read-only unavailable boundary, the shell
 makes no badge read, and the Outreach Members card and Settings sending health
 keep their unmatched-reply copy. Open, it loads the persisted inbox, counts,
-filter options and a `?thread=` deep link as independent regions, the sidebar
+filter options and a `?thread=` deep link as independent regions. Outbound list
+previews convert stored sequence HTML to plain text on the server. Members shows
+Processing reply until classification finishes, Reply needs review for failed or
+disabled classification, and Replied after labelling; reply intake still stops
+follow-ups immediately. Confirmed Not interested, Decline and Submit decisions replace the generic
+row badge and show their decision date (plus the reason for Decline and pending
+client delivery for Submit), while the
+replied count still counts that response. A later reply is not labelled with
+the previous decline or submission decision. The sidebar
 badge counts unread open threads plus unmatched ones under the Member's scope
 (absent at zero or when unavailable), and both unmatched-reply counts link into
 the Unmatched tab. With the inbox gate open, opening a thread (marking it read),
@@ -799,8 +815,11 @@ then arms workflows with the paired `TRIAGE_REPLY_DRILL_SEND_ID` and
 adapter loses its real 2xx response and times out through ordinary effect and
 history settlement. The at-most-thirty-minute window never opens unrelated
 sends when it expires. Production rejects the selector; absent settings retain
-ordinary gate behavior. This checked mechanism is not evidence the live drill
-passed. See [the staging procedure](docs/plans/scoped-sending-staging.md).
+ordinary gate behavior. The same exact-send drill is available with `APP_ENV=local`
+and a loopback worker database; it keeps the one-send fence, expiry and ordinary
+history reconciliation. The [local acceptance record](docs/plans/local-instantly-acceptance.md)
+records the completed September 22 live drill and remaining checks. Staging
+execution and its gate record remain open; see [the staging procedure](docs/plans/scoped-sending-staging.md).
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
@@ -1060,7 +1079,8 @@ terminates honestly; a permanently rejected mandatory Stop stays open with an
 operator task rather than being abandoned. The `SendingCampaignPort` adapter has
 synthetic coverage for campaign/day configuration, scoped lead control, webhook
 metadata and mail pages. Production SND-06 campaign creation exposes only
-create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key alone
+create/read/list and bounded inactive-draft correction behind
+`SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key alone
 does not enable campaign creation. M11 separately projects only the scoped
 lead-control methods when the key is configured. Bulk lead-add operations have
 no caller. Rich mail observations keep nullable provider links
@@ -1586,11 +1606,62 @@ database; ordinary releases continue to require compatible serving applications.
 
 ### Scoped Sending acceptance under development
 
+The local Publish-more QA extension allows one explicitly approved fourth
+recipient on an existing three-member scoped grant. An immutable operator
+receipt preserves the original contacts, copy, daily cap, expiry and stop
+obligations while reserving three additional email liabilities. New grants
+still cap at three, and no fifth recipient or replacement is admitted. These
+migrations carry no recipient data, grant, policy override or hosted activation. A
+separate operator-only amendment can increase the current three-email day to
+four after the fourth recipient is admitted. It preserves measured sends,
+reservations, future-day limits and original grant history; normal provider
+reauthorization must confirm four before release. No amendment is seeded.
+
+Release can reuse the latest acknowledged serialization when a later Resume preparation
+has the same generation, version, payload, step mapping and pinned source. It
+pins the acknowledged row rather than inventing an acknowledgment for the newer
+preparation; changed copy or generation still blocks release.
+
+For publication batches whose contacts are all already fresh and verified,
+the protected registration read lets normal child workers proceed without an
+external enrichment discovery probe. The children recheck reuse, suppression,
+publication order and admission; missing or stale contacts do not gain paid-call
+permission from that hint. This supports controlled known-contact QA without
+claiming a real external lookup.
+Before worker registration, Members reports no enrichment failure and keeps
+the batch recovering. Missing current-generation work never becomes a failed
+attempt with a null identifier.
+
 A separate default-off `scoped_acceptance_v1` implementation is being verified
-for one campaign/mailbox, up to three frozen recipients and at most nine
-lifetime email obligations. It does not supply general capability evidence.
+for one campaign/mailbox, initially up to three frozen recipients and nine
+lifetime email obligations (four and twelve only after the explicit amendment
+described above). It does not supply general capability evidence.
 Saved-copy approval while paused leaves client review pending; ordinary Resume
-must attest that exact version before positive work. No scoped grant or runtime
-has been activated. See the [implementation plan](docs/plans/scoped-sending-acceptance.md)
+must attest that exact version before positive work. A controlled local grant and
+runtime have been exercised; the [local acceptance record](docs/plans/local-instantly-acceptance.md)
+distinguishes confirmed delivery and TRI-17 evidence from unfinished checks. No
+hosted activation is claimed here. See the [implementation plan](docs/plans/scoped-sending-acceptance.md)
 and [proposed ADR 0008](docs/adr/0008-scoped-sending-acceptance.md) for the remaining
 integrated verification and release boundary.
+
+A subsequent human Pause/Resume can advance beyond the immutable grant's original
+generation. The additive generation-continuation implementation has passed
+isolated verification and was applied locally; ordinary UI Resume recorded the
+next generation without changing the original scope. Provider reactivation still
+waits for an approved open window. It appends a receipt
+inside the ordinary active-Member, current-version/CAS-checked Resume transaction,
+after an exact confirmed human Pause. It retains the original grant, copy,
+recipients, calendar, expiry, lifetime ceiling, counters and historical effects.
+Only its latest authorized generation may admit new positive work; workers cannot
+mint a continuation, reopen older generations or extend the calendar.
+
+The protected existing-campaign adoption path preserves a confirmed historical
+create and its external mapping. The operator first verifies the credential's
+current Instantly workspace; an absent local binding may be recorded once under
+an active Member pair, while a conflicting binding is refused. A sixty-second
+immutable check then pins the paused campaign, acknowledged provider copy and
+current intended copy separately. Two matching inactive reads bracket exhausted,
+empty lead, subsequence and sent/received history inventories. Approval binds the
+existing create receipt without inventing an earlier scoped admission. Prior
+send-capable dispatch, unresolved work, changed scope or expired evidence refuse
+adoption. Ordinary reviewed Resume updates that same campaign.

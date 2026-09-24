@@ -556,16 +556,21 @@ async function verifyCanaryRun(runId: string): Promise<void> {
   if (output?.status !== "ok") throw new Error(failureMessage);
 }
 
-async function verifyDispatchRun(runId: string): Promise<void> {
+export async function verifyDispatchRun(
+  runId: string,
+  dependencies: CompletedRunDependencies = completedRunDependencies,
+): Promise<void> {
   const output = await waitForCompletedRun(
     runId,
     dispatcherFunctionId,
     dispatchTimeoutMilliseconds,
-    completedRunDependencies,
+    dependencies,
     (output) => typeof output.publishedCount === "number",
   );
   const publishedCount = output?.publishedCount;
-  if (typeof publishedCount !== "number" || publishedCount < 1) {
+  // A scheduled dispatcher may publish the fixture before this explicit run.
+  // The fixture's succeeded receipt is checked separately by the caller.
+  if (typeof publishedCount !== "number" || publishedCount < 0) {
     throw new Error(failureMessage);
   }
 }

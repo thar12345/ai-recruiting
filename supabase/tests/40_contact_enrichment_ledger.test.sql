@@ -160,6 +160,8 @@ set local role provena_migrator;
 insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,verified_at,first_seen_at,last_seen_at)
   select pg_temp.ce_id(44),person_id,'email','personal','fresh@example.test','fresh@example.test','verified',now()-interval '1 day',now()-interval '1 day',now() from ce_cases where slot=4;
 set local role provena_worker;
+select is(private.register_enrichment_work(batch_id,request_id,0)->>'allContactsReusable','true','parent may bypass discovery for a fresh verified contact') from ce_cases where slot=4;
+select is(private.register_enrichment_work(batch_id,request_id,0)->>'allContactsReusable','false','a member without a reusable contact still requires discovery') from ce_cases where slot=5;
 select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,state}','completed','fresh verified reuse completes without provider admission') from ce_cases where slot=4;
 insert into ce_results select 'paid',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=5;
 select is(value->>'outcome','admitted','a verified current proof permits one durable admission') from ce_results where name='paid';

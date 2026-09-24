@@ -5,6 +5,8 @@ import { useTranslations } from "next-intl";
 
 import { CircleAlertIcon, PenLineIcon } from "lucide-react";
 
+import { campaignBodyClassName } from "./campaign-body-content";
+
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -100,15 +102,15 @@ function PreviewBody({
 }: Readonly<{ model: CampaignBodyModel }>): ReactNode {
   return model.map((block, index) =>
     block.kind === "list" ? (
-      <ul className="my-1 list-disc" key={index}>
+      <ul key={index}>
         {block.items.map((item, itemIndex) => (
-          <li className="ml-4" key={itemIndex}>
+          <li key={itemIndex}>
             <PreviewInlines nodes={item.children} />
           </li>
         ))}
       </ul>
     ) : (
-      <p className="my-1" key={index}>
+      <p key={index}>
         <PreviewInlines nodes={block.children} />
       </p>
     ),
@@ -197,7 +199,7 @@ function PreviewEmail({
           words alone rather than against the composed closing beneath them. */}
       <section
         aria-label={t("preview.bodyLabel", { step: step.position })}
-        className="text-sm"
+        className={`text-sm ${campaignBodyClassName}`}
       >
         {model.length === 0 ? (
           <p className="text-muted-foreground">{t("preview.emptyBody")}</p>

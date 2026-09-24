@@ -69,9 +69,9 @@ export function createReleaseSends(
       id: "release-sends-v1",
       name: "Release sends",
       retries: 3,
-      // The stored policy window is the authority; this only decides when the
-      // worker wakes. Every send-time operand is re-proved in the database.
-      triggers: [cron("TZ=America/Chicago */30 8-15 * * 1-5")],
+      // Wake independently of policy timezone, weekdays, or window changes.
+      // The database re-proves the stored policy and scoped grant before release.
+      triggers: [cron("*/30 * * * *")],
     },
     async ({ step }) => {
       const correlationId = await step.run(

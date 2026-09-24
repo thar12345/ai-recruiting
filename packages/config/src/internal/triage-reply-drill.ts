@@ -1,4 +1,8 @@
-import type { Environment } from "./base.ts";
+import {
+  isLoopbackHostname,
+  parseAbsoluteUrl,
+  type Environment,
+} from "./base.ts";
 import { ConfigValidationError } from "./errors.ts";
 
 export type TriageReplyDrillConfig = Readonly<{
@@ -14,8 +18,14 @@ export function parseTriageReplyDrill(
   const expiresAt = environment.TRIAGE_REPLY_DRILL_EXPIRES_AT;
   const absent = (value: unknown) => value === undefined || value === "";
   if (absent(sendId) && absent(expiresAt)) return Object.freeze({});
+  const database = parseAbsoluteUrl(environment.WORKER_DATABASE_URL ?? "");
+  const local =
+    environment.APP_ENV === "local" &&
+    database !== undefined &&
+    ["postgres:", "postgresql:"].includes(database.protocol) &&
+    isLoopbackHostname(database.hostname);
   if (
-    environment.APP_ENV === "staging" &&
+    (environment.APP_ENV === "staging" || local) &&
     typeof sendId === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
       sendId,
@@ -34,7 +44,7 @@ export function parseTriageReplyDrill(
     {
       path: "TRIAGE_REPLY_DRILL_SEND_ID/TRIAGE_REPLY_DRILL_EXPIRES_AT",
       message:
-        "requires staging, one UUID send, and an ISO UTC expiry no more than thirty minutes ahead",
+        "requires staging or local with a loopback database, one UUID send, and an ISO UTC expiry no more than thirty minutes ahead",
     },
   ]);
 }

@@ -7,13 +7,1070 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
-### Live checkpoint — 2026-09-23 22:55 UTC
+### Live checkpoint — 2026-09-24 03:34 UTC
+
+#569 exact `0da2a8e18` Database foundation 35949010473 is green;
+Verify 35949010320 is running browser tests. Merge only when the
+exact Verify and GitHub mergeability pass. #572 exact #569
+`66965d19a`, #573 exact #572 `afb63afac`, #574 exact #573
+`9f28c3ac0`, and #575 exact #574 `64853a70a` each passed
+independent review and full pinned Node24 `pnpm check` before
+pushing. Their fresh CI is active. #576 exact #575
+`841409ea5c17af90bf339b955b3ae28169bc8fbe` passed independent
+review and full check, then pushed; its fresh CI is active. #577
+stages exact #576, passed independent review, and is in full check.
+#581's isolated
+HG-2 port allowlist PR has green Verify and Database, but its
+sibling merge is held to avoid another main retarget.
+
+#578's corrected exact head
+`6842b4b9aa1d613a8e222788acc79c0d9189dcb4` passed a private
+253-migration replay, pgTAP/Prisma drift, independent review and
+a second full Node24 check after repairing the historical suite166
+floor expectation. Its exact Database foundation 35950168348 is
+SUCCESS; Verify 35950168351 is active. #579 exact #578
+`3e50b65639c47c296918c7fe7abf38e056f5895a` passed review
+and full check (2,952 web/752 workflow tests and both builds)
+and pushed; fresh Verify 35951508434 and Database 35951508520
+are active. #580 stages that exact predecessor without conflicts.
+The latest live HANDOFF/PROGRESS are synced into its final docs
+lane and passed independent review; full check, commit and fresh
+CI remain. The owner approved #578's reviewed shared append-only
+migration for ordered integration after exact-head green CI. Hosted
+Slack activation remains off.
+
+HG-2 runs only on private Supabase 55930–55934, web 3110,
+workflows 3113, Inngest 8398/8399 and a bounded signed callback
+gateway on 55936. The distinct HTTPS tunnel is verified and the
+Provena Spike app's Events/Interactivity callbacks point to it.
+Private `#provena-warp-hg2` was created and its invitation sent
+only to owner-controlled Thar Test. The private Triage inbox is
+on (Reply Send off); Jordan Interesta's clearly synthetic
+submission is held pending actual client membership. No card
+has posted. Slack's Thar Test CAPTCHA was completed with owner
+approval, and a fresh one-time code was sent to the owner-controlled
+address; the narrow code handoff is pending. The owner also approved
+adding their work account to this private channel for the later
+bot-removal check. The rest of HG-2's
+checklist, HG-3/HG-4 and the owner-only staging intro remain.
+
+### Earlier live checkpoint — 2026-09-24 02:56 UTC
+
+#569's ancestry-only main merge passed independent review and full
+Node24 `pnpm check` (2,869 web and 726 workflow tests, both builds),
+and pushed `0da2a8e1821b31ea34dd62b0e645a9d99f0e427f`.
+Fresh Database 35949010473 and Verify 35949010320 are running.
+#572 has staged that exact predecessor, passed independent review,
+and awaits the full-check slot. The merge train remains #569, then
+#572 through #580. #581 is the sibling local-port allowlist PR.
+
+HG-2 runs on private Supabase 55930–55934, web 3110, workflows
+3113, Inngest 8398/8399 and callback gateway 55936. Synthetic
+operator/candidates are seeded in 55932, and Inngest shows the
+Slack functions registered. ngrok reused HG-1's public hostname,
+so it was stopped. A separate Cloudflare quick tunnel now exposes
+only the signed, bounded POST gateway at
+`https://exp-wishing-chapel-jobs.trycloudflare.com/api/slack/events`.
+External negative probes returned 404 for GET and unrelated paths,
+401 for unsigned POST. Slack verified and saved that Events URL;
+Interactivity also points there. Chrome signed into the synthetic
+HG-2 Company page through the private local login bridge. The
+browser-client DOM text/evaluate redacted the invite email field,
+but its screenshot visibly confirmed the exact owner-approved Thar
+Test address. Create and invite was submitted; the UI says
+"Creating the channel…". Verify provision, invitation and actual
+membership before sending any card.
+
+Update at 03:01 UTC: Provena now shows private
+`#provena-warp-hg2` waiting for Warp Sandbox HG2 and says its
+invitation was sent only to `thardapower@gmail.com` on Sep 24.
+Cards remain held. Slack's Thar Test sign-in presented a reCAPTCHA
+before it sends an OTP; action-time approval is pending. Do not
+access Gmail inbox; request only the one-time code after CAPTCHA.
+The private web process was restarted with only its local Triage
+inbox gate enabled; Reply Send stays off. Triage shows the four
+synthetic fixture threads. Jordan Interesta was submitted with a
+clearly synthetic two-sentence note. The modal showed "No LinkedIn
+on file" and the thread now says "Submitted by HG2 Synthetic
+Operator on Sep 24 · Waiting for Warp Sandbox HG2 to join Slack."
+No card posted while membership is pending.
+
+#578's append-only `20260923210000` ledger correction and shared
+deployment/hosted inventory updates passed private 253-migration
+replay, relevant pgTAP and Prisma zero-drift checks, focused hosted
+tests, and final independent staged review. The late review caught
+stale deploy-staging head/floor checks, now fixed and focused tests
+25/25 green. Full pinned Node24 `pnpm check` is running before
+commit/push. Coordinate this shared migration with the owner before
+merging #578; hosted Slack activation remains off.
+
+Update at 03:08 UTC: #578 first reviewed head `cb5cc16f5` passed
+full Node24 locally and pushed, but Database foundation found one
+historical suite166 expectation still asserting the intentionally
+superseded `23073824` floor (132 other SQL suites passed). The
+database lane changed only that strict final-ledger expectation to
+`23140000`; independent review and private 55832 suite 7/7 passed.
+Its second full Node24 check is finishing before a fresh head/CI.
+#579's staged old #578 ancestry merge is deliberately uncommitted
+and must be restaged on the corrected exact #578 head. Owner
+coordination for the shared migration was requested asynchronously.
+#581's isolated HG-2 local-port allowlist PR has exact-head Verify
+and Database foundation green, but is held as a sibling of #568
+until a safe merge slot so it does not force extra retargets of
+#569 and the stacked train.
+
+### Earlier live checkpoint — 2026-09-24 02:40 UTC
+
+#568 SLK-07 merged main at `cc6c38bf22e7fd92703ff917c6f7baca1f86b183`
+after exact-head Verify 35942906884 and Database 35942906477 both
+passed; PRO-279 is Done with completion record. #569 automatically
+retargeted to main but GitHub marks it BEHIND under strict Verify;
+the old #568 head and merge commit have identical trees, so #569
+is taking an ancestry-only forward merge, independent review, full
+check and fresh CI before its own merge. Its ticket is PRO-283.
+
+HG-2's separate Supabase project on 55930–55934 started after the
+merge; source fork/helper/gateway remain private. No synthetic
+seed, Slack invite, card, tunnel or callback yet. The HG-2 Inngest
+container-to-loopback SDK reachability still needs live proof.
+
+#578's private 252-migration replay found the already-merged
+`20260923200000` Sending revision lowers the recorded runtime
+floor after SLK-15's `20260923160000` revision. Do not rewrite
+the already-merged migration. The database lane is adding an
+append-only `20260923210000` ledger correction, with exact lineage
+preflight, to restore floor `20260923140000`; final inventory will
+be 253. Root reconciled hosted inventory/docs/bridge, focused
+hosted tests will run once source is staged. This shared migration
+must be independently reviewed, rehearsed on private 55832 and
+coordinated with the owner before PR integration.
+
+### Earlier live checkpoint — 2026-09-24 02:33 UTC
+
+#577 inherited exact #576 `4e6fb608b` and preserved the
+status-aware decision-card timestamp projection (byte-identical
+to the reviewed #578 fix). Independent package/database reviews
+and full pinned Node24 `pnpm check` passed (2,942 web/752 workflow
+tests and both builds); it pushed
+`e858482d79f692b9e027193793f5250ed05183a2` to #577.
+Fresh Verify 35947710394 and Database 35947710335 are active.
+SLK-14 is PRO-290 In Review; HG-3 is PRO-289 Backlog.
+#578 is aborting only its stale uncommitted predecessor merge,
+then staging this final exact head. #568 browser Verify remains
+active on its green-Database, mergeable head; HG-2 remains off.
+
+### Earlier live checkpoint — 2026-09-24 02:28 UTC
+
+#576's exact #575 `930fa1309` merge retained sanitized Sending
+message history plus Slack client-state, thread and decision UI.
+Independent workflow/database review, 203 focused tests and full
+pinned Node24 `pnpm check` passed (2,942 web/752 workflow tests,
+both builds). It pushed `4e6fb608b0e4e3a865ebd042bf35bcebdf037753`
+to #576; fresh Verify 35947301143 and Database 35947301220
+queued. #577 is staging that exact predecessor next while #578
+and #579 prepare ancestry-only plans. #568 browser Verify remains
+active, so no merge or HG-2 activation yet.
+HG-2 tunnel review found ngrok 3.39 has no Host-rewrite flag;
+the gateway now accepts only an exact configured `.ngrok-free.dev`
+Host (plus loopback), and syntax/independent review passed. Use a
+distinct HG-2 hostname and retarget the two sandbox app callback
+URLs: reusing HG-1's old hostname could deliver old-channel events
+to the new rig. No tunnel/service has started.
+The private Inngest command uses 8398/8399 but its container SDK
+URL may not reach workflows bound to loopback 3113 through Docker
+Desktop's host gateway. Verify actual function registration before
+HG-2 delivery; if absent, add a bridge-only relay, without widening
+the workflows listener to the LAN. No Inngest process has started.
+
+### Earlier live checkpoint — 2026-09-24 02:22 UTC
+
+#575's exact #574 `e8f49822f` reconciliation preserved Tasks
+timers, Sending allowances and both Slack functions in the
+staging/production inventories. Independent package review and
+full pinned Node24 `pnpm check` passed (2,927 web/752 workflow
+tests and both builds). It pushed `930fa1309` to #575;
+fresh Verify 35946896111 and Database 35946895848 are active.
+#576 is staging that exact predecessor and reconciling the known
+Sending/Triage and Slack client-state overlaps. #569's corrected
+Database is green; #568's browser Verify remains the first merge
+gate. HG-2 remains off.
+#572's corrected exact-head Database foundation 35945831179 is
+green; its Verify continues. #569 Verify entered browser tests at
+02:24:22 UTC after its Database passed.
+#576 staged exact #575 with two Triage conflicts resolved: the
+guarded client-state read, sanitized Sending messageBodies and Slack
+thread/decision panels all remain. Seven focused files passed 203
+tests plus web typecheck/lint/format. Independent workflow review
+passed; full check is starting before commit.
+
+### Earlier live checkpoint — 2026-09-24 02:16 UTC
+
+#574 inherited exact #573 `16f8c2713` with only the reviewed
+colour-policy timeout line. Independent database review and full
+pinned Node24 `pnpm check` passed (2,896 web/748 workflow tests
+and both builds); it pushed `e8f49822f` to #574 and PRO-286
+remains In Review. Fresh Verify 35946511026 and Database
+35946511085 are pending/running. #575 is staging that
+exact predecessor next. #568's browser Verify remains active;
+no merge or HG-2 service yet.
+#575 then staged exact #574 with one shared environment-access
+conflict resolved to retain Tasks timers and Sending allowances;
+its four shared-file overlaps passed independent package review.
+Focused config/Tasks/staging checks passed; full check is running.
+#569's corrected exact-head Database foundation 35945520358
+passed at 02:19:43 UTC; Verify remains active. #568's browser
+Verify remains the first merge gate.
+
+### Earlier live checkpoint — 2026-09-24 02:12 UTC
+
+#573 inherited final #572 `2988f1e65` cleanly, with only the
+reviewed colour-audit timeout in the cached merge. Independent
+database review and full pinned Node24 `pnpm check` passed
+(2,896 web/726 workflow tests and both builds). It pushed
+`16f8c2713b69de8541f90ad725305658fcd899cf` to #573;
+fresh Database foundation 35946195407 is queued and Verify is
+attaching. #574 is taking that exact predecessor next, then #575
+and #576 in separate lanes. #568 remains mergeable with Database
+green and browser Verify in progress; HG-2 remains off.
+
+### Earlier live checkpoint — 2026-09-24 02:08 UTC
+
+#572 inherited final #569 `9da89f74c` without conflicts; the only
+cached change was the reviewed, byte-identical colour-audit timeout.
+Independent reviews and full pinned Node24 `pnpm check` passed
+(2,871 web/726 workflow tests and both builds). It pushed
+`2988f1e65`; fresh Database foundation 35945831179 is running
+and Verify is attaching. #573 has staged this exact head cleanly,
+with 15 SLK-10-owned paths relative to its predecessor; independent
+review and full check are in progress. #568 remains exact-head
+mergeable on current main `b60ecf425`, Database green and Verify
+in browser tests. #569's corrected exact head has both fresh checks
+running. The owner has approved the isolated HG-2 sandbox invitation
+and narrow signed callback tunnel; neither runs before #568 merges.
+The private HG-2 control helper and runbook now pin the final #568
+head `f035b30d3` in their ancestry gate; independent database review
+confirmed 55932-only fixture connections and no printed secrets.
+The isolated HG-2 ports remain free and no service has started.
+Old #577 Database failure 35942559137 was isolated to the generic
+campaign-sequence first-write concurrency check, which prints no
+underlying error. #577 did not change that script or migrations;
+adjacent #576 and descendant #578 passed the same step. Treat it as
+unresolved timing evidence, and require fresh final-head Database CI
+before #577 merges; investigate if it repeats.
+Read-only #576 preflight against incoming #558 identifies shared
+Members/Triage files where both Sending reply-status/messageBodies
+and Slack clientState/thread/decision copy must survive. Review the
+combined `members-status`, `thread-pane`, `thread-data`, `view-model`
+and `en.json` plus their focused tests after final #575 restack.
+#577 has an uncommitted runner line identical to the fix already
+committed in #578; after final #577 lands, abort #578's stale staged
+merge and inherit the new exact predecessor so the identical edits
+coalesce without another fix commit.
+
+### Earlier live checkpoint — 2026-09-24 02:04 UTC
+
+#569's one-line colour audit timeout repair passed independent
+review, full pinned Node24 `pnpm check` (2,869 web/726 workflow
+tests and both builds), and pushed as
+`9da89f74cf077f3cf970404b64984619d7245607`.
+Fresh Verify 35945520732 and Database foundation 35945520358
+are active. #572 staged that exact head in a clean ancestry-only
+merge; independent workflow review verified the only cached diff
+is the byte-identical one-line timeout and all 251 migration/
+Prisma blobs are unchanged. Its full Node24 check is running.
+No private database replay is needed for this docs/test-only
+inheritance. #568 fresh Database green, browser Verify active.
+
+### Earlier live checkpoint — 2026-09-24 02:02 UTC
+
+#569's single-line repository-wide semantic-colour audit timeout
+repair passed independent database review with the exact audit and
+assertion unchanged. Its full pinned Node24 check has passed
+2,869 web and 726 workflow tests; web/workflow builds are still
+finishing before commit/push/fresh CI. #572 preflight confirms its
+own files do not overlap this line, so the downstream restack
+should be ancestry-only. #568 fresh Database remains green and
+Verify stays in browser tests. #574's pushed old-lineage head is
+reviewed/full-check green but will inherit final #569 ancestry
+before it can merge. No HG-2 action yet.
+
+### Earlier live checkpoint — 2026-09-24 01:57 UTC
+
+#574's exact #573 restack passed independent review and full pinned
+Node24 `pnpm check` (1,470 scripts, 2,896 web/748 workflow tests,
+both builds). It pushed `43113d285` to #574; fresh Verify
+35945061846 and Database foundation 35945061835 are active.
+PRO-286 remains In Review with validation record. This head will
+need an ancestry-only restack because #569's exact head
+`9b53f7dfe` Verify 35943430970 failed only the repo-wide
+semantic-colour scan timing out at its default 5 seconds on the
+expanded tree (2,868 other web tests passed); Database foundation
+passed. The #569 owner proposes a one-line 20-second budget for
+that same exact audit/assertion; focused 208/208 passed, independent
+review and full check/fresh CI pending. After it pushes, #572→#574
+must inherit final predecessor heads and rerun checks. #575
+staging is held until then. #568 fresh Database is green, Verify
+is in browser tests, so no merge/HG-2 yet.
+
+### Earlier live checkpoint — 2026-09-24 01:52 UTC
+
+#574 staged exact #573 `1d7596c10` with no conflicts. The staged
+tree differs from the new predecessor in only 28 SLK-11 paths.
+Independent database review confirmed the 10-minute thread-sync
+function is registered once and returns disabled before provider
+work while the exact Slack gate is off. Staging 53 and production
+51 function inventories and production recovery manifest 51 retain
+the sync ID. Focused route/worker 41/41, Slack client 20/20 and
+staging workflow 25/25 passed. Full pinned Node24 `pnpm check`
+is running before commit/push/fresh CI. #568 fresh Database is
+green and Verify is now in browser tests; no merge/HG-2 yet.
+
+### Earlier live checkpoint — 2026-09-24 01:49 UTC
+
+#573's exact #572 `4009b7ba8` restack retained 15 SLK-10-owned
+paths and cleanly combined Slack's short interaction ACK pool with
+the new Sending worker client methods. Independent review and full
+pinned Node24 `pnpm check` passed (2,896 web/726 workflow tests,
+both builds). It committed/pushed
+`1d7596c10231f7fb6c20537ea86c168ed0333dee` to #573;
+fresh Verify 35944527689 is queued and Database foundation is
+attaching. PRO-285 remains In Review with an exact-head record.
+#574 is staging that exact predecessor next; seven additive
+shared-file overlaps were identified read-only. #568's fresh
+Database foundation is green, Verify remains in repository checks;
+no merge or HG-2 sandbox action yet.
+
+### Earlier live checkpoint — 2026-09-24 01:45 UTC
+
+#568 exact reconciled head `f035b30d3` passed fresh Database
+foundation 35942906477; Verify 35942906884 remains active, so no
+merge or HG-2 action yet. #573 staged exact #572 `4009b7ba8` with
+one clean auto-merged `packages/database/src/client.ts` overlap:
+Slack's bounded interaction ACK pool profile and Sending's worker
+calendar/identity methods both remain. Independent database review
+passed. Focused DB/integrations and a serial 121/121 web rerun
+passed; an earlier concurrent broad web run had two unrelated
+Outreach timing failures. #573 full Node24 check now takes the
+local slot before commit/push/fresh CI.
+
+### Earlier live checkpoint — 2026-09-24 01:43 UTC
+
+#572's reviewed/full-check-green reconciliation was committed and
+pushed as `4009b7ba810281ea16a1a214201ed855897b39f7` on #569
+`9b53f7dfe`. Fresh Verify 35944105778 and Database foundation
+35944105774 are active. PRO-284 remains In Review with its exact
+head, private 251-migration/466 pgTAP/two Prisma-drift and full
+check evidence. #573 now stages that exact predecessor. #568's
+fresh CI still gates the next merge and HG-2.
+
+### Earlier live checkpoint — 2026-09-24 01:42 UTC
+
+#572's independently reviewed 13-conflict reconciliation passed full
+pinned Node24 `pnpm check` (2,871 web/726 workflow tests and both
+builds), the private 251-migration replay, 466/466 relevant pgTAP,
+two independent Prisma drift projections, 51/51 focused database
+tests and 58/58 release scripts. The database lead is committing/
+pushing the exact merge and will attach fresh CI; #573 waits for its
+final SHA. #575's corrected head `a26a35a13` has now passed fresh
+Database foundation 35941857964, confirming the dispatcher smoke
+race repair under CI. Its Verify remains active. #568 fresh CI
+remains the first merge gate, and HG-2 stays off.
+
+### Earlier live checkpoint — 2026-09-24 01:40 UTC
+
+#572's private database rehearsal is complete and green on 55832:
+all 251 migrations replayed, pgTAP 01/02/63/170–174 passed
+466/466, and two independent pinned Prisma `db pull --print`
+projections from disposable schema copies matched the checked app
+schema. The copies/check script were removed. The shared 54322
+database was not touched; the private rig remains at checked head
+`20260923200000`. Focused DB 51/51, backup 5/5, Prisma validation
+and root release 58/58 passed. #572 full Node24 check continues
+through architecture/environment checks. #573's read-only preflight
+found one expected nonconflicting overlap in database client methods;
+it waits for final #572 head. #568 fresh CI remains active.
+The superseded #577 head `3858bbf76` had Database foundation
+35942559137 fail the unrelated campaign-sequence first-write
+concurrency smoke with a generic refusal. It will be restacked
+onto #558/main and the moved phase-2 runner fix, then fresh CI;
+investigate this smoke only if the final head repeats it.
+
+### Earlier live checkpoint — 2026-09-24 01:39 UTC
+
+#581's exact #568 four-path HG-2 rig restack passed independent review
+and full pinned Node24 `pnpm check` (2,861 web/721 workflow tests,
+both builds; config 429/429). It pushed
+`e748eb89be3391dde4ecd0e75a305373904bb594`, with fresh Verify
+35943781684 and Database foundation 35943781723 active. No HG-2
+service, seed, callback, tunnel, app setting or Slack message ran.
+
+#572's 13-conflict reconciliation passed independent staged-tree
+review. The private 55832 rig replayed 251 migrations; pgTAP
+01/02/63/170–174 passed 466/466 assertions. Prisma validation,
+database Vitest 51/51 and backup tests 5/5 passed. A private
+schema-projection drift check is in progress using pinned Prisma
+against only 55832; the existing introspection helper points to
+shared 54322 and must not be run. Full pinned Node24 `pnpm check`
+is running on #572 before commit/push. #568 fresh CI is still
+active, so no merge or HG-2 gate yet.
+
+### Earlier live checkpoint — 2026-09-24 01:36 UTC
+
+#572 staged exact #569 `9b53f7dfe` with 13 conflicts caused by
+the #558/main Sending/Triage merge. The lead resolved deploy bridge,
+docs and provisioner/test paths; the database lane resolved Prisma,
+schema compatibility, backup classification and SQL tests. There are
+no unmerged paths. Focused release tests 58/58, database tests 51/51,
+backup tests 5/5, Prisma validate and diff check passed. An
+independent cross-path review is under way. The private 55832 rig's
+#568 evidence has been recorded; the database lane is resetting only
+that disposable rig to rehearse #572's 251 migrations and pgTAP.
+#581 exact new #568 rig restack has passed lint/typechecks and 721
+workflow tests, with web tests and builds still running. #568 fresh
+Database foundation is in backup recovery, Verify in repository
+checks; neither has completed. No merge or HG-2 action yet.
+
+### Earlier live checkpoint — 2026-09-24 01:34 UTC
+
+#569's exact new #568 restack preserved its 24 SLK-08 paths and
+resolved one environment-verifier overlap; independent review and
+full pinned Node24 `pnpm check` passed (2,869 web/726 workflow tests,
+both builds). It committed/pushed `9b53f7dfe1c34bb1d7160a00d7db4f13f7ac8e89`
+on #568 `f035b30d3`. Fresh Verify 35943430970 and Database
+foundation 35943431006 are active. #581's exact new #568 four-path
+rig restack passed independent review and is taking the next local
+full-check slot. #572 is staging exact new #569 in its isolated
+worktree. #568's own fresh CI remains active; no merge or HG-2
+sandbox action yet.
+
+### Earlier live checkpoint — 2026-09-24 01:29 UTC
+
+The owner approved HG-2's temporary narrow HTTPS tunnel on the
+isolated 55936 callback gateway and retargeting the Provena Spike
+sandbox app's Events/Interactivity URLs to it. This is additional to
+the previously approved `provena-warp-hg2` channel and Thar Test-only
+invitation. Neither approval has been exercised: #568's fresh CI is
+still active, and no HG-2 service, tunnel, app setting, invitation or
+message has run. #581 is staging exact new #568 for the rig.
+
+#569 staged exact new #568 `f035b30d3`, resolving one config verifier
+overlap while preserving Slack fixture and Sending operator allowances.
+Focused checks and independent database review passed; full Node24
+check is running before commit/push/fresh CI.
+
+### Earlier live checkpoint — 2026-09-24 01:26 UTC
+
+#568's #558/main reconciliation passed independent cross-path review,
+full pinned Node24 `pnpm check` (2,861 web/721 workflow tests and both
+builds), and the private 250-migration/targeted pgTAP rehearsal
+recorded below. The merge commit `f035b30d3597e006193f823a0db26bae358e9137`
+was pushed to #568 on exact main `b60ecf425`; the PR is mergeable,
+with fresh Verify 35942906884 and Database foundation 35942906477
+active. Its old CI success on `a386bced3` does not count for this
+new head. No #568 merge or HG-2 sandbox mutation yet.
+
+#569 is staging exact new #568 next. The #577 one-line browser
+receipt fix passed independent review/focused tests but is left
+uncommitted; its full check is held because #569 onward must first
+inherit #568's new main reconciliation. #578's old staged #577
+merge is likewise held for the final corrected predecessor chain.
+
+### Earlier live checkpoint — 2026-09-24 01:24 UTC
+
+#568 private 55832 rehearsal replayed all 250 migrations. Targeted
+foundation, Sending and Slack pgTAP 01/02/63/170/171/172 passed
+288/288. The full private pgTAP run had 129/131 suites green and
+6,205 assertions; only rig-only Auth fixture/service limitations in
+04 and Storage stub permissions in 42 failed, unrelated to Slack.
+No shared stack was touched. #568 full Node24 check has reached web
+and workflow tests after package checks passed so far.
+
+Review of the downstream browser failure found that #577 itself
+introduces `slack-phase2-journey.spec.ts` while its runner still
+reads the withdrawal receipt for decision cards. The already
+independently reviewed one-line status-aware receipt fix is therefore
+being moved from #578's child-only head onto #577 before #577 merges.
+#578's older staged ancestry remains uncommitted; after #577's
+corrected head passes review/full check/fresh CI, #578 will abort
+that staged merge and inherit the exact new head while retaining its
+equivalent committed runner fix.
+
+### Earlier live checkpoint — 2026-09-24 01:22 UTC
+
+#568's exact reviewed `a386bced3` passed fresh Verify 35937292980
+(including browser tests) and Database foundation 35937292956, but
+main moved at that moment: unrelated Sending/Triage PR #558 merged
+as `b60ecf42594dada6dfd5a842a7807f6230618442`, making #568
+conflicting. No unsafe merge was attempted. In its isolated worktree,
+the lead staged a no-commit merge of that exact main and resolved all
+15 conflict paths across disjoint owners. Triage preserves both
+sanitized message bodies and Slack delivery state (167 focused web
+tests green); database preserves 250 migrations, checked head
+`20260923200000`, web/worker minimum `20260923120000` and global floor
+`20260923073824` (51 focused database tests green); root's
+deploy/provisioner/docs/test reconciliations passed 63 focused script
+tests. Independent cross-path review found one runtime-floor docs
+mismatch, corrected before full check. All conflicts are staged,
+`git diff --cached --check` is clean, and full Node24 `pnpm check`
+is running. The private 55832 rehearsal rig was confirmed absent
+and port-free; its 250-migration replay/pgTAP is starting separately.
+No #568 push, merge or HG-2 sandbox mutation has occurred.
+
+#576 and #577 inherited exact #575 smoke repair, passed independent
+review and full Node24 check, and pushed as `fcc83f9c5` and
+`3858bbf76` respectively; fresh CI runs are active. #578 stages
+exact #577 next while preserving its committed browser receipt fix.
+
+### Earlier live checkpoint — 2026-09-24 01:12 UTC
+
+#575's independently reviewed two-file workflow-runtime smoke race
+repair passed full pinned Node24 `pnpm check` (2,903 web/737 workflow
+tests and both builds), then committed/pushed as
+`a26a35a1364788d4df25a11ed081f6dca7276717`. Fresh Database
+foundation 35941857964 is active and Verify 35941857958 is pending.
+#576 is inheriting that exact predecessor next; each downstream PR
+will receive its own reviewed restack, full check and fresh CI. #568
+Database remains green and browser Verify remains active, so it has
+not merged and HG-2 stays off.
+
+### Earlier live checkpoint — 2026-09-24 01:08 UTC
+
+#578's one-line phase-2 browser runner receipt correction passed
+independent review, focused 3/3, and full pinned Node24 `pnpm check`
+(2,918 web tests and both builds). It was committed/pushed as
+`527172c7654a14bf2d1a1d6aee408adcd495d143`; fresh exact-head
+CI is attaching. #575's two-file local workflow smoke race repair
+passed root and independent database review and focused 23/23;
+its full Node24 check now has the local slot. After its final push,
+restack #576 → #577 → #578 → #579 → #580 in order, with review,
+full check and fresh CI for each head. #579 still holds its old
+predecessor merge staged and uncommitted; abort that staged merge
+before inheriting the final #578 head.
+
+### Earlier live checkpoint — 2026-09-24 01:05 UTC
+
+#575's exact-head Database foundation 35939768900 failed its local
+workflow-runtime smoke despite the fixture being published. A
+scheduled generic dispatcher claimed and published the outbox event
+before the test's explicitly invoked dispatcher run; that second
+run correctly claimed zero, while the smoke incorrectly required
+it to publish at least one. The failure is a test harness race, not
+evidence of failed product dispatch. A bounded smoke-contract repair
+is assigned in the isolated #575 worktree; it needs independent
+review, full Node24 check and fresh exact-head CI. Downstream #576+
+will need reviewed restacks after that repair. #578's independent
+review of the status-aware browser runner projection passed; its
+full check is running. No blocked PR is being merged.
+
+### Earlier live checkpoint — 2026-09-24 01:03 UTC
+
+#568 exact reviewed head `a386bced3` remains open: Database foundation
+35937292956 passed, and Verify 35937292980 is still running browser
+tests. HG-2 stays off until that exact head merges; the owner has
+approved the private `provena-warp-hg2` channel and Thar Test-only
+invitation. #581's exact-head Database foundation passed, its Verify
+remains active, and the proposed HG-2 ports are still free. No HG-2
+service, seed, callback, invitation or message has run.
+
+The superseded #578 Verify exposed two deterministic phase-2 browser
+failures in `slack-phase2-journey.spec.ts`: the test runner reported
+`cardUpdated:false` despite one update call. The runner read the
+withdrawal receipt `card_updated_at` for all statuses, while approved
+and passed decision cards write `decision_card_updated_at`. A
+status-aware test-runner projection is under independent review and
+must pass full Node24 `pnpm check` and fresh exact-head CI before #578
+can proceed. The third failure was the already corrected Tasks note
+assertion. #579 has staged exact #578 ancestry, passed its full check,
+and is deliberately uncommitted/unpushed until #578's final fix is
+available; #580 will then inherit the final #579 head.
+
+### Earlier live checkpoint — 2026-09-24 00:57 UTC
+
+#578's independently reviewed exact #577 Tasks-assertion inheritance
+passed full pinned Node24 `pnpm check` (2,918 web tests, 737 workflow
+tests and both builds) and was pushed as `142622abf` on #577
+`d0b124c42`; fresh Verify 35940768587 and Database foundation
+35940768671 are active. #579 is staging that exact head next.
+#568's exact-head Database foundation is green, Verify still in
+browser tests, so no next merge or HG-2 sandbox run has occurred.
+
+### Earlier live checkpoint — 2026-09-24 00:54 UTC
+
+#577's independently reviewed exact #576 Tasks-assertion inheritance
+passed full Node24 `pnpm check` (2,918 web tests, 737 workflow tests
+and both builds), and was pushed as `d0b124c42` on #576
+`a5897c06d`; fresh Verify 35940437581 and Database foundation
+35940437438 are active. #578 stages that exact head with only the
+reviewed one-line assertion; root and worker reviews passed and its
+full check has the local slot. A read-only HG-1 browser revisit shows
+the retired channel still has two members, with Thar Test shown as
+the external member; it does not establish current Warp-owner
+membership. The Add-a-person checklist line remains open. No Slack
+change was made. #568's browser Verify remains active, Database green.
+
+### Earlier live checkpoint — 2026-09-24 00:48 UTC
+
+#576's independently reviewed exact #575 Tasks-assertion inheritance
+passed full Node24 `pnpm check` (2,918 web tests, 737 workflow tests
+and both builds) and was pushed as `a5897c06d` on #575
+`190a276c1`; fresh CI is attaching. #577 stages this exact head
+next. #568's exact-head Database foundation and #572's fresh
+Database foundation are green, while their Verify jobs remain active.
+
+### Earlier live checkpoint — 2026-09-24 00:45 UTC
+
+#575 corrected exact head `190a276c1` has fresh Verify 35939768968
+and Database foundation 35939768900 active. #576 stages that exact
+head with only the inherited one-line Tasks browser assertion;
+root and database independent reviews passed, and its full Node24
+check is running. #568 exact-head Verify remains in browser tests,
+Database green. The previous #575 red run cannot be used as evidence
+for the corrected head.
+
+### Earlier live checkpoint — 2026-09-24 00:44 UTC
+
+#575's independently reviewed exact #574 ancestry plus one-line
+truthful note-only Pass browser assertion passed final pinned Node24
+`pnpm check` (2,903 web tests, 737 workflow tests and both builds)
+and was pushed as `190a276c1` on #574 `3965b8eeb`;
+fresh Verify and Database foundation are active. #576 stages this
+exact head next. The previous #575 Verify failure on the old head is
+superseded, but the new browser run must prove the correction.
+#568's exact-head Database foundation is green and Verify remains
+in browser tests, so the next merge is still pending.
+
+### Earlier live checkpoint — 2026-09-24 00:39 UTC
+
+#575's one-line browser expectation correction for the truthful
+note-only Pass sentence passed root and independent worker review,
+focused Prettier/ESLint and Tasks view-model/screen Vitest 16/16.
+The independently reviewed exact #574 ancestry remains staged,
+with only that spec line unstaged; a final full Node24 check is
+running before the combined commit/push/fresh CI. No SQL or UI was
+changed. #568's browser Verify remains active, Database green.
+
+### Earlier live checkpoint — 2026-09-24 00:38 UTC
+
+HG-2's read-only port admission at 00:38 UTC found no listeners on
+55930–55936, 3110, 3113 or 8398/8399, with shared/HG-1 listeners
+on their separate known ports. Private helper `inspect` passed and
+config symlinks point only at the HG-2 worktree. PRO-282 comment
+e1852d10 records the snapshot; recheck immediately before start.
+No HG-2 service, seed, callback, invitation or Slack message ran.
+#568's exact-head Database foundation passed and browser Verify
+remains active. #575's prior-head browser failure is under the
+one-line assertion correction described below.
+
+### Earlier live checkpoint — 2026-09-24 00:36 UTC
+
+#575's prior repaired head `a20fe906e` Verify 35934070470 failed
+only `slack-tasks.spec.ts` line 25 after ten other Slack browser tests
+passed. The fixture writes a note-only Pass reason `Synthetic note-only
+Pass.`; the Tasks SQL/UI correctly projects it as a truthful sentence
+ending `— synthetic note-only Pass.`, but the browser assertion expected
+the shorter sentence without the note. The database lane is making a
+one-line test expectation correction on its staged exact #574 head;
+independent review, full Node24 check and fresh CI are required before
+#575 pushes. No SQL or product UI change is indicated. #568's exact-head
+Database foundation is green and Verify entered browser tests at
+00:34:12 UTC; it remains the next merge gate.
+
+### Earlier live checkpoint — 2026-09-24 00:34 UTC
+
+#574's independently reviewed exact #573 ancestry-only restack passed
+full Node24 `pnpm check` (2,872 web tests, 733 workflow tests and both
+builds) and was pushed as `3965b8eeb` on #573 `f46d69a0c`;
+fresh Verify 35939011485 and Database foundation 35939011470 are active.
+#575 is staging that exact head next. #568's
+Database foundation is green and its Verify remains in repository
+checks, so the next merge is still pending. HG-2 remains prepared and off.
+
+### Earlier live checkpoint — 2026-09-24 00:30 UTC
+
+#573's independently reviewed exact #572 ancestry-only restack passed
+full Node24 `pnpm check` (2,872 web tests, 711 workflow tests, both
+builds) and was pushed as `f46d69a0c` on #572 `962234cdb`;
+fresh Verify 35938664562 and Database foundation 35938664534
+are active. #574 stages this exact head next. #568 exact-head
+Database remains green, with Verify active before browser execution.
+
+### Earlier live checkpoint — 2026-09-24 00:29 UTC
+
+#568 exact reviewed head `a386bced3` passed fresh Database foundation
+35937292956, including the local workflow smoke. Its Verify
+35937292980 remains in repository checks before browser tests, so
+the PR is still open and not merge-ready. #573's independently
+reviewed exact #572 ancestry restack is in full Node24 check; lint,
+typechecks and 711 workflow tests passed, with web tests/builds still
+running. No HG-2 mutating action has run.
+
+### Earlier live checkpoint — 2026-09-24 00:25 UTC
+
+#572's independently reviewed exact #569 ancestry-only restack passed
+full Node24 `pnpm check` (2,847 web tests, 711 workflow tests and both
+builds) and was pushed as `962234cdb` on #569 `789c6ebb6`; fresh
+Verify 35938324697 and Database foundation 35938324566 are active. #573
+stages that exact head next. #568's fresh exact-head Database job is
+in local workflow smoke and Verify is active; #568 has not merged.
+HG-2 remains prepared and off after #581's reviewed full-check-green
+push `39d09d97c`.
+
+### Earlier live checkpoint — 2026-09-24 00:21 UTC
+
+HG-2 prep #581's independently reviewed exact #568 ancestry-only
+restack passed full Node24 `pnpm check` (427 config, 2,837 web, 706
+workflow tests and both builds), and was pushed as `39d09d97c` on
+#568 `a386bced3`; fresh CI is active. PRO-282 remains In Progress,
+with the sandbox checklist unrun. The local check slot is now #572's
+for its independently reviewed exact #569 restack. #568's exact-head
+Verify and Database foundation remain active; no next merge yet.
+
+### Earlier live checkpoint — 2026-09-24 00:19 UTC
+
+HG-2's hardened private helper, runbook and generated 55932-only
+synthetic candidate modules passed independent read-only review. The
+helper validates TOML sections and rejects shared/HG-1 ports, pins
+status URLs to private loopback ports, requires #568 ancestry on main
+and rig HEAD plus an affirmative owner marker, and suppresses secret
+output. Syntax, preparation and denied-mode smoke passed; no seed,
+service, callback, invitation or Slack message has run. A manual
+port-free check and affirmative marker creation remain before use,
+after #568 merges. #581 full check is active; #572 waits for its slot.
+
+### Earlier live checkpoint — 2026-09-24 00:18 UTC
+
+The owner explicitly approved private `provena-warp-hg2` creation in the
+Provena Spike sandbox and a single invitation only to owner-controlled
+Thar Test `thardapower@gmail.com` after #568 merges. This approval has
+not yet been exercised. HG-2 remains off while its private helper and
+synthetic candidate producer receive independent review. #572 staged
+exact #569 `789c6ebb6` with identical predecessor trees and no cached
+diff; root and worker reviews passed. Its full check follows #581's
+current local slot.
+
+### Earlier live checkpoint — 2026-09-24 00:17 UTC
+
+#569's independently reviewed exact #568 ancestry-only restack passed
+full Node24 `pnpm check` (2,845 web tests, 711 workflow tests and both builds) and was
+pushed as `789c6ebb6` on #568 `a386bced3`; fresh Verify and Database
+foundation are queued. #572 is staging this exact head next. #581's
+staged exact #568 ancestry passed root and database review and takes
+the local full-check slot before push. #568's fresh exact-head Verify
+and Database remain active, so #568 is not yet mergeable.
+
+### Earlier live checkpoint — 2026-09-24 00:14 UTC
+
+HG-2's unexecuted private control helper received independent review.
+Before any mutating use it must validate the external Supabase ports by
+TOML section and reject shared 54321/54322/55922 values, and require an
+affirmative owner approval marker for the new sandbox invitation rather
+than merely any answer. The helper owner is correcting both. A separate
+55932-only matched-reply candidate producer is still needed; the checked
+fixture helper is pinned to shared 54322/55922 and must not run. #581's
+exact #568 staged ancestry passed root and database review. #569's full
+Node24 check is still running.
+
+### Earlier live checkpoint — 2026-09-24 00:12 UTC
+
+#568's independently reviewed ancestry-only restack on merged main
+`f778f5cb5` passed full Node24 `pnpm check` and was pushed as
+`a386bced3`; fresh Verify 35937292980 and Database foundation
+35937292956 are active. #569 stages exact #568 with an empty cached
+diff and identical old/new predecessor trees; root, database and worker
+reviews passed, and its full check is running before push. HG-2 prep
+#581 is staging exact #568 separately; its private control helper is
+drafted outside Git and unexecuted, pending review. No HG-2 service,
+seed, callback, invite or Slack message has run.
+
+### Earlier live checkpoint — 2026-09-24 00:10 UTC
+
+HG-2 read-only runbook prep found the separate 55930–55936 / 3110 /
+3113 / 8398–8399 rig can be started after #568 merges, but the shared
+fixture helper hardcodes 54322/55922 and must not be used. The manual
+gate needs a guarded 55932-only synthetic seeder, a fresh browser
+profile, and a new sandbox channel; reusing the parked HG-1 channel
+would bypass the Connect flow. An owner question is pending for creating
+private `provena-warp-hg2` and inviting only owner-controlled Thar Test
+after #568 merges. No HG-2 service, callback, invitation or Slack
+message has started. #568's reviewed new-main restack is in full local
+check; #573 exact-head Verify and Database are both green.
+
+### Earlier live checkpoint — 2026-09-24 00:07 UTC
+
+#580's independently reviewed exact #579 pending-card fixture
+inheritance passed full Node24 `pnpm check` (2,928 web tests, 737
+workflow tests and both builds) and was pushed as `994019edc`; fresh
+CI is attaching. #568's exact new-main ancestry-only merge is staged
+and independently reviewed by root and database lanes; its full check
+now has the local slot before commit/push/fresh CI. #566 is merged as
+main `f778f5cb5`; PRO-276/277 are Done with completion records.
+
+### Earlier live checkpoint — 2026-09-24 00:04 UTC
+
+#566 SLK-05/06 merged at 00:03:44 UTC as main
+`f778f5cb5e78567d0820acf565db66184670019c`, after exact head
+`e8545bf77` passed Verify 35931189131 and Database foundation 35931189115. #568 retargeted to that main commit and is BEHIND; its
+prior green checks are stale for the new base. The worker lane is
+restacking #568 in its isolated worktree for independent review, full
+Node24 check and fresh CI before its merge. #579's exact #578 fixture
+restack passed full check and was pushed as `44b1bc34d`; #580 stages
+that exact head with only the reviewed fixture inheritance and is in
+its own full check. HG-2 prep [PR #581](https://github.com/provena-eng/provena-os/pull/581)
+is open and its sandbox checklist remains unrun.
+
+### Earlier live checkpoint — 2026-09-24 00:00 UTC
+
+The reviewed HG-2 local port branch is open as stacked [PR #581](https://github.com/provena-eng/provena-os/pull/581)
+on exact #568 `05baf415d`, with full local check green and fresh Verify
+and Database foundation active. PRO-282 remains In Progress with the prep
+record; its sandbox checklist has not run. #579's exact #578 ancestry
+restack is in full Node24 check. #566's Database check is green and its
+browser Verify is still active; no next merge has occurred.
+
+### Earlier live checkpoint — 2026-09-23 23:57 UTC
+
+The separately reviewed HG-2 local port-admission branch `64197c25e`
+passed full Node24 `pnpm check` (2,837 web tests, 706 workflow tests,
+427 config tests and both builds). Its stacked PR on #568 is being
+opened; no HG-2 service, callback, invitation or Slack message has
+started. #579 stages exact #578 `0e4907196` with only the previously
+reviewed pending-card fixture change; root, database and package reviews
+passed, and its full check takes the local slot. #566's Database
+foundation remains green and browser Verify active, so it remains the
+next merge gate.
+
+### Earlier live checkpoint — 2026-09-23 23:52 UTC
+
+#580's reviewed full-check-green one-line inheritance was pushed as
+`105181b05` on #579 `1bc77fe04`; fresh Verify and Database foundation
+are active. #578's independently reviewed exact #577 pending-card fixture
+inheritance also passed full Node24 `pnpm check` and was pushed as
+`0e4907196` on #577 `b593fabe1`; fresh CI is attaching. The isolated
+HG-2 port branch takes the local check slot next. #566's Database
+foundation remains green and its browser Verify active, so no next merge
+has occurred.
+
+### Earlier live checkpoint — 2026-09-23 23:49 UTC
+
+#580's independently reviewed exact #579 one-line strict-acceptance
+inheritance passed full Node24 `pnpm check` (2,928 web tests, 737 workflow
+tests and both builds); its commit/push for fresh CI is next. #578's
+independently reviewed exact #577 pending-card fixture inheritance takes
+the local full-check slot now. #575's repaired Database foundation is
+green while its Verify is still active. #566's exact-head browser Verify
+still gates the next merge.
+
+### Earlier live checkpoint — 2026-09-23 23:45 UTC
+
+#577's independently reviewed exact #576 Tasks-fixture ancestry restack
+passed full Node24 `pnpm check` (2,903 web tests, 737 workflow tests,
+both builds) and was pushed as `b593fabe1` on #576 `e6f4d3416`.
+#578 is staging this exact head next. #580 takes the isolated full-check
+slot for its reviewed #579 inheritance, followed by the HG-2 port branch.
+#566's fresh browser Verify is still running; no next merge has occurred.
+
+### Earlier live checkpoint — 2026-09-23 23:44 UTC
+
+#579's independently reviewed strict-acceptance ancestry restack passed full
+Node24 `pnpm check` (2,928 web tests, 737 workflow tests and both builds)
+and was pushed as `1bc77fe04` on #578 `9fc1898e0`; fresh Verify
+35934917162 and Database foundation 35934917273 are active. #580 stages
+that exact head with only the inherited one-line `isIntro: false`
+expectation; root and independent database review passed. Its full check
+follows #577's current check slot. #578's repaired Database run passed
+Prisma drift and advanced to recovery smoke, with Verify active. #566's
+Database foundation is green; its exact-head Verify remains in browser
+tests and gates the next merge. No pending or red head was merged.
+
+### Earlier live checkpoint — 2026-09-23 23:40 UTC
+
+#576's reviewed full-check-green restack was pushed as `e6f4d3416` on #575
+`a20fe906e`, with fresh Verify 35934629302 and Database foundation
+35934629297 queued. #577 staged that exact head with only the reviewed
+pending-card fixture file; root and independent review cleared it, and its
+full check follows #579's current slot. The HG-2 port branch follows #577
+in the local check queue. #566 Verify remains active and is still the next
+merge gate.
+
+### Earlier live checkpoint — 2026-09-23 23:39 UTC
+
+#576's independently reviewed exact repaired #575 ancestry merge passed
+full Node24 `pnpm check` (2,903 web tests, 737 workflow tests, both builds)
+and is being committed/pushed for fresh exact-head CI. #579 takes the next
+isolated full-check slot for the one-line strict acceptance inheritance;
+the separate HG-2 port branch follows. #577 will stage #576's final head.
+#566 Database foundation is green, and its fresh Verify browser run remains
+active. No next merge was made on pending CI.
+
+### Earlier live checkpoint — 2026-09-23 23:35 UTC
+
+#578's independently reviewed one-line strict ordinary-reply acceptance
+expectation passed private 55836 phase-1/phase-2 stories and full Node24
+`pnpm check`, then was pushed as `9fc1898e0` on #577; fresh exact-head
+Database foundation is running and Verify must attach. #579 is staging
+that exact new predecessor head, with #580 to follow after #579's final
+push. #576's independently reviewed exact repaired #575 ancestry merge
+takes the isolated full-check slot; the HG-2 port-admission branch follows.
+#566 Database foundation remains green and fresh Verify active; no next
+merge has occurred.
+
+### Earlier live checkpoint — 2026-09-23 23:33 UTC
+
+#575's independently reviewed pending-card fixture repair passed full Node24
+`pnpm check` (2,903 web tests, 737 workflow tests, both builds) and was
+pushed as `a20fe906e` on #574; fresh browser CI must prove the Tasks journey.
+#576 staged that exact head with only the inherited fixture file; root review
+passed and independent DB review is pending. #578's strict acceptance
+expected-shape fix is in full local check after private phase-1/phase-2
+acceptance passed. The separate HG-2 port-admission four-path diff passed
+root and independent review, focused config 37/37 and full config 427/427;
+it is being committed on `chore/slack-hg2-rig`, with full check/PR still next.
+No HG-2 services or Slack operations have started. #566 Verify still gates
+the next merge.
+
+### Earlier live checkpoint — 2026-09-23 23:30 UTC
+
+#578's one-line strict ordinary-reply claim expectation (`isIntro: false`)
+passed private 55836 full Triage phase-1/phase-2 acceptance and independent
+review. Its full Node24 check follows #575's slot, then a new exact-head
+push/CI. HG-2 rig preparation found local port admission guards allowing
+only the shared CI/HG-1 ports. A separate `feat/slack-hg2-rig-ports` lane
+from #568 is adding the narrow isolated 55930–55935 / 3110 / 3113 /
+8398–8399 admissions and tests; no rig service, callback, invite or Slack
+message has started. #566 Verify remains the next merge gate.
+
+### Earlier live checkpoint — 2026-09-23 23:29 UTC
+
+#578 repaired Database foundation 35932131964 passed Prisma drift and
+recovery, then failed the Triage phase-2 acceptance story's strict expected
+claim shape: ordinary reply claims now include `isIntro: false`. A one-line
+assertion amendment is in its isolated lane; private acceptance, independent
+review, full check and fresh CI are required before it can merge. #579/#580
+contain the earlier Prisma repair but must absorb this next exact #578 head.
+#575's browser fixture repair is in full local check; #566 still awaits its
+fresh browser Verify. No red PR was merged.
+
+### Earlier live checkpoint — 2026-09-23 23:28 UTC
+
+#580's independently reviewed exact repaired #579 ancestry merge passed
+full Node24 `pnpm check` (2,928 web tests, 737 workflow tests, both builds)
+and was pushed as `9dabfaf20` on #579 `58202c76c`; fresh CI is attaching.
+#575's reviewed one-file pending-card fixture correction now takes the
+isolated full-check slot before commit/push and fresh browser CI. A separate
+HG-2 local rig is being prepared on unused 55930–55935 / 3110 / 3113 /
+8398–8399 ports without changing the parked HG-1 rig or sending any Slack
+callback. #566 Verify still gates the next merge.
+
+### Earlier live checkpoint — 2026-09-23 23:24 UTC
+
+#575's prior Verify failed one of eleven Slack browser tests: the synthetic
+pending-card fixture had stored a card without the real settlement's
+`replied → submitted` candidate transition, so the protected client-decision
+command refused it. Its one-file repair calls the same protected
+`transition_candidate` as the real settlement, preserves the lease reset,
+and passed root and independent review, Prettier/ESLint/typecheck and private
+55837 Slack pgTAP 321/321. Fresh CI Verify will provide browser evidence;
+the local browser suite's fixed shared-DB port was not touched. #576's
+staged old ancestry waits for #575's final repaired head. #580 has staged
+exact #579 `58202c76c` with only the three inherited Prisma repair files;
+root and independent review passed, and its isolated full check is running
+before a fresh push. #566's Database foundation is green and Verify active;
+#578's repaired Database foundation is past drift and still active.
+
+### Earlier live checkpoint — 2026-09-23 23:17 UTC
+
+#579's independently reviewed exact repaired #578 ancestry merge passed full
+Node24 `pnpm check` (2,928 web tests, 737 workflow tests, both builds) and
+was pushed as `58202c76c` on #578 `66f64baf3`; fresh CI is attaching.
+#580 staged that exact #579 head with only the same three inherited repair
+files. Root and independent review cleared the ancestry; its full check and
+push follow #575's local slot. #578's Database foundation passed the
+previously failing Prisma drift step and is still running later recovery
+checks; Verify is active. #566 Database foundation passed, Verify remains
+active. No merge was made on a pending or red result.
+
+### Earlier live checkpoint — 2026-09-23 23:13 UTC
+
+#574's independently reviewed exact #573 ancestry-only restack passed full
+Node24 `pnpm check` (733 workflow tests and both builds) and was pushed as
+`751265fc4` on #573 `ce2bb17ec`; fresh Verify 35932456973 and Database
+foundation 35932456969 are attached. #575 is staging that head for review.
+#579's exact repaired #578 `66f64baf3` merge is independently reviewed and
+running its isolated full check before commit/push. #566 and #578 exact-head
+Verify and Database jobs remain active; no next merge has occurred.
+
+### Earlier live checkpoint — 2026-09-23 23:09 UTC
+
+#578's independently reviewed Prisma drift repair passed full Node24
+`pnpm check` and was pushed as `66f64baf3` on #577 `f4cedfb90`.
+Private 55836 evidence: all 227 migrations replayed; two live Prisma pulls
+plus the repository projection verifier matched with zero drift;
+`prisma:validate` and focused pgTAP 405/405 passed, including the duplicate
+sent-intro index regression. Fresh exact-head CI is running and PRO-291 has
+the updated review record. #579 is staging that exact repaired head.
+#574's independently reviewed exact #573 restack takes the local full-check
+slot. HG-2 preparation identified a separate candidate rig on 55930–55935,
+web 3110, workflows 3113, Inngest 8398/8399; no rig or sandbox change was
+made. #566's exact-new-main CI still gates the next merge.
+
+### Earlier live checkpoint — 2026-09-23 23:07 UTC
+
+#580 final docs head passed full local check, but its Database foundation
+35931082077 failed the same inherited #578 Prisma projection mismatch, with
+no new failure in the log. #578's final three-path fix passed independent
+review again and is running its full Node24 check. After that push, #579 and
+#580 must absorb the exact repaired head, pass final checks and require fresh
+CI. #566's new-main CI remains active. No red-head merge is permitted.
+
+### Earlier live checkpoint — 2026-09-23 23:05 UTC
+
+#580 docs-follow-up head `bbe34b57d` passed exact-head full Node24
+`pnpm check` (2,928 web tests, 737 workflow tests, both builds). It remains
+stacked on #579 and awaits upstream #578 repair/restack and fresh CI.
+#578's independently reviewed three-path Prisma drift repair now takes the
+isolated full-check slot before commit/push. #574's exact #573 ancestry-only
+merge is staged and independently reviewed, waiting behind #578. #566's
+fresh exact-head CI is still active; no next merge yet.
+
+### Earlier live checkpoint — 2026-09-23 23:03 UTC
+
+#573's independently reviewed exact #572 ancestry-only restack passed full
+Node24 `pnpm check` and was pushed as `ce2bb17ec` on #572 `757b4d753`;
+fresh Verify and Database foundation are active. #574 is staging that exact
+head. #580's docs-only final head `bbe34b57d` is running its full check.
+#578's three-path drift fix has passed private replay of all 227 migrations,
+two live Prisma pulls plus exact projection verification with zero drift,
+Prisma validation, and focused SQL 405/405, including a direct duplicate
+sent-intro 23505 regression. Independent review found no blocker; its full
+check and fresh push follow #580's slot. #566's exact-new-main CI is active.
+
+### Earlier live checkpoint — 2026-09-23 22:58 UTC
+
+#566's independently reviewed exact-main ancestry-only restack passed full
+Node24 `pnpm check` and was pushed as `e8545bf77` on main
+`50f2935a9`; fresh Database foundation is running and Verify must attach and
+pass before merging. #573's independently reviewed exact #572 restack has
+the next isolated full-check slot. #578's composite partial-index repair
+continues actual private Prisma projection/drift verification. No successor
+merged on old checks.
+
+### Earlier live checkpoint — 2026-09-23 22:57 UTC
+
+The independently reviewed, docs-only #580 follow-up `bbe34b57d` is
+pushed, recording #578's Prisma drift failure and PRO-294 In Review. The
+immediately preceding executable head `a2e8cf282` passed full Node24
+`pnpm check`; the final docs head passed Prettier and needs final-head full
+check after the nearer merge-train slots. Fresh CI is running, and known
+upstream #578 drift may fail Database foundation until restacked. #566's
+reviewed exact-main restack full check is running. No gate or hosted state
+changed.
+
+### Earlier live checkpoint — 2026-09-23 22:55 UTC
 
 SLK-17 exact `a2e8cf282` passed full Node24 `pnpm check` (2,928 web tests,
 737 workflow tests, both builds) and opened as
 [PR #580](https://github.com/provena-eng/provena-os/pull/580), stacked on
-#579 `60208615c`; both fresh CI jobs are active, and PRO-294 is
-In Review. Its CI may inherit #578's known Prisma drift until that upstream
+#579 `60208615c`; both fresh CI jobs are active, and PRO-294 is In Review. Its CI may inherit #578's known Prisma drift until that upstream
 head is repaired and restacked. #566's independently reviewed exact-main
 ancestry merge is running the next isolated full check. The #578 repair has
 replayed all 227 migrations privately; actual Prisma projection alignment
@@ -56,16 +1113,6 @@ and Database foundation 35930144446 are queued. #573 is staging this
 head for review. SLK-17 has exact #579 ancestry and reviewed final handoff
 sync committed at `6af95ced0`; its isolated full check is now running before
 PR #580. #565 still awaits browser Verify before any next merge.
-
-### Earlier live checkpoint — 2026-09-23 22:45 UTC
-
-SLK-17's reviewed executable journey is `fb568de38`; its reviewed docs lane
-was merged as `f13014ed4`. Exact #577 `f4cedfb90` and exact #579
-`60208615c` are now in the branch, the latter through independently reviewed
-merge `704688172`. The final handoff/progress sync is under review. A full
-Node24 check, exact-head CI and HG-4 local fake-send record still remain
-before phase-3 acceptance can close. Hosted Slack stays off, and the owner-only
-staging intro and first real client connection remain separate decisions.
 
 ### Earlier live checkpoint — 2026-09-23 22:42 UTC
 
