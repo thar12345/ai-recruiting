@@ -319,6 +319,18 @@ const replyRequestSchema = z.object({
   body: z.object({ text: z.string().trim().min(1).max(8000) }),
 });
 
+/** The provider renders text-only replies as HTML and collapses their newlines. */
+function replyBodyHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+    .replaceAll(/\r\n?/gu, "\n")
+    .replaceAll("\n", "<br/>");
+}
+
 const replyResponseSchema = z.object({
   id: providerIdentifier,
   thread_id: providerIdentifier,
@@ -458,9 +470,18 @@ export function createSendingReplyOperations(
       let result: SendingReplyOutcome;
       try {
         const raw: unknown = await Promise.race([
-          options.client.emails.replyTo(body.data, {
-            signal: deadline.signal,
-          }),
+          options.client.emails.replyTo(
+            {
+              ...body.data,
+              body: {
+                ...body.data.body,
+                html: replyBodyHtml(body.data.body.text),
+              },
+            },
+            {
+              signal: deadline.signal,
+            },
+          ),
           abortion(deadline.signal),
         ]);
         statusBucket = "http_2xx";

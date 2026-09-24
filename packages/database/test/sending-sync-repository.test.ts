@@ -36,6 +36,7 @@ function observation(
 function candidateRow(overrides: Record<string, unknown> = {}) {
   return {
     email: "sample@sync-lane.example.invalid",
+    identityRevision: "1",
     firstName: "Sample",
     hasSent: false,
     lastHealthSyncAt: null,

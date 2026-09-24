@@ -719,7 +719,7 @@ select is(
     ) as launched
   ),
   array[
-    'sequence_version', 'warmup_health', 'client_review', 'published_members'
+    'sequence_version', 'warmup_health', 'client_review', 'published_members', 'sender_identity'
   ],
   'no sendable mailbox blocks launch and every unmet gate is named'
 );
@@ -761,7 +761,7 @@ select is(
   ),
   array[
     'sequence_version', 'warmup_time_floor', 'client_review',
-    'published_members'
+    'published_members', 'sender_identity'
   ],
   'a healthy inbox still inside the time floor keeps the gate shut'
 );
@@ -776,6 +776,8 @@ select is(
   'draft',
   'no blocked launch attempt moved the campaign out of draft'
 );
+
+\ir fixtures/sending-mailbox-identity.psql
 
 -- One warm mailbox is enough to send, so the Role is not made to wait for the
 -- other two. Capacity is Provena's fifteen a day times what can send today.
