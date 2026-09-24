@@ -289,12 +289,11 @@ test("matching request and environment cannot substitute another project in the 
   assert.deepEqual(f.gets, []);
 });
 
-test("immutable bootstrap probes use pinned authenticated Vercel curl and keep auth outside curl arguments", () => {
+test("immutable bootstrap probes use pinned Vercel curl and keep credentials out of argv", () => {
   const args = protectedBootstrapCurlArguments(
     "worker-bootstrap.vercel.app",
     "/api/ready",
     "/private/response.json",
-    env,
   );
   assert.deepEqual(args.slice(0, 4), [
     "dlx",
@@ -303,10 +302,11 @@ test("immutable bootstrap probes use pinned authenticated Vercel curl and keep a
     "/api/ready",
   ]);
   const separator = args.indexOf("--");
-  assert.ok(separator > args.indexOf("--token"));
-  assert.ok(separator > args.indexOf("--scope"));
-  assert.equal(args[args.indexOf("--token") + 1], env.VERCEL_TOKEN);
-  assert.equal(args[args.indexOf("--scope") + 1], env.VERCEL_ORG_ID);
+  assert.ok(separator > args.indexOf("curl"));
+  assert.ok(!args.includes("--token"));
+  assert.ok(!args.includes("--scope"));
+  assert.ok(!args.includes(env.VERCEL_TOKEN!));
+  assert.ok(!args.includes(env.VERCEL_ORG_ID!));
   assert.equal(
     args[args.indexOf("--deployment") + 1],
     "https://worker-bootstrap.vercel.app",
@@ -321,7 +321,6 @@ test("immutable bootstrap probes use pinned authenticated Vercel curl and keep a
       "attacker.example.com",
       "/api/ready",
       "/private/out",
-      env,
     ),
   );
   assert.throws(() =>
@@ -329,7 +328,6 @@ test("immutable bootstrap probes use pinned authenticated Vercel curl and keep a
       "worker-bootstrap.vercel.app",
       "/api/mutate",
       "/private/out",
-      env,
     ),
   );
 });

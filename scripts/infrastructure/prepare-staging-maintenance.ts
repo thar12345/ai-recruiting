@@ -84,7 +84,6 @@ export function protectedBootstrapCurlArguments(
   origin: string,
   route: string,
   output: string,
-  environment: Environment,
 ): string[] {
   if (
     !/^[a-zA-Z0-9-]+[.]vercel[.]app$/.test(origin) ||
@@ -98,10 +97,6 @@ export function protectedBootstrapCurlArguments(
     route,
     "--deployment",
     `https://${origin}`,
-    "--token",
-    environment.VERCEL_TOKEN!,
-    "--scope",
-    environment.VERCEL_ORG_ID!,
     "--",
     "--silent",
     "--show-error",
@@ -137,7 +132,7 @@ async function probeBootstrap(
     const output = path.join(directory, "response.json");
     const result = spawnSync(
       "pnpm",
-      protectedBootstrapCurlArguments(origin, route, output, environment),
+      protectedBootstrapCurlArguments(origin, route, output),
       {
         cwd: directory,
         encoding: "utf8",
