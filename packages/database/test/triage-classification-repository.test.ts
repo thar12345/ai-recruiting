@@ -130,6 +130,7 @@ describe("requestReplyClassification", () => {
     "not_enabled",
     "not_found",
     "prompt_unavailable",
+    "publication_failed",
     "reply_unmatched",
     "retry_limit_reached",
   ])("carries the %s refusal through", async (outcome) => {

@@ -52,6 +52,7 @@ const defaultErrorFactory: ErrorFactory = (code) =>
  * back onto the port for the sync.
  */
 export interface SendingSyncDatabaseStore {
+  readonly recordSendingMailboxIdentityObservation: SendingSyncStore["recordIdentityObservation"];
   readonly listMailboxesForSync: SendingSyncStore["listMailboxesForSync"];
   readonly loadProviderConnectionStatus: SendingSyncStore["loadConnectionStatus"];
   readonly recordProviderConnectionProbe: SendingSyncStore["recordConnectionProbe"];
@@ -69,6 +70,7 @@ const connectionStatusSet: ReadonlySet<string> = new Set(connectionStatuses);
 
 const candidateKeys = Object.freeze([
   "email",
+  "identityRevision",
   "firstName",
   "hasSent",
   "lastHealthSyncAt",
@@ -207,6 +209,7 @@ function mapCandidate(
   row: Record<string, unknown>,
 ): SyncMailboxCandidate {
   return Object.freeze({
+    identityRevision: readText(createError, row.identityRevision),
     email: readText(createError, row.email),
     firstName: readText(createError, row.firstName),
     hasSent: readBoolean(createError, row.hasSent),
@@ -234,6 +237,36 @@ export function createSendingSyncRepository(
   createError: ErrorFactory = defaultErrorFactory,
 ): SendingSyncDatabaseStore {
   return Object.freeze({
+    async recordSendingMailboxIdentityObservation(
+      write: Parameters<SendingSyncStore["recordIdentityObservation"]>[0],
+    ) {
+      if (
+        !canonicalUuidPattern.test(write.sendingInboxId) ||
+        !/^[1-9][0-9]*$/u.test(write.identityRevision) ||
+        (write.providerMappingId !== null &&
+          !canonicalUuidPattern.test(write.providerMappingId)) ||
+        !(write.observedAt instanceof Date) ||
+        !Number.isFinite(write.observedAt.getTime()) ||
+        [write.email, write.firstName, write.lastName].some(
+          (value) => typeof value !== "string" || value.length > 320,
+        )
+      )
+        throw createError("invalid_input");
+      const result = singleRow(
+        createError,
+        await runQuery(
+          createError,
+          () => execute`
+        select private.record_sending_mailbox_identity_observation(${write.sendingInboxId}::uuid,${write.identityRevision}::bigint,
+        ${write.providerMappingId}::uuid,${write.email},${write.firstName},${write.lastName},${write.observedAt}::timestamptz) as status
+      `,
+        ),
+        ["status"],
+      );
+      if (!["verified", "mismatch", "stale"].includes(String(result.status)))
+        throw createError("invalid_result");
+      return result.status as "verified" | "mismatch" | "stale";
+    },
     async listMailboxesForSync(
       query: Parameters<SendingSyncStore["listMailboxesForSync"]>[0],
     ) {
@@ -245,6 +278,7 @@ export function createSendingSyncRepository(
             listed.sending_inbox_id as "sendingInboxId",
             listed.sending_domain_id as "sendingDomainId",
             listed.email as "email",
+            listed.identity_revision::text as "identityRevision",
             listed.first_name as "firstName",
             listed.last_name as "lastName",
             listed.title as "title",
@@ -383,6 +417,8 @@ export function sendingSyncStoreFor(
     recordConnectionProbe: (probe) =>
       store.recordProviderConnectionProbe(probe),
     recordObservation: (write) => store.recordSendingInboxObservation(write),
+    recordIdentityObservation: (write) =>
+      store.recordSendingMailboxIdentityObservation(write),
     recordProvisioned: (mailbox) =>
       store.recordSendingInboxProvisioned(mailbox),
   };

@@ -63,6 +63,8 @@ insert into app.sending_inboxes(id, sending_domain_id, company_id, local_part, e
   (pg_temp.m9(61), pg_temp.m9(41), pg_temp.m9(21), 'sam', 'sam@m9-a1.example'::extensions.citext, 'Sam', 'Fixture', 'Head of Talent', 'ready', true, now() - interval '500 hours', 99, pg_temp.m9(51)),
   (pg_temp.m9(62), pg_temp.m9(42), pg_temp.m9(21), 'sam', 'sam@m9-a2.example'::extensions.citext, 'Sam', 'Fixture', 'Head of Talent', 'ready', true, now() - interval '500 hours', 99, pg_temp.m9(51)),
   (pg_temp.m9(63), pg_temp.m9(43), pg_temp.m9(22), 'sam', 'sam@m9-b1.example'::extensions.citext, 'Sam', 'Fixture', 'Head of Talent', 'ready', true, now() - interval '500 hours', 99, pg_temp.m9(51));
+\ir fixtures/sending-mailbox-identity.psql
+
 insert into app.campaigns(id, company_id, role_id, created_by_member_id) values
   (pg_temp.m9(71), pg_temp.m9(21), pg_temp.m9(31), pg_temp.m9(11));
 insert into app.campaign_versions(id, campaign_id, company_id, version_number, schema_version, created_by_member_id, origin, content_hash) values

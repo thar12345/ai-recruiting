@@ -1,7 +1,8 @@
 # Scoped Sending and TRI-17 staging acceptance
 
 **Status:** Preparing the release; no maintenance cutover, scoped grant or live
-acceptance is claimed by this document. Last inspected September 19, 2026.
+acceptance is claimed by this document. Hosted gate variables last inspected
+September 23, 2026; protected database state still requires a fresh preflight.
 
 The [implementation plan](scoped-sending-acceptance.md) owns the scoped policy.
 This runbook joins its hosted rollout to the existing
@@ -32,28 +33,33 @@ internal service token, were present. No secret values were inspected. These
 are dated observations, not permission to call a provider or proof the
 credentials remain valid.
 
-The previously reviewed transition targeted schema head `20260923120000`
-with web and worker minimums at that head and a global floor of
-`20260920150000`. It included the
-five Sourcing chat/profile revisions after the original scoped-Sending
-acceptance revision and the Slack channel and delivery-recovery revisions above them. The existing
+On September 23, a read-only staging variable check found
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED=0` and
+`SND06_INACTIVE_CAMPAIGN_ENABLED=0`; `SENDING_RELEASE_ENABLED` and the scoped
+grant selector were absent. These gates are environment-owned and default off.
+The local QA grant, recipients and temporary Tokyo calendar are private local
+database records and do not carry to staging. The staging release must make its
+own exact grant and activate only the reviewed gates after maintenance.
+
+The prepared combined release ends at schema head `20260923200000`, with web
+and worker minimum `20260923120000` and global floor `20260923073824`. It includes the
+Sending/Triage QA corrections, current Sourcing revisions, the Slack channel,
+delivery and recovery revisions and guarded UI substrate, and the lasting 09:00–20:00 Toronto weekday
+sending-window change. Slack workers are registered by this source, but
+`SLACK_CLIENT_APPROVAL_ENABLED` stays off and the Slack credentials stay absent
+for this staging deployment. Slack runtime activation is reserved for a later
+release. The existing
 serving apps cannot overlap that floor. An ordinary additive release must
 refuse this upgrade. The historical September 14 bridge has different pins and
-must not be selected as a shortcut. Production has no new exception. The
-merged migration path now includes `20260923073824` as its runtime floor;
-although the checked head is `20260923120000`, this historical bridge is no
-longer selectable without a new review.
+must not be selected as a shortcut. Production has no new exception.
 
 ## Prepare the exact maintenance transition
 
-Historically, the explicit `scoped_sending_contract_bridge` input selected only
-the reviewed `20260914020000` / `20260908022000` to
-`20260923120000` / `20260920150000`
-transition. The path includes the original `20260920010000` scoped-Sending
-boundary, the exact `20260920110000` through `20260920150000` Sourcing
-boundaries and the `20260923010000` Slack channel and `20260923120000`
-delivery-recovery boundaries that keep the
-`20260920150000` floor. It defaults off and cannot be combined with either historical
+The explicit `scoped_sending_contract_bridge` input selects only the reviewed
+`20260914020000` / `20260908022000` to `20260923200000` / `20260923073824`
+transition. The path includes the scoped-Sending, Triage, Sourcing and stored
+Slack revisions, including its registered workers,
+through that head. It defaults off and cannot be combined with either historical
 bridge mode or the bootstrap flag. The provisioner accepts only checked
 migration revisions and the exact intervening floor boundaries for forward
 recovery. It never resets data or runs fixture-writing pgTAP on staging.

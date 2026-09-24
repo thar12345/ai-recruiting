@@ -495,6 +495,20 @@ describe("database result schemas", () => {
       workItemCount: 0,
     };
     expect(parseRegisterEnrichmentWorkResult(registered)).toEqual(registered);
+    for (const allContactsReusable of [true, false]) {
+      expect(
+        parseRegisterEnrichmentWorkResult({
+          ...registered,
+          allContactsReusable,
+        }),
+      ).toEqual({ ...registered, allContactsReusable });
+    }
+    expect(
+      parseRegisterEnrichmentWorkResult({
+        ...registered,
+        allContactsReusable: "true",
+      }),
+    ).toBeNull();
     expect(
       parseRegisterEnrichmentWorkResult({
         outcome: "unavailable",

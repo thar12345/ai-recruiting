@@ -33,14 +33,35 @@ export interface ReviewedPromptExpectation {
 }
 
 /**
- * Every live capability's reviewed prompt (Role Brain generation and weekly
- * diff, Company Brain generation, campaign-copy drafting) is seeded already
- * active by its own migration, so there is currently nothing reviewed and
- * pending a manual activation. This list is the CLI's activation inventory;
- * add an entry here only when a new prompt version is reviewed and waiting.
+ * These prompts are deliberately seeded inactive. Local operators activate an
+ * exact reviewed version through topology, schema, identity and content-hash
+ * checks. Selecting one capability leaves every other prompt unchanged.
  */
 export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
-  Object.freeze([]);
+  Object.freeze([
+    Object.freeze({
+      capability: "campaign_copy_generation",
+      id: "c6000000-0000-4000-8000-000000000002",
+      model: "gpt-5.6-luna",
+      provider: "openai" as const,
+      schemaHash:
+        "8d5991f5ea37a1883aa9b23f67cfe1a5e70f0b6167c3e61c8a94b43b4c3ab3e3",
+      templateHash:
+        "b47bfcb9cc5a605b7215e66d8417be38aed497a6e342749368415c59f4b44da7",
+      version: 2,
+    }),
+    Object.freeze({
+      capability: "triage_reply_draft",
+      id: "b7000000-0000-4000-8000-000000000003",
+      model: "gpt-5.6-luna",
+      provider: "openai" as const,
+      schemaHash:
+        "ab4511614bfbc8e9832f95ad245e9f418a05f5de44241214777b2644a0a5f774",
+      templateHash:
+        "a9ea8a02c6b7ab39740c8a3471fd099ca57a182b96cf23a18974cf311cbc7d77",
+      version: 1,
+    }),
+  ]);
 
 interface PromptDatabaseRow extends QueryResultRow {
   readonly capability: string;

@@ -87,7 +87,7 @@ export function parseScopedSendingAuthority(
     !/^[a-f0-9]{64}$/.test(row.payloadSha256) ||
     !Array.isArray(row.memberIds) ||
     row.memberIds.length < 1 ||
-    row.memberIds.length > 3 ||
+    row.memberIds.length > 4 ||
     !row.memberIds.every(uuid) ||
     new Set(row.memberIds).size !== row.memberIds.length ||
     row.lifetimeLiabilityLimit !== row.memberIds.length * 3 ||

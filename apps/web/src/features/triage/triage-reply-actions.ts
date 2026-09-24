@@ -214,6 +214,11 @@ export async function requestReplyDraftAction(
             reason: "could_not_finish" as const,
             status: "failed" as const,
           });
+        case "content_unavailable":
+          return Object.freeze({
+            reason: "could_not_finish" as const,
+            status: "failed" as const,
+          });
         case "thread_closed":
         case "thread_unmatched":
           return stale;
