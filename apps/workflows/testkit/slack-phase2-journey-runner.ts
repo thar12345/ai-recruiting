@@ -226,32 +226,35 @@ export async function runSlackPhase2Journey(raw: unknown): Promise<Result> {
             isBot: false,
             bodyText: "Synthetic client asks about the next step.",
             attachments: [],
-            occurredAt: new Date(),
+            occurredAt: new Date(Number(messageTs) * 1000),
           })
         ).outcome;
       } else {
         assert.ok(messageTs);
         const eventId = `Ev${randomUUID().replaceAll("-", "")}`;
+        // Keep synthetic revisions after their original even when separate
+        // child processes run within the same wall-clock second.
+        const revisionTs = `${Number(messageTs.split(".")[0]) + (input.command === "thread_edit" ? 1 : 2)}.000000`;
         const event =
           input.command === "thread_edit"
             ? {
                 type: "message",
                 channel: row.channel_id,
-                ts: `${String(Math.floor(Date.now() / 1000))}.000002`,
+                ts: revisionTs,
                 subtype: "message_changed",
                 message: {
                   ts: messageTs,
                   thread_ts: row.card_ts,
                   text: "Synthetic client edited the question.",
                   edited: {
-                    ts: `${String(Math.floor(Date.now() / 1000))}.000002`,
+                    ts: revisionTs,
                   },
                 },
               }
             : {
                 type: "message",
                 channel: row.channel_id,
-                ts: `${String(Math.floor(Date.now() / 1000))}.000003`,
+                ts: revisionTs,
                 subtype: "message_deleted",
                 deleted_ts: messageTs,
                 previous_message: { ts: messageTs, thread_ts: row.card_ts },
@@ -289,8 +292,7 @@ export async function runSlackPhase2Journey(raw: unknown): Promise<Result> {
       (select count(*)::int from app.feedback_events f where f.submission_id=s.id) as feedback_count,
       (select count(*)::int from app.company_suppressions sup where sup.company_id=s.company_id and sup.person_id=c.person_id and sup.is_active) as suppression_count,
       (select count(*)::int from app.message_revisions rev join app.messages m on m.id=rev.message_id
-         join app.messages source on source.id=s.submitted_from_reply_message_id
-         where m.conversation_id=source.conversation_id and m.channel='slack') as revision_count
+         where m.conversation_id=s.slack_conversation_id and m.channel='slack') as revision_count
       from app.submissions s join app.candidacies c on c.id=s.candidacy_id
       left join app.submission_decisions d on d.submission_id=s.id where s.id=$1::uuid`,
       [input.submissionId],
