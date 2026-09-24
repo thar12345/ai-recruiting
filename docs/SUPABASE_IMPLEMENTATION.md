@@ -431,7 +431,7 @@ requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
 The combined checked head is `20260923200000`. The web and worker runtime
-minimums are `20260923120000` for Slack delivery recovery, while the database
+minimums are `20260923140000` for Slack decisions and thread contracts, while the database
 compatibility floor is `20260923073824` for active Sourcing contracts. The final migration changes the lasting weekday sending window to
 09:00–20:00 Toronto time, stored as 08:00–19:00 America/Chicago, only after
 scoped calendar restoration and active sending authority have cleared. The local QA calendar and its grant remain
@@ -441,6 +441,8 @@ Candidate Review, Slack and Sending revisions after the independent branches mer
 their migration files and application data remain unchanged.
 The `20260923120000` Slack submission delivery recovery revision remains in
 that ordered migration ledger and its runtime stays behind the default-off gate.
+The `20260923140000` Slack decision and thread revision follows it without
+raising the database compatibility floor.
 
 SLK-03's `20260923010000` Slack schema is included in this combined ledger.
 Its runtime remains separately gated for a later Slack release.
@@ -454,14 +456,6 @@ them before deploying the web build that requires their commands. The final
 migration retains the earlier five-argument queue read as a wrapper, while
 the current web uses its pass-aware overload.
 
-SLK-03's (PRO-274) `20260923010000` revision follows the review migrations
-and precedes sourcing activation and scoring. It adds Slack channel and
-submission delivery doors and reshapes `load_role_identity` without changing
-its columns. At that revision it raises the head alone, leaving the then-current
-`20260920150000` floor intact. The later sourcing revisions raise both runtime
-minimums and the database floor to `20260923073824`. SLK-07 then raises the
-web and worker minimums to its checked head while preserving that floor.
-
 Review rollback may remove the UI but must preserve review actions, feedback,
 state events, replay receipts, snapshots and publication history. Do not delete
 decisions or reset dispositions to make an older interface appear unchanged.
@@ -471,7 +465,7 @@ compatibility. The [Approval Flow acceptance plan](plans/pro-271-approval-flow-a
 records the rollout and verification boundary. Hosted execution remains a
 separate operator action.
 
-F13's (PRO-263) `sourcing_profile_judgement` revision established the earlier
+F13's (PRO-263) `sourcing_profile_judgement` revision established an earlier
 worker/database floor: it widens `complete_sourcing_run`'s return outcome set (a new
 `evaluating` value) and reshapes `load_sourcing_run_results_page`
 (`judgementCriteriaCount`, `tier`, `rankingReason`, `fullyScored`), both doors

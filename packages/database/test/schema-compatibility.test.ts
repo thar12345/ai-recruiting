@@ -65,12 +65,12 @@ describe("schema compatibility", () => {
     // revision itself.
     //
     // SLK-03 adds Slack channel doors; sourcing activation and scoring raise
-    // the shared floor to 20260923073824. SLK-07 delivery recovery raises both
-    // runtime minimums to 20260923120000. The later Toronto sending window
-    // advances the checked head without raising either runtime minimum.
+    // the shared floor to 20260923073824. SLK-07 delivery recovery and SLK-09
+    // decisions/threads raise both runtime minimums in turn. The Toronto
+    // sending window advances the checked head without raising those minimums.
     expect(MAX_SCHEMA_REVISION).toBe("20260923200000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923120000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923120000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923140000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923140000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(

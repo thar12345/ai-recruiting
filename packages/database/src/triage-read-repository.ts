@@ -965,7 +965,10 @@ function mapAwaitingDelivery(
   });
 }
 
-function mapThread(value: unknown, conversationId: string): TriageThreadResult {
+export function mapTriageThreadDocument(
+  value: unknown,
+  conversationId: string,
+): TriageThreadResult {
   const document = readDocument(value);
   if (document.outcome !== "loaded") {
     return readRefusal(document, [
@@ -1113,7 +1116,7 @@ export function createTriageReadRepository(
             ${conversationId}::pg_catalog.uuid
           ) as result
         `;
-        return mapThread(rows, conversationId);
+        return mapTriageThreadDocument(rows, conversationId);
       } catch {
         throw createError();
       }

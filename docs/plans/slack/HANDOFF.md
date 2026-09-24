@@ -7,23 +7,81 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
+### Latest continuation — 2026-09-23
+
+Read this update with [PROGRESS.md](handoff/PROGRESS.md), then the full handoff
+below; several older status sentences below are historical. The owner chose
+Approve→Pass correction to move a candidate to Passed before intro and to
+refuse it after intro. The SLK-09 migration/pgTAP amendment is in
+`/private/tmp/provena-slack09-decisions`; it also closes the original Triage
+reply only when still latest, preserves the correction note
+on the Pass task, gives note-only original Pass tasks a truthful reason, and
+prioritizes open Tasks over dismissed ones in the bounded feed. Those fixes are
+implemented, and the newer-reply regression passed focused pgTAP on private
+55832 (178 assertions). PR #572's Database foundation exposed an older
+candidate-pipeline contract test that still expected fifteen edges. Reviewed
+commit `d058d499c` aligns its SQL and domain contracts with the approved
+Approve→Pass edge; private suites 06, 173 and 174 passed 208 assertions. Full
+`pnpm check` then passed at that head. Push #572 and require fresh exact-head
+CI before merging or propagating its final head.
+
+#557 merged as `a150c7a3b` after Database foundation and Verify passed at
+reviewed head `3a98c9533`. #563's reviewed forward merge `40e3c1a69` was
+pushed; fresh exact-head CI is running. #564's forward merge `9fab826d6` is
+committed but remains unpushed pending its full check. #568's reviewed
+accessibility fix is `7803ffc70` and both exact-head jobs passed. #572 remains
+open on #569. SLK-10 passed full `pnpm check` at integrated head `1c89e8d42`;
+no PR yet. SLK-11's
+thread fixes `992d821f2` and owner-approved shared registration `877f38462`
+are committed on their isolated branch. The owner
+approved SLK-12's shared hourly chase registration; the independently reviewed
+route and exact staging/production manifests are committed on its isolated
+branch as `86d2d5829`, with staging test follow-up `fbc4aa1cb`. SLK-13 UI is
+committed as `5aa8980c2` in separate `/private/tmp/provena-slack13-ui`
+(`feat/slack-13-ui`); its full check and integration review remain pending, but
+an independent review of its committed UI diff found no actionable issue.
+SLK-11's full `pnpm check` passed (731 workflow and 2,835 web tests, both
+builds), as did SLK-12's after its staging test correction (713 workflow and
+2,866 web tests, both builds). SLK-10, SLK-11 and SLK-12 have committed
+cross-lane integration through the SLK-12 head `d7271eba6`; SLK-13's
+integration is committed at `dae23bfa5` in its isolated worktree. Final integrated
+checks and reviews remain.
+
+The owner approved a narrow HTTPS HG-1 tunnel and existing owner work-account
+sign-in, including its CAPTCHA. The private rig on 55920–55926 is running;
+an external UI GET returns 404 and unsigned callback POST returns 401. The
+approved tunnel's app callback URLs were verified. The owner-approved private
+channel invitation to Thar Test was sent: the OS showed waiting (OS3), then
+connected (OS5), and Settings showed Slack connected. A user-ID invitation to
+the Warp owner succeeded at the provider but remains pending in Slack. Bot
+removal/replacement remain unfinished. Gate-off OS9 and OS35 passed in the
+browser with screenshots; after the private web gate was restored, Settings
+again showed Connected. The owner approved signing the Warp account out and
+requesting a Thar Test sign-in code; that account switch is underway. No real client or
+candidate message was sent, and no hosted activation occurred.
+The tunnel is temporary and must be shut down after the gate run.
+
 ### Codex takeover — 2026-09-23
 
 The required five read-only context passes are complete. Current #566 head is
-`0433621e`: fixture fix `f0d7922f`, static mockup imports, Company/Settings
+`33dc1f74b`: fixture fix `f0d7922f`, static mockup imports, Company/Settings
 polling and private-loopback port support are all present. Independent reviews
 and the combined `pnpm check` passed. Exact-head Verify
 [35829272834](https://github.com/provena-eng/provena-os/actions/runs/35829272834)
 and Database [35829272832](https://github.com/provena-eng/provena-os/actions/runs/35829272832)
-are running. Earlier failures are historical, not the current result.
+both passed at prior head `0433621e`, including the full browser run. The
+new head adds the reviewed real-database channel-transition decoder fix; its
+required CI is running again.
 
 The owner gave standing merge approval after independent review and required
 CI, including shared migration/outbox/registration changes, and will relay X8
 to Shivam before #564 merges. Owned Thar Test sandbox invitation emails are
 explicitly authorized. Hosted activation and candidate email remain disabled.
 No PR in the train has merged yet. #557 needed a clean forward merge of main
-`ea875311`, producing `4006847a`; its Database job passed and Verify is running
-browser tests. Re-check exact heads before each merge; do not bypass protection.
+`ea875311`, producing `4006847a`; both required jobs passed. Main advanced
+again through #567 to `11226e62`, so a second reviewed forward merge produced
+`eb240aaf`. Fresh Verify `35833513942` is running; Database `35833514061` passed.
+GitHub auto-merge is disabled; merge manually only after both pass. Re-check exact heads before each merge; do not bypass protection.
 
 SLK-07 is integrated in `/private/tmp/provena-slack07-delivery`, branch
 `feat/slack-07-delivery`, based on #566 `0433621e`. Reviewed source commits are
@@ -35,17 +93,62 @@ found and fixed native-bigint withdrawal decoding (`6dea71df`) and a stale
 delivery footer (`24c1cf02`). Final `pnpm check` passed at `a43a1ff5`, including
 both builds, 2,715 web, 702 workflow and 2,109 database unit tests. SLK-07 is
 [PR #568](https://github.com/provena-eng/provena-os/pull/568), stacked on #566;
-PRO-279 is In Review. Required exact-head CI is pending. SLK-08 signed-fixture preparation is separate at
+PRO-279 is In Review. Database CI found Prisma drift: the checked projection
+lacked two `onDelete: NoAction` annotations and catalog ordering. The reviewed
+fix passed CI drift verification at `2ddeb543`. That run then exposed a
+channel decoder mismatch on real `pending->connected` values. The reviewed fix
+is now on #565 `5d885fe1f`, #566 `33dc1f74b` and #568 `8f19c11d0`; fresh CI
+is required on all affected heads. SLK-08 signed-fixture preparation is separate at
 `/private/tmp/provena-slack08-fixtures` (`feat/slack-08-fixtures`, `c8057ddb`),
 reviewed and integrated with journey `d8df9ac3` in
 `/private/tmp/provena-slack08-acceptance` (`feat/slack-08-acceptance`,
-`23eaeaeb` before final SLK-07 fixes). PRO-283 is In Progress; no PR yet. Its acceptance implementation is now
-integrated at `4186c460`, including all reviewed SLK-07 browser fixes. See
+`ddae1e50` before CI repairs). Full `pnpm check` passed, including both builds.
+SLK-08 is [PR #569](https://github.com/provena-eng/provena-os/pull/569), stacked
+on #568; PRO-283 is In Review. Its Database job inherited the Prisma drift.
+Verify flagged the deliberately synthetic fixture token in full-history secret
+scanning; an independently reviewed exact fingerprint exception is integrated
+at `2c32f453`. The synthetic secret-scan correction passed on `d88a8610`; the acceptance
+branch now includes the reviewed channel decoder fix at `60a989617`. Required
+CI reruns on this head. See
 [phase-1 acceptance](handoff/phase1-acceptance.md) for test provenance and
 pending gate records. Phase-2 worktrees `provena-slack09-schema`,
 `provena-slack09-ports` and `provena-slack09-tests` are based on the reviewed
 acceptance implementation. The schema lead owns migration `20260923140000`
-and freezes `handoff/phase2-db-sheet.md` before dependent lane code.
+and owns `handoff/phase2-db-sheet.md`. The reviewed schema, ports and tests are
+integrated in `/private/tmp/provena-slack09-decisions` (`feat/slack-09-decisions`)
+at `88c046dfe`, with boundary documentation and the concurrency CLI inventory
+at `1417126d2`. Clean replay of all 225 migrations, 438 targeted SQL assertions
+and two exact Prisma comparisons passed on 55832. Full `pnpm check` passed
+at `1417126d2`, then again at `53801930e` after the reviewed worker identity
+reads and channel decoder correction. Reviewed SQL-only followup `cba06e3a7`
+keeps decided cards with missing update receipts recoverable beyond seven days;
+reply capture remains bounded to the last seven days. A fresh clean replay
+passed all 225 migrations. The final selected SQL run passed 335 assertions
+after reviewed test-only correction `30d9275b4` kept its simulated polling
+clock monotonic. A fresh `pnpm check` completed with exit zero at
+`30d9275b4`: 2,835 web tests, 709 workflow tests and both builds passed.
+Corrected Pass remains unsupported pending the owner.
+
+SLK-10/11/12 now run in parallel from the reviewed `88c046dfe` base:
+`provena-slack10-ingress` / `feat/slack-10-ingress`,
+`provena-slack11-threads` / `feat/slack-11-threads`, and
+`provena-slack12-tasks` / `feat/slack-12-tasks`. PRO-285/286/287 are In Progress.
+SLK-10 is committed at `ef64d905e` with 99 focused tests passing; its missing
+after-commit outbox wake is independently reviewed and committed at `7818d5257`.
+SLK-12 is committed at `d267d4bf7` and `8394ac17d`; independent review, 105
+web/catalog tests and four worker tests pass. SLK-11 implementation and focused
+verification continue. These lanes must receive the final SLK-09 head before
+integration. Root owns shared worker registration/composition reconciliation.
+No new provider consumer is merged or activated yet.
+
+The current takeover resumed the train: #557 was merged forward to current
+main and pushed at `3a98c9533`; its two exact-head checks are running. #568's
+browser accessibility failure was traced to the unnamed default close icon in
+the Withdraw dialog. Reviewed fix `7803ffc70` removes that redundant control,
+and a fresh `pnpm check` passed; exact-head CI is running. No PR in the train
+has merged. The isolated HG-1 callback tunnel remains unexposed while the owner
+answers the explicit approval question after the earlier automatic review
+rejection.
 
 HG rig `/private/tmp/provena-slack-hg-rig` (`chore/slack-hg-rig`, `06b2df22`)
 uses private Supabase project `provena-slack-hg` on 55920–55924, web/workflows
@@ -63,8 +166,18 @@ A separate UI-only rig `/private/tmp/provena-slack07-visual` uses Auth 55921
 and synthetic app data on 55832 with no worker. Real protected Withdraw and
 Retry now pass in Chrome, with screenshots at
 [SLK-07 evidence](handoff/evidence/slk07/README.md). Never start a real Slack
-worker against these synthetic queued intents. Restore the original HG rig on
-55922 for sandbox gates; the UI-only rig is not HG completion.
+worker against these synthetic queued intents. The UI-only server is stopped and the original HG rig on 55922 is restored
+at the Company page’s unconnected step 1. This is not HG completion.
+
+Main #567 raises the global runtime floor to `20260923041845`. A separate
+reconciliation worktree `/private/tmp/provena-slack-main-compat` on
+`fix/slack-main-compatibility` at reviewed commit `a1b0be70` prepares both feature sets and preserves this
+floor beneath Slack’s `20260923120000` head. It passed full checks at
+`93afcf28` and is integrated into the phase-2 lead; the earlier PRs still await
+the top-down main reconciliation. Do not let later Slack migrations lower this floor. Root’s phase-2
+lead worktree is `/private/tmp/provena-slack09-decisions`, branch
+`feat/slack-09-decisions`. The private SQL test lane owns 55832 while testing;
+coordinate before any reset.
 
 Phase-2 corrected Pass semantics await an owner answer: the handoff specifies
 corrected Approve but not whether reverse correction changes the pipeline or

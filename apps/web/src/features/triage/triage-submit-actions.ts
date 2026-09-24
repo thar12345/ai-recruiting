@@ -275,6 +275,7 @@ export async function submitFromTriageAction(
         case "draft_not_usable":
         case "draft_already_submitted":
           return refused("draft_not_usable");
+        case "client_passed_for_role":
         case "submission_in_flight":
         case "role_brain_unapproved":
         case "idempotency_conflict":

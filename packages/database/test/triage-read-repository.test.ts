@@ -1,3 +1,4 @@
+import { createSlackClientReadRepository } from "../src/slack-client-read-repository.ts";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LoadTriageInboxQuery } from "@provena/application";
@@ -1335,6 +1336,56 @@ describe("loadRoleSubmissionsAwaitingDelivery", () => {
 
     await expect(
       port.loadRoleSubmissionsAwaitingDelivery(query),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("additive Triage client-state wrapper", () => {
+  it("reads the existing v1 document without loosening its strict thread shape", async () => {
+    const document = threadDocument();
+    const execute = vi.fn().mockResolvedValue([
+      {
+        result: {
+          schemaVersion: 2,
+          outcome: "loaded",
+          triage: document,
+          clientState: null,
+        },
+      },
+    ]);
+    const port = createSlackClientReadRepository(
+      execute,
+      () => new Error(safeDatabaseError),
+    );
+    await expect(
+      port.loadTriageThreadWithClientState({
+        ...actor,
+        conversationId: ids.conversation,
+      }),
+    ).resolves.toMatchObject({
+      schemaVersion: 2,
+      outcome: "loaded",
+      triage: {
+        outcome: "loaded",
+        thread: { conversationId: ids.conversation },
+      },
+      clientState: null,
+    });
+    execute.mockResolvedValueOnce([
+      {
+        result: {
+          schemaVersion: 2,
+          outcome: "loaded",
+          triage: threadDocument({ ...thread(), unreviewedField: true }),
+          clientState: null,
+        },
+      },
+    ]);
+    await expect(
+      port.loadTriageThreadWithClientState({
+        ...actor,
+        conversationId: ids.conversation,
+      }),
     ).rejects.toThrow(safeDatabaseError);
   });
 });

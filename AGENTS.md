@@ -1015,7 +1015,7 @@ gate: it reads the global `slack` connection row and every live channel through
 and with the gate off, no probed row or no token reads "Not configured" without
 a read.
 
-### Slack client approval (phase 1: channels and submission delivery)
+### Slack client approval (phase 1 delivery and phase 2 database contracts)
 
 Client approval runs in Slack Connect: one private channel per Company, created
 by Provena's own bot, with a submission card the client answers. Phase 1 lays
@@ -1088,9 +1088,21 @@ repositories, generic dispatcher and worker factories with an injected fake;
 its runner excludes unrelated outbox intent and rejects shared local database
 access. Signed request fixtures explicitly record reconstruction provenance,
 because the spike retained summaries rather than raw payloads.
-Buttons still return the phase-1 refusal;
-no decision or intro is implemented, and the gate is off in every hosted
-environment.
+Migration `20260923140000` and strict application/database adapters add the
+phase-2 protected contracts: external client decisions with immutable feedback,
+append-only Member corrections, Slack thread revisions, and scoped operator
+tasks. The original decision and feedback survive a corrected Approve; corrected
+Pass remains unsupported pending an owner decision. Existing Triage and Members
+readers retain their versioned shapes; new readers expose client state separately.
+The database serializes decisions with withdrawals and suppression, pins Pass
+reasons to the submitted Brain, and records an already-known Pass as an external
+actor’s Company suppression. Chase intent is once per Submission after three
+US-Eastern business days; its policy and dismissal history persist. The checked
+concurrency runner admits only the private disposable rig locally or explicitly
+identified GitHub CI. These database contracts have no new provider consumer yet:
+buttons still return the phase-1 refusal, thread events remain informational,
+and no Tasks page or intro send path is wired. The gate remains off in every
+hosted environment.
 
 ### What is still inactive
 

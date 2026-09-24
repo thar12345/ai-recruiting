@@ -58,8 +58,12 @@ test("loads the checked production classification", () => {
       disposition: "migration-recreated",
       name: "app.sending_policy",
     },
+    {
+      disposition: "migration-recreated",
+      name: "app.slack_client_policy",
+    },
   ]);
-  assert.equal(exported.length, 159);
+  assert.equal(exported.length, 162);
   for (const name of [
     "app.triage_reply_send_history_corrections",
     "app.contact_bounce_applications",
@@ -93,7 +97,6 @@ test("loads the checked production classification", () => {
     "app.sequence_send_plan_steps",
     "app.sequence_send_plans",
     "app.sequence_slot_fulfillments",
-    "app.sourcing_judgement_batches",
     "app.sending_address_ownership",
     "app.sending_outbound_evidence_acknowledgements",
     "app.sending_release_authorization_revocations",
@@ -109,6 +112,9 @@ test("loads the checked production classification", () => {
     "app.local_outreach_acceptance_runs",
     "app.triggered_suppression_applications",
     "app.mailbox_send_ledger",
+    "app.message_revisions",
+    "app.slack_thread_events",
+    "app.submission_decision_corrections",
     "app.submission_slack_transcript_chunks",
   ]) {
     assert.deepEqual(

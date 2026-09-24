@@ -289,6 +289,7 @@ export type SubmitFromTriageActionState =
       | "invalid"
       | "role_brain_unapproved"
       | "submission_in_flight"
+      | "client_passed_for_role"
     >;
 
 /**

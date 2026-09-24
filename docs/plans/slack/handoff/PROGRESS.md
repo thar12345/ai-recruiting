@@ -176,3 +176,210 @@ remain uncompleted.
   PRO-279 to In Review with its link and complete local validation record.
   Exact-head CI remains pending. Final local log:
   `/private/tmp/provena-slack07-check7.log`.
+
+## 2026-09-23 — acceptance PR, CI repairs and main reconciliation
+
+- SLK-08 full `pnpm check` passed at `ddae1e50`; PR #569 is stacked on #568
+  and PRO-283 is In Review with its link and completion evidence. Its remote
+  Verify stopped at a synthetic-fixture token scan finding; a narrowly scoped,
+  independently reviewed historical fingerprint exception is `2c32f453`.
+- Both #568 and #569 Database foundation reached drift verification and found
+  a Prisma projection mismatch. An isolated repair adds the two missing
+  `onDelete: NoAction` annotations and matches catalog field/relation ordering.
+  Required exact-head CI remains outstanding; no green claim for these PRs.
+- #557’s `4006847a` passed both required jobs, but main advanced through #567.
+  A reviewed clean merge of `11226e62` produced `eb240aaf`; fresh checks are
+  running. Auto-merge is disabled in this repository, so completion requires
+  an explicit exact-head merge once both checks pass. No train PR merged yet.
+- Main’s Sourcing activation raises the database runtime floor to
+  `20260923041845`. The isolated `fix/slack-main-compatibility` lane prepares
+  the combined 224-migration inventory, preserves Slack’s head and runtime
+  minimums `20260923120000`, and retains main’s higher database floor.
+  Compatibility/release tests pass 35/35 and database client/window tests
+  pass 49/49. Independent review passed; reconciliation commit `a1b0be70` is retained
+  separately until its prerequisite stack reaches main.
+- Phase 2 has three active disjoint lanes. Private decision pgTAP passed 61/61;
+  thread/task tests exposed a restore outcome mismatch after client decision
+  completion.
+  These are developing-lane results, not a completed SLK-09 acceptance record.
+- The UI-only delivery server is stopped. The original HG web/workflows rig
+  on 3100/3103 with database55922 is restored at Company Connect step 1.
+  No invitation has been sent; public callback exposure and app-admin login
+  remain pending owner permissions.
+
+## 2026-09-23 — phase-2 integration and next parallel lanes
+
+- #566 exact-head Verify and Database foundation both passed at `0433621e`.
+  PRO-277 has both run links. #557’s fresh Database job also passed; Verify
+  remains running, so the merge train has not started merging.
+- #568’s reviewed Prisma correction is pushed as `2ddeb543`. #569 includes it
+  at `d88a8610`; its new synthetic-fixture secret-scan step passed. Both require
+  fresh complete CI. PRO-279 and PRO-283 have repair records.
+- Main compatibility `93afcf28` passed full `pnpm check`, including both builds
+  and 2,825 web / 704 workflow / 2,275 database unit tests.
+- Integrated SLK-09 source schema `8774b6ae0`, ports `d587e726f`, tests
+  `bba59920`/`378d4ee45`, and CI wiring `4a81ed09`. Every source and conflict
+  resolution had independent review. Lead schema commit is `88c046dfe`;
+  boundary documentation and exact CLI allowlist are `1417126d2`.
+- Private integrated replay passed all 225 migrations. Foundation/pipeline
+  suites passed 161 assertions and Slack 170–174 passed 277, for 438 total.
+  Two independent Prisma reads match exactly. Source-lane full pgTAP passed
+  113 complete suites / 5,558 assertions; the two known Auth/Storage stub
+  exceptions remain explicitly excluded. Logs are under
+  `/private/tmp/slk09-integrated-*` and `/private/tmp/slk09-release-*`.
+- Final consumer audits found required trusted refusal names, hiring-manager
+  greeting data, exact decision-card receipts, and Slack actor context. These
+  belong in the protected09 contract before its PR; no Member impersonation
+  or user-editable identity shortcut is used. The last two worker fields are
+  being reviewed in their own fix lane. Combined checks remain pending.
+- SLK-10/11/12 implementation is parallel in three new isolated worktrees from
+  `88c046dfe`. Their Linear tickets are In Progress; none is marked complete.
+  Root reconciles shared worker registration and stacked PR bases.
+
+## 2026-09-23 — real channel transition and final worker identity reads
+
+- #568’s repaired Prisma projection passed CI drift verification. The next
+  real acceptance step exposed a pre-existing channel adapter mismatch: SQL
+  returns `pending->connected`, but the label parser rejected the arrow.
+  Independent review plus 23 adapter tests and lint passed for `f4f1f32cf`;
+  it is pushed to #565 (`5d885fe1f`), #566 (`33dc1f74b`) and #568 (`8f19c11d0`)
+  and propagated into #569 and the phase-2 lead. All affected heads need fresh
+  CI; #566’s previously recorded green result remains historical evidence.
+- SLK-09 full `pnpm check` passed at `1417126d2`, including both builds.
+  Final reviewed read additions are `d7cf67609` (lead `53801930e`): an exact
+  worker-only decision Slack ID and protected original-thread identity context.
+  Wrong connection/channel/root remains content-free; ambiguous workspace
+  identity returns unknown; retired original cards remain valid. Scoped
+  checks passed 82 decision pgTAP, 15 application and 23 database tests.
+- Integrated 225-migration concurrency passed once more with the newer main
+  compatibility state, before the read-only followup additions. Full combined `pnpm check` then passed at `53801930e` after both reviewed
+  fixes. SQL-only followup `cba06e3a7` keeps missing decision-card update receipts
+  recoverable beyond seven days while reply capture stays bounded; its decision
+  suite passed 84 assertions. A final clean replay is running. No SLK-09 PR or
+  merge yet.
+
+## 2026-09-23 — final decision replay and next consumers
+
+- The clean final SLK-09 replay passed all 225 migrations. The new old-card
+  recovery assertion initially advanced the test clock fourteen days before
+  the existing one-second polling rotation proof. Independent review confirmed
+  the failure was test ordering; `30d9275b4` preserves monotonic time. All 335
+  assertions in the six selected suites now pass on private port 55832. This
+  includes the 84-assertion decisions suite and the Role Brain suite matched
+  by the `17*` glob. A fresh `pnpm check` at `30d9275b4` completed with exit
+  zero: 2,835 web tests, 709 workflow tests and both builds passed.
+- SLK-10 source `ef64d905e` passed 99 focused tests. A final cross-lane review
+  found that successful decisions lacked the required deferred outbox wake;
+  reviewed fix `7818d5257` adds it with commit/refusal/failure tests.
+- SLK-12 source `d267d4bf7` and browser coverage `8394ac17d` are independently
+  reviewed and committed. 105 web/catalog and four worker tests, scoped
+  typechecks and lint pass. Shared registration, full check, actual browser
+  evidence and stacked PR remain lead work. Linear PRO-285 and PRO-287 record
+  these limits; neither gate is claimed complete.
+
+## 2026-09-23 — current takeover continuation
+
+- #557 advanced to current main in reviewed merge `3a98c9533` and was pushed;
+  both required current-head checks are running. GitHub refused the prior
+  merge while its head lagged main, and no protection was bypassed.
+- #568's current-head Verify found one critical axe `button-name` finding on
+  the Withdraw dialog's default close icon. Reviewed fix `7803ffc70` removes
+  that redundant control; the named Cancel action remains. Focused tests and
+  full `pnpm check` passed with Node 24.19.0; exact-head CI is running.
+- The SLK-09 final `pnpm check` passed with exit zero. SLK-10's missing
+  after-commit IDs-only wake fix is independently reviewed and committed as
+  `7818d5257`; its full check and stacked PR remain. Independent SLK-11 review
+  found four thread-capture edge cases; the lane is fixing them before commit.
+- The narrow local HG-1 callback gateway remains unexposed. Explicit owner
+  approval was requested after the earlier automatic approval-review rejection.
+  No sandbox invitation, client card, hosted activation or candidate email was
+  sent in this continuation.
+
+## 2026-09-23 — owner decisions, private callback and phase-2 review
+
+- The owner chose Approve→Pass correction to move a candidate to Passed before
+  intro, and to refuse it after intro. SLK-09's isolated SQL lane implemented
+  that rule; independent review caught a reopened Triage thread and a missing
+  corrected Pass note. The fixes now fence thread closure to its exact latest
+  submission reply and project the latest effective correction note. The
+  note-only original Pass fallback and open-first Tasks feed regression are
+  implemented. The newer-reply thread regression passed with both focused
+  suites on the private 55832 rig (178 assertions). A final full check remains.
+- The owner approved a narrow HTTPS tunnel for HG-1. The private stack remains
+  on 55920–55924 with web 3100, workflows 3103, Inngest 8388/8389 and login 55925. The tunnel forwards only the bounded POST callback through the
+  loopback gateway on 55926; external UI returns 404 and unsigned POST returns 401. The local Company page loads at step 1 with its synthetic operator.
+  Slack developer-sandbox sign-in requires a CAPTCHA, so callback URL setup
+  and the invitation checklist remain pending. No real workspace or hosted
+  environment is connected.
+- SLK-10's integrated branch passed full `pnpm check`, including 2,860 web
+  tests, 709 workflow tests and both builds. It will absorb the final SLK-09
+  amendment before its PR. SLK-11's thread edge-case fixes and owner-approved
+  shared registration are committed as `992d821f2` and `877f38462`; a full
+  check is running. SLK-12's independent review found an unregistered hourly
+  chase worker and possible starvation of open Tasks by dismissed rows. The
+  SQL ordering fix is in SLK-09. The owner approved SLK-12's shared registration,
+  committed as `86d2d5829`; its staging test follow-up is committed as
+  `fbc4aa1cb` after independent review.
+- SLK-13 UI started in separate `/private/tmp/provena-slack13-ui` branch
+  `feat/slack-13-ui`, based on the SLK-12 lane. It has no hosted/provider work.
+- #557's current-head Database foundation passed and Verify is running browser
+  tests. #568's latest Verify and Database foundation are in progress. #572 is
+  open on #569; its amendment will require fresh exact-head CI.
+
+## 2026-09-23 — exact-head spike merge and final SLK-09 check
+
+- #557's reviewed head `3a98c9533` passed Database foundation and Verify,
+  including browser tests, then merged as `a150c7a3b`. #563 now conflicts with
+  main; its isolated worktree is receiving a reviewed forward merge. #568's
+  latest head `7803ffc70` passed both exact-head jobs.
+- SLK-09's final amended branch passed private pgTAP 173 and 174 (178/178)
+  and full `pnpm check` with `VITEST_MAX_WORKERS=2`: 2,835 web tests, 709
+  workflow tests, and both builds. Two earlier default-worker runs had
+  unrelated existing web-test timeouts; no implementation failures remained.
+  PR #572 needs the amendment pushed and fresh exact-head CI.
+- An independent review of committed SLK-13 UI `5aa8980c2` found no actionable
+  correctness, security, or accessibility issue. Full branch integration and
+  validation remain pending.
+
+## 2026-09-23 — HG-1 private sandbox and lane checks
+
+- The owner approved the narrow HTTPS tunnel, app callback URL setup, existing
+  work-account sign-in and CAPTCHA. The callback URLs were verified against the
+  approved tunnel. Its gateway still exposes only the bounded POST callback;
+  external UI GET returned 404 and unsigned POST returned 401.
+- The owner-approved private-channel invitation to Thar Test was sent. The OS
+  showed waiting (OS3), then connected (OS5), and Settings showed Slack
+  connected. A user-ID invitation to the Warp owner returned provider success
+  but is still pending in Slack; do not count it as membership. Bot
+  removal/replacement and the final gate-off checklist remain unfinished. No
+  real client or candidate message was sent, and no hosted activation occurred.
+- SLK-11's full `pnpm check` passed after reviewed thread fixes and shared
+  registration: 731 workflow and 2,835 web tests, plus both builds. SLK-12's
+  full `pnpm check` passed after the reviewed chase registration and staging
+  test correction: 713 workflow and 2,866 web tests, plus both builds. Both
+  lanes still need final integration review. SLK-13 UI is committed at
+  `5aa8980c2`; its full check and integration review remain pending.
+
+## 2026-09-23 — contract CI repair, forward merges and HG-1 gate-off
+
+- #563's reviewed forward-merge head `40e3c1a69` was pushed for fresh exact-head
+  CI. #564's forward merge `9fab826d6` is committed but unpushed while its
+  full check runs. No merge or check result is inferred from an earlier head.
+- PR #572's Database foundation failed the existing
+  `06_candidate_pipeline_transitions.test.sql` graph assertion: the new
+  Approve→Pass edge made sixteen legal edges while that test expected fifteen.
+  Reviewed commit `d058d499c` updates the SQL expectation and domain graph,
+  with a correction-history path and reason-required coverage. Private 55832
+  suites 06, 173 and 174 passed 208 assertions; the subsequent full
+  `pnpm check` exited zero. Push the new head and await fresh exact-head CI.
+- SLK-10, SLK-11 and SLK-12 have committed cross-lane integration through
+  SLK-12 head `d7271eba6`. SLK-13's reviewed integration is committed at
+  `dae23bfa5`. Final integrated validation remains.
+- HG-1 gate-off OS9 and OS35 displayed the contracted copy with no Slack
+  controls; screenshots are `hg1-os9-gate-off.png` and
+  `hg1-os35-gate-off.png` in the private evidence directory. The private web
+  gate was restored afterward and Settings again showed Connected. The Warp
+  owner invitation is still pending in Slack; bot removal/replacement remain
+  unfinished. The owner approved signing the Warp account out and requesting
+  a Thar Test sign-in code to continue the check. No real client or candidate
+  message was sent, and no hosted activation occurred.

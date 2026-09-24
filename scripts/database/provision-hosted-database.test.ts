@@ -1788,9 +1788,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260923120000",
   }),
   Object.freeze({
+    filename: "20260923140000_slack_decisions_and_threads.sql",
+    name: "slack_decisions_and_threads",
+    statements: Object.freeze(["select 250"]),
+    version: "20260923140000",
+  }),
+  Object.freeze({
     filename: "20260923200000_extend_sending_window.sql",
     name: "extend_sending_window",
-    statements: Object.freeze(["select 250"]),
+    statements: Object.freeze(["select 251"]),
     version: "20260923200000",
   }),
 ]);
@@ -2332,6 +2338,7 @@ test("scoped staging maintenance accepts only reviewed floor boundaries through 
       ["20260921164625", "20260920150000"],
       ["20260923010000", "20260920150000"],
       ["20260923120000", "20260923073824"],
+      ["20260923140000", "20260923073824"],
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;

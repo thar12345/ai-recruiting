@@ -242,6 +242,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.message_revisions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.messages",
       "disposition": "exported"
     },
@@ -558,7 +562,15 @@
       "disposition": "exported"
     },
     {
+      "name": "app.slack_client_policy",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.slack_installations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.slack_thread_events",
       "disposition": "exported"
     },
     {
@@ -603,6 +615,10 @@
     },
     {
       "name": "app.strategy_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.submission_decision_corrections",
       "disposition": "exported"
     },
     {

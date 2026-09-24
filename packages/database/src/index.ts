@@ -335,3 +335,13 @@ export {
 export { createSlackSubmissionRepository } from "./slack-submission-repository.ts";
 
 export { createSlackSubmissionWebRepository } from "./slack-submission-web-repository.ts";
+
+export { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
+
+export { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
+
+export { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
+
+export { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
+
+export { createSlackMemberClientFacetsRepository } from "./slack-member-client-facets-repository.ts";

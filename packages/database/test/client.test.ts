@@ -927,8 +927,8 @@ describe("runtime database client", () => {
     async (runtime) => {
       prismaClient.queryRaw.mockResolvedValue([
         {
-          currentRevision: "20260923010000",
-          minimumRuntimeRevision: "20260920150000",
+          currentRevision: "20260923041845",
+          minimumRuntimeRevision: "20260923041845",
         },
       ]);
       const database = createDatabase(connectionString, { runtime });

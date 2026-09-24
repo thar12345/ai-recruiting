@@ -357,6 +357,7 @@ describe("submitFromTriage", () => {
     "not_found",
     "role_brain_unapproved",
     "submission_in_flight",
+    "client_passed_for_role",
     "thread_closed",
     "thread_unmatched",
   ])("maps %s", async (outcome) => {

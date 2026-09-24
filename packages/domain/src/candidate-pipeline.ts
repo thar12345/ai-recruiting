@@ -105,7 +105,10 @@ export const initialCandidatePipelineState = "surfaced" as const;
  * The complete legal graph. It is forward-only on purpose: a mistaken move is
  * corrected by a new, explicitly modelled edge rather than by silently walking
  * the pipeline backwards, which would make the event log stop explaining what
- * happened. Two edges look like shortcuts and are not:
+ * happened. A marked client correction adds the explicit
+ * `client_passed -> client_approved` and `client_approved -> client_passed`
+ * edges before an introduction; the original decision remains in history.
+ * Two other edges look like shortcuts and are not:
  *
  * - `published -> replied` carries LinkedIn-only candidates, who are published
  *   and worked in HeyReach but never enter an email sequence.
@@ -114,8 +117,8 @@ export const initialCandidatePipelineState = "surfaced" as const;
  *   decision is ever taken.
  */
 const legalTransitions = Object.freeze({
-  client_approved: Object.freeze(["introduced"] as const),
-  client_passed: Object.freeze([] as const),
+  client_approved: Object.freeze(["client_passed", "introduced"] as const),
+  client_passed: Object.freeze(["client_approved"] as const),
   cpl_approved: Object.freeze(["published"] as const),
   cpl_rejected: Object.freeze([] as const),
   in_sequence: Object.freeze(["replied"] as const),

@@ -141,8 +141,12 @@ function failureText(
 function submitRefusalText(
   code: Extract<SubmitFromTriageActionState, { status: "error" }>["code"],
   t: Translate,
+  company: string,
+  first: string,
 ): string {
   switch (code) {
+    case "client_passed_for_role":
+      return t("submit.clientPassedForRole", { company, first });
     case "submission_in_flight":
       return t("actions.reason.submission_in_flight");
     case "role_brain_unapproved":
@@ -518,7 +522,10 @@ function SubmitForm({
       // The note stays as typed and goes again without the spent draft.
       setComposer((current) => ({ ...current, base: null }));
     }
-    setError({ kind: "message", text: submitRefusalText(state.code, t) });
+    setError({
+      kind: "message",
+      text: submitRefusalText(state.code, t, company, first),
+    });
   }
 
   return (

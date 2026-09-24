@@ -435,6 +435,11 @@ describe("submitFromTriageAction", () => {
       { code: "submission_in_flight", status: "error" },
       true,
     ],
+    [
+      "client_passed_for_role",
+      { code: "client_passed_for_role", status: "error" },
+      false,
+    ],
     ["thread_closed", { status: "stale" }, true],
     ["thread_unmatched", { status: "stale" }, true],
     ["not_found", { code: "not_found", status: "error" }, true],

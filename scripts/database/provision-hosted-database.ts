@@ -361,6 +361,7 @@ function isReviewedScopedSendingContractBridge(
     ["20260923041845", "20260923041845"],
     ["20260923073824", "20260923073824"],
     ["20260923120000", "20260923073824"],
+    ["20260923140000", "20260923073824"],
   ] as const;
   const boundary = boundaries.findLast(([revision]) => revision <= fromCurrent);
   return (
