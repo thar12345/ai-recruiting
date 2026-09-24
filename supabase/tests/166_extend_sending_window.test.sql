@@ -5,9 +5,9 @@ select ok(
   exists (
     select 1 from app.schema_revisions
     where revision = '20260923200000'
-      and minimum_runtime_revision = '20260923073824'
+      and minimum_runtime_revision = '20260923140000'
   ),
-  'the weekday window change is recorded after the combined runtime floor'
+  'the weekday window change retains the corrected combined runtime floor'
 );
 
 select is(
