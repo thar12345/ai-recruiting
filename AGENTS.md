@@ -1118,7 +1118,9 @@ and task before delivery, sends the frozen intro body without a composed
 closing, and moves the candidate to Introduced and completes the intro task
 only after a confirmed send. Queued, ambiguous and unknown outcomes do not
 expose a duplicate composer; a proven failure reopens with its saved body. A
-later candidate reply uses ordinary Reply. Slack card, decision and thread
+later candidate reply uses ordinary Reply. Submit remains off after a
+confirmed intro, and the protected command refuses a fresh client card while
+preserving completed replay. Slack card, decision and thread
 workers stay behind the exact-`1` Slack gate and their required credentials;
 intro delivery uses the separate Triage reply-send and Instantly execution
 gates plus the Instantly key. Provider calls stay in sensitive steps. The Slack

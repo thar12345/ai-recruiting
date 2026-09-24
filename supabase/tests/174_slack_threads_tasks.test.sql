@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(110);
+select plan(115);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -712,6 +712,31 @@ select is((select outcome from private.request_triage_reply_send(pg_temp.tid(11)
   pg_temp.tid(9402),pg_temp.tid(900),'A duplicate intro',null,true,true)),
   'intro_already_sent','a fresh request cannot send a second confirmed intro');
 set local role provena_migrator;
+update app.conversations set triage_state='unread' where id=pg_temp.k('c1');
+select pg_temp.keep('after-intro-sub-count',null::uuid,
+  (select pg_catalog.count(*) from app.submissions where candidacy_id=pg_temp.s(1,'candidacy_id')));
+select pg_temp.keep('after-intro-outbox-count',null::uuid,
+  (select pg_catalog.count(*) from app.outbox_events));
+select pg_temp.keep('after-intro-idempotency-count',null::uuid,
+  (select pg_catalog.count(*) from app.idempotency_records));
+set local role provena_web;
+select is((select outcome from private.submit_from_triage(
+  pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+  (private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,triageLockVersion}')::bigint,
+  pg_temp.tid(9406),pg_temp.tid(900),'Another synthetic client note',null)),
+  'intro_already_sent','a reopened thread cannot submit after a confirmed intro');
+select ok((select outcome='submitted' and was_replayed and submission_id=pg_temp.k('sub-1')
+  from private.submit_from_triage(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+    pg_temp.kn('c1'),pg_temp.tid(6101),pg_temp.tid(900),
+    'Synthetic note for sub-1.',null)),
+  'the original completed Submit still replays after the intro');
+set local role provena_migrator;
+select is((select pg_catalog.count(*) from app.submissions where candidacy_id=pg_temp.s(1,'candidacy_id')),
+  pg_temp.kn('after-intro-sub-count'),'a refused post-intro submit adds no submission');
+select is((select pg_catalog.count(*) from app.outbox_events),
+  pg_temp.kn('after-intro-outbox-count'),'a refused post-intro submit adds no outbox event');
+select is((select pg_catalog.count(*) from app.idempotency_records),
+  pg_temp.kn('after-intro-idempotency-count'),'a refused post-intro submit adds no idempotency row');
 select pg_temp.keep('sub2-lock',pg_temp.k('sub-2'),(select lock_version from app.submissions where id=pg_temp.k('sub-2')));
 set local role provena_web;
 select is(private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-2'),

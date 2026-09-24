@@ -885,6 +885,17 @@ describe("§F action row, §C label control and §K footer", () => {
       },
     });
 
+    const introduced = toTriageThreadView(
+      thread({}, { availability: phaseTwo, introSentAt: generatedAt }),
+      generatedAt,
+    );
+    expect(introduced.footer).toMatchObject({
+      buttons: {
+        reply: { enabled: false, reason: { kind: "not_available_yet" } },
+        submit: { enabled: false, reason: { kind: "intro_already_sent" } },
+      },
+    });
+
     const conflicted = toTriageThreadView(
       thread({}, { availability: phaseTwo }),
       generatedAt,

@@ -3449,6 +3449,7 @@
           "conflictUnnamed": "Changed just now. Reload to continue.",
           "unknown_state": "Decisions are off until this thread's state is known.",
           "submission_in_flight": "Submit is off: a submission is already with the client.",
+          "intro_already_sent": "Submit is off: the intro was sent. Reply here to answer a later message.",
           "already_suppressed": "Not interested is off: already suppressed at {company}.",
           "reply_send_disabled": "Reply is off: Provena cannot send replies yet. Reply from {address} by hand to answer them.",
           "reply_send_disabledNoMailbox": "Reply is off: Provena cannot send replies yet. Reply from the mailbox this thread came through by hand to answer them.",

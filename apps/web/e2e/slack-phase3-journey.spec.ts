@@ -161,7 +161,7 @@ test("approved Slack card leads to one edited intro, then a plain reply to the c
     name: triageCopy.actions.submit,
     exact: true,
   });
-  if ((await submitAgain.count()) > 0) await expect(submitAgain).toBeDisabled();
+  await expect(submitAgain).toBeDisabled();
   await page
     .getByRole("button", { name: triageCopy.actions.reply, exact: true })
     .click();

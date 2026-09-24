@@ -857,6 +857,8 @@ export type TriageActionDisabledReason =
   | Readonly<{ kind: "not_available_yet" }>
   /** §F Submit: a submission for this candidacy is already with the client. */
   | Readonly<{ kind: "submission_in_flight" }>
+  /** A confirmed intro ends the client approval path for this candidacy. */
+  | Readonly<{ kind: "intro_already_sent" }>
   /** §F Not interested: the Person is already suppressed at the Company. */
   | Readonly<{ companyName: string | null; kind: "already_suppressed" }>
   /**
@@ -1191,9 +1193,11 @@ function toFooter(
     reply: replyButton(thread, replySendEnabled),
     submit: !availability.submission
       ? notAvailableYet
-      : thread.actionRow.submissionInFlight === true
-        ? disabled({ kind: "submission_in_flight" })
-        : enabled,
+      : thread.introSentAt !== null
+        ? disabled({ kind: "intro_already_sent" })
+        : thread.actionRow.submissionInFlight === true
+          ? disabled({ kind: "submission_in_flight" })
+          : enabled,
   });
 }
 

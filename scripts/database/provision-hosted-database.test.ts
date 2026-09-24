@@ -1811,6 +1811,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 253"]),
     version: "20260923210000",
   }),
+  Object.freeze({
+    filename: "20260923220000_block_resubmission_after_intro.sql",
+    name: "block_resubmission_after_intro",
+    statements: Object.freeze(["select 254"]),
+    version: "20260923220000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2288,7 +2294,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance accepts only reviewed floor boundaries through the combined release", async () => {
+test("scoped staging maintenance refuses once the checked head moves beyond its reviewed release", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2330,8 +2336,8 @@ test("scoped staging maintenance accepts only reviewed floor boundaries through 
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // Every accepted source is a checked migration with the effective floor
-    // after all earlier revisions. An arbitrary intermediate state is refused.
+    // These were the reviewed source states for the prior scoped Sending
+    // release. The new Slack head/floor retires that bridge for every source.
     for (const [nextRevision, nextFloor] of [
       ["20260914020000", "20260908022000"],
       ["20260915090000", "20260908022000"],
@@ -2357,7 +2363,7 @@ test("scoped staging maintenance accepts only reviewed floor boundaries through 
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
@@ -2373,7 +2379,7 @@ test("scoped staging maintenance accepts only reviewed floor boundaries through 
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }

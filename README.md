@@ -1057,6 +1057,9 @@ the handled thread but keeps ordinary Reply closed; only a confirmed send moves
 the candidate to Introduced and completes the intro task. An uncertain send
 does not offer a duplicate. The [phase-2 wire sheet](docs/plans/slack/handoff/phase2-db-sheet.md)
 and [Slack plan](docs/plans/slack/README.md) track contracts and acceptance.
+After a confirmed intro, a later candidate reply reopens Triage for ordinary
+Reply, while Submit stays off; the protected Submit command refuses a fresh
+client card and preserves replay of the original submission.
 These checked paths do not prove a live client connection or authorize hosted
 activation; the two-workspace compatibility and owner-only staging gates remain
 separate.

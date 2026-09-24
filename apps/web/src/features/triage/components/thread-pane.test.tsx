@@ -2716,6 +2716,14 @@ describe("approved client intro in Triage (OS24–OS27)", () => {
     );
     renderPane(data(later));
     expect(composer()).toBeNull();
+    expect(
+      within(decisions()).getByRole("button", { name: "Submit" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(decisions()).getByText(
+        "Submit is off: the intro was sent. Reply here to answer a later message.",
+      ),
+    ).toBeVisible();
     fireEvent.click(within(decisions()).getByRole("button", { name: "Reply" }));
     const opened = composer() as HTMLElement;
     expect(opened).not.toBeNull();
