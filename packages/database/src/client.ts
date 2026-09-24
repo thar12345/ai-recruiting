@@ -55,6 +55,7 @@ import type {
   OutboxDispatchPort,
   ProviderIdempotencyPort,
   ProvisioningStore,
+  SlackChannelWebPort,
   SlackChannelWorkerStore,
   RoleBrainDiffPort,
   RoleBrainPort,
@@ -185,6 +186,7 @@ import {
   type ProvisioningDatabaseStore,
 } from "./provisioning-repository.ts";
 import { createSlackChannelRepository } from "./slack-channel-repository.ts";
+import { createSlackChannelWebRepository } from "./slack-channel-web-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import {
   createSendingHistoryCandidateSource,
@@ -331,6 +333,7 @@ export interface Database
     ProviderEffectStore,
     ProvisioningDatabaseStore,
     SlackChannelWorkerStore,
+    SlackChannelWebPort,
     RoleBrainDiffPort,
     RoleBrainGenerationPort,
     RoleBrainPort,
@@ -822,6 +825,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const slackChannels = createSlackChannelRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const slackChannelWeb = createSlackChannelWebRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2571,6 +2578,48 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return provisioning.recordSendingInboxOrderFailed(...arguments_);
+    },
+    // The Company page's Slack channel card and the Settings Slack card,
+    // reachable from the web runtime only.
+    loadCompanySlackChannel: async (
+      ...arguments_: Parameters<SlackChannelWebPort["loadCompanySlackChannel"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackChannelWeb.loadCompanySlackChannel(...arguments_);
+    },
+    loadSlackConnectionSummary: async (
+      ...arguments_: Parameters<
+        SlackChannelWebPort["loadSlackConnectionSummary"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackChannelWeb.loadSlackConnectionSummary(...arguments_);
+    },
+    requestSlackChannel: async (
+      ...arguments_: Parameters<SlackChannelWebPort["requestSlackChannel"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackChannelWeb.requestSlackChannel(...arguments_);
+    },
+    resendSlackInvitation: async (
+      ...arguments_: Parameters<SlackChannelWebPort["resendSlackInvitation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackChannelWeb.resendSlackInvitation(...arguments_);
+    },
+    requestSlackChannelMember: async (
+      ...arguments_: Parameters<
+        SlackChannelWebPort["requestSlackChannelMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackChannelWeb.requestSlackChannelMember(...arguments_);
+    },
+    requestSlackChannelCheck: async (
+      ...arguments_: Parameters<SlackChannelWebPort["requestSlackChannelCheck"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return slackChannelWeb.requestSlackChannelCheck(...arguments_);
     },
     // The Slack channel workers' store, reachable from the worker runtime only.
     loadSlackChannelRequest: async (

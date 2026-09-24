@@ -461,7 +461,7 @@ describe("createSlackClient", () => {
 });
 
 describe("createSlackInteractive", () => {
-  it("exposes only openView and postEphemeral over the same client", async () => {
+  it("exposes only listTeamUsers, openView and postEphemeral over the same client", async () => {
     const fetchApi = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -470,6 +470,7 @@ describe("createSlackInteractive", () => {
     const interactive = createSlackInteractive({ botToken: token, fetchApi });
 
     expect(Object.keys(interactive).sort()).toEqual([
+      "listTeamUsers",
       "openView",
       "postEphemeral",
     ]);
@@ -480,5 +481,55 @@ describe("createSlackInteractive", () => {
       }),
     ).toEqual({ ok: true, value: { viewId: "V0SYNTH1" } });
     expect(sentRequest(fetchApi).url).toBe("https://slack.com/api/views.open");
+  });
+
+  it("lists a client team's people, named and filtered, through the same users.list call the client makes", async () => {
+    const fetchApi = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        ok: true,
+        members: [
+          {
+            id: "U0CLIENT1",
+            real_name: "Tom Becker",
+            profile: { display_name: "tom", title: "Co-founder" },
+          },
+          {
+            id: "U0CLIENT2",
+            profile: { display_name: "ada", real_name: "", title: "" },
+          },
+          { id: "U0CLIENT3", real_name: "Gone Person", deleted: true },
+          { id: "U0CLIENT4", real_name: "A Bot", is_bot: true },
+          { id: "USLACKBOT", real_name: "Slackbot" },
+          { id: "U0CLIENT5", profile: { display_name: "", title: "Ghost" } },
+        ],
+        response_metadata: { next_cursor: "" },
+      }),
+    );
+    const interactive = createSlackInteractive({ botToken: token, fetchApi });
+
+    expect(await interactive.listTeamUsers({ teamId: "T0CLIENT1" })).toEqual({
+      ok: true,
+      value: {
+        users: [
+          {
+            userId: "U0CLIENT1",
+            realName: "Tom Becker",
+            displayName: "tom",
+            title: "Co-founder",
+          },
+          {
+            userId: "U0CLIENT2",
+            realName: null,
+            displayName: "ada",
+            title: null,
+          },
+        ],
+        nextCursor: null,
+      },
+    });
+    const request = sentRequest(fetchApi);
+    expect(request.url).toBe("https://slack.com/api/users.list");
+    expect(request.body).toBe("team_id=T0CLIENT1&limit=200");
+    expect(request.authorization).toBe(`Bearer ${token}`);
   });
 });

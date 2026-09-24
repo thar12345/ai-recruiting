@@ -2,6 +2,7 @@ import type { SlackCallFailure, SlackResult } from "@provena/application";
 import {
   slackApiErrorSchema,
   slackChatPostEphemeralResponseSchema,
+  slackUsersListResponseSchema,
   slackViewsOpenResponseSchema,
 } from "@provena/contracts";
 import type { z } from "zod";
@@ -140,10 +141,15 @@ export function createSlackCall(options: SlackClientOptions): SlackCall {
   };
 }
 
+export function emptyToNull(value: string | null | undefined): string | null {
+  return value === undefined || value === null || value === "" ? null : value;
+}
+
 /**
- * The two calls an interaction acknowledgement may make. They live beside
- * the call core rather than in the full client so the web deployable's
- * `slack/interactive` carries exactly these and nothing that posts to a
+ * The calls the web deployable may make: the two an interaction
+ * acknowledgement needs, and the one read the Company page's Add-a-person
+ * search needs. They live beside the call core rather than in the full client
+ * so `slack/interactive` carries exactly these and nothing that posts to a
  * channel.
  */
 export function openViewWith(call: SlackCall) {
@@ -169,5 +175,55 @@ export function postEphemeralWith(call: SlackCall) {
         slackChatPostEphemeralResponseSchema,
       ),
       () => ({}),
+    );
+}
+
+/** Slack pages `users.list` two hundred at a time at most. */
+const teamUsersPageSize = 200;
+/** Slack's own bot user, listed on every team and never a person to invite. */
+const slackbotUserId = "USLACKBOT";
+
+/**
+ * A team's people as a directory: deleted accounts, bots and Slackbot are
+ * dropped, and so is anyone with neither a real nor a display name, because
+ * the one screen this serves must never offer a raw user id as a person.
+ */
+export function listTeamUsersWith(call: SlackCall) {
+  return async (input: Readonly<{ teamId: string; cursor?: string }>) =>
+    mapResult(
+      await call(
+        "users.list",
+        {
+          team_id: input.teamId,
+          limit: teamUsersPageSize,
+          ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+        },
+        slackUsersListResponseSchema,
+      ),
+      (value) => ({
+        users: value.members.flatMap((member) => {
+          const realName = emptyToNull(
+            member.real_name ?? member.profile?.real_name,
+          );
+          const displayName = emptyToNull(member.profile?.display_name);
+          if (
+            member.deleted === true ||
+            member.is_bot === true ||
+            member.id === slackbotUserId ||
+            (realName === null && displayName === null)
+          ) {
+            return [];
+          }
+          return [
+            Object.freeze({
+              userId: member.id,
+              realName,
+              displayName,
+              title: emptyToNull(member.profile?.title),
+            }),
+          ];
+        }),
+        nextCursor: emptyToNull(value.response_metadata?.next_cursor),
+      }),
     );
 }

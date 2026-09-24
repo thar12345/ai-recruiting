@@ -469,9 +469,11 @@ export const slackUsersListResponseSchema = slackApiOkSchema.extend({
         profile: z
           .object({
             display_name: z.string().max(maximumFileNameLength).nullish(),
+            real_name: z.string().max(maximumFileNameLength).nullish(),
             title: z.string().max(maximumFileNameLength).nullish(),
           })
           .optional(),
+        real_name: z.string().max(maximumFileNameLength).nullish(),
       }),
     )
     .max(maximumUsersPerPage),

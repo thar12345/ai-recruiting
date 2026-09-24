@@ -327,3 +327,7 @@ export {
   type SlackChannelQueryExecutor,
   type SlackChannelRepositoryErrorCode,
 } from "./slack-channel-repository.ts";
+export {
+  createSlackChannelWebRepository,
+  type SlackChannelWebQueryExecutor,
+} from "./slack-channel-web-repository.ts";

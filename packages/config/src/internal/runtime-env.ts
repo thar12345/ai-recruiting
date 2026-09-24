@@ -315,6 +315,7 @@ function validateLocalInngest(
       path: "INNGEST_BASE_URL",
       appEnv,
       localPort: "8288",
+      localAlternativePorts: ["8388"],
       requireOriginShape: true,
     }),
   );
@@ -368,6 +369,7 @@ function validateCommonRuntime(
         path: "APP_ORIGIN",
         appEnv,
         localPort: "3000",
+        localAlternativePorts: ["3100"],
         requireOriginShape: true,
       }),
     );
@@ -423,6 +425,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
       path: "WORKFLOWS_ORIGIN",
       appEnv: parsed.APP_ENV,
       localPort: "3001",
+      localAlternativePorts: ["3103"],
       requireOriginShape: true,
     }),
   );
@@ -433,6 +436,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
       path: "WORKFLOWS_INTERNAL_BASE_URL",
       appEnv: parsed.APP_ENV,
       localPort: "3001",
+      localAlternativePorts: ["3103"],
       requireOriginShape: true,
     }),
   );
@@ -687,6 +691,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
         validateEnvironmentUrl(parsed.WORKFLOWS_ORIGIN, {
           appEnv: parsed.APP_ENV,
           localPort: "3001",
+          localAlternativePorts: ["3103"],
           path: "WORKFLOWS_ORIGIN",
           requireOriginShape: true,
         }),

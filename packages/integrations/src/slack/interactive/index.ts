@@ -4,6 +4,7 @@ import type { SlackPort } from "@provena/application";
 
 import {
   createSlackCall,
+  listTeamUsersWith,
   openViewWith,
   postEphemeralWith,
   type SlackClientOptions,
@@ -11,11 +12,15 @@ import {
 
 /**
  * The only Slack execution the web deployable performs: opening a window on
- * the short-lived `trigger_id` a button press carries, and answering a person
- * privately in the channel. Everything else Slack-facing is a worker's, so
- * a decision is stored before any message changes.
+ * the short-lived `trigger_id` a button press carries, answering a person
+ * privately in the channel, and listing a connected client team's people for
+ * the Company page's Add-a-person search. Everything else Slack-facing is a
+ * worker's, so a decision is stored before any message changes.
  */
-export type SlackInteractive = Pick<SlackPort, "openView" | "postEphemeral">;
+export type SlackInteractive = Pick<
+  SlackPort,
+  "listTeamUsers" | "openView" | "postEphemeral"
+>;
 
 export type SlackInteractiveOptions = SlackClientOptions;
 
@@ -24,6 +29,7 @@ export function createSlackInteractive(
 ): SlackInteractive {
   const call = createSlackCall(options);
   return Object.freeze({
+    listTeamUsers: listTeamUsersWith(call),
     openView: openViewWith(call),
     postEphemeral: postEphemeralWith(call),
   });
