@@ -43,8 +43,8 @@ own exact grant and activate only the reviewed gates after maintenance.
 
 The prepared combined release ends at schema head `20260923200000`, with web
 minimum, worker minimum and global floor `20260923073824`. It includes the
-Sending/Triage QA corrections, current Sourcing revisions, the Slack channel
-and delivery substrate, and the lasting 09:00–20:00 Toronto weekday
+Sending/Triage QA corrections, current Sourcing revisions, the Slack channel,
+delivery and guarded UI substrate, and the lasting 09:00–20:00 Toronto weekday
 sending-window change. Slack workers are registered by this source, but
 `SLACK_CLIENT_APPROVAL_ENABLED` stays off and the Slack credentials stay absent
 for this staging deployment. Slack runtime activation is reserved for a later
