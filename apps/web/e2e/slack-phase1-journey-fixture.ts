@@ -79,10 +79,20 @@ export function runSyntheticSlackChild<T>(
       input: JSON.stringify(input),
     },
   );
-  if (result.status !== 0)
+  if (result.status !== 0) {
+    // Only a deliberately bounded synthetic failure token crosses into CI;
+    // child stderr can include query context and must stay private.
+    const safeFailure = result.stdout
+      .split("\n")
+      .find((line) =>
+        /^slack_phase2_failure:(thread_store|decision_store|payload_invalid|fixture_assertion|unexpected)$/u.test(
+          line,
+        ),
+      );
     throw new Error(
-      `Synthetic Slack journey ${command} failed (${result.status ?? "timeout"}).`,
+      `Synthetic Slack journey ${command} failed (${result.status ?? "timeout"})${safeFailure ? `: ${safeFailure.slice("slack_phase2_failure:".length)}` : ""}.`,
     );
+  }
   const line = result.stdout
     .split("\n")
     .find((value) => value.startsWith(marker));
