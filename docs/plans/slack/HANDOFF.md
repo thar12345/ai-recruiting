@@ -7,7 +7,62 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
-### Live checkpoint — 2026-09-24 03:54 UTC
+### Live checkpoint — 2026-09-24 04:27 UTC
+
+HG-2 passed Thar Test's first card/button refusal, withdraw and
+resubmit checks. The Approve intro click returned the specified SL22
+temporary refusal and persisted no decision. Withdrawal removed the
+first root's controls and added its no-action-needed thread reply;
+resubmission created a distinct second Slack root and Triage OS18
+points to it. The owner-controlled work account joined the private
+test channel, then the Provena app was explicitly removed in Slack.
+Provena Company OS7 names the absent bot. The long-thread synthetic
+Casey was submitted while it was absent; Triage holds the card with
+`bot not in channel`, and one channel-unhealthy task exists. The
+`submission_delivery_failed` task did not appear.
+The reviewed contract holds without a post attempt once OS7 is
+known: only `slack_channel_unhealthy` is expected. A distinct
+definite post refusal from a recorded-healthy channel produces OS17
+and `submission_delivery_failed`; a private pgTAP regression covers
+the known-unhealthy path. The bot was restored; Provena reobserved
+the channel as Connected and automatically posted Casey's held card.
+Triage OS18 links to its root, and the Slack thread has three replies,
+including “(continued, 2 of 3)” and “(continued, 3 of 3).” Finish the
+provider-free definite-refusal assertion, record HG-2 in PRO-282 and
+leave the rig at step 1 for the owner. Hosted Slack remains off; no
+real candidate or client was put on a card.
+
+#579 inherited #578's reviewed repair as
+`58e7084f69ff45af7959707bc20ae71e43c5b128`, passed independent
+review and full pinned Node24 check, and pushed for fresh CI. #578
+Database is green, Verify active. #572's exact Verify browser run
+remains the first ordered merge gate. #580 still needs this new #579
+lineage, final full check, push and exact CI.
+
+### Live checkpoint — 2026-09-24 04:08 UTC
+
+HG-2's owner-controlled Thar Test accepted the private
+`#provena-warp-hg2` invitation after separate Slack and Developer
+sandbox sign-ins. Slack and Provena both show one client-side member;
+Provena's Company card is Connected. The previously held Jordan
+Interesta synthetic submission posted a single root card with the
+submitted note, Approve intro/Pass controls and “No LinkedIn on
+file.” The signed callback gateway accepted `channel_shared` and
+`message:channel_join`; hosted Slack remains off. Triage receipt,
+card button refusal, withdrawal/resubmit, bot removal/recovery and
+long-thread checks remain. The isolated web server was restarted on
+pinned Node24 after a slow dev compilation; the Triage route is
+recompiling.
+
+#578 inherited reviewed #577 repair as
+`6ab827053b8d2f1170affb38eac9af6f003c4369` after independent
+review and full check; its fresh CI is active. #580 committed its
+reviewed #577 merge as `798e74ad5`; it still needs new #578/#579
+lineage, final full check, push and exact CI. #572 fresh Database is
+green and Verify is in browser tests. #577 exact repair CI is active.
+The ordered merge train still waits on each exact-head green gate.
+
+### Earlier live checkpoint — 2026-09-24 03:54 UTC
 
 #569 merged main as `c82a146386560c265cb97e2b47a2227a57ba6568`
 after exact Verify 35949010320 and Database 35949010473 passed.
@@ -1915,7 +1970,7 @@ Validation: workflows vitest; `pnpm test:integration` (CI); component tests; `pn
 Reproduced from Linear; run them yourself, record, leave the rig ready.
 
 - **HG-1**: Company page → Connect → dialog prefilled → Create and invite → OS3 within seconds; channel exists in Provena Spike with the bot. Accept as Thar Test → OS5 within the next poll; Settings lists it Connected. Add a person from Warp → the Warp owner joins without an email. Kick the bot → OS7 "bot removed" within five minutes or after Check again; re-add → Check again → OS5. Replace channel → OS8 → new channel created, old retired and still visible in Slack. Gate off → OS9 and OS35; nothing errors. Must never connect a real client's workspace or flip a hosted gate.
-- **HG-2** (after SLK-07): Submit in Triage → OS16 → SL1 with SL5 under it → OS18 with the Open card link → Members OS30. Press a button as Thar Test → SL22 text, nothing changes. Withdraw → confirmation → SL4/SL8 → OS22 → Submit again posts a second card for attempt 2. Kick the bot, Submit a second candidate → OS15/OS17 with the reason and a `submission_delivery_failed` task row → re-add the bot → the card posts by itself within five minutes or at once after Retry. A candidate with no LinkedIn → "No LinkedIn on file"; a long thread → continued replies numbered. Must never put a real person on a card.
+- **HG-2** (after SLK-07): Submit in Triage → OS16 → SL1 with SL5 under it → OS18 with the Open card link → Members OS30. Press a button as Thar Test → SL22 text, nothing changes. Withdraw → confirmation → SL4/SL8 → OS22 → Submit again posts a second card for attempt 2. Remove the bot and wait for Check again/cron to show OS7, then Submit a second synthetic candidate → OS15 names `bot not in channel`, with one `slack_channel_unhealthy` task and no post attempt or `submission_delivery_failed` task. Re-add the bot; a healthy check requeues the held card automatically and OS18 follows. Separately, prove a definite `not_in_channel` post refusal while the channel is still recorded healthy → OS17 and one `submission_delivery_failed` task; provider-free acceptance may prove this race-sensitive branch. A candidate with no LinkedIn → "No LinkedIn on file"; a long thread → continued replies numbered. Must never put a real person on a card.
 - **HG-3** (after SLK-13): three cards posted from Triage's fixture, chase threshold lowered to minutes. Card 1 as Thar Test: Pass → empty → error stays open → two reasons + a line → SL3/SL7 → OS21 with the text → Tasks "Warp passed on …" → Members OS32 → dismiss. Card 2: Approve with a note → SL2 → OS20 → task "Warp approved …" → OS31; then as the Warp owner press Pass → SL20; then as yourself in Provena Spike press Approve → SL19. Card 3: Pass with only "We already know this person" → OS21 second line → Company suppression list shows the person with reason client do-not-contact → Sending's readback observes the suppression. In card 1's thread: reply, edit, delete → all visible on the Triage thread within a minute. Record a correction (approve, note) → OS23 beneath OS21 → intro task. Wait past the chase threshold → chase task with the template → Copy → post in the Slack thread → shows on the Triage thread.
 - **HG-4** (after SLK-16), local with the injected fake reply send: Approve as Thar Test → task → composer prefilled → edit → Send → sent, task gone, Introduced, Members still Approved → reply as the candidate (fixture) → thread reopens with the banner and the plain composer. A Role with no scheduling link → banner + empty composer → add the link → prefilled. Archive a Role with a pending card (via the database until Shivam's command exists) → SL4. Staging step is the owner's alone (one real intro to his own address through the existing reply-send drill).
 

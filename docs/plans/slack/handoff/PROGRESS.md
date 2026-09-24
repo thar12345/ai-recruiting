@@ -1,5 +1,54 @@
 # Slack integration progress
 
+## 2026-09-24 04:27 UTC — HG-2 withdrawal and bot-removal checks
+
+- Thar Test pressed Approve intro on the first synthetic card. Slack
+  displayed the specified SL22 temporary refusal, and the isolated
+  database recorded zero submission decisions. Phase-2 decisions remain
+  inactive at this gate.
+- Withdrew that submission in Triage. The first Slack root became
+  “Withdrawn by Provena,” its controls disappeared, and the thread
+  gained the no-action-needed reply. Resubmitting Jordan created a
+  distinct second root and OS18 linked to that root.
+- Added the owner-controlled work account to private
+  `#provena-warp-hg2` and removed the Provena app through Slack's
+  explicit app menu. Company OS7 reads “Provena's bot was removed from
+  the channel.” Submitted the long-thread synthetic Casey while the
+  bot was absent. Triage holds the card and names `bot not in channel`;
+  one `slack_channel_unhealthy` task exists. The reviewed contract
+  holds a known-unhealthy channel before a post attempt, so no
+  `submission_delivery_failed` task is expected here. The separate
+  definite-refusal path produces OS17 and that submission task.
+  The bot was restored; the channel returned to Connected and Casey's
+  held card posted automatically. Triage OS18 links to its Slack root.
+  Slack shows “No LinkedIn on file” and three transcript replies,
+  including “(continued, 2 of 3)” and “(continued, 3 of 3).” The
+  provider-free definite-refusal assertion and PRO-282 gate record
+  remain before HG-2 closes.
+- #579 inherited #578's reviewed repair as `58e7084f69ff45af7959707bc20ae71e43c5b128`,
+  passed independent review and full pinned Node24 check, and pushed
+  for fresh CI. #572 Verify browser remains the first merge gate;
+  #578 Database is green and Verify remains active. Hosted Slack is off.
+
+## 2026-09-24 04:08 UTC — HG-2 private card delivered
+
+- Thar Test accepted private `#provena-warp-hg2`. Slack showed the
+  member join; Provena's Company card reads Connected with one
+  client-side member. The narrow gateway accepted `channel_shared`
+  and `message:channel_join`. The held Jordan Interesta synthetic
+  submission posted one root card with the test note, Approve intro,
+  Pass and “No LinkedIn on file.” No real person or hosted gate used.
+- The isolated web process restarted under pinned Node24 after a
+  slow dev compile; its Triage route is recompiling. Stored receipt,
+  button refusal, withdrawal/resubmit, bot-removal recovery and
+  long-thread checks remain before HG-2 can pass. The gate stays open.
+- #578 new exact head `6ab827053b8d2f1170affb38eac9af6f003c4369`
+  inherited the reviewed #577 fixture repair, passed independent
+  review and full Node24 check, and pushed for fresh CI. #580
+  committed the reviewed #577 merge `798e74ad5`; new #578/#579
+  lineage and final check/CI remain. #572 Database is green and
+  Verify is in browser tests.
+
 ## 2026-09-24 03:54 UTC — #569 merged; acceptance check; thread-edit repair
 
 - #569 merged main as `c82a146386560c265cb97e2b47a2227a57ba6568`
