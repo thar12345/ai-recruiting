@@ -953,6 +953,56 @@ describe("unknown dispatch and settlement remain distinct", () => {
       vi.mocked(h.days.settle).mock.calls[0]?.[0].observation.externalId,
     ).toBe(id(91));
   });
+  it.each([null, 0, 1_000, Number.MAX_SAFE_INTEGER])(
+    "preserves definite adapter rejection with retryAfterMs %s",
+    async (retryAfterMs) => {
+      const h = await harness();
+      vi.mocked(h.provider.configureCampaignDay).mockResolvedValue({
+        outcome: "rejected",
+        errorCode: "provider_request_invalid",
+        kind: "invalid_request",
+        retryable: false,
+        retryAfterMs,
+      });
+      expect(await h.run()).toMatchObject({
+        outcome: "control_result",
+        result: { resolution: "rejected_permanently" },
+      });
+      expect(h.provider.readCampaign).not.toHaveBeenCalled();
+      expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    undefined,
+    -1,
+    0.5,
+    Infinity,
+    NaN,
+    "1000",
+    {},
+    Number.MAX_SAFE_INTEGER + 1,
+  ])(
+    "malformed optional retryAfterMs %s retains ambiguity",
+    async (retryAfterMs) => {
+      const h = await harness();
+      vi.mocked(h.provider.configureCampaignDay).mockResolvedValue({
+        outcome: "rejected",
+        errorCode: "invalid",
+        kind: "invalid_request",
+        retryable: false,
+        retryAfterMs,
+      } as never);
+      vi.mocked(h.provider.readCampaign).mockResolvedValue({
+        outcome: "ambiguous",
+        reasonCode: "unverified",
+      });
+      expect(await h.run()).toMatchObject({
+        outcome: "control_result",
+        result: { resolution: "ambiguous" },
+      });
+      expect(h.provider.readCampaign).toHaveBeenCalledOnce();
+    },
+  );
   it.each([["transient"], { kind: "transient" }])(
     "malformed rejection kind %j is not definite rejection",
     async (kind) => {
@@ -1381,12 +1431,17 @@ describe("unavailable current safety does not erase old liability", () => {
 });
 
 describe("explicit scoped authority in the ordinary day worker", () => {
-  async function scopedHarness(change: Record<string, unknown> = {}) {
+  async function scopedHarness(
+    change: Record<string, unknown> = {},
+    totalAllowance = 10,
+    operations?: ("configure_day" | "activate")[],
+  ) {
     const original = source();
     const first = original.copy.steps[0]!;
     const second = original.copy.steps[1]!;
     const value = {
       ...original,
+      totalAllowance,
       copy: {
         ...original.copy,
         steps: [
@@ -1396,7 +1451,10 @@ describe("explicit scoped authority in the ordinary day worker", () => {
         ],
       },
     };
-    const h = await harness({ source: value });
+    const h = await harness({
+      source: value,
+      ...(operations === undefined ? {} : { operations }),
+    });
     const load = vi.mocked(h.days.loadNext).getMockImplementation()!;
     vi.mocked(h.days.loadNext).mockImplementation(async (request) => {
       const loaded = await load(request);
@@ -1419,7 +1477,7 @@ describe("explicit scoped authority in the ordinary day worker", () => {
         opensAt: Date.parse("2026-09-14T13:00:00Z"),
         closesAt: Date.parse("2026-09-14T21:00:00Z"),
         validUntil: Date.parse("2026-09-16T21:00:00Z"),
-        totalAllowance: 10,
+        totalAllowance,
         lifetimeLiabilityLimit: 9,
         ...change,
       };
@@ -1430,6 +1488,238 @@ describe("explicit scoped authority in the ordinary day worker", () => {
     });
     return h;
   }
+  async function repairHarness() {
+    const h = await scopedHarness({}, 3, ["configure_day"]);
+    h.setMode("reconcile");
+    h.setState({ dailyLimit: 10 });
+    vi.mocked(h.controls.admit).mockResolvedValue({
+      outcome: "admitted",
+      admissionId: id(200),
+      validUntil: initialTime + 20_000,
+    });
+    Object.defineProperty(h.controls, "admissionPolicy", {
+      value: "scoped_acceptance_v1",
+    });
+    const empty = {
+      outcome: "accepted" as const,
+      value: { items: [], nextCursor: null, pagination: "exhausted" as const },
+    };
+    const leads = vi.fn<NonNullable<SendingCampaignPort["listCampaignLeads"]>>(
+      async () => empty,
+    );
+    const subsequences = vi.fn<
+      NonNullable<SendingCampaignPort["listCampaignSubsequences"]>
+    >(async () => empty);
+    Object.assign(h.provider, {
+      listCampaignLeads: leads,
+      listCampaignSubsequences: subsequences,
+    });
+    return { ...h, leads, subsequences };
+  }
+  it("repairs only the empty inactive scoped campaign through fresh admission and strict reread", async () => {
+    const h = await repairHarness();
+    const result = await h.run();
+    expect(h.controls.admit).toHaveBeenCalledOnce();
+    expect(result).toEqual({ outcome: "complete" });
+    expect(h.leads).toHaveBeenCalledOnce();
+    expect(h.subsequences).toHaveBeenCalledOnce();
+    expect(h.controls.recheck).toHaveBeenCalledOnce();
+    expect(h.controls.admit).toHaveBeenCalledOnce();
+    expect(h.provider.configureCampaignDay).toHaveBeenCalledExactlyOnceWith(
+      {
+        campaignId: id(90),
+        day: expect.objectContaining({ totalDailyLimit: 3 }),
+      },
+      expect.any(Object),
+    );
+    expect(h.provider.readCampaign).toHaveBeenCalledTimes(3);
+    expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+    expect(h.events).toEqual([
+      "load",
+      "claim:configure_day",
+      "read",
+      "read",
+      "recheck:configure_day",
+      "configure",
+      "read",
+      "settle:configure_day",
+      "load",
+    ]);
+    expect(
+      vi.mocked(h.days.settle).mock.calls[0]?.[0].readback?.authorization
+        .totalAllowance,
+    ).toBe(3);
+  });
+  it.each([
+    { status: "active", rawStatus: 1 },
+    { status: "unknown", rawStatus: 999 },
+    { id: id(91) },
+    { name: "unrelated" },
+    { mailboxEmails: ["other@example.test"] },
+    { sequences: null },
+    { evergreen: true },
+    { stopOnReply: false },
+  ])("never repairs unsafe or unrelated readback %j", async (drift) => {
+    const h = await repairHarness();
+    h.setState(drift as Partial<SendingCampaignSnapshot>);
+    expect(await h.run()).toMatchObject({
+      outcome: "control_result",
+      result: { resolution: "ambiguous" },
+    });
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    expect(h.controls.admit).not.toHaveBeenCalled();
+  });
+  it.each(["leads", "subsequences"] as const)(
+    "refuses nonempty %s inventory",
+    async (kind) => {
+      const h = await repairHarness();
+      h[kind].mockResolvedValue({
+        outcome: "accepted",
+        value: {
+          items: [{ id: id(301) }],
+          nextCursor: null,
+          pagination: "exhausted",
+        },
+      } as never);
+      expect(await h.run()).toMatchObject({
+        outcome: "control_result",
+        result: { resolution: "ambiguous" },
+      });
+      expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+      expect(h.controls.admit).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["partial", "repeated", "unknown"])(
+    "refuses unproven inventory %s",
+    async (mode) => {
+      const h = await repairHarness();
+      h.leads.mockImplementation(
+        async () =>
+          ({
+            outcome: "accepted",
+            value: {
+              items: [],
+              nextCursor:
+                mode === "partial"
+                  ? id(h.leads.mock.calls.length + 400)
+                  : "same",
+              pagination: mode === "unknown" ? "unknown" : "more",
+            },
+          }) as never,
+      );
+      expect(await h.run()).toMatchObject({
+        outcome: "control_result",
+        result: { resolution: "ambiguous" },
+      });
+      expect(h.leads.mock.calls.length).toBeLessThanOrEqual(3);
+      expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["held", "revoked", "expired"])(
+    "retains original ambiguity when fresh repair gate is %s",
+    async (mode) => {
+      const h = await repairHarness();
+      if (mode === "held")
+        vi.mocked(h.controls.recheck).mockResolvedValue({
+          outcome: "blocked",
+          reason: "held",
+        });
+      if (mode === "revoked")
+        vi.mocked(h.controls.admit).mockResolvedValue({
+          outcome: "denied",
+          reason: "authorization_revoked",
+        });
+      if (mode === "expired")
+        vi.mocked(h.controls.admit).mockImplementation(async () => {
+          h.setTime(initialTime + 30_000);
+          return {
+            outcome: "admitted",
+            admissionId: id(200),
+            validUntil: initialTime + 20_000,
+          };
+        });
+      expect(await h.run()).toMatchObject({
+        outcome: "control_result",
+        result: { resolution: "ambiguous" },
+      });
+      expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+      expect(
+        vi.mocked(h.days.settle).mock.calls[0]?.[0].observation.resolution,
+      ).toBe("ambiguous");
+    },
+  );
+  it("requires strict post-repair readback without repeating corrective PATCH", async () => {
+    const h = await repairHarness();
+    vi.mocked(h.provider.configureCampaignDay).mockResolvedValue({
+      outcome: "accepted",
+      value: h.getState(),
+    });
+    expect(await h.run()).toMatchObject({
+      outcome: "control_result",
+      result: { resolution: "ambiguous" },
+    });
+    expect(h.provider.configureCampaignDay).toHaveBeenCalledOnce();
+    expect(vi.mocked(h.days.settle).mock.calls[0]?.[0].readback).toBeNull();
+  });
+  it("requires both unfiltered inventory ports before repair", async () => {
+    const h = await repairHarness();
+    Object.assign(h.provider, { listCampaignLeads: undefined });
+    expect(await h.run()).toMatchObject({
+      outcome: "control_result",
+      result: { resolution: "ambiguous" },
+    });
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    expect(h.controls.admit).not.toHaveBeenCalled();
+  });
+  it("never converts a rejected corrective PATCH into absence of the original effect", async () => {
+    const h = await repairHarness();
+    vi.mocked(h.provider.configureCampaignDay).mockResolvedValue({
+      outcome: "rejected",
+      errorCode: "provider_http_429",
+      kind: "rate_limited",
+      retryable: true,
+      retryAfterMs: 60_000,
+    });
+    expect(await h.run()).toMatchObject({
+      outcome: "control_result",
+      result: { resolution: "ambiguous" },
+    });
+    expect(h.provider.configureCampaignDay).toHaveBeenCalledOnce();
+    expect(h.provider.readCampaign).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(h.days.settle).mock.calls[0]?.[0].readback).toBeNull();
+  });
+  it("checks the deadline after awaited inventory before requesting repair authority", async () => {
+    const h = await repairHarness();
+    h.leads.mockImplementation(async () => {
+      h.setTime(initialTime + 30_000);
+      return {
+        outcome: "accepted",
+        value: { items: [], nextCursor: null, pagination: "exhausted" },
+      };
+    });
+    expect(await h.run()).toMatchObject({
+      outcome: "control_result",
+      result: { resolution: "ambiguous" },
+    });
+    expect(h.controls.admit).not.toHaveBeenCalled();
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+  });
+  it("stops when state changes during inventory reads", async () => {
+    const h = await repairHarness();
+    h.leads.mockImplementation(async () => {
+      h.setState({ status: "active", rawStatus: 1 });
+      return {
+        outcome: "accepted",
+        value: { items: [], nextCursor: null, pagination: "exhausted" },
+      };
+    });
+    expect(await h.run()).toMatchObject({
+      outcome: "control_result",
+      result: { resolution: "ambiguous" },
+    });
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    expect(h.controls.admit).not.toHaveBeenCalled();
+  });
   it("configures and activates through the same worker with no capability array in scoped input", async () => {
     const h = await scopedHarness();
     expect(await h.run()).toEqual({ outcome: "complete" });
@@ -1437,6 +1727,78 @@ describe("explicit scoped authority in the ordinary day worker", () => {
     expect(h.provider.activateCampaign).toHaveBeenCalledOnce();
     expect(h.controls.settle).not.toHaveBeenCalled();
     expect(h.getSpent()).toBe(12);
+  });
+  it("configures the three-recipient grant below the ordinary ten-send ramp", async () => {
+    const h = await scopedHarness({}, 3);
+    expect(await h.run()).toEqual({ outcome: "complete" });
+    expect(h.provider.configureCampaignDay).toHaveBeenCalledWith(
+      expect.objectContaining({
+        day: expect.objectContaining({ totalDailyLimit: 3 }),
+      }),
+      expect.anything(),
+    );
+    expect(h.provider.activateCampaign).toHaveBeenCalledOnce();
+    expect(
+      vi
+        .mocked(h.days.settle)
+        .mock.calls.map(
+          ([value]) => value.readback?.authorization.totalAllowance,
+        ),
+    ).toEqual([3, 3]);
+  });
+  it("does not let scoped permission raise the ordinary policy allowance", async () => {
+    const h = await scopedHarness({}, 11);
+    expect(await h.run()).not.toEqual({ outcome: "complete" });
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+  });
+  it("reconciles an already configured three-send scope without repeating provider mutations", async () => {
+    const h = await scopedHarness({}, 3, ["configure_day"]);
+    h.setMode("reconcile");
+    expect(await h.run()).toEqual({ outcome: "complete" });
+    expect(h.provider.readCampaign).toHaveBeenCalledOnce();
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+    expect(h.controls.admit).not.toHaveBeenCalled();
+    expect(h.controls.recheck).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(h.days.settle).mock.calls[0]?.[0].readback?.authorization
+        .totalAllowance,
+    ).toBe(3);
+  });
+  it("retains expired three-send scope evidence without installing current authorization", async () => {
+    const h = await scopedHarness({}, 3, ["configure_day"]);
+    h.setMode("reconcile");
+    h.setTime(Date.parse("2026-09-15T15:00:00Z"));
+    const settle = vi.mocked(h.days.settle).getMockImplementation()!;
+    vi.mocked(h.days.settle).mockImplementation(async (input) => {
+      const result = await settle(input);
+      return result.outcome === "settled"
+        ? {
+            ...result,
+            receipt: { ...result.receipt, projection: "evidence_only" },
+          }
+        : result;
+    });
+    expect(await h.run()).toMatchObject({
+      outcome: "control_result",
+      result: {
+        outcome: "settled",
+        resolution: "confirmed",
+        projection: "evidence_only",
+      },
+    });
+    expect(h.provider.readCampaign).toHaveBeenCalledOnce();
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+    expect(h.controls.admit).not.toHaveBeenCalled();
+    expect(vi.mocked(h.days.settle).mock.calls[0]?.[0].readback).toBeNull();
+  });
+  it("does not accept a source allowance that differs from the scoped permission", async () => {
+    const h = await scopedHarness({ totalAllowance: 2 }, 3);
+    expect(await h.run()).not.toEqual({ outcome: "complete" });
+    expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+    expect(h.provider.activateCampaign).not.toHaveBeenCalled();
   });
   it("retains scoped admission for configuration when reconstructing the control store", async () => {
     const h = await scopedHarness();

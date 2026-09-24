@@ -4,6 +4,7 @@ import type {
   ScopedSendingDatabaseStore,
   SendingLaunchDatabaseStore,
   SendingReleaseDatabaseStore,
+  SendingDayAuthorizationDatabaseStore,
 } from "@provena/database";
 import type { PendingSendingDayCommandsStore } from "@provena/application";
 import { testUuid } from "@provena/testkit";
@@ -60,6 +61,17 @@ function harness() {
     loadSendingLaunch: vi
       .fn<SendingLaunchDatabaseStore["loadSendingLaunch"]>()
       .mockResolvedValue({ outcome: "blocked", reason: "missing" }),
+    loadSendingDayCommand: vi
+      .fn<SendingDayAuthorizationDatabaseStore["loadSendingDayCommand"]>()
+      .mockResolvedValue({
+        outcome: "ready",
+        providerCampaignId: testUuid(4),
+        transitionId,
+        transitionKind: "resume",
+      }),
+    failSendingDayCommand: vi
+      .fn<SendingDayAuthorizationDatabaseStore["failSendingDayCommand"]>()
+      .mockResolvedValue("failed"),
     listMailboxesForSync: vi.fn(async () => []),
     listMailboxHealthEvaluationCandidates: vi.fn(async () => []),
     queueReadySendingMailboxJoins: vi.fn(async () => ({ queued: 7 })),
@@ -132,5 +144,84 @@ describe("scoped database composition", () => {
       outcome: "not_scoped",
     });
     expect(store.loadSendingLaunchEvent).toHaveBeenCalledTimes(1);
+  });
+  it("keeps canonical selected identity readable without positive work while refusing unavailable or unrelated identities", async () => {
+    const { store, bound } = harness();
+    const input = {
+      transitionId,
+      outboxEventId: testUuid(7),
+      correlationId: testUuid(8),
+    };
+    const selected = await store.listScopedSendingWork({
+      grantId,
+      providerCredentialSha256: "sha256:" + "a".repeat(64),
+      limit: 50,
+    });
+    if (selected.outcome !== "ready") throw new Error("fixture unavailable");
+    store.listScopedSendingWork.mockResolvedValue({
+      ...selected,
+      pendingTransitions: [],
+    });
+    await expect(bound.loadSendingDayCommand(input)).resolves.toMatchObject({
+      outcome: "ready",
+      providerCampaignId: testUuid(4),
+      transitionId,
+    });
+    // Failure writes still require the positive/negative discovery filter.
+    await expect(
+      bound.failSendingDayCommand(transitionId, "provider_unavailable"),
+    ).resolves.toBe("missing");
+    expect(store.failSendingDayCommand).not.toHaveBeenCalled();
+    store.loadSendingDayCommand.mockResolvedValue({ outcome: "unavailable" });
+    await expect(bound.loadSendingDayCommand(input)).resolves.toEqual({
+      outcome: "unavailable",
+    });
+    store.loadSendingDayCommand.mockResolvedValue({
+      outcome: "ready",
+      providerCampaignId: testUuid(99),
+      transitionId,
+      transitionKind: "resume",
+    });
+    await expect(bound.loadSendingDayCommand(input)).resolves.toEqual({
+      outcome: "unavailable",
+    });
+  });
+
+  it("allows an exact canonical Resume command and stops it after scope disappears", async () => {
+    const { store, bound } = harness();
+    const selected = await store.listScopedSendingWork({
+      grantId,
+      providerCredentialSha256: "sha256:" + "a".repeat(64),
+      limit: 50,
+    });
+    if (selected.outcome !== "ready") throw new Error("fixture unavailable");
+    store.listScopedSendingWork.mockResolvedValue({
+      ...selected,
+      pendingTransitions: selected.pendingTransitions.map((t) => ({
+        ...t,
+        kind: "resume",
+      })),
+    });
+    const input = {
+      transitionId,
+      outboxEventId: testUuid(7),
+      correlationId: testUuid(8),
+    };
+    await expect(
+      bound.loadSendingDayCommand({ ...input, transitionId: testUuid(99) }),
+    ).resolves.toEqual({ outcome: "unavailable" });
+    expect(store.loadSendingDayCommand).toHaveBeenCalledTimes(1);
+    await expect(bound.loadSendingDayCommand(input)).resolves.toEqual({
+      outcome: "ready",
+      providerCampaignId: testUuid(4),
+      transitionId,
+      transitionKind: "resume",
+    });
+    expect(store.loadSendingDayCommand).toHaveBeenCalledWith(input);
+    store.listScopedSendingWork.mockResolvedValue({ outcome: "unavailable" });
+    await expect(bound.loadSendingDayCommand(input)).resolves.toEqual({
+      outcome: "unavailable",
+    });
+    expect(store.loadSendingDayCommand).toHaveBeenCalledTimes(3);
   });
 });

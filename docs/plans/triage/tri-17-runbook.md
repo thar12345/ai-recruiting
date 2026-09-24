@@ -1,12 +1,25 @@
 # TRI-17 owner runbook: the ambiguous-send drill and the gate record
 
-**Status: not yet run.** TRI-17 has three owner-only boxes and no code left to
-write. This file makes each of them mechanical. It covers, in order, the
+**Status: local drill passed September 22, 2026; staging drill and gate record
+remain open.** The [local acceptance record](../local-instantly-acceptance.md)
+contains the one-POST receipt, automatic settlement, unchanged Sending snapshots
+and drill cleanup. This does not establish staging readiness. This file makes
+the three owner-only boxes mechanical. It covers, in order, the
 preconditions, the ambiguous-send drill against the live provider (box 1), the
 Sending reads that prove the reply neither restarts a sequence nor clears a hold
 (box 2), the gate record itself (box 3), and how to stop.
 
 For the combined Sending staging release in [PR #542](https://github.com/provena-eng/provena-os/pull/542), use the [scoped staging runbook](../scoped-sending-staging.md) for the current schema pins, readiness fields, maintenance order and bounded response-loss mechanism. Those instructions supersede §§1.1–1.2 and 2.1 below for that release; the recipient, thread, reconciliation and evidence requirements here still apply. The deployed environment has not yet been upgraded to that path.
+
+Local acceptance can use the same paired exact-send/expiry mechanism with
+`APP_ENV=local` and a loopback worker database. Production and test environments
+reject it. Before queuing the target reply, close the workflows reply-send gate
+and verify all earlier reply steps have drained; keep the web gate open to queue
+one normal UI request. Arm that exact durable ID while dispatch remains closed,
+verify readiness, then reopen the worker gate. Do not stop an operator-owned
+process or reset a send. The evidence and cleanup requirements below still apply;
+local execution does not establish staging acceptance. See
+[local acceptance status](../local-instantly-acceptance.md).
 
 The drill sends real mail from a real mailbox to a real recipient. Nothing in
 CI stands in for it. Read this file end to end before setting any gate.
@@ -110,21 +123,62 @@ Record the thread's `app.conversations.external_thread_id` before starting. It
 is the `<providerThreadId>` every later check keys on, and reconciliation
 reports `threadUnbound` and counts no pass while it is null.
 
-### 1.5 What will not work, and is not needed
+### 1.5 Reply drafting: seed state and local activation
 
-The reply-drafting prompt `triage_reply_draft` version 1 is seeded by migration
-`20260917070000_triage_reply_send.sql` and **is never activated**: no
-activation migration for that capability exists, unlike
-`reply_classification` (`20260917060000`) and the submission note prompt
-(`20260917090000`). The Draft control therefore answers `prompt_unavailable`.
-The drill does not need it. Type the reply body by hand.
+The reply-drafting prompt `triage_reply_draft` v1 is deliberately seeded
+inactive by `20260917070000_triage_reply_send.sql`; no activation migration
+exists for that capability. An environment still in that seed state answers
+`prompt_unavailable`. Manual replies do not require a draft or this prompt.
+
+On **2026-09-22 UTC**, the local operator activated only prompt
+`b7000000-0000-4000-8000-000000000003`, with no retirements, after comparing
+its template and schema with the checked TRI-14 seed. The identity-verified
+local transaction ran at schema revision `20260921040000`; its subsequent
+read-only preview returned `already_active`. The reviewed hashes are pinned in
+[`scripts/local/ai-prompts.ts`](../../../scripts/local/ai-prompts.ts).
+The ordinary worktree preview refused the legacy-named operator stack; a
+private wrapper verified the exact container, worktree, PostgreSQL cluster and
+held connection, then reused the same lifecycle transaction and repository.
+No general topology check was relaxed. This receipt applies only to that local
+database: hosted activation has not been verified, and it is not a TRI-17 pass
+or proof that a real draft has completed.
 
 ## 2. Box 1 — the ambiguous-send drill
 
 **What the box asks:** a forced lost provider response through Provena's own
 reply-send path, settled by reconcile, with no duplicate mail.
 
-### 2.1 How the loss must be produced, and why there is no switch
+### 2.1 Current bounded response-loss mechanism
+
+Use the paired `TRIAGE_REPLY_DRILL_SEND_ID` and
+`TRIAGE_REPLY_DRILL_EXPIRES_AT` configuration described in the
+[scoped release runbook](../scoped-sending-staging.md). It selects one durable
+send UUID and an ISO UTC expiry no more than thirty minutes ahead, only in
+staging or `APP_ENV=local` with a loopback worker database. The checked
+[parser](../../../packages/config/src/internal/triage-reply-drill.ts) rejects
+partial or invalid selection. Expiry keeps dispatch closed; it does not
+restore unrestricted sending.
+
+The [runtime wrapper](../../../apps/workflows/src/lib/triage-reply-send.ts)
+allows only that send before expiry. It makes the ordinary Instantly reply
+POST once and deliberately withholds an actual successful response before SDK
+decoding. The unchanged ten-second deadline produces ambiguity. History reads
+remain available for reconciliation. Require the IDs-only
+`post_started` and `accepted_response_withheld` evidence; a withheld dispatch
+or rejected provider request is not a successful lost-response drill.
+
+For the current local or scoped staging procedure, do not kill the worker or
+drop network traffic. Queue with the worker reply-send gate closed and earlier
+steps drained; arm the exact returned ID and expiry, verify `/api/ready` reports
+the selected `triageReplyDrill`, then reopen the worker gate. Follow the linked
+runbook's disarming and evidence requirements.
+
+<details>
+<summary>Historical pre-hook methods — superseded, not current instructions</summary>
+
+The original procedure below records the earlier implementation's limits and
+the risks considered then. Its no-hook claims and host-interruption methods
+are superseded by the checked paired-ID mechanism above.
 
 There is no configuration that shortens the provider deadline or injects a
 lossy transport in production composition:
@@ -166,6 +220,8 @@ outcome and a valid observation, but it is not this box. Re-run the drill.
 Method A is preferred for that reason. Whichever is used, name it in the
 record.
 
+</details>
+
 ### 2.2 Steps
 
 1. **Queue the send.** Open the thread at `/triage?thread=<conversationId>`,
@@ -185,12 +241,16 @@ record.
 
    Note `<sendId>` and the row's `correlation_id`.
 
-2. **Let it dispatch.** `dispatch-outbox-v1` publishes the event (cron
+2. **Arm, then let it dispatch.** With the worker gate still closed, set the
+   exact send/expiry pair, verify readiness, then reopen that gate as in §2.1.
+   `dispatch-outbox-v1` publishes the event (cron
    `*/1 * * * *`, plus the action's wake). The outbox row moves to published and
    `send-triage-reply-v1` starts. Its concurrency is one per
    `event.data.recordId`, so a duplicated delivery waits rather than racing.
 
-3. **Force the loss** by method A or method B, now.
+3. **Observe the bounded loss.** The armed wrapper withholds the actual 2xx
+   response for that send. Record its `post_started` and
+   `accepted_response_withheld` evidence; do not interrupt the process or network.
 
 4. **Confirm the send is ambiguous.** Read the send row:
 
@@ -202,20 +262,19 @@ record.
    from app.triage_reply_sends where id = '<sendId>';
    ```
 
-   Expected after the loss and, under method B, after the first
-   `recover-stuck-triage-reply-sends` that follows the lease lapse:
+   Expected after the selected send reaches the unchanged provider deadline:
 
-   | Column                 | Expected                                                                                                                               |
-   | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-   | `status`               | `ambiguous`                                                                                                                            |
-   | `ambiguous_at`         | set                                                                                                                                    |
-   | `ambiguous_code`       | `provider_timeout` (method A may instead give `provider_unavailable`; `provider_response_malformed` means a shape problem, not a loss) |
-   | `error_code`           | null — `error_code` is only for `refused` and `failed`                                                                                 |
-   | `claim_token`          | null                                                                                                                                   |
-   | `lease_expires_at`     | null                                                                                                                                   |
-   | `completed_at`         | null — ambiguous is still live                                                                                                         |
-   | `reconcile_pass_count` | `0`                                                                                                                                    |
-   | `provider_email_id`    | null                                                                                                                                   |
+   | Column                 | Expected                                                                                                           |
+   | ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
+   | `status`               | `ambiguous`                                                                                                        |
+   | `ambiguous_at`         | set                                                                                                                |
+   | `ambiguous_code`       | `provider_timeout` after the accepted response is withheld; `provider_response_malformed` is not the intended loss |
+   | `error_code`           | null — `error_code` is only for `refused` and `failed`                                                             |
+   | `claim_token`          | null                                                                                                               |
+   | `lease_expires_at`     | null                                                                                                               |
+   | `completed_at`         | null — ambiguous is still live                                                                                     |
+   | `reconcile_pass_count` | `0`                                                                                                                |
+   | `provider_email_id`    | null                                                                                                               |
 
    The effect row is held, not released:
 
@@ -226,9 +285,8 @@ record.
      and idempotency_key = 'v1|instantly_email_reply|<sendId>';
    ```
 
-   It must exist. `status = 'processing'` under method B; under method A the
-   executor marks it ambiguous rather than releasing it. Either way it is
-   never absent and never `failed`, because releasing a claim after an
+   It must exist and remain held after the ambiguous outcome. It is never
+   absent or released for a retry, because releasing a claim after an
    ambiguous outcome is exactly the double-contact this design forbids.
 
    An operator task is open:
@@ -340,7 +398,8 @@ raw bodies by eye will produce a false mismatch. Run the exact function; do not
 re-implement it.
 
 **Pass condition: exactly one item matches all four.** Zero means no mail went
-(re-run; see §2.1 method B's race). Two or more is a duplicate: §5.3.
+(inspect the dispatch/accepted-response evidence before planning another
+request). Two or more is a duplicate: §5.3.
 
 **Recipient-side.** In the operator-controlled recipient's own mailbox, count
 the messages received on that thread in the window. Exactly one reply from
@@ -501,7 +560,7 @@ in `plan.md` and from `docs/plans/triage/README.md`'s status line.
 
 | Field                                                                                 | Value                                                                           |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Loss method                                                                           | A (network) / B (worker interrupted)                                            |
+| Loss method                                                                           | paired exact-send/expiry response withholding                                   |
 | `ambiguous_code` observed                                                             |                                                                                 |
 | Effect row state while ambiguous                                                      |                                                                                 |
 | Operator task raised                                                                  | `triage_reply_send_ambiguous:<sendId>`, `open`                                  |
@@ -626,20 +685,23 @@ incident.
 5. **Report it** against TRI-17, and against I12 and `executeProviderEffect` if
    the effect row shows a second `perform`. TRI-17 does not close.
 
-## 6. What this runbook wanted and could not cite
+## 6. Historical gaps and their current disposition
 
-Named here rather than invented.
+The original gaps are retained with their current status; none establishes a
+completed provider drill.
 
-- **No test hook for a lost response.** `replyToEmailDeadlineMs` is a module
-  constant and production composition passes the global `fetch`. There is no
-  environment variable, header or database flag that makes the reply adapter
-  time out. Hence the two host-level methods in §2.1, and hence method B's
-  race.
+- **Response-loss hook: the original gap is resolved in checked code.** The
+  original implementation had no hook and proposed the host-level methods
+  retained in §2.1's historical record. The current paired exact-send/expiry
+  wrapper supports staging and local loopback composition without process
+  interruption or network loss. Its presence is not evidence that TRI-17 ran.
 - **No readiness field for the Triage gates.** Neither `/api/ready` route
   reports `TRIAGE_REPLY_SEND_ENABLED`, `TRIAGE_INBOX_ENABLED` or
   `TRIAGE_CLASSIFIER_ENABLED`. The reconcile summary's
   `triage_reply_stuck_enabled` and `triage_reply_ambiguous_enabled` are the
-  only runtime read-back, and they only appear once reconcile has run.
+  runtime read-back for those gates, and appear once reconcile has run. The
+  selected `triageReplyDrill` ID/expiry pair is separately exposed by workflows
+  readiness; it does not report all three Triage gates.
 - **No operator read function for a send.** There is no `private.` function
   that returns one `app.triage_reply_sends` row for inspection.
   `private.list_ambiguous_triage_reply_sends_due` and
@@ -648,9 +710,9 @@ Named here rather than invented.
   safe to call by hand. The read-only `select` statements above are the
   substitute, and they are reads against Provena's own tables rather than a
   protected function.
-- **No activated reply-draft prompt.** `triage_reply_draft` v1 is seeded
-  inactive by `20260917070000_triage_reply_send.sql` and no activation
-  migration exists. TRI-17 lists that seed among its owned paths; it is
-  outstanding work, not a precondition of the drill.
+- **Reply-draft prompt: seed inactive, local activation verified.** No global
+  activation migration was added. The exact local 2026-09-22 activation and
+  read-only verification are recorded in §1.5; hosted activation remains
+  unverified. Manual replies and the ambiguity drill do not require AI drafting.
 - **`private.check_sending_domain_availability` is not involved here.** It
   exists, but nothing on the reply path calls it.

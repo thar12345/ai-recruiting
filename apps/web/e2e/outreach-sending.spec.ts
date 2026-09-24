@@ -363,7 +363,7 @@ test.describe("outreach sending setup", () => {
         await expandSendingSetup(page);
         const tab = await waitForLandmark(outreachTab(page));
         const summary = tab.getByText(
-          "Warm-up eligible: 1 mailbox · policy capacity 30 a day",
+          "Eligible to send: 1 mailbox · policy capacity 30 a day",
           { exact: true },
         );
         await expect(summary).toBeVisible();

@@ -16,6 +16,28 @@ import {
 } from "./enrich-publication";
 
 describe("publication enrichment fanout", () => {
+  it("delivers known-contact work without requiring an external discovery provider", async () => {
+    const f = enrichmentFixture(1);
+    f.database.registerEnrichmentWork.mockResolvedValue({
+      outcome: "registered",
+      batchId: f.batchId,
+      requestOutboxId: f.requestOutboxId,
+      generation: 0,
+      workItemCount: 1,
+      allContactsReusable: true,
+    });
+    const s = enrichmentSteps();
+    expect(
+      await enrichPublication(f.database, s.steps, f.envelope),
+    ).toMatchObject({
+      outcome: "completed",
+      acknowledged: 1,
+    });
+    expect(f.database.reserveCrustCapabilityProbe).not.toHaveBeenCalled();
+    expect(f.database.haltEnrichmentBatch).not.toHaveBeenCalled();
+    expect(s.events).toHaveLength(1);
+  });
+
   it("reloads the exact intent and registers before bounded discovery and IDs-only fanout", async () => {
     const f = enrichmentFixture(2, 4);
     const s = enrichmentSteps();

@@ -1,15 +1,15 @@
 # Triage implementation plan
 
-| Field                    | Value                                                                                                                                                                                                                                                                                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | `Active` — TRI-01…TRI-16 and SND-T1…T4 are merged to `main`; TRI-13 closed on 2026-09-18 when run C ran its cross-mailbox step. What is left is owner-only: TRI-17's ambiguous-send drill and the staging gate records on TRI-07, TRI-12 and TRI-17. Becomes `Done` when TRI-17 closes |
-| Owner                    | Tharsihan; one writer per ticket, one integration owner for migrations, registry and composition                                                                                                                                                                                       |
-| Tracking                 | [Linear project Triage](https://linear.app/provena-os/project/triage-3eededc085fe); ticket map in [`linear-map.json`](./linear-map.json)                                                                                                                                               |
-| Target                   | V1 email Triage: inbox, classifier, decisions, Submit-and-hold, Unmatched, reply drafting and sending                                                                                                                                                                                  |
-| Target branch            | `main`; every TRI branch has merged, so no stack is open                                                                                                                                                                                                                               |
-| Verified repository base | `61640a58` (`origin/main`, 2026-09-18, schema head `20260917100000`); PRs #484–#508 and #515 merged                                                                                                                                                                                    |
-| Last verified            | `2026-09-18`                                                                                                                                                                                                                                                                           |
-| Review cadence           | Only the remaining owner runs and gate records; the delivery cadence closed with TRI-16                                                                                                                                                                                                |
+| Field                    | Value                                                                                                                                                                                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Active` — TRI-01…TRI-16 and SND-T1…T4 are merged to `main`; TRI-13 closed on 2026-09-18 when run C ran its cross-mailbox step. The local TRI-17 drill passed on 2026-09-22; staging TRI-17 and the staging gate records on TRI-07, TRI-12 and TRI-17 remain open. Becomes `Done` when TRI-17 closes |
+| Owner                    | Tharsihan; one writer per ticket, one integration owner for migrations, registry and composition                                                                                                                                                                                                     |
+| Tracking                 | [Linear project Triage](https://linear.app/provena-os/project/triage-3eededc085fe); ticket map in [`linear-map.json`](./linear-map.json)                                                                                                                                                             |
+| Target                   | V1 email Triage: inbox, classifier, decisions, Submit-and-hold, Unmatched, reply drafting and sending                                                                                                                                                                                                |
+| Target branch            | `main`; every TRI branch has merged, so no stack is open                                                                                                                                                                                                                                             |
+| Verified repository base | `61640a58` (`origin/main`, 2026-09-18, schema head `20260917100000`); PRs #484–#508 and #515 merged                                                                                                                                                                                                  |
+| Last verified            | `2026-09-18`                                                                                                                                                                                                                                                                                         |
+| Review cadence           | Only the remaining owner runs and gate records; the delivery cadence closed with TRI-16                                                                                                                                                                                                              |
 
 ## Outcome and authority
 
@@ -53,8 +53,9 @@ passed on 2026-09-18, so TRI-15 and TRI-16 merged. Run C closed its last step
 and returned the spike's one finding: the provider accepts a reply from any
 connected mailbox onto any thread, which leaves I13 the only mailbox guard.
 What is left is recorded under § Open decisions and in the unticked boxes of
-TRI-07, TRI-10, TRI-12 and TRI-17. All three gates are off by default and no gate record has
-been made, so nothing here is reachable in a deployment.
+TRI-07, TRI-10, TRI-12 and TRI-17. All three gates remain off by default. The local gate and drill evidence is
+recorded in [local acceptance](../local-instantly-acceptance.md); no staging
+activation or readiness is established by that local run.
 
 ## Scope
 
@@ -460,11 +461,12 @@ TRI-17: the gate record must say that I13 stands alone.
 **Acceptance:** every box below is owner-only. TRI-17 has no code left to
 write: TRI-14, TRI-15 and TRI-16 shipped the reply-send migration, worker,
 settlement hooks and composer, and `triage-reply.spec.ts` settles a send
-through the fake port in CI. What remains is an operator running the drill
-against the live Instantly account and recording the gate.
+through the fake port in CI. The local live-provider drill passed on September 22; the separate staging
+execution and gate record remain open. Exact receipts and limitations are in
+[local acceptance](../local-instantly-acceptance.md).
 
-- [ ] Ambiguous send drill against the live provider: forced lost response, settled by reconcile, no duplicate mail (handoff §9). _Owner-only; it sends real mail, so no automated lane can stand in for it._
-- [ ] Reply never restarts a sequence or clears a hold, checked through Sending's facets on that same live drill. _Owner-only._
+- [x] Local ambiguous-send drill against the live provider: forced lost response, automatic history settlement and one POST; completed 2026-09-22. Staging execution remains open.
+- [x] Local drill before/after proof: unchanged sequence, holds, enrollment and day ledger. This does not establish the separate staging result.
 - [ ] `TRIAGE_REPLY_SEND_ENABLED=1` in staging with an operator-controlled recipient; evidence recorded with ids only, and TRI-13's step 5 finding — the provider refuses no cross-mailbox reply, so I13 is the only mailbox guard — named in the record. _Owner-only gate record._
 
 **Validation:** `pnpm test:e2e`, staging evidence, operator sign-off.
@@ -570,9 +572,9 @@ so the next session finds them.
 
 - Draft regeneration has no cap in migration 2; every regeneration must carry
   a complaint. Decide whether a per-Member or per-thread cap is wanted.
-- TRI-13 is closed by run C; the whole of TRI-17 still needs the owner (above),
-  as do the staging boxes on TRI-07 and TRI-12. No gate record has been made for
-  any environment.
+- TRI-13 is closed by run C and the local TRI-17 drill passed on September 22.
+  Staging execution and its gate record remain open, as do the staging boxes on
+  TRI-07 and TRI-12. Local receipts are linked above.
 - Compatibility, as settled at TRI-08 and carried through migration 3: the
   stored `minimum_runtime_revision` stays `20260917042941`.
   `WORKER_MIN_SCHEMA_REVISION` moved to `20260917070000` with the reply-send

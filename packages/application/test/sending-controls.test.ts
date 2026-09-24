@@ -271,6 +271,150 @@ function harness(intent = makeIntent()) {
 }
 
 describe("ordered control executor preparation", () => {
+  it("offers one repair authorization to recovered create claims", async () => {
+    const h = harness(makeIntent("create"));
+    vi.mocked(h.effect.reconcile).mockImplementationOnce(
+      async (_context, _id, authorize) => {
+        expect(authorize).toBeUndefined();
+        return { state: "indeterminate", reasonCode: "readback_unavailable" };
+      },
+    );
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    vi.mocked(h.effect.reconcile).mockImplementationOnce(
+      async (_context, _id, authorize) => {
+        expect(authorize).toBeTypeOf("function");
+        expect(await authorize?.()).toBeGreaterThan(initialTime);
+        expect(await authorize?.()).toBeNull();
+        return { state: "indeterminate", reasonCode: "readback_unavailable" };
+      },
+    );
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.store.recheck).toHaveBeenCalledTimes(2);
+    expect(h.effect.perform).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    "activate",
+    "pause",
+    "update",
+    "configure_day",
+    "leads_add",
+    "lead_resume",
+    "lead_stop",
+  ] as const)(
+    "never offers inactive repair authority to unscoped recovered %s",
+    async (operation) => {
+      const h = harness(
+        makeIntent(
+          operation,
+          operation === "pause"
+            ? "pause"
+            : operation === "update"
+              ? "resume"
+              : operation === "configure_day"
+                ? "authorize_day"
+                : "launch",
+        ),
+      );
+      vi.mocked(h.effect.reconcile).mockImplementation(
+        async (_context, _id, authorize) => {
+          expect(authorize).toBeUndefined();
+          return { state: "indeterminate", reasonCode: "readback_unavailable" };
+        },
+      );
+      expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+      expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+      expect(h.effect.perform).toHaveBeenCalledTimes(1);
+      expect(h.store.recheck).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("fences one recovered scoped configuration repair with fresh admission and the existing effect deadline", async () => {
+    const h = harness(makeIntent("configure_day", "authorize_day"));
+    Object.defineProperty(h.store, "admissionPolicy", {
+      value: "scoped_acceptance_v1",
+    });
+    vi.mocked(h.store.admit).mockResolvedValue({
+      outcome: "admitted",
+      validUntil: initialTime + 1000,
+    });
+    vi.mocked(h.effect.reconcile).mockImplementationOnce(
+      async (_context, _id, authorize) => {
+        expect(authorize).toBeUndefined();
+        return { state: "indeterminate", reasonCode: "day_mismatch" };
+      },
+    );
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    vi.mocked(h.effect.reconcile).mockImplementationOnce(
+      async (_context, _id, authorize) => {
+        expect(await authorize?.()).toBe(initialTime + 1000);
+        expect(await authorize?.()).toBeNull();
+        return {
+          state: "indeterminate",
+          reasonCode: "repair_readback_unknown",
+        };
+      },
+    );
+    expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+    expect(h.effect.perform).toHaveBeenCalledTimes(1);
+    expect(h.store.recheck).toHaveBeenCalledTimes(2);
+    expect(h.store.admit).toHaveBeenCalledTimes(2);
+    expect(
+      h.receipts.every(
+        (receipt) => receipt.observation.resolution === "ambiguous",
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    "held",
+    "revoked",
+    "expired_after_admission",
+    "readback_deadline",
+  ] as const)(
+    "retains the original ambiguous configuration when repair is %s",
+    async (cause) => {
+      const h = harness(makeIntent("configure_day", "authorize_day"));
+      Object.defineProperty(h.store, "admissionPolicy", {
+        value: "scoped_acceptance_v1",
+      });
+      vi.mocked(h.store.admit).mockResolvedValue({
+        outcome: "admitted",
+        validUntil: initialTime + 1000,
+      });
+      vi.mocked(h.effect.reconcile).mockResolvedValueOnce({
+        state: "indeterminate",
+        reasonCode: "day_mismatch",
+      });
+      expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+      vi.mocked(h.effect.reconcile).mockImplementationOnce(
+        async (_context, _id, authorize) => {
+          if (cause === "held")
+            vi.mocked(h.store.recheck).mockResolvedValueOnce({
+              outcome: "blocked",
+              reason: "held",
+            });
+          if (cause === "revoked")
+            vi.mocked(h.store.admit).mockResolvedValueOnce({
+              outcome: "denied",
+              reason: "authorization_revoked",
+            });
+          if (cause === "expired_after_admission")
+            vi.mocked(h.store.admit).mockImplementationOnce(async () => {
+              h.advance(1001);
+              return { outcome: "admitted", validUntil: initialTime + 1000 };
+            });
+          if (cause === "readback_deadline") h.advance(60_001);
+          expect(await authorize?.()).toBeNull();
+          return { state: "indeterminate", reasonCode: "repair_refused" };
+        },
+      );
+      expect(await h.run()).toMatchObject({ resolution: "ambiguous" });
+      expect(h.effect.perform).toHaveBeenCalledTimes(1);
+      expect(h.receipts.at(-1)?.observation.resolution).toBe("ambiguous");
+    },
+  );
+
   it("claims, freshly rechecks, mutates once, reads back and atomically settles", async () => {
     const h = harness();
     expect(await h.run()).toMatchObject({

@@ -8,6 +8,7 @@ import {
 import type { TriageInboxTab } from "@provena/domain";
 
 import { runTriageRead, triageReadRefused } from "./triage-read";
+import { triageInboxSnippet } from "./message-body-data";
 import {
   resolveTriageInboxScope,
   toTriageInboxView,
@@ -59,13 +60,25 @@ export async function loadTriageInboxData(
       case "loaded":
         return Object.freeze({
           status: "ready" as const,
-          view: toTriageInboxView(result, {
-            cursor: query.cursor,
-            includeClosed: query.includeClosed,
-            scope,
-            search: query.search,
-            tab: query.tab,
-          }),
+          view: toTriageInboxView(
+            {
+              ...result,
+              rows: result.rows.map((row) => ({
+                ...row,
+                snippet: triageInboxSnippet(
+                  row.snippet,
+                  row.latestMessageDirection,
+                ),
+              })),
+            },
+            {
+              cursor: query.cursor,
+              includeClosed: query.includeClosed,
+              scope,
+              search: query.search,
+              tab: query.tab,
+            },
+          ),
         });
       case "invalid_request":
         return Object.freeze({ status: "not_found" as const });

@@ -1000,6 +1000,64 @@ Provider observation may open `sending_webhook:resume_required:<provider-connect
 3. Require outcome `completed`. `conflict` means the task, connection, scope, lifecycle, or prior transition no longer matches; stop and re-inspect rather than substituting another identifier.
 4. Run the normal reconciliation workflow. It will use the completed task as the immutable resume-effect subject, verify the provider readback, and consume that exact transition. Confirm the task is no longer offered and webhook lifecycle is active before lifting containment.
 
+## Runbook: Adopt an existing inactive campaign for scoped local acceptance
+
+Use `scripts/operators/scoped-sending-adoption.ts --environment local
+--request-file <private-request.json>` through Node with `--conditions=react-server
+--import tsx`. The request uses the existing scoped approval shape, a mode-0600
+regular file, an active Member/Auth pair, three-step day-0/1/2 copy and a fixed
+calendar. Load the local owner connection and provider credential privately;
+never place either value in arguments, logs or a committed file. Confirm the
+recipient cohort before preparing the request.
+
+First use the ordinary product Pause and require provider confirmation. Save the
+final copy through the editor. The operator command verifies the real current
+workspace, permits only first-time absent binding, and compares the existing
+provider campaign to its acknowledged copy while freezing the new copy for
+Resume. It exhausts empty leads, subsequences and sent/received history inside a
+short database lease, using the shared history admission and cooldown. Any
+unknown result, prior sending, stale input or nonempty inventory refuses
+adoption; never delete provider records or clear effects to retry.
+
+A successful command returns only grant/campaign identifiers. Select that exact
+scoped grant in the local workflow configuration and verify runtime readiness.
+The grant permits no sending until ordinary exact-version review and Resume,
+and only within its calendar. Keep real delivery, day renewal, reply handling
+and final shutdown evidence separate from automated tests. An exact committed
+approval is replayable after a lost response. No staging or production permission
+is implied by a local request. See [local acceptance status](plans/local-instantly-acceptance.md).
+
+### Temporary local calendar and unused day-plan recovery
+
+When the operator explicitly authorizes earlier local delivery, the local-only
+`scripts/operators/scoped-sending-calendar.ts` uses the same private request-file
+and Node invocation pattern. `amend_calendar` accepts the exact grant and the
+reviewed Asia/Tokyo timezone only. It requires fresh proof of an inactive, empty
+provider campaign, preserves the original grant, recipients, copy, generation,
+ledger history and lifetime limit, and adds earlier stop obligations. Record the
+returned expiry and retain the original policy; do not rewrite historical days.
+
+Keep the matching scoped worker running until expiry and cleanup. Its stop
+recovery restores the exact original policy after expiry using a compare-and-swap
+against the temporary policy, independently of provider availability. A private
+`{"operation":"restore_calendar","grantId":"<grant-id>"}` request invokes the
+same protected restoration. Inspect both the restoration receipt and provider
+stop receipts: restoring a timezone does not prove that a campaign stopped.
+A policy conflict must be investigated, never overwritten. The expired grant
+stays closed after restoration.
+
+New scoped day plans are capped by the approved day ceiling even when the
+ordinary ramp is higher. For a historical, entirely unused oversized plan, the
+release operator may call
+`private.repair_unused_scoped_sending_day_plan(grant_id, credential_sha256)`
+through the privately configured operator database connection. It takes no
+replacement allowance or date. Require `repaired` or inspect an `unchanged`
+result; `refused` preserves everything. The command retains the ledger's counters
+and ramp, supersedes the old immutable day intent, creates its bounded successor
+and appends an immutable repair receipt. It refuses any existing effect,
+admission, current-generation control, serialization, enrollment or release
+activity. Never clear those records to make a repair eligible.
+
 ## Runbook: Scoped Sending staging maintenance
 
 The current scoped Sending floor requires a coordinated maintenance cutover of

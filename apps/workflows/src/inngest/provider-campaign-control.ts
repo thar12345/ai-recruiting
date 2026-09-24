@@ -309,14 +309,35 @@ export function createProviderCampaignControl(
     },
     async ({ attempt, event, step }) => {
       const envelope = parseEnvelope(event.data);
-      const loaded = await step.run("load-transition", () =>
-        runner.loadTransition(envelope),
+      const loaded = await step.run(
+        "load-transition",
+        async (): Promise<
+          Awaited<ReturnType<ProviderCampaignControlRunner["loadTransition"]>>
+        > => {
+          const result = await runner.loadTransition(envelope);
+          // Retry inside the checkpoint: an unavailable identity must not become
+          // a completed step replayed after its underlying condition recovers.
+          if (result.outcome === "unavailable") {
+            throw new RetryAfterError(
+              "provider_campaign_control_load_retry",
+              providerCampaignControlRetryBackoff,
+            );
+          }
+          return result;
+        },
       );
+      // Older runs may already have checkpointed this transient result. Leave
+      // the durable intent for ordinary discovery; do not turn that historical
+      // checkpoint into a terminal failure when its window later opens.
       if (loaded.outcome === "unavailable") {
-        throw new RetryAfterError(
-          "provider_campaign_control_load_retry",
-          providerCampaignControlRetryBackoff,
-        );
+        const deferred: ProviderCampaignControlSummary = {
+          command: null,
+          controlsVisited: 0,
+          failureCode: null,
+          outcome: "blocked",
+        };
+        recordSummary(deferred);
+        return deferred;
       }
       const command = providerCampaignCommandForTransition(
         loaded.transitionKind,

@@ -54,6 +54,8 @@ insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email
   (pg_temp.s111(61),pg_temp.s111(51),pg_temp.s111(21),'sender',
     'sender@pending-command.example'::extensions.citext,'Synthetic','Sender','Recruiter','ready',true,
     timestamptz '2026-08-01 00:00:00+00',99,pg_temp.s111(41),30);
+\ir fixtures/sending-mailbox-identity.psql
+
 insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
   (pg_temp.s111(71),pg_temp.s111(21),pg_temp.s111(31),pg_temp.s111(11));
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,

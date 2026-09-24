@@ -50,6 +50,7 @@ const inbox = Object.freeze({
   email: "sarah@nimbuscareers.com",
   firstName: "Sarah",
   hasSent: false,
+  identityStatus: "verified",
   healthScore: 96,
   healthSyncStale: false,
   id: "11111111-1111-4111-8111-111111111111",

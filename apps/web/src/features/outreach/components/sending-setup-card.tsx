@@ -133,6 +133,11 @@ function InboxRow({
       case "warmup_disabled":
         return t("inbox.statuses.warmupOff");
       default:
+        if (inbox.unmet.length === 0 && inbox.identityStatus !== "verified") {
+          return inbox.identityStatus === "mismatch"
+            ? t("inbox.statuses.identityMismatch")
+            : t("inbox.statuses.identityPending");
+        }
         return inbox.warmupStatus === "not_started"
           ? t("inbox.statuses.notStarted")
           : t("inbox.statuses.warming");
@@ -182,6 +187,13 @@ function InboxRow({
     }
     if (inbox.unusableReason !== null) {
       parts.push(t("inbox.gates.unusable"));
+    }
+    if (inbox.identityStatus !== "verified") {
+      parts.push(
+        inbox.identityStatus === "mismatch"
+          ? t("inbox.gates.identityMismatch")
+          : t("inbox.gates.identityPending"),
+      );
     }
     return parts.join(t("inbox.gateSeparator"));
   }

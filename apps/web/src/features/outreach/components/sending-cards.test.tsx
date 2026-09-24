@@ -86,6 +86,7 @@ function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
     email: "sarah@warpcareers.com",
     firstName: "Sarah",
     hasSent: false,
+    identityStatus: "verified",
     healthScore: 96,
     healthSyncStale: false,
     id: "11111111-1111-4111-8111-111111111111",
@@ -576,7 +577,7 @@ describe("SendingSetupCard", () => {
     );
 
     expect(descriptionText()).toBe(
-      "Warm-up eligible: 3 mailboxes · policy capacity 45 a day",
+      "Eligible to send: 3 mailboxes · policy capacity 45 a day",
     );
   });
 
@@ -605,7 +606,7 @@ describe("SendingSetupCard", () => {
     );
 
     expect(descriptionText()).toBe(
-      "Warm-up eligible: 0 mailboxes · policy capacity 0 a day",
+      "Eligible to send: 0 mailboxes · policy capacity 0 a day",
     );
     expect(descriptionText()).not.toMatch(/ready/iu);
     expect(badgeNamed("Launched")).toBeVisible();
@@ -632,7 +633,7 @@ describe("SendingSetupCard", () => {
     );
 
     expect(descriptionText()).toBe(
-      "Warm-up eligible: 1 mailbox · policy capacity 15 a day",
+      "Eligible to send: 1 mailbox · policy capacity 15 a day",
     );
     expect(descriptionText()).not.toContain("2 mailboxes");
   });
@@ -810,7 +811,7 @@ describe("SendingSetupCard", () => {
     const badge = badgeNamed("Launched");
     expect(badge.querySelector("svg")).not.toBeNull();
     expect(descriptionText()).toBe(
-      "Warm-up eligible: 1 mailbox · policy capacity 15 a day",
+      "Eligible to send: 1 mailbox · policy capacity 15 a day",
     );
   });
 

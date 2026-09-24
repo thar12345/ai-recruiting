@@ -119,6 +119,28 @@ describe("scoped activation inventory", () => {
     ).resolves.toMatchObject({ outcome: "accepted" });
     expect(t.provider.activateCampaign).toHaveBeenCalledTimes(1);
   });
+  it.each([4, 5])("admits at most four scoped contacts (%s)", async (count) => {
+    const t = h();
+    const members = [
+      scope.members[0]!,
+      ...Array.from({ length: count - 1 }, (_, i) => ({
+        campaignMembershipId: `member-${i}`,
+        contactMethodId: `contact-${i}`,
+        contactValue: `recipient-${i}@example.test`,
+        enrollmentId: null,
+        externalLeadId: null,
+      })),
+    ];
+    t.store.loadScopedSendingProviderScope.mockResolvedValue({
+      ...scope,
+      members,
+    });
+    const result = await t.bound.activateCampaign("external", context);
+    expect(result.outcome).toBe(count === 4 ? "accepted" : "not_dispatched");
+    expect(t.provider.activateCampaign).toHaveBeenCalledTimes(
+      count === 4 ? 1 : 0,
+    );
+  });
   it.each([undefined, null, true])(
     "refuses evergreen %s without guessing false",
     async (evergreen) => {

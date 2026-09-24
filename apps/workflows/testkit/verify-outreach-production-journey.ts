@@ -1246,6 +1246,29 @@ export async function verifyOutreachProductionJourney() {
     await owner.connect();
     connected = true;
     time = await seed(owner, f);
+    // Warm-up alone does not prove that the provider has this sender identity.
+    const email = `sender@snd19-${f.roleId}.example.test`;
+    const mapping = await worker.recordSendingInboxProvisioned({
+      sendingInboxId: f.sendingInboxId,
+      externalId: email,
+    });
+    const identity = await owner.query<{ identity_revision: string }>(
+      "select identity_revision::text from app.sending_inboxes where id=$1",
+      [f.sendingInboxId],
+    );
+    assert.equal(identity.rows.length, 1);
+    assert.equal(
+      await worker.recordSendingMailboxIdentityObservation({
+        sendingInboxId: f.sendingInboxId,
+        identityRevision: identity.rows[0]!.identity_revision,
+        providerMappingId: mapping.providerMappingId,
+        email,
+        firstName: "Synthetic",
+        lastName: "Sender",
+        observedAt: time.now(),
+      }),
+      "verified",
+    );
     const initialGates = await owner.query<{
       crustTokenGates: number;
       enrichmentGates: number;

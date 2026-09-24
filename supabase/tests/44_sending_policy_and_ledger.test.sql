@@ -43,7 +43,7 @@ select is(
 
 select ok(
   (select send_time_zone = 'America/Chicago' and send_weekdays = '{1,2,3,4,5}'::smallint[]
-     and window_start_minute = 480 and window_end_minute = 960
+     and window_start_minute = 480 and window_end_minute = 1140
      and ramp_start = 10 and ramp_increment = 4 and ramp_restart_days = 7
      and release_interval_minutes = 30 and bounce_rate_halt = 0.0200
      and complaint_rate_halt = 0.0010 and rate_minimum_sends = 50

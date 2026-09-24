@@ -360,6 +360,19 @@ describe("the send handler", () => {
     ).toEqual({ outcome: "applied" });
   });
 
+  it("retries a stable-ID send while its Triage reply receipt is unresolved", async () => {
+    const fake = store({ sendOutcome: "triage_reply_pending" });
+    expect(
+      await createSendConfirmationHandler({ store: fake.port }).applyMatched(
+        context(),
+      ),
+    ).toEqual({
+      errorCode: "sending_triage_reply_pending",
+      outcome: "rejected",
+      permanent: false,
+    });
+  });
+
   it.each(["attribution_conflict", "observation_mismatch"] as const)(
     "dead-letters on %s rather than retrying into the same disagreement",
     async (sendOutcome) => {
