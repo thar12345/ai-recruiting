@@ -13,6 +13,7 @@ import {
   runWorkflowRuntimeIntegrationChild,
   waitForAvailableLocalPorts,
   waitForCompletedRun,
+  verifyDispatchRun,
   WorkflowRuntimeCheckFailure,
   workflowRuntimeFunctionCount,
   workflowRuntimeExpectedFunctions,
@@ -339,6 +340,47 @@ test("a fully projected wrong result is returned without another poll", async ()
   assert.deepEqual(output, { probed: 1, observed: 0 });
   assert.equal(reads, 1);
   assert.equal(waits, 0);
+});
+
+test("an explicit dispatch run may publish zero after the scheduled run wins", async () => {
+  const reads: string[] = [];
+  await verifyDispatchRun("synthetic-dispatch-run", {
+    now: () => 0,
+    read: (runId) => {
+      reads.push(runId);
+      return {
+        data: {
+          status: "COMPLETED",
+          app: { id: "provena-workflows" },
+          function: { id: "dispatch-outbox-v1" },
+          output: { publishedCount: 0 },
+        },
+      };
+    },
+    wait: async () => {
+      throw new Error("a completed dispatch must not be polled again");
+    },
+  });
+  assert.deepEqual(reads, ["synthetic-dispatch-run"]);
+});
+
+test("an invalid dispatch count remains a smoke failure", async () => {
+  await assert.rejects(
+    verifyDispatchRun("synthetic-dispatch-run", {
+      now: () => 0,
+      read: () => ({
+        data: {
+          status: "COMPLETED",
+          app: { id: "provena-workflows" },
+          function: { id: "dispatch-outbox-v1" },
+          output: { publishedCount: -1 },
+        },
+      }),
+      wait: async () => undefined,
+    }),
+    (error: unknown) =>
+      error instanceof Error && smokeFailure.test(error.message),
+  );
 });
 
 test("missing final output exhausts the original deadline", async () => {
