@@ -1,6 +1,6 @@
 # Slack integration progress
 
-## 2026-09-24 04:27 UTC — HG-2 withdrawal and bot-removal checks
+## 2026-09-24 04:38 UTC — HG-2 builder run passed; rig reset
 
 - Thar Test pressed Approve intro on the first synthetic card. Slack
   displayed the specified SL22 temporary refusal, and the isolated
@@ -14,17 +14,28 @@
   `#provena-warp-hg2` and removed the Provena app through Slack's
   explicit app menu. Company OS7 reads “Provena's bot was removed from
   the channel.” Submitted the long-thread synthetic Casey while the
-  bot was absent. Triage holds the card and names `bot not in channel`;
-  one `slack_channel_unhealthy` task exists. The reviewed contract
+  bot was absent. Triage held the card and named `bot not in channel`;
+  one `slack_channel_unhealthy` task opened. The reviewed contract
   holds a known-unhealthy channel before a post attempt, so no
   `submission_delivery_failed` task is expected here. The separate
   definite-refusal path produces OS17 and that submission task.
   The bot was restored; the channel returned to Connected and Casey's
   held card posted automatically. Triage OS18 links to its Slack root.
   Slack shows “No LinkedIn on file” and three transcript replies,
-  including “(continued, 2 of 3)” and “(continued, 3 of 3).” The
-  provider-free definite-refusal assertion and PRO-282 gate record
-  remain before HG-2 closes.
+  including “(continued, 2 of 3)” and “(continued, 3 of 3).”
+- A separate live refusal while the channel was still recorded
+  healthy reached OS17 with `bot not in channel` and one
+  `submission_delivery_failed` task. Restoring the bot and Retry
+  posted the same Submission attempt and completed both failure
+  tasks. The Role Outreach Members rows showed OS30. The focused
+  known-unhealthy hold/wake regression passed private 253-migration
+  replay and 41/41 pgTAP assertions after independent review.
+- [PRO-282](https://linear.app/provena-os/issue/PRO-282/hg-2-human-gate-2-submit-see-the-card-withdraw-break-delivery)
+  now records the complete builder run and corrects its two distinct
+  bot-removal paths. Jordan's latest card was withdrawn, leaving
+  Submit available in Triage with the private channel Connected for
+  the owner's step-1 walkthrough. Hosted Slack remains off; no real
+  candidate or client was put on a card.
 - #579 inherited #578's reviewed repair as `58e7084f69ff45af7959707bc20ae71e43c5b128`,
   passed independent review and full pinned Node24 check, and pushed
   for fresh CI. #572 Verify browser remains the first merge gate;

@@ -7,7 +7,7 @@ you cannot open), the exact state of the code, every open PR, what to do next,
 and the rules you must work under. Read it top to bottom once before touching
 anything.
 
-### Live checkpoint — 2026-09-24 04:27 UTC
+### Live checkpoint — 2026-09-24 04:38 UTC
 
 HG-2 passed Thar Test's first card/button refusal, withdraw and
 resubmit checks. The Approve intro click returned the specified SL22
@@ -17,8 +17,8 @@ resubmission created a distinct second Slack root and Triage OS18
 points to it. The owner-controlled work account joined the private
 test channel, then the Provena app was explicitly removed in Slack.
 Provena Company OS7 names the absent bot. The long-thread synthetic
-Casey was submitted while it was absent; Triage holds the card with
-`bot not in channel`, and one channel-unhealthy task exists. The
+Casey was submitted while it was absent; Triage held the card with
+`bot not in channel`, and one channel-unhealthy task opened. The
 `submission_delivery_failed` task did not appear.
 The reviewed contract holds without a post attempt once OS7 is
 known: only `slack_channel_unhealthy` is expected. A distinct
@@ -27,10 +27,19 @@ and `submission_delivery_failed`; a private pgTAP regression covers
 the known-unhealthy path. The bot was restored; Provena reobserved
 the channel as Connected and automatically posted Casey's held card.
 Triage OS18 links to its root, and the Slack thread has three replies,
-including “(continued, 2 of 3)” and “(continued, 3 of 3).” Finish the
-provider-free definite-refusal assertion, record HG-2 in PRO-282 and
-leave the rig at step 1 for the owner. Hosted Slack remains off; no
-real candidate or client was put on a card.
+including “(continued, 2 of 3)” and “(continued, 3 of 3).” The
+separate definite-refusal branch also passed against Slack: the bot
+was removed while the stored channel was healthy, a third synthetic
+Jordan attempt reached OS17 with `bot not in channel`, and exactly
+one `submission_delivery_failed` task opened. Restoring the bot and
+pressing Retry posted the same attempt (no duplicate Submission) and
+completed both the submission and channel tasks. The Role Outreach
+Members rows showed OS30. [PRO-282](https://linear.app/provena-os/issue/PRO-282/hg-2-human-gate-2-submit-see-the-card-withdraw-break-delivery)
+records the builder gate; its checklist now distinguishes the two
+failure paths. Jordan's latest card was withdrawn and Triage shows
+Submit again, leaving the connected private rig at step 1 for the
+owner's walkthrough. Hosted Slack remains off; no real candidate or
+client was put on a card.
 
 #579 inherited #578's reviewed repair as
 `58e7084f69ff45af7959707bc20ae71e43c5b128`, passed independent
