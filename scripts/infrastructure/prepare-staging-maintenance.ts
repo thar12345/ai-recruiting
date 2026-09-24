@@ -60,10 +60,12 @@ async function readSource(url: string): Promise<SourceState> {
   await client.connect();
   try {
     await client.query("begin isolation level repeatable read read only");
+    await client.query("set local role provena_migrator");
     const state = await client.query<{
       current_revision: string;
       minimum_runtime_revision: string;
     }>("select * from private.current_schema_state()");
+    await client.query("reset role");
     const versions = await client.query<{ version: string }>(
       "select version from supabase_migrations.schema_migrations order by version",
     );

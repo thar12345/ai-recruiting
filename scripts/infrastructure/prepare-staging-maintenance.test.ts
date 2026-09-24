@@ -400,3 +400,14 @@ test("manual workflow shares the release lock, demands exact main CI and Databas
     assert.equal(result.status === 0, allowed);
   }
 });
+
+test("reads protected schema state as the migrator before returning to the direct role", () => {
+  const source = readFileSync(
+    new URL("./prepare-staging-maintenance.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /set local role provena_migrator[\s\S]*private[.]current_schema_state\(\)[\s\S]*reset role[\s\S]*supabase_migrations[.]schema_migrations/u,
+  );
+});
