@@ -77,6 +77,43 @@ export const syntheticFindCompaniesResponse = Object.freeze({
   total_count: 4_753,
 });
 
+/**
+ * PRO-299 (P0b). A third row whose `basic_info.name` fails the filter-value
+ * literal rule (shaped after the real 2026-09-25 production case, Crustdata
+ * company 1257933), alongside the same two clean rows above. This generic
+ * Company Search projection has no opinion about the literal rule -- see
+ * `company-cohort-search.test.ts`'s own regression proof that it keeps this
+ * row -- the drop belongs to `apps/workflows/src/lib/sourcing-chat-find-companies.ts`'s
+ * `toModelCompany` alone.
+ */
+export const syntheticFindCompaniesResponseWithPipeNamedRow = Object.freeze({
+  companies: Object.freeze([
+    ...syntheticFindCompaniesResponse.companies,
+    Object.freeze({
+      basic_info: Object.freeze({
+        name: "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts",
+      }),
+      crustdata_company_id: 900_411,
+      funding: Object.freeze({
+        last_fundraise_date: "2026-01-15",
+        last_round_type: "seed",
+      }),
+      headcount: Object.freeze({
+        growth_percent: Object.freeze({
+          "1m": 8,
+          "3m": 25,
+          "6m": 60,
+          "12m": 150,
+        }),
+        total: 45,
+      }),
+      revenue: Object.freeze({ acquisition_status: "" }),
+    }),
+  ]),
+  next_cursor: null,
+  total_count: 4_753,
+});
+
 export const syntheticFindCompaniesInvestorFilteredResponse = Object.freeze({
   companies: Object.freeze([
     Object.freeze({

@@ -1988,6 +1988,111 @@
           "sort": "stable"
         }
       }
+    },
+    {
+      "id": "pipe_named_company_dropped",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "Find engineers from fast-growing AI startups",
+      "recordedToolRounds": [
+        {
+          "tool": "find_companies",
+          "calls": [
+            {
+              "filters": [
+                {
+                  "field": "headcount",
+                  "max": "500",
+                  "min": "20",
+                  "values": null
+                },
+                {
+                  "field": "headcount_growth_12m",
+                  "max": null,
+                  "min": "100",
+                  "values": null
+                }
+              ],
+              "limit": 15
+            }
+          ],
+          "results": [
+            {
+              "companies": [
+                {
+                  "companyId": 900411,
+                  "name": "Synthetic Signal Co",
+                  "headcount": 80,
+                  "growth3mPercent": 35,
+                  "growth6mPercent": 95,
+                  "growth12mPercent": 210,
+                  "lastFundingRoundType": "series_a",
+                  "lastFundraiseOn": "2026-02-10",
+                  "acquisitionStatus": null
+                },
+                {
+                  "companyId": 900412,
+                  "name": "Synthetic Beacon Co",
+                  "headcount": 200,
+                  "growth3mPercent": 28,
+                  "growth6mPercent": 80,
+                  "growth12mPercent": 175,
+                  "lastFundingRoundType": "series_b",
+                  "lastFundraiseOn": "2025-10-05",
+                  "acquisitionStatus": null
+                },
+                {
+                  "companyId": 900413,
+                  "name": "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts",
+                  "headcount": 45,
+                  "growth3mPercent": 25,
+                  "growth6mPercent": 60,
+                  "growth12mPercent": 150,
+                  "lastFundingRoundType": "seed",
+                  "lastFundraiseOn": "2026-01-15",
+                  "acquisitionStatus": null
+                }
+              ],
+              "totalCount": 312
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Defined high-growth as 20-500 employees with at least 100% year-over-year headcount growth.",
+          "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts could not be used as a filter value, so it was left out."
+        ],
+        "reply": "I found companies with 20-500 employees and at least 100% headcount growth over the last 12 months, then searched for engineers at them: Synthetic Signal Co, Synthetic Beacon Co. One company's name could not be used as a filter value, so it was left out.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_title",
+              "mode": "include",
+              "values": ["Engineer"],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            },
+            {
+              "field": "current_company",
+              "mode": "include",
+              "values": ["Synthetic Signal Co", "Synthetic Beacon Co"],
+              "companyIds": [900411, 900412],
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
     }
   ]
 }

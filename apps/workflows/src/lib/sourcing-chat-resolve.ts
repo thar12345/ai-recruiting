@@ -54,6 +54,7 @@ export function createSourcingChatResolve(
         outcome: "answered" as const,
         results: outcome.value.map((entry) =>
           Object.freeze({
+            droppedCount: entry.droppedCount,
             matches: entry.matches,
             query: entry.query,
           }),

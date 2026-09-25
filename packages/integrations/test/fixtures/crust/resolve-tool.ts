@@ -153,6 +153,79 @@ export const syntheticCompanyIdentifyResponseWithNamelessMatch = Object.freeze([
   }),
 ]);
 
+/**
+ * PRO-299 (P0b). One query whose four candidates -- shaped after the real
+ * 2026-09-25 production case (Crustdata company 1257933, named
+ * `"Zerocoder | All top AI models in one place l AI Academy l AI Experts"`,
+ * with an invented id and name here) -- exercise the top-three-by-confidence
+ * slice and the filter-value literal drop together: a pipe-named match at
+ * 0.95 (top-ranked), two clean matches at 0.9 and 0.85, and a second
+ * pipe-named match at 0.55 (below the 0.8 floor, so it never reaches the
+ * top-three slice at all). The floor -> sort -> top-three pipeline keeps
+ * only the three highest-confidence matches (0.95, 0.9, 0.85); the literal
+ * drop then removes the 0.95 pipe-named one from that slice without
+ * promoting the fourth (floor-excluded) candidate, so exactly the two clean
+ * matches survive and `droppedCount` is 1, not 2.
+ */
+export const syntheticCompanyIdentifyResponseWithPipeNamedMatch = Object.freeze(
+  [
+    Object.freeze({
+      matched_on: "Synthetic Zerocoder",
+      match_type: "name",
+      matches: Object.freeze([
+        Object.freeze({
+          confidence_score: 0.95,
+          company_data: Object.freeze({
+            crustdata_company_id: 900_601,
+            basic_info: Object.freeze({
+              name: "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts",
+              crustdata_company_id: 900_601,
+              primary_domain: "syntheticzerocoder.example",
+              industries: Object.freeze(["Software"]),
+            }),
+          }),
+        }),
+        Object.freeze({
+          confidence_score: 0.9,
+          company_data: Object.freeze({
+            crustdata_company_id: 900_602,
+            basic_info: Object.freeze({
+              name: "Synthetic Clean Co",
+              crustdata_company_id: 900_602,
+              primary_domain: "syntheticclean.example",
+              industries: Object.freeze(["Software"]),
+            }),
+          }),
+        }),
+        Object.freeze({
+          confidence_score: 0.85,
+          company_data: Object.freeze({
+            crustdata_company_id: 900_603,
+            basic_info: Object.freeze({
+              name: "Synthetic Steady Co",
+              crustdata_company_id: 900_603,
+              primary_domain: "syntheticsteady.example",
+              industries: Object.freeze(["Software"]),
+            }),
+          }),
+        }),
+        Object.freeze({
+          confidence_score: 0.55,
+          company_data: Object.freeze({
+            crustdata_company_id: 900_604,
+            basic_info: Object.freeze({
+              name: "Synthetic Below Floor | Should Never Ground",
+              crustdata_company_id: 900_604,
+              primary_domain: "syntheticbelowfloor.example",
+              industries: Object.freeze(["Software"]),
+            }),
+          }),
+        }),
+      ]),
+    }),
+  ],
+);
+
 export const syntheticTitleAutocompleteResponse = Object.freeze([
   "Head of Engineering",
   "Head of Engineering Operations",

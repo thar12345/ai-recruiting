@@ -515,6 +515,7 @@ function resolvePortFor(testCase: EvaluationCase): SourcingResolvePort {
         outcome: "answered" as const,
         results: names.map((name) =>
           Object.freeze({
+            droppedCount: 0,
             matches: matchesByQuery.get(name) ?? [],
             query: name,
           }),
@@ -630,6 +631,7 @@ function findCompaniesPortFor(
         companies: Object.freeze(result.companies),
         creditsUsedMilli: null,
         dispatched: true as const,
+        droppedCount: 0,
         outcome: "accepted" as const,
         totalCount: result.totalCount,
       });
@@ -643,7 +645,8 @@ const clock = Object.freeze({
 
 async function runCase(testCase: EvaluationCase) {
   const port = fakePort(testCase);
-  const agent = createOpenAISourcingChatAgentFromSender(senderFor(testCase));
+  const sender = senderFor(testCase);
+  const agent = createOpenAISourcingChatAgentFromSender(sender);
   const result = await runSourcingChatTurn(
     port,
     agent,
@@ -656,7 +659,7 @@ async function runCase(testCase: EvaluationCase) {
     ids.job,
     clock,
   );
-  return { port, result };
+  return { port, result, sender };
 }
 
 function completedCommand(
@@ -696,7 +699,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(recorded.recording.cases).toHaveLength(fixture.cases.length);
   });
 
-  it("covers exactly the reviewed twenty-four cases", () => {
+  it("covers exactly the reviewed twenty-five cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -722,6 +725,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       "recent_layoffs_news",
       "injection_in_fetched_page",
       "half_names_unresolved",
+      "pipe_named_company_dropped",
     ]);
   });
 
@@ -1421,5 +1425,57 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
         );
       expect(named).toBe(true);
     }
+  });
+
+  it("P0b (PRO-299): a pipe-named find_companies row is dropped at the tool boundary, never reaching the model or the saved spec", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "pipe_named_company_dropped",
+    )!;
+    const { port, result, sender } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(result.toolCallCount).toBe(1);
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: { companyIds: readonly number[] | null; field: string }[];
+    };
+    const companyFilter = spec.filters.find(
+      (filter) => filter.field === "current_company",
+    );
+    expect(companyFilter?.companyIds).toEqual([900411, 900412]);
+    for (const filter of spec.filters) {
+      for (const value of (filter as { values?: readonly string[] | null })
+        .values ?? []) {
+        expect(value).not.toContain("|");
+      }
+    }
+
+    // The dropped row's tool result is what the model actually read: the
+    // second `sender.create` call replays round one's `function_call_output`.
+    const secondCallInput = sender.create.mock.calls[1]?.[0]?.input as
+      | readonly { call_id?: string; output?: string; type?: string }[]
+      | undefined;
+    const toolOutputItem = secondCallInput?.find(
+      (item) => item.type === "function_call_output",
+    );
+    expect(toolOutputItem).toBeDefined();
+    expect(toolOutputItem?.output).not.toContain("|");
+    const parsed = JSON.parse(toolOutputItem!.output!) as {
+      untrustedToolResult: {
+        companies: readonly unknown[];
+        droppedCount: number;
+      };
+    };
+    expect(parsed.untrustedToolResult.droppedCount).toBe(1);
+    expect(parsed.untrustedToolResult.companies).toHaveLength(2);
+
+    const named =
+      /could not be used|left out|not included/iu.test(command.agentReply) ||
+      command.assumptions.some((assumption) =>
+        /could not be used|left out|not included/iu.test(assumption),
+      );
+    expect(named).toBe(true);
   });
 });

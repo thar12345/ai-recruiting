@@ -47,6 +47,7 @@ export class FakeSourcingResolve implements SourcingResolvePort {
           >
         )[name];
         return Object.freeze({
+          droppedCount: 0,
           matches:
             known === undefined
               ? []

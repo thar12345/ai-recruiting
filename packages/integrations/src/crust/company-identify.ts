@@ -98,7 +98,12 @@ type IdentifyMatch = z.infer<typeof identifyMatchSchema>;
 /** A nameless match can never ground a company -- F8 overwrites the filter
  * value with the provider's own canonical name -- so it is dropped here
  * regardless of its confidence score, before the floor and top-three rules
- * ever see it. */
+ * ever see it, and it is never counted in `droppedCount` (a provider data
+ * gap, never an offerable row the tool boundary is turning away). A named
+ * match that fails the filter-value literal rule is a separate, counted
+ * drop applied after the top-three slice below -- see
+ * `packages/application/src/sourcing-chat-tools.ts`'s
+ * `withoutUngroundableNames` for the shared rationale (PRO-299). */
 function usableMatchName(match: IdentifyMatch): string | null {
   const name = match.company_data.basic_info.name;
   return typeof name === "string" && name.length > 0 ? name : null;
@@ -123,6 +128,13 @@ export type CrustCompanyIdentifyMatch = Readonly<{
 }>;
 
 export type CrustCompanyIdentifyResult = Readonly<{
+  /** How many of the top-three-by-confidence candidates this query's own
+   * result dropped for failing the filter-value literal rule (PRO-299),
+   * counted here and never promoted from a fourth-ranked candidate -- the
+   * answer is the same minus the offending row, never a weaker one. A
+   * nameless match (see `usableMatchName`) is dropped earlier and stays
+   * uncounted. */
+  droppedCount: number;
   matches: readonly CrustCompanyIdentifyMatch[];
   query: string;
 }>;
@@ -172,10 +184,23 @@ export function parseCrustCompanyIdentifyResponse(
           right.match.confidence_score - left.match.confidence_score,
       )
       .slice(0, crustCompanyIdentifyMatchesPerQuery);
+    // PRO-299: a top-three candidate whose canonical name fails the
+    // filter-value literal rule is dropped and counted here, never rewritten
+    // and never promoted from a fourth-ranked candidate -- see
+    // `usableMatchName`'s comment and
+    // `packages/application/src/sourcing-chat-tools.ts`'s
+    // `withoutUngroundableNames` for the shared rationale.
+    let droppedCount = 0;
+    const groundable = candidates.filter(({ matchName }) => {
+      if (isCanonicalWireLiteral(matchName)) return true;
+      droppedCount += 1;
+      return false;
+    });
     results.push(
       Object.freeze({
+        droppedCount,
         matches: Object.freeze(
-          candidates.map(({ match, matchName }) =>
+          groundable.map(({ match, matchName }) =>
             Object.freeze({
               companyId: match.company_data.crustdata_company_id,
               confidence: match.confidence_score,

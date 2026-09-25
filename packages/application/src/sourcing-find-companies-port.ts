@@ -52,6 +52,12 @@ export type SourcingFindCompaniesOutcome =
   | Readonly<{
       companies: readonly SourcingFindCompaniesCompany[];
       creditsUsedMilli: number | null;
+      /** How many returned rows the adapter itself dropped for a name that
+       * fails the filter-value literal rule (PRO-299) -- never rewritten,
+       * because a `past_company`/`current_company` exclude filter compiles
+       * to `company_name not_in` on the exact grounded string, so an edited
+       * name would silently stop excluding the real company. */
+      droppedCount: number;
       dispatched: true;
       outcome: "accepted";
       totalCount: number | null;

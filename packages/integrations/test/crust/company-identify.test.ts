@@ -11,6 +11,7 @@ import {
 import {
   syntheticCompanyIdentifyResponse,
   syntheticCompanyIdentifyResponseWithNamelessMatch,
+  syntheticCompanyIdentifyResponseWithPipeNamedMatch,
 } from "../fixtures/crust/resolve-tool.ts";
 
 const context = () =>
@@ -66,6 +67,7 @@ describe("Crust company identify", () => {
       outcome: "accepted",
       value: [
         {
+          droppedCount: 0,
           query: "Synthetic Fintech Co",
           matches: [
             {
@@ -77,6 +79,7 @@ describe("Crust company identify", () => {
           ],
         },
         {
+          droppedCount: 0,
           query: "Synthetic Robotics Inc",
           matches: [
             {
@@ -90,7 +93,11 @@ describe("Crust company identify", () => {
         // The nonsense name's only candidate sat at confidence 0.6, below
         // the 0.8 floor: the provider never says "no match" itself, so this
         // is the adapter's own decision -- an empty match list.
-        { query: "Zzz Unresolvable Synthetic Name", matches: [] },
+        {
+          droppedCount: 0,
+          query: "Zzz Unresolvable Synthetic Name",
+          matches: [],
+        },
       ],
     });
   });
@@ -153,6 +160,7 @@ describe("Crust company identify", () => {
       ok: true,
       value: [
         {
+          droppedCount: 0,
           query: "Synthetic Nameless Co",
           matches: [
             {
@@ -160,6 +168,37 @@ describe("Crust company identify", () => {
               confidence: 0.9,
               domain: "syntheticsurvivor.example",
               name: "Synthetic Nameless Survivor",
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("drops a top-three match whose name fails the wire-literal rule, counts it, and never backfills from below (PRO-299)", () => {
+    expect(
+      parseCrustCompanyIdentifyResponse(
+        syntheticCompanyIdentifyResponseWithPipeNamedMatch,
+        ["Synthetic Zerocoder"],
+      ),
+    ).toEqual({
+      ok: true,
+      value: [
+        {
+          droppedCount: 1,
+          query: "Synthetic Zerocoder",
+          matches: [
+            {
+              companyId: 900_602,
+              confidence: 0.9,
+              domain: "syntheticclean.example",
+              name: "Synthetic Clean Co",
+            },
+            {
+              companyId: 900_603,
+              confidence: 0.85,
+              domain: "syntheticsteady.example",
+              name: "Synthetic Steady Co",
             },
           ],
         },

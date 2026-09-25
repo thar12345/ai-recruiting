@@ -685,6 +685,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
         outcome: "answered",
         results: [
           {
+            droppedCount: 0,
             matches: [
               {
                 companyId: 101,
@@ -808,6 +809,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
             outcome: "answered",
             results: [
               {
+                droppedCount: 0,
                 matches: [
                   {
                     companyId: 101,
@@ -1092,6 +1094,161 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     expect(staleDatabase.completeSourcingChatTurn).not.toHaveBeenCalled();
     expect(staleDatabase.failSourcingChatTurn).not.toHaveBeenCalled();
   });
+
+  describe("a match whose canonical name fails the filter-value literal rule is never grounded (PRO-299)", () => {
+    // Shaped after the real 2026-09-25 production case (Crustdata company
+    // 1257933, `"Zerocoder | All top AI models in one place l AI Academy l
+    // AI Experts"`) with an invented id and name.
+    const pipeNamedMatch = Object.freeze({
+      companyId: 1_257_933,
+      confidence: 0.9,
+      domain: null,
+      name: "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts",
+    });
+
+    function resolvePortWithPipeMatch(): SourcingResolvePort {
+      return resolvePort({
+        resolveCompanies: vi.fn().mockResolvedValue({
+          outcome: "answered",
+          results: [
+            {
+              droppedCount: 0,
+              matches: [
+                {
+                  companyId: 101,
+                  confidence: 0.97,
+                  domain: "ramp.com",
+                  name: "Ramp",
+                },
+                pipeNamedMatch,
+              ],
+              query: "Ramp",
+            },
+          ],
+        }),
+      });
+    }
+
+    it("completes with the pipe-named match absent when the agent uses only the groundable id", async () => {
+      const database = port();
+      const result = await runSourcingChatTurn(
+        database,
+        toolUsingAgent(specWithToolGroundedId),
+        {
+          explore: unavailableSourcingExploreValues,
+          findCompanies: unavailableSourcingFindCompanies,
+          preview: unavailableSourcingPeoplePreview,
+          resolve: resolvePortWithPipeMatch(),
+        },
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("completed");
+      expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+      expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          spec: expect.objectContaining({
+            filters: [
+              expect.objectContaining({ companyIds: [101], values: ["Ramp"] }),
+            ],
+          }),
+        }),
+      );
+    });
+
+    it("refuses the dropped id as spec_company_ungrounded, never spec_regrounded_invalid, when the agent still uses it with a placeholder value", async () => {
+      const database = port();
+      const specWithDroppedId = Object.freeze({
+        ...specWithToolGroundedId,
+        filters: Object.freeze([
+          Object.freeze({
+            ...specWithToolGroundedId.filters[0],
+            companyIds: Object.freeze([101, 1_257_933]),
+            values: Object.freeze(["Ramp", "zerocoder (placeholder)"]),
+          }),
+        ]),
+      });
+      const result = await runSourcingChatTurn(
+        database,
+        toolUsingAgent(specWithDroppedId),
+        {
+          explore: unavailableSourcingExploreValues,
+          findCompanies: unavailableSourcingFindCompanies,
+          preview: unavailableSourcingPeoplePreview,
+          resolve: resolvePortWithPipeMatch(),
+        },
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("failed");
+      expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+      expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: "sourcing_chat_output_invalid",
+          errorDetail: {
+            companyIds: [1_257_933],
+            reason: "spec_company_ungrounded",
+          },
+        }),
+      );
+    });
+
+    // Deviates from the plan's stated expectation of `spec_company_ungrounded`
+    // here: verified directly against `fillGroundedSourcingSpecCompanyNames`
+    // and `sourcingSearchSpecSchema` that an ungrounded id's `values` stays
+    // `null` (nothing can fill it) and the "company" field type's own schema
+    // rule requires a non-null `values` array whenever `companyIds` is
+    // non-empty, so this still fails the *first* parse -- exactly as an
+    // ungrounded id with null values already did before this fix (see
+    // "still refuses an ungrounded id carrying null values" above). The
+    // regression this fix actually closes is that a *grounded* pipe name used
+    // to reach that same first parse and fail it for a different reason (the
+    // literal itself, not a missing array) -- see the completion test above,
+    // which proves the pipe name is never grounded at all.
+    it("still refuses the dropped id carrying null values as spec_schema_invalid, since nothing can fill a name for an id that was never grounded", async () => {
+      const database = port();
+      const specWithDroppedIdNullValues = Object.freeze({
+        filters: Object.freeze([
+          Object.freeze({
+            companyIds: Object.freeze([1_257_933]),
+            field: "current_company",
+            max: null,
+            min: null,
+            mode: "include",
+            radiusKm: null,
+            values: null,
+          }),
+        ]),
+        ranking: Object.freeze([]),
+        sort: "stable",
+      });
+      const result = await runSourcingChatTurn(
+        database,
+        toolUsingAgent(specWithDroppedIdNullValues),
+        {
+          explore: unavailableSourcingExploreValues,
+          findCompanies: unavailableSourcingFindCompanies,
+          preview: unavailableSourcingPeoplePreview,
+          resolve: resolvePortWithPipeMatch(),
+        },
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("failed");
+      expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+      expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: "sourcing_chat_output_invalid",
+          errorDetail: expect.objectContaining({
+            reason: "spec_schema_invalid",
+          }),
+        }),
+      );
+    });
+  });
 });
 
 describe("the find_companies tool's grounding check (F11, PRO-261)", () => {
@@ -1134,6 +1291,7 @@ describe("the find_companies tool's grounding check (F11, PRO-261)", () => {
         ],
         creditsUsedMilli: 60,
         dispatched: true,
+        droppedCount: 0,
         outcome: "accepted",
         totalCount: 4_753,
       }),

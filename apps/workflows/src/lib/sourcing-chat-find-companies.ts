@@ -8,6 +8,7 @@ import {
   type SourcingFindCompaniesPort,
   type SourcingFindCompaniesRequest,
 } from "@provena/application";
+import { isCanonicalWireLiteral } from "@provena/contracts";
 import type { WorkflowsConfig } from "@provena/config/workflows";
 import {
   createCrustCompanyCohortSearch,
@@ -43,11 +44,20 @@ function basisPointsToPercent(basisPoints: number | null): number | null {
 
 /** Drops a row with no name -- the model-facing `companyId`/`name` pair is
  * what grounds a spec's `companyIds`, and a nameless row cannot be shown to
- * the Member as a removable chip. */
+ * the Member as a removable chip -- uncounted, a provider data gap rather
+ * than a row this tool boundary is turning away. A named row whose canonical
+ * name fails the filter-value literal rule is dropped too, but counted
+ * (PRO-299): a `past_company`/`current_company` exclude filter compiles to
+ * `company_name not_in` on the exact grounded string, so this name is never
+ * rewritten to fit -- see
+ * `packages/application/src/sourcing-chat-tools.ts`'s
+ * `withoutUngroundableNames` for the shared rationale. The caller
+ * distinguishes the two only to decide what counts toward `droppedCount`. */
 function toModelCompany(
   observation: CrustCompanyCohortObservation,
 ): SourcingFindCompaniesCompany | null {
   if (observation.companyName === null) return null;
+  if (!isCanonicalWireLiteral(observation.companyName)) return null;
   return Object.freeze({
     acquisitionStatus: observation.acquisitionStatus,
     companyId: observation.providerCompanyId,
@@ -63,6 +73,12 @@ function toModelCompany(
 
 export function createSourcingChatFindCompanies(
   config: Pick<WorkflowsConfig, "crustDataApiKey">,
+  // Defaulted so the sole caller (`apps/workflows/src/app/api/inngest/route.ts`)
+  // is unchanged, and a test can stub `fetchApi` -- precedent:
+  // `crust-account-discovery.ts`.
+  dependencies: Readonly<{ fetchApi: typeof fetch }> = Object.freeze({
+    fetchApi: fetch,
+  }),
 ): SourcingFindCompaniesPort {
   if (config.crustDataApiKey === undefined) {
     return unavailableSourcingFindCompanies;
@@ -70,7 +86,7 @@ export function createSourcingChatFindCompanies(
 
   const port = createCrustCompanyCohortSearch({
     apiKey: config.crustDataApiKey,
-    fetchApi: fetch,
+    fetchApi: dependencies.fetchApi,
   });
 
   return Object.freeze({
@@ -92,15 +108,24 @@ export function createSourcingChatFindCompanies(
       const creditsUsedMilli = outcome.metadata.creditsUsedMilli;
 
       if (outcome.outcome === "accepted") {
+        const companies: SourcingFindCompaniesCompany[] = [];
+        let droppedCount = 0;
+        for (const observation of outcome.value.observations) {
+          const company = toModelCompany(observation);
+          if (company !== null) {
+            companies.push(company);
+          } else if (observation.companyName !== null) {
+            // A nameless row is a provider data gap and stays uncounted; a
+            // named row dropped only for failing the filter-value literal
+            // rule counts toward `droppedCount` (PRO-299).
+            droppedCount += 1;
+          }
+        }
         return Object.freeze({
-          companies: Object.freeze(
-            outcome.value.observations.flatMap((observation) => {
-              const company = toModelCompany(observation);
-              return company === null ? [] : [company];
-            }),
-          ),
+          companies: Object.freeze(companies),
           creditsUsedMilli,
           dispatched: true as const,
+          droppedCount,
           outcome: "accepted" as const,
           totalCount: outcome.value.totalCount,
         });

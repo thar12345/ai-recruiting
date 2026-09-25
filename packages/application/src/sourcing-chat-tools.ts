@@ -51,6 +51,7 @@ import {
   sourcingChatToolMaximumPreviewsPerTurn,
   sourcingChatToolMaximumQueriesPerTurn,
   sourcingChatToolMaximumWebSearchesPerTurn,
+  isCanonicalWireLiteral,
   sourcingExplorableFieldKeys,
   sourcingSearchSpecSchema,
   type SourcingChatTurnPreview,
@@ -248,6 +249,38 @@ function boundedProgressDetail(names: readonly string[]): string {
 /** A tool result the model reads next round; never an instruction. */
 function toolResultText(body: unknown): string {
   return JSON.stringify({ untrustedToolResult: body });
+}
+
+/**
+ * PRO-299 (P0b): the authoritative guard against grounding a company name
+ * the filter-value schema will later refuse. `resolve` and `find_companies`
+ * both ground a returned company id's name into `groundedCompanies`, and
+ * `runSourcingChatTurn` copies that exact string into a filter's parallel
+ * `values` array -- so a name failing `isCanonicalWireLiteral` (the same
+ * rule `sourcingSearchSpecSchema` enforces) reached the model, got echoed
+ * back as a company id the agent could use, and then failed the *whole*
+ * turn as `spec_schema_invalid`/`spec_regrounded_invalid` once persisted
+ * (the 2026-09-25 production case: Crustdata company 1257933, named
+ * `"Zerocoder | All top AI models in one place l AI Academy l AI Experts"`).
+ * The fix is to drop such a row here, before it is ever grounded or shown to
+ * the model, and report how many were dropped so the model's reply can name
+ * the gap. This never rewrites a name: a `past_company`/`current_company`
+ * exclude filter compiles to `company_name not_in` on the exact grounded
+ * string, so an edited name would silently stop excluding the real company.
+ * The two Crust adapters (`company-identify.ts`,
+ * `sourcing-chat-find-companies.ts`) apply the same rule independently, so
+ * this is a backstop against a port that does not -- never the only guard.
+ */
+function withoutUngroundableNames<T extends Readonly<{ name: string }>>(
+  rows: readonly T[],
+): Readonly<{ droppedCount: number; kept: readonly T[] }> {
+  const kept: T[] = [];
+  let droppedCount = 0;
+  for (const row of rows) {
+    if (isCanonicalWireLiteral(row.name)) kept.push(row);
+    else droppedCount += 1;
+  }
+  return Object.freeze({ droppedCount, kept: Object.freeze(kept) });
 }
 
 /** Every non-null `companyIds` entry across a spec's filters and ranking
@@ -578,14 +611,17 @@ export function createSourcingChatToolExecutor(config: {
       if (outcome.outcome !== "answered") {
         return toolResultText({ status: "unavailable" });
       }
-      for (const result of outcome.results) {
-        for (const match of result.matches) {
+      const perQuery = outcome.results.map((result) => {
+        const { droppedCount, kept } = withoutUngroundableNames(result.matches);
+        for (const match of kept) {
           groundedCompanies.set(match.companyId, match.name);
         }
-      }
+        return { droppedCount: droppedCount + result.droppedCount, kept };
+      });
       return toolResultText({
-        results: outcome.results.map((result) => ({
-          matches: result.matches.map((match) => ({
+        results: outcome.results.map((result, index) => ({
+          droppedCount: perQuery[index]!.droppedCount,
+          matches: perQuery[index]!.kept.map((match) => ({
             companyId: match.companyId,
             confidence: match.confidence,
             domain: match.domain,
@@ -839,12 +875,13 @@ export function createSourcingChatToolExecutor(config: {
       return toolResultText({ status: "unavailable" });
     }
 
-    for (const company of outcome.companies) {
+    const { droppedCount, kept } = withoutUngroundableNames(outcome.companies);
+    for (const company of kept) {
       groundedCompanies.set(company.companyId, company.name);
     }
 
     return toolResultText({
-      companies: outcome.companies.map((company) => ({
+      companies: kept.map((company) => ({
         acquisitionStatus: company.acquisitionStatus,
         companyId: company.companyId,
         growth12mPercent: company.growth12mPercent,
@@ -855,6 +892,7 @@ export function createSourcingChatToolExecutor(config: {
         lastFundraiseOn: company.lastFundraiseOn,
         name: company.name,
       })),
+      droppedCount: droppedCount + outcome.droppedCount,
       totalCount: outcome.totalCount,
     });
   }

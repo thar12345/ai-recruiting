@@ -27,6 +27,7 @@ import {
   type SourcingRunSearchRequest,
 } from "@provena/application";
 import {
+  isCanonicalWireLiteral,
   sourcingFieldCatalogRow,
   sourcingSearchSpecSchema,
   type SourcingResolveKind,
@@ -113,7 +114,11 @@ export async function createLocalSourcingChatResolve(
       return Object.freeze({
         outcome: "answered" as const,
         results: outcome.value.map((entry) =>
-          Object.freeze({ matches: entry.matches, query: entry.query }),
+          Object.freeze({
+            droppedCount: entry.droppedCount,
+            matches: entry.matches,
+            query: entry.query,
+          }),
         ),
       });
     },
@@ -238,10 +243,21 @@ function basisPointsToPercent(basisPoints: number | null): number | null {
   return basisPoints === null ? null : basisPoints / 100;
 }
 
-function toModelCompany(
+/** Mirrors `apps/workflows/src/lib/sourcing-chat-find-companies.ts`'s own
+ * `toModelCompany` exactly (PRO-299): a nameless row is a provider data gap
+ * and stays uncounted, while a named row whose canonical name fails the
+ * filter-value literal rule is dropped too, but counted by the caller --
+ * never rewritten, since a `past_company`/`current_company` exclude filter
+ * compiles to `company_name not_in` on the exact grounded string. Exported
+ * for `sourcing-local-tools.test.ts`: this module's dynamic
+ * `@provena/integrations/crust` import trips `server-only` under
+ * `tsx --test`, so the test drives this pure function directly rather than
+ * the composed port. */
+export function toModelCompany(
   observation: CrustCompanyCohortObservation,
 ): SourcingFindCompaniesCompany | null {
   if (observation.companyName === null) return null;
+  if (!isCanonicalWireLiteral(observation.companyName)) return null;
   return Object.freeze({
     acquisitionStatus: observation.acquisitionStatus,
     companyId: observation.providerCompanyId,
@@ -284,15 +300,21 @@ export async function createLocalSourcingChatFindCompanies(
       const outcome = await port.searchCompanyCohort(wireRequest, context);
       const creditsUsedMilli = outcome.metadata.creditsUsedMilli;
       if (outcome.outcome === "accepted") {
+        const companies: SourcingFindCompaniesCompany[] = [];
+        let droppedCount = 0;
+        for (const observation of outcome.value.observations) {
+          const company = toModelCompany(observation);
+          if (company !== null) {
+            companies.push(company);
+          } else if (observation.companyName !== null) {
+            droppedCount += 1;
+          }
+        }
         return Object.freeze({
-          companies: Object.freeze(
-            outcome.value.observations.flatMap((observation) => {
-              const company = toModelCompany(observation);
-              return company === null ? [] : [company];
-            }),
-          ),
+          companies: Object.freeze(companies),
           creditsUsedMilli,
           dispatched: true as const,
+          droppedCount,
           outcome: "accepted" as const,
           totalCount: outcome.value.totalCount,
         });
