@@ -742,7 +742,9 @@
             "tenure_stability": "Stays at companies",
             "experience_fit": "Experience fits",
             "school_set": "Attended one of these schools",
-            "job_change_recency": "Changed jobs recently"
+            "job_change_recency": "Changed jobs recently",
+            "promoted_into_current_role": "Promoted into current role",
+            "named_company_experience": "Experience at a named company"
           },
           "rankingListLabel": "Ranking criteria",
           "rankingEmpty": "No ranking criteria yet.",
