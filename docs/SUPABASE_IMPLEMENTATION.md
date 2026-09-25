@@ -430,15 +430,16 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260925033256`. The worker runtime minimum is
-`20260925033256`, because the sourcing chat failure-diagnostics revision
-reshapes `fail_sourcing_chat_turn` and the worker's own repository adapter
-always calls its widened form; the web minimum is
-`20260924060000`, because the web reads PRO-297's filtered sourcing results
-(`20260924050000`) and posts the reviewed activation time zone
-(`20260924060000`) and no web code depends on any later sourcing chat
-revision, while the database
-compatibility floor is `20260923073824` for active Sourcing contracts. The `20260923200000` migration changes the lasting weekday sending window to
+The combined checked head is `20260925120000`. The worker and web runtime
+minimums, and the database compatibility floor, are all `20260925120000`,
+because the checklist-bands revision (S1, PRO-300) reshapes
+`claim_sourcing_chat_turn`'s own return shape (a new `reasoning_effort`
+column and `schema_version` 3) and `load_sourcing_run_results_filtered_page`'s
+row and run keys (`band`, `checklistEvidence`, `displayedScore`, `kind`,
+`matchCount`, `nearMissCount`, `hiddenCount`) -- the worker's and web's own
+repository adapters always call the widened forms, so an older build of
+either fails readiness rather than misreading the new shapes. The
+`20260923200000` migration changes the lasting weekday sending window to
 09:00–20:00 Toronto time, stored as 08:00–19:00 America/Chicago, only after
 scoped calendar restoration and active sending authority have cleared. The local QA calendar and its grant remain
 private operator data and are not carried to staging.

@@ -25,6 +25,7 @@ model ai_prompt_versions {
   created_at         DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   activated_at       DateTime? @db.Timestamptz(6)
   retired_at         DateTime? @db.Timestamptz(6)
+  reasoning_effort   String?
   ai_runs            ai_runs[]
 
   @@unique([capability, version_number], map: "ai_prompt_versions_capability_version_key")
@@ -405,6 +406,7 @@ model candidate_evaluations {
   thresholds_version                                                                                                                                Int
   created_at                                                                                                                                        DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   evaluation_kind                                                                                                                                   String                   @default("judgement")
+  checklist_evidence_json                                                                                                                           Json?
   candidacies                                                                                                                                       candidacies[]
   ai_runs                                                                                                                                           ai_runs?                 @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   person_profile_snapshots                                                                                                                          person_profile_snapshots @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "candidate_evaluations_profile_snapshot_id_fkey")
@@ -2020,6 +2022,7 @@ model person_profile_snapshots {
   source_import_row_id                                                   String?                 @db.Uuid
   photo_url                                                              String?
   evidence_scope                                                         String                  @default("search")
+  profile_redacted_at                                                    DateTime?               @db.Timestamptz(6)
   candidacies                                                            candidacies[]
   candidate_evaluations                                                  candidate_evaluations[]
   people_people_current_profile_snapshot_id_idToperson_profile_snapshots people[]                @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
@@ -2966,8 +2969,9 @@ model sourcing_run_results {
   created_at                                                                                                                                         DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   reviewed_at                                                                                                                                        DateTime?                @db.Timestamptz(6)
   match_score                                                                                                                                        Decimal?                 @db.Decimal(8, 4)
-  match_rank                                                                                                                                         Int
+  match_rank                                                                                                                                         Int?
   signal_scores_json                                                                                                                                 Json
+  band                                                                                                                                               String?
   candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                                              candidate_evaluations[]  @relation("candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results")
   candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations[]  @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results")
   review_actions                                                                                                                                     review_actions[]
@@ -2984,6 +2988,7 @@ model sourcing_run_results {
   @@unique([sourcing_run_id, provider_rank], map: "sourcing_run_results_run_provider_rank_key")
   @@unique([sourcing_run_id, match_rank], map: "sourcing_run_results_run_match_rank_key")
   @@index([sourcing_run_id, eligibility, review_disposition, provider_rank], map: "sourcing_run_results_review_queue_idx")
+  @@index([created_at, profile_snapshot_id], map: "sourcing_run_results_filtered_snapshot_idx", where: raw("(eligibility = 'filtered'::text)"))
   @@schema("app")
 }
 
