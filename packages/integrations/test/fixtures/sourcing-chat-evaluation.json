@@ -2093,6 +2093,271 @@
           "sort": "stable"
         }
       }
+    },
+    {
+      "id": "checklist_numeric_requirement",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [
+        {
+          "ordinal": 0,
+          "section": "must_have",
+          "text": "Founding sales experience closing enterprise deals."
+        }
+      ],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "people who've been in their current role at least a year, ranked by tenure stability",
+      "recordedOutput": {
+        "assumptions": [],
+        "reply": "I set up a checklist requiring at least a year in the current role, ranked by tenure stability.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "companyIds": null,
+              "field": "current_title",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "radiusKm": null,
+              "values": ["Account Executive"]
+            }
+          ],
+          "ranking": [
+            {
+              "companyIds": null,
+              "kind": "signal",
+              "max": null,
+              "min": null,
+              "signal": "tenure_stability",
+              "text": null,
+              "values": null,
+              "weight": "medium"
+            }
+          ],
+          "requirements": [
+            {
+              "id": "role-tenure-1y",
+              "label": "At least a year in the current role",
+              "rule": {
+                "kind": "role_tenure_months",
+                "min": 12,
+                "max": null
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "member"
+            }
+          ],
+          "definitions": [],
+          "notes": {
+            "assumptions": [],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "checklist_employer_requirement_resolved",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "senior people currently at Robinhood",
+      "recordedToolRounds": [
+        {
+          "tool": "resolve",
+          "calls": [
+            {
+              "kind": "company",
+              "queries": ["Robinhood"]
+            }
+          ],
+          "results": [
+            {
+              "query": "Robinhood",
+              "matches": [
+                {
+                  "companyId": 700303,
+                  "confidence": 1,
+                  "domain": "robinhood.example",
+                  "name": "Robinhood"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [],
+        "reply": "I set up a checklist requiring current employment at Robinhood.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "companyIds": null,
+              "field": "current_seniority",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "radiusKm": null,
+              "values": ["Senior"]
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "robinhood-employer",
+              "label": "Currently at Robinhood",
+              "rule": {
+                "kind": "employer",
+                "quantifier": "current",
+                "companyIds": [700303],
+                "values": ["Robinhood (placeholder pending resolve)"]
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "member"
+            }
+          ],
+          "definitions": [],
+          "notes": {
+            "assumptions": [],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "checklist_employer_requirement_ungrounded",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "senior people currently at Robinhood",
+      "recordedOutput": {
+        "assumptions": [],
+        "reply": "I set up a checklist requiring current employment at Robinhood.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "companyIds": null,
+              "field": "current_seniority",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "radiusKm": null,
+              "values": ["Senior"]
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "robinhood-employer",
+              "label": "Currently at Robinhood",
+              "rule": {
+                "kind": "employer",
+                "quantifier": "current",
+                "companyIds": [999998],
+                "values": ["Robinhood"]
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "member"
+            }
+          ],
+          "definitions": [],
+          "notes": {
+            "assumptions": [],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "checklist_duplicate_requirement_ids",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "people who've been in their current role at least a year and at their current company at least two years",
+      "recordedOutput": {
+        "assumptions": [],
+        "reply": "I set up a checklist requiring at least a year in the current role and two years at the current company.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "companyIds": null,
+              "field": "current_title",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "radiusKm": null,
+              "values": ["Account Executive"]
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "tenure-req",
+              "label": "At least a year in the current role",
+              "rule": {
+                "kind": "role_tenure_months",
+                "min": 12,
+                "max": null
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "member"
+            },
+            {
+              "id": "tenure-req",
+              "label": "At least two years at the current company",
+              "rule": {
+                "kind": "company_tenure_months",
+                "min": 24,
+                "max": null
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "member"
+            }
+          ],
+          "definitions": [],
+          "notes": {
+            "assumptions": [],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
     }
   ]
 }

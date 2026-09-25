@@ -700,7 +700,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(recorded.recording.cases).toHaveLength(fixture.cases.length);
   });
 
-  it("covers exactly the reviewed twenty-five cases", () => {
+  it("covers exactly the reviewed twenty-nine cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -727,6 +727,10 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       "injection_in_fetched_page",
       "half_names_unresolved",
       "pipe_named_company_dropped",
+      "checklist_numeric_requirement",
+      "checklist_employer_requirement_resolved",
+      "checklist_employer_requirement_ungrounded",
+      "checklist_duplicate_requirement_ids",
     ]);
   });
 
@@ -1478,5 +1482,82 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
         /could not be used|left out|not included/iu.test(assumption),
       );
     expect(named).toBe(true);
+  });
+
+  // ---------------------------------------------------------------------
+  // S1 (PRO-300): checklist versions with code-checked requirements
+  // ---------------------------------------------------------------------
+
+  it("checklist: a numeric requirement with no companies persists as a checklist version", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "checklist_numeric_requirement",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      kind: string;
+      requirements: {
+        id: string;
+        rule: { kind: string; min: number | null };
+      }[];
+    };
+    expect(spec.kind).toBe("checklist");
+    expect(spec.requirements).toHaveLength(1);
+    expect(spec.requirements[0]?.rule.kind).toBe("role_tenure_months");
+    expect(spec.requirements[0]?.rule.min).toBe(12);
+  });
+
+  it("checklist: an employer requirement's company id and placeholder name are grounded by this turn's resolve call", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "checklist_employer_requirement_resolved",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      requirements: {
+        rule: {
+          companyIds: readonly number[];
+          kind: string;
+          values: readonly string[];
+        };
+      }[];
+    };
+    expect(spec.requirements[0]?.rule.kind).toBe("employer");
+    expect(spec.requirements[0]?.rule.companyIds).toEqual([700303]);
+    // The tool's own canonical name replaces the model's placeholder text,
+    // exactly as a legacy company filter's parallel `values[i]` does.
+    expect(spec.requirements[0]?.rule.values).toEqual(["Robinhood"]);
+  });
+
+  it("checklist: an employer requirement's company id with no grounding source this turn is refused, never persisted", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "checklist_employer_requirement_ungrounded",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).not.toBe("completed");
+    expect(port.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(port.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "sourcing_chat_output_invalid" }),
+    );
+  });
+
+  it("checklist: two requirements sharing one id are refused by the same schema a human edit writes through", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "checklist_duplicate_requirement_ids",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).not.toBe("completed");
+    expect(port.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(port.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "sourcing_chat_output_invalid" }),
+    );
   });
 });

@@ -516,6 +516,114 @@ const judgementSpec = Object.freeze({
   sort: "stable",
 });
 
+// S1 (PRO-300): a checklist version with two requirements -- an "employer"
+// predicate targeting Ramp (Jane Doe's current employer) and a "title_held"
+// predicate both fixture profiles' current titles satisfy. Both real
+// synthetic profiles' `past` employment array is present and complete, so
+// their employer requirement is a confident pass/fail rather than
+// unverified; the checklist scenario's own third synthetic profile
+// (Alex Chen, below) deliberately omits `past` to prove the unverified ->
+// Near-miss path without any date-relative predicate, which the unit suite
+// (`sourcing-checklist-evaluator.test.ts`) already covers precisely with an
+// injected `asOfDateUtc` this end-to-end worker path cannot control.
+const checklistSpec = Object.freeze({
+  kind: "checklist",
+  schemaVersion: 1,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Account Executive"]),
+    }),
+  ]),
+  // A parameterless preference so every row gets a real matchScore -- a
+  // Near-miss row's displayedScore then visibly differs from matchScore
+  // (scaled by the evidence's own closeness) rather than trivially matching
+  // it because both are null.
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "tenure_stability",
+      text: null,
+      values: null,
+      weight: "high",
+    }),
+  ]),
+  sort: "stable",
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "ramp-employer",
+      label: "Currently at Ramp",
+      rule: Object.freeze({
+        kind: "employer",
+        quantifier: "current",
+        companyIds: Object.freeze([5_001_001]),
+        values: Object.freeze(["Ramp"]),
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+    Object.freeze({
+      id: "ae-title",
+      label: "Title includes Account Executive",
+      rule: Object.freeze({
+        kind: "title_held",
+        values: Object.freeze(["Account Executive"]),
+        scope: "current",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({ assumptions: Object.freeze([]), answers: Object.freeze([]) }),
+});
+
+// A third synthetic profile alongside the shared Jane Doe / Sam Rivera pair:
+// currently an Account Executive at a company that is not Ramp, with no
+// `past` employment key at all, so the normalizer's own
+// `collectionEvidence.employmentTruncated` reads unknown (not confidently
+// false) for this row -- the employer requirement above evaluates
+// "unverified" rather than "fail" for it, and the title requirement still
+// passes, banding it Near-miss.
+const checklistThirdProfile = Object.freeze({
+  basic_profile: Object.freeze({
+    current_title: "Account Executive",
+    headline: "AE @ Acme Corp",
+    location: "Austin, TX",
+    name: "Alex Chen",
+  }),
+  crustdata_person_id: "crust-fake-3",
+  education: Object.freeze({ schools: Object.freeze([]) }),
+  experience: Object.freeze({
+    employment_details: Object.freeze({
+      current: Object.freeze([
+        Object.freeze({
+          crustdata_company_id: 5_001_099,
+          end_date: null,
+          name: "Acme Corp",
+          start_date: "2024-01-01T00:00:00",
+          title: "Account Executive",
+        }),
+      ]),
+      // `past` is intentionally absent -- see the comment above.
+    }),
+  }),
+  professional_network: Object.freeze({}),
+  social_handles: Object.freeze({
+    professional_network_identifier: Object.freeze({
+      profile_url: "https://www.linkedin.com/in/alex-chen-fake",
+    }),
+  }),
+});
+
 /**
  * A whole fresh Role (its own Candidacy-identity space) under the shared
  * fixture Company, pinned to a judgement-only ranking criterion and already
@@ -635,6 +743,185 @@ async function insertJudgementRoleFixture(
     strategyId,
     strategyVersionId,
   });
+}
+
+/**
+ * S1 (PRO-300): a fresh Role pinned to `checklistSpec`, following
+ * `insertJudgementRoleFixture`'s own shape exactly -- its own
+ * Candidacy-identity space for the same reason.
+ */
+async function insertChecklistRoleFixture(
+  owner: Client,
+  input: RunFixture,
+): Promise<RunFixture> {
+  const roleId = randomUUID();
+  const roleBrainId = randomUUID();
+  const roleBrainVersionId = randomUUID();
+  const strategyId = randomUUID();
+  const strategyVersionId = randomUUID();
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.roles (
+         id, company_id, title, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 'Synthetic Checklist Role', 'active', 'UTC', $3::uuid
+       )`,
+      [roleId, input.companyId, input.memberId],
+    );
+    await owner.query(
+      `insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)`,
+      [roleBrainId, roleId],
+    );
+    await owner.query(
+      `insert into app.role_brain_versions (
+         id, role_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', 1, 'synthetic-checklist-checksum',
+         pg_catalog.jsonb_build_object(
+           'must_have', 'covered', 'nice_to_have', 'not_covered',
+           'anti_pattern', 'not_covered', 'target_company', 'not_covered',
+           'target_background', 'not_covered', 'salary_band', 'not_covered',
+           'location_rule', 'not_covered', 'seniority', 'not_covered',
+           'selling_point', 'not_covered'
+         ), $3::uuid
+       )`,
+      [roleBrainVersionId, roleBrainId, input.memberId],
+    );
+    await owner.query(
+      `update app.role_brains
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [roleBrainVersionId, roleBrainId],
+    );
+    await owner.query(
+      `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+      [strategyId, roleId],
+    );
+    await owner.query(
+      `insert into app.strategy_versions (
+         id, strategy_id, version_number, source, role_brain_version_id,
+         filters_json, filters_display_text, criteria_display_text,
+         change_reason, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', $3::uuid, $4::jsonb,
+         'Title includes Account Executive',
+         'Requirements: currently at Ramp; title includes Account Executive',
+         'Synthetic S1 checklist integration fixture.', $5::uuid
+       )`,
+      [
+        strategyVersionId,
+        strategyId,
+        roleBrainVersionId,
+        JSON.stringify(checklistSpec),
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      `update app.strategies
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [strategyVersionId, strategyId],
+    );
+    await owner.query(
+      `insert into app.strategy_approvals (
+         id, strategy_version_id, approved_by_member_id, approved_at
+       ) values (
+         pg_catalog.gen_random_uuid(), $1::uuid, $2::uuid, pg_catalog.transaction_timestamp()
+       )`,
+      [strategyVersionId, input.memberId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+  return Object.freeze({
+    authUserId: input.authUserId,
+    companyId: input.companyId,
+    memberId: input.memberId,
+    roleBrainId,
+    roleBrainVersionId,
+    roleId,
+    strategyId,
+    strategyVersionId,
+  });
+}
+
+async function removeChecklistRoleFixture(
+  owner: Client,
+  scenario: RunFixture,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `delete from app.candidate_evaluations where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_run_results where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.candidate_state_events where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(`delete from app.candidacies where role_id = $1::uuid`, [
+      scenario.roleId,
+    ]);
+    await owner.query(
+      `delete from app.outbox_events where aggregate_id in (
+         select id from app.sourcing_runs where role_id = $1::uuid
+       )`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.job_runs where subject_id in (
+         select id from app.sourcing_runs where role_id = $1::uuid
+       )`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_runs where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      "delete from app.idempotency_records where scope = $1::text",
+      [`sourcing_run:${scenario.roleId}`],
+    );
+    await owner.query(
+      `delete from app.strategy_approvals where strategy_version_id in (
+         select id from app.strategy_versions where strategy_id = $1::uuid
+       )`,
+      [scenario.strategyId],
+    );
+    await owner.query(
+      "delete from app.strategy_versions where strategy_id = $1::uuid",
+      [scenario.strategyId],
+    );
+    await owner.query("delete from app.strategies where id = $1::uuid", [
+      scenario.strategyId,
+    ]);
+    await owner.query(
+      "delete from app.role_brain_versions where id = $1::uuid",
+      [scenario.roleBrainVersionId],
+    );
+    await owner.query("delete from app.role_brains where id = $1::uuid", [
+      scenario.roleBrainId,
+    ]);
+    await owner.query("delete from app.roles where id = $1::uuid", [
+      scenario.roleId,
+    ]);
+    await owner.query("reset role");
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
 }
 
 async function removeJudgementRoleFixture(
@@ -1027,6 +1314,188 @@ async function exerciseJudgement(
   await removeJudgementRoleFixture(owner, unavailableJudgeRole);
 }
 
+// ---------------------------------------------------------------------------
+// S1 (PRO-300): checklist bands, end to end through the real worker
+// ---------------------------------------------------------------------------
+
+/**
+ * A checklist strategy carries no judgement ranking criterion, so its run
+ * completes outright rather than entering "evaluating" -- this proves
+ * `persist_sourcing_run_chunk`'s hidden vs. match/near_miss branching, the
+ * Candidacy/evaluation projection a freshly opened match/near_miss row gets,
+ * and `loadSourcingRunResultsPage`'s band filter and run-wide counts, all
+ * through the real `execute-sourcing-run-v1` worker and a fake search
+ * adapter -- not a direct database call the way pgTAP suite 167 already
+ * proves the same functions in isolation.
+ */
+async function exerciseChecklist(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  const role = await insertChecklistRoleFixture(owner, input);
+  const requested = await requestAndDispatch(web, worker, role);
+  const search = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "accepted" as const,
+      profiles: Object.freeze([
+        sourcingRunFakeAcceptedProfiles[0], // Jane Doe: Match
+        sourcingRunFakeAcceptedProfiles[1], // Sam Rivera: Hidden
+        checklistThirdProfile, // Alex Chen: Near-miss
+      ]),
+    }),
+    1500,
+  );
+  const searched = await runWorkerOnce(worker, search, requested.envelope);
+  if (searched.error !== undefined) fail();
+
+  const settled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [requested.run.runId],
+  );
+  if (settled.rows[0]?.status !== "completed") fail();
+
+  const results = await owner.query<{
+    band: string | null;
+    candidacy_id: string | null;
+    eligibility: string;
+    exclusion_reason: string | null;
+    match_rank: number | null;
+    provider_rank: number;
+    review_disposition: string;
+  }>(
+    `select provider_rank, band, eligibility, exclusion_reason,
+       review_disposition, candidacy_id, match_rank
+     from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid
+     order by provider_rank asc`,
+    [requested.run.runId],
+  );
+  const byProviderRank = new Map(
+    results.rows.map((row) => [row.provider_rank, row]),
+  );
+  const janeRow = byProviderRank.get(1);
+  const samRow = byProviderRank.get(2);
+  const alexRow = byProviderRank.get(3);
+  if (
+    janeRow?.band !== "match" ||
+    janeRow.eligibility !== "eligible" ||
+    janeRow.candidacy_id === null ||
+    janeRow.match_rank === null
+  ) {
+    fail();
+  }
+  if (
+    samRow?.band !== "hidden" ||
+    samRow.eligibility !== "filtered" ||
+    samRow.exclusion_reason !== "checklist_hidden" ||
+    samRow.review_disposition !== "not_reviewable" ||
+    samRow.candidacy_id !== null ||
+    samRow.match_rank !== null
+  ) {
+    fail();
+  }
+  if (
+    alexRow?.band !== "near_miss" ||
+    alexRow.eligibility !== "eligible" ||
+    alexRow.candidacy_id === null ||
+    alexRow.match_rank === null
+  ) {
+    fail();
+  }
+
+  const evaluations = await owner.query<{
+    evaluation_kind: string;
+    ranking_reason: string | null;
+    sourcing_run_result_id: string;
+    tier: number | null;
+  }>(
+    `select ce.sourcing_run_result_id, ce.evaluation_kind, ce.tier, ce.ranking_reason
+     from app.candidate_evaluations ce
+     join app.sourcing_run_results rr on rr.id = ce.sourcing_run_result_id
+     where rr.sourcing_run_id = $1::uuid`,
+    [requested.run.runId],
+  );
+  if (evaluations.rows.length !== 2) fail();
+  const byResultId = new Map(
+    evaluations.rows.map((row) => [row.sourcing_run_result_id, row]),
+  );
+  const janeResultId = await owner.query<{ id: string }>(
+    `select id from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid and provider_rank = 1`,
+    [requested.run.runId],
+  );
+  const alexResultId = await owner.query<{ id: string }>(
+    `select id from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid and provider_rank = 3`,
+    [requested.run.runId],
+  );
+  const janeEvaluation = byResultId.get(janeResultId.rows[0]?.id ?? "");
+  const alexEvaluation = byResultId.get(alexResultId.rows[0]?.id ?? "");
+  if (
+    janeEvaluation?.evaluation_kind !== "checklist" ||
+    janeEvaluation.tier !== 1 ||
+    janeEvaluation.ranking_reason !== "checklist_match" ||
+    alexEvaluation?.evaluation_kind !== "checklist" ||
+    alexEvaluation.tier !== 2 ||
+    alexEvaluation.ranking_reason !== "checklist_near_miss"
+  ) {
+    fail();
+  }
+
+  // The web read layer: run-wide Match/Near-miss/Hidden counts and kind are
+  // independent of the visible page, and a Hidden row never reaches it
+  // regardless of the requested band.
+  const allPage = await loadSourcingRunResultsPage(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    roleId: role.roleId,
+    runId: requested.run.runId,
+    page: 1,
+    pageSize: 25,
+    company: null,
+    tier: "all",
+    score: "all",
+    band: "all",
+  });
+  if (
+    !allPage.ok ||
+    allPage.run.kind !== "checklist" ||
+    allPage.run.matchCount !== 1 ||
+    allPage.run.nearMissCount !== 1 ||
+    allPage.run.hiddenCount !== 1 ||
+    allPage.rows.length !== 2 ||
+    allPage.rows.some((row) => row.band === null)
+  ) {
+    fail();
+  }
+
+  const nearMissPage = await loadSourcingRunResultsPage(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    roleId: role.roleId,
+    runId: requested.run.runId,
+    page: 1,
+    pageSize: 25,
+    company: null,
+    tier: "all",
+    score: "all",
+    band: "near_miss",
+  });
+  if (
+    !nearMissPage.ok ||
+    nearMissPage.rows.length !== 1 ||
+    nearMissPage.rows[0]?.band !== "near_miss" ||
+    nearMissPage.rows[0]?.checklistEvidence === null ||
+    nearMissPage.rows[0]?.displayedScore === nearMissPage.rows[0]?.matchScore
+  ) {
+    fail();
+  }
+
+  await removeChecklistRoleFixture(owner, role);
+}
+
 async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
   await owner.query("begin");
   try {
@@ -1062,6 +1531,7 @@ async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
          select id from app.people where current_headline is not null
            and (
              current_company_name = 'Ramp' or current_company_name = 'Notion'
+             or current_company_name = 'Acme Corp'
            )
        )`,
     );
@@ -1070,12 +1540,14 @@ async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
          select id from app.people where current_headline is not null
            and (
              current_company_name = 'Ramp' or current_company_name = 'Notion'
+             or current_company_name = 'Acme Corp'
            )
        )`,
     );
     await owner.query(
       `delete from app.people where current_headline is not null
-         and (current_company_name = 'Ramp' or current_company_name = 'Notion')`,
+         and (current_company_name = 'Ramp' or current_company_name = 'Notion'
+             or current_company_name = 'Acme Corp')`,
     );
     // The shared global Crust connection persist_sourcing_run_chunk creates
     // (or reuses) on demand: other integration checks -- provider-reconcile-
@@ -1206,6 +1678,8 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await exercise(owner, web, worker, input);
     stage = "exercise";
     await exerciseJudgement(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseChecklist(owner, web, worker, input);
   } catch (caught) {
     reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;
