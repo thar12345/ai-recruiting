@@ -67,6 +67,7 @@ import { createStopEnrollment } from "../../../inngest/stop-enrollment";
 import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
 import { createProcessSlackInbox } from "../../../inngest/process-slack-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
+import { createRedactFilteredProfileSnapshots } from "../../../inngest/redact-filtered-profile-snapshots";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createReconcileSending } from "../../../inngest/reconcile-sending";
 import { createReleaseSends } from "../../../inngest/release-sends";
@@ -364,6 +365,7 @@ function createHandlers(config: WorkflowsConfig) {
         createProcessWebhookInbox(client, database),
         createProcessSlackInbox(client, database),
         createRedactWebhookPayloads(client, database),
+        createRedactFilteredProfileSnapshots(client, database),
         createProviderCampaignControl(client, sendingDayControl),
         createRenewSendingDays(client, sendingDayControl),
         createScopedSendingStopSweep(client, scopedStops),

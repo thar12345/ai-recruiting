@@ -157,7 +157,10 @@ import { createCampaignSequenceRepository } from "./campaign-sequence-repository
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
 import { createRoleSourcingActivationRepository } from "./role-sourcing-activation-repository.ts";
 import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
-import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
+import {
+  createSourcingRunRepository,
+  type SourcingProfileRedactionStore,
+} from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
@@ -385,6 +388,7 @@ export interface Database
     RoleSubmissionsReadPort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
+    SourcingProfileRedactionStore,
     SlackInboxStore,
     SendingHistoryCursorStore,
     SendingMailHistoryStore,
@@ -1648,6 +1652,18 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sendingWebhooks.redactExpiredSendingWebhookPayloads(...arguments_);
+    },
+    redactExpiredFilteredProfileSnapshots: async (
+      ...arguments_: Parameters<
+        SourcingProfileRedactionStore["redactExpiredFilteredProfileSnapshots"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.redactExpiredFilteredProfileSnapshots(
+        ...arguments_,
+      );
     },
     findSendingEnrollment: async (
       ...arguments_: Parameters<SendingWebhookStore["findSendingEnrollment"]>

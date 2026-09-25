@@ -112,6 +112,7 @@ export {
   type SendingOutboundEvidenceMaintenanceStore,
   type SendingOutboundEvidenceQueryExecutor,
 } from "./sending-outbound-evidence-repository.ts";
+export { type SourcingProfileRedactionStore } from "./sourcing-run-repository.ts";
 export {
   createSendingProvisionalSendRepository,
   SendingProvisionalSendRepositoryError,

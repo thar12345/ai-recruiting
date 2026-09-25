@@ -21,6 +21,19 @@ import type {
  * port, following `sourcing-chat-turn-repository.ts`.
  */
 
+/**
+ * S1 (PRO-300): the worker-only filtered-profile-snapshot redaction door,
+ * following `SendingWebhookMaintenanceStore`'s own shape
+ * (`sending-webhook-repository.ts`) -- a maintenance-only interface with no
+ * application-layer port of its own, composed onto the same repository
+ * object `createSourcingRunRepository` returns.
+ */
+export interface SourcingProfileRedactionStore {
+  readonly redactExpiredFilteredProfileSnapshots: (
+    request: Readonly<{ batchSize: number; now: Date }>,
+  ) => Promise<number>;
+}
+
 export type SourcingRunQueryExecutor = (
   query: TemplateStringsArray,
   ...values: readonly unknown[]
@@ -750,8 +763,44 @@ export function createSourcingRunRepository(
   execute: SourcingRunQueryExecutor,
   createError: ErrorFactory = () =>
     new Error("Sourcing run database unavailable."),
-): SourcingRunPort {
+): SourcingRunPort & SourcingProfileRedactionStore {
   return Object.freeze({
+    async redactExpiredFilteredProfileSnapshots(
+      request: Readonly<{ batchSize: number; now: Date }>,
+    ) {
+      try {
+        if (
+          !Number.isInteger(request.batchSize) ||
+          request.batchSize < 1 ||
+          request.batchSize > 250 ||
+          !(request.now instanceof Date) ||
+          Number.isNaN(request.now.getTime())
+        ) {
+          throw new Error("Invalid filtered profile snapshot redaction input.");
+        }
+        const rows = await execute`
+          select redacted_count as "redactedCount"
+          from private.redact_expired_filtered_profile_snapshots(
+            ${request.batchSize}::pg_catalog.int4,
+            ${request.now}::pg_catalog.timestamptz
+          )
+        `;
+        const parsed = exactRows(rows, ["redactedCount"]);
+        if (
+          parsed === null ||
+          parsed.length !== 1 ||
+          !Number.isInteger(parsed[0]!.redactedCount) ||
+          (parsed[0]!.redactedCount as number) < 0
+        ) {
+          throw new Error(
+            "Invalid filtered profile snapshot redaction result.",
+          );
+        }
+        return parsed[0]!.redactedCount as number;
+      } catch {
+        throw createError();
+      }
+    },
     async requestSourcingRunRescore(command: RequestSourcingRunRescoreCommand) {
       try {
         const identifiers = [

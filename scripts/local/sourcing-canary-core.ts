@@ -47,7 +47,7 @@ export interface SourcingCanaryCasePlan {
   readonly expectedTool: SourcingCanaryExpectedTool;
   readonly id: SourcingCanaryCaseId;
   readonly inputTokenLimit: number;
-  readonly model: "gpt-5.6-luna";
+  readonly model: "gpt-5.6-luna" | "gpt-6-sol";
   readonly outputTokenLimit: number;
   readonly toolCallLimit: number;
 }
@@ -86,7 +86,7 @@ export const sourcingCanaryCases = Object.freeze([
     expectedTool: null,
     id: "simple_turn",
     inputTokenLimit: turnInputTokenLimit,
-    model: "gpt-5.6-luna",
+    model: "gpt-6-sol",
     outputTokenLimit: turnOutputTokenLimit,
     // The tools are offered on every turn, so the budget bound is the same;
     // `expectedTool: null` is what records whether the model used one.
@@ -98,7 +98,7 @@ export const sourcingCanaryCases = Object.freeze([
     expectedTool: "resolve",
     id: "vague_resolve",
     inputTokenLimit: turnInputTokenLimit,
-    model: "gpt-5.6-luna",
+    model: "gpt-6-sol",
     outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
@@ -108,7 +108,7 @@ export const sourcingCanaryCases = Object.freeze([
     expectedTool: "explore_values",
     id: "vague_explore_values",
     inputTokenLimit: turnInputTokenLimit,
-    model: "gpt-5.6-luna",
+    model: "gpt-6-sol",
     outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
@@ -118,7 +118,7 @@ export const sourcingCanaryCases = Object.freeze([
     expectedTool: "find_companies",
     id: "vague_find_companies",
     inputTokenLimit: turnInputTokenLimit,
-    model: "gpt-5.6-luna",
+    model: "gpt-6-sol",
     outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
@@ -128,7 +128,7 @@ export const sourcingCanaryCases = Object.freeze([
     expectedTool: "web_search",
     id: "vague_web_search",
     inputTokenLimit: turnInputTokenLimit,
-    model: "gpt-5.6-luna",
+    model: "gpt-6-sol",
     outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
@@ -138,7 +138,7 @@ export const sourcingCanaryCases = Object.freeze([
     expectedTool: "preview_people",
     id: "vague_preview_people",
     inputTokenLimit: turnInputTokenLimit,
-    model: "gpt-5.6-luna",
+    model: "gpt-6-sol",
     outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
@@ -148,7 +148,7 @@ export const sourcingCanaryCases = Object.freeze([
     expectedTool: "preview_people",
     id: "zero_result_repair",
     inputTokenLimit: turnInputTokenLimit,
-    model: "gpt-5.6-luna",
+    model: "gpt-6-sol",
     outputTokenLimit: turnOutputTokenLimit,
     toolCallLimit: turnToolCallLimit,
   }),
@@ -172,18 +172,35 @@ const gpt56LunaPrice = Object.freeze({
 }); // USD per 1M tokens; short-context pricing only, every case here is well
 // under the long-context threshold every other local canary uses.
 
+// S1 (PRO-300): prompt v9 retired v8's gpt-5.6-luna for every sourcing_chat_turn
+// case, so this cohort now prices two models. Documented, conservative
+// estimates like gpt56LunaPrice above -- this canary makes no pricing call
+// (live or preview) to confirm either, and never prices below the model it
+// actually dispatches.
+const gpt6SolPrice = Object.freeze({
+  input: 0.25,
+  output: 1.5,
+}); // USD per 1M tokens; short-context pricing only, same rationale as above.
+
+function openAiPriceOf(
+  model: SourcingCanaryCasePlan["model"],
+): typeof gpt56LunaPrice {
+  return model === "gpt-6-sol" ? gpt6SolPrice : gpt56LunaPrice;
+}
+
 function openAiUsdWorstCase(cases: readonly SourcingCanaryCasePlan[]): number {
-  return cases.reduce(
-    (sum, item) =>
+  return cases.reduce((sum, item) => {
+    const price = openAiPriceOf(item.model);
+    return (
       sum +
-      (item.inputTokenLimit * gpt56LunaPrice.input +
-        item.outputTokenLimit * gpt56LunaPrice.output) /
+      (item.inputTokenLimit * price.input +
+        item.outputTokenLimit * price.output) /
         1_000_000 +
       (item.capability === "sourcing_chat_turn"
         ? turnMaximumWebSearches * webSearchCallUsd
-        : 0),
-    0,
-  );
+        : 0)
+    );
+  }, 0);
 }
 
 function crustCreditsWorstCase(
@@ -361,11 +378,9 @@ function cost(
   outputTokens: number,
   webSearches: number,
 ): number {
-  void model; // only "gpt-5.6-luna" exists in this cohort today.
+  const price = openAiPriceOf(model);
   return (
-    (inputTokens * gpt56LunaPrice.input +
-      outputTokens * gpt56LunaPrice.output) /
-      1_000_000 +
+    (inputTokens * price.input + outputTokens * price.output) / 1_000_000 +
     webSearches * webSearchCallUsd
   );
 }
