@@ -2111,9 +2111,9 @@ async function claimReplySend(
 }
 
 /**
- * The fake reply-send port. No worker runs in the browser suite and nothing
- * reaches Instantly: the send is claimed and settled through the worker login
- * exactly as `send-triage-reply-v1` would after the provider answered.
+ * Direct fake settlement for ordinary-reply browser scenarios. The phase-3
+ * intro scenario runs the registered worker with an injected fake instead.
+ * This helper claims and settles through the worker login; no provider runs.
  */
 export async function answerReplySendAsWorker(
   sendId: string,

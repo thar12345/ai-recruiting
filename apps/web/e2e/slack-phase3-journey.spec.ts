@@ -5,13 +5,13 @@ import english from "../messages/en.json";
 import { expect, test } from "./authenticated-test";
 import { driveSlackJourney } from "./slack-phase1-journey-fixture";
 import { driveSlackPhase2Journey } from "./slack-phase2-journey-fixture";
+import { deliverSyntheticIntro } from "./slack-phase3-intro-fixture";
 import {
   archiveJourneyRole,
   readJourneyState,
   setJourneySchedulingLink,
 } from "./slack-phase3-journey-fixture";
 import {
-  answerReplySendAsWorker,
   createTriageFixture,
   prepareReplyableThread,
   readLatestReplySend,
@@ -116,7 +116,13 @@ test("approved Slack card leads to one edited intro, then a plain reply to the c
     pipelineState: "client_approved",
     taskStatus: "open",
   });
-  await answerReplySendAsWorker(sendId, { kind: "accepted" });
+  expect(deliverSyntheticIntro(sendId)).toMatchObject({
+    firstOutcome: "sent",
+    duplicateOutcome: "stale",
+    isIntro: true,
+    fakeRequests: 1,
+    providerEffects: 1,
+  });
   await expect
     .poll(async () => readJourneyState(submissionId))
     .toMatchObject({
