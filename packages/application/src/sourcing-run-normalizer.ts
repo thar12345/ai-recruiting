@@ -39,6 +39,14 @@ import {
  * returned, plus collection-loss evidence. Returned Search evidence does not
  * establish employment descriptions or field-of-study, so neither is read.
  * Schema v1/v2 remain read-compatible but are never written here.
+ *
+ * v4 (S1, PRO-300) widens each employment array's limit from 10 to 20
+ * entries (`sourcingProfileMaximumEmploymentEntries`) and adds
+ * `collectionEvidence.employmentTruncated`, a single flag the checklist
+ * evaluator reads to mark a requirement `unverified` rather than `fail` when
+ * an unread older stint could have decided it: true only when we know for
+ * certain either employment array actually lost entries to the limit, null
+ * when that evidence itself is unknown, never inferred from silence.
  */
 
 const maxNameLength = 300;
@@ -357,8 +365,19 @@ export async function normalizeSourcingSearchRow(
     maxUrlLength,
   );
 
+  // S1 (PRO-300): true only when we know for certain either employment array
+  // actually lost entries to the (now 20-wide) collection limit; null when
+  // that evidence itself is unknown, since a missing `omittedByLimitCount`
+  // must not be read as "nothing was lost".
+  const employmentTruncated =
+    currentEmployment.evidence.omittedByLimitCount === null ||
+    pastEmployment.evidence.omittedByLimitCount === null
+      ? null
+      : currentEmployment.evidence.omittedByLimitCount > 0 ||
+        pastEmployment.evidence.omittedByLimitCount > 0;
+
   const profileJson = Object.freeze({
-    schemaVersion: 3,
+    schemaVersion: 4,
     fullName,
     headline,
     currentTitle,
@@ -371,6 +390,7 @@ export async function normalizeSourcingSearchRow(
     schools: schools.entries,
     collectionEvidence: Object.freeze({
       currentEmployment: currentEmployment.evidence,
+      employmentTruncated,
       pastEmployment: pastEmployment.evidence,
       schools: schools.evidence,
     }),
