@@ -1661,9 +1661,7 @@ export function createDatabase(
       if (closed || options.runtime !== "worker") {
         throw new RuntimeDatabaseError();
       }
-      return sourcingRun.redactExpiredFilteredProfileSnapshots(
-        ...arguments_,
-      );
+      return sourcingRun.redactExpiredFilteredProfileSnapshots(...arguments_);
     },
     findSendingEnrollment: async (
       ...arguments_: Parameters<SendingWebhookStore["findSendingEnrollment"]>

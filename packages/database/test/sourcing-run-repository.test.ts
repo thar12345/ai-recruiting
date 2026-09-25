@@ -542,7 +542,12 @@ describe("loadSourcingRunResultsPage", () => {
         id: "r1",
         status: "near",
         closeness: 0.75,
-        evidence: { employer: "Acme", months: 9, promotions: 0, truncated: false },
+        evidence: {
+          employer: "Acme",
+          months: 9,
+          promotions: 0,
+          truncated: false,
+        },
       },
     ],
   });
@@ -572,7 +577,12 @@ describe("loadSourcingRunResultsPage", () => {
     });
     expect(result).toMatchObject({
       outcome: "loaded",
-      run: { kind: "checklist", matchCount: 1, nearMissCount: 1, hiddenCount: 1 },
+      run: {
+        kind: "checklist",
+        matchCount: 1,
+        nearMissCount: 1,
+        hiddenCount: 1,
+      },
       rows: [
         {
           band: "near_miss",

@@ -583,7 +583,10 @@ const checklistSpec = Object.freeze({
     }),
   ]),
   definitions: Object.freeze([]),
-  notes: Object.freeze({ assumptions: Object.freeze([]), answers: Object.freeze([]) }),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
 });
 
 // A third synthetic profile alongside the shared Jane Doe / Sam Rivera pair:

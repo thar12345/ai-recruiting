@@ -113,7 +113,11 @@ export type SourcingResultsScoreFilter = z.infer<
  * refuses a request that sets both this and `tier` away from "all" at once,
  * since a legacy run's tier and a checklist run's band are two different
  * runs' own vocabulary. */
-export const sourcingResultsBandFilters = ["all", "match", "near_miss"] as const;
+export const sourcingResultsBandFilters = [
+  "all",
+  "match",
+  "near_miss",
+] as const;
 export const sourcingResultsBandFilterSchema = z.enum(
   sourcingResultsBandFilters,
 );

@@ -594,7 +594,8 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   // only "match"/"near_miss"/null ever reach here.
   const band = value.band;
   if (
-    (band !== null && (typeof band !== "string" || !checklistBands.has(band))) ||
+    (band !== null &&
+      (typeof band !== "string" || !checklistBands.has(band))) ||
     (band === null) !== (value.checklistEvidence === null) ||
     (value.displayedScore !== null &&
       (typeof value.displayedScore !== "number" ||
