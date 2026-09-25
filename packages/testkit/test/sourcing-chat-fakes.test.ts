@@ -11,6 +11,7 @@ const request = Object.freeze({
   model: "synthetic-model",
   outputSchema: {},
   promptTemplate: "synthetic prompt",
+  reasoningEffort: null,
   recentTurns: Object.freeze([]),
   roleTitle: "Staff Platform Engineer",
   schemaVersion: 2,
