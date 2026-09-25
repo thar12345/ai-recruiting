@@ -49,7 +49,7 @@ export async function loadSourcingResultsData(
       runtime: "web",
       readDiagnostics: await sourcingReadReporter(),
     });
-    const result = await loadSourcingRunResultsPage(database, {
+    const command = {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       page: page.page,
@@ -59,7 +59,21 @@ export async function loadSourcingResultsData(
       score: page.score,
       roleId,
       runId: page.runId,
-    });
+    } as const;
+    let result = await loadSourcingRunResultsPage(database, command);
+    // A reset can remove a run while a browser tab still has its pinned URL.
+    // Keep exact pins for existing runs, but recover a deleted one to the
+    // newest completed run so the persisted candidates stay visible.
+    if (
+      !result.ok &&
+      result.error.code === "sourcing_run_results_run_not_found" &&
+      page.runId !== null
+    ) {
+      result = await loadSourcingRunResultsPage(database, {
+        ...command,
+        runId: null,
+      });
+    }
     if (!result.ok) {
       await database.close();
       if (result.error.code === "sourcing_run_results_no_completed_run") {
