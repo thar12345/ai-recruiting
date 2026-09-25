@@ -39,6 +39,7 @@ export function createBrowserSuite({
     reporter: isCI
       ? [
           ["github"],
+          ["json", { outputFile: `test-results/${reportName}-timings.json` }],
           [
             "html",
             {

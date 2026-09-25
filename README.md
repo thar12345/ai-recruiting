@@ -1561,12 +1561,16 @@ local foundation check as well:
 pnpm check:foundation
 ```
 
-This command runs `pnpm check` (formatting, architecture, types, tests and both
-builds), then resets the local database and repeats the Database workflow's
-exact sequence: migrations, pgTAP, drift, runtime database access, concurrency
-lanes, isolated backup recovery and the local workflow integration run,
-re-provisioning where CI does. Database CI additionally asserts that the
-worktree stayed clean. Run `pnpm local:setup` before `pnpm test:e2e` afterwards.
+This command runs `pnpm check`, then the full scheduled/manual **Regression**
+database sequence: migrations, pgTAP, drift, runtime database access,
+concurrency lanes, isolated backup recovery and local workflow integration,
+re-provisioning at the same boundaries. For the smaller blocking Database lane,
+use `pnpm check:database:core` on a disposable local stack. CI runs static,
+unit, build, selected browser and database core lanes in parallel; `Verify`
+requires each selected lane and the exact-commit Database workflow. Confirmed
+prose-only changes run formatting, audit and secret scanning. The full browser
+and database regression runs nightly and on manual dispatch. Run
+`pnpm local:setup` before `pnpm test:e2e` after any database regression.
 
 ## Hosted environments
 

@@ -1980,14 +1980,16 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
 - Before handing off any code change, run `pnpm check`.
 - For user-visible web behavior, also run `pnpm test:e2e` and inspect the affected
   states at relevant viewport sizes.
-- For database objects or background jobs, run `pnpm check:foundation`. It runs
-  `pnpm check` first, then exactly the Database workflow's sequence, including
-  its re-provisioning after drift, the recovery drill, and the `pnpm local:setup`
-  immediately before `pnpm test:integration`;
-  `scripts/infrastructure/database-workflow.test.ts` keeps the two identical.
-  Run `pnpm local:setup` after it and before `pnpm test:e2e`.
+- For database objects or background jobs, run `pnpm check:database:core`
+  against a disposable local stack. It mirrors the blocking Database workflow's
+  stateful sequence, including its resets after Candidate Review and drift.
+  Run `pnpm check:foundation` for full local regression, including the recovery
+  drill and workflow integration. It mirrors the nightly/manual Regression
+  database sequence after `pnpm check`; `scripts/infrastructure/database-workflow.test.ts`
+  checks both contracts. Run `pnpm local:setup` after either command and before
+  `pnpm test:e2e`.
 - For backup/recovery tooling, also run `pnpm backup:recovery:smoke`
-  (`pnpm check:foundation` already includes it). Run it
+  (`pnpm check:foundation` and the conditional Database recovery job include it). Run it
   before `pnpm test:integration` and `pnpm test:e2e` or after a reset: the browser fixtures leave companies
   owned by synthetic Members whose auth identities the restore clears, and the
   drill then fails on a foreign key rather than on anything the change did.
@@ -2000,8 +2002,10 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
 - For documentation-only changes, run Prettier on touched files, run
   `git diff --check`, and verify changed links, paths, commands, and status claims.
 
-`pnpm check` does not include Playwright, the local database/workflow lane, or
-backup recovery. `pnpm check:foundation` resets local Supabase data. `pnpm test:integration`
+`pnpm check` does not include Playwright, local database/workflow validation, or
+backup recovery. The blocking CI path runs selected browser smoke; the full
+browser matrix runs nightly and on manual dispatch. `pnpm check:database:core`
+and `pnpm check:foundation` reset local Supabase data. `pnpm test:integration`
 refuses a database with any active Member, because its fixtures activate
 synthetic prompts a real request could pin, so run `pnpm local:setup`
 immediately before it. A failure prints one content-free

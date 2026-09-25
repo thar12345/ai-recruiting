@@ -18,7 +18,8 @@
     "test:e2e:sending-release": "pnpm --workspace-root run build:test && playwright test --config=playwright.sending-release.config.ts",
     "test:e2e:slack": "playwright test --config=playwright.slack.config.ts",
     "test:e2e:triage": "playwright test --config=playwright.triage.config.ts",
-    "test:e2e:triage-reply-gate-off": "playwright test --config=playwright.triage-reply-gate-off.config.ts"
+    "test:e2e:triage-reply-gate-off": "playwright test --config=playwright.triage-reply-gate-off.config.ts",
+    "test:e2e:ci": "pnpm --workspace-root run build:test && playwright test && playwright test --config=playwright.publish.config.ts && playwright test --config=playwright.sending-release.config.ts && playwright test --config=playwright.slack.config.ts && playwright test --config=playwright.triage.config.ts && playwright test --config=playwright.triage-reply-gate-off.config.ts && playwright test --config=playwright.dev.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

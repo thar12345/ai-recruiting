@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd apps/web
+
+run_selected() {
+  local config="$1" file="$2" pattern="$3" label="$4"
+  local listing
+  listing="$(pnpm exec playwright test --config="$config" "$file" --grep="$pattern" --list)"
+  printf '%s\n' "$listing"
+  if ! grep -Eq 'Total: [1-9][0-9]* tests?' <<< "$listing"; then
+    echo "Empty smoke selection: $label" >&2
+    exit 1
+  fi
+  printf -- '- %s: %s\n' "$label" "$(grep -E 'Total: [0-9]+ tests?' <<< "$listing" | tail -1)" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  mkdir -p test-results/timings
+  PLAYWRIGHT_JSON_OUTPUT_FILE="test-results/timings/${label// /-}.json" \
+    pnpm exec playwright test --config="$config" "$file" --grep="$pattern" --retries=0 --reporter=github,json
+}
+
+case "${1:-}" in
+  production)
+    run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop' 'Auth and keyboard access'
+    run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'persists pasted and uploaded transcript versions through the private intake boundary' 'Persisted Role'
+    run_selected playwright.config.ts e2e/candidate-review.spec.ts 'opens a completed run as pinned saved profiles across the whole run' 'Candidate review'
+    run_selected playwright.config.ts e2e/company-suppression.spec.ts 'adds a person from the modal and keeps the list searchable' 'Suppression'
+    run_selected playwright.config.ts e2e/sourcing-approval.spec.ts 'approves the current version and survives reload, and Run becomes available' 'Sourcing approval'
+    run_selected playwright.config.ts e2e/outreach-publish.spec.ts 'publishes the chosen candidate, shows the stored batch and survives a reload' 'Publish eligibility'
+    ;;
+  gates)
+    run_selected playwright.sending-release.config.ts e2e/campaign-release-admission.spec.ts 'admits an exact-1 browser launch only into PostgreSQL and the outbox' 'Provider-free launch admission'
+    run_selected playwright.triage.config.ts e2e/triage-inbox.spec.ts 'relabels with a note, tags an alternate address and classifies again' 'Persisted Triage action'
+    ;;
+  *) echo 'Expected production or gates' >&2; exit 2 ;;
+esac

@@ -115,6 +115,120 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Preflight production release configuration
+        env:
+          APP_ENV: production
+          APP_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          APP_VERSION: ${{ inputs.release_sha }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
+          INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
+          SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
+          CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
+          SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
+          CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
+          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
+          INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
+          INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
+          LOG_LEVEL: info
+          NEXT_PUBLIC_APP_ENV: production
+          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_WEB_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          SENTRY_WEB_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WEB_OTLP_TRACES_ENDPOINT }}
+          SENTRY_WEB_OTLP_HEADERS: ${{ secrets.SENTRY_WEB_OTLP_HEADERS }}
+          SENTRY_WEB_PROJECT: ${{ vars.SENTRY_WEB_PROJECT }}
+          SENTRY_WORKFLOWS_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
+          SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT }}
+          SENTRY_WORKFLOWS_OTLP_HEADERS: ${{ secrets.SENTRY_WORKFLOWS_OTLP_HEADERS }}
+          SENTRY_WORKFLOWS_PROJECT: ${{ vars.SENTRY_WORKFLOWS_PROJECT }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          WORKFLOWS_INTERNAL_BASE_URL: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+          WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+        run: |
+          test -n "${SUPABASE_ACCESS_TOKEN}"
+          test -n "${SENTRY_AUTH_TOKEN}"
+          test -n "${SENTRY_ORG}"
+          test -n "${NEXT_PUBLIC_SENTRY_DSN}"
+          test -n "${SENTRY_WEB_DSN}"
+          test -n "${SENTRY_WEB_OTLP_TRACES_ENDPOINT}"
+          test -n "${SENTRY_WEB_OTLP_HEADERS}"
+          test -n "${SENTRY_WEB_PROJECT}"
+          test -n "${SENTRY_WORKFLOWS_DSN}"
+          test -n "${SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT}"
+          test -n "${SENTRY_WORKFLOWS_OTLP_HEADERS}"
+          test -n "${SENTRY_WORKFLOWS_PROJECT}"
+          test "${NEXT_PUBLIC_SUPABASE_URL}" = "https://${SUPABASE_PROJECT_REF}.supabase.co"
+          pnpm exec tsx -e '
+            import { loadHostedDatabaseProvisioningConfig } from "@provena/config/release";
+            import {
+              parseWebServerEnv,
+              parseWorkflowsEnv,
+            } from "./packages/config/src/internal/runtime-env.ts";
+
+            loadHostedDatabaseProvisioningConfig("production");
+            parseWebServerEnv({
+              ...process.env,
+              DATABASE_URL: process.env.WEB_DATABASE_URL,
+              SENTRY_DSN: process.env.SENTRY_WEB_DSN,
+              OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+                process.env.SENTRY_WEB_OTLP_TRACES_ENDPOINT,
+              OTEL_EXPORTER_OTLP_HEADERS:
+                process.env.SENTRY_WEB_OTLP_HEADERS,
+              OTEL_SERVICE_NAME: "provena-web",
+            });
+            parseWorkflowsEnv({
+              ...process.env,
+              SENTRY_DSN: process.env.SENTRY_WORKFLOWS_DSN,
+              OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+                process.env.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT,
+              OTEL_EXPORTER_OTLP_HEADERS:
+                process.env.SENTRY_WORKFLOWS_OTLP_HEADERS,
+              OTEL_SERVICE_NAME: "provena-workflows",
+            });
+          '
+
+      - name: Preflight production Inngest API
+        env:
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+        run: |
+          test "${INNGEST_ENVIRONMENT}" = "production"
+          test -n "${INNGEST_API_KEY}"
+          response_file="${RUNNER_TEMP}/production-inngest-preflight.json"
+          http_status="$(curl --silent --show-error \
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}" \
+            "https://api.inngest.com/v2/apps/provena-workflows")"
+          case "${http_status}" in 200|404) ;; *) exit 1 ;; esac
+
       - name: Pull production web project settings
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -290,120 +404,6 @@ jobs:
         run: >-
           pnpm dlx vercel@${VERCEL_CLI_VERSION} build --prod
           --token="${VERCEL_TOKEN}"
-
-      - name: Preflight production release configuration
-        env:
-          APP_ENV: production
-          APP_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
-          APP_VERSION: ${{ inputs.release_sha }}
-          DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
-          INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
-          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
-          INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
-          SENDING_AUTHORITY_POLICY: ${{ vars.SENDING_AUTHORITY_POLICY }}
-          SENDING_SCOPED_GRANT_ID: ${{ vars.SENDING_SCOPED_GRANT_ID }}
-          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
-          CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
-          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
-          TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
-          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
-          TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
-          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
-          SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
-          SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
-          CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
-          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
-          INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
-          INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
-          LOG_LEVEL: info
-          NEXT_PUBLIC_APP_ENV: production
-          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-          SENTRY_WEB_DSN: ${{ secrets.SENTRY_WEB_DSN }}
-          SENTRY_WEB_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WEB_OTLP_TRACES_ENDPOINT }}
-          SENTRY_WEB_OTLP_HEADERS: ${{ secrets.SENTRY_WEB_OTLP_HEADERS }}
-          SENTRY_WEB_PROJECT: ${{ vars.SENTRY_WEB_PROJECT }}
-          SENTRY_WORKFLOWS_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
-          SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT }}
-          SENTRY_WORKFLOWS_OTLP_HEADERS: ${{ secrets.SENTRY_WORKFLOWS_OTLP_HEADERS }}
-          SENTRY_WORKFLOWS_PROJECT: ${{ vars.SENTRY_WORKFLOWS_PROJECT }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
-          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
-          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
-          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
-          WORKFLOWS_INTERNAL_BASE_URL: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
-          WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
-        run: |
-          test -n "${SUPABASE_ACCESS_TOKEN}"
-          test -n "${SENTRY_AUTH_TOKEN}"
-          test -n "${SENTRY_ORG}"
-          test -n "${NEXT_PUBLIC_SENTRY_DSN}"
-          test -n "${SENTRY_WEB_DSN}"
-          test -n "${SENTRY_WEB_OTLP_TRACES_ENDPOINT}"
-          test -n "${SENTRY_WEB_OTLP_HEADERS}"
-          test -n "${SENTRY_WEB_PROJECT}"
-          test -n "${SENTRY_WORKFLOWS_DSN}"
-          test -n "${SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT}"
-          test -n "${SENTRY_WORKFLOWS_OTLP_HEADERS}"
-          test -n "${SENTRY_WORKFLOWS_PROJECT}"
-          test "${NEXT_PUBLIC_SUPABASE_URL}" = "https://${SUPABASE_PROJECT_REF}.supabase.co"
-          pnpm exec tsx -e '
-            import { loadHostedDatabaseProvisioningConfig } from "@provena/config/release";
-            import {
-              parseWebServerEnv,
-              parseWorkflowsEnv,
-            } from "./packages/config/src/internal/runtime-env.ts";
-
-            loadHostedDatabaseProvisioningConfig("production");
-            parseWebServerEnv({
-              ...process.env,
-              DATABASE_URL: process.env.WEB_DATABASE_URL,
-              SENTRY_DSN: process.env.SENTRY_WEB_DSN,
-              OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
-                process.env.SENTRY_WEB_OTLP_TRACES_ENDPOINT,
-              OTEL_EXPORTER_OTLP_HEADERS:
-                process.env.SENTRY_WEB_OTLP_HEADERS,
-              OTEL_SERVICE_NAME: "provena-web",
-            });
-            parseWorkflowsEnv({
-              ...process.env,
-              SENTRY_DSN: process.env.SENTRY_WORKFLOWS_DSN,
-              OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
-                process.env.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT,
-              OTEL_EXPORTER_OTLP_HEADERS:
-                process.env.SENTRY_WORKFLOWS_OTLP_HEADERS,
-              OTEL_SERVICE_NAME: "provena-workflows",
-            });
-          '
-
-      - name: Preflight production Inngest API
-        env:
-          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
-          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
-        run: |
-          test "${INNGEST_ENVIRONMENT}" = "production"
-          test -n "${INNGEST_API_KEY}"
-          response_file="${RUNNER_TEMP}/production-inngest-preflight.json"
-          http_status="$(curl --silent --show-error \
-            --retry 3 \
-            --retry-all-errors \
-            --retry-delay 2 \
-            --connect-timeout 10 \
-            --max-time 30 \
-            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
-            --output "${response_file}" \
-            --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows")"
-          case "${http_status}" in 200|404) ;; *) exit 1 ;; esac
 
       - name: Capture canonical production web deployment
         id: previous

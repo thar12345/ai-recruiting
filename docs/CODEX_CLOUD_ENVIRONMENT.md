@@ -267,7 +267,7 @@ pnpm test:e2e
 ```
 
 `check:foundation` runs repository checks and builds, then resets disposable
-data and repeats the Database workflow's exact sequence: pgTAP, drift,
+data and repeats the full nightly/manual Regression database sequence: pgTAP, drift,
 Auth/worker and concurrency checks, backup recovery, and workflow integration,
 re-provisioning where CI does. The final `pnpm local:setup` clears the
 integration lane's browser history before the browser suite. E2E starts its own
