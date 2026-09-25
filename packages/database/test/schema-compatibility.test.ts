@@ -77,10 +77,18 @@ describe("schema compatibility", () => {
     // repository adapter now always calls the widened form, so the worker
     // floor and the head both raise to it; no web code calls this door, so
     // the web floor stays where PRO-297 left it.
-    expect(MAX_SCHEMA_REVISION).toBe("20260925033256");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260924060000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260925033256");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
+    //
+    // The checklist-bands revision (S1, PRO-300) reshapes
+    // `claim_sourcing_chat_turn`'s own return shape (a new `reasoning_effort`
+    // column and `schema_version` 3) and `load_sourcing_run_results_filtered_page`'s
+    // row and run keys (`band`, `checklistEvidence`, `displayedScore`, `kind`,
+    // `matchCount`, `nearMissCount`, `hiddenCount`) -- the worker's and web's
+    // own repository adapters always call the widened forms, so both runtime
+    // minimums and the checked head all raise to it.
+    expect(MAX_SCHEMA_REVISION).toBe("20260925120000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260925120000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260925120000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260925120000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
