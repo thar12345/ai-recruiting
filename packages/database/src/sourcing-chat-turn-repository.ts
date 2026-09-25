@@ -1,3 +1,4 @@
+import { describeSourcingChatTurnFailure } from "@provena/application";
 import type {
   AdmitSourcingChatLookupCommand,
   AdmitSourcingChatLookupPortResult,
@@ -11,6 +12,7 @@ import type {
   SourcingChatRecentTurn,
   SourcingChatTurnClaim,
   SourcingChatTurnFailureCode,
+  SourcingChatTurnFailureDetail,
   SourcingChatTurnPort,
   SourcingChatTurnSourceLine,
 } from "@provena/application";
@@ -620,7 +622,9 @@ export function createSourcingChatTurnRepository(
         aiRunId: string;
         claimToken: string;
         errorCode: SourcingChatTurnFailureCode;
+        errorDetail: SourcingChatTurnFailureDetail | null;
         jobId: string;
+        output: unknown;
         retryable: boolean;
       }>,
     ) {
@@ -636,12 +640,18 @@ export function createSourcingChatTurnRepository(
         ) {
           return Object.freeze({ outcome: "not_found" as const });
         }
+        const errorDetailText =
+          command.errorDetail === null
+            ? null
+            : describeSourcingChatTurnFailure(command.errorDetail);
         const rows = await execute`
           select outcome from private.fail_sourcing_chat_turn(
             ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
             ${command.errorCode satisfies SourcingChatTurnFailureCode}::pg_catalog.text,
-            ${command.retryable}::pg_catalog.bool
+            ${command.retryable}::pg_catalog.bool,
+            ${errorDetailText}::pg_catalog.text,
+            ${command.output === null ? null : JSON.stringify(command.output)}::pg_catalog.jsonb
           )
         `;
         return Object.freeze({

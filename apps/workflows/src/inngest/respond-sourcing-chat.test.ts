@@ -4,6 +4,19 @@ import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const logged: { fields: unknown; message: string }[] = [];
+
+vi.mock("../observability", () => ({
+  workflowsLogger: {
+    debug: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn((fields: unknown, message: string) => {
+      logged.push({ fields, message });
+    }),
+    warn: vi.fn(),
+  },
+}));
+
 import {
   unavailableSourcingExploreValues,
   unavailableSourcingFindCompanies,
@@ -12,6 +25,7 @@ import {
   type SourcingChatTurnPort,
 } from "@provena/application";
 import {
+  assertNoPersonalData,
   FakeSourcingChatAgent,
   type SourcingChatFakeScenario,
 } from "@provena/testkit";
@@ -117,6 +131,7 @@ let db: SourcingChatTurnPort;
 
 beforeEach(() => {
   db = database();
+  logged.length = 0;
 });
 
 describe("respond-sourcing-chat-v1", () => {
@@ -139,6 +154,7 @@ describe("respond-sourcing-chat-v1", () => {
     const serialized = JSON.stringify(result.result);
     expect(serialized).not.toContain("Find founding account executives");
     expect(serialized).not.toContain("placeholder agent");
+    expect(logged).toEqual([]);
   });
 
   it("reports an unchanged spec without treating it as a failure", async () => {
@@ -164,10 +180,35 @@ describe("respond-sourcing-chat-v1", () => {
       aiRunId: ids.aiRun,
       claimToken: ids.claim,
       errorCode: "sourcing_chat_output_invalid",
+      errorDetail: {
+        issues: [{ code: "invalid_value", path: "sort" }],
+        reason: "spec_schema_invalid",
+      },
       jobId: ids.job,
+      output: {
+        assumptions: [],
+        reply: "A fake agent answered this turn.",
+        spec: { filters: [], ranking: [], sort: "not_a_real_sort" },
+      },
       retryable: false,
     });
     expect(db.completeSourcingChatTurn).not.toHaveBeenCalled();
+
+    // One content-free structured log line names the closed error code and
+    // reason, the identifiers and counts -- never the reply, the spec or the
+    // Member's message.
+    expect(logged).toHaveLength(1);
+    expect(logged[0]?.message).toBe("sourcing_chat_turn_failed");
+    expect(logged[0]?.fields).toEqual({
+      correlation_id: ids.correlation,
+      elapsed_ms: expect.any(Number),
+      error_code: "sourcing_chat_output_invalid",
+      job_id: ids.job,
+      reason: "spec_schema_invalid",
+      tool_call_count: 0,
+      turn_id: ids.turn,
+    });
+    assertNoPersonalData("sourcing chat failure log", logged);
   });
 
   it("records a terminal provider failure with no retries left to spend", async () => {
@@ -184,8 +225,20 @@ describe("respond-sourcing-chat-v1", () => {
       aiRunId: ids.aiRun,
       claimToken: ids.claim,
       errorCode: "provider_credits_exhausted",
+      errorDetail: null,
       jobId: ids.job,
+      output: null,
       retryable: false,
+    });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]?.fields).toEqual({
+      correlation_id: ids.correlation,
+      elapsed_ms: expect.any(Number),
+      error_code: "provider_credits_exhausted",
+      job_id: ids.job,
+      reason: null,
+      tool_call_count: 0,
+      turn_id: ids.turn,
     });
   });
 
@@ -202,9 +255,15 @@ describe("respond-sourcing-chat-v1", () => {
       aiRunId: ids.aiRun,
       claimToken: ids.claim,
       errorCode: "provider_timeout",
+      errorDetail: null,
       jobId: ids.job,
+      output: null,
       retryable: true,
     });
+    // A retryable failure is not terminal -- the failure log line is for
+    // `onFailure`'s own dead-lettering path once retries are exhausted, not
+    // this one.
+    expect(logged).toEqual([]);
   });
 
   it.each([["already_completed"], ["not_found"], ["stale"]] as const)(

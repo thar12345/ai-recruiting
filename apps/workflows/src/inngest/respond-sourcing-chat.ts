@@ -2,11 +2,14 @@ import { eventType, type Inngest } from "inngest";
 
 import {
   runSourcingChatTurn,
+  sourcingChatTurnFailureTelemetry,
   type SourcingChatAgentPort,
   type SourcingChatTurnPort,
   type SourcingChatTurnTools,
 } from "@provena/application";
 import { sourcingChatTurnRequestedEnvelopeSchema } from "@provena/contracts";
+
+import { workflowsLogger } from "../observability";
 
 export const sourcingChatTurnRequestedEvent = eventType(
   "provena/sourcing-chat.turn.requested.v1",
@@ -103,6 +106,7 @@ export function createRespondSourcingChat(
       triggers: [sourcingChatTurnRequestedEvent],
     },
     async ({ event, step }) => {
+      const startedAt = Date.now();
       const result = await step.run(
         "respond-and-persist-sourcing-turn",
         async () => {
@@ -123,6 +127,19 @@ export function createRespondSourcingChat(
           return attempt;
         },
       );
+      // One content-free line per terminal failure: identifiers, the closed
+      // error code and reason, the tool call count and elapsed time -- never
+      // the Member's message, a Brain line or the model's reply.
+      if (result.outcome === "failed") {
+        workflowsLogger.info(
+          sourcingChatTurnFailureTelemetry(
+            event.data.correlationId,
+            result,
+            Date.now() - startedAt,
+          ),
+          "sourcing_chat_turn_failed",
+        );
+      }
       return result;
     },
   );

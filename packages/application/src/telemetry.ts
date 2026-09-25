@@ -10,6 +10,7 @@ import {
   type InboxWarmupWrite,
   type ObservationResult,
 } from "./sending-sync-store.ts";
+import type { RunSourcingChatTurnResult } from "./sourcing-chat-turn.ts";
 import type { SendingSyncCounts } from "./sync-sending-infrastructure.ts";
 import type {
   ClaimedWebhookDelivery,
@@ -121,5 +122,29 @@ export function sendingSyncRunTelemetry(
     observed_count: counts.observed,
     probed_count: counts.probed,
     skipped_count: counts.skipped,
+  });
+}
+
+/**
+ * One terminal sourcing chat turn failure: the correlation id, the job/turn
+ * this attempt claimed, its closed error code and (when the adapter or
+ * `runSourcingChatTurn` named one) its closed failure reason, the tool call
+ * count and how long the attempt took. Never the Member's message, a Brain
+ * line, the model's reply, or a fragment of the rejected spec -- those never
+ * leave `app.ai_runs.error_detail`/`output_json`.
+ */
+export function sourcingChatTurnFailureTelemetry(
+  correlationId: string,
+  result: RunSourcingChatTurnResult,
+  elapsedMs: number,
+): TelemetryRecord {
+  return Object.freeze({
+    correlation_id: correlationId,
+    elapsed_ms: Math.max(0, Math.round(elapsedMs)),
+    error_code: result.errorCode,
+    job_id: result.jobId,
+    reason: result.failureReason,
+    tool_call_count: result.toolCallCount,
+    turn_id: result.turnId,
   });
 }

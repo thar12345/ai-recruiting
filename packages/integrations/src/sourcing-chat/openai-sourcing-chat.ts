@@ -1,10 +1,12 @@
 import "server-only";
 
-import type {
-  SourcingChatAgentOutcome,
-  SourcingChatAgentPort,
-  SourcingChatAgentRequest,
-  SourcingChatTurnFailureCode,
+import {
+  zodIssuesToFailureIssues,
+  type SourcingChatAgentOutcome,
+  type SourcingChatAgentPort,
+  type SourcingChatAgentRequest,
+  type SourcingChatTurnFailureCode,
+  type SourcingChatTurnFailureDetail,
 } from "@provena/application";
 import {
   findCompaniesToolName,
@@ -191,8 +193,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function failure(
   errorCode: SourcingChatTurnFailureCode,
   retryable: boolean,
+  failureDetail?: SourcingChatTurnFailureDetail,
 ): SourcingChatAgentOutcome {
-  return Object.freeze({ errorCode, outcome: "failed", retryable });
+  return Object.freeze({
+    errorCode,
+    outcome: "failed",
+    retryable,
+    ...(failureDetail === undefined ? {} : { failureDetail }),
+  });
 }
 
 function containsRefusal(response: Response): boolean {
@@ -329,11 +337,16 @@ function parsedOutcome(
   try {
     rawOutput = JSON.parse(response.output_text);
   } catch {
-    return failure("sourcing_chat_output_invalid", false);
+    return failure("sourcing_chat_output_invalid", false, {
+      reason: "envelope_json_invalid",
+    });
   }
   const parsed = sourcingChatTurnOutputSchema.safeParse(rawOutput);
   if (!parsed.success) {
-    return failure("sourcing_chat_output_invalid", false);
+    return failure("sourcing_chat_output_invalid", false, {
+      issues: zodIssuesToFailureIssues(parsed.error.issues),
+      reason: "envelope_schema_invalid",
+    });
   }
   return Object.freeze({
     assumptions: parsed.data.assumptions,
@@ -524,7 +537,9 @@ export function createOpenAISourcingChatAgentFromSender(
         // would report.
         const webSearchCalls = completedWebSearchCalls(response);
         if (webSearchCalls === null) {
-          return failure("sourcing_chat_output_invalid", false);
+          return failure("sourcing_chat_output_invalid", false, {
+            reason: "web_search_call_incomplete",
+          });
         }
         if (webSearchCalls.length > 0) {
           const hostedResult = await tools.recordHostedRound({
@@ -557,7 +572,9 @@ export function createOpenAISourcingChatAgentFromSender(
         // violation: nothing decided the spec, and no result exists to
         // relay back, so the attempt cannot continue.
         if (forceFinal) {
-          return failure("sourcing_chat_output_invalid", false);
+          return failure("sourcing_chat_output_invalid", false, {
+            reason: "forced_final_returned_function_call",
+          });
         }
 
         // F12 (PRO-262) adds `web_search_call` so a mixed round's encrypted

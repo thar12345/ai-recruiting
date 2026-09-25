@@ -286,6 +286,7 @@ describe("OpenAI sourcing chat adapter", () => {
       createOpenAISourcingChatAgentFromSender(sender).respond(request),
     ).resolves.toEqual({
       errorCode: "sourcing_chat_output_invalid",
+      failureDetail: { reason: "envelope_json_invalid" },
       outcome: "failed",
       retryable: false,
     });
@@ -308,6 +309,10 @@ describe("OpenAI sourcing chat adapter", () => {
       createOpenAISourcingChatAgentFromSender(sender).respond(request),
     ).resolves.toEqual({
       errorCode: "sourcing_chat_output_invalid",
+      failureDetail: {
+        issues: [{ code: "too_small", path: "reply" }],
+        reason: "envelope_schema_invalid",
+      },
       outcome: "failed",
       retryable: false,
     });
@@ -832,6 +837,7 @@ describe("the bounded tool loop (F8/F9)", () => {
     expect(sender.create.mock.calls[4]![0].tool_choice).toBe("none");
     expect(result).toEqual({
       errorCode: "sourcing_chat_output_invalid",
+      failureDetail: { reason: "forced_final_returned_function_call" },
       outcome: "failed",
       retryable: false,
     });
@@ -1237,6 +1243,7 @@ describe("the built-in web_search tool (F12, PRO-262)", () => {
 
     expect(result).toEqual({
       errorCode: "sourcing_chat_output_invalid",
+      failureDetail: { reason: "web_search_call_incomplete" },
       outcome: "failed",
       retryable: false,
     });

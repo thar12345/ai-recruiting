@@ -244,6 +244,8 @@ describe("running a sourcing chat turn", () => {
     );
 
     expect(result).toStrictEqual({
+      errorCode: null,
+      failureReason: null,
       jobId: ids.job,
       outcome: "completed",
       resultVersionId: ids.version,
@@ -345,6 +347,15 @@ describe("running a sourcing chat turn", () => {
     expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         errorCode: "sourcing_chat_output_invalid",
+        errorDetail: {
+          companyIds: [999],
+          reason: "spec_company_ungrounded",
+        },
+        output: {
+          assumptions: [],
+          reply: "I added a title filter.",
+          spec: specWithUnknownCompanyId,
+        },
         retryable: false,
       }),
     );
@@ -417,6 +428,15 @@ describe("running a sourcing chat turn", () => {
     expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         errorCode: "sourcing_chat_output_invalid",
+        errorDetail: {
+          issues: [{ code: "empty_filters", path: "filters" }],
+          reason: "spec_compile_failed",
+        },
+        output: {
+          assumptions: [],
+          reply: "I added a title filter.",
+          spec: emptySpec,
+        },
         retryable: false,
       }),
     );
@@ -468,6 +488,20 @@ describe("running a sourcing chat turn", () => {
     expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         errorCode: "sourcing_chat_output_invalid",
+        errorDetail: {
+          issues: [
+            { code: "invalid_type", path: "filters" },
+            { code: "invalid_type", path: "ranking" },
+            { code: "invalid_value", path: "sort" },
+            { code: "unrecognized_keys", path: "(root)" },
+          ],
+          reason: "spec_schema_invalid",
+        },
+        output: {
+          assumptions: [],
+          reply: "I added a title filter.",
+          spec: { not: "a valid spec" },
+        },
         retryable: false,
       }),
     );
@@ -567,6 +601,8 @@ describe("running a sourcing chat turn", () => {
       clock,
     );
     expect(result).toStrictEqual({
+      errorCode: null,
+      failureReason: null,
       jobId: ids.job,
       outcome: "retryable_failure",
       resultVersionId: null,
@@ -799,7 +835,18 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     expect(result.outcome).toBe("failed");
     expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
     expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
-      expect.objectContaining({ errorCode: "sourcing_chat_output_invalid" }),
+      expect.objectContaining({
+        errorCode: "sourcing_chat_output_invalid",
+        errorDetail: {
+          issues: [{ code: "custom", path: "filters.0.values" }],
+          reason: "spec_regrounded_invalid",
+        },
+        output: {
+          assumptions: ["Resolved Ramp to its exact dataset company id."],
+          reply: "I added a title filter.",
+          spec: twoRamps,
+        },
+      }),
     );
   });
 
