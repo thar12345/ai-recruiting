@@ -140,6 +140,38 @@ describe("sourcing results data", () => {
     expect(mocks.loadCandidateReviewQueue).toHaveBeenCalledOnce();
   });
 
+  it("loads the latest run when a pinned run was removed", async () => {
+    mocks.loadSourcingRunResultsPage
+      .mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "sourcing_run_results_run_not_found",
+          kind: "not_found",
+        },
+      })
+      .mockResolvedValueOnce({
+        ...read,
+        run: { ...read.run, id: "latest-run" },
+      });
+
+    const result = await loadSourcingResultsData("role-id", page);
+
+    expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledTimes(2);
+    expect(mocks.loadSourcingRunResultsPage).toHaveBeenNthCalledWith(
+      2,
+      database,
+      expect.objectContaining({ roleId: "role-id", runId: null }),
+    );
+    expect(result).toMatchObject({
+      status: "ready",
+      view: { outcome: "loaded", run: { id: "latest-run" } },
+    });
+    expect(mocks.loadCandidateReviewQueue).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({ runId: "latest-run" }),
+    );
+  });
+
   it("fails closed for a malformed explicit run before opening a database", async () => {
     expect(
       await loadSourcingResultsData("role-id", { ...page, runInvalid: true }),

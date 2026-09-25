@@ -767,10 +767,18 @@ export function SourcingResults({
 
   useEffect(() => {
     if (loadedView === null || liveSignature !== querySignature) return;
-    const canonical = sourcingResultsHref(roleId, currentSearch, {
-      ...query,
-      page: loadedView.pagination.page,
-    });
+    const pinnedRunId = new URLSearchParams(currentSearch).get("run");
+    const canonical = sourcingResultsHref(
+      roleId,
+      currentSearch,
+      {
+        ...query,
+        page: loadedView.pagination.page,
+      },
+      pinnedRunId !== null && pinnedRunId !== loadedView.run.id
+        ? loadedView.run.id
+        : undefined,
+    );
     const current = `/roles/${roleId}/sourcing${currentSearch ? `?${currentSearch}` : ""}`;
     if (canonical !== current)
       router.replace(canonical as Route, { scroll: false });
