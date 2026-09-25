@@ -136,21 +136,17 @@ Rate and concurrency keys use the narrowest business boundary that protects orde
 
 Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and ordered seed files that remain empty in the generic foundation. A plain PostgreSQL container is not an adequate substitute because feature migrations exercise managed Supabase services as well as PostgreSQL schemas and roles. The first Auth slice registers its local admission hook and synthetic checks without creating a Google provider, Auth user, or Member seed. Storage policies, Vault contracts, product fixtures, business handlers, and provider fixtures arrive with their owning feature. The pinned local Inngest server still registers only a triggerless infrastructure canary.
 
-The application CI remains authoritative for formatting, linting, types, tests,
-builds, browser contracts, and accessibility regression. A separate database
-CI lane runs on every pull request and push to `main` and:
-
-- starts a clean local Supabase stack and replays every migration;
-- provisions and verifies the generic web and worker runtime logins;
-- tests generic plus Auth hook, protected Member command, grant, bind-race,
-  revocation, and migration contracts;
-- checks migration-ledger, live-schema, and Prisma-projection drift;
-- builds and exercises the production workflow route, worker readiness, local
-  Inngest registration, and exact infrastructure-canary result;
-- creates a classified local backup with a bound synthetic Member and proves
-  successful and failed isolated recovery/reconciliation paths clean up their
-  disposable databases;
-- verifies that the complete replay leaves checked inputs clean.
+The blocking `CI` workflow runs independent static, unit, synthetic-build,
+and focused browser smoke jobs, with a full-history secret scan and dependency
+audit. Its required `Verify` result also requires the independent `Database`
+workflow to succeed for the same commit and event. Confirmed prose-only changes
+run formatting, audit and scanning; an unknown diff selects code checks. The
+blocking database core replays every migration in a clean Supabase stack, checks
+runtime logins, Auth and worker access, pgTAP, drift and the cheap concurrency
+lanes. Backup/recovery tooling changes also trigger an isolated recovery smoke.
+The full browser matrix, workflow integration and database recovery sequence
+run nightly and by manual `Regression` dispatch. All lanes use local synthetic
+state and leave provider execution disabled.
 
 The
 [local testing guide](./LOCAL_DEVELOPMENT_AND_TESTING.md#current-database-ci-lane)
@@ -158,8 +154,8 @@ owns the exact current and deferred database-lane coverage. Browser-session,
 future RLS, Storage, and Vault checks join only after those objects exist.
 
 The workflow scaffold contains only a PII-free infrastructure canary.
-Webhook, inbox/outbox, business-handler, provider-contract, and recovery tests
-are added and path-filtered by the feature that owns them.
+Feature-owned webhook, inbox/outbox, provider-contract and recovery tests remain
+in package, database or nightly regression lanes as their coverage requires.
 
 ## Release and rollback
 

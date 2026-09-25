@@ -7,149 +7,350 @@ on:
       - main
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-jobs:
-  verify:
-    name: Verify
-    runs-on: ubuntu-24.04
-    # The production browser suite now puts normal exact-head verification near
-    # the old one-hour ceiling. Runs 34833897052 and 34844344214 each completed
-    # every substantive check but were cancelled at 60m; their second attempts
-    # succeeded in 58m33s and 50m50s. Run 34856527804 then succeeded in 56m50s.
-    # Keep a bounded timeout while leaving enough room for observed runner
-    # variance and post-job cleanup to conclude without a false failed check.
-    timeout-minutes: 75
-    env:
-      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 
+jobs:
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-24.04
+    outputs:
+      run_code: ${{ steps.classify.outputs.run_code }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: classify
+        name: Select code checks conservatively
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_BEFORE_SHA: ${{ github.event.before }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: scripts/ci-classify-changes.sh
 
-      - name: Set up Docker
-        uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
+  secrets:
+    name: Secret scan and audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
         with:
           version: v29.7.2
-
       - name: Scan full history for committed secrets
-        # Scan every commit reachable from the checkout being verified (main plus
-        # this pull request), not every fetched ref: a flagged line on someone
-        # else's unmerged branch must not fail unrelated pull requests.
         run: |
-          docker run --rm \
-            --user "$(id -u):$(id -g)" \
-            --volume "${GITHUB_WORKSPACE}:/repo:ro" \
-            --workdir /repo \
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --volume "${GITHUB_WORKSPACE}:/repo:ro" --workdir /repo \
             ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-            git --redact=100 --no-banner --verbose \
-            --log-opts="--full-history HEAD"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+            git --redact=100 --no-banner --verbose --log-opts="--full-history HEAD"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
-
-      - name: Enable repository-pinned pnpm
+      - name: Install and audit dependencies
         run: |
           corepack enable pnpm
           corepack install
           test "$(pnpm --version)" = "11.24.0"
-
-      - name: Restore pnpm store
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
           package-manager-cache: false
+      - run: pnpm install --frozen-lockfile && pnpm audit
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+  docs_format:
+    name: Prose formatting
+    needs: changes
+    if: needs.changes.outputs.run_code == 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable pnpm && corepack install
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile && pnpm format:check
 
-      - name: Build web release candidate without runtime secrets
-        env:
-          APP_VERSION: ${{ github.sha }}
-          FIXTURE_PUBLIC_PREFIX: sb_publishable_
-          FIXTURE_PUBLIC_SUFFIX: 0123456789abcdefghijklmnop
-          NEXT_PUBLIC_APP_ENV: staging
-          NEXT_PUBLIC_SENTRY_DSN: https://public@example.invalid/1
-          NEXT_PUBLIC_SUPABASE_URL: https://synthetic-staging.supabase.co
-          NEXT_TELEMETRY_DISABLED: "1"
+  static:
+    name: Static checks
+    needs: changes
+    if: needs.changes.outputs.run_code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable pnpm && corepack install && test "$(pnpm --version)" = "11.24.0"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate && pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck
+
+  unit_web:
+    name: Web unit tests
+    needs: changes
+    if: needs.changes.outputs.run_code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable pnpm && corepack install && test "$(pnpm --version)" = "11.24.0"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate && pnpm --filter @provena/web test
+
+  unit_other:
+    name: Other unit and script tests
+    needs: changes
+    if: needs.changes.outputs.run_code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable pnpm && corepack install && test "$(pnpm --version)" = "11.24.0"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate && pnpm test:scripts && pnpm --recursive --filter '!@provena/web' --filter '!provena-os' --if-present run test
+
+  build:
+    name: Build checks
+    needs: changes
+    if: needs.changes.outputs.run_code == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      APP_VERSION: ${{ github.sha }}
+      NEXT_PUBLIC_APP_ENV: staging
+      NEXT_PUBLIC_SENTRY_DSN: https://public@example.invalid/1
+      NEXT_PUBLIC_SUPABASE_URL: https://synthetic-staging.supabase.co
+      FIXTURE_PUBLIC_PREFIX: sb_publishable_
+      FIXTURE_PUBLIC_SUFFIX: 0123456789abcdefghijklmnop
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable pnpm && corepack install && test "$(pnpm --version)" = "11.24.0"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Cache web compilation
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: apps/web/.next/cache
+          key: next-staging-node24-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: next-staging-node24-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - name: Build without runtime secrets
         run: |
           export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="${FIXTURE_PUBLIC_PREFIX}${FIXTURE_PUBLIC_SUFFIX}"
           test ! -e .env.local
           test ! -e apps/web/.env.local
-          for name in \
-            APP_ENV \
-            APP_ORIGIN \
-            WORKFLOWS_ORIGIN \
-            LOG_LEVEL \
-            OTEL_SERVICE_NAME \
-            DATABASE_URL \
-            INNGEST_EVENT_KEY \
-            HEALTHCHECK_TOKEN \
-            INSTANTLY_API_KEY \
-            INSTANTLY_WEBHOOK_SECRET \
-            SENTRY_DSN \
-            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT \
-            OTEL_EXPORTER_OTLP_HEADERS \
-            INNGEST_DEV \
-            INNGEST_BASE_URL
-          do
-            if printenv "${name}" > /dev/null; then
-              echo "${name} must not be available to release candidate builds." >&2
+          for name in APP_ENV APP_ORIGIN WORKFLOWS_ORIGIN LOG_LEVEL OTEL_SERVICE_NAME DATABASE_URL INNGEST_EVENT_KEY HEALTHCHECK_TOKEN INSTANTLY_API_KEY INSTANTLY_WEBHOOK_SECRET SENTRY_DSN OTEL_EXPORTER_OTLP_TRACES_ENDPOINT OTEL_EXPORTER_OTLP_HEADERS INNGEST_DEV INNGEST_BASE_URL; do
+            if printenv "$name" > /dev/null; then
+              echo "$name must not be available to the synthetic build" >&2
               exit 1
             fi
           done
           pnpm --workspace-root build
+          pnpm --workspace-root build:workflows
 
-      - name: Audit dependencies
-        run: pnpm audit
-
-      - name: Reset and provision local infrastructure
-        run: pnpm local:setup
-
-      - name: Run repository checks
-        run: pnpm check
-
-      - name: Install Playwright Chromium
-        run: pnpm test:e2e:install
-
-      - name: Run browser tests
-        run: pnpm test:e2e
-
-      - name: Upload synthetic sourcing activation screenshots
-        if: ${{ always() }}
+  browser:
+    name: Browser smoke
+    needs: changes
+    if: needs.changes.outputs.run_code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
+        with:
+          version: v29.7.2
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable pnpm && corepack install && test "$(pnpm --version)" = "11.24.0"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Cache local browser compilation
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: apps/web/.next/cache
+          key: next-local-node24-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: next-local-node24-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm local:setup
+      - run: pnpm test:e2e:install
+      - run: pnpm build:test
+      - name: Run selected browser tests
+        run: bash scripts/ci-browser-smoke.sh production
+      - name: Upload browser results
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: sourcing-activation-screenshots-${{ github.run_attempt }}
-          path: apps/web/test-results/**/synthetic-sourcing-*.png
+          name: browser-smoke-${{ github.run_attempt }}
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Upload Playwright HTML report
-        if: ${{ failure() }}
+  browser_gates:
+    name: Browser gate smoke
+    needs: changes
+    if: needs.changes.outputs.run_code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
+        with:
+          version: v29.7.2
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable pnpm && corepack install && test "$(pnpm --version)" = "11.24.0"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Cache local browser compilation
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: apps/web/.next/cache
+          key: next-local-node24-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: next-local-node24-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm local:setup
+      - run: pnpm test:e2e:install
+      - run: pnpm build:test
+      - name: Run selected gate tests
+        run: bash scripts/ci-browser-smoke.sh gates
+      - name: Upload browser results
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: playwright-report-${{ github.run_attempt }}
-          path: apps/web/playwright-report/
+          name: browser-gate-smoke-${{ github.run_attempt }}
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Upload Playwright raw results
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+  verify:
+    name: Verify
+    if: always()
+    needs:
+      [
+        changes,
+        secrets,
+        docs_format,
+        static,
+        unit_web,
+        unit_other,
+        build,
+        browser,
+        browser_gates,
+      ]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every selected CI lane
+        env:
+          CHANGE_RESULT: ${{ needs.changes.result }}
+          RUN_CODE: ${{ needs.changes.outputs.run_code }}
+          SECRET_RESULT: ${{ needs.secrets.result }}
+          STATIC_RESULT: ${{ needs.static.result }}
+          WEB_RESULT: ${{ needs.unit_web.result }}
+          OTHER_RESULT: ${{ needs.unit_other.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          GATES_RESULT: ${{ needs.browser_gates.result }}
+          DOCS_RESULT: ${{ needs.docs_format.result }}
+        run: |
+          test "$CHANGE_RESULT" = success
+          test "$SECRET_RESULT" = success
+          case "$RUN_CODE" in
+            true) expected=success ;;
+            false) expected=skipped ;;
+            *) echo "Unknown classification" >&2; exit 1 ;;
+          esac
+          for result in "$STATIC_RESULT" "$WEB_RESULT" "$OTHER_RESULT" "$BUILD_RESULT" "$BROWSER_RESULT" "$GATES_RESULT"; do
+            test "$result" = "$expected"
+          done
+          if [[ "$RUN_CODE" == false ]]; then test "$DOCS_RESULT" = success; else test "$DOCS_RESULT" = skipped; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: playwright-test-results-${{ github.run_attempt }}
-          path: apps/web/test-results/
-          if-no-files-found: ignore
-          retention-days: 14
+          persist-credentials: false
+      - name: Require exact-SHA Database workflow
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CI_REQUIRED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number || 0 }}
+        run: scripts/ci-wait-database.sh

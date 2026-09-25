@@ -432,7 +432,8 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm backup:recovery:smoke`                                    | create a classified local archive and prove isolated recovery and cleanup                      |
 | `pnpm test:e2e`                                                 | production and development Playwright suites                                                   |
 | `pnpm check`                                                    | Prisma generation, formatting, lint, dependency rules, types, tests, builds                    |
-| `pnpm check:foundation`                                         | `check`, then the Database workflow's exact local sequence                                     |
+| `pnpm check:database:core`                                      | Blocking Database workflow's stateful local sequence on a disposable stack                     |
+| `pnpm check:foundation`                                         | `check`, then the full nightly/manual Regression database sequence                             |
 
 Implemented commands are non-interactive in CI. Local database commands are
 bound to the repository's fixed loopback target and accept no caller-supplied
@@ -818,11 +819,12 @@ pnpm supabase:stop
 ```
 
 `pnpm check:foundation` runs repository checks and both builds first, then the
-Database workflow's exact sequence: bootstrap/health, Auth binding/revocation,
+full nightly/manual Regression database sequence: bootstrap/health, Auth binding/revocation,
 worker outbox dispatch and operator-task access, database replay/tests/drift and
 concurrency lanes, a re-provisioned recovery drill, and a re-provisioned
 workflow integration run. `scripts/infrastructure/database-workflow.test.ts`
-fails when the local script and `.github/workflows/database.yml` diverge. The
+checks the local core script against `.github/workflows/database.yml` and the
+full script against `.github/workflows/regression.yml`. The
 lanes leave state for one another, which is why the order matters; the final
 `pnpm local:setup` gives the browser suite the same clean start. The
 clean-clone flow must leave `git status --short` empty, make no external network call except

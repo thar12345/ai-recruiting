@@ -418,11 +418,11 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
 
 test("migrates once before cutting over workflows and then web", () => {
   const orderedSteps = [
+    "Preflight production release configuration",
+    "Preflight production Inngest API",
     "Build production web candidate",
     "Retain production web candidate",
     "Build production workflow candidate",
-    "Preflight production release configuration",
-    "Preflight production Inngest API",
     "Preflight serving web deployment compatibility",
     "Preflight serving workflow deployment compatibility",
     "Provision hosted database",
@@ -676,7 +676,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
 test("builds workflow source maps without exposing release credentials", () => {
   const build = step(
     "Build production workflow candidate",
-    "Preflight production release configuration",
+    "Capture canonical production web deployment",
   );
   assert.match(
     build,

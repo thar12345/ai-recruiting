@@ -233,7 +233,7 @@ tables are readable, and removes both the temporary database and downloaded
 files. This is executable evidence that the retained database bundle can be
 loaded without restoring usable Auth state. It materializes and verifies the
 classified Storage files but does not restore a hosted Supabase project or
-repopulate the Supabase Storage service. Pull-request database CI also creates a
+repopulate the Supabase Storage service. Nightly/manual database regression and the conditional backup-tooling CI lane also create a
 classified local archive with a bound synthetic Member, proves a successful
 restore and reconciliation, forces one archive failure, and requires both
 disposable databases to be removed.

@@ -9,9 +9,9 @@ const workflow = readFileSync(
   ),
   "utf8",
 );
-const databaseWorkflow = readFileSync(
+const regressionWorkflow = readFileSync(
   fileURLToPath(
-    new URL("../../.github/workflows/database.yml", import.meta.url),
+    new URL("../../.github/workflows/regression.yml", import.meta.url),
   ),
   "utf8",
 );
@@ -125,18 +125,18 @@ test("does not persist backup data as GitHub artifacts or delete retained object
   assert.doesNotMatch(workflow, /--delete|s3:Delete|rm -/u);
 });
 
-test("runs the real local recovery smoke in pull-request database CI", () => {
-  const setup = databaseWorkflow.indexOf(
+test("runs the real local recovery smoke in scheduled and manual regression", () => {
+  const setup = regressionWorkflow.indexOf(
     "- name: Reset and provision local infrastructure",
   );
-  const recovery = databaseWorkflow.indexOf(
+  const recovery = regressionWorkflow.indexOf(
     "- name: Smoke-test isolated backup recovery",
   );
-  const clean = databaseWorkflow.indexOf(
+  const clean = regressionWorkflow.indexOf(
     "- name: Verify repository stayed clean",
   );
   assert.match(
-    databaseWorkflow,
+    regressionWorkflow,
     /Smoke-test isolated backup recovery[\s\S]*pnpm backup:recovery:smoke/u,
   );
   assert.ok(setup < recovery);
@@ -156,7 +156,7 @@ test("orders database contract tests before drift and recovery", () => {
     "- name: Smoke-test the local workflow runtime",
     "- name: Verify enrollment-control concurrency",
     "- name: Verify repository stayed clean",
-  ].map((step) => databaseWorkflow.indexOf(step));
+  ].map((step) => regressionWorkflow.indexOf(step));
 
   assert.ok(orderedSteps.every((index) => index >= 0));
   assert.ok(
@@ -169,14 +169,14 @@ test("orders database contract tests before drift and recovery", () => {
 
 test("runs Sending observation concurrency against the provisioned local database", () => {
   assert.match(
-    databaseWorkflow,
+    regressionWorkflow,
     /Verify Sending observation concurrency[\s\S]*run: pnpm test:sending-observation-concurrency/u,
   );
 });
 
 test("runs enrollment-control concurrency against the provisioned local database", () => {
   assert.match(
-    databaseWorkflow,
+    regressionWorkflow,
     /Verify enrollment-control concurrency[\s\S]*run: pnpm test:enrollment-control-concurrency/u,
   );
 });

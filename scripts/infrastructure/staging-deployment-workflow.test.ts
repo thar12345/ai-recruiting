@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -151,12 +153,22 @@ function assertExpectedSendingGateValues(source: string): void {
 test("requires successful push CI and Database runs for the exact main SHA", () => {
   const gate = step(
     "Verify exact main CI and Database results",
-    "Set up Node.js",
+    "Capture canonical staging web deployment",
   );
   const query = gate.match(
-    /--arg sha "\$\{GITHUB_SHA\}" '([\s\S]*?)' > \/dev\/null/u,
+    /--arg sha "\$\{GITHUB_SHA\}" '([\s\S]*?)' "\$runs_file" > \/dev\/null; then/u,
   )?.[1];
   assert.ok(query);
+  const failureQuery = [
+    ...gate.matchAll(
+      /if jq --exit-status --arg sha "\$\{GITHUB_SHA\}" '([\s\S]*?)' "\$runs_file" > \/dev\/null; then/gu,
+    ),
+  ][1]?.[1];
+  assert.ok(failureQuery);
+  assert.match(
+    gate,
+    /gh api "repos\/\$\{GITHUB_REPOSITORY\}\/actions\/runs[^\n]*" > "\$runs_file"/u,
+  );
   const sha = "a".repeat(42);
   const run = (name: string) => ({
     name,
@@ -213,11 +225,100 @@ test("requires successful push CI and Database runs for the exact main SHA", () 
       },
     );
     assert.equal(result.status === 0, entry.allowed, result.stderr);
+    const failure: SpawnSyncReturns<string> = spawnSync(
+      "jq",
+      ["--exit-status", "--arg", "sha", sha, failureQuery],
+      {
+        input: JSON.stringify({ workflow_runs: entry.runs }),
+        encoding: "utf8",
+        shell: false,
+      },
+    );
+    const latest = entry.runs.filter(
+      (run) => run.name === "CI" || run.name === "Database",
+    );
+    const terminalFailure = latest.some(
+      (run) =>
+        run.head_sha === sha &&
+        run.event === "push" &&
+        run.status === "completed" &&
+        run.conclusion !== "success",
+    );
+    assert.equal(failure.status === 0, terminalFailure, failure.stderr);
   }
+  assert.ok(
+    workflow.indexOf("- name: Verify main checkout before preparation") <
+      workflow.indexOf("- name: Preflight staging release configuration"),
+  );
+  assert.match(gate, /A required exact-main workflow failed/u);
+  assert.ok(
+    workflow.indexOf("- name: Build staging workflow candidate") <
+      workflow.indexOf("- name: Verify exact main CI and Database results"),
+  );
   assert.ok(
     workflow.indexOf("- name: Verify exact main CI and Database results") <
       workflow.indexOf("- name: Provision hosted database"),
   );
+});
+
+test("staging preparation waits for pending exact-main results and stops on terminal failure or API error", () => {
+  const gate = step(
+    "Verify exact main CI and Database results",
+    "Capture canonical staging web deployment",
+  );
+  const source = gate.match(/        run: \|\n([\s\S]*)/u)?.[1];
+  assert.ok(source);
+  const script = source
+    .split("\n")
+    .map((line) => line.slice(10))
+    .join("\n");
+  const fixture = mkdtempSync(join(tmpdir(), "provena-staging-gate-"));
+  try {
+    writeFileSync(
+      join(fixture, "gh"),
+      '#!/bin/sh\nif [ "${CI_GH_FAIL:-}" = 1 ]; then exit 7; fi\nprintf \'%s\' "$CI_RUN_JSON"\n',
+      { mode: 0o755 },
+    );
+    const sha = "a".repeat(40);
+    const run = (name: string, status: string, conclusion: string | null) => ({
+      name,
+      head_sha: sha,
+      head_branch: "main",
+      event: "push",
+      status,
+      conclusion,
+      created_at: "2026-09-25T00:00:00Z",
+    });
+    const execute = (runs: unknown[], failApi = false) =>
+      spawnSync("bash", ["-c", `set -euo pipefail\n${script}`], {
+        encoding: "utf8",
+        env: {
+          PATH: `${fixture}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+          GITHUB_REPOSITORY: "example/provena",
+          GITHUB_SHA: sha,
+          RUNNER_TEMP: fixture,
+          CI_GH_FAIL: failApi ? "1" : "0",
+          CI_RUN_JSON: JSON.stringify({ workflow_runs: runs }),
+        },
+      });
+    assert.equal(
+      execute([
+        run("CI", "completed", "success"),
+        run("Database", "completed", "success"),
+      ]).status,
+      0,
+    );
+    assert.notEqual(
+      execute([
+        run("CI", "completed", "success"),
+        run("Database", "completed", "failure"),
+      ]).status,
+      0,
+    );
+    assert.notEqual(execute([], true).status, 0);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
 });
 
 test("uses curl-compatible long option arguments", () => {
@@ -454,11 +555,11 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
 
 test("migrates once before cutting over workflows and then web", () => {
   const orderedSteps = [
+    "Preflight staging release configuration",
+    "Preflight staging Inngest API",
     "Build staging web candidate",
     "Retain staging web candidate",
     "Build staging workflow candidate",
-    "Preflight staging release configuration",
-    "Preflight staging Inngest API",
     "Preflight serving web deployment compatibility",
     "Preflight serving workflow deployment compatibility",
     "Provision hosted database",
@@ -876,7 +977,7 @@ test("verifies the resolved web sending gate before and after cutover", () => {
 test("builds workflow source maps without exposing release credentials", () => {
   const build = step(
     "Build staging workflow candidate",
-    "Preflight staging release configuration",
+    "Verify exact main CI and Database results",
   );
   assert.match(
     build,

@@ -1,0 +1,183 @@
+name: Regression
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  foundation:
+    name: Full database regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker
+        uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
+        with:
+          version: v29.7.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Enable repository-pinned pnpm
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+
+      - name: Restore pnpm store
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Reset and provision local infrastructure
+        run: pnpm local:setup
+
+      - name: Verify runtime database access
+        run: pnpm local:health
+
+      - name: Verify Auth member binding and revocation
+        run: pnpm test:auth-foundation
+
+      - name: Verify worker outbox dispatch and operator task access
+        run: pnpm test:worker-foundation
+
+      - name: Verify AI prompt lifecycle
+        run: pnpm test:ai-prompt-foundation
+
+      - name: Run database contract tests
+        run: pnpm db:test
+
+      - name: Verify Candidate Review approval concurrency
+        run: pnpm test:candidate-review-concurrency --confirm-disposable-local
+
+      - name: Reset after disposable Candidate Review concurrency
+        run: pnpm local:setup
+
+      - name: Verify staging Ready pool admission concurrency
+        run: pnpm test:staging-ready-pool-admission-concurrency --confirm-disposable-local
+
+      - name: Verify Sending release authority concurrency
+        run: pnpm test:sending-release-authority-concurrency --confirm-disposable-local
+
+      - name: Verify Sending release effect admission concurrency
+        run: pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local
+
+      - name: Verify local Outreach acceptance concurrency
+        run: pnpm test:local-outreach-acceptance-concurrency
+
+      - name: Verify campaign sequence first-write concurrency
+        run: pnpm test:campaign-sequence-concurrency-foundation
+
+      - name: Verify database drift
+        run: pnpm db:drift
+
+      - name: Prepare a clean recovery source
+        run: pnpm local:setup
+
+      - name: Verify Sending observation concurrency
+        run: pnpm test:sending-observation-concurrency
+
+      - name: Smoke-test isolated backup recovery
+        run: pnpm backup:recovery:smoke
+
+      - name: Reprovision runtime logins after recovery
+        run: pnpm local:setup
+
+      - name: Install the acceptance browser
+        run: pnpm --filter @provena/web exec playwright install --with-deps chromium
+
+      - name: Smoke-test the local workflow runtime
+        run: pnpm test:integration
+
+      - name: Verify enrollment-control concurrency
+        run: pnpm test:enrollment-control-concurrency
+
+      - name: Verify Triage acceptance stories
+        run: pnpm test:triage-acceptance
+
+      - name: Verify Slack decision concurrency
+        run: pnpm test:slack-decision-concurrency
+
+      - name: Upload acceptance Playwright HTML report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: database-playwright-report-${{ github.run_attempt }}
+          path: apps/web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload acceptance Playwright raw results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: database-playwright-test-results-${{ github.run_attempt }}
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Verify repository stayed clean
+        run: |
+          status_file="${RUNNER_TEMP}/provena-git-status"
+          git status --porcelain=v1 --untracked-files=all > "${status_file}"
+          if [[ -s "${status_file}" ]]; then
+            cat "${status_file}"
+            exit 1
+          fi
+
+  browser:
+    name: Full browser regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
+        with:
+          version: v29.7.2
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable pnpm && corepack install && pnpm install --frozen-lockfile
+      - run: pnpm local:setup
+      - run: pnpm test:e2e:install
+      - run: pnpm test:e2e:ci
+      - name: Upload full browser report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: regression-browser-${{ github.run_attempt }}
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

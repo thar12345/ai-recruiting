@@ -15,7 +15,7 @@ This document defines environment isolation, every boot-time variable, and the r
 | `staging`    | shared integration and release candidate | synthetic/non-production hosted Supabase | provider sandbox/test accounts only                 |
 | `production` | live internal operations                 | client/candidate data                    | production providers                                |
 
-There is no hosted pull-request environment in V1. Pull requests run complete local Supabase and fake-provider CI. This avoids shared-schema drift, copied PII, surprise outreach, and per-branch credential sprawl. Add Vercel/Supabase/Inngest branch environments later only with isolated databases and side effects disabled by default.
+There is no hosted pull-request environment in V1. Pull requests run local Supabase core checks, focused fake-provider browser smoke, and static/unit/build checks; full regression is nightly and manual. This avoids shared-schema drift, copied PII, surprise outreach, and per-branch credential sprawl. Add Vercel/Supabase/Inngest branch environments later only with isolated databases and side effects disabled by default.
 
 Codex development containers use `APP_ENV=local` and disposable Supabase, not
 the shared hosted staging resources. The checked
@@ -462,10 +462,9 @@ The live no-bypass `protect-main` ruleset rejects direct updates, deletion, and
 force pushes to `main`, requires a pull request, and requires the latest
 `Verify` check. Its approval count is temporarily zero because only one account
 has repository write access; raise it to one when a second reviewed writer is
-added and before live backup data. The `Database foundation` workflow is already
-on `main` and has successful main-branch runs, but its context is not yet
-required; add it through a separate reviewed repository-administration change
-before live backup data.
+added and before live backup data. The `Database` workflow runs independently, and the required `Verify` check
+fails unless its exact-commit result succeeds. Its separate job context is not
+an additional ruleset requirement.
 
 The checked
 [`production-backup-foundation.json`](../infrastructure/aws/production-backup-foundation.json)
@@ -518,14 +517,15 @@ Validation rules include:
 
 Maintain these workflows:
 
-| Workflow                | Trigger                                        | Responsibility                                                                 |
-| ----------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------ |
-| `ci.yml`                | PR and `main`                                  | full-history secret scan plus formatting/lint/types/unit/build/e2e checks      |
-| `database.yml`          | every PR and push to `main`                    | local replay, health, pgTAP/drift, workflow/recovery smokes, cleanliness       |
-| `deploy-staging.yml`    | manual dispatch of `main`                      | migrate once; verify/cut over workflows then web; sync/run neutral canary      |
-| `deploy-production.yml` | manual dispatch of current `main` with its SHA | approve; verify same SHA passed staging; migrate/deploy; run neutral canary    |
-| `backup-production.yml` | daily cron plus manual dispatch                | verified logical/Storage backup plus immediate workflow-outcome metric         |
-| `recovery-drills.yml`   | manual dispatch of `main` with exact inputs    | current-schema database and classified-Storage restore in the recovery project |
+| Workflow                | Trigger                                        | Responsibility                                                                                                                     |
+| ----------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`                | PR and `main`                                  | secret scan/audit, prose formatting or parallel static/unit/build/browser smoke, required `Verify` including exact Database result |
+| `database.yml`          | every PR and push to `main`                    | core local replay/health/pgTAP/drift/concurrency; recovery smoke for backup tooling changes                                        |
+| `regression.yml`        | nightly and manual                             | complete browser and database/recovery/workflow integration suites in isolated jobs                                                |
+| `deploy-staging.yml`    | manual dispatch of `main`                      | migrate once; verify/cut over workflows then web; sync/run neutral canary                                                          |
+| `deploy-production.yml` | manual dispatch of current `main` with its SHA | approve; verify same SHA passed staging; migrate/deploy; run neutral canary                                                        |
+| `backup-production.yml` | daily cron plus manual dispatch                | verified logical/Storage backup plus immediate workflow-outcome metric                                                             |
+| `recovery-drills.yml`   | manual dispatch of `main` with exact inputs    | current-schema database and classified-Storage restore in the recovery project                                                     |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
 
@@ -535,16 +535,13 @@ multi-platform container digest and redacts every detected value. The checked
 `.gitleaksignore` contains only fingerprint-specific baselines for reviewed
 fake local keys and the documented fake bearer token; new findings fail CI.
 
-The current `database.yml` workflow uses no repository secret. It pins Docker
-29.7.2 on the Ubuntu 24.04 runner, installs the locked workspace, and separately
-runs `pnpm local:setup`, `pnpm local:health`,
-`pnpm test:auth-foundation`, `pnpm test:worker-foundation`, `pnpm db:test`, and
-`pnpm db:drift`, then exercises
-the production workflow route, worker readiness, and local Inngest canary, and
-smoke-tests classified backup recovery. It proves checked inputs stayed clean.
-The
-[local testing guide](./LOCAL_DEVELOPMENT_AND_TESTING.md#current-database-ci-lane)
-owns the exact current and deferred database-lane coverage.
+The `database.yml` workflow uses no repository secret. It runs clean
+Supabase replay, health/Auth/worker checks, pgTAP, drift and cheap concurrency
+on code changes. Backup tooling changes additionally run isolated local backup
+recovery. The nightly/manual `regression.yml` workflow retains the full ordered
+database recovery and workflow integration sequence plus all browser suites.
+The [local testing guide](./LOCAL_DEVELOPMENT_AND_TESTING.md#current-database-ci-lane)
+owns the exact current and deferred lane coverage.
 
 The checked `backup-production.yml` workflow runs daily at `05:17 UTC` and on
 manual dispatch, only from `main`, in the protected `production-backup`
@@ -745,8 +742,7 @@ For staging and production:
     deployment IDs, Inngest sync result, and neutral canary result in the GitHub
     deployment summary.
 
-Staging first requires successful `CI` and `Database` push runs for the exact
-release SHA. Its hosted provisioner uses migration/runtime verification rather
+Staging can preflight and build candidates while exact-main `CI` and `Database` push runs finish, but it requires both successful results before migration or deployment for the exact release SHA. Its hosted provisioner uses migration/runtime verification rather
 than fixture-writing pgTAP tests; the required Database CI job owns fresh-schema
 fixture and inactive-seed assertions. The
 [empty staging contract upgrade](../infrastructure/vercel/README.md#empty-staging-contract-upgrade)
