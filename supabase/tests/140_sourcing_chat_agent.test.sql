@@ -125,8 +125,8 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '8:openai:gpt-5.6-luna',
-  'the active prompt is version 8 on the reviewed provider and model, after F12 retires v7'
+  '9:openai:gpt-6-sol',
+  'the active prompt is version 9 on the reviewed provider and model, after S1a retires v8'
 );
 
 select ok(
@@ -334,8 +334,8 @@ cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
 
 select is(
   (select claimed.schema_version::text from first_turn_claim as claimed limit 1),
-  '2',
-  'the claim reports schema version 2'
+  '3',
+  'the claim reports schema version 3'
 );
 
 select is(

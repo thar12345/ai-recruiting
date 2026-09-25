@@ -41,8 +41,8 @@ select is(
       and column_row.attnum > 0
       and not column_row.attisdropped
   ),
-  array['match_rank:true', 'match_score:false', 'signal_scores_json:true']::text[],
-  'match_rank and signal_scores_json are not-null; match_score is nullable (no scorable criteria)'
+  array['match_rank:false', 'match_score:false', 'signal_scores_json:true']::text[],
+  'signal_scores_json is not-null; match_score and match_rank are nullable (S1 hidden checklist rows carry neither)'
 );
 
 select ok(
