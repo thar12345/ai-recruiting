@@ -27,6 +27,12 @@ export const sourcingSearchSignals = Object.freeze([
   "experience_fit",
   "school_set",
   "job_change_recency",
+  // S1 (PRO-300): checklist-only preference signals. `promoted_into_current_role`
+  // carries no parameters; `named_company_experience` carries `values`/
+  // `companyIds` exactly like `company_set` (see `signalsWithValues` /
+  // `signalsWithCompanyIds` below).
+  "promoted_into_current_role",
+  "named_company_experience",
 ] as const);
 export type SourcingSearchSignal = (typeof sourcingSearchSignals)[number];
 
@@ -66,8 +72,12 @@ const signalsWithValues = Object.freeze([
   "company_set",
   "title_match",
   "school_set",
+  "named_company_experience",
 ] as const);
-const signalsWithCompanyIds = Object.freeze(["company_set"] as const);
+const signalsWithCompanyIds = Object.freeze([
+  "company_set",
+  "named_company_experience",
+] as const);
 const signalsWithBounds = Object.freeze(["experience_fit"] as const);
 
 /**
@@ -86,10 +96,15 @@ export function isCanonicalWireLiteral(value: string): boolean {
   );
 }
 
-const wireLiteralSchema = z.string().refine(isCanonicalWireLiteral, {
+export const wireLiteralSchema = z.string().refine(isCanonicalWireLiteral, {
   message:
     "Filter values must be trim-stable NFC, control-free, pipe-free, and at most 200 code points.",
 });
+
+/** Reused by `sourcing-checklist.ts` for the employer requirement predicate's
+ * parallel `companyIds`/`values` arrays, which follow the `company` filter
+ * type's own shape rule. */
+export const maximumSourcingSearchCompanyIds = maximumCompanyIds;
 
 const sourcingFilterFieldSchema = z.enum(sourcingFieldKeys);
 
@@ -100,7 +115,7 @@ const sourcingFilterFieldSchema = z.enum(sourcingFieldKeys);
  * still validate against the catalog rather than trusting a `kind` the model
  * also wrote.
  */
-const sourcingSearchFilterSchema = z
+export const sourcingSearchFilterSchema = z
   .object({
     companyIds: z
       .array(z.number().int().min(1))
@@ -327,7 +342,7 @@ export type SourcingSearchFilter = z.infer<typeof sourcingSearchFilterSchema>;
  * this schema refusing it, because refusing an existing stored version here
  * would break every workspace read written before this criterion had params.
  */
-const sourcingSearchCriterionSchema = z
+export const sourcingSearchCriterionSchema = z
   .object({
     companyIds: z
       .array(z.number().int().min(1))
@@ -511,7 +526,92 @@ function filterValueSet(filter: SourcingSearchFilter): readonly string[] {
   return [];
 }
 
-export const sourcingSearchSpecSchema = z
+/**
+ * The same-field include/exclude conflict and duplicate-`(field, mode)`
+ * checks a filter set must satisfy regardless of which spec kind holds it.
+ * Exported so `sourcing-checklist.ts` runs the identical rule over a
+ * checklist's own `filters` array rather than restating it (S1, PRO-300).
+ */
+export function validateSourcingFilterSet(
+  filters: readonly SourcingSearchFilter[],
+  context: z.RefinementCtx,
+  basePath: readonly PropertyKey[] = ["filters"],
+): void {
+  const seenModePairs = new Set<string>();
+  const includedByField = new Map<string, Set<string>>();
+  const excludedByField = new Map<string, Set<string>>();
+
+  filters.forEach((filter, index) => {
+    const pairKey = `${filter.field}|${filter.mode}`;
+    if (seenModePairs.has(pairKey)) {
+      context.addIssue({
+        code: "custom",
+        message: `Duplicate filter for field "${filter.field}" mode "${filter.mode}".`,
+        path: [...basePath, index],
+      });
+    }
+    seenModePairs.add(pairKey);
+
+    const target =
+      filter.mode === "include" ? includedByField : excludedByField;
+    const values = target.get(filter.field) ?? new Set<string>();
+    for (const value of filterValueSet(filter))
+      values.add(value.normalize("NFC"));
+    target.set(filter.field, values);
+  });
+
+  for (const [field, included] of includedByField) {
+    const excluded = excludedByField.get(field);
+    if (excluded === undefined) continue;
+    for (const value of included) {
+      if (excluded.has(value)) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${field}" cannot both include and exclude "${value}".`,
+          path: [...basePath],
+        });
+      }
+    }
+  }
+}
+
+/**
+ * Two criteria for the same signal would double-count it in the F7 scorer's
+ * blend: `criterionKey` identity (`signal|<name>`) is what the diff and the
+ * scorer both key a criterion by, so refusing the duplicate here is what
+ * keeps that identity meaningful. Exported for the same reuse reason as
+ * `validateSourcingFilterSet` above.
+ */
+export function validateSourcingRankingSet(
+  ranking: readonly SourcingSearchCriterion[],
+  context: z.RefinementCtx,
+  basePath: readonly PropertyKey[] = ["ranking"],
+): void {
+  const seenSignals = new Set<SourcingSearchSignal>();
+  ranking.forEach((criterion, index) => {
+    if (criterion.kind !== "signal" || criterion.signal === null) return;
+    if (seenSignals.has(criterion.signal)) {
+      context.addIssue({
+        code: "custom",
+        message: `Duplicate ranking criterion for signal "${criterion.signal}".`,
+        path: [...basePath, index, "signal"],
+      });
+    }
+    seenSignals.add(criterion.signal);
+  });
+}
+
+/**
+ * The legacy (pre-S1) spec shape: no `kind`, filters compile directly with no
+ * recall-safe pool restriction, and a ranking criterion may be `judgement`.
+ * `sourcing-checklist.ts` unions this with the checklist spec to produce the
+ * public `sourcingSearchSpecSchema` (PRO-300); kept here, rather than built as
+ * a union in this file, because the checklist schema needs runtime values
+ * (`sourcingSearchFilterSchema`, `sourcingSearchCriterionSchema`) this file
+ * exports, and folding the union back in here would make the two modules
+ * import each other's runtime consts.
+ */
+export const sourcingSearchLegacySpecSchema = z
   .object({
     filters: z.array(sourcingSearchFilterSchema).max(maximumFilters),
     ranking: z.array(sourcingSearchCriterionSchema).max(maximumRankingCriteria),
@@ -519,62 +619,13 @@ export const sourcingSearchSpecSchema = z
   })
   .strict()
   .superRefine((spec, context) => {
-    const seenModePairs = new Set<string>();
-    const includedByField = new Map<string, Set<string>>();
-    const excludedByField = new Map<string, Set<string>>();
-
-    spec.filters.forEach((filter, index) => {
-      const pairKey = `${filter.field}|${filter.mode}`;
-      if (seenModePairs.has(pairKey)) {
-        context.addIssue({
-          code: "custom",
-          message: `Duplicate filter for field "${filter.field}" mode "${filter.mode}".`,
-          path: ["filters", index],
-        });
-      }
-      seenModePairs.add(pairKey);
-
-      const target =
-        filter.mode === "include" ? includedByField : excludedByField;
-      const values = target.get(filter.field) ?? new Set<string>();
-      for (const value of filterValueSet(filter))
-        values.add(value.normalize("NFC"));
-      target.set(filter.field, values);
-    });
-
-    for (const [field, included] of includedByField) {
-      const excluded = excludedByField.get(field);
-      if (excluded === undefined) continue;
-      for (const value of included) {
-        if (excluded.has(value)) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${field}" cannot both include and exclude "${value}".`,
-            path: ["filters"],
-          });
-        }
-      }
-    }
-
-    // Two criteria for the same signal would double-count it in the F7
-    // scorer's blend: `criterionKey` identity (`signal|<name>`) is what the
-    // diff and the scorer both key a criterion by, so refusing the duplicate
-    // here is what keeps that identity meaningful.
-    const seenSignals = new Set<SourcingSearchSignal>();
-    spec.ranking.forEach((criterion, index) => {
-      if (criterion.kind !== "signal" || criterion.signal === null) return;
-      if (seenSignals.has(criterion.signal)) {
-        context.addIssue({
-          code: "custom",
-          message: `Duplicate ranking criterion for signal "${criterion.signal}".`,
-          path: ["ranking", index, "signal"],
-        });
-      }
-      seenSignals.add(criterion.signal);
-    });
+    validateSourcingFilterSet(spec.filters, context);
+    validateSourcingRankingSet(spec.ranking, context);
   });
 
-export type SourcingSearchSpec = z.infer<typeof sourcingSearchSpecSchema>;
+export type SourcingSearchLegacySpec = z.infer<
+  typeof sourcingSearchLegacySpecSchema
+>;
 
 const maximumAssumptionCount = 8;
 const maximumAssumptionLength = 300;

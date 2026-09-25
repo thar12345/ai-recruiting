@@ -2,7 +2,10 @@ import { z } from "zod";
 
 import { partialDateDayBounds } from "@provena/domain";
 
-export const sourcingProfileMaximumEmploymentEntries = 10;
+/** v3 kept this at 10; v4 (S1, PRO-300) raises it to 20 so a checklist
+ * requirement about an older stint has more history to check before falling
+ * back to `employmentTruncated`. */
+export const sourcingProfileMaximumEmploymentEntries = 20;
 export const sourcingProfileMaximumSchoolEntries = 10;
 export const sourcingProfileMaximumDegreeLength = 300;
 export const sourcingProfileMaximumEducationLocationLength = 300;
@@ -51,6 +54,11 @@ const employmentEntrySchema = z
   })
   .strict();
 
+/** v3's own historical bound -- kept as a literal rather than the exported
+ * constant above, which v4 (S1, PRO-300) repoints to 20, so a legacy v3
+ * snapshot's shape stays exactly what it always was. */
+const sourcingProfileV3MaximumEmploymentEntries = 10;
+
 const schoolEntrySchema = z
   .object({
     degree: z
@@ -95,6 +103,103 @@ export const sourcingProfileV3Schema = z
     currentCompanyName: z.string().min(1).max(300).nullable(),
     currentEmployment: z
       .array(employmentEntrySchema)
+      .max(sourcingProfileV3MaximumEmploymentEntries),
+    currentTitle: z.string().min(1).max(300).nullable(),
+    fullName: z.string().min(1).max(300),
+    headline: z.string().min(1).max(500).nullable(),
+    linkedinUrl: z
+      .string()
+      .regex(/^https:\/\/www\.linkedin\.com\/in\/[\p{L}\p{N}_-]{1,200}$/u)
+      .nullable(),
+    location: z.string().min(1).max(300).nullable(),
+    pastEmployment: z
+      .array(employmentEntrySchema)
+      .max(sourcingProfileV3MaximumEmploymentEntries),
+    photoUrl: z
+      .url()
+      .max(2048)
+      .refine((value) => new URL(value).protocol === "https:")
+      .nullable(),
+    schemaVersion: z.literal(3),
+    schools: z
+      .array(schoolEntrySchema)
+      .max(sourcingProfileMaximumSchoolEntries),
+  })
+  .strict()
+  .superRefine((profile, context) => {
+    const collections = [
+      [
+        "currentEmployment",
+        profile.currentEmployment.length,
+        sourcingProfileV3MaximumEmploymentEntries,
+        profile.collectionEvidence.currentEmployment,
+      ],
+      [
+        "pastEmployment",
+        profile.pastEmployment.length,
+        sourcingProfileV3MaximumEmploymentEntries,
+        profile.collectionEvidence.pastEmployment,
+      ],
+      [
+        "schools",
+        profile.schools.length,
+        sourcingProfileMaximumSchoolEntries,
+        profile.collectionEvidence.schools,
+      ],
+    ] as const;
+
+    for (const [name, savedCount, limit, evidence] of collections) {
+      if (evidence.receivedCount === null) {
+        if (savedCount !== 0) {
+          context.addIssue({
+            code: "custom",
+            message: "Unknown collection evidence cannot accompany entries.",
+            path: [name],
+          });
+        }
+        continue;
+      }
+      const invalid = evidence.invalidWithinLimitCount ?? 0;
+      const omitted = evidence.omittedByLimitCount ?? 0;
+      const expectedOmitted = Math.max(0, evidence.receivedCount - limit);
+      const retainedWindow = Math.min(evidence.receivedCount, limit);
+      if (
+        omitted !== expectedOmitted ||
+        invalid > retainedWindow ||
+        retainedWindow - invalid !== savedCount
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "Collection evidence contradicts the saved entries.",
+          path: ["collectionEvidence", name],
+        });
+      }
+    }
+  });
+
+/**
+ * v4 (S1, PRO-300): the same shape as v3, widened to
+ * `sourcingProfileMaximumEmploymentEntries` (20) entries per employment array
+ * and carrying `collectionEvidence.employmentTruncated` -- true when either
+ * employment array actually lost entries to that limit, false when the
+ * provider's full history fit, and null when collection evidence itself is
+ * unknown. The checklist evaluator reads this flag to mark a requirement
+ * `unverified` (rather than `fail`) when an older stint it would need is not
+ * in the twenty read.
+ */
+export const sourcingProfileV4Schema = z
+  .object({
+    collectionEvidence: z
+      .object({
+        currentEmployment: collectionEvidenceSchema,
+        employmentTruncated: z.boolean().nullable(),
+        pastEmployment: collectionEvidenceSchema,
+        schools: collectionEvidenceSchema,
+      })
+      .strict(),
+    currentCompanyName: z.string().min(1).max(300).nullable(),
+    currentEmployment: z
+      .array(employmentEntrySchema)
       .max(sourcingProfileMaximumEmploymentEntries),
     currentTitle: z.string().min(1).max(300).nullable(),
     fullName: z.string().min(1).max(300),
@@ -112,7 +217,7 @@ export const sourcingProfileV3Schema = z
       .max(2048)
       .refine((value) => new URL(value).protocol === "https:")
       .nullable(),
-    schemaVersion: z.literal(3),
+    schemaVersion: z.literal(4),
     schools: z
       .array(schoolEntrySchema)
       .max(sourcingProfileMaximumSchoolEntries),
@@ -167,7 +272,30 @@ export const sourcingProfileV3Schema = z
         });
       }
     }
+
+    const currentTruncated =
+      (profile.collectionEvidence.currentEmployment.omittedByLimitCount ??
+        0) > 0;
+    const pastTruncated =
+      (profile.collectionEvidence.pastEmployment.omittedByLimitCount ?? 0) >
+      0;
+    const evidenceKnown =
+      profile.collectionEvidence.currentEmployment.receivedCount !== null &&
+      profile.collectionEvidence.pastEmployment.receivedCount !== null;
+    const expectedTruncated = evidenceKnown
+      ? currentTruncated || pastTruncated
+      : null;
+    if (profile.collectionEvidence.employmentTruncated !== expectedTruncated) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "employmentTruncated must match whether either employment array actually lost entries to the limit.",
+        path: ["collectionEvidence", "employmentTruncated"],
+      });
+    }
   });
+
+export type SourcingProfileV4 = z.infer<typeof sourcingProfileV4Schema>;
 
 const sourcingProfileLegacySchema = z
   .record(z.string(), z.unknown())
@@ -181,10 +309,11 @@ const sourcingProfileLegacySchema = z
 
 /**
  * Persistence accepts intentionally broad v1/v2 records for compatibility,
- * while v3 is closed and fully validated. A malformed object declaring v3
- * cannot fall through the legacy branch.
+ * while v3 and v4 are closed and fully validated. A malformed object
+ * declaring v3 or v4 cannot fall through the legacy branch.
  */
 export const sourcingProfileSnapshotSchema = z.union([
+  sourcingProfileV4Schema,
   sourcingProfileV3Schema,
   sourcingProfileLegacySchema,
 ]);

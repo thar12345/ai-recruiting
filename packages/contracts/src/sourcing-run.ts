@@ -5,6 +5,10 @@ import {
   sourcingSearchCriterionWeights,
 } from "./sourcing-search-spec.ts";
 import { sourcingProfileSnapshotSchema } from "./sourcing-profile.ts";
+import {
+  sourcingChecklistBands,
+  sourcingChecklistEvidenceSchema,
+} from "./sourcing-checklist.ts";
 
 /**
  * F6 (PRO-256). The normalized shape `packages/application/src/sourcing-run-normalizer.ts`
@@ -249,8 +253,18 @@ export type SourcingSignalScores = z.infer<typeof sourcingSignalScoresSchema>;
  * back to provider order when nothing was scored, so an unranked run's order
  * is unchanged).
  */
+/**
+ * S1 (PRO-300): a checklist run's row carries a `band` and its evidence
+ * alongside the same signal-score facts a legacy run always has (the
+ * checklist evaluator's preference score reuses the scorer's blend, so
+ * `signalScores` is populated either way). `band === null` is a legacy row;
+ * `band === "hidden"` is a checklist row the evaluator filtered, which never
+ * gets a rank.
+ */
 export const sourcingRunScoredRowSchema = z
   .object({
+    band: z.enum(sourcingChecklistBands).nullable(),
+    checklistEvidence: sourcingChecklistEvidenceSchema.nullable(),
     contentChecksum: z.string().regex(sha256HexPattern),
     currentCompanyName: z.string().trim().min(1).max(300).nullable(),
     currentTitle: z.string().trim().min(1).max(300).nullable(),
@@ -259,7 +273,7 @@ export const sourcingRunScoredRowSchema = z
     headline: z.string().trim().min(1).max(500).nullable(),
     lastName: z.string().trim().min(1).max(150).nullable(),
     linkedinUrl: z.string().regex(sourcingRunLinkedInUrlPattern).nullable(),
-    matchRank: z.number().int().positive(),
+    matchRank: z.number().int().positive().nullable(),
     matchScore: z.number().min(0).max(100).nullable(),
     photoUrl: z.url().max(2048).nullable(),
     profileJson: sourcingProfileSnapshotSchema,
@@ -270,6 +284,13 @@ export const sourcingRunScoredRowSchema = z
   .strict()
   .refine((row) => row.providerPersonId !== null || row.linkedinUrl !== null, {
     message: "A normalized sourcing run row needs at least one identity.",
+  })
+  .refine((row) => (row.band === "hidden") === (row.matchRank === null), {
+    message: 'A "hidden" row has no match rank, and only a "hidden" row has none.',
+  })
+  .refine((row) => (row.band === null) === (row.checklistEvidence === null), {
+    message:
+      "A legacy row (band null) carries no checklist evidence, and a checklist row always does.",
   });
 
 export type SourcingRunScoredRow = z.infer<typeof sourcingRunScoredRowSchema>;

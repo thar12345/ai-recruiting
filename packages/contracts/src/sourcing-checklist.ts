@@ -1,0 +1,783 @@
+import { z } from "zod";
+
+import {
+  maximumSourcingSearchCompanyIds,
+  sourcingSearchCriterionSchema,
+  sourcingSearchFilterSchema,
+  sourcingSearchLegacySpecSchema,
+  sourcingSearchSorts,
+  validateSourcingFilterSet,
+  validateSourcingRankingSet,
+  wireLiteralSchema,
+  type SourcingSearchCriterion,
+  type SourcingSearchFilter,
+} from "./sourcing-search-spec.ts";
+import type { SourcingFieldKey } from "./sourcing-field-catalog.ts";
+
+/**
+ * S1 (PRO-300): the checklist strategy version. A recall-safe search
+ * `filters` pool, code-checked `requirements` a candidate must (near-)satisfy,
+ * and `ranking` preferences that order what passes. `runSourcingRun` branches
+ * on `isSourcingChecklistSpec` to call `evaluateSourcingChecklist`
+ * (`@provena/application`) instead of the legacy code-signal scorer alone.
+ *
+ * The envelope key the agent returns stays `spec` (owner decision,
+ * 2026-09-25): this file adds a second member to the union
+ * `sourcing-search-spec.ts`'s legacy schema already anchors, discriminated by
+ * `kind`, rather than renaming the field or the format.
+ */
+
+const maximumChecklistFilters = 40;
+const maximumChecklistRankingCriteria = 12;
+const maximumChecklistRequirements = 12;
+const maximumRequirementIdLength = 64;
+const maximumRequirementLabelLength = 200;
+const maximumRuleDepth = 3;
+const maximumRuleGroupChildren = 8;
+const maximumRequirementValues = 25;
+const maximumAllowanceMonths = 120;
+const maximumNotesLength = 500;
+const maximumNotesCount = 20;
+const maximumEvidenceBytes = 16_384;
+
+/**
+ * The closed recall-safe pool fields (plan §"Contracts"): text titles,
+ * locations, `profile_updated_within`, and the closed seniority/function
+ * enums. A company can never gate the pool -- that is what makes the pool
+ * "recall-safe": a checklist requirement, not a filter, is how a named
+ * employer narrows results, so a wrong or narrow company guess cannot hide a
+ * true match the way a hard filter would.
+ */
+export const sourcingChecklistPoolFieldKeys = Object.freeze([
+  "current_title",
+  "past_title",
+  "any_title",
+  "person_city",
+  "person_region",
+  "person_country",
+  "profile_updated_within",
+  "current_seniority",
+  "past_seniority",
+  "any_seniority",
+  "current_function",
+  "past_function",
+  "any_function",
+] as const satisfies readonly SourcingFieldKey[]);
+
+const checklistFiltersSchema = z
+  .array(sourcingSearchFilterSchema)
+  .min(1, "A checklist search pool needs at least one filter.")
+  .max(maximumChecklistFilters)
+  .superRefine((filters, context) => {
+    validateSourcingFilterSet(filters, context);
+    filters.forEach((filter, index) => {
+      if (
+        !(sourcingChecklistPoolFieldKeys as readonly string[]).includes(
+          filter.field,
+        )
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${filter.field}" is not a recall-safe checklist pool field; a company is never a pool condition.`,
+          path: [index, "field"],
+        });
+      }
+    });
+  });
+
+const checklistRankingSchema = z
+  .array(sourcingSearchCriterionSchema)
+  .max(maximumChecklistRankingCriteria)
+  .superRefine((ranking, context) => {
+    validateSourcingRankingSet(ranking, context);
+    ranking.forEach((criterion, index) => {
+      if (criterion.kind === "judgement") {
+        context.addIssue({
+          code: "custom",
+          message:
+            "A checklist version cannot carry a judgement preference in S1.",
+          path: [index, "kind"],
+        });
+      }
+    });
+  });
+
+// ---------------------------------------------------------------------------
+// Requirement rules: a closed predicate set, or an and/or/not group of them
+// nested at most three deep.
+// ---------------------------------------------------------------------------
+
+export const sourcingChecklistRuleKinds = Object.freeze([
+  "group",
+  "employer",
+  "role_tenure_months",
+  "company_tenure_months",
+  "promotion_count",
+  "title_held",
+  "school",
+  "years_of_experience",
+] as const);
+export type SourcingChecklistRuleKind =
+  (typeof sourcingChecklistRuleKinds)[number];
+
+export const sourcingChecklistEmployerQuantifiers = Object.freeze([
+  "any",
+  "current",
+  "past",
+] as const);
+export type SourcingChecklistEmployerQuantifier =
+  (typeof sourcingChecklistEmployerQuantifiers)[number];
+
+export const sourcingChecklistTitleScopes = Object.freeze([
+  "current",
+  "any",
+] as const);
+export type SourcingChecklistTitleScope =
+  (typeof sourcingChecklistTitleScopes)[number];
+
+export const sourcingChecklistGroupOperators = Object.freeze([
+  "and",
+  "or",
+  "not",
+] as const);
+export type SourcingChecklistGroupOperator =
+  (typeof sourcingChecklistGroupOperators)[number];
+
+export interface SourcingChecklistGroupRule {
+  kind: "group";
+  op: SourcingChecklistGroupOperator;
+  rules: readonly SourcingChecklistRule[];
+}
+
+export interface SourcingChecklistEmployerRule {
+  kind: "employer";
+  quantifier: SourcingChecklistEmployerQuantifier;
+  companyIds: readonly number[];
+  values: readonly string[];
+}
+
+export interface SourcingChecklistNumericRule {
+  kind: "role_tenure_months" | "company_tenure_months" | "years_of_experience";
+  min: number | null;
+  max: number | null;
+}
+
+export interface SourcingChecklistPromotionCountRule {
+  kind: "promotion_count";
+  min: number | null;
+  max: number | null;
+}
+
+export interface SourcingChecklistTitleHeldRule {
+  kind: "title_held";
+  values: readonly string[];
+  scope: SourcingChecklistTitleScope;
+}
+
+export interface SourcingChecklistSchoolRule {
+  kind: "school";
+  values: readonly string[];
+}
+
+export type SourcingChecklistPredicateRule =
+  | SourcingChecklistEmployerRule
+  | SourcingChecklistNumericRule
+  | SourcingChecklistPromotionCountRule
+  | SourcingChecklistTitleHeldRule
+  | SourcingChecklistSchoolRule;
+
+export type SourcingChecklistRule =
+  | SourcingChecklistGroupRule
+  | SourcingChecklistPredicateRule;
+
+const employerRuleSchema = z
+  .object({
+    kind: z.literal("employer"),
+    quantifier: z.enum(sourcingChecklistEmployerQuantifiers),
+    companyIds: z
+      .array(z.number().int().min(1))
+      .min(1)
+      .max(maximumSourcingSearchCompanyIds),
+    values: z.array(wireLiteralSchema).min(1).max(maximumSourcingSearchCompanyIds),
+  })
+  .strict()
+  .superRefine((rule, context) => {
+    if (rule.companyIds.length !== rule.values.length) {
+      context.addIssue({
+        code: "custom",
+        message: '"companyIds" and "values" must be the same length.',
+        path: ["companyIds"],
+      });
+    }
+    if (new Set(rule.companyIds).size !== rule.companyIds.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Company ids must be unique.",
+        path: ["companyIds"],
+      });
+    }
+  });
+
+function numericPredicateSchema<Kind extends string>(kind: Kind) {
+  return z
+    .object({
+      kind: z.literal(kind),
+      min: z.number().int().nullable(),
+      max: z.number().int().nullable(),
+    })
+    .strict()
+    .superRefine((rule, context) => {
+      if (rule.min === null && rule.max === null) {
+        context.addIssue({
+          code: "custom",
+          message: `A "${kind}" requirement needs at least one bound.`,
+          path: ["min"],
+        });
+      }
+      if (rule.min !== null && rule.max !== null && rule.min > rule.max) {
+        context.addIssue({
+          code: "custom",
+          message: '"min" must not exceed "max".',
+          path: ["min"],
+        });
+      }
+    });
+}
+
+const roleTenureMonthsRuleSchema = numericPredicateSchema("role_tenure_months");
+const companyTenureMonthsRuleSchema = numericPredicateSchema(
+  "company_tenure_months",
+);
+const yearsOfExperienceRuleSchema = numericPredicateSchema(
+  "years_of_experience",
+);
+const promotionCountRuleSchema = numericPredicateSchema("promotion_count");
+
+const titleHeldRuleSchema = z
+  .object({
+    kind: z.literal("title_held"),
+    values: z.array(wireLiteralSchema).min(1).max(maximumRequirementValues),
+    scope: z.enum(sourcingChecklistTitleScopes),
+  })
+  .strict();
+
+const schoolRuleSchema = z
+  .object({
+    kind: z.literal("school"),
+    values: z.array(wireLiteralSchema).min(1).max(maximumRequirementValues),
+  })
+  .strict();
+
+const predicateRuleSchema = z.discriminatedUnion("kind", [
+  employerRuleSchema,
+  roleTenureMonthsRuleSchema,
+  companyTenureMonthsRuleSchema,
+  promotionCountRuleSchema,
+  titleHeldRuleSchema,
+  schoolRuleSchema,
+  yearsOfExperienceRuleSchema,
+]);
+
+/** Depth of a rule tree: a leaf predicate is 1, a group is one more than its
+ * deepest child. Exported so the requirement schema's depth check and any
+ * caller wanting to explain a refusal share one definition. */
+export function sourcingChecklistRuleDepth(rule: SourcingChecklistRule): number {
+  if (rule.kind !== "group") return 1;
+  let deepest = 0;
+  for (const child of rule.rules) {
+    deepest = Math.max(deepest, sourcingChecklistRuleDepth(child));
+  }
+  return 1 + deepest;
+}
+
+const sourcingChecklistGroupRuleSchema: z.ZodType<SourcingChecklistGroupRule> =
+  z
+    .object({
+      kind: z.literal("group"),
+      op: z.enum(sourcingChecklistGroupOperators),
+      rules: z
+        .array(z.lazy(() => sourcingChecklistRuleSchema))
+        .min(1)
+        .max(maximumRuleGroupChildren),
+    })
+    .strict()
+    .superRefine((rule, context) => {
+      if (rule.op === "not" && rule.rules.length !== 1) {
+        context.addIssue({
+          code: "custom",
+          message: 'A "not" group takes exactly one rule.',
+          path: ["rules"],
+        });
+      }
+    });
+
+export const sourcingChecklistRuleSchema: z.ZodType<SourcingChecklistRule> =
+  z.lazy(() =>
+    z.union([sourcingChecklistGroupRuleSchema, predicateRuleSchema]),
+  );
+
+const sourcingChecklistOrigins = Object.freeze([
+  "agent",
+  "assumed",
+  "chosen",
+  "member",
+] as const);
+export type SourcingChecklistRequirementOrigin =
+  (typeof sourcingChecklistOrigins)[number];
+
+const requirementIdSchema = z
+  .string()
+  .min(1)
+  .max(maximumRequirementIdLength)
+  .regex(
+    /^[a-z0-9]+(-[a-z0-9]+)*$/,
+    "A requirement id must be a stable, lowercase, hyphenated slug.",
+  );
+
+const allowanceSchema = z
+  .object({
+    min: z.number().int().nonnegative().max(maximumAllowanceMonths).nullable(),
+    max: z.number().int().nonnegative().max(maximumAllowanceMonths).nullable(),
+  })
+  .strict();
+export type SourcingChecklistAllowance = z.infer<typeof allowanceSchema>;
+
+/**
+ * `null` on either side of a requirement's stored `allowance` means "use the
+ * default for this rule": 3 months of tolerance below a floor and 12 above a
+ * ceiling for the two tenure predicates, 0 (exact) for `promotion_count`, and
+ * none for a membership predicate. `years_of_experience` has no owner-set
+ * default (out of scope for the S1 acceptance example); it reuses the tenure
+ * defaults as the closest analog rather than inventing an unreviewed number
+ * -- flag this to the owner before S1 ships a requirement of that kind.
+ * For a group rule this inspects the first predicate reachable by descending
+ * into `not`/single-child groups, since S1's acceptance examples never nest
+ * heterogeneous numeric predicates under one requirement's allowance.
+ */
+export function sourcingChecklistDefaultAllowance(
+  rule: SourcingChecklistRule,
+): SourcingChecklistAllowance {
+  switch (rule.kind) {
+    case "group": {
+      const first = rule.rules[0];
+      return first === undefined
+        ? { min: null, max: null }
+        : sourcingChecklistDefaultAllowance(first);
+    }
+    case "employer":
+    case "title_held":
+    case "school":
+      return { min: null, max: null };
+    case "promotion_count":
+      return {
+        min: rule.min !== null ? 0 : null,
+        max: rule.max !== null ? 0 : null,
+      };
+    case "role_tenure_months":
+    case "company_tenure_months":
+    case "years_of_experience":
+      return {
+        min: rule.min !== null ? 3 : null,
+        max: rule.max !== null ? 12 : null,
+      };
+  }
+}
+
+const requirementSchema = z
+  .object({
+    id: requirementIdSchema,
+    label: z.string().trim().min(1).max(maximumRequirementLabelLength),
+    rule: sourcingChecklistRuleSchema,
+    allowance: allowanceSchema,
+    origin: z.enum(sourcingChecklistOrigins),
+  })
+  .strict()
+  .superRefine((requirement, context) => {
+    if (sourcingChecklistRuleDepth(requirement.rule) > maximumRuleDepth) {
+      context.addIssue({
+        code: "custom",
+        message: `A requirement's rule may nest at most ${String(maximumRuleDepth)} levels deep.`,
+        path: ["rule"],
+      });
+    }
+  });
+
+export type SourcingChecklistRequirement = z.infer<typeof requirementSchema>;
+
+// ---------------------------------------------------------------------------
+// The checklist spec envelope
+// ---------------------------------------------------------------------------
+
+export const sourcingChecklistSpecSchema = z
+  .object({
+    kind: z.literal("checklist"),
+    schemaVersion: z.literal(1),
+    filters: checklistFiltersSchema,
+    ranking: checklistRankingSchema,
+    sort: z.enum(sourcingSearchSorts),
+    requirements: z.array(requirementSchema).max(maximumChecklistRequirements),
+    // Reserved for S3's company-fact definitions; always empty in S1.
+    definitions: z.tuple([]),
+    notes: z
+      .object({
+        assumptions: z
+          .array(z.string().trim().min(1).max(maximumNotesLength))
+          .max(maximumNotesCount),
+        answers: z
+          .array(z.string().trim().min(1).max(maximumNotesLength))
+          .max(maximumNotesCount),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((spec, context) => {
+    const seenIds = new Set<string>();
+    spec.requirements.forEach((requirement, index) => {
+      if (seenIds.has(requirement.id)) {
+        context.addIssue({
+          code: "custom",
+          message: `Duplicate requirement id "${requirement.id}".`,
+          path: ["requirements", index, "id"],
+        });
+      }
+      seenIds.add(requirement.id);
+    });
+  });
+
+export type SourcingChecklistSpec = z.infer<typeof sourcingChecklistSpecSchema>;
+
+// ---------------------------------------------------------------------------
+// The public union: every sourcing search spec this codebase can persist.
+// ---------------------------------------------------------------------------
+
+export const sourcingSearchSpecSchema = z.union([
+  sourcingSearchLegacySpecSchema,
+  sourcingChecklistSpecSchema,
+]);
+
+export type SourcingSearchSpec = z.infer<typeof sourcingSearchSpecSchema>;
+
+export function isSourcingChecklistSpec(
+  spec: SourcingSearchSpec,
+): spec is SourcingChecklistSpec {
+  return "kind" in spec && spec.kind === "checklist";
+}
+
+// ---------------------------------------------------------------------------
+// Band and evidence: what `evaluateSourcingChecklist`
+// (`@provena/application`) produces per row.
+// ---------------------------------------------------------------------------
+
+export const sourcingChecklistBands = Object.freeze([
+  "match",
+  "near_miss",
+  "hidden",
+] as const);
+export type SourcingChecklistBand = (typeof sourcingChecklistBands)[number];
+
+export const sourcingChecklistRequirementStatuses = Object.freeze([
+  "pass",
+  "near",
+  "fail",
+  "unverified",
+] as const);
+export type SourcingChecklistRequirementStatus =
+  (typeof sourcingChecklistRequirementStatuses)[number];
+
+/** Data only -- no English -- so the UI renders the words from copy keys
+ * rather than storing display strings. Every key is present (nullable)
+ * regardless of which predicate produced the evidence, keeping the shape
+ * closed rather than a per-kind union the UI would need to switch on. */
+const sourcingChecklistEvidenceDetailSchema = z
+  .object({
+    employer: z.string().min(1).max(300).nullable(),
+    months: z.number().int().nullable(),
+    promotions: z.number().int().nonnegative().nullable(),
+    truncated: z.boolean().nullable(),
+  })
+  .strict();
+export type SourcingChecklistEvidenceDetail = z.infer<
+  typeof sourcingChecklistEvidenceDetailSchema
+>;
+
+const sourcingChecklistRequirementEvidenceSchema = z
+  .object({
+    id: requirementIdSchema,
+    status: z.enum(sourcingChecklistRequirementStatuses),
+    closeness: z.number().min(0).max(1).nullable(),
+    evidence: sourcingChecklistEvidenceDetailSchema,
+  })
+  .strict();
+
+export const sourcingChecklistEvidenceSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    closeness: z.number().min(0).max(1),
+    requirements: z
+      .array(sourcingChecklistRequirementEvidenceSchema)
+      .max(maximumChecklistRequirements),
+  })
+  .strict()
+  .superRefine((evidence, context) => {
+    const byteLength = new TextEncoder().encode(
+      JSON.stringify(evidence),
+    ).length;
+    if (byteLength > maximumEvidenceBytes) {
+      context.addIssue({
+        code: "custom",
+        message: `Checklist evidence must be at most ${String(maximumEvidenceBytes)} bytes.`,
+      });
+    }
+  });
+
+export type SourcingChecklistEvidence = z.infer<
+  typeof sourcingChecklistEvidenceSchema
+>;
+
+// ---------------------------------------------------------------------------
+// JSON Schema for OpenAI Structured Outputs (prompt v9's `spec` slot).
+// ---------------------------------------------------------------------------
+
+const ruleJsonSchemaDef = {
+  $ref: "#/$defs/checklistRule",
+} as const;
+
+/**
+ * Hand-written strict JSON Schema mirroring `sourcingChecklistSpecSchema`,
+ * following the legacy `sourcingSearchSpecJsonSchema`'s own conventions
+ * (`additionalProperties: false` everywhere, every property required,
+ * nullable expressed as a two-member `type` array). OpenAI Structured
+ * Outputs supports `$ref` recursion for the rule tree.
+ */
+export const sourcingChecklistSpecJsonSchema = Object.freeze({
+  $defs: {
+    checklistFilter: {
+      additionalProperties: false,
+      properties: {
+        companyIds: {
+          items: { type: "integer" },
+          maxItems: maximumSourcingSearchCompanyIds,
+          type: ["array", "null"],
+        },
+        field: {
+          enum: [...sourcingChecklistPoolFieldKeys],
+          type: "string",
+        },
+        max: { type: ["integer", "null"] },
+        min: { type: ["integer", "null"] },
+        mode: { enum: ["include", "exclude"], type: "string" },
+        radiusKm: { type: ["number", "null"] },
+        values: {
+          items: { maxLength: 200, minLength: 1, type: "string" },
+          maxItems: 25,
+          type: ["array", "null"],
+        },
+      },
+      required: [
+        "field",
+        "mode",
+        "values",
+        "companyIds",
+        "min",
+        "max",
+        "radiusKm",
+      ],
+      type: "object",
+    },
+    checklistRankingCriterion: {
+      additionalProperties: false,
+      properties: {
+        companyIds: {
+          items: { type: "integer" },
+          maxItems: maximumSourcingSearchCompanyIds,
+          type: ["array", "null"],
+        },
+        kind: { enum: ["signal"], type: "string" },
+        max: { type: ["integer", "null"] },
+        min: { type: ["integer", "null"] },
+        signal: {
+          enum: [
+            "company_set",
+            "title_match",
+            "promotion_velocity",
+            "tenure_stability",
+            "experience_fit",
+            "school_set",
+            "job_change_recency",
+            "promoted_into_current_role",
+            "named_company_experience",
+          ],
+          type: ["string", "null"],
+        },
+        text: { type: "null" },
+        values: {
+          items: { maxLength: 200, minLength: 1, type: "string" },
+          maxItems: 25,
+          type: ["array", "null"],
+        },
+        weight: { enum: ["high", "medium", "low"], type: "string" },
+      },
+      required: [
+        "kind",
+        "signal",
+        "text",
+        "weight",
+        "values",
+        "companyIds",
+        "min",
+        "max",
+      ],
+      type: "object",
+    },
+    checklistRule: {
+      anyOf: [
+        { $ref: "#/$defs/checklistRuleGroup" },
+        { $ref: "#/$defs/checklistRulePredicate" },
+      ],
+    },
+    checklistRuleGroup: {
+      additionalProperties: false,
+      properties: {
+        kind: { const: "group", type: "string" },
+        op: { enum: ["and", "or", "not"], type: "string" },
+        rules: {
+          items: ruleJsonSchemaDef,
+          maxItems: 8,
+          minItems: 1,
+          type: "array",
+        },
+      },
+      required: ["kind", "op", "rules"],
+      type: "object",
+    },
+    checklistRulePredicate: {
+      additionalProperties: false,
+      properties: {
+        kind: {
+          enum: [
+            "employer",
+            "role_tenure_months",
+            "company_tenure_months",
+            "promotion_count",
+            "title_held",
+            "school",
+            "years_of_experience",
+          ],
+          type: "string",
+        },
+        quantifier: {
+          enum: ["any", "current", "past", null],
+          type: ["string", "null"],
+        },
+        companyIds: {
+          items: { type: "integer" },
+          maxItems: maximumSourcingSearchCompanyIds,
+          type: ["array", "null"],
+        },
+        values: {
+          items: { maxLength: 200, minLength: 1, type: "string" },
+          maxItems: 25,
+          type: ["array", "null"],
+        },
+        scope: { enum: ["current", "any", null], type: ["string", "null"] },
+        min: { type: ["integer", "null"] },
+        max: { type: ["integer", "null"] },
+      },
+      required: [
+        "kind",
+        "quantifier",
+        "companyIds",
+        "values",
+        "scope",
+        "min",
+        "max",
+      ],
+      type: "object",
+    },
+    checklistRequirement: {
+      additionalProperties: false,
+      properties: {
+        allowance: {
+          additionalProperties: false,
+          properties: {
+            max: { type: ["integer", "null"] },
+            min: { type: ["integer", "null"] },
+          },
+          required: ["min", "max"],
+          type: "object",
+        },
+        id: { maxLength: maximumRequirementIdLength, minLength: 1, type: "string" },
+        label: {
+          maxLength: maximumRequirementLabelLength,
+          minLength: 1,
+          type: "string",
+        },
+        origin: {
+          enum: ["agent", "assumed", "chosen", "member"],
+          type: "string",
+        },
+        rule: ruleJsonSchemaDef,
+      },
+      required: ["id", "label", "rule", "allowance", "origin"],
+      type: "object",
+    },
+  },
+  additionalProperties: false,
+  properties: {
+    definitions: { items: {}, maxItems: 0, type: "array" },
+    filters: {
+      items: { $ref: "#/$defs/checklistFilter" },
+      maxItems: maximumChecklistFilters,
+      type: "array",
+    },
+    kind: { const: "checklist", type: "string" },
+    notes: {
+      additionalProperties: false,
+      properties: {
+        answers: {
+          items: { maxLength: maximumNotesLength, minLength: 1, type: "string" },
+          maxItems: maximumNotesCount,
+          type: "array",
+        },
+        assumptions: {
+          items: { maxLength: maximumNotesLength, minLength: 1, type: "string" },
+          maxItems: maximumNotesCount,
+          type: "array",
+        },
+      },
+      required: ["assumptions", "answers"],
+      type: "object",
+    },
+    ranking: {
+      items: { $ref: "#/$defs/checklistRankingCriterion" },
+      maxItems: maximumChecklistRankingCriteria,
+      type: "array",
+    },
+    requirements: {
+      items: { $ref: "#/$defs/checklistRequirement" },
+      maxItems: maximumChecklistRequirements,
+      type: "array",
+    },
+    schemaVersion: { const: 1, type: "integer" },
+    sort: {
+      enum: [...sourcingSearchSorts],
+      type: "string",
+    },
+  },
+  required: [
+    "kind",
+    "schemaVersion",
+    "filters",
+    "ranking",
+    "sort",
+    "requirements",
+    "definitions",
+    "notes",
+  ],
+  type: "object",
+} as const);
+
+// Re-exported so `sourcing-checklist.ts` alone answers "what filter/criterion
+// shapes can a checklist carry", without every caller needing a second import
+// from `sourcing-search-spec.ts` for the same underlying schema.
+export type { SourcingSearchCriterion, SourcingSearchFilter };

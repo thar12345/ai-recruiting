@@ -8,8 +8,8 @@ import {
 import {
   isCanonicalWireLiteral,
   sourcingSearchSpecJsonSchema,
-  sourcingSearchSpecSchema,
 } from "./sourcing-search-spec.ts";
+import { sourcingSearchSpecSchema } from "./sourcing-checklist.ts";
 
 /**
  * F8 (PRO-258): the one free-standing tool the sourcing chat agent is given,
