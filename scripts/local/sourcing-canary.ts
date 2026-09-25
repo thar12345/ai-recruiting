@@ -249,6 +249,7 @@ function turnClaim(
     outputSchema: prompt.outputSchema,
     promptTemplate: prompt.promptTemplate,
     promptVersionId: prompt.id,
+    reasoningEffort: prompt.reasoningEffort,
     recentTurns: Object.freeze([]) as readonly SourcingChatRecentTurn[],
     roleId: randomUUID(),
     roleTitle: fixture.roleTitle,

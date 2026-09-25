@@ -184,7 +184,7 @@ const gpt6SolPrice = Object.freeze({
 
 function openAiPriceOf(
   model: SourcingCanaryCasePlan["model"],
-): typeof gpt56LunaPrice {
+): Readonly<{ input: number; output: number }> {
   return model === "gpt-6-sol" ? gpt6SolPrice : gpt56LunaPrice;
 }
 

@@ -111,6 +111,7 @@ async function activeSourcingChatPrompt(): Promise<
     model: string;
     outputSchema: unknown;
     promptTemplate: string;
+    reasoningEffort: "high" | "low" | "medium" | "minimal" | null;
   }>
 > {
   const client = new Client({
@@ -123,8 +124,9 @@ async function activeSourcingChatPrompt(): Promise<
       model_default: string;
       output_schema_json: unknown;
       prompt_template: string;
+      reasoning_effort: "high" | "low" | "medium" | "minimal" | null;
     }>(
-      `select model_default, prompt_template, output_schema_json
+      `select model_default, prompt_template, output_schema_json, reasoning_effort
        from app.ai_prompt_versions
        where capability = 'sourcing_chat_turn'
          and activated_at is not null
@@ -140,6 +142,7 @@ async function activeSourcingChatPrompt(): Promise<
       model: row.model_default,
       outputSchema: row.output_schema_json,
       promptTemplate: row.prompt_template,
+      reasoningEffort: row.reasoning_effort,
     });
   } finally {
     await client.end();
@@ -210,6 +213,7 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
       model: prompt.model,
       outputSchema: prompt.outputSchema,
       promptTemplate: prompt.promptTemplate,
+      reasoningEffort: prompt.reasoningEffort,
       recentTurns: testCase.recentTurns,
       roleTitle: testCase.roleTitle,
       schemaVersion: 2,

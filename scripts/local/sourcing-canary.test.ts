@@ -22,6 +22,7 @@ const judgementPrompt = {
   model: "gpt-5.6-luna",
   outputSchema: {},
   promptTemplate: "Stored synthetic prompt",
+  reasoningEffort: null,
   schemaHash: "schema-hash",
   templateHash: "template-hash",
   version: 1,

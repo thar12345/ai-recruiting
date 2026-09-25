@@ -53,6 +53,10 @@ export type SourcingCanaryPromptRow = Readonly<{
   model: string;
   outputSchema: unknown;
   promptTemplate: string;
+  /** S1 (PRO-300): the sourcing chat turn prompt row's own stored reasoning
+   * effort; null for a capability (like `sourcing_profile_judgement`) whose
+   * prompt row predates the column. */
+  reasoningEffort: "high" | "low" | "medium" | "minimal" | null;
   schemaHash: string;
   templateHash: string;
   version: number;
@@ -120,6 +124,11 @@ function isPromptRow(
       row.capability === "sourcing_profile_judgement") &&
     typeof row.model === "string" &&
     typeof row.promptTemplate === "string" &&
+    (row.reasoningEffort === null ||
+      row.reasoningEffort === "high" ||
+      row.reasoningEffort === "low" ||
+      row.reasoningEffort === "medium" ||
+      row.reasoningEffort === "minimal") &&
     typeof row.schemaHash === "string" &&
     typeof row.templateHash === "string" &&
     typeof row.version === "number" &&
@@ -199,6 +208,7 @@ export async function collectSourcingCanaryPreflight(
       `select capability, id::text, model_default as model,
               prompt_template as "promptTemplate",
               output_schema_json as "outputSchema",
+              reasoning_effort as "reasoningEffort",
               pg_catalog.encode(extensions.digest(pg_catalog.convert_to(output_schema_json::text, 'UTF8'), 'sha256'), 'hex') as "schemaHash",
               pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prompt_template, 'UTF8'), 'sha256'), 'hex') as "templateHash",
               version_number as version
