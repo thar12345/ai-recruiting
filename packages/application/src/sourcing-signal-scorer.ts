@@ -19,7 +19,6 @@
  * criterion is read as "unknown", never thrown.
  */
 
-import { partialDateDayBounds, partialDateMonthSpan } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
 import {
   sourcingSearchCriterionKey,
@@ -34,6 +33,17 @@ import type {
   SourcingSignalScoreStatus,
   SourcingSignalTrajectoryLabel,
 } from "@provena/contracts";
+import {
+  buildEmployerStints,
+  earlierDate,
+  monthsBetween,
+  readProfile,
+  titleSeniorityRank,
+  wasPromotedIntoCurrentRole,
+  type SourcingEmployerStint,
+  type SourcingProfileEmploymentEntry,
+  type SourcingReadProfile,
+} from "./sourcing-profile-facts.ts";
 
 export type ScoreSourcingRunRowsOptions = Readonly<{ asOfDateUtc: string }>;
 
@@ -49,246 +59,9 @@ export type SourcingSignalScorerOutputRow = Readonly<{
   signalScores: SourcingSignalScores;
 }>;
 
-// ---------------------------------------------------------------------------
-// Reading profileJson defensively
-// ---------------------------------------------------------------------------
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readPartialCalendarDate(value: unknown): PartialCalendarDate | null {
-  if (!isRecord(value)) return null;
-  const precision = value.precision;
-  const dateValue = value.value;
-  if (
-    (precision !== "day" && precision !== "month" && precision !== "year") ||
-    typeof dateValue !== "string"
-  ) {
-    return null;
-  }
-  const candidate: PartialCalendarDate = { precision, value: dateValue };
-  return partialDateDayBounds(candidate) === null ? null : candidate;
-}
-
-type ScorerEmploymentEntry = Readonly<{
-  companyId: number | null;
-  employerName: string | null;
-  endDate: PartialCalendarDate | null;
-  startDate: PartialCalendarDate | null;
-  title: string | null;
-}>;
-
-function readEmploymentEntries(
-  value: unknown,
-): readonly ScorerEmploymentEntry[] {
-  if (!Array.isArray(value)) return [];
-  const entries: ScorerEmploymentEntry[] = [];
-  for (const raw of value) {
-    if (!isRecord(raw)) continue;
-    entries.push(
-      Object.freeze({
-        companyId:
-          typeof raw.companyId === "number" &&
-          Number.isSafeInteger(raw.companyId)
-            ? raw.companyId
-            : null,
-        employerName:
-          typeof raw.employerName === "string" && raw.employerName.trim() !== ""
-            ? raw.employerName
-            : null,
-        endDate: readPartialCalendarDate(raw.endDate),
-        startDate: readPartialCalendarDate(raw.startDate),
-        title:
-          typeof raw.title === "string" && raw.title.trim() !== ""
-            ? raw.title
-            : null,
-      }),
-    );
-  }
-  return Object.freeze(entries);
-}
-
-type ScorerSchoolEntry = Readonly<{ name: string }>;
-
-function readSchools(value: unknown): readonly ScorerSchoolEntry[] {
-  if (!Array.isArray(value)) return [];
-  const schools: ScorerSchoolEntry[] = [];
-  for (const raw of value) {
-    if (!isRecord(raw)) continue;
-    if (typeof raw.name === "string" && raw.name.trim() !== "") {
-      schools.push(Object.freeze({ name: raw.name }));
-    }
-  }
-  return Object.freeze(schools);
-}
-
-type ScorerProfile = Readonly<{
-  currentEmployment: readonly ScorerEmploymentEntry[];
-  pastEmployment: readonly ScorerEmploymentEntry[];
-  schools: readonly ScorerSchoolEntry[];
-}>;
-
-function readProfile(profileJson: unknown): ScorerProfile {
-  if (!isRecord(profileJson)) {
-    return Object.freeze({
-      currentEmployment: Object.freeze([]),
-      pastEmployment: Object.freeze([]),
-      schools: Object.freeze([]),
-    });
-  }
-  return Object.freeze({
-    currentEmployment: readEmploymentEntries(profileJson.currentEmployment),
-    pastEmployment: readEmploymentEntries(profileJson.pastEmployment),
-    schools: readSchools(profileJson.schools),
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Employer stints: merge current + past entries into whole-company tenure
-// ---------------------------------------------------------------------------
-
-type EmployerStint = Readonly<{
-  /** Null when no entry in the group carries a known start date. */
-  earliestStart: PartialCalendarDate | null;
-  isCurrent: boolean;
-  /** Whole-company tenure in months, tightest (minimum) bound. Null when
-   * `earliestStart` is null. */
-  knownSpanMonths: number | null;
-  promotions: number;
-}>;
-
-function normalizedEmployerKey(entry: ScorerEmploymentEntry): string | null {
-  if (entry.companyId !== null) return `id:${String(entry.companyId)}`;
-  if (entry.employerName !== null) {
-    return `name:${entry.employerName.trim().toLowerCase()}`;
-  }
-  return null;
-}
-
-function earlierDate(
-  left: PartialCalendarDate,
-  right: PartialCalendarDate,
-): PartialCalendarDate {
-  const leftBounds = partialDateDayBounds(left);
-  const rightBounds = partialDateDayBounds(right);
-  if (leftBounds === null) return right;
-  if (rightBounds === null) return left;
-  const leftEarliest = leftBounds.earliest;
-  const rightEarliest = rightBounds.earliest;
-  if (leftEarliest.year !== rightEarliest.year) {
-    return leftEarliest.year < rightEarliest.year ? left : right;
-  }
-  if (leftEarliest.month !== rightEarliest.month) {
-    return leftEarliest.month < rightEarliest.month ? left : right;
-  }
-  return leftEarliest.day <= rightEarliest.day ? left : right;
-}
-
-/** Whole months between a partial start and a partial end, using the
- * tightest (minimum) bound both precisions allow -- a conservative estimate
- * that never overclaims tenure the provider's dates do not support. */
-function monthsBetween(
-  start: PartialCalendarDate,
-  end: PartialCalendarDate,
-): number | null {
-  const span = partialDateMonthSpan(start, end);
-  return span === null ? null : span.minimumMonths;
-}
-
-function titlesDiffer(left: string | null, right: string | null): boolean {
-  if (left === null || right === null) return false;
-  return left.trim().toLowerCase() !== right.trim().toLowerCase();
-}
-
-function buildEmployerStints(
-  profile: ScorerProfile,
-  asOf: PartialCalendarDate,
-): readonly EmployerStint[] {
-  const groups = new Map<
-    string,
-    { entries: ScorerEmploymentEntry[]; hasCurrent: boolean }
-  >();
-
-  for (const [entries, isCurrentSource] of [
-    [profile.currentEmployment, true],
-    [profile.pastEmployment, false],
-  ] as const) {
-    for (const entry of entries) {
-      const key = normalizedEmployerKey(entry);
-      if (key === null) continue;
-      const group = groups.get(key) ?? { entries: [], hasCurrent: false };
-      group.entries.push(entry);
-      // An entry is "current" (still ongoing) when it has no end date --
-      // sourced from `currentEmployment` in the ordinary case, but an entry
-      // with a null end date anywhere is read the same way, since a profile
-      // could in principle carry it under either array.
-      if (isCurrentSource || entry.endDate === null) group.hasCurrent = true;
-      groups.set(key, group);
-    }
-  }
-
-  const stints: EmployerStint[] = [];
-  for (const group of groups.values()) {
-    const dated = group.entries.filter((entry) => entry.startDate !== null);
-    const sorted = [...dated].sort((left, right) => {
-      const ordered = earlierDate(left.startDate!, right.startDate!);
-      if (ordered === left.startDate) return -1;
-      if (ordered === right.startDate) return 1;
-      return 0;
-    });
-
-    let promotions = 0;
-    for (let index = 1; index < sorted.length; index += 1) {
-      if (titlesDiffer(sorted[index - 1]!.title, sorted[index]!.title)) {
-        promotions += 1;
-      }
-    }
-
-    let earliestStart: PartialCalendarDate | null = null;
-    for (const entry of sorted) {
-      earliestStart =
-        earliestStart === null
-          ? entry.startDate
-          : earlierDate(earliestStart, entry.startDate!);
-    }
-
-    let knownSpanMonths: number | null = null;
-    if (earliestStart !== null) {
-      const stillOngoing = group.entries.some(
-        (entry) => entry.endDate === null,
-      );
-      if (stillOngoing) {
-        knownSpanMonths = monthsBetween(earliestStart, asOf);
-      } else {
-        let latestEnd: PartialCalendarDate | null = null;
-        for (const entry of group.entries) {
-          if (entry.endDate === null) continue;
-          latestEnd =
-            latestEnd === null
-              ? entry.endDate
-              : earlierDate(entry.endDate, latestEnd) === entry.endDate
-                ? latestEnd
-                : entry.endDate;
-        }
-        knownSpanMonths =
-          latestEnd === null ? null : monthsBetween(earliestStart, latestEnd);
-      }
-    }
-
-    stints.push(
-      Object.freeze({
-        earliestStart,
-        isCurrent: group.hasCurrent,
-        knownSpanMonths:
-          knownSpanMonths === null ? null : Math.max(0, knownSpanMonths),
-        promotions,
-      }),
-    );
-  }
-
-  return Object.freeze(stints);
-}
+type ScorerEmploymentEntry = SourcingProfileEmploymentEntry;
+type ScorerProfile = SourcingReadProfile;
+type EmployerStint = SourcingEmployerStint;
 
 // ---------------------------------------------------------------------------
 // Facts: always computed, independent of the criteria
@@ -522,6 +295,64 @@ function scoreJobChangeRecency(
   return scored(0.1);
 }
 
+/** S1 (PRO-300) checklist preference signal: 1 when the selected current-role
+ * entry was reached by a ladder promotion at the same employer, else 0.
+ * Always scorable (a signal with no parameter slots), unless there is no
+ * employment evidence at all. */
+function scorePromotedIntoCurrentRole(profile: ScorerProfile): SignalOutcome {
+  if (
+    profile.currentEmployment.length === 0 &&
+    profile.pastEmployment.length === 0
+  ) {
+    return unknown;
+  }
+  return scored(wasPromotedIntoCurrentRole(profile) ? 1 : 0);
+}
+
+/** S1 (PRO-300) checklist preference signal: 1.0 for a full-time stint at a
+ * listed company, 0.6 when every matching stint's title reads as an
+ * internship on the seniority ladder, 0 when nothing matches. */
+function scoreNamedCompanyExperience(
+  criterion: SourcingSearchCriterion,
+  profile: ScorerProfile,
+): SignalOutcome {
+  const hasCompanyIds =
+    criterion.companyIds !== null && criterion.companyIds.length > 0;
+  const hasValues = criterion.values !== null && criterion.values.length > 0;
+  if (!hasCompanyIds && !hasValues) return notScorable;
+
+  const targetIds = new Set(criterion.companyIds ?? []);
+  const targetNames = new Set(
+    (criterion.values ?? []).map((value) => normalizedText(value)),
+  );
+  const matchesEmployer = (entry: ScorerEmploymentEntry): boolean => {
+    if (entry.companyId !== null && targetIds.has(entry.companyId)) return true;
+    if (
+      entry.employerName !== null &&
+      targetNames.has(normalizedText(entry.employerName))
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  if (
+    profile.currentEmployment.length === 0 &&
+    profile.pastEmployment.length === 0
+  ) {
+    return unknown;
+  }
+  const matching = [
+    ...profile.currentEmployment,
+    ...profile.pastEmployment,
+  ].filter(matchesEmployer);
+  if (matching.length === 0) return scored(0);
+  const allInternship = matching.every(
+    (entry) => titleSeniorityRank(entry.title) === 0,
+  );
+  return scored(allInternship ? 0.6 : 1);
+}
+
 function scoreSignal(
   signal: SourcingSearchSignal,
   criterion: SourcingSearchCriterion,
@@ -545,6 +376,10 @@ function scoreSignal(
       return scoreTenureStability(facts);
     case "job_change_recency":
       return scoreJobChangeRecency(stints, asOf);
+    case "promoted_into_current_role":
+      return scorePromotedIntoCurrentRole(profile);
+    case "named_company_experience":
+      return scoreNamedCompanyExperience(criterion, profile);
   }
 }
 
@@ -561,7 +396,16 @@ export const weightMagnitude = Object.freeze({
   low: 1,
 } as const);
 
-function scoreOneRow(
+/**
+ * Scores one row's `spec.ranking` criteria against its `profileJson`,
+ * independent of persistence or batching. `scoreSourcingRunRows` below calls
+ * this once per row for a legacy run; the S1 checklist evaluator
+ * (`sourcing-checklist-evaluator.ts`) calls it directly for a checklist
+ * version's own `ranking` (preferences), together with
+ * `matchScoreFromSignalScores`, so preference scoring is the identical code
+ * path rather than a restated one.
+ */
+export function scoreSourcingSignalsForRow(
   spec: SourcingSearchSpec,
   profileJson: unknown,
   asOf: PartialCalendarDate,
@@ -609,7 +453,7 @@ function scoreOneRow(
   };
 }
 
-function matchScoreFromSignalScores(
+export function matchScoreFromSignalScores(
   signalScores: SourcingSignalScores,
 ): number | null {
   let weightedSum = 0;
@@ -644,7 +488,7 @@ export function scoreSourcingRunRows(
   });
 
   const scoredRows = rows.map((row) => {
-    const signalScores = scoreOneRow(spec, row.profileJson, asOf);
+    const signalScores = scoreSourcingSignalsForRow(spec, row.profileJson, asOf);
     return Object.freeze({
       matchScore: matchScoreFromSignalScores(signalScores),
       providerRank: row.providerRank,

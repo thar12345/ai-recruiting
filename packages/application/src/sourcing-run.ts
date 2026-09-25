@@ -14,6 +14,7 @@
  */
 
 import {
+  isSourcingChecklistSpec,
   sourcingRunBatchSizeSchema,
   sourcingRunFailFunctionCodes,
   sourcingSearchSpecSchema,
@@ -39,6 +40,7 @@ import {
   type CompileSourcingSearchOptions,
 } from "./sourcing-search-compiler.ts";
 import { scoreSourcingRunRows } from "./sourcing-signal-scorer.ts";
+import { evaluateSourcingChecklist } from "./sourcing-checklist-evaluator.ts";
 
 export type SourcingRunActor = Readonly<{
   actorAuthUserId: string;
@@ -374,24 +376,42 @@ export async function runSourcingRun(
 
   const normalized = await normalizeSourcingSearchRows(searchOutcome.profiles);
 
-  // F7 (PRO-257): score every accepted row against the pinned spec's ranking
-  // criteria before chunking, so `matchRank` is a dense 1..N over the whole
-  // batch rather than per-chunk. `compiled.ok` already proved `claim.specJson`
-  // parses against the same schema, so this second parse is infallible.
+  // F7 (PRO-257) / S1 (PRO-300): score every accepted row against the pinned
+  // spec before chunking, so `matchRank` is a dense 1..N over the whole batch
+  // rather than per-chunk. `compiled.ok` already proved `claim.specJson`
+  // parses against the same schema, so this second parse is infallible. A
+  // checklist spec is banded by the evaluator instead of the legacy code
+  // scorer alone; a legacy spec's rows carry `band: null` and no evidence,
+  // exactly as before S1.
   const parsedSpec = sourcingSearchSpecSchema.parse(claim.specJson);
   const asOfDateUtc =
     compileOptions?.asOfDateUtc ?? now.toISOString().slice(0, 10);
-  const scores = scoreSourcingRunRows(
-    parsedSpec,
-    normalized.accepted.map((row) => ({
-      profileJson: row.profileJson,
-      providerRank: row.providerRank,
-    })),
-    { asOfDateUtc },
-  );
-  const scoreByProviderRank = new Map(
-    scores.map((score) => [score.providerRank, score]),
-  );
+  const inputRows = normalized.accepted.map((row) => ({
+    profileJson: row.profileJson,
+    providerRank: row.providerRank,
+  }));
+
+  const scoreByProviderRank = isSourcingChecklistSpec(parsedSpec)
+    ? new Map(
+        evaluateSourcingChecklist(parsedSpec, inputRows, { asOfDateUtc }).map(
+          (evaluated) => [evaluated.providerRank, evaluated],
+        ),
+      )
+    : new Map(
+        scoreSourcingRunRows(parsedSpec, inputRows, { asOfDateUtc }).map(
+          (score) => [
+            score.providerRank,
+            {
+              band: null,
+              checklistEvidence: null,
+              matchRank: score.matchRank as number | null,
+              matchScore: score.matchScore,
+              providerRank: score.providerRank,
+              signalScores: score.signalScores,
+            },
+          ],
+        ),
+      );
   const scoredRows: readonly SourcingRunScoredRow[] = normalized.accepted.map(
     (row) => {
       const score = scoreByProviderRank.get(row.providerRank);
@@ -400,6 +420,8 @@ export async function runSourcingRun(
       }
       return Object.freeze({
         ...row,
+        band: score.band,
+        checklistEvidence: score.checklistEvidence,
         matchRank: score.matchRank,
         matchScore: score.matchScore,
         signalScores: score.signalScores satisfies SourcingSignalScores,
