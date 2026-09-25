@@ -26,6 +26,7 @@ import {
   everySourcingSpecCompanyIdKnown,
   fillGroundedSourcingSpecCompanyNames,
   knownSourcingSpecCompanyIds,
+  ungroundedSourcingSpecCompanyIds,
   withGroundedSourcingSpecNames,
   type SourcingChatToolSet,
 } from "./sourcing-chat-tools.ts";
@@ -100,6 +101,111 @@ export type SourcingChatTurnFailureCode = Exclude<
   SourcingChatTurnErrorCode,
   "sourcing_chat_base_stale" | "workflow_retries_exhausted"
 >;
+
+/**
+ * Every distinct check that can produce a terminal `sourcing_chat_output_invalid`
+ * failure, one per adapter/application call site, so an operator can tell
+ * which rule the model or the tool loop violated without ever seeing model
+ * output. `envelope_json_invalid` and `envelope_schema_invalid` are the
+ * OpenAI adapter's own envelope checks; `web_search_call_incomplete` and
+ * `forced_final_returned_function_call` are its tool-loop protocol checks;
+ * the `spec_*` reasons are `runSourcingChatTurn`'s own grounding, schema and
+ * compile checks below.
+ */
+export const sourcingChatTurnFailureReasons = [
+  "envelope_json_invalid",
+  "envelope_schema_invalid",
+  "web_search_call_incomplete",
+  "forced_final_returned_function_call",
+  "spec_schema_invalid",
+  "spec_company_ungrounded",
+  "spec_regrounded_invalid",
+  "spec_compile_failed",
+] as const;
+
+export type SourcingChatTurnFailureReason =
+  (typeof sourcingChatTurnFailureReasons)[number];
+
+/** One zod issue or compiler error, reduced to its closed-vocabulary code and
+ * schema field path -- never the value that failed to validate. */
+export type SourcingChatTurnFailureIssue = Readonly<{
+  code: string;
+  path: string;
+}>;
+
+/**
+ * Content-free, bounded evidence for one terminal failure -- the reason, plus
+ * whichever of the closed-vocabulary/identifier fields that reason names.
+ * Never the model's free text, the Member's message, Brain content, or a
+ * tool result.
+ */
+export type SourcingChatTurnFailureDetail = Readonly<{
+  /** The offending provider company ids (`spec_company_ungrounded`), bounded. */
+  companyIds?: readonly number[];
+  /** First ten zod issues (schema failures) or the compiler's own error
+   * (`spec_compile_failed`). */
+  issues?: readonly SourcingChatTurnFailureIssue[];
+  reason: SourcingChatTurnFailureReason;
+}>;
+
+const maximumFailureDetailIssues = 10;
+const maximumFailureDetailCompanyIds = 20;
+const maximumFailureDetailLength = 2000;
+
+/**
+ * Reduces a zod `safeParse` failure's issues to their closed-vocabulary code
+ * and schema field path, first ten only. Structural rather than importing
+ * `zod` -- this package does not depend on it directly, and every zod issue
+ * already has exactly this shape.
+ */
+export function zodIssuesToFailureIssues(
+  issues: ReadonlyArray<
+    Readonly<{ code: string; path: ReadonlyArray<PropertyKey> }>
+  >,
+): readonly SourcingChatTurnFailureIssue[] {
+  return Object.freeze(
+    issues.slice(0, maximumFailureDetailIssues).map((issue) =>
+      Object.freeze({
+        code: issue.code,
+        path:
+          issue.path.length === 0
+            ? "(root)"
+            : issue.path.map((segment) => String(segment)).join("."),
+      }),
+    ),
+  );
+}
+
+/**
+ * Renders a failure detail to the bounded plain text `app.ai_runs.error_detail`
+ * stores -- never JSON, so an operator can read it directly with `psql`. Every
+ * input list is already bounded by its producer; the final length cap is a
+ * defensive backstop matching the database door's own check.
+ */
+export function describeSourcingChatTurnFailure(
+  detail: SourcingChatTurnFailureDetail,
+): string {
+  const parts: string[] = [detail.reason];
+  if (detail.issues !== undefined && detail.issues.length > 0) {
+    parts.push(
+      `issues=[${detail.issues
+        .slice(0, maximumFailureDetailIssues)
+        .map((issue) => `${issue.path}: ${issue.code}`)
+        .join(", ")}]`,
+    );
+  }
+  if (detail.companyIds !== undefined && detail.companyIds.length > 0) {
+    parts.push(
+      `companyIds=[${detail.companyIds
+        .slice(0, maximumFailureDetailCompanyIds)
+        .join(",")}]`,
+    );
+  }
+  const text = parts.join(" ");
+  return text.length > maximumFailureDetailLength
+    ? text.slice(0, maximumFailureDetailLength)
+    : text;
+}
 
 export const sourcingChatTurnStatuses = [
   "pending",
@@ -308,7 +414,15 @@ export interface SourcingChatTurnPort {
       aiRunId: string;
       claimToken: string;
       errorCode: SourcingChatTurnFailureCode;
+      /** Bounded, content-free evidence naming the exact check that failed;
+       * null for a failure with no reason of its own (a thrown adapter error,
+       * or a provider failure the `errorCode` alone already names). */
+      errorDetail: SourcingChatTurnFailureDetail | null;
       jobId: string;
+      /** The model's rejected structured envelope (reply/assumptions/spec)
+       * when one was parsed before this failure, else null. Never a tool
+       * result or raw provider response. */
+      output: unknown;
       retryable: boolean;
     }>,
   ) => Promise<
@@ -465,6 +579,10 @@ export type SourcingChatAgentOutcome =
     }>
   | Readonly<{
       errorCode: SourcingChatTurnFailureCode;
+      /** Set only for the adapter's own `sourcing_chat_output_invalid`
+       * protocol checks; every other failure code carries no detail of its
+       * own beyond `errorCode`. */
+      failureDetail?: SourcingChatTurnFailureDetail;
       outcome: "failed";
       retryable: boolean;
     }>;
@@ -496,6 +614,12 @@ export interface SourcingChatAgentPort {
 }
 
 export type RunSourcingChatTurnResult = Readonly<{
+  /** Set only when `outcome` is `failed` -- the closed error code the caller's
+   * own telemetry may log; never a message or spec fragment. */
+  errorCode: SourcingChatTurnFailureCode | null;
+  /** Set only for a `sourcing_chat_output_invalid` failure that named a
+   * reason; the closed vocabulary a log line may safely carry. */
+  failureReason: SourcingChatTurnFailureReason | null;
   jobId: string;
   outcome:
     | "already_completed"
@@ -518,6 +642,8 @@ function safeRunResult(
   jobId: string,
   outcome: RunSourcingChatTurnResult["outcome"],
   details: Readonly<{
+    errorCode?: SourcingChatTurnFailureCode | null;
+    failureReason?: SourcingChatTurnFailureReason | null;
     resultVersionId?: string | null;
     retryAt?: string;
     strategyId?: string | null;
@@ -527,6 +653,8 @@ function safeRunResult(
   }> = {},
 ): RunSourcingChatTurnResult {
   return Object.freeze({
+    errorCode: details.errorCode ?? null,
+    failureReason: details.failureReason ?? null,
     jobId,
     outcome,
     resultVersionId: details.resultVersionId ?? null,
@@ -640,12 +768,16 @@ export async function runSourcingChatTurn(
 
   const terminalFailure = async (
     errorCode: SourcingChatTurnFailureCode,
+    errorDetail: SourcingChatTurnFailureDetail,
+    output: unknown,
   ): Promise<RunSourcingChatTurnResult> => {
     const settled = await port.failSourcingChatTurn({
       aiRunId: claim.aiRunId,
       claimToken: claim.claimToken,
       errorCode,
+      errorDetail,
       jobId,
+      output,
       retryable: false,
     });
     return safeRunResult(
@@ -653,7 +785,12 @@ export async function runSourcingChatTurn(
       settled.outcome === "recoverable" || settled.outcome === "not_found"
         ? "retryable_failure"
         : "failed",
-      { toolCallCount: toolCallCount(), turnId: claim.turnId },
+      {
+        errorCode,
+        failureReason: errorDetail.reason,
+        toolCallCount: toolCallCount(),
+        turnId: claim.turnId,
+      },
     );
   };
 
@@ -699,7 +836,9 @@ export async function runSourcingChatTurn(
       aiRunId: claim.aiRunId,
       claimToken: claim.claimToken,
       errorCode: answered.errorCode,
+      errorDetail: answered.failureDetail ?? null,
       jobId,
+      output: null,
       retryable: answered.retryable,
     });
     const settlementNeedsRecovery =
@@ -710,7 +849,12 @@ export async function runSourcingChatTurn(
         (settled.outcome === "failed" && answered.retryable)
         ? "retryable_failure"
         : "failed",
-      { toolCallCount: toolCallCount(), turnId: claim.turnId },
+      {
+        errorCode: answered.errorCode,
+        failureReason: answered.failureDetail?.reason ?? null,
+        toolCallCount: toolCallCount(),
+        turnId: claim.turnId,
+      },
     );
   }
 
@@ -740,6 +884,16 @@ export async function runSourcingChatTurn(
     return completedRunResult(completed, jobId, claim.turnId, toolCallCount());
   }
 
+  // Every failure below happens after the model produced a parseable
+  // structured envelope, so it is worth keeping for diagnosis -- the same
+  // reply/assumptions/spec shape a null-spec turn's own `output` already
+  // carries above, never a tool result.
+  const rejectedOutput = Object.freeze({
+    assumptions: answered.assumptions,
+    reply: answered.reply,
+    spec: answered.spec,
+  });
+
   const grounded = executor?.groundedCompanies() ?? new Map<number, string>();
   // The model-facing structured-output schema (strict mode) makes every
   // field nullable, so a grounded `companyIds` entry with `values: null` is
@@ -755,7 +909,14 @@ export async function runSourcingChatTurn(
     ),
   );
   if (!parsed.success) {
-    return terminalFailure("sourcing_chat_output_invalid");
+    return terminalFailure(
+      "sourcing_chat_output_invalid",
+      {
+        issues: zodIssuesToFailureIssues(parsed.error.issues),
+        reason: "spec_schema_invalid",
+      },
+      rejectedOutput,
+    );
   }
 
   const known = new Set([
@@ -764,7 +925,14 @@ export async function runSourcingChatTurn(
   ]);
 
   if (!everySourcingSpecCompanyIdKnown(parsed.data, known)) {
-    return terminalFailure("sourcing_chat_output_invalid");
+    return terminalFailure(
+      "sourcing_chat_output_invalid",
+      {
+        companyIds: ungroundedSourcingSpecCompanyIds(parsed.data, known),
+        reason: "spec_company_ungrounded",
+      },
+      rejectedOutput,
+    );
   }
 
   // Two distinct ids can share one canonical name (the provider answers
@@ -775,7 +943,14 @@ export async function runSourcingChatTurn(
     withGroundedSourcingSpecNames(parsed.data, grounded),
   );
   if (!regrounded.success) {
-    return terminalFailure("sourcing_chat_output_invalid");
+    return terminalFailure(
+      "sourcing_chat_output_invalid",
+      {
+        issues: zodIssuesToFailureIssues(regrounded.error.issues),
+        reason: "spec_regrounded_invalid",
+      },
+      rejectedOutput,
+    );
   }
   const groundedSpec = regrounded.data;
 
@@ -786,7 +961,14 @@ export async function runSourcingChatTurn(
     asOfDateUtc: clock.now().toISOString().slice(0, 10),
   });
   if (!compiled.ok) {
-    return terminalFailure("sourcing_chat_output_invalid");
+    return terminalFailure(
+      "sourcing_chat_output_invalid",
+      {
+        issues: [{ code: compiled.error.code, path: compiled.error.path }],
+        reason: "spec_compile_failed",
+      },
+      rejectedOutput,
+    );
   }
 
   // F9 (PRO-259): the last successful preview's samples are kept only when

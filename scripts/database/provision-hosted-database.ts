@@ -328,7 +328,7 @@ function isReviewedScopedSendingContractBridge(
   toMinimum: string,
 ): boolean {
   if (
-    toCurrent !== "20260924060000" ||
+    toCurrent !== "20260925033256" ||
     toMinimum !== "20260923073824" ||
     fromCurrent === null ||
     fromMinimum === null
@@ -401,7 +401,7 @@ export async function verifyHostedReleaseCompatibility(
   const checkedFloor: string = MINIMUM_RUNTIME_SCHEMA_REVISION;
   if (
     scopedSendingContractBridge &&
-    (checkedHead !== "20260924060000" || checkedFloor !== "20260923073824")
+    (checkedHead !== "20260925033256" || checkedFloor !== "20260923073824")
   )
     fail();
   const versions = inventory.map(({ version }) => version);

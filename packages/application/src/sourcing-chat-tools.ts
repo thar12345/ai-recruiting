@@ -295,6 +295,33 @@ export function everySourcingSpecCompanyIdKnown(
 }
 
 /**
+ * Every company id `everySourcingSpecCompanyIdKnown` would refuse `spec` for,
+ * deduplicated in first-seen order and bounded to twenty -- enough for a
+ * failure diagnostic to name the offending ids without re-walking the spec
+ * itself, and never the id's display name (a name is not a closed-vocabulary
+ * identifier).
+ */
+export function ungroundedSourcingSpecCompanyIds(
+  spec: SourcingSearchSpec,
+  known: ReadonlySet<number>,
+): readonly number[] {
+  const maximumReportedIds = 20;
+  const seen = new Set<number>();
+  const ungrounded: number[] = [];
+  const collect = (companyIds: readonly number[] | null): void => {
+    if (companyIds === null) return;
+    for (const id of companyIds) {
+      if (known.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      ungrounded.push(id);
+    }
+  };
+  for (const filter of spec.filters) collect(filter.companyIds);
+  for (const criterion of spec.ranking) collect(criterion.companyIds);
+  return Object.freeze(ungrounded.slice(0, maximumReportedIds));
+}
+
+/**
  * A tool-grounded company id's `values[i]` is overwritten with the resolve
  * tool's canonical name -- the model's own guess at the display string is
  * discarded -- because a company exclude compiles to `company_name not_in`

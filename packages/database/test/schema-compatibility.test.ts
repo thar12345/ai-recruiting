@@ -70,9 +70,16 @@ describe("schema compatibility", () => {
     // sending window advances the checked head without raising those minimums.
     // PRO-297's filtered read and the reviewed activation time zone are both
     // web-only, so only the web minimum follows them to the head.
-    expect(MAX_SCHEMA_REVISION).toBe("20260924060000");
+    //
+    // The sourcing chat failure-diagnostics revision reshapes
+    // `fail_sourcing_chat_turn` (two optional trailing parameters -- a bounded
+    // reason and the model's rejected envelope) and the worker's own
+    // repository adapter now always calls the widened form, so the worker
+    // floor and the head both raise to it; no web code calls this door, so
+    // the web floor stays where PRO-297 left it.
+    expect(MAX_SCHEMA_REVISION).toBe("20260925033256");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260924060000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923140000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260925033256");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(

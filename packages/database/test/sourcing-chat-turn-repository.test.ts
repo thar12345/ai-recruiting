@@ -387,7 +387,9 @@ describe("failing and dead-lettering a sourcing chat turn", () => {
       aiRunId: ids.aiRun,
       claimToken: ids.claim,
       errorCode: "provider_timeout",
+      errorDetail: null,
       jobId: ids.job,
+      output: null,
       retryable: true,
     });
     expect(result).toEqual({ outcome: "failed" });
@@ -400,11 +402,58 @@ describe("failing and dead-lettering a sourcing chat turn", () => {
       claimToken: ids.claim,
       // @ts-expect-error -- exercising the runtime allow-list guard
       errorCode: "not_a_real_code",
+      errorDetail: null,
       jobId: ids.job,
+      output: null,
       retryable: false,
     });
     expect(result).toEqual({ outcome: "not_found" });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("serializes a structured failure detail to the bounded plain-text sixth argument, and the rejected envelope to the seventh", async () => {
+    const { execute, port } = repository([{ outcome: "failed" }]);
+    await port.failSourcingChatTurn({
+      aiRunId: ids.aiRun,
+      claimToken: ids.claim,
+      errorCode: "sourcing_chat_output_invalid",
+      errorDetail: {
+        issues: [{ code: "too_big", path: "filters.3.values" }],
+        reason: "spec_schema_invalid",
+      },
+      jobId: ids.job,
+      output: { assumptions: [], reply: "Could not update.", spec: null },
+      retryable: false,
+    });
+    // Positional tagged-template arguments: [strings, jobId, aiRunId,
+    // claimToken, errorCode, retryable, errorDetail, output].
+    const callArguments = execute.mock.calls[0]!;
+    expect(callArguments[6]).toBe(
+      "spec_schema_invalid issues=[filters.3.values: too_big]",
+    );
+    expect(callArguments[7]).toBe(
+      JSON.stringify({
+        assumptions: [],
+        reply: "Could not update.",
+        spec: null,
+      }),
+    );
+  });
+
+  it("sends null for both the reason and the rejected envelope when neither is known", async () => {
+    const { execute, port } = repository([{ outcome: "failed" }]);
+    await port.failSourcingChatTurn({
+      aiRunId: ids.aiRun,
+      claimToken: ids.claim,
+      errorCode: "provider_refused",
+      errorDetail: null,
+      jobId: ids.job,
+      output: null,
+      retryable: false,
+    });
+    const callArguments = execute.mock.calls[0]!;
+    expect(callArguments[6]).toBeNull();
+    expect(callArguments[7]).toBeNull();
   });
 
   it("maps a dead-lettered outcome", async () => {

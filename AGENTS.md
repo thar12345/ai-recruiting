@@ -1328,7 +1328,14 @@ turn's `resolve` tool calls actually grounded (F8, PRO-258, below), so a
 named company neither source confirms becomes a judgement criterion and a
 stated assumption instead of a fabricated id, and the spec must compile
 through `compileSourcingSearch` -- an empty filter set included -- before it
-is ever persisted. `private.complete_sourcing_chat_turn` locks `app.strategies` for
+is ever persisted. Every terminal `sourcing_chat_output_invalid` failure --
+the adapter's own envelope and tool-loop protocol checks and
+`runSourcingChatTurn`'s own schema, grounding and compile checks -- now names
+one closed reason, bounded zod issues or an offending company id, recorded in
+`app.ai_runs.error_detail` through `private.fail_sourcing_chat_turn`'s two
+optional trailing parameters, alongside the model's rejected envelope in
+`output_json` when one was parsed; an older five-argument caller still works,
+since both default to null. `private.complete_sourcing_chat_turn` locks `app.strategies` for
 the Role, fails as `sourcing_chat_base_stale` with the strategy untouched when
 the current pointer has moved since the turn's base, succeeds with no version
 appended when the spec is null or byte-identical to the base -- a first turn's

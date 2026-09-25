@@ -3,7 +3,7 @@
 -- read now returning turns.
 begin;
 
-select plan(56);
+select plan(62);
 
 select ok(
   exists (
@@ -41,7 +41,8 @@ select is(
         || 'text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb)'
       ),
       pg_catalog.to_regprocedure(
-        'private.fail_sourcing_chat_turn(uuid,uuid,uuid,text,boolean)'
+        'private.fail_sourcing_chat_turn(uuid,uuid,uuid,text,boolean,'
+        || 'text,jsonb)'
       ),
       pg_catalog.to_regprocedure('private.dead_letter_sourcing_chat_turn(uuid)')
     )
@@ -82,7 +83,7 @@ select is(
         'private.claim_sourcing_chat_turn(uuid)',
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
           || 'text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb)',
-        'private.fail_sourcing_chat_turn(uuid,uuid,uuid,text,boolean)',
+        'private.fail_sourcing_chat_turn(uuid,uuid,uuid,text,boolean,text,jsonb)',
         'private.dead_letter_sourcing_chat_turn(uuid)'
       ]
     ) as signatures(signature)
@@ -130,7 +131,7 @@ select ok(
         'private.claim_sourcing_chat_turn(uuid)',
         'private.complete_sourcing_chat_turn(uuid,uuid,uuid,jsonb,text,text,'
           || 'text,jsonb,jsonb,integer,integer,integer,jsonb,jsonb)',
-        'private.fail_sourcing_chat_turn(uuid,uuid,uuid,text,boolean)',
+        'private.fail_sourcing_chat_turn(uuid,uuid,uuid,text,boolean,text,jsonb)',
         'private.dead_letter_sourcing_chat_turn(uuid)'
       ]
     ) as signatures(signature)
@@ -1105,6 +1106,121 @@ select is(
   ),
   array['dead_lettered', 'succeeded', 'dead_lettered']::text[],
   'the turns are ordered oldest first'
+);
+
+-- ---------------------------------------------------------------------------
+-- Failure diagnostics: a bounded reason and rejected envelope survive a
+-- terminal failure, and the pre-existing five-argument form still works
+-- ---------------------------------------------------------------------------
+
+create temporary table detailed_failing_turn_request on commit drop as
+select *
+from private.request_sourcing_chat_turn(
+  '00000000-0000-4000-8000-000000013911',
+  '00000000-0000-4000-8000-000000013901',
+  '00000000-0000-4000-8000-000000013931',
+  'Message that will fail with a recorded reason',
+  'sourcing-chat-detailed-failure',
+  '00000000-0000-4000-8000-000000013a02'
+) as created;
+
+create temporary table detailed_failing_claim on commit drop as
+select claimed.*
+from detailed_failing_turn_request as created
+cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
+
+select throws_ok(
+  format(
+    'select outcome from private.fail_sourcing_chat_turn'
+    || '(%L::uuid, %L::uuid, %L::uuid, %L, false, %L)',
+    (select claimed.job_id from detailed_failing_claim as claimed limit 1),
+    (select claimed.ai_run_id from detailed_failing_claim as claimed limit 1),
+    (select claimed.claim_token from detailed_failing_claim as claimed limit 1),
+    'sourcing_chat_output_invalid',
+    pg_catalog.repeat('a', 2001)
+  ),
+  '22023',
+  'Sourcing chat turn failure input is invalid.',
+  'the failure door bounds the error detail at 2000 characters'
+);
+
+select is(
+  (
+    select settled.outcome
+    from detailed_failing_claim as claimed
+    cross join lateral private.fail_sourcing_chat_turn(
+      claimed.job_id, claimed.ai_run_id, claimed.claim_token,
+      'sourcing_chat_output_invalid', false,
+      'spec_schema_invalid issues=[filters.0.values: too_big]',
+      ('{"assumptions":[],"reply":"I could not update the spec.",'
+        || '"spec":{"filters":[],"ranking":[],"sort":"stable"}}')::jsonb
+    ) as settled
+    limit 1
+  ),
+  'failed',
+  'the seven-argument form records a bounded reason and the rejected envelope'
+);
+
+select is(
+  (
+    select ai_row.error_code || ':' || ai_row.error_detail
+    from detailed_failing_turn_request as created
+    join app.ai_runs as ai_row on ai_row.id = created.ai_run_id
+  ),
+  'sourcing_chat_output_invalid:spec_schema_invalid issues=[filters.0.values: too_big]',
+  'the ai_run keeps the closed-vocabulary reason and its bounded zod issues'
+);
+
+select is(
+  (
+    select ai_row.output_json
+    from detailed_failing_turn_request as created
+    join app.ai_runs as ai_row on ai_row.id = created.ai_run_id
+  ),
+  ('{"assumptions":[],"reply":"I could not update the spec.",'
+    || '"spec":{"filters":[],"ranking":[],"sort":"stable"}}')::jsonb,
+  'the ai_run keeps the model''s rejected envelope for a schema-invalid spec'
+);
+
+create temporary table legacy_failing_turn_request on commit drop as
+select *
+from private.request_sourcing_chat_turn(
+  '00000000-0000-4000-8000-000000013911',
+  '00000000-0000-4000-8000-000000013901',
+  '00000000-0000-4000-8000-000000013931',
+  'Message that fails through the old five-argument call',
+  'sourcing-chat-legacy-failure',
+  '00000000-0000-4000-8000-000000013a03'
+) as created;
+
+create temporary table legacy_failing_claim on commit drop as
+select claimed.*
+from legacy_failing_turn_request as created
+cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
+
+select is(
+  (
+    select settled.outcome
+    from legacy_failing_claim as claimed
+    cross join lateral private.fail_sourcing_chat_turn(
+      claimed.job_id, claimed.ai_run_id, claimed.claim_token,
+      'sourcing_chat_output_invalid', false
+    ) as settled
+    limit 1
+  ),
+  'failed',
+  'an older worker''s five-argument call still fails the turn terminally'
+);
+
+select is(
+  (
+    select (ai_row.error_detail is null)::text
+      || ':' || (ai_row.output_json is null)::text
+    from legacy_failing_turn_request as created
+    join app.ai_runs as ai_row on ai_row.id = created.ai_run_id
+  ),
+  'true:true',
+  'the five-argument call leaves error_detail and output_json null by default'
 );
 
 -- ---------------------------------------------------------------------------
