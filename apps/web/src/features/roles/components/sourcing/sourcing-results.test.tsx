@@ -488,6 +488,16 @@ describe("SourcingResults", () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
+  it("replaces a removed run pin with the loaded run", () => {
+    mocks.search =
+      "run=22222222-2222-4222-8222-222222222222&reviewRunsBefore=3";
+    render(data());
+    expect(mocks.replace).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?run=${runId}&reviewRunsBefore=3`,
+      { scroll: false },
+    );
+  });
+
   it("shows unavailable and no-run states", () => {
     const { rerender } = render({ status: "unavailable" });
     expect(
