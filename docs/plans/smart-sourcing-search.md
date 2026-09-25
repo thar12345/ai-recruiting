@@ -1,0 +1,1003 @@
+# Smart sourcing search implementation plan
+
+| Field                    | Value                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------- |
+| Status                   | `Draft`                                                                                 |
+| Owner                    | Shivam Suri                                                                             |
+| Tracking                 | N/A — create the Linear project/tickets before P1 starts                                |
+| Target                   | N/A                                                                                     |
+| Target branch            | `main`                                                                                  |
+| Verified repository base | `cc8dd842e4fc8d9ee955953324df9049cd31bbb0`                                              |
+| Last verified            | 2026-09-25                                                                              |
+| Review cadence           | Before each slice starts, after any rebase onto `main`, and whenever a decision changes |
+
+This document is both the **context record** and the **draft delivery plan** for replacing the
+Sourcing tab's hard-filter search with a "smart search": pull a broad pool of candidates, then
+check every requested condition — including OR conditions, derived facts and company facts — in
+Provena itself, and score what passes. It was written at the end of a working session between the
+owner and Claude on 2026-09-24/25 and is meant to be self-sufficient: someone who reads it should
+understand the problem, the evidence, the experiments, the research, the decisions already made,
+the proposed engine, the scoring model and the UI without having been in that session.
+
+Everything below is labelled as one of:
+
+- **Observed** — measured in code, the local database, Crustdata or OpenAI documentation, with the
+  date. Local database evidence comes from the owner's disposable local stack, not production.
+- **Illustrative** — made-up numbers or candidates used only to explain a mechanism.
+- **Proposed** — design that does not exist in code yet.
+
+Candidate-level results from the Crustdata experiment (names, LinkedIn URLs) are deliberately **not**
+in this repository: the repository forbids committing personal data or private provider payloads
+(`AGENTS.md`, `docs/plans/README.md`). The owner received that list out of band on 2026-09-25 as a
+CSV. This document keeps every count, company, definition and method, and describes individual
+candidates only by role and company.
+
+## Contents
+
+1. [Summary](#1-summary)
+2. [How sourcing works today](#2-how-sourcing-works-today)
+3. [Why it has to change](#3-why-it-has-to-change)
+4. [Evidence: real turns and exactly why they failed](#4-evidence-real-turns-and-exactly-why-they-failed)
+5. [Reference experiment: the same request through Claude and the Crustdata MCP](#5-reference-experiment-the-same-request-through-claude-and-the-crustdata-mcp)
+6. [Research: can we know a company's growth "while they worked there"?](#6-research-can-we-know-a-companys-growth-while-they-worked-there)
+7. [Decisions the owner has made](#7-decisions-the-owner-has-made)
+8. [The new engine](#8-the-new-engine)
+9. [Scoring](#9-scoring)
+10. [Worked examples](#10-worked-examples)
+11. [UI](#11-ui)
+12. [Cost and speed model](#12-cost-and-speed-model)
+13. [What shipped with this plan and what was held back](#13-what-shipped-with-this-plan-and-what-was-held-back)
+14. [Architecture and contract impact](#14-architecture-and-contract-impact)
+15. [Delivery graph](#15-delivery-graph)
+16. [Open decisions](#16-open-decisions)
+17. [Risks](#17-risks)
+18. [Glossary](#18-glossary)
+19. [Validation evidence and progress log](#19-validation-evidence-and-progress-log)
+
+- [Appendix A. Interim improvements considered for the current engine](#appendix-a-interim-improvements-considered-for-the-current-engine)
+- [Appendix B. Chronology of the design session](#appendix-b-chronology-of-the-design-session-2026-09-2425)
+
+## 1. Summary
+
+- **Today** the Sourcing chat agent turns a recruiter's message into hard provider filters from a
+  closed 31-field catalog, and the run sends those filters to one Crustdata person search. Anything
+  the provider cannot filter on directly is either dropped, turned into a ranking hint, or
+  approximated badly.
+- **That breaks on ordinary recruiter language.** "SDRs who worked at Ramp **or other high-growth
+  startups**, 1–2 years in their current role, promoted once" needs an OR between one named company
+  and a _class_ of companies nobody has listed, needs "worked at" to mean current _or_ past, and
+  needs a derived fact (promotion count) as a requirement. None of that fits hard filters.
+- **Observed failures (local, 2026-09-24/25):** on `gpt-5.6-luna`, 8 of 40 chat runs failed (7
+  `sourcing_chat_output_invalid`, 1 dead-lettered), including both attempts at the SDR request. After
+  switching to `gpt-6-astra` at high reasoning effort with doubled limits, the chat stopped running out
+  of budget but the results were still wrong: the SDR request saved a search with **1** match, and the
+  equivalent software-engineer request first failed on a company name containing `|`, then saved a
+  search with **0** matches.
+- **The same SDR request, done by Claude through the Crustdata MCP** with a "broad pool, then check
+  in code" approach, found **20** matching people (7 strong) for about **59** Crustdata credits and
+  no AI judgement at all.
+- **The proposal** is a four-stage funnel: (1) a deliberately broad pool from Crustdata, (2) person
+  facts checked in code, (3) company facts looked up once per company and cached, (4) AI judgement
+  only for genuinely fuzzy criteria, only on survivors. The chat agent stops writing provider filters
+  and instead writes a **checklist** — search pool, requirements, preferences — with explicit,
+  editable definitions. Results are scored by closeness to each requirement and split into
+  **Matches** and **Near misses**.
+- **This PR ships** the failure-reason diagnostics that made the evidence above visible, plus this
+  document. The `gpt-6-astra` switch and the raised limits were an experiment and are **not** merged.
+
+## 2. How sourcing works today
+
+Observed at `cc8dd842`. `AGENTS.md` (Sourcing paragraphs F1–F14) and
+[`sourcing-chat.md`](./sourcing-chat.md) are the authoritative descriptions; this is the part that
+matters for this plan.
+
+### Flow
+
+1. **Chat** (`private.request_sourcing_chat_turn` → `respond-sourcing-chat-v1`). A Member sends a
+   message. One OpenAI Responses call per round (`packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts`)
+   returns `{ reply, spec, assumptions }`. The spec is a list of **filters** and **ranking
+   criteria** from the closed field catalog.
+2. **Validation** (`packages/application/src/sourcing-chat-turn.ts`). The spec must parse
+   (`sourcingSearchSpecSchema`), every company id must be grounded by this turn's tools or the base
+   spec, the grounded names are rewritten, and the spec must compile (`compileSourcingSearch`). Any
+   failure rejects the **whole** answer as `sourcing_chat_output_invalid`; nothing partial is saved.
+3. **Approve** (`private.set_sourcing_strategy_approval`) points at an exact strategy version.
+4. **Run** (`execute-sourcing-run-v1`). The approved spec compiles to one **paid** Crustdata
+   `POST /person/search` call for a batch of 100–500 people (`sourcingRunBatchSizes`), issued at most
+   once (`retries: 0`). Profiles are normalized (`sourcing-run-normalizer.ts`, schema v3: dated job
+   history, first ten entries) and persisted.
+5. **Code ranking** (F7, `packages/application/src/sourcing-signal-scorer.ts`). A pure scorer already
+   merges each person's jobs into whole-company tenure by company id, counts **promotions** and
+   computes a trajectory and tenure block — but only to feed **ranking signals**
+   (`promotion_velocity`, `tenure_stability`, `job_change_recency`, `company_set`, `title_match`,
+   `school_set`, `experience_fit`), never as pass/fail requirements.
+6. **AI judgement** (F13, `sourcing-run-evaluation.ts`, `sourcing-judgement-blend.ts`). Plain-English
+   ranking criteria are judged by OpenAI in batches of 25 profiles, blended with F7 signals
+   (weights high/medium/low = 3/2/1; met/partly/not/not-enough-evidence = 1/0.5/0/0) into a 0–100
+   score and a 1–3 tier.
+7. **Review**. Results table, approve into Ready / reject / skip.
+
+### The field catalog and its limits
+
+- `packages/contracts/src/sourcing-field-catalog.ts`: **31** fields. Company fields exist only as
+  `current_company` and `past_company` — there is **no "current or past" field**, and prompt v8 tells
+  the agent to put companies in one or the other, "never both".
+- `current_title` uses Crustdata's fuzzy `(.)` operator; company include filters match on company id.
+- `packages/contracts/src/sourcing-search-spec.ts`: at most 40 filters, 12 ranking criteria, 25
+  values per filter, 50 company ids per filter. Every filter value must pass `isCanonicalWireLiteral`:
+  trimmed, NFC, no control characters, at most 200 code points, and **no `|`**.
+
+### The chat agent's tools and budgets (main, prompt v8)
+
+| Tool             | What it does                                                            | Per-turn cap        |
+| ---------------- | ----------------------------------------------------------------------- | ------------------- |
+| `resolve`        | Free Crustdata identify/autocomplete: named company, school, title, …   | shares the caps     |
+| `preview_people` | One small **paid** `/person/search` on a draft spec: count + 5 samples  | 3                   |
+| `explore_values` | Free autocomplete: a field's real vocabulary                            | shares the caps     |
+| `find_companies` | One **paid** Company Search: turns a _kind_ of company into ≤ 25 rows   | 1                   |
+| `web_search`     | OpenAI built-in web search for public events (accelerator batch, lists) | 2                   |
+| All tools        |                                                                         | 8 calls, 25 queries |
+
+`find_companies` returns at most 25 companies, sorted by **headcount descending** then company id
+(`apps/workflows/src/lib/sourcing-chat-find-companies.ts`). Sorting by growth was proven possible in
+the F11 probe but is not offered to the agent.
+
+Timing: 120 s overall tool-loop deadline, a forced final round (`tool_choice: "none"`) when fewer than
+45 s remain, 60 s per round, at most 4 tool rounds, a 180 s worker claim lease. Model:
+`gpt-5.6-luna`, reasoning effort `low`, prompt `sourcing_chat_turn` v8.
+
+### The current Sourcing tab UI
+
+`apps/web/src/features/roles/components/sourcing/sourcing-screen.tsx`: a two-column row with the
+**chat** (5 fr) beside the **strategy card** (7 fr) whose tabs are **Filters** and **Ranking**; below
+it the approval/activation/run controls; below that the results table with columns Candidate,
+Current role, Match, Tier, Reason, Growth trajectory, Tenure and Status, and filters for Company,
+Tier and Score.
+
+## 3. Why it has to change
+
+These are structural, not model-quality, problems. A smarter model hides some of them and fixes
+none of them (section 4.3 shows this).
+
+1. **An OR across a named company and a class of companies cannot be a hard filter.** "Ramp or other
+   high-growth startups" as a filter either restricts everyone to Ramp or needs every high-growth
+   company listed up front.
+2. **The agent cannot know the universe of companies.** `find_companies` returns 25 rows out of
+   hundreds of thousands of matches — 352,544, 15,595 and 4,455 in the real turns below — sorted by
+   size, so the list is effectively random. The right companies (the ones the candidates actually
+   worked at) are almost never in it.
+3. **"Worked at" means current or past.** The catalog forces a choice; `past_company` drops people
+   who are at the company now unless they also held an earlier title there.
+4. **Derived facts cannot be requirements.** Promotion count, time at a company across promotions,
+   and "the company was growing while they were there" are not provider fields. Today they can only
+   be ranking hints, so "must have been promoted" silently becomes "promoted people rank higher".
+5. **One bad value discards the whole answer.** A single grounded company name containing `|`
+   rejected an 11-lookup, 1.5-credit turn that had run for more than two minutes (section 4.3).
+6. **Complex requests exceed the budget.** Successful complex turns on the stronger model used 10–12
+   tool calls and 124–154 s — over the main limits of 8 calls and 120 s.
+7. **Until this PR, failures were invisible.** Every rejection was stored as the same
+   `sourcing_chat_output_invalid` with no reason and no record of what the model produced.
+
+The owner's framing (2026-09-25): "if I ask for candidates from Ramp and other high growth startups,
+it cannot filter for Ramp because then it filters out all companies that are not Ramp. It also cannot
+add random high growth startups as filters because it doesn't know the universe of candidates that
+exist. We need a better solution than hard filters."
+
+### 3.1 Why Claude with the Crustdata MCP succeeded where the chat did not
+
+The difference is the working method, not the data source — both use Crustdata.
+
+- **Claude worked like a researcher with a spreadsheet.** It pulled hundreds of raw profiles and
+  company records, did the hard parts in its own code (counting promotions from job history, checking
+  headcount growth, joining people to companies), noticed when a number looked wrong (only 479 NYC
+  SDRs), found the cause (whole-token title matching) and re-ran. About 15 provider calls, no time
+  limit, results checked end to end.
+- **The chat agent works like someone filling in a form.** Its only job is to fill a fixed menu of 31
+  fields that later run as one search. It never sees the full result set while writing the filters,
+  it has a small lookup budget and a two-minute deadline, every company it names must be confirmed by
+  a lookup, and one invalid value rejects the whole answer.
+
+### 3.2 Would a better model fix it?
+
+Asked by the owner on 2026-09-25 and then tested (section 4.3). A stronger model can spend a lookup
+budget more sensibly, produce a valid answer when forced to stop, and route "promoted once" to
+ranking instead of trying to filter on it. It cannot add missing fields ("promoted once",
+"high-growth", "current or past company"), cannot see more than 25 companies from `find_companies`,
+cannot stop one invalid value from rejecting a whole answer, and a bigger model at higher effort is
+slower and more expensive per message. The experiment confirmed this: fewer budget failures, still 1
+and 0 results.
+
+## 4. Evidence: real turns and exactly why they failed
+
+All times UTC. All data from the owner's local disposable database. Credits are Crustdata credits
+(`credits_used_milli / 1000`). OpenAI cost is not recorded for chat turns (the adapter reports
+`costMinor: 0`).
+
+### 4.1 Aggregate (observed, `app.ai_runs`, capability `sourcing_chat_turn`)
+
+| Model / prompt           | Window                              | Runs | Succeeded | Failed `sourcing_chat_output_invalid` | Dead-lettered                     |
+| ------------------------ | ----------------------------------- | ---- | --------- | ------------------------------------- | --------------------------------- |
+| `gpt-5.6-luna`, v8, low  | 2026-09-24 03:55 → 2026-09-25 03:10 | 40   | 32        | 7                                     | 1 (AI run `provider_unavailable`) |
+| `gpt-6-astra`, v10, high | 2026-09-25 05:04 → 05:28            | 5    | 4         | 1                                     | 0                                 |
+
+The luna-era failures carry no reason: diagnostics did not exist yet. Their start times: 2026-09-24
+03:55:23, 03:56:03, 04:45:04 and 07:07:16; 2026-09-25 01:30:11, 02:55:33 and 02:56:08; the
+dead-letter was 2026-09-25 01:30:58. Failing runs took 5–44 s. The individual luna turn rows were
+later removed from `app.sourcing_chat_turns` (their `ai_runs` rows remain); the per-turn details in
+4.2 were captured during the session before that.
+
+### 4.2 Luna era, 2026-09-25 (observed)
+
+| Time     | Member message                                                                                                                                                        | Outcome                                                                             | Tool calls | Credits |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------- | ------- |
+| 01:29:07 | im looking for software engineers from ramp, based in nyc                                                                                                             | succeeded                                                                           | 6          | 0.15    |
+| 01:30:11 | rank highly someone who has been at the company for more than 1 year but less than 2 years and has been promoted once                                                 | **failed** `sourcing_chat_output_invalid`                                           | 0          | 0       |
+| 01:30:24 | (same message, resent)                                                                                                                                                | succeeded                                                                           | 0          | 0       |
+| 01:30:58 | i want them to be young                                                                                                                                               | **dead-lettered** (job `workflow_retries_exhausted`, AI run `provider_unavailable`) | 1          | 0       |
+| 01:31:08 | (same message, resent)                                                                                                                                                | succeeded                                                                           | 1          | 0       |
+| 02:28:22 | SDRs from ramp based in nyc                                                                                                                                           | succeeded                                                                           | 6          | 0.15    |
+| 02:29:02 | add some ranking criteria based on the role brain                                                                                                                     | succeeded                                                                           | 1          | 0.15    |
+| 02:30:07 | they should be at their current company for more than 1 year but less than 2 years                                                                                    | succeeded                                                                           | 1          | 0.03    |
+| 02:55:33 | im looking for SDRs who have worked at ramp or other high growth startups based in nyc that have been at their current role for 1-2 years and have been promoted once | **failed** `sourcing_chat_output_invalid` (~28 s)                                   | 6          | 0.78    |
+| 02:56:08 | (same message, resent)                                                                                                                                                | **failed** `sourcing_chat_output_invalid` (~34 s)                                   | 8          | 0.75    |
+
+**Why the SDR request failed (analysis).** The exact check cannot be recovered — nothing recorded it.
+What is known: the second attempt used exactly 8 tool calls, the per-turn cap, which forces a final
+answer with no more lookups; the rejection can come from eight distinct checks (section 13.1). The
+request needs everything section 3 lists as impossible. Asked step by step (the 02:28 → 02:30
+sequence), each smaller change succeeded, which is consistent with "the combined request exceeds what
+hard filters and the tool budget can express".
+
+### 4.3 Experiment: stronger model, higher effort, doubled limits (observed, not merged)
+
+On a local test branch the chat was switched to `gpt-6-astra` with reasoning effort `high`, and the
+limits were raised (240 s loop, 90 s forced-final threshold, 120 s per round, 8 rounds, 16 calls, 50
+queries, 5 previews, 2 `find_companies`, 4 web searches, 300 s lease). The failure-reason diagnostics
+were also active. Prompt v10 = v8 with only the three cap sentences changed.
+
+**SDR request**
+
+| Time     | Message                         | Result                                                                                                                                                                  |
+| -------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 05:04:58 | the full SDR request (as above) | succeeded in 23 s with a clarifying question: "Should 'based in NYC' mean the SDRs themselves are based there, or that the startups they've worked at are based there?" |
+| 05:05:58 | the SDRs should be based there  | succeeded in 124 s, **12** tool calls, 0.78 credits; saved a search whose preview found **1** person                                                                    |
+
+The saved search:
+
+- `current_title` includes "Sales Development Representative", "Sales Development Representative
+  (SDR)", "SDR" (fuzzy)
+- `person_city` includes "New York"
+- `past_company` includes Ramp (689494), Metal (809909), True Anomaly (780303)
+- `current_role_tenure_months` between 12 and 24
+- ranking: `promotion_velocity`, weight high
+
+The agent's own reply and assumptions (verbatim excerpts): "For other startups, I used 10–500
+employees, at least 30% annual headcount growth, and recorded seed or series funding; the retained
+companies represent only a small slice of the broader company pool"; "The company lookup returned 25
+of 352,544 size-and-growth matches; only Metal and True Anomaly in that slice had the funding
+evidence used here"; "Prior experience includes earlier roles at a candidate's current employer, not
+just former employers"; "I interpreted promoted once as at least one promotion, used promotion history
+as a ranking proxy rather than a hard requirement, and the preview returned 1 match."
+
+**Why only one person:** (1) "other high-growth startups" became Metal and True Anomaly (a space and
+defence company) — a size-sorted 25-row slice of 352,544; (2) `past_company` excludes people who are
+at Ramp now unless they held an earlier Ramp title — the single match qualified only because they had
+an earlier business-development title at Ramp; (3) BDR titles were not included. The one match is the
+same Ramp Senior SDR that the reference experiment (section 5) ranked first. Under main's limits this
+turn (12 calls, 124 s) would have been cut off.
+
+**Software-engineer request**
+
+| Time     | Message                                                                                                                                                               | Result                                                                                                                                             |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 05:13:45 | im looking for software engineers who have worked at high growth startups based in nyc that have been at their current role for 1-2 years and have been promoted once | succeeded in 16 s with a clarifying question: "Should 'based in NYC' apply to the engineers, the high-growth startups they've worked at, or both?" |
+| 05:14:55 | it should apply to the engineers                                                                                                                                      | **failed** after 137 s, **11** tool calls, **1.5** credits: `spec_schema_invalid issues=[filters.3.values.22: custom]`                             |
+| 05:28:25 | it should apply to the engineers (resent)                                                                                                                             | succeeded in 154 s, **10** tool calls, 0.9 credits — but the saved search matches **0** people                                                     |
+
+**Why 05:14:55 failed (exact, from the new diagnostics).** The rejected answer's 4th filter was
+`past_company` with 25 company ids from `find_companies` and `values: null` (allowed: Provena fills
+names from its own grounding). The 23rd id, Crustdata company **1257933**, has the LinkedIn name
+**"Zerocoder | All top AI models in one place l AI Academy l AI Experts"**. Provena copied that name
+into the filter; `isCanonicalWireLiteral` forbids `|`; the custom zod issue at `filters.3.values.22`
+rejected the whole answer. Zerocoder is a UK (London) "AI academy" with 195 employees, IT services,
+and $0 recorded funding — not a relevant high-growth startup either. The rejected reply also said
+"Candidate previews returned errors, so the matching pool size and sample fit could not be verified"
+and described its company list as "a 25-company slice of 15,595 matches using 1–200 employees, at
+least 30% annual headcount growth and pre-seed–Series C funding". **This is a Provena bug**
+independent of the model: grounded company names are never checked against the filter-value rules.
+It is not fixed in this PR (section 13.3).
+
+**Why 05:28:25 found nobody.** The saved search: `current_title` includes "Software Engineer",
+"Software Developer", "Software Development Engineer"; `person_city` "New York";
+`current_role_tenure_months` 12–24; `past_company` includes Osfin.ai, ClearQuote, Grapefruit
+Health, Professional.me, Netoyed, Trio, QuickShift, REBEL, Aivar Innovations, HeHealth, Rowden,
+Maxvolt Energy Industries Limited, Arab Therapy, Spendbase, Dragonfly, Retell, Anon, Kue, MindFi (YC
+S21), Grace, Quortex, Offline, Maqsam, Drivio, Mana; ranking `promotion_velocity` high. The agent
+itself reported: "Defining high-growth startups as 11–200 employees, at least 30% annual headcount
+growth, and a latest funding round from pre-seed through Series C yielded 4,455 companies, but the
+available 25-company slice produced zero candidate matches; removing only that employer restriction
+returned 6,026". Its assumptions add that it used "companies' currently indexed size and growth rather
+than their metrics during the candidate's employment" and that "exactly one promotion requires manual
+verification".
+
+**Conclusion.** A stronger model with a bigger budget stops the chat from running out of time, but
+the results are 1 and 0 people, because the engine can only express the request as hard filters over
+a company list it cannot know.
+
+**Side evidence for later model decisions.** `gpt-6-astra` completed multi-round tool loops of 10–12
+calls under `store: false` with reasoning items replayed (`include: ["reasoning.encrypted_content"]`),
+which the OpenAI model page does not document; the canary (`pnpm local:sourcing:canary`) has still
+never been executed. Both clarifying questions came back in 16–23 s; tool-using turns took 124–154 s.
+
+## 5. Reference experiment: the same request through Claude and the Crustdata MCP
+
+Observed 2026-09-25. Claude ran the SDR request directly against Crustdata through the Crustdata MCP
+server (v1 `people_search_db`, `company_search_db`, `company_identify`), then did every check in
+local code. Crustdata balance went from about 266 to about 207 credits (≈ 59 spent, including
+mistakes and diagnostics). No AI model judged any candidate.
+
+### 5.1 Steps, counts and credits
+
+| #   | Step                                                                                                                                                                                                                                                                                                                                  | Result                                   | Credits |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------- |
+| 1   | Count: SDR/BDR abbreviation titles, within 25 mi of New York, current position started 2024-09-24 → 2025-09-24                                                                                                                                                                                                                        | 83                                       | 3       |
+| 2   | Same without the date window                                                                                                                                                                                                                                                                                                          | 381                                      | 3       |
+| 3   | Region substring "New York" with the date window, no exclusions                                                                                                                                                                                                                                                                       | 123                                      | 3       |
+| 4   | Pull every abbreviation match (NYC radius or NYC region strings), no date window                                                                                                                                                                                                                                                      | 479 profiles                             | 15      |
+| 5   | **Found a recall bug:** Crustdata's `[.]` matches whole tokens, so "Sales Development Rep" never matched "Representative". Counted the full titles ("Sales Development Representative", "Business Development Representative", "Sales Development Associate", "Sales Development Specialist") with the window 2024-09-01 → 2025-09-30 | 750                                      | 3       |
+| 6   | Pulled those 750 with full work history (`compact: false`); 722 had past employers                                                                                                                                                                                                                                                    | 750 profiles                             | 23      |
+| 7   | Pulled the 60 abbreviation matches not in the 750, by person id, with full history                                                                                                                                                                                                                                                    | 60 profiles                              | 3       |
+| 8   | Merged                                                                                                                                                                                                                                                                                                                                | 810 people                               | —       |
+| 9   | Location: NYC core only (see 5.2)                                                                                                                                                                                                                                                                                                     | 735                                      | —       |
+| 10  | Current (latest-start) role is SDR-family                                                                                                                                                                                                                                                                                             | 650                                      | —       |
+| 11  | Current role started 2024-09 → 2025-09 (12–24 months as of 2026-09)                                                                                                                                                                                                                                                                   | 616                                      | —       |
+| 12  | Exactly one sales-track promotion (see 5.2)                                                                                                                                                                                                                                                                                           | 87 (38 promoted into their current role) | —       |
+| 13  | Looked up all 386 distinct employers of those 87                                                                                                                                                                                                                                                                                      | 386 companies                            | 12      |
+| 14  | Kept venture-backed private startups (see 5.2)                                                                                                                                                                                                                                                                                        | 58                                       | —       |
+| 15  | Re-fetched the 58 with growth metrics                                                                                                                                                                                                                                                                                                 | 58                                       | 3       |
+| 16  | Kept people with any employer (current or past) that is Ramp or grew ≥ 20% in headcount over 12 months                                                                                                                                                                                                                                | **20**                                   | —       |
+
+### 5.2 Definitions used
+
+- **NYC core:** regions "New York, New York, United States", "New York City Metropolitan Area",
+  "Manhattan", the boroughs (Brooklyn, Queens, Queens County, Jamaica, Bronx, Staten Island), and
+  Jersey City and Hoboken. Excluded: state-level "New York, United States", upstate (Buffalo,
+  Rochester, Albany, …) and the wider New Jersey suburbs that a 25-mile radius pulls in.
+- **SDR-family title:** matches "sales development", "SDR", "business development rep", "BDR";
+  excludes manager, director, intern, lead, head, enablement, VP, chief, recruit, coach, trainer,
+  trainee, candidate, bootcamp.
+- **Current role:** the current position with the latest start date (Crustdata often lists the old and
+  new titles of a promotion as two concurrent "current" positions).
+- **Promotion (heuristic):** a consecutive pair of positions at the same company where both titles
+  are sales-track and the new title scores higher. Seniority score: intern/trainee 0; base SDR/BDR 2;
+  associate/junior/"I" −1; senior/Sr/"II" +1; "III"/principal +2; enterprise/strategic/majors/named
+  +1; mid-market/commercial +0.5; account executive/account manager 5; manager/lead/head/director 6.
+  Transitions out of an intern title do not count. A raw "any title change at the same company" count
+  was far too noisy (distribution over the 616: 0 changes 272, 1 175, 2 85, 3 46, 4 18, 5 12, more
+  than 5 8) — it counted things like "Economics TA → Study Group Facilitator".
+- **Venture-backed private startup:** founded 2010 or later, no IPO date, not acquired, not a public
+  company, at least $20M raised.
+- **High-growth:** 12-month headcount growth ≥ 20% (today's snapshot). Ramp was kept by name although
+  its own 12-month growth was only +4%.
+
+### 5.3 Results (aggregate; the named list is not in the repository)
+
+| Tier | Meaning                                                                      | People | Current employers (count)                                                                                     |
+| ---- | ---------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
+| A    | Promoted into their current role at their current company                    | 7      | Rippling (2), Ramp, Cyera, EliseAI, Hyro, Daloopa                                                             |
+| B    | Promoted once as an SDR or AE at an earlier company                          | 7      | Vanta (2), Chainguard, Dash0 (also ex-Temporal), Loop AI, Rippling, Adobe (via earlier Anrok and Materialize) |
+| C    | Promoted once, but outside sales development (retail, account management, …) | 6      | Topline Pro (2), Tomo Mortgage, Eon.io, Unleash, Vitesse (via earlier Cato Networks)                          |
+
+Tier A promotion paths, by role only: BDR → BDR II; SDR → Senior SDR (twice); BDR → Senior Enterprise
+SDR; SDR → Senior SDR; business development → Senior SDR (Ramp); BDR → Senior Enterprise BDR; SDR →
+Enterprise SDR. The Ramp person also had an earlier promotion as a recruiter at another company; under
+a strict whole-career "promoted once" they would not qualify.
+
+High-growth companies that qualified (12-month headcount growth, observed 2026-09-25):
+
+| Company               | Growth | Company                       | Growth |
+| --------------------- | ------ | ----------------------------- | ------ |
+| Dash0                 | +291%  | Tomo Mortgage                 | +38%   |
+| Temporal Technologies | +77%   | Hyro                          | +37%   |
+| Eon.io                | +74%   | Topline Pro                   | +31%   |
+| Loop AI               | +70%   | Chainguard                    | +31%   |
+| Cyera                 | +64%   | Rippling                      | +28%   |
+| EliseAI               | +63%   | Materialize                   | +25%   |
+| Unleash               | +55%   | Daloopa                       | +25%   |
+| Anrok                 | +54%   | Cato Networks                 | +24%   |
+| Vanta                 | +43%   | Ramp (named, not high-growth) | +4%    |
+
+Excluded by the startup definition, with Crustdata's status: Brex (acquired), Melio (acquired), Navan
+(IPO 2025-10-30), Instacart (public), Amplitude (acquired/public), Sprout Social (public). Counting
+Brex and Melio would have added one SDR from each.
+
+### 5.4 Lessons that transfer to the implementation
+
+- **Pull broad, check precisely.** Stage 1 must only use conditions that cannot drop a real match.
+- **Most "AI filters" are facts.** Tenure, promotions and company growth were computed in code; no
+  model call was needed. AI should be reserved for genuinely fuzzy criteria.
+- **Company facts belong to companies.** 386 employer lookups served 87 people; a cache would serve
+  every later search.
+- **Crustdata quirks:** `[.]` is whole-token matching; the `fields` parameter silently dropped
+  `past_employers`, `current_employers.company_id` and nested `employee_metrics.*` (use full records);
+  a `current_employers.*` filter can match any concurrent current position; region strings vary
+  widely; a 25-mile radius from New York includes suburban New Jersey; some company names carry
+  taglines with `|`. The MCP used the v1 database search; Provena's adapter uses
+  `POST /person/search` with different field paths, so every quirk must be re-verified there.
+- **Coverage is thin for narrow pools.** Only about 800 NYC SDR/BDR profiles fell in the tenure
+  window. Results will never be exhaustive.
+
+## 6. Research: can we know a company's growth "while they worked there"?
+
+Observed 2026-09-25 by pulling real records (about 9 credits).
+
+| Data                                                                                                   | Source                                            | What exists                                                                                                                                             | Cost                                                  |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Snapshot: headcount now, growth over 1/3/6/12 months, last round type and date, IPO date, founded year | v1 `company_search_db`, v2 `company_search_db_v2` | Every company                                                                                                                                           | v2 ≈ 0.03 credits per company; v1 ≈ 3 credits per 100 |
+| **Weekly headcount history** (`headcount.linkedin_headcount_timeseries`), plus by-function history     | v1 company enrich with `fields: ["headcount"]`    | Robinhood from 2021-06-28 (244 points), Anrok from 2021-09-27 (242), Daloopa from 2022-05-30 (224)                                                      | ≈ 2 credits per company (with funding)                |
+| **Funding rounds with dates** (`funding_and_investment.funding_milestones_timeseries`)                 | same call                                         | Anrok: all 4 rounds back to seed (2021-06-14); Daloopa: all 6 back to seed (2019-01-01); Robinhood: the 10 most recent only (from Series F, 2020-07-13) | same call                                             |
+
+Neither v1 nor v2 company **search** returns history; only enrichment does.
+
+Headcount history examples (January values unless stated):
+
+- **Robinhood:** 3,669 (Jul 2021) → 4,499 (Jan 2022) → **3,245 (Jan 2023, −28%)** → 3,380 → 3,789 →
+  4,632 (Jan 2026) → 4,950 (Sep 2026). Someone at Robinhood during 2022 was at a shrinking company
+  although Robinhood is growing today (12-month snapshot +11.7%). IPO 2021-07-29.
+- **Anrok** (founded 2020): 9 (Sep 2021) → 15 → 31 → 41 → 73 → 132 (Jan 2026) → 180 (Sep 2026);
+  Series C $55M on 2025-10-21; $109.3M raised; snapshot +54%.
+- **Daloopa** (founded 2019): 185 (May 2022) → 162 (Jan 2023) → 294 → 402 → 481 (Jan 2026) → 543
+  (Sep 2026).
+
+**Conclusion.** "Growth while they worked there" is knowable for any stint overlapping roughly
+mid-2021 onward, and funding stage at a date is knowable from dated rounds plus the IPO date. For
+older stints there is no headcount history, so Provena falls back to today's figure for that stint
+and labels it "measured today". History costs about 60× the snapshot per company, so it is fetched
+lazily (only for employers that decide a candidate's pass/fail) and cached permanently, because
+weekly history only grows.
+
+Source pages: Crustdata [Company Enrichment API](https://crustdata.com/apis/company-enrichment)
+(marketing claim of historical headcount; the API reference at `docs.crustdata.com` requires login, so
+the facts above come from real responses).
+
+## 7. Decisions the owner has made
+
+| #   | Question                                                          | Decision (2026-09-25)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Should "based in NYC" apply to candidates or employers?           | Candidates (answered in the chat).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| D2  | When the agent is unsure what the recruiter means, ask or assume? | **Ask**, unless the answer is unknowable. For "high-growth now or while they worked there": default to "now" only if "while there" cannot be known — research (section 6) shows it can for recent stints, so the agent asks, and falls back to "now" per stint only where history does not exist, labelled.                                                                                                                                                                                                                                                                         |
+| D3  | Do internships count as "worked at"?                              | **Yes.** Junior roles often have only internship experience.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| D4  | Contractors?                                                      | Out of scope; do not special-case them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| D5  | Near misses?                                                      | **Show them**, scored lower than matches.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| D6  | The owner's own engine idea                                       | "Get the universe of candidates that match the title (or a related title), then check each against every condition, and keep going until the requested number." The owner's own concerns: it "might take a lot of time" and "will probably be really expensive or inefficient". **Adopted**, with one change that answers both concerns: factual conditions are checked in code (milliseconds, no model cost), company facts once per company and cached, AI only for fuzzy criteria on survivors, plus safe narrowing, early stopping and an estimate before spending (section 8). |
+| D7  | Model upgrade (`gpt-6-astra`, effort `high`) and doubled limits   | Tried as an experiment on a local branch. **Not merged.** Choose the model with an evaluation against the new agent's prompt.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| D8  | What to merge now                                                 | Failure-reason diagnostics and this document only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| D9  | UI                                                                | Filters/Ranking tabs replaced by one **Checklist** card (section 11); proposed and reviewed by the owner.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+Wording to confirm during P3: the original prompt said "promoted **once**"; the owner's later design
+message said "promoted **at least once**". The reference experiment used exactly one. Under D2 the
+agent should ask when this matters.
+
+## 8. The new engine
+
+### 8.1 Principles
+
+1. **Recall first, precision second.** What goes to Crustdata must never drop a real match.
+2. **Facts in code, judgement in AI.** Anything computable from the profile or company data is a code
+   check. AI is used only for criteria no field answers, and only on candidates that passed
+   everything else.
+3. **Companies are checked once.** Company facts are cached and shared across searches and Roles.
+4. **Definitions, not guesses.** "High-growth" is a stated, editable definition applied to whichever
+   companies actually appear — never a guessed list.
+5. **Explain every result.** Each candidate carries evidence for each rule.
+6. **Stop when there is enough.** Scan in pages until the requested number of matches.
+
+### 8.2 The four-stage funnel (proposed)
+
+| Stage            | What happens                                                                                                                                            | Cost                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| 1. Search pool   | Crustdata person search with only recall-safe conditions: related titles (from `explore_values`/`resolve`), location, and safe narrowing (8.4). Paged.  | Crustdata people search credits             |
+| 2. Person facts  | Code evaluates tenure, promotions, past titles, schools, years of experience, "any employer is company X". The F7 scorer already derives most of these. | ≈ 0                                         |
+| 3. Company facts | For each distinct employer: snapshot (cheap) always; history (expensive) only when it decides a pass/fail. Cached in Provena with a refresh policy.     | Company credits, falling as the cache fills |
+| 4. AI judgement  | Fuzzy criteria only ("strong writer", "worked on payments infrastructure"), only for candidates who passed stages 2–3, in F13-style batches.            | OpenAI tokens, small                        |
+
+### 8.3 The checklist (proposed replacement for the spec's filters/ranking)
+
+The chat agent produces a checklist instead of provider filters:
+
+- **Search pool** — the recall-safe conditions sent to Crustdata.
+- **Requirements** — pass/fail rules checked by Provena. Rules can be combined with AND, OR and NOT,
+  and employer rules take a quantifier: **any employer** (current or past, internships included per
+  D3), **current employer**, or **past employer**. Each rule has a kind: person fact, company fact or
+  AI judgement.
+- **Preferences** — ranking criteria with weights high/medium/low (existing F7/F13 semantics).
+- **Definitions** — named, editable terms used by rules, e.g. `high-growth = private, ≥ $20M raised, ≥
+20% annual headcount growth, measured while they were there`.
+- **Assumptions and answers** — what the agent assumed (labelled "assumed") and what the recruiter
+  chose ("you chose"), shown on the rows they affect.
+
+Example for the SDR request:
+
+```text
+Pool:  titles like SDR / BDR / Sales Development, NYC metro
+Must:  ANY employer (current or past) is Ramp OR is high-growth
+         high-growth = private, ≥$20M raised, ≥20% headcount growth a year   ← editable
+Must:  12–24 months in current role
+Must:  promoted at least once
+Rank:  promotion speed, employer growth
+```
+
+### 8.4 Safe narrowing
+
+A condition may be sent to Crustdata only if the provider version can never drop a candidate that
+would pass Provena's exact check. Worked example with "time at the current **company**" (which, per
+the F7 scorer, spans promotions):
+
+- "At most 4 years at the company" ⇒ the current **role** started after Sep 2022 (a role cannot start
+  before the company stint). **Safe**: send "current position start ≥ 2022-09".
+- "At least 12 months at the company" does **not** imply "current role started before Sep 2025":
+  someone who joined two years ago and was promoted three months ago has a new role start date.
+  **Unsafe**: do not send it; check it in code.
+- For "time in the current **role**" (the SDR request), the position start date is the exact field,
+  so both bounds are safe.
+- Named companies inside an OR are never sent: that is exactly what broke the SDR search.
+
+### 8.5 Company facts store (proposed)
+
+- One row per Crustdata company id: snapshot fields (headcount, growth 1/3/6/12 m, funding stage and
+  dates, IPO date, acquisition status, founded year) with an observation time, plus optional weekly
+  headcount history and dated funding rounds.
+- Snapshot refresh on a schedule (e.g. monthly); history is append-only.
+- Rule evaluation reads the store; misses are fetched in batches before evaluation.
+- The store never holds person data.
+
+### 8.6 When the agent asks (D2)
+
+The agent asks only when an answer changes who is found and cannot be observed from the data. It
+asks everything in **one** message with tap-to-answer options and a preselected default, e.g.
+"SF city or Bay Area? · High-growth now or while they were there? · 'Too long' = 3, 4 or 5 years?".
+Everything else is assumed and labelled so the recruiter can change it after seeing results.
+
+### 8.7 The run loop (proposed)
+
+1. **Estimate before spending.** The chat's preview evaluates the full checklist on a sample (e.g.
+   300 people) and reports pool size, pass rate, the number of profiles to scan for the requested
+   count, and estimated credits.
+2. **Scan in pages.** Evaluate each page through stages 2–4; stop when the requested number of
+   **matches** is reached, the pool is exhausted, or the run's credit cap is hit.
+3. **Near misses are collected along the way** at no extra cost.
+4. **Find more** continues from where the scan stopped.
+5. **Editing a rule re-scores already-scanned people** in place at no Crustdata cost; only scanning
+   further spends.
+
+## 9. Scoring
+
+Proposed. Designed with the owner on 2026-09-25.
+
+### 9.1 Closeness per requirement
+
+Every requirement produces a closeness between 0 and 1 plus evidence.
+
+| Rule type                             | Closeness                                                                                                                                      |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Membership (named company, school, …) | 1 or 0 — there is no "almost worked at Palantir"                                                                                               |
+| Numeric with a bound (tenure, growth) | 1 inside the bound; outside, `1 − distance / allowance`, floored at 0. Example: "≤ 48 months" with a 12-month allowance → 54 months scores 0.5 |
+| OR                                    | the highest branch                                                                                                                             |
+| AND inside a rule                     | the lowest part                                                                                                                                |
+| Missing data                          | "unverified" — never counted as a pass                                                                                                         |
+
+Each numeric rule shows its allowance on the checklist (e.g. ±12 months, ±10 growth points) and the
+recruiter can change it.
+
+### 9.2 Bands
+
+- **Match** — every requirement is 1.
+- **Near miss** — exactly one requirement is at least 0.5 and below 1, or exactly one is unverified;
+  every other requirement is 1.
+- **Hidden** — anything else.
+
+Bands never interleave: a near miss is always listed below every match (D5). The run's stop
+condition counts matches only.
+
+### 9.3 Preference score within a band
+
+`score = 100 × Σ(weight × fulfilment) / Σ weight`, weights high 3 / medium 2 / low 1 (the existing F7
+convention), fulfilment 0–1 per preference. AI-judged preferences use F13's met/partly/not = 1/0.5/0
+and are only evaluated for matches and near misses.
+
+A near miss's displayed score is `preference score × closeness of its failing rule`, so "4 months
+over" ranks above "11 months over".
+
+### 9.4 Default preference curves used in the examples
+
+- **Named-company experience:** full-time job 1.0; internship 0.6 (D3 makes internships count as
+  requirements; as a preference they are discounted by default; for senior roles the Role Brain's
+  seniority could lower that to 0.3 — open decision).
+- **Employer growth strength** (best qualifying employer, growth while there when known): 20%/yr →
+  0.5, 50%+/yr → 1.0, linear between; below 20% falls linearly to 0 at 0%.
+- **Tenure sweet spot** (months at current company): 24–42 → 1.0; 12 → 0.5 rising linearly to 24;
+  above 42 falling to 0.5 at 48, then to 0 at 60.
+
+### 9.5 What the recruiter can change on a result
+
+Each requirement's allowance; each preference's weight; "make this requirement a preference"; any
+definition. Changes re-score already-scanned people immediately and at no Crustdata cost.
+
+## 10. Worked examples
+
+### 10.1 NYC SDRs — the request that failed
+
+Request: "SDRs who have worked at Ramp or other high growth startups based in NYC that have been at
+their current role for 1-2 years and have been promoted once."
+
+| Wording                                      | Checklist                                                                                                                                 |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| SDRs                                         | Pool: SDR/BDR/sales-development titles, not managers (full words, not only abbreviations — see 5.4)                                       |
+| based in NYC                                 | Pool: NYC metro (D1: candidates, not employers)                                                                                           |
+| worked at Ramp or other high-growth startups | Requirement: **any employer** is Ramp **or** meets the high-growth definition (while there, where history exists)                         |
+| current role 1–2 years                       | Requirement: 12–24 months in current **role**; safe to send both bounds as a position-start window                                        |
+| promoted once                                | Requirement: promotion count — "once" vs "at least once" asked if unclear (section 7)                                                     |
+| —                                            | Preferences (agent-proposed): promoted within sales development (high); promoted into the current role (medium); employer growth (medium) |
+
+Expected behaviour against the reference data: with the reference experiment's rules (exactly one
+promotion, counted by the sales-track heuristic in 5.2) the stages were ≈ 810 profiles → NYC core
+735 → SDR now 650 → role tenure 616 → one promotion 87 → employer rule 20 matches. "At least once"
+would admit more people at the promotion step; that variant was not measured. The preferences above
+reproduce the reference experiment's tiers: tier A (promoted into the current role) ranks first,
+then tier B, then tier C.
+People at an employer that grew 15–20% would appear as near misses with a ±10-point allowance.
+Brex/Melio employees fail the definition's "not acquired" part, which is categorical, so they are
+hidden unless the recruiter edits the definition.
+
+Compare: main produced errors; the stronger-model experiment produced 1 match.
+
+### 10.2 SF software engineers — designed on 2026-09-25
+
+Request: "find me software engineers in SF who have worked at robinhood, palantir, or other high
+growth startups. They should have vested some equity at their current company but not stuck at the
+same company for too long."
+
+**Translation**
+
+| Wording                       | Checklist                                                                                                                                         | Why                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| software engineers            | Pool: related titles (Software Engineer, Senior/Staff SWE, Backend, Frontend, Full-stack, Member of Technical Staff), managers excluded (assumed) | Titles vary; the vocabulary comes from `explore_values`                                                                                 |
+| in SF                         | Pool: SF Bay Area — asked (SF city or Bay Area)                                                                                                   | D2                                                                                                                                      |
+| worked at Robinhood, Palantir | Requirement: any employer, internships included, is the exact Robinhood (631432) or Palantir company id                                           | Checked per person; never shrinks the pool. Both are public now and would fail the high-growth definition, so they are included by name |
+| other high-growth startups    | Definition applied to every employer in the pool, measured "while they were there" (asked)                                                        | Never a guessed list                                                                                                                    |
+| vested some equity            | Requirement: ≥ 12 months at the current **company** (the usual 1-year cliff)                                                                      | Company tenure, because a promotion does not restart vesting                                                                            |
+| not stuck too long            | Requirement: ≤ 48 months at the current company (the usual 4-year vest) — asked (3/4/5 years)                                                     | A guess, so asked                                                                                                                       |
+
+**Safe narrowing:** send "current position started after Sep 2022" (implied by ≤ 4 years); do not
+send the ≥ 12 months bound; never send the companies (section 8.4).
+
+**Estimate (illustrative):** broad pool ~41,000 → after safe narrowing ~18,500 → sample pass rate 24%
+→ to find 100, scan ~420 → about 13 credits for profiles plus about 5 for companies not yet cached; no
+AI checks are needed because every rule is a fact.
+
+**Run (illustrative):** scanned 420 of 18,500; companies checked 512 (301 already cached); employer
+rule 160 → ≥ 12 months 116 → ≤ 4 years 100 matches; 23 near misses (15 at their company 4–5 years, 8
+whose employer grew 15–20%).
+
+**Scoring (illustrative candidates, real arithmetic).** Rules: must 1 = the employer rule (allowance
+10 growth points); must 2 = ≥ 12 months at company (allowance 3 months); must 3 = ≤ 48 months
+(allowance 12 months). Preferences: Robinhood/Palantir experience (high, 3), employer growth
+(medium, 2), tenure sweet spot (low, 1); Σ weight = 6.
+
+| Candidate | Profile                                                                                                        | Band                                          | Score  | Calculation                                            |
+| --------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------ | ------------------------------------------------------ |
+| A         | Senior SWE at Ramp, 27 months; Robinhood full-time 2020–23; Ramp +35%/yr during the stint (illustrative)       | Match                                         | **92** | (3×1.0 + 2×0.75 + 1×1.0) / 6 = 5.5 / 6                 |
+| B         | SWE II at Rippling, 20 months; Palantir intern 2019; Rippling +28% (measured today — no history for the stint) | Match                                         | **65** | (3×0.6 + 2×0.633 + 1×0.833) / 6 = 3.9 / 6              |
+| C         | Staff engineer at Anrok, 37 months; Anrok grew ≈ 36 → 180 people over the stint (≈ 69%/yr, real history)       | Match                                         | **50** | (3×0 + 2×1.0 + 1×1.0) / 6 = 3 / 6                      |
+| D         | SWE at Daloopa, 52 months; Daloopa 185 → 543 over the stint (≈ 28%/yr, real history)                           | Near miss (must 3 closeness 1 − 4/12 = 0.667) | **18** | preference (0 + 2×0.633 + 1×0.333) / 6 = 26.7; × 0.667 |
+| E         | 72 months at the current company                                                                               | Hidden (must 3 closeness 0)                   | —      | —                                                      |
+
+Observations the design must support:
+
+- B (a Palantir internship) outranks C (three years at a very fast-growing startup) with these
+  defaults. Lowering the named-company preference to medium gives A 90, B 66, C 60; valuing
+  internships at 0.3 for a senior role gives B 50, level with C. The breakdown must be visible so a
+  recruiter can see why and change it.
+- B's growth is labelled "measured today" because the stint predates usable history.
+
+### 10.3 Side by side
+
+| Request                | Main (luna, hard filters)                     | Stronger model + limits (hard filters)               | Claude + MCP (broad pool, checks in code) |
+| ---------------------- | --------------------------------------------- | ---------------------------------------------------- | ----------------------------------------- |
+| NYC SDRs               | Failed twice (`sourcing_chat_output_invalid`) | 1 match                                              | 20 matches (7 tier A)                     |
+| NYC software engineers | not tried                                     | Failed once (pipe in a company name), then 0 matches | not run                                   |
+
+## 11. UI
+
+Proposed and reviewed with the owner. User-visible copy must come from `apps/web/messages/en.json`
+and follow `docs/COLOUR_SYSTEM.md`, `docs/TYPOGRAPHY.md` and `docs/LOCALIZATION.md`.
+
+### 11.1 What changes
+
+| Today                                                          | Proposed                                                                                                                                                                                  |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Strategy card with **Filters** and **Ranking** tabs            | One **Checklist** card with three always-visible sections: **Search pool** (sent to Crustdata), **Requirements** (checked by Provena, each with its allowance), **Preferences** (weights) |
+| Clarifying questions as plain chat text                        | Tap-to-answer options with a preselected default; answers write into the checklist                                                                                                        |
+| Assumptions only in the chat reply                             | Row labels: "assumed", "you chose", "safe narrowing", "definition"                                                                                                                        |
+| Run card: batch size 100–500, Run                              | Estimate before (pool size, pass rate, credits); progress during; **Find N more** after                                                                                                   |
+| Results columns Match, Tier, Reason, Growth trajectory, Tenure | **Score** and **Why** (evidence chips per rule); clicking the score shows the calculation                                                                                                 |
+| Results filters Company, Tier, Score                           | **Matches** / **Near misses** tabs; Company and Score filters                                                                                                                             |
+| —                                                              | After a run, each requirement shows how many people passed it (e.g. 160 → 116 → 100)                                                                                                      |
+
+Unchanged: chat beside the strategy in the same 5/7 layout; approval of an exact version (now the
+checklist version); approve/reject/skip on each result; the Company filter.
+
+Why one card instead of tabs: a checklist is usually 6–10 rows; requirements decide who appears and
+must not hide behind a tab; the per-rule pass counts make the card its own diagnosis ("which rule is
+cutting people?"); every assumption is visible where it applies. Tabs may return for narrow screens.
+
+### 11.2 Wireframes (text)
+
+Chat, with one bundled question:
+
+```text
+┌ Chat ─────────────────────────────────────────┐
+│ You: find me software engineers in SF who …   │
+│ Agent: A few quick checks before I draft this │
+│   Location            [Bay Area] [SF city]     │
+│   High-growth measured [while there] [today]   │
+│   "Too long"          [3 yrs] [4 yrs] [5 yrs]  │
+│ Agent: Drafted the checklist. 24% of a        │
+│        300-person sample passes.              │
+└───────────────────────────────────────────────┘
+```
+
+Checklist card:
+
+```text
+┌ Checklist ────────────────────────── v3 · approved ┐
+│ Search pool · sent to Crustdata          ~18,500   │
+│   Software engineer titles, not managers  assumed  │
+│   San Francisco Bay Area                  you chose│
+│   Current role started after Sep 2022     safe     │
+│ Requirements · checked by Provena         passed   │
+│   Worked at Robinhood or Palantir, or a            │
+│   high-growth startup while there   ±10 pts   160  │
+│   12+ months at current company     ±3 mo     116  │
+│   At most 4 years at current company ±12 mo   100  │
+│ Preferences · ranking                     weight   │
+│   Robinhood or Palantir experience        high     │
+│   Employer growth strength                medium   │
+│   2–3.5 years at current company          low      │
+└────────────────────────────────────────────────────┘
+```
+
+Run card and results:
+
+```text
+Run complete · scanned 420 of 18,500 · 100 matches, 23 near misses · 18 credits  [Find 50 more]
+
+[Matches 100] [Near misses 23]                                   Company · Score
+Candidate A  Senior SWE · Ramp     92  Robinhood 2020–23 · 27 mo at Ramp · Ramp +35%/yr while there
+Candidate B  SWE II · Rippling     65  Palantir intern 2019 · 20 mo at Rippling · growth measured today
+Candidate D  SWE · Daloopa         18  4 mo over 4-year limit · Daloopa +28%/yr while there   (near miss)
+```
+
+Refining:
+
+```text
+You: make "too long" 3 years instead
+Agent: Re-checked the 420 people already scanned: 74 still match, 0 credits.
+       Scanning more to get back to 100…
+```
+
+## 12. Cost and speed model
+
+Observed prices (2026-09-25):
+
+| Item                                                      | Cost                                                                                                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Crustdata people search (DB)                              | 3 credits per 100 results; a 1-result call was charged 3                                                                              |
+| Crustdata company search v1                               | 12 credits for 386 companies; 3 for 58; 3 for 1                                                                                       |
+| Crustdata company search v2                               | 0.03 credits per company                                                                                                              |
+| Crustdata company enrich with headcount + funding history | 2 credits per company                                                                                                                 |
+| Crustdata identify / autocomplete                         | free                                                                                                                                  |
+| OpenAI `gpt-6-astra`                                      | $10 input / $1 cached input / $12.5 cache writes / $50 output per million tokens; 1,050,000-token context; reasoning effort low → max |
+| OpenAI `gpt-6-sol`                                        | $2 / $10 per million tokens (positioned for agentic workflows)                                                                        |
+| OpenAI `gpt-6-luna`                                       | $0.10 / $0.50 per million tokens                                                                                                      |
+
+Reference points:
+
+- Reference experiment: ≈ 59 credits for 810 profiles, 386 + 58 company lookups, 20 matches, zero
+  model tokens.
+- Chat turns in section 4: 0.75–1.5 credits each plus unrecorded OpenAI cost.
+- AI judgement on every candidate would dominate cost: roughly 1.2 million input tokens for 800
+  profiles ≈ $12 on Astra or ≈ $0.12 on GPT-6 Luna. The design avoids it for factual rules.
+- History for 500 employers would cost ≈ 1,000 credits if fetched naively, hence lazy fetching and a
+  permanent cache.
+- Large pools (tens of thousands) need safe narrowing, early stopping and a per-run credit cap.
+
+Sources: [GPT-6 Astra model page](https://developers.openai.com/api/docs/models/gpt-6-astra),
+[Introducing GPT-6 Sol and Luna](https://openai.com/index/introducing-gpt-6-sol-and-luna/),
+[The New Stack on GPT-6 Sol and Luna](https://thenewstack.io/openai-gpt-6-sol-luna-release/).
+
+## 13. What shipped with this plan and what was held back
+
+### 13.1 Shipped in the same pull request: failure-reason diagnostics
+
+A failed Sourcing chat turn now records which check rejected it.
+
+| Reason                                | Where                                                                                                                                                                                                                                                  | Detail recorded              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| `envelope_json_invalid`               | adapter — the model's final output is not JSON                                                                                                                                                                                                         | —                            |
+| `envelope_schema_invalid`             | adapter — the output fails the turn's output schema                                                                                                                                                                                                    | zod issues as `path: code`   |
+| `web_search_call_incomplete`          | adapter — a `web_search_call` did not complete                                                                                                                                                                                                         | —                            |
+| `forced_final_returned_function_call` | adapter — the forced final round still returned a tool call                                                                                                                                                                                            | —                            |
+| `spec_schema_invalid`                 | application — the spec fails `sourcingSearchSpecSchema`                                                                                                                                                                                                | zod issues as `path: code`   |
+| `spec_company_ungrounded`             | application — a company id neither the base spec nor this turn's tools grounded                                                                                                                                                                        | the offending ids (up to 20) |
+| `spec_regrounded_invalid`             | application — rewriting company names to their canonical grounded names breaks the schema (a `\|` in a grounded name surfaces here when the model wrote its own names; when it left names blank, as on 05:14:55, it surfaces as `spec_schema_invalid`) | zod issues                   |
+| `spec_compile_failed`                 | application — `compileSourcingSearch` fails                                                                                                                                                                                                            | compiler code/path           |
+
+- Detail goes to `app.ai_runs.error_detail` as plain text, e.g.
+  `spec_schema_invalid issues=[filters.3.values.22: custom]`: at most 10 issues, 20 company ids and
+  2,000 characters, and never the failing value itself.
+- The rejected parsed answer (reply, spec, assumptions — never tool results or raw provider
+  responses) goes to `app.ai_runs.output_json`, at most 20,000 bytes, for the four application-layer
+  reasons; the adapter-layer reasons have no parsed answer to keep.
+- The worker logs one `sourcing_chat_turn_failed` line with correlation id, job id, turn id, error
+  code, reason, tool call count and elapsed milliseconds — no message, Brain or model text.
+- Migration `20260925033256_sourcing_chat_failure_detail.sql` adds two optional trailing parameters
+  to `private.fail_sourcing_chat_turn`; older five-argument callers keep working.
+- Query:
+
+```sql
+select t.created_at, t.status, t.error_code, a.error_detail, t.tool_call_count, a.output_json
+from app.sourcing_chat_turns t
+join app.ai_runs a on a.id = t.ai_run_id
+order by t.created_at desc
+limit 20;
+```
+
+### 13.2 Held back (local test branch `feat/sourcing-chat-failure-diagnostics`, never pushed)
+
+- `20260925032418_sourcing_chat_astra_model.sql`: prompt v9 on `gpt-6-astra`; adapter effort `high`.
+- `20260925043130_sourcing_chat_widen_limits.sql`: prompt v10 (three cap sentences), 300 s lease,
+  progress bound 16; code limits 240 s / 90 s / 120 s / 8 rounds / 16 calls / 50 queries / 5 previews
+  / 2 `find_companies` / 4 web searches; Sourcing tab poll budget 90 → 150 ticks.
+- Why held back: two real runs are not evidence for a model that costs $10/$50 per million tokens;
+  the new engine rewrites the agent's job and prompt anyway; the right limits depend on the new
+  design. The owner's local database has all three migrations applied; returning it to `main` needs a
+  local reset, which deletes local test data.
+- `scripts/local/sourcing-canary-core.ts` still assumes luna pricing on that branch.
+
+### 13.3 Known bug, not fixed here
+
+Grounded company names from `find_companies` (and possibly `resolve`) are copied into filter values
+without checking `isCanonicalWireLiteral`. Proposed fix: drop such companies at the tool boundary so
+the model never sees them, with a regression test using a pipe-named company. Do not rewrite the
+name: `past_company`/`current_company` **exclude** filters compile to `company_name not_in` on the
+exact name, so an edited name would silently stop excluding that company. The new engine removes the
+need to put company names into provider filters at all.
+
+## 14. Architecture and contract impact
+
+| Surface                  | Current behaviour                                                    | Intended change                                                                                       | Compatibility or failure concern                                               |
+| ------------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Product/domain           | Spec of provider filters + ranking                                   | Checklist: pool, requirements (AND/OR/NOT, employer quantifiers), preferences, definitions            | Existing strategy versions must stay readable; decide migration or coexistence |
+| Data/migrations          | `app.strategy_versions.filters_json`; run results with F7/F13 scores | Checklist storage; per-candidate rule evaluations and bands; company facts store (snapshot + history) | New tables need grants, RLS, pgTAP, backup classification, Prisma projection   |
+| API/events               | `provena/sourcing-run.requested.v1`, one paid search per run         | Paged scan-until-N run; possibly per-page events                                                      | Idempotency per page; never double-spend a page; stop conditions durable       |
+| UI/copy/accessibility    | Filters/Ranking tabs; tier/reason columns                            | Checklist card; quick answers; estimate; Matches/Near misses; Why chips                               | Keyboard, labels, colour-independent status, responsive layout                 |
+| Providers/workflows      | One `/person/search`; company search inside chat                     | Paged person search; company snapshot/history fetch with cache                                        | Crustdata rate gate (`admit_crust_token_rate`), credit caps                    |
+| Config/security/privacy  | Profiles normalized by allow-list                                    | Possibly more profiles scanned than stored                                                            | Decide whether non-matching profiles are stored (open decision)                |
+| Operations/observability | Failure reasons (this PR)                                            | Per-run funnel counts and costs                                                                       | Budget alerts                                                                  |
+
+### Invariants
+
+- Nothing sent to Crustdata may drop a candidate that Provena's exact checks would pass.
+- A near miss never ranks above a match.
+- Every displayed pass/fail/near-miss carries evidence and, where applicable, "measured today".
+- AI is never used for a condition that a field answers.
+- Suppression, authorization and data-scope rules are unchanged (fail closed).
+
+## 15. Delivery graph
+
+Proposed. Each slice must be a coherent vertical slice with its own tests (`AGENTS.md`).
+
+```text
+P0 (this PR) ──► P1 ──► P2 ──► P3 ──► P4
+                   └──► P0b (pipe-name fix, independent, can land any time)
+```
+
+| ID  | Outcome                                                                                                                                                             | Depends on | Status    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------- |
+| P0  | Failure-reason diagnostics + this plan                                                                                                                              | —          | In review |
+| P0b | Drop company names that violate filter-value rules at the tool boundary                                                                                             | —          | Planned   |
+| P1  | Checklist model with person-fact requirements (tenure, promotions, "any employer is X") evaluated in code after a broad pull; scan-until-N run; Matches/Near misses | P0         | Planned   |
+| P2  | Company facts store (snapshot, lazy history, cache) and company-fact requirements with editable definitions ("high-growth")                                         | P1         | Planned   |
+| P3  | Chat agent writes the checklist; bundled questions; sample-based estimate; safe narrowing                                                                           | P2         | Planned   |
+| P4  | AI-judged requirements/preferences on survivors (reuse F13); model choice by evaluation                                                                             | P3         | Planned   |
+
+The UI changes land inside the slice whose behaviour they expose, not as a separate UI-only PR.
+
+## 16. Open decisions
+
+| Decision                                       | Options / trade-off                                                                                                                  | Needed by |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| Store non-matching profiles?                   | Keep (reuse across searches) vs keep only ids + rule outcomes (privacy, storage)                                                     | P1        |
+| Default "high-growth" definition               | e.g. private, ≥ $20M raised, ≥ 20%/yr headcount growth; the agents in section 4 used 10–500 or 1–200 employees, ≥ 30%, seed–Series C | P2        |
+| Default "now" vs "while there" when unanswered | D2 says ask; the default must still exist                                                                                            | P2        |
+| Per-run credit cap and approval threshold      | Protects against large pools                                                                                                         | P1        |
+| Default allowances per rule type               | e.g. ±3 months, ±12 months, ±10 growth points                                                                                        | P1        |
+| Internship weight in preferences by seniority  | 0.6 default, 0.3 for senior roles?                                                                                                   | P3        |
+| "Promoted once" vs "at least once" default     | Exact vs minimum                                                                                                                     | P1        |
+| Existing strategy versions                     | Migrate to checklists or keep read-only                                                                                              | P1        |
+| Model for the new agent                        | Evaluate luna/Sol/Astra and effort on the new prompt                                                                                 | P3–P4     |
+| Title-family recall check                      | How the agent verifies a title family is broad enough (e.g. sample + autocomplete)                                                   | P3        |
+| Crustdata's first-ten employment entries       | Long careers may lose older stints (normalizer v3 limit)                                                                             | P1        |
+
+## 17. Risks
+
+- **Crustdata coverage and freshness** — profiles lag; some pools are small (≈ 800 NYC SDR/BDRs in
+  the window). Results are never exhaustive.
+- **Heuristic promotion detection** — title ladders vary; sideways moves and re-titles can look like
+  promotions. Show evidence; allow correction.
+- **Cost of large pools** — mitigated by safe narrowing, early stopping, caps and the company cache.
+- **History gaps** — no headcount history before ~2021; labelled "measured today".
+- **Model and provider cost drift** — prices above are dated evidence.
+
+## 18. Glossary
+
+- **Pool** — the broad candidate set requested from Crustdata.
+- **Requirement** — a pass/fail rule Provena checks.
+- **Preference** — a weighted ranking criterion.
+- **Closeness** — 0–1 measure of how nearly a requirement is met.
+- **Allowance** — how far outside a numeric bound still counts as a near miss.
+- **Match / Near miss / Hidden** — bands (section 9.2).
+- **Safe narrowing** — a pool condition that can only drop non-matches.
+- **Company tenure vs role tenure** — time at the company across promotions vs time in the current
+  title.
+- **Measured today** — a company fact taken from today's snapshot because no history covers the stint.
+
+## 19. Validation evidence and progress log
+
+| Scope                      | Evidence                                           | Result                            | Date       |
+| -------------------------- | -------------------------------------------------- | --------------------------------- | ---------- |
+| Failure-reason diagnostics | see the pull request's Validation section          | —                                 | 2026-09-25 |
+| Reference experiment       | Crustdata MCP calls and local analysis (section 5) | 20 matches, ≈ 59 credits          | 2026-09-25 |
+| History research           | Crustdata enrich/search responses (section 6)      | History from 2021–22; ≈ 9 credits | 2026-09-25 |
+
+| Date       | Change or evidence                                                  | Next step                                     |
+| ---------- | ------------------------------------------------------------------- | --------------------------------------------- |
+| 2026-09-25 | Plan drafted from the design session; diagnostics shipped alongside | Create tracking tickets; resolve P1 decisions |
+
+## Appendix A. Interim improvements considered for the current engine
+
+Before the redesign was chosen, these were proposed for the hard-filter engine, in order of impact.
+They are superseded by the new engine but recorded for completeness:
+
+1. Score employer growth after the run, as a ranking signal, instead of listing companies first.
+2. Add a "current or past company" field (Crustdata supports it; the MCP experiment used
+   `all_employers`).
+3. Let `find_companies` sort by growth instead of size (proven possible in the F11 probe).
+4. Assume "NYC" means the candidates instead of asking (superseded by D2: ask when unsure).
+5. Drop company names that violate filter-value rules at the tool boundary (still needed: P0b).
+
+## Appendix B. Chronology of the design session (2026-09-24/25)
+
+1. Confirmed the Crustdata MCP server was available to Claude.
+2. Ran the NYC SDR request through the MCP (section 5): 20 matches, ≈ 59 credits.
+3. The owner reported the same request erroring in Provena. Local evidence showed
+   `sourcing_chat_output_invalid` with no recorded reason (section 4.2).
+4. Explained the structural difference between the two methods (section 3.1) and whether a better
+   model would help (section 3.2).
+5. On a local test branch, three agents implemented: failure-reason diagnostics; the switch to
+   `gpt-6-astra` at high effort (the model id was confirmed on the OpenAI model page); and doubled
+   time/lookup limits (after the owner asked for them). The model-switch agent refused a mid-task
+   message raising the limits because it contradicted its original brief, treating it as a possible
+   prompt injection, so a separate agent applied the limits from a fresh brief.
+6. Restarted the local workflows server by touching `apps/workflows/next.config.ts` (the dev servers
+   were started by another app, and killing one process could stop its siblings).
+7. The owner re-ran both requests (section 4.3): SDR → 1 match; software engineers → the pipe-name
+   failure, then 0 matches. The new diagnostics pinpointed the failure within minutes.
+8. The owner proposed "universe first, then check each candidate" (D6); the four-stage funnel was
+   designed from it.
+9. Walked through the SF software-engineer example step by step, including a mockup of the flow.
+10. The owner answered the open questions (D2–D5); growth history was researched (section 6); the
+    scoring model was designed (section 9).
+11. Designed the UI (section 11) replacing the Filters/Ranking tabs.
+12. Decided to merge only the diagnostics and this document (D8); the test branch stays unmerged.
