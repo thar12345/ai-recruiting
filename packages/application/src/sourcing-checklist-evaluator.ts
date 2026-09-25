@@ -39,9 +39,14 @@ import {
   type SourcingProfileEmploymentEntry,
   type SourcingReadProfile,
 } from "./sourcing-profile-facts.ts";
-import { matchScoreFromSignalScores, scoreSourcingSignalsForRow } from "./sourcing-signal-scorer.ts";
+import {
+  matchScoreFromSignalScores,
+  scoreSourcingSignalsForRow,
+} from "./sourcing-signal-scorer.ts";
 
-export type EvaluateSourcingChecklistOptions = Readonly<{ asOfDateUtc: string }>;
+export type EvaluateSourcingChecklistOptions = Readonly<{
+  asOfDateUtc: string;
+}>;
 
 export type SourcingChecklistEvaluatorInputRow = Readonly<{
   profileJson: unknown;
@@ -136,7 +141,10 @@ function evaluateEmployerRule(
       ? context.profile.currentEmployment
       : rule.quantifier === "past"
         ? context.profile.pastEmployment
-        : [...context.profile.currentEmployment, ...context.profile.pastEmployment];
+        : [
+            ...context.profile.currentEmployment,
+            ...context.profile.pastEmployment,
+          ];
 
   const match = scope.find((entry) =>
     matchesEmployerTarget(entry, targetIds, targetNames),
@@ -175,7 +183,12 @@ function evaluateRoleTenureRule(
     return { closeness: null, evidence: { ...emptyEvidenceDetail } };
   }
   return {
-    closeness: numericCloseness(months, bounds.min, bounds.max, context.allowance),
+    closeness: numericCloseness(
+      months,
+      bounds.min,
+      bounds.max,
+      context.allowance,
+    ),
     evidence: { ...emptyEvidenceDetail, months },
   };
 }
@@ -207,7 +220,9 @@ function careerSpanMonths(
   for (const stint of stints) {
     if (stint.earliestStart === null) continue;
     earliest =
-      earliest === null ? stint.earliestStart : earlierDate(earliest, stint.earliestStart);
+      earliest === null
+        ? stint.earliestStart
+        : earlierDate(earliest, stint.earliestStart);
   }
   if (earliest === null) return null;
   const span = monthsBetween(earliest, asOf);
@@ -227,7 +242,12 @@ function evaluateYearsOfExperienceRule(
   // (see `sourcingChecklistDefaultAllowance`'s own doc comment on this gap).
   const years = spanMonths / 12;
   return {
-    closeness: numericCloseness(years, bounds.min, bounds.max, context.allowance),
+    closeness: numericCloseness(
+      years,
+      bounds.min,
+      bounds.max,
+      context.allowance,
+    ),
     evidence: { ...emptyEvidenceDetail, months: spanMonths },
   };
 }
@@ -273,7 +293,10 @@ function evaluateTitleHeldRule(
   const scope =
     rule.scope === "current"
       ? context.profile.currentEmployment
-      : [...context.profile.currentEmployment, ...context.profile.pastEmployment];
+      : [
+          ...context.profile.currentEmployment,
+          ...context.profile.pastEmployment,
+        ];
   const titled = scope.filter((entry) => entry.title !== null);
   if (titled.length === 0) {
     return { closeness: null, evidence: { ...emptyEvidenceDetail } };
@@ -322,7 +345,9 @@ function evaluateRule(
     }
     const closenessValues = outcomes.map((outcome) => outcome.closeness!);
     const combined =
-      rule.op === "and" ? Math.min(...closenessValues) : Math.max(...closenessValues);
+      rule.op === "and"
+        ? Math.min(...closenessValues)
+        : Math.max(...closenessValues);
     const winner =
       rule.op === "and"
         ? outcomes.reduce((a, b) => (a.closeness! <= b.closeness! ? a : b))
@@ -371,8 +396,12 @@ function evaluateRequirement(
   asOf: PartialCalendarDate,
 ): RequirementResult {
   const allowance: SourcingChecklistAllowance = {
-    min: requirement.allowance.min ?? sourcingChecklistDefaultAllowance(requirement.rule).min,
-    max: requirement.allowance.max ?? sourcingChecklistDefaultAllowance(requirement.rule).max,
+    min:
+      requirement.allowance.min ??
+      sourcingChecklistDefaultAllowance(requirement.rule).min,
+    max:
+      requirement.allowance.max ??
+      sourcingChecklistDefaultAllowance(requirement.rule).max,
   };
   const context: RequirementEvaluationContext = {
     allowance,
@@ -436,7 +465,11 @@ export function evaluateSourcingChecklist(
     );
     const { band, closeness } = computeBand(results);
 
-    const signalScores = scoreSourcingSignalsForRow(spec, row.profileJson, asOf);
+    const signalScores = scoreSourcingSignalsForRow(
+      spec,
+      row.profileJson,
+      asOf,
+    );
     const matchScore = matchScoreFromSignalScores(signalScores);
 
     const checklistEvidence: SourcingChecklistEvidence = {
@@ -451,7 +484,9 @@ export function evaluateSourcingChecklist(
     };
 
     const displayedScore =
-      matchScore === null ? null : matchScore * (band === "hidden" ? 0 : closeness);
+      matchScore === null
+        ? null
+        : matchScore * (band === "hidden" ? 0 : closeness);
 
     return {
       band,
@@ -467,7 +502,8 @@ export function evaluateSourcingChecklist(
     .map((row, index) => ({ index, row }))
     .filter(({ row }) => row.band !== "hidden")
     .sort((left, right) => {
-      const bandOrder = (band: SourcingChecklistBand) => (band === "match" ? 0 : 1);
+      const bandOrder = (band: SourcingChecklistBand) =>
+        band === "match" ? 0 : 1;
       if (bandOrder(left.row.band) !== bandOrder(right.row.band)) {
         return bandOrder(left.row.band) - bandOrder(right.row.band);
       }

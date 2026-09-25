@@ -187,8 +187,7 @@ export type SourcingChecklistPredicateRule =
   | SourcingChecklistSchoolRule;
 
 export type SourcingChecklistRule =
-  | SourcingChecklistGroupRule
-  | SourcingChecklistPredicateRule;
+  SourcingChecklistGroupRule | SourcingChecklistPredicateRule;
 
 const employerRuleSchema = z
   .object({
@@ -198,7 +197,10 @@ const employerRuleSchema = z
       .array(z.number().int().min(1))
       .min(1)
       .max(maximumSourcingSearchCompanyIds),
-    values: z.array(wireLiteralSchema).min(1).max(maximumSourcingSearchCompanyIds),
+    values: z
+      .array(wireLiteralSchema)
+      .min(1)
+      .max(maximumSourcingSearchCompanyIds),
   })
   .strict()
   .superRefine((rule, context) => {
@@ -281,7 +283,9 @@ const predicateRuleSchema = z.discriminatedUnion("kind", [
 /** Depth of a rule tree: a leaf predicate is 1, a group is one more than its
  * deepest child. Exported so the requirement schema's depth check and any
  * caller wanting to explain a refusal share one definition. */
-export function sourcingChecklistRuleDepth(rule: SourcingChecklistRule): number {
+export function sourcingChecklistRuleDepth(
+  rule: SourcingChecklistRule,
+): number {
   if (rule.kind !== "group") return 1;
   let deepest = 0;
   for (const child of rule.rules) {
@@ -706,7 +710,11 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
           required: ["min", "max"],
           type: "object",
         },
-        id: { maxLength: maximumRequirementIdLength, minLength: 1, type: "string" },
+        id: {
+          maxLength: maximumRequirementIdLength,
+          minLength: 1,
+          type: "string",
+        },
         label: {
           maxLength: maximumRequirementLabelLength,
           minLength: 1,
@@ -735,12 +743,20 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
       additionalProperties: false,
       properties: {
         answers: {
-          items: { maxLength: maximumNotesLength, minLength: 1, type: "string" },
+          items: {
+            maxLength: maximumNotesLength,
+            minLength: 1,
+            type: "string",
+          },
           maxItems: maximumNotesCount,
           type: "array",
         },
         assumptions: {
-          items: { maxLength: maximumNotesLength, minLength: 1, type: "string" },
+          items: {
+            maxLength: maximumNotesLength,
+            minLength: 1,
+            type: "string",
+          },
           maxItems: maximumNotesCount,
           type: "array",
         },

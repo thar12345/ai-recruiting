@@ -577,7 +577,9 @@ export function removeSourcingSearchChip(
   if (chipKey.startsWith(requirementChipPrefix)) {
     if (!isSourcingChecklistSpec(spec)) return chipNotFound;
     const id = chipKey.slice(requirementChipPrefix.length);
-    const target = spec.requirements.find((requirement) => requirement.id === id);
+    const target = spec.requirements.find(
+      (requirement) => requirement.id === id,
+    );
     if (target === undefined) return chipNotFound;
     return Object.freeze({
       kind: "requirement" as const,
@@ -611,7 +613,8 @@ export function removeSourcingSearchChip(
         ...spec,
         ranking: Object.freeze(
           spec.ranking.filter(
-            (criterion) => sourcingSearchCriterionKey(criterion) !== criterionKey,
+            (criterion) =>
+              sourcingSearchCriterionKey(criterion) !== criterionKey,
           ),
         ),
       }) as SourcingSearchSpec,

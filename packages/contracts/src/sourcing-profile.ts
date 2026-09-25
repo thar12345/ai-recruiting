@@ -274,11 +274,10 @@ export const sourcingProfileV4Schema = z
     }
 
     const currentTruncated =
-      (profile.collectionEvidence.currentEmployment.omittedByLimitCount ??
-        0) > 0;
-    const pastTruncated =
-      (profile.collectionEvidence.pastEmployment.omittedByLimitCount ?? 0) >
+      (profile.collectionEvidence.currentEmployment.omittedByLimitCount ?? 0) >
       0;
+    const pastTruncated =
+      (profile.collectionEvidence.pastEmployment.omittedByLimitCount ?? 0) > 0;
     const evidenceKnown =
       profile.collectionEvidence.currentEmployment.receivedCount !== null &&
       profile.collectionEvidence.pastEmployment.receivedCount !== null;

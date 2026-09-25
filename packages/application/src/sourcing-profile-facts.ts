@@ -376,7 +376,9 @@ export function selectCurrentRoleEntry(
  * earlier entry at that employer, or the immediately preceding entry does
  * not read as lower-ranked) is not a promotion.
  */
-export function wasPromotedIntoCurrentRole(profile: SourcingReadProfile): boolean {
+export function wasPromotedIntoCurrentRole(
+  profile: SourcingReadProfile,
+): boolean {
   const current = selectCurrentRoleEntry(profile);
   if (current === null || current.startDate === null) return false;
   const key = normalizedEmployerKey(current);
@@ -385,7 +387,9 @@ export function wasPromotedIntoCurrentRole(profile: SourcingReadProfile): boolea
   const sameEmployer = [...profile.currentEmployment, ...profile.pastEmployment]
     .filter((entry) => entry.startDate !== null)
     .filter((entry) => normalizedEmployerKey(entry) === key)
-    .sort((left, right) => compareStartDates(left.startDate!, right.startDate!));
+    .sort((left, right) =>
+      compareStartDates(left.startDate!, right.startDate!),
+    );
 
   const index = sameEmployer.indexOf(current);
   if (index <= 0) return false;

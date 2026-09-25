@@ -640,7 +640,8 @@ export function diffSourcingSearchSpecs(
     (key) => !nextCriteriaByKey.has(key),
   );
 
-  const previousKind = previous === null ? null : isSourcingChecklistSpec(previous);
+  const previousKind =
+    previous === null ? null : isSourcingChecklistSpec(previous);
   const nextKind = isSourcingChecklistSpec(next);
   const kindChanged = previousKind !== null && previousKind !== nextKind;
 
@@ -648,7 +649,9 @@ export function diffSourcingSearchSpecs(
     previous !== null && isSourcingChecklistSpec(previous) && !kindChanged
       ? previous.requirements
       : [];
-  const nextRequirements = isSourcingChecklistSpec(next) ? next.requirements : [];
+  const nextRequirements = isSourcingChecklistSpec(next)
+    ? next.requirements
+    : [];
   const previousRequirementsById = new Map(
     previousRequirements.map((requirement) => [requirement.id, requirement]),
   );

@@ -393,7 +393,10 @@ describe("removeSourcingSearchChip", () => {
       notes: { assumptions: [], answers: [] },
     });
 
-    const result = removeSourcingSearchChip(checklist, "requirement|worked-at-ramp");
+    const result = removeSourcingSearchChip(
+      checklist,
+      "requirement|worked-at-ramp",
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("unreachable");
     expect(result.kind).toBe("requirement");
@@ -446,8 +449,10 @@ describe("removeSourcingSearchChip", () => {
       removeSourcingSearchChip(specWithTwoTitles, "requirement|anything").ok,
     ).toBe(false);
     expect(
-      removeSourcingSearchChip(specWithTwoTitles, "preference|signal|company_set")
-        .ok,
+      removeSourcingSearchChip(
+        specWithTwoTitles,
+        "preference|signal|company_set",
+      ).ok,
     ).toBe(false);
   });
 });

@@ -283,14 +283,19 @@ describe("legacy specs", () => {
     };
     const result = sourcingSearchSpecSchema.safeParse(legacy);
     expect(result.success).toBe(true);
-    if (result.success) expect(isSourcingChecklistSpec(result.data)).toBe(false);
+    if (result.success)
+      expect(isSourcingChecklistSpec(result.data)).toBe(false);
   });
 });
 
 describe("sourcingChecklistRuleDepth", () => {
   it("is 1 for a leaf predicate", () => {
     expect(
-      sourcingChecklistRuleDepth({ kind: "promotion_count", min: 1, max: null }),
+      sourcingChecklistRuleDepth({
+        kind: "promotion_count",
+        min: 1,
+        max: null,
+      }),
     ).toBe(1);
   });
 
@@ -404,8 +409,8 @@ describe("Zod and JSON Schema agreement (checklist)", () => {
 
   it("references only signals this file's own contract exposes", () => {
     const enumValues =
-      sourcingChecklistSpecJsonSchema.$defs.checklistRankingCriterion
-        .properties.signal.enum;
+      sourcingChecklistSpecJsonSchema.$defs.checklistRankingCriterion.properties
+        .signal.enum;
     for (const value of enumValues) {
       if (value === null) continue;
       expect((sourcingSearchSignals as readonly string[]).includes(value)).toBe(

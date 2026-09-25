@@ -286,7 +286,8 @@ export const sourcingRunScoredRowSchema = z
     message: "A normalized sourcing run row needs at least one identity.",
   })
   .refine((row) => (row.band === "hidden") === (row.matchRank === null), {
-    message: 'A "hidden" row has no match rank, and only a "hidden" row has none.',
+    message:
+      'A "hidden" row has no match rank, and only a "hidden" row has none.',
   })
   .refine((row) => (row.band === null) === (row.checklistEvidence === null), {
     message:

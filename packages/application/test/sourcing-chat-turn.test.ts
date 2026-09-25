@@ -689,7 +689,10 @@ describe("checklist envelopes (S1, PRO-300)", () => {
       }),
     ]),
     definitions: Object.freeze([]) as readonly never[],
-    notes: Object.freeze({ assumptions: Object.freeze([]), answers: Object.freeze([]) }),
+    notes: Object.freeze({
+      assumptions: Object.freeze([]),
+      answers: Object.freeze([]),
+    }),
   });
 
   it("completes a checklist envelope whose employer id is already known from the base spec", async () => {
@@ -737,7 +740,10 @@ describe("checklist envelopes (S1, PRO-300)", () => {
           requirements: [
             expect.objectContaining({
               id: "worked-at-ramp",
-              rule: expect.objectContaining({ companyIds: [101], values: ["Ramp"] }),
+              rule: expect.objectContaining({
+                companyIds: [101],
+                values: ["Ramp"],
+              }),
             }),
           ],
         }),
@@ -765,7 +771,9 @@ describe("checklist envelopes (S1, PRO-300)", () => {
     expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         errorCode: "sourcing_chat_output_invalid",
-        errorDetail: expect.objectContaining({ reason: "spec_company_ungrounded" }),
+        errorDetail: expect.objectContaining({
+          reason: "spec_company_ungrounded",
+        }),
       }),
     );
   });

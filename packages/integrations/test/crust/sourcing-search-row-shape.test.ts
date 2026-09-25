@@ -15,7 +15,7 @@ import { syntheticSourcingSearchRow } from "../fixtures/crust/sourcing-search-ro
  * different titles -- is visible in the normalized `pastEmployment` array
  * for the scorer to merge.
  */
-describe("the synthetic sourcing search row matches the normalizer's schema v3 reading", () => {
+describe("the synthetic sourcing search row matches the normalizer's schema v4 reading", () => {
   it("normalizes every dated field the probe confirmed", async () => {
     const result = await normalizeSourcingSearchRow(
       syntheticSourcingSearchRow,
@@ -26,7 +26,7 @@ describe("the synthetic sourcing search row matches the normalizer's schema v3 r
 
     expect(result.row.currentCompanyName).toBe("Initech Labs");
     const profile = result.row.profileJson as Record<string, unknown>;
-    expect(profile.schemaVersion).toBe(3);
+    expect(profile.schemaVersion).toBe(4);
 
     const current = profile.currentEmployment as readonly Record<
       string,
@@ -68,6 +68,7 @@ describe("the synthetic sourcing search row matches the normalizer's schema v3 r
         omittedByLimitCount: 0,
         receivedCount: 1,
       },
+      employmentTruncated: false,
       pastEmployment: {
         invalidWithinLimitCount: 0,
         omittedByLimitCount: 0,

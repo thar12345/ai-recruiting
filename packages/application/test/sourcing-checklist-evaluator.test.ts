@@ -531,12 +531,12 @@ describe("evaluateSourcingChecklist -- allowance defaults", () => {
         allowance: { min: 1, max: null },
       }),
     ]);
-    const [withTightAllowance] = evaluateSourcingChecklist(
-      tightSpec,
-      nearRow,
-      { asOfDateUtc },
-    );
-    expect(withTightAllowance!.checklistEvidence.requirements[0]!.closeness).toBe(0);
+    const [withTightAllowance] = evaluateSourcingChecklist(tightSpec, nearRow, {
+      asOfDateUtc,
+    });
+    expect(
+      withTightAllowance!.checklistEvidence.requirements[0]!.closeness,
+    ).toBe(0);
   });
 
   it("gives promotion_count zero tolerance by default", () => {
@@ -574,9 +574,7 @@ describe("evaluateSourcingChecklist -- allowance defaults", () => {
     // Only 1 promotion actually happened, one short of the 2 required, with
     // no tolerance at all -> a confident fail (closeness 0), not "near".
     const [result] = evaluateSourcingChecklist(spec, rows, { asOfDateUtc });
-    expect(
-      result!.checklistEvidence.requirements[0]!.closeness,
-    ).toBe(0);
+    expect(result!.checklistEvidence.requirements[0]!.closeness).toBe(0);
   });
 });
 
@@ -724,7 +722,10 @@ describe("evaluateSourcingChecklist -- rank order", () => {
     // Add a second requirement only the near row leaves unverified.
     const specWithTwo = checklistSpec([
       spec.requirements[0]!,
-      requirement({ id: "went-to-mit", rule: { kind: "school", values: ["MIT"] } }),
+      requirement({
+        id: "went-to-mit",
+        rule: { kind: "school", values: ["MIT"] },
+      }),
     ]);
 
     const results = evaluateSourcingChecklist(

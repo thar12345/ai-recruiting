@@ -15,7 +15,7 @@
  * key is additionally established by official Search response examples; it
  * was present in this synthetic fixture before PRO-269.
  * `packages/application/src/sourcing-run-normalizer.ts` reads exactly this
- * shape (`profileJson.schemaVersion: 3`).
+ * shape (`profileJson.schemaVersion: 4` since S1, PRO-300).
  */
 export const syntheticSourcingSearchRow = Object.freeze({
   basic_profile: Object.freeze({

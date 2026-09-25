@@ -488,7 +488,11 @@ export function scoreSourcingRunRows(
   });
 
   const scoredRows = rows.map((row) => {
-    const signalScores = scoreSourcingSignalsForRow(spec, row.profileJson, asOf);
+    const signalScores = scoreSourcingSignalsForRow(
+      spec,
+      row.profileJson,
+      asOf,
+    );
     return Object.freeze({
       matchScore: matchScoreFromSignalScores(signalScores),
       providerRank: row.providerRank,

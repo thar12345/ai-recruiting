@@ -428,7 +428,9 @@ function regroundedChecklistRule(
   if (rule.kind === "group") {
     return {
       ...rule,
-      rules: rule.rules.map((child) => regroundedChecklistRule(child, grounded)),
+      rules: rule.rules.map((child) =>
+        regroundedChecklistRule(child, grounded),
+      ),
     };
   }
   if (rule.kind !== "employer") return rule;
