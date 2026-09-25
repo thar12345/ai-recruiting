@@ -657,6 +657,161 @@ describe("running a sourcing chat turn", () => {
   });
 });
 
+describe("checklist envelopes (S1, PRO-300)", () => {
+  const validChecklistSpec = Object.freeze({
+    kind: "checklist" as const,
+    schemaVersion: 1 as const,
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include" as const,
+        radiusKm: null,
+        values: Object.freeze(["SDR", "BDR"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable" as const,
+    requirements: Object.freeze([
+      Object.freeze({
+        id: "worked-at-ramp",
+        label: "Worked at Ramp",
+        rule: Object.freeze({
+          kind: "employer" as const,
+          quantifier: "any" as const,
+          companyIds: Object.freeze([101]),
+          values: Object.freeze(["Ramp"]),
+        }),
+        allowance: Object.freeze({ min: null, max: null }),
+        origin: "agent" as const,
+      }),
+    ]),
+    definitions: Object.freeze([]) as readonly never[],
+    notes: Object.freeze({ assumptions: Object.freeze([]), answers: Object.freeze([]) }),
+  });
+
+  it("completes a checklist envelope whose employer id is already known from the base spec", async () => {
+    const database = port({
+      claimSourcingChatTurn: vi.fn().mockResolvedValue({
+        claim: claim({
+          baseSpec: {
+            filters: [
+              {
+                companyIds: [101],
+                field: "current_company",
+                max: null,
+                min: null,
+                mode: "include",
+                radiusKm: null,
+                values: ["Ramp"],
+              },
+            ],
+            ranking: [],
+            sort: "stable",
+          },
+        }),
+        outcome: "claimed",
+      }),
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(validChecklistSpec, ["Reused the known Ramp id."])),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          kind: "checklist",
+          requirements: [
+            expect.objectContaining({
+              id: "worked-at-ramp",
+              rule: expect.objectContaining({ companyIds: [101], values: ["Ramp"] }),
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("refuses spec_company_ungrounded when a requirement's employer id is neither in the base spec nor grounded this turn", async () => {
+    const database = port();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(validChecklistSpec)),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "sourcing_chat_output_invalid",
+        errorDetail: expect.objectContaining({ reason: "spec_company_ungrounded" }),
+      }),
+    );
+  });
+
+  it("refuses spec_schema_invalid when a checklist ranking preference is a judgement criterion", async () => {
+    const specWithJudgementPreference = {
+      ...validChecklistSpec,
+      requirements: [],
+      ranking: [
+        {
+          companyIds: null,
+          kind: "judgement",
+          max: null,
+          min: null,
+          signal: null,
+          text: "Seems ambitious",
+          values: null,
+          weight: "medium",
+        },
+      ],
+    };
+    const database = port();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(specWithJudgementPreference)),
+      {
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "sourcing_chat_output_invalid",
+        errorDetail: expect.objectContaining({ reason: "spec_schema_invalid" }),
+      }),
+    );
+  });
+});
+
 describe("the resolve tool's grounding check (F8, PRO-258)", () => {
   const specWithToolGroundedId = Object.freeze({
     filters: Object.freeze([

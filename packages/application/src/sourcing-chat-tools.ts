@@ -52,11 +52,13 @@ import {
   sourcingChatToolMaximumQueriesPerTurn,
   sourcingChatToolMaximumWebSearchesPerTurn,
   isCanonicalWireLiteral,
+  isSourcingChecklistSpec,
   sourcingExplorableFieldKeys,
   sourcingSearchSpecSchema,
   type SourcingChatTurnPreview,
   type SourcingChatTurnPreviewSample,
   type SourcingChatWebSource,
+  type SourcingChecklistRule,
   type SourcingResolveKind,
   type SourcingSearchSpec,
 } from "@provena/contracts";
@@ -283,6 +285,29 @@ function withoutUngroundableNames<T extends Readonly<{ name: string }>>(
   return Object.freeze({ droppedCount, kept: Object.freeze(kept) });
 }
 
+/**
+ * S1 (PRO-300): a checklist requirement's rule tree can nest an `employer`
+ * predicate inside `and`/`or`/`not` groups; every function below that walks
+ * a spec's `filters`/`ranking` for company ids also walks every requirement's
+ * rule tree through this one recursive traversal, so the grounding rule
+ * covers a requirement's employer condition exactly as it covers a legacy
+ * filter or a `company_set`/`named_company_experience` preference (the
+ * latter two are already covered for free: a checklist's `ranking` array
+ * reuses the identical criterion shape a legacy spec's does).
+ */
+function walkSourcingChecklistRuleEmployerPredicates(
+  rule: SourcingChecklistRule,
+  visit: (companyIds: readonly number[], values: readonly string[]) => void,
+): void {
+  if (rule.kind === "group") {
+    for (const child of rule.rules) {
+      walkSourcingChecklistRuleEmployerPredicates(child, visit);
+    }
+    return;
+  }
+  if (rule.kind === "employer") visit(rule.companyIds, rule.values);
+}
+
 /** Every non-null `companyIds` entry across a spec's filters and ranking
  * criteria. Shared by the final-spec grounding check in
  * `runSourcingChatTurn` and the `preview_people` grounding guard below, since
@@ -301,6 +326,16 @@ export function knownSourcingSpecCompanyIds(
     if (criterion.companyIds === null) continue;
     for (const id of criterion.companyIds) ids.add(id);
   }
+  if (isSourcingChecklistSpec(spec)) {
+    for (const requirement of spec.requirements) {
+      walkSourcingChecklistRuleEmployerPredicates(
+        requirement.rule,
+        (companyIds) => {
+          for (const id of companyIds) ids.add(id);
+        },
+      );
+    }
+  }
   return ids;
 }
 
@@ -310,6 +345,19 @@ export function knownSourcingSpecCompanyIds(
  * returned (F8, PRO-258): a named company neither source confirms becomes a
  * judgement criterion and a stated assumption instead of a fabricated id.
  */
+function everyChecklistRuleEmployerIdKnown(
+  rule: SourcingChecklistRule,
+  known: ReadonlySet<number>,
+): boolean {
+  if (rule.kind === "group") {
+    return rule.rules.every((child) =>
+      everyChecklistRuleEmployerIdKnown(child, known),
+    );
+  }
+  if (rule.kind !== "employer") return true;
+  return rule.companyIds.every((id) => known.has(id));
+}
+
 export function everySourcingSpecCompanyIdKnown(
   spec: SourcingSearchSpec,
   known: ReadonlySet<number>,
@@ -320,10 +368,15 @@ export function everySourcingSpecCompanyIdKnown(
       filter.companyIds.every((id) => known.has(id)),
   );
   if (!filtersKnown) return false;
-  return spec.ranking.every(
+  const rankingKnown = spec.ranking.every(
     (criterion) =>
       criterion.companyIds === null ||
       criterion.companyIds.every((id) => known.has(id)),
+  );
+  if (!rankingKnown) return false;
+  if (!isSourcingChecklistSpec(spec)) return true;
+  return spec.requirements.every((requirement) =>
+    everyChecklistRuleEmployerIdKnown(requirement.rule, known),
   );
 }
 
@@ -351,6 +404,11 @@ export function ungroundedSourcingSpecCompanyIds(
   };
   for (const filter of spec.filters) collect(filter.companyIds);
   for (const criterion of spec.ranking) collect(criterion.companyIds);
+  if (isSourcingChecklistSpec(spec)) {
+    for (const requirement of spec.requirements) {
+      walkSourcingChecklistRuleEmployerPredicates(requirement.rule, collect);
+    }
+  }
   return Object.freeze(ungrounded.slice(0, maximumReportedIds));
 }
 
@@ -363,6 +421,26 @@ export function ungroundedSourcingSpecCompanyIds(
  * the base spec (not freshly grounded this turn) keeps whatever value the
  * model carried over unchanged.
  */
+function regroundedChecklistRule(
+  rule: SourcingChecklistRule,
+  grounded: ReadonlyMap<number, string>,
+): SourcingChecklistRule {
+  if (rule.kind === "group") {
+    return {
+      ...rule,
+      rules: rule.rules.map((child) => regroundedChecklistRule(child, grounded)),
+    };
+  }
+  if (rule.kind !== "employer") return rule;
+  return {
+    ...rule,
+    values: rule.values.map((value, index) => {
+      const id = rule.companyIds[index];
+      return id !== undefined && grounded.has(id) ? grounded.get(id)! : value;
+    }),
+  };
+}
+
 export function withGroundedSourcingSpecNames(
   spec: SourcingSearchSpec,
   grounded: ReadonlyMap<number, string>,
@@ -379,7 +457,7 @@ export function withGroundedSourcingSpecNames(
       return id !== undefined && grounded.has(id) ? grounded.get(id)! : value;
     });
   };
-  return {
+  const withRewrittenFiltersAndRanking = {
     ...spec,
     filters: spec.filters.map((filter) =>
       filter.companyIds === null
@@ -395,6 +473,16 @@ export function withGroundedSourcingSpecNames(
           },
     ),
   };
+  if (!isSourcingChecklistSpec(spec)) {
+    return withRewrittenFiltersAndRanking as SourcingSearchSpec;
+  }
+  return {
+    ...withRewrittenFiltersAndRanking,
+    requirements: spec.requirements.map((requirement) => ({
+      ...requirement,
+      rule: regroundedChecklistRule(requirement.rule, grounded),
+    })),
+  } as SourcingSearchSpec;
 }
 
 function baseSpecCompanyNames(
@@ -416,6 +504,11 @@ function baseSpecCompanyNames(
     collect(filter.companyIds, filter.values);
   for (const criterion of baseSpec.ranking) {
     collect(criterion.companyIds, criterion.values);
+  }
+  if (isSourcingChecklistSpec(baseSpec)) {
+    for (const requirement of baseSpec.requirements) {
+      walkSourcingChecklistRuleEmployerPredicates(requirement.rule, collect);
+    }
   }
   return known;
 }
@@ -461,6 +554,50 @@ function filledSourcingSpecCompanyNameArray(
   return changed ? next : value;
 }
 
+/** S1 (PRO-300): the same fill, recursively, over a checklist requirement's
+ * `rule` tree -- a raw `group` node's `rules` array is walked the same way
+ * `filters`/`ranking` arrays are; a raw predicate node is handed straight to
+ * `filledSourcingSpecCompanyNameItem`, which already no-ops on anything
+ * without a `companyIds` array (every predicate kind but `employer`). */
+function filledSourcingChecklistRule(
+  rule: unknown,
+  known: ReadonlyMap<number, string>,
+): unknown {
+  if (rule === null || typeof rule !== "object" || Array.isArray(rule)) {
+    return rule;
+  }
+  const record = rule as Record<string, unknown>;
+  if (record.kind === "group" && Array.isArray(record.rules)) {
+    let changed = false;
+    const rules = record.rules.map((child) => {
+      const filled = filledSourcingChecklistRule(child, known);
+      if (filled !== child) changed = true;
+      return filled;
+    });
+    return changed ? { ...record, rules } : rule;
+  }
+  return filledSourcingSpecCompanyNameItem(rule, known);
+}
+
+function filledSourcingSpecRequirementsArray(
+  value: unknown,
+  known: ReadonlyMap<number, string>,
+): unknown {
+  if (!Array.isArray(value)) return value;
+  let changed = false;
+  const next = value.map((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      return item;
+    }
+    const record = item as Record<string, unknown>;
+    const filledRule = filledSourcingChecklistRule(record.rule, known);
+    if (filledRule === record.rule) return item;
+    changed = true;
+    return { ...record, rule: filledRule };
+  });
+  return changed ? next : value;
+}
+
 /**
  * The model-facing structured-output schema (strict mode) makes every field
  * nullable, so a grounded `companyIds` entry with `values: null` (or
@@ -497,8 +634,25 @@ export function fillGroundedSourcingSpecCompanyNames(
   const record = spec as Record<string, unknown>;
   const filters = filledSourcingSpecCompanyNameArray(record.filters, known);
   const ranking = filledSourcingSpecCompanyNameArray(record.ranking, known);
-  if (filters === record.filters && ranking === record.ranking) return spec;
-  return { ...record, filters, ranking };
+  // A legacy spec never carries `requirements` at all; adding it as an own
+  // `undefined`-valued key below would make the object fail the legacy
+  // union member's `.strict()` check as an unrecognized key, so it is only
+  // ever added back when the raw object already declared it (a checklist
+  // candidate).
+  const hasRequirements = "requirements" in record;
+  const requirements = hasRequirements
+    ? filledSourcingSpecRequirementsArray(record.requirements, known)
+    : undefined;
+  if (
+    filters === record.filters &&
+    ranking === record.ranking &&
+    (!hasRequirements || requirements === record.requirements)
+  ) {
+    return spec;
+  }
+  return hasRequirements
+    ? { ...record, filters, ranking, requirements }
+    : { ...record, filters, ranking };
 }
 
 function toStoredPreviewSample(
