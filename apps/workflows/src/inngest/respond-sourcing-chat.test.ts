@@ -181,7 +181,11 @@ describe("respond-sourcing-chat-v1", () => {
       claimToken: ids.claim,
       errorCode: "sourcing_chat_output_invalid",
       errorDetail: {
-        issues: [{ code: "invalid_value", path: "sort" }],
+        // S1 (PRO-300): the spec schema is now a union of the legacy and
+        // checklist shapes, so a spec matching neither reports one
+        // `invalid_union` issue at the root rather than the legacy shape's
+        // own flattened issue.
+        issues: [{ code: "invalid_union", path: "(root)" }],
         reason: "spec_schema_invalid",
       },
       jobId: ids.job,
