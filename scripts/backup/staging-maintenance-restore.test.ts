@@ -12,10 +12,12 @@ import path from "node:path";
 import test from "node:test";
 import { stagingFileRecord } from "./staging-maintenance-inventory.js";
 import {
+  restoreRoleCreationStatements,
   restoreRoleStatements,
   safeStagingArchivePath,
   stagingRestoreContainerArguments,
   stagingMigrationReplaySql,
+  stagingRestoreInitializationComplete,
   verifyRestoredStorageObjects,
   verifyStagingRestoreBundle,
 } from "./staging-maintenance-restore.js";
@@ -267,6 +269,34 @@ test("restores existing and quoted roles without dropping authoritative privileg
     restoreRoleStatements("CREATE ROLE x;\nALTER ROLE x PASSWORD 'secret';"),
   );
   assert.throws(() => restoreRoleStatements("-- empty"));
+});
+
+test("creates archive roles before restore and defers authoritative attributes", () => {
+  const sql =
+    'CREATE ROLE postgres;\nCREATE ROLE "quoted""role";\nALTER ROLE postgres WITH NOSUPERUSER;\nGRANT postgres TO supabase_admin;';
+  const initial = restoreRoleCreationStatements(sql);
+  assert.match(initial, /rolname='postgres'/);
+  assert.match(initial, /rolname='quoted"role'/);
+  assert.ok(!initial.includes("ALTER ROLE"));
+  assert.ok(!initial.includes("GRANT postgres"));
+  assert.throws(() =>
+    restoreRoleCreationStatements(
+      "CREATE ROLE x;\nALTER ROLE x PASSWORD 'secret';",
+    ),
+  );
+});
+
+test("waits for final PostgreSQL initialization rather than temporary readiness", () => {
+  assert.equal(
+    stagingRestoreInitializationComplete("database is ready"),
+    false,
+  );
+  assert.equal(
+    stagingRestoreInitializationComplete(
+      "PostgreSQL init process complete; ready for start up.\n",
+    ),
+    true,
+  );
 });
 
 test("restore container has no network, published port, mutable backup mount, or active cron", () => {

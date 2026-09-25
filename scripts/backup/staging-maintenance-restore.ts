@@ -67,6 +67,26 @@ export function restoreRoleStatements(sql: string): string {
   return result;
 }
 
+/** The archive can contain event triggers whose authoritative owner is a
+ * hosted NOSUPERUSER role. Create every referenced role before pg_restore,
+ * but defer the hosted attributes and memberships until object ownership has
+ * been restored. */
+export function restoreRoleCreationStatements(sql: string): string {
+  restoreRoleStatements(sql); // Validate the entire authoritative role dump.
+  const creates = sql.match(
+    /^CREATE ROLE ("(?:[^"\n]|"")+"|[a-zA-Z_][a-zA-Z0-9_$]*);$/gm,
+  );
+  assert.ok(creates !== null && creates.length > 0, "role inventory required");
+  return restoreRoleStatements(creates.join("\n"));
+}
+
+const initializationMarker =
+  "PostgreSQL init process complete; ready for start up.";
+
+export function stagingRestoreInitializationComplete(logs: string): boolean {
+  return logs.includes(initializationMarker);
+}
+
 /** Verify every referenced byte before Docker receives a read-only mount. */
 export async function verifyStagingRestoreBundle(
   root: string,
@@ -292,11 +312,10 @@ export async function verifyStagingMaintenanceRestore(
       try {
         // The entrypoint starts a temporary server while installing platform
         // schemas, then stops it. Wait until it execs the final postgres server.
-        assert.ok(
-          ["postgres", ".postgres-wrapp"].includes(
-            docker(["exec", name, "cat", "/proc/1/comm"]).trim(),
-          ),
-        );
+        // The image exposes its temporary initialization server to local psql.
+        // Do not mistake that server for the final one: wait for the entrypoint
+        // completion marker before issuing any restore command.
+        assert.ok(stagingRestoreInitializationComplete(docker(["logs", name])));
         sql("select 1;", "postgres", "supabase_admin");
         break;
       } catch {
@@ -313,11 +332,16 @@ export async function verifyStagingMaintenanceRestore(
     );
     administratorReady = true;
     sql(
-      restoreRoleStatements(
+      restoreRoleCreationStatements(
         await readFile(path.join(root, "database/roles.sql"), "utf8"),
       ),
       "postgres",
     );
+    // Supabase's hosted postgres role is intentionally NOSUPERUSER, but the
+    // source archive contains a platform event trigger owned by that role.
+    // PostgreSQL only permits a superuser event-trigger owner. Temporarily
+    // elevate the isolated role, then reapply every captured attribute below.
+    sql("alter role postgres superuser;", "postgres");
     sql(`create database ${database} template template0;`, "postgres");
     stage = "restore";
     docker([
@@ -334,6 +358,13 @@ export async function verifyStagingMaintenanceRestore(
       "--single-transaction",
       "/recovery/database/full.dump",
     ]);
+    stage = "roles_finalize";
+    sql(
+      restoreRoleStatements(
+        await readFile(path.join(root, "database/roles.sql"), "utf8"),
+      ),
+      "postgres",
+    );
     stage = "source_inventory";
     assert.deepEqual(
       await readStagingDatabaseInventory({ query }),
