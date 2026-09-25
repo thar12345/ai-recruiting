@@ -82,6 +82,7 @@ function claim(
     outputSchema: {},
     promptTemplate: "This prompt is a placeholder.",
     promptVersionId: ids.prompt,
+    reasoningEffort: "medium",
     recentTurns: Object.freeze([]),
     roleId: ids.role,
     roleTitle: "Founding Account Executive",

@@ -99,12 +99,14 @@ type ReplayInputItem =
   | ResponseOutputItem
   | Readonly<{ call_id: string; output: string; type: "function_call_output" }>;
 
+type SourcingChatOpenAIReasoningEffort = "high" | "low" | "medium" | "minimal";
+
 type SourcingChatOpenAIToolFreeRequest = Readonly<{
   input: string;
   instructions: string;
   max_output_tokens: 6_000;
   model: string;
-  reasoning: Readonly<{ effort: "low" }>;
+  reasoning: Readonly<{ effort: SourcingChatOpenAIReasoningEffort }>;
   store: false;
   stream: false;
   text: Readonly<{
@@ -151,7 +153,7 @@ type SourcingChatOpenAIToolRequest = Readonly<{
   max_tool_calls: number;
   model: string;
   parallel_tool_calls: true;
-  reasoning: Readonly<{ effort: "low" }>;
+  reasoning: Readonly<{ effort: SourcingChatOpenAIReasoningEffort }>;
   store: false;
   stream: false;
   text: Readonly<{
@@ -286,6 +288,15 @@ function textFormat(name: string, schema: Record<string, unknown>) {
  * limitation, not fixed here), so the prompt alone cannot teach it and this
  * per-turn catalog text is what does.
  */
+/** S1 (PRO-300): the active prompt row's own stored reasoning effort; an
+ * older prompt row that predates the column falls back to the effort every
+ * prior version sent literally. */
+function reasoningEffortOf(
+  request: SourcingChatAgentRequest,
+): SourcingChatOpenAIReasoningEffort {
+  return request.reasoningEffort ?? "low";
+}
+
 function chatInput(request: SourcingChatAgentRequest): string {
   const roleBrain = request.sources
     .filter((line) => line.kind === "role_brain")
@@ -389,7 +400,7 @@ export function createOpenAISourcingChatAgentFromSender(
               instructions: request.promptTemplate,
               max_output_tokens: 6_000,
               model: request.model,
-              reasoning: { effort: "low" },
+              reasoning: { effort: reasoningEffortOf(request) },
               store: false,
               stream: false,
               text: textFormatValue,
@@ -495,7 +506,7 @@ export function createOpenAISourcingChatAgentFromSender(
               max_tool_calls: roundMaxToolCalls,
               model: request.model,
               parallel_tool_calls: true,
-              reasoning: { effort: "low" },
+              reasoning: { effort: reasoningEffortOf(request) },
               store: false,
               stream: false,
               text: textFormatValue,

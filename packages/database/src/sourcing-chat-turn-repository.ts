@@ -92,6 +92,22 @@ function readNullableUuid(value: unknown): string | null | undefined {
   return readUuid(value) ?? undefined;
 }
 
+const reasoningEfforts: ReadonlySet<string> = new Set([
+  "high",
+  "low",
+  "medium",
+  "minimal",
+]);
+
+function readReasoningEffort(
+  value: unknown,
+): "high" | "low" | "medium" | "minimal" | null | undefined {
+  if (value === null) return null;
+  return typeof value === "string" && reasoningEfforts.has(value)
+    ? (value as "high" | "low" | "medium" | "minimal")
+    : undefined;
+}
+
 function readTimestamp(value: unknown): Date | null | undefined {
   if (value === null) return null;
   if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
@@ -193,6 +209,7 @@ const claimKeys = [
   "outputSchema",
   "promptTemplate",
   "promptVersionId",
+  "reasoningEffort",
   "recentTurnsJson",
   "roleId",
   "roleTitle",
@@ -265,6 +282,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
   const promptVersionId = readUuid(first.promptVersionId);
   const strategyId = readNullableUuid(first.strategyId);
   const baseVersionId = readNullableUuid(first.baseVersionId);
+  const reasoningEffort = readReasoningEffort(first.reasoningEffort);
   if (
     jobId === null ||
     turnId === null ||
@@ -275,6 +293,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     promptVersionId === null ||
     strategyId === undefined ||
     baseVersionId === undefined ||
+    reasoningEffort === undefined ||
     typeof first.memberMessage !== "string" ||
     first.memberMessage === "" ||
     typeof first.model !== "string" ||
@@ -282,7 +301,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     typeof first.promptTemplate !== "string" ||
     first.promptTemplate === "" ||
     !isRecord(first.outputSchema) ||
-    first.schemaVersion !== 2 ||
+    first.schemaVersion !== 3 ||
     typeof first.roleTitle !== "string" ||
     typeof first.companyName !== "string"
   ) {
@@ -305,7 +324,8 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
       row.model !== first.model ||
       row.promptTemplate !== first.promptTemplate ||
       row.memberMessage !== first.memberMessage ||
-      row.schemaVersion !== 2
+      row.reasoningEffort !== first.reasoningEffort ||
+      row.schemaVersion !== 3
     ) {
       throw new Error("Invalid sourcing chat turn claim result.");
     }
@@ -343,10 +363,11 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     outputSchema: first.outputSchema,
     promptTemplate: first.promptTemplate,
     promptVersionId,
+    reasoningEffort,
     recentTurns,
     roleId,
     roleTitle: first.roleTitle,
-    schemaVersion: 2,
+    schemaVersion: 3,
     sources: Object.freeze(sources),
     strategyId,
     turnId,
@@ -563,6 +584,7 @@ export function createSourcingChatTurnRepository(
             prompt_version_id as "promptVersionId", model,
             prompt_template as "promptTemplate",
             output_schema_json as "outputSchema",
+            reasoning_effort as "reasoningEffort",
             schema_version as "schemaVersion",
             recent_turns_json as "recentTurnsJson",
             source_kind as "sourceKind", source_ordinal as "sourceOrdinal",

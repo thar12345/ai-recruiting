@@ -294,6 +294,9 @@ export type SourcingChatTurnClaim = Readonly<{
   promptVersionId: string;
   /** Up to ten succeeded turns before this one, oldest first. */
   recentTurns: readonly SourcingChatRecentTurn[];
+  /** The active prompt row's stored reasoning effort (S1, PRO-300); null for
+   * an older prompt row that predates the column. */
+  reasoningEffort: "high" | "low" | "medium" | "minimal" | null;
   roleId: string;
   roleTitle: string;
   schemaVersion: number;
@@ -599,6 +602,9 @@ export type SourcingChatAgentRequest = Readonly<{
   outputSchema: unknown;
   promptTemplate: string;
   recentTurns: readonly SourcingChatRecentTurn[];
+  /** The active prompt row's stored reasoning effort (S1, PRO-300); null for
+   * an older prompt row that predates the column. */
+  reasoningEffort: "high" | "low" | "medium" | "minimal" | null;
   roleTitle: string;
   schemaVersion: number;
   sources: readonly SourcingChatTurnSourceLine[];
@@ -804,6 +810,7 @@ export async function runSourcingChatTurn(
       outputSchema: claim.outputSchema,
       promptTemplate: claim.promptTemplate,
       recentTurns: claim.recentTurns,
+      reasoningEffort: claim.reasoningEffort,
       roleTitle: claim.roleTitle,
       schemaVersion: claim.schemaVersion,
       sources: claim.sources,

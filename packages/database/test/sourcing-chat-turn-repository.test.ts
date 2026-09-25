@@ -61,10 +61,11 @@ const claimedRowBase = {
   outputSchema: {},
   promptTemplate: "This prompt is a placeholder.",
   promptVersionId: ids.prompt,
+  reasoningEffort: "medium",
   recentTurnsJson: [],
   roleId: ids.role,
   roleTitle: "Founding Account Executive",
-  schemaVersion: 2,
+  schemaVersion: 3,
   strategyId: null,
   turnId: ids.turn,
 };
