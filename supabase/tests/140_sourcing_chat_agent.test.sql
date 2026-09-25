@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(24);
+select plan(25);
 
 select ok(
   exists (
@@ -336,6 +336,12 @@ select is(
   (select claimed.schema_version::text from first_turn_claim as claimed limit 1),
   '3',
   'the claim reports schema version 3'
+);
+
+select is(
+  (select claimed.reasoning_effort from first_turn_claim as claimed limit 1),
+  'medium',
+  'the claim carries prompt v9''s reasoning effort'
 );
 
 select is(
