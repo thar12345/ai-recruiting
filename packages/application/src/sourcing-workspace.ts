@@ -16,13 +16,18 @@
  */
 
 import {
+  isSourcingChecklistSpec,
   sourcingChatTurnPreviewSchema,
   sourcingChatWebSourcesSchema,
+  sourcingChecklistDefaultAllowance,
   sourcingRunFailureCodes,
   sourcingRunStatuses,
+  sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
   type SourcingChatTurnPreview,
   type SourcingChatWebSource,
+  type SourcingChecklistRequirement,
+  type SourcingChecklistRule,
   type SourcingRunFailureCode,
   type SourcingRunStatus,
   type SourcingSearchSpec,
@@ -512,16 +517,40 @@ export async function loadSourcingWorkspace(
   }
 }
 
+const requirementChipPrefix = "requirement|";
+const preferenceChipPrefix = "preference|";
+
 export type RemoveSourcingSearchChipResult =
   | Readonly<{
+      kind: "filter";
       ok: true;
       removedChip: SourcingSearchChip;
+      spec: SourcingSearchSpec;
+    }>
+  | Readonly<{
+      kind: "requirement";
+      ok: true;
+      removedRequirement: Readonly<{ id: string; label: string }>;
+      spec: SourcingSearchSpec;
+    }>
+  | Readonly<{
+      kind: "preference";
+      ok: true;
+      removedPreference: Readonly<{ key: string; label: string }>;
       spec: SourcingSearchSpec;
     }>
   | Readonly<{
       error: Readonly<{ code: "filter_not_found"; kind: "not_found" }>;
       ok: false;
     }>;
+
+const chipNotFound = Object.freeze({
+  error: Object.freeze({
+    code: "filter_not_found" as const,
+    kind: "not_found" as const,
+  }),
+  ok: false as const,
+});
 
 /**
  * Drop one chip's value from the spec that produced it, in pure code. A
@@ -533,22 +562,65 @@ export type RemoveSourcingSearchChipResult =
  * `describeSourcingSearchChips` and stable across a spec's own history, which
  * is what lets a browser hold a key across a round trip without knowing the
  * compiler's internals.
+ *
+ * S1 (PRO-300): a checklist spec's Requirements and Preferences sections also
+ * remove by chip key, under the reserved `requirement|<id>` and
+ * `preference|<criterionKey>` prefixes -- neither is a filter, so neither
+ * touches `describeSourcingSearchChips`. A checklist with every requirement
+ * removed is still a valid spec (the schema puts no floor on `requirements`,
+ * only on `filters`, the recall-safe pool).
  */
 export function removeSourcingSearchChip(
   spec: SourcingSearchSpec,
   chipKey: string,
 ): RemoveSourcingSearchChipResult {
-  const chips = describeSourcingSearchChips(spec);
-  const target = chips.find((chip) => chip.key === chipKey);
-  if (target === undefined) {
+  if (chipKey.startsWith(requirementChipPrefix)) {
+    if (!isSourcingChecklistSpec(spec)) return chipNotFound;
+    const id = chipKey.slice(requirementChipPrefix.length);
+    const target = spec.requirements.find((requirement) => requirement.id === id);
+    if (target === undefined) return chipNotFound;
     return Object.freeze({
-      error: Object.freeze({
-        code: "filter_not_found" as const,
-        kind: "not_found" as const,
-      }),
-      ok: false,
+      kind: "requirement" as const,
+      ok: true as const,
+      removedRequirement: Object.freeze({ id: target.id, label: target.label }),
+      spec: Object.freeze({
+        ...spec,
+        requirements: Object.freeze(
+          spec.requirements.filter((requirement) => requirement.id !== id),
+        ),
+      }) as SourcingSearchSpec,
     });
   }
+
+  if (chipKey.startsWith(preferenceChipPrefix)) {
+    if (!isSourcingChecklistSpec(spec)) return chipNotFound;
+    const criterionKey = chipKey.slice(preferenceChipPrefix.length);
+    const target = spec.ranking.find(
+      (criterion) => sourcingSearchCriterionKey(criterion) === criterionKey,
+    );
+    if (target === undefined) return chipNotFound;
+    const label =
+      target.kind === "signal"
+        ? fieldLabel(target.signal ?? "")
+        : (target.text ?? "");
+    return Object.freeze({
+      kind: "preference" as const,
+      ok: true as const,
+      removedPreference: Object.freeze({ key: criterionKey, label }),
+      spec: Object.freeze({
+        ...spec,
+        ranking: Object.freeze(
+          spec.ranking.filter(
+            (criterion) => sourcingSearchCriterionKey(criterion) !== criterionKey,
+          ),
+        ),
+      }) as SourcingSearchSpec,
+    });
+  }
+
+  const chips = describeSourcingSearchChips(spec);
+  const target = chips.find((chip) => chip.key === chipKey);
+  if (target === undefined) return chipNotFound;
 
   const filters = spec.filters.flatMap((filter) => {
     if (filter.field !== target.field || filter.mode !== target.mode) {
@@ -583,7 +655,8 @@ export function removeSourcingSearchChip(
   });
 
   return Object.freeze({
-    ok: true,
+    kind: "filter" as const,
+    ok: true as const,
     removedChip: target,
     spec: Object.freeze({
       ...spec,
@@ -596,10 +669,111 @@ function fieldLabel(field: string): string {
   return field.replaceAll("_", " ");
 }
 
+function renderRankingText(ranking: SourcingSearchSpec["ranking"]): string {
+  if (ranking.length === 0) return "No ranking criteria yet.";
+  return ranking
+    .map((criterion) => {
+      if (criterion.kind !== "signal") {
+        return `${criterion.text ?? ""} (${criterion.weight})`;
+      }
+      const label = fieldLabel(criterion.signal ?? "");
+      const params: string[] = [];
+      if (criterion.values !== null && criterion.values.length > 0) {
+        params.push(criterion.values.join(", "));
+      }
+      if (criterion.min !== null || criterion.max !== null) {
+        if (criterion.min !== null && criterion.max !== null) {
+          params.push(`${String(criterion.min)}-${String(criterion.max)}y`);
+        } else if (criterion.min !== null) {
+          params.push(`at least ${String(criterion.min)}y`);
+        } else {
+          params.push(`at most ${String(criterion.max)}y`);
+        }
+      }
+      const paramText = params.length > 0 ? `: ${params.join(", ")}` : "";
+      return `${label}${paramText} (${criterion.weight})`;
+    })
+    .join("; ");
+}
+
+/** S1 (PRO-300): plain-text rendering of one requirement's rule tree, for
+ * `renderSourcingStrategyText`'s stored audit text -- not UI copy. */
+function describeChecklistRule(rule: SourcingChecklistRule): string {
+  if (rule.kind === "group") {
+    const parts = rule.rules.map(describeChecklistRule);
+    if (rule.op === "not") return `not (${parts[0] ?? ""})`;
+    return parts.join(rule.op === "and" ? " and " : " or ");
+  }
+  switch (rule.kind) {
+    case "employer": {
+      const scope =
+        rule.quantifier === "current"
+          ? "currently at"
+          : rule.quantifier === "past"
+            ? "previously at"
+            : "at";
+      return `worked ${scope} ${rule.values.join(" or ")}`;
+    }
+    case "role_tenure_months":
+      return describeBound("months in current role", rule.min, rule.max);
+    case "company_tenure_months":
+      return describeBound("months at current company", rule.min, rule.max);
+    case "years_of_experience":
+      return describeBound("years of experience", rule.min, rule.max);
+    case "promotion_count":
+      return describeBound("promotions", rule.min, rule.max);
+    case "title_held":
+      return `held title ${rule.values.join(" or ")} (${rule.scope})`;
+    case "school":
+      return `attended ${rule.values.join(" or ")}`;
+  }
+}
+
+function describeBound(
+  label: string,
+  min: number | null,
+  max: number | null,
+): string {
+  if (min !== null && max !== null) {
+    return `${String(min)}-${String(max)} ${label}`;
+  }
+  if (min !== null) return `at least ${String(min)} ${label}`;
+  return `at most ${String(max)} ${label}`;
+}
+
+function describeRequirementAllowance(
+  requirement: SourcingChecklistRequirement,
+): string {
+  const defaults = sourcingChecklistDefaultAllowance(requirement.rule);
+  const min = requirement.allowance.min ?? defaults.min;
+  const max = requirement.allowance.max ?? defaults.max;
+  const parts: string[] = [];
+  if (min !== null) parts.push(`-${String(min)}mo`);
+  if (max !== null) parts.push(`+${String(max)}mo`);
+  return parts.length === 0 ? "" : ` (±${parts.join("/")})`;
+}
+
+function renderRequirementsText(
+  requirements: readonly SourcingChecklistRequirement[],
+): string {
+  if (requirements.length === 0) return "No requirements yet.";
+  return requirements
+    .map(
+      (requirement) =>
+        `${requirement.label}: ${describeChecklistRule(requirement.rule)}${describeRequirementAllowance(requirement)}`,
+    )
+    .join("; ");
+}
+
 /**
  * Stored audit and agent-facing text, not UI copy: `en.json` renders chips
  * for the Member. This is what a redraft or a review of `app.strategy_versions`
  * reads without joining back to the compiler.
+ *
+ * A checklist spec's pool is still `filtersDisplayText` (it uses the same
+ * filter shape as a legacy spec's), but `criteriaDisplayText` becomes
+ * "Requirements: …; Preferences: …" rather than only the ranking criteria,
+ * since the stored audit has room for exactly two text columns.
  */
 export function renderSourcingStrategyText(
   spec: SourcingSearchSpec,
@@ -630,34 +804,9 @@ export function renderSourcingStrategyText(
           })
           .join("; ");
 
-  const criteriaDisplayText =
-    spec.ranking.length === 0
-      ? "No ranking criteria yet."
-      : spec.ranking
-          .map((criterion) => {
-            if (criterion.kind !== "signal") {
-              return `${criterion.text ?? ""} (${criterion.weight})`;
-            }
-            const label = fieldLabel(criterion.signal ?? "");
-            const params: string[] = [];
-            if (criterion.values !== null && criterion.values.length > 0) {
-              params.push(criterion.values.join(", "));
-            }
-            if (criterion.min !== null || criterion.max !== null) {
-              if (criterion.min !== null && criterion.max !== null) {
-                params.push(
-                  `${String(criterion.min)}-${String(criterion.max)}y`,
-                );
-              } else if (criterion.min !== null) {
-                params.push(`at least ${String(criterion.min)}y`);
-              } else {
-                params.push(`at most ${String(criterion.max)}y`);
-              }
-            }
-            const paramText = params.length > 0 ? `: ${params.join(", ")}` : "";
-            return `${label}${paramText} (${criterion.weight})`;
-          })
-          .join("; ");
+  const criteriaDisplayText = isSourcingChecklistSpec(spec)
+    ? `Requirements: ${renderRequirementsText(spec.requirements)}; Preferences: ${renderRankingText(spec.ranking)}`
+    : renderRankingText(spec.ranking);
 
   return Object.freeze({ criteriaDisplayText, filtersDisplayText });
 }
@@ -762,7 +911,12 @@ export async function removeSourcingStrategyFilter(
   }
 
   const texts = renderSourcingStrategyText(parsed.data);
-  const changeReason = describeRemovedChip(removed.removedChip);
+  const changeReason =
+    removed.kind === "filter"
+      ? describeRemovedChip(removed.removedChip)
+      : removed.kind === "requirement"
+        ? `Removed requirement: ${removed.removedRequirement.label}`
+        : `Removed preference: ${removed.removedPreference.label}`;
 
   const result = await port.saveSourcingStrategyEdit({
     actorAuthUserId: command.actorAuthUserId,

@@ -367,6 +367,89 @@ describe("removeSourcingSearchChip", () => {
       }),
     );
   });
+
+  it("removes a checklist requirement by requirement|<id>, leaving it still valid with none left", () => {
+    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      kind: "checklist",
+      schemaVersion: 1,
+      filters: specWithTwoTitles.filters,
+      ranking: [],
+      sort: "stable",
+      requirements: [
+        {
+          id: "worked-at-ramp",
+          label: "Worked at Ramp",
+          rule: {
+            kind: "employer",
+            quantifier: "any",
+            companyIds: [4242],
+            values: ["Ramp"],
+          },
+          allowance: { min: null, max: null },
+          origin: "agent",
+        },
+      ],
+      definitions: [],
+      notes: { assumptions: [], answers: [] },
+    });
+
+    const result = removeSourcingSearchChip(checklist, "requirement|worked-at-ramp");
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.kind).toBe("requirement");
+    if (result.kind !== "requirement") throw new Error("unreachable");
+    expect(result.removedRequirement).toEqual({
+      id: "worked-at-ramp",
+      label: "Worked at Ramp",
+    });
+    // Still a valid checklist spec with zero requirements left.
+    const reparsed = sourcingSearchSpecSchema.safeParse(result.spec);
+    expect(reparsed.success).toBe(true);
+  });
+
+  it("removes a checklist preference by preference|<criterionKey>", () => {
+    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      kind: "checklist",
+      schemaVersion: 1,
+      filters: specWithTwoTitles.filters,
+      ranking: [
+        {
+          companyIds: null,
+          kind: "signal",
+          max: null,
+          min: null,
+          signal: "tenure_stability",
+          text: null,
+          values: null,
+          weight: "high",
+        },
+      ],
+      sort: "stable",
+      requirements: [],
+      definitions: [],
+      notes: { assumptions: [], answers: [] },
+    });
+
+    const result = removeSourcingSearchChip(
+      checklist,
+      "preference|signal|tenure_stability",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.kind).toBe("preference");
+    if (result.kind !== "preference") throw new Error("unreachable");
+    expect(result.spec.ranking).toEqual([]);
+  });
+
+  it("refuses requirement|<id> and preference|<key> chip keys against a legacy spec", () => {
+    expect(
+      removeSourcingSearchChip(specWithTwoTitles, "requirement|anything").ok,
+    ).toBe(false);
+    expect(
+      removeSourcingSearchChip(specWithTwoTitles, "preference|signal|company_set")
+        .ok,
+    ).toBe(false);
+  });
 });
 
 describe("renderSourcingStrategyText", () => {
@@ -466,6 +549,66 @@ describe("removeSourcingStrategyFilter", () => {
         filtersDisplayText: "current title includes Founding Account Executive",
       }),
     );
+  });
+
+  it("removes a checklist requirement chip and appends a version with an audited change reason", async () => {
+    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      kind: "checklist",
+      schemaVersion: 1,
+      filters: specWithTwoTitles.filters,
+      ranking: [],
+      sort: "stable",
+      requirements: [
+        {
+          id: "worked-at-ramp",
+          label: "Worked at Ramp",
+          rule: {
+            kind: "employer",
+            quantifier: "any",
+            companyIds: [4242],
+            values: ["Ramp"],
+          },
+          allowance: { min: null, max: null },
+          origin: "agent",
+        },
+      ],
+      definitions: [],
+      notes: { assumptions: [], answers: [] },
+    });
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }),
+      );
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(checklist)),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ chipKey: "requirement|worked-at-ramp" }),
+    );
+    expect(result.ok).toBe(true);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changeReason: "Removed requirement: Worked at Ramp",
+      }),
+    );
+    const savedSpec = save.mock.calls[0]?.[0].spec;
+    expect(savedSpec).toBeDefined();
+    if (savedSpec !== undefined && "kind" in savedSpec) {
+      expect(savedSpec.kind).toBe("checklist");
+      if (savedSpec.kind === "checklist") {
+        expect(savedSpec.requirements).toEqual([]);
+      }
+    }
   });
 
   it("refuses without saving when the version pointer is stale", async () => {
