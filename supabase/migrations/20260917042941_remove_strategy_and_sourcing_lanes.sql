@@ -20,9 +20,9 @@ values ('20260917042941', '20260917042941', null);
 -- Strategy/Sourcing from a chat-driven design; this migration only deletes.
 
 -- ---------------------------------------------------------------------------
--- Step 1: delete lane rows from shared tables, in dependency order. The lane
--- triggers on those tables go first, because several of them refuse the very
--- deletes this step performs.
+-- Step 1: withdraw the lane guards and detach kept-table pointers before the
+-- lane-owned and baseline-shell tables are dropped below. Shared-table rows
+-- are deleted only after those referencing tables are gone.
 -- ---------------------------------------------------------------------------
 
 drop trigger if exists job_runs_protect_sourcing_identity on app.job_runs;
@@ -36,76 +36,17 @@ drop trigger if exists strategy_ai_runs_provenance_valid on app.ai_runs;
 drop trigger if exists strategy_ai_run_sources_immutable on app.ai_run_sources;
 drop trigger if exists strategy_agent_ai_run_sources_provenance_valid on app.ai_run_sources;
 drop trigger if exists strategy_ai_run_sources_provenance_valid on app.ai_run_sources;
+drop trigger if exists ai_run_sources_immutable on app.ai_run_sources;
 drop trigger if exists strategy_feedback_reviews_invalidate_on_feedback on app.feedback_events;
 drop trigger if exists feedback_events_strategy_edit_v1_validate on app.feedback_events;
 drop trigger if exists feedback_events_strategy_agent_aggregate_valid on app.feedback_events;
+drop trigger if exists feedback_events_immutable on app.feedback_events;
 drop trigger if exists outbox_events_protect_sourcing_identity on app.outbox_events;
 drop trigger if exists candidacies_terminal_sourcing_projection_fence on app.candidacies;
 drop trigger if exists idempotency_records_strategy_terminal on app.idempotency_records;
 drop trigger if exists idempotency_records_sourcing_terminal on app.idempotency_records;
 drop trigger if exists imports_candidate_run_link_check on app.imports;
 drop trigger if exists roles_ensure_strategy_root on app.roles;
-
-delete from app.outbox_events
-where event_type = any(array[
-  'provena/strategy.generate.requested.v1',
-  'provena/strategy-agent.respond.requested.v1',
-  'provena/strategy-expansion.generate.requested.v1',
-  'provena/strategy-feedback-review.generate.requested.v1',
-  'provena/sourcing-run.execute.requested.v1',
-  'provena/sourcing-run.enrich.requested.v1',
-  'provena/sourcing-result.evaluate.requested.v1',
-  'provena/candidate-import.execute.requested.v1'
-]::text[]);
-
-delete from app.ai_run_sources
-where ai_run_id in (
-  select id from app.ai_runs
-  where capability = any(array[
-    'strategy_generation',
-    'strategy_agent_response',
-    'strategy_expansion',
-    'strategy_feedback_review',
-    'candidate_scoring'
-  ]::text[])
-);
-
-delete from app.ai_runs
-where capability = any(array[
-  'strategy_generation',
-  'strategy_agent_response',
-  'strategy_expansion',
-  'strategy_feedback_review',
-  'candidate_scoring'
-]::text[]);
-
-delete from app.job_runs
-where job_type = any(array[
-  'generate-strategy-v1',
-  'respond-to-strategy-message-v1',
-  'generate-strategy-expansion-v1',
-  'generate-strategy-feedback-review-v1',
-  'execute-sourcing-run-v1',
-  'evaluate-sourcing-result-v1',
-  'enrich-sourcing-top-k-v1',
-  'execute-candidate-import-v1'
-]::text[]);
-
-delete from app.idempotency_records
-where scope like 'strategy%'
-  or scope like 'sourcing%'
-  or scope like 'candidate%import%'
-  or scope like 'company-cohort%'
-  or scope like 'employer-facts%'
-  or scope like 'signal-probe%'
-  or scope like 'role.activate_sourcing%';
-
-delete from app.feedback_events
-where kind = 'strategy_edit';
-
-delete from app.contact_safety_checks
-where phase = 'surface'
-  or overridden_check_id is not null;
 
 update app.candidacies set latest_evaluation_id = null
 where latest_evaluation_id is not null;
@@ -622,22 +563,6 @@ drop function if exists private.validate_strategy_message_sources cascade;
 drop function if exists private.validate_strategy_v2_version cascade;
 drop function if exists private.validate_strategy_v2_version_trigger cascade;
 
--- Prompt rows are immutable at runtime; the baseline trigger is suspended for
--- exactly this delete of the five capabilities that no longer exist. It runs
--- here, after the lane tables that referenced those rows are gone.
-alter table app.ai_prompt_versions
-  disable trigger ai_prompt_versions_immutable;
-delete from app.ai_prompt_versions
-where capability = any(array[
-  'strategy_generation',
-  'strategy_agent_response',
-  'strategy_expansion',
-  'strategy_feedback_review',
-  'candidate_scoring'
-]::text[]);
-alter table app.ai_prompt_versions
-  enable trigger ai_prompt_versions_immutable;
-
 -- Legacy copies the lane migrations kept under renamed identifiers.
 drop function if exists private.load_strategy_agent_input_pre_a5_04(uuid, uuid) cascade;
 drop function if exists private.load_strategy_generation_input_pre_a5_04(uuid, uuid) cascade;
@@ -670,6 +595,92 @@ drop table if exists app.strategy_approvals cascade;
 drop table if exists app.strategy_criteria cascade;
 drop table if exists app.strategy_versions cascade;
 drop table if exists app.strategies cascade;
+
+-- With every lane-owned reference removed, delete lane rows from shared
+-- tables in dependency order and restore the two generic immutability guards.
+delete from app.ai_run_sources
+where ai_run_id in (
+  select id from app.ai_runs
+  where capability = any(array[
+    'strategy_generation',
+    'strategy_agent_response',
+    'strategy_expansion',
+    'strategy_feedback_review',
+    'candidate_scoring'
+  ]::text[])
+);
+
+delete from app.ai_runs
+where capability = any(array[
+  'strategy_generation',
+  'strategy_agent_response',
+  'strategy_expansion',
+  'strategy_feedback_review',
+  'candidate_scoring'
+]::text[]);
+
+-- Prompt rows are immutable at runtime; suspend the baseline trigger for
+-- exactly this delete after every referencing lane row has been removed.
+alter table app.ai_prompt_versions
+  disable trigger ai_prompt_versions_immutable;
+delete from app.ai_prompt_versions
+where capability = any(array[
+  'strategy_generation',
+  'strategy_agent_response',
+  'strategy_expansion',
+  'strategy_feedback_review',
+  'candidate_scoring'
+]::text[]);
+alter table app.ai_prompt_versions
+  enable trigger ai_prompt_versions_immutable;
+
+delete from app.job_runs
+where job_type = any(array[
+  'generate-strategy-v1',
+  'respond-to-strategy-message-v1',
+  'generate-strategy-expansion-v1',
+  'generate-strategy-feedback-review-v1',
+  'execute-sourcing-run-v1',
+  'evaluate-sourcing-result-v1',
+  'enrich-sourcing-top-k-v1',
+  'execute-candidate-import-v1'
+]::text[]);
+
+delete from app.outbox_events
+where event_type = any(array[
+  'provena/strategy.generate.requested.v1',
+  'provena/strategy-agent.respond.requested.v1',
+  'provena/strategy-expansion.generate.requested.v1',
+  'provena/strategy-feedback-review.generate.requested.v1',
+  'provena/sourcing-run.execute.requested.v1',
+  'provena/sourcing-run.enrich.requested.v1',
+  'provena/sourcing-result.evaluate.requested.v1',
+  'provena/candidate-import.execute.requested.v1'
+]::text[]);
+
+delete from app.idempotency_records
+where scope like 'strategy%'
+  or scope like 'sourcing%'
+  or scope like 'candidate%import%'
+  or scope like 'company-cohort%'
+  or scope like 'employer-facts%'
+  or scope like 'signal-probe%'
+  or scope like 'role.activate_sourcing%';
+
+delete from app.feedback_events
+where kind = 'strategy_edit';
+
+delete from app.contact_safety_checks
+where phase = 'surface'
+  or overridden_check_id is not null;
+
+create trigger ai_run_sources_immutable
+before update or delete on app.ai_run_sources
+for each row execute function private.reject_immutable_product_row();
+
+create trigger feedback_events_immutable
+before update or delete on app.feedback_events
+for each row execute function private.reject_immutable_product_row();
 
 create table app.strategies (
   id uuid not null default pg_catalog.gen_random_uuid(),

@@ -87,6 +87,33 @@ export function stagingRestoreInitializationComplete(logs: string): boolean {
   return logs.includes(initializationMarker);
 }
 
+type StagingRestoreInventoryRole = "provena_migrator" | undefined;
+
+/** The restore verifier invokes psql separately for every inventory query, so
+ * carry the inventory reader's reviewed role scope into the next SELECT
+ * explicitly. The isolated restored database has no concurrent writers; this
+ * preserves the authorization boundary that SET LOCAL supplies to the hosted
+ * snapshot client without exposing a socket or publishing a port. */
+export function stagingRestoreInventoryQueryStatement(
+  statement: string,
+  role: StagingRestoreInventoryRole,
+): { role: StagingRestoreInventoryRole; sql?: string } {
+  const normalized = statement.trim();
+  if (normalized === "set local role provena_migrator") {
+    assert.equal(role, undefined);
+    return { role: "provena_migrator" };
+  }
+  if (normalized === "reset role") {
+    assert.equal(role, "provena_migrator");
+    return { role: undefined };
+  }
+  assert.match(normalized, /^select\b/i);
+  return {
+    role,
+    sql: `${role === undefined ? "" : `set role ${role};\n`}set search_path to "$user", public, extensions;\nselect coalesce(json_agg(restored_rows),'[]'::json) from (${statement}) restored_rows;`,
+  };
+}
+
 /** Verify every referenced byte before Docker receives a read-only mount. */
 export async function verifyStagingRestoreBundle(
   root: string,
@@ -268,6 +295,7 @@ export async function verifyStagingMaintenanceRestore(
   const marker = randomUUID();
   let created = false;
   let administratorReady = false;
+  let inventoryRole: StagingRestoreInventoryRole;
   let stage = "create";
   const sql = (statement: string, target = database, user = "supabase_admin") =>
     docker(
@@ -294,13 +322,14 @@ export async function verifyStagingMaintenanceRestore(
   const query = async <T extends QueryResultRow>(
     statement: string,
   ): Promise<{ rows: T[] }> => {
-    assert.match(statement.trimStart(), /^select\b/i);
+    const command = stagingRestoreInventoryQueryStatement(
+      statement,
+      inventoryRole,
+    );
+    inventoryRole = command.role;
+    if (command.sql === undefined) return { rows: [] };
     return {
-      rows: JSON.parse(
-        sql(
-          `select coalesce(json_agg(restored_rows),'[]'::json) from (${statement}) restored_rows;`,
-        ),
-      ) as T[],
+      rows: JSON.parse(sql(command.sql)) as T[],
     };
   };
   try {
@@ -365,11 +394,12 @@ export async function verifyStagingMaintenanceRestore(
       ),
       "postgres",
     );
-    stage = "source_inventory";
-    assert.deepEqual(
-      await readStagingDatabaseInventory({ query }),
-      manifest.database,
-    );
+    stage = "source_database_inventory_read";
+    const restoredInventory = await readStagingDatabaseInventory({ query });
+    assert.equal(inventoryRole, undefined);
+    stage = "source_database_inventory_compare";
+    assert.deepEqual(restoredInventory, manifest.database);
+    stage = "source_storage_objects";
     verifyRestoredStorageObjects(
       manifest,
       (
@@ -378,6 +408,7 @@ export async function verifyStagingMaintenanceRestore(
         )
       ).rows,
     );
+    stage = "source_storage_buckets";
     const buckets = JSON.parse(
       await readFile(path.join(root, "platform/storage-buckets.json"), "utf8"),
     ) as { id: string }[];
@@ -395,10 +426,12 @@ export async function verifyStagingMaintenanceRestore(
     for (const migration of inventory.filter(
       (item) => item.version > sourceHead,
     )) {
+      stage = `migration_${migration.version}`;
       sql(stagingMigrationReplaySql(migration));
     }
     stage = "target_inventory";
     const after = await readStagingDatabaseInventory({ query });
+    assert.equal(inventoryRole, undefined);
     assert.equal(after.currentRevision, MAX_SCHEMA_REVISION);
     assert.equal(after.minimumRuntimeRevision, MINIMUM_RUNTIME_SCHEMA_REVISION);
     assert.deepEqual(

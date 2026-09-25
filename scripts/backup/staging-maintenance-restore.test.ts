@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   mkdtemp,
   mkdir,
+  readFile,
   writeFile,
   rm,
   symlink,
@@ -18,6 +19,7 @@ import {
   stagingRestoreContainerArguments,
   stagingMigrationReplaySql,
   stagingRestoreInitializationComplete,
+  stagingRestoreInventoryQueryStatement,
   verifyRestoredStorageObjects,
   verifyStagingRestoreBundle,
 } from "./staging-maintenance-restore.js";
@@ -296,6 +298,75 @@ test("waits for final PostgreSQL initialization rather than temporary readiness"
       "PostgreSQL init process complete; ready for start up.\n",
     ),
     true,
+  );
+});
+
+test("carries the protected inventory role across isolated psql queries", () => {
+  const assumed = stagingRestoreInventoryQueryStatement(
+    "set local role provena_migrator",
+    undefined,
+  );
+  assert.deepEqual(assumed, { role: "provena_migrator" });
+  const query = stagingRestoreInventoryQueryStatement(
+    "select * from private.current_schema_state()",
+    assumed.role,
+  );
+  assert.match(
+    query.sql!,
+    /^set role provena_migrator;\nset search_path to "\$user", public, extensions;\nselect coalesce/,
+  );
+  assert.equal(query.role, "provena_migrator");
+  assert.deepEqual(
+    stagingRestoreInventoryQueryStatement("reset role", query.role),
+    {
+      role: undefined,
+    },
+  );
+  assert.throws(() =>
+    stagingRestoreInventoryQueryStatement("set role postgres", undefined),
+  );
+});
+
+test("removes staged lane references before their shared parent rows", async () => {
+  const migration = await readFile(
+    new URL(
+      "../../supabase/migrations/20260917042941_remove_strategy_and_sourcing_lanes.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const position = (sql: string) => {
+    const index = migration.indexOf(sql);
+    assert.notEqual(index, -1, sql);
+    return index;
+  };
+  assert.ok(
+    position("drop table if exists app.candidate_evaluations cascade;") <
+      position("delete from app.ai_runs"),
+  );
+  assert.ok(
+    position("delete from app.ai_runs") <
+      position("delete from app.ai_prompt_versions"),
+  );
+  assert.ok(
+    position("delete from app.job_runs") <
+      position("delete from app.outbox_events"),
+  );
+  assert.ok(
+    position("drop trigger if exists ai_run_sources_immutable") <
+      position("delete from app.ai_run_sources"),
+  );
+  assert.ok(
+    position("delete from app.ai_run_sources") <
+      position("create trigger ai_run_sources_immutable"),
+  );
+  assert.ok(
+    position("drop trigger if exists feedback_events_immutable") <
+      position("delete from app.feedback_events"),
+  );
+  assert.ok(
+    position("delete from app.feedback_events") <
+      position("create trigger feedback_events_immutable"),
   );
 });
 
