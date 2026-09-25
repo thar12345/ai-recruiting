@@ -1,4 +1,5 @@
 import {
+  isSourcingChecklistSpec,
   sourcingFieldCatalog,
   sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
@@ -513,6 +514,10 @@ export type SourcingSearchSpecDiff = Readonly<{
     changed: readonly string[];
     removed: readonly string[];
   }>;
+  /** S1 (PRO-300): true when the previous and next specs are different kinds
+   * (legacy vs checklist) -- the one migration path from a legacy version to
+   * a checklist version is a completed chat turn, never an in-place edit. */
+  kindChanged: boolean;
   ranking: Readonly<{
     added: readonly string[];
     /** F7 (PRO-257): a kept criterion whose `values`/`companyIds`/`min`/`max`
@@ -522,6 +527,15 @@ export type SourcingSearchSpecDiff = Readonly<{
     reparameterized: readonly string[];
     removed: readonly string[];
     reweighted: readonly string[];
+  }>;
+  /** S1 (PRO-300): empty for a legacy spec (and for a checklist spec's
+   * previous version when it was legacy -- see `kindChanged`). Keyed by
+   * requirement id, mirroring `filters`/`ranking`'s own key-based shape.
+   * `changed` fires when the rule, allowance or label differs. */
+  requirements: Readonly<{
+    added: readonly string[];
+    changed: readonly string[];
+    removed: readonly string[];
   }>;
   sortChanged: boolean;
 }>;
@@ -626,6 +640,43 @@ export function diffSourcingSearchSpecs(
     (key) => !nextCriteriaByKey.has(key),
   );
 
+  const previousKind = previous === null ? null : isSourcingChecklistSpec(previous);
+  const nextKind = isSourcingChecklistSpec(next);
+  const kindChanged = previousKind !== null && previousKind !== nextKind;
+
+  const previousRequirements =
+    previous !== null && isSourcingChecklistSpec(previous) && !kindChanged
+      ? previous.requirements
+      : [];
+  const nextRequirements = isSourcingChecklistSpec(next) ? next.requirements : [];
+  const previousRequirementsById = new Map(
+    previousRequirements.map((requirement) => [requirement.id, requirement]),
+  );
+  const nextRequirementsById = new Map(
+    nextRequirements.map((requirement) => [requirement.id, requirement]),
+  );
+
+  const requirementsAdded: string[] = [];
+  const requirementsChanged: string[] = [];
+  for (const [id, current] of nextRequirementsById) {
+    const before = previousRequirementsById.get(id);
+    if (before === undefined) {
+      requirementsAdded.push(id);
+      continue;
+    }
+    if (
+      before.label !== current.label ||
+      JSON.stringify(before.rule) !== JSON.stringify(current.rule) ||
+      before.allowance.min !== current.allowance.min ||
+      before.allowance.max !== current.allowance.max
+    ) {
+      requirementsChanged.push(id);
+    }
+  }
+  const requirementsRemoved = [...previousRequirementsById.keys()].filter(
+    (id) => !nextRequirementsById.has(id),
+  );
+
   return Object.freeze({
     changedFilterCount: added.length + removed.length + changed.length,
     filters: Object.freeze({
@@ -633,11 +684,17 @@ export function diffSourcingSearchSpecs(
       changed: Object.freeze(changed),
       removed: Object.freeze(removed),
     }),
+    kindChanged,
     ranking: Object.freeze({
       added: Object.freeze(rankingAdded),
       reparameterized: Object.freeze(reparameterized),
       removed: Object.freeze(rankingRemoved),
       reweighted: Object.freeze(reweighted),
+    }),
+    requirements: Object.freeze({
+      added: Object.freeze(requirementsAdded),
+      changed: Object.freeze(requirementsChanged),
+      removed: Object.freeze(requirementsRemoved),
     }),
     sortChanged: previous !== null && previous.sort !== next.sort,
   });

@@ -97,7 +97,12 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
             "displayGroup": "experience",
@@ -270,7 +275,12 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
             "displayGroup": "seniority",
@@ -411,8 +421,14 @@
           ]
         },
         "sorts": [
-          { "field": "metadata.updated_at", "order": "desc" },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "metadata.updated_at",
+            "order": "desc"
+          },
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
@@ -524,7 +540,12 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
             "displayGroup": "pastTitle",
@@ -727,7 +748,12 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
             "displayGroup": "currentTitle",
@@ -980,8 +1006,14 @@
           ]
         },
         "sorts": [
-          { "field": "metadata.updated_at", "order": "desc" },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "metadata.updated_at",
+            "order": "desc"
+          },
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
@@ -1131,7 +1163,12 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
             "displayGroup": "experience",
@@ -1191,8 +1228,14 @@
           ]
         },
         "sorts": [
-          { "field": "recently_changed_jobs", "order": "desc" },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "recently_changed_jobs",
+            "order": "desc"
+          },
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
@@ -1276,7 +1319,10 @@
             "field": "experience.employment_details.start_date",
             "order": "desc"
           },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
@@ -1335,7 +1381,11 @@
         "filters": {
           "op": "and",
           "conditions": [
-            { "field": "recently_changed_jobs", "type": "=", "value": true },
+            {
+              "field": "recently_changed_jobs",
+              "type": "=",
+              "value": true
+            },
             {
               "field": "professional_network.open_to_cards",
               "type": "in",
@@ -1348,7 +1398,10 @@
             "field": "experience.employment_details.years_at_company_raw",
             "order": "desc"
           },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
@@ -1380,7 +1433,11 @@
   "rejected": [
     {
       "name": "empty filters cannot compile",
-      "spec": { "filters": [], "ranking": [], "sort": "stable" },
+      "spec": {
+        "filters": [],
+        "ranking": [],
+        "sort": "stable"
+      },
       "expectedCode": "empty_filters"
     },
     {
@@ -1583,7 +1640,13 @@
           "reparameterized": [],
           "reweighted": []
         },
-        "sortChanged": false
+        "sortChanged": false,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     },
     {
@@ -1631,7 +1694,13 @@
           "reparameterized": [],
           "reweighted": []
         },
-        "sortChanged": false
+        "sortChanged": false,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     },
     {
@@ -1679,7 +1748,13 @@
           "reparameterized": [],
           "reweighted": []
         },
-        "sortChanged": false
+        "sortChanged": false,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     },
     {
@@ -1730,14 +1805,24 @@
       },
       "expected": {
         "changedFilterCount": 0,
-        "filters": { "added": [], "changed": [], "removed": [] },
+        "filters": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        },
         "ranking": {
           "added": [],
           "removed": [],
           "reparameterized": [],
           "reweighted": ["signal|company_set"]
         },
-        "sortChanged": false
+        "sortChanged": false,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     },
     {
@@ -1774,14 +1859,24 @@
       },
       "expected": {
         "changedFilterCount": 0,
-        "filters": { "added": [], "changed": [], "removed": [] },
+        "filters": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        },
         "ranking": {
           "added": [],
           "removed": [],
           "reparameterized": [],
           "reweighted": []
         },
-        "sortChanged": true
+        "sortChanged": true,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     }
   ]
