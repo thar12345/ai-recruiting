@@ -488,7 +488,21 @@ Canonical identity keys. Columns: `id`, `person_id`, `kind` (`linkedin_url`, `pr
 
 #### `person_profile_snapshots`
 
-Immutable professional-profile evidence. Columns: `id`, `person_id`, `provider_connection_id`, `external_profile_id`, `profile_schema_version`, normalized `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, and `country_code`, nullable `photo_url`, `evidence_scope` (`search`, `profile_enrich`, `import`), `profile_json`, `content_checksum`, `observed_at`, `created_at`, nullable `source_import_row_id`. UQ `(provider_connection_id, external_profile_id, content_checksum)`. Index `(person_id, observed_at DESC)`. Refreshing the Person never rewrites a snapshot other work has already used. `evidence_scope` records which Crustdata call produced the snapshot. The original V1 target split profile enrichment at Tier-1 review from contact enrichment at publish, but the rebuilt candidate-review path currently reads only its persisted Search snapshot and makes no per-card enrichment call. A search-scoped snapshot missing enrichment-only fields is complete, not defective.
+Professional-profile evidence, immutable except for the one narrow S1
+(PRO-300) redaction transition described below. Columns: `id`, `person_id`, `provider_connection_id`, `external_profile_id`, `profile_schema_version`, normalized `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, and `country_code`, nullable `photo_url`, `evidence_scope` (`search`, `profile_enrich`, `import`), `profile_json`, `content_checksum`, `observed_at`, `created_at`, nullable `source_import_row_id`, and S1's nullable `profile_redacted_at`. UQ `(provider_connection_id, external_profile_id, content_checksum)`. Index `(person_id, observed_at DESC)`. Refreshing the Person never rewrites a snapshot other work has already used. `evidence_scope` records which Crustdata call produced the snapshot. The original V1 target split profile enrichment at Tier-1 review from contact enrichment at publish, but the rebuilt candidate-review path currently reads only its persisted Search snapshot and makes no per-card enrichment call. A search-scoped snapshot missing enrichment-only fields is complete, not defective.
+
+S1 (PRO-300) narrows the generic `reject_immutable_product_row()` guard this
+table used to `private.protect_person_profile_snapshot()`, following
+`protect_sending_observation()`'s own shape: every column but
+`(profile_json, profile_redacted_at)` stays immutable, delete is always
+refused, and that one pair may move exactly once, from `(anything, null)` to
+`('{"redacted":true}', not null)` -- `person_profile_snapshots_redaction_check`
+enforces the same pairing as a table constraint. Only the worker-only
+`private.redact_expired_filtered_profile_snapshots` writes it: a snapshot
+referenced solely by `filtered` (Hidden) `sourcing_run_results` rows, thirty
+days after the newest one that referenced it, and never one an eligible
+result, a `candidate_evaluations` row, a Candidacy's `current_profile_snapshot_id`
+or a `person_highlights` row still references.
 
 The rebuilt Sourcing producer writes profile schema version 3 prospectively and
 keeps v1/v2 readable. V3 contains the existing identity and ordered structural
@@ -1245,21 +1259,39 @@ an `evaluating` run to `completed`.
 One row per person a run returned: `sourcing_run_id`, `role_id`,
 `strategy_version_id`, `person_id`, nullable `candidacy_id`,
 `profile_snapshot_id`, nullable `provider_rank`, `is_net_new`, `eligibility`
-(`eligible | suppressed | recent_contact | duplicate | error`),
+(`eligible | suppressed | recent_contact | duplicate | error | filtered`),
 `review_disposition` (`pending | approved | rejected | skipped |
 not_reviewable`), and F7's `match_score` (0-100), `match_rank` (dense,
-`(sourcing_run_id, match_rank)` unique), `signal_scores_json`. `eligibility =
-'eligible'` if and only if `candidacy_id is not null`. `persist_sourcing_run_chunk`
-is idempotent per `(sourcing_run_id, provider_rank)` (unique) and resolves
-eligibility as an existing Candidacy, then an active Company suppression,
-then a freshly opened one, inside the transaction that opens the Candidacy.
-The older results reader's keyset moved from `provider_rank` (F6) to
-`match_rank` (F7). PRO-297's additive protected reader returns one filtered
-page, whole-run scoring summary and company options from the selected run's
-exact profile snapshots. It uses bounded offset pagination in stable
-`(match_rank, result id)` order and clamps a direct page request after counting
-the intersected Company, Tier and Score filters. Numeric filters use only
-complete exact evaluation evidence; a provisional match score never qualifies.
+`(sourcing_run_id, match_rank)` unique when not null), `signal_scores_json`.
+`eligibility = 'eligible'` if and only if `candidacy_id is not null`.
+`persist_sourcing_run_chunk` is idempotent per `(sourcing_run_id,
+provider_rank)` (unique) and resolves eligibility as an existing Candidacy,
+then an active Company suppression, then a freshly opened one, inside the
+transaction that opens the Candidacy. The older results reader's keyset moved
+from `provider_rank` (F6) to `match_rank` (F7). PRO-297's additive protected
+reader returns one filtered page, whole-run scoring summary and company
+options from the selected run's exact profile snapshots. It uses bounded
+offset pagination in stable `(match_rank, result id)` order and clamps a
+direct page request after counting the intersected Company, Tier and Score
+filters. Numeric filters use only complete exact evaluation evidence; a
+provisional match score never qualifies.
+
+S1 (PRO-300) adds `band` (`match | near_miss | hidden`, null for a legacy
+run's row, never backfilled) and makes `match_rank` nullable: `sourcing_run_results_filtered_check`
+requires `(band = 'hidden') = (eligibility = 'filtered')`, and a `filtered`
+row carries no `candidacy_id`, `is_net_new = false`, `review_disposition =
+'not_reviewable'` and `exclusion_reason = 'checklist_hidden'` -- it is
+recorded before candidacy resolution ever runs, keeping its people/identifier/
+snapshot evidence but opening nothing. `sourcing_run_results_filtered_snapshot_idx`
+(`created_at, profile_snapshot_id`) supports the redaction worker's own
+newest-reference-first scan. `private.load_sourcing_run_results_filtered_page`'s
+new 10-arg overload adds a `p_band` filter and run-wide Match/Near-miss/Hidden
+counts over the whole run, independent of the visible page; a `filtered` row
+never reaches `rows_json`, company options or `totalCount` regardless of the
+requested band. A Near-miss row's returned `displayedScore` is `match_score`
+scaled by its own `candidate_evaluations.checklist_evidence_json.closeness`;
+every other row's is `match_score` unchanged. The 9-arg signature survives as
+a thin wrapper pinned to `p_band = 'all'`.
 
 #### `sourcing_chat_turns`
 
@@ -1283,15 +1315,24 @@ not null` -- a turn against an existing strategy always names its base.
 
 #### `candidate_evaluations`
 
-One immutable AI-judged score/tier per sourcing-run result: `id`,
+One immutable score/tier per sourcing-run result: `id`,
 `sourcing_run_result_id`, `role_id`, `person_id`, nullable `candidacy_id`,
-`strategy_version_id`, `profile_snapshot_id`, `ai_run_id`, `score` (0-100),
-`tier` (1-3), `ranking_reason`, `thresholds_version`. UQ
-`(sourcing_run_result_id, ai_run_id)`. `reject_immutable_product_row()`
-blocks update/delete. Written only by F13's `complete_sourcing_judgement_batch`,
-once a run has at least one judgement ranking criterion; a row a permanently
-failed batch never reaches keeps only its F7 signal-only `match_score` on
-`sourcing_run_results`, never one of these rows.
+`strategy_version_id`, `profile_snapshot_id`, nullable `ai_run_id`, `score`
+(0-100), `tier` (1-3), `ranking_reason`, `thresholds_version`,
+`evaluation_kind` (`judgement | deterministic | not_ranked | checklist`, a
+check constraint pinning `ai_run_id`'s own nullability to it -- non-null only
+for `judgement`). UQ `(sourcing_run_result_id, ai_run_id)`.
+`reject_immutable_product_row()` blocks update/delete. A `judgement` row is
+written only by F13's `complete_sourcing_judgement_batch`, once a run has at
+least one judgement ranking criterion; a row a permanently failed batch never
+reaches keeps only its F7 signal-only `match_score` on `sourcing_run_results`,
+never one of these rows. S1 (PRO-300) adds nullable `checklist_evidence_json`
+(non-null exactly for `evaluation_kind = 'checklist'`) and writes a
+`checklist` row -- `tier` 1 or 2, `ranking_reason` `checklist_match` /
+`checklist_near_miss` -- in the same statement `persist_sourcing_run_chunk`
+opens a freshly scored Match or Near-miss Candidacy, mirroring the judgement
+pass's own Candidacy projection update; a Hidden row gets no evaluation at
+all.
 
 #### `criterion_evaluations`
 
@@ -1771,18 +1812,19 @@ Provena stores candidate PII, client feedback, private intake material, and outr
 
 ### Proposed retention classes pending legal approval
 
-| Data                                               | Initial proposal                                                                                                        |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Canonical Person/Candidacy and normalized messages | Active engagement plus a defined post-engagement period; then erase/anonymize unless a documented business need remains |
-| Candidate state/decision/feedback events           | Retain for business metrics, but anonymize Person linkage when a lawful deletion applies                                |
-| Company suppression identifiers                    | Retain while necessary to honor opt-out/DNC; restrict access and consider HMAC matching plus encrypted display values   |
-| Raw webhooks and provider payloads                 | 30 days on success, up to 90 days for unresolved failures; normalized records live longer                               |
-| Outbound reconciliation evidence copy              | Private address/subject/body columns redact after 90 days; exact identity, disposition, references, and digest remain   |
-| Raw JD fetch artifacts and generated exports       | Days, not indefinite; reproducible from normalized data                                                                 |
-| Intake transcripts and Brain evidence              | Engagement duration plus an agreed review window                                                                        |
-| AI input/output payloads                           | Same or shorter than their source records; never rely on provider retention as the only copy                            |
-| Audit/security events                              | At least one year initially, subject to security/legal policy                                                           |
-| Idempotency/OAuth state                            | Hours or days according to replay window; purge expired rows                                                            |
+| Data                                               | Initial proposal                                                                                                                                                                                         |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canonical Person/Candidacy and normalized messages | Active engagement plus a defined post-engagement period; then erase/anonymize unless a documented business need remains                                                                                  |
+| Candidate state/decision/feedback events           | Retain for business metrics, but anonymize Person linkage when a lawful deletion applies                                                                                                                 |
+| Company suppression identifiers                    | Retain while necessary to honor opt-out/DNC; restrict access and consider HMAC matching plus encrypted display values                                                                                    |
+| Raw webhooks and provider payloads                 | 30 days on success, up to 90 days for unresolved failures; normalized records live longer                                                                                                                |
+| Filtered (Hidden checklist) profile snapshots      | Implemented (S1, PRO-300): `profile_json` redacted to a content-free marker 30 days after the newest Hidden reference; identity/name/title columns and any other still-referenced snapshot are untouched |
+| Outbound reconciliation evidence copy              | Private address/subject/body columns redact after 90 days; exact identity, disposition, references, and digest remain                                                                                    |
+| Raw JD fetch artifacts and generated exports       | Days, not indefinite; reproducible from normalized data                                                                                                                                                  |
+| Intake transcripts and Brain evidence              | Engagement duration plus an agreed review window                                                                                                                                                         |
+| AI input/output payloads                           | Same or shorter than their source records; never rely on provider retention as the only copy                                                                                                             |
+| Audit/security events                              | At least one year initially, subject to security/legal policy                                                                                                                                            |
+| Idempotency/OAuth state                            | Hours or days according to replay window; purge expired rows                                                                                                                                             |
 
 Deletion is a controlled workflow, not cascading SQL from the UI. It must identify provider copies, Storage objects, messages, profile snapshots, AI payloads, and backups; preserve required suppression safely; and write a non-PII erasure Audit Event. Exact legal bases and retention periods require counsel before production outreach.
 

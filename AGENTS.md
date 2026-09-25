@@ -1856,6 +1856,83 @@ and none of that is claimed here. `scripts/local/sourcing-local-tools.ts`
 is the one local (outside `apps/workflows`) composition of the four
 Sourcing chat tool ports the canary and the eval recorder both depend on.
 
+A checklist version with code-checked requirements and Match / Near-miss
+bands is live on the backend now too (S1, PRO-300); its UI is not (S1b,
+still ahead). `packages/contracts/src/sourcing-checklist.ts` adds the
+`kind: "checklist"` member to the public `sourcingSearchSpecSchema` union
+beside the legacy shape F1-F13 built: a recall-safe pool `filters` array
+drawn only from `sourcingChecklistPoolFieldKeys` (title, location,
+seniority, function, profile freshness -- never a company, which the
+closed predicate set below owns instead), a `ranking` array barred from a
+`judgement` criterion in S1, and up to twelve `requirements`, each one
+`{id, label, rule, allowance, origin}` nesting an `employer` /
+`role_tenure_months` / `company_tenure_months` / `promotion_count` /
+`title_held` / `school` / `years_of_experience` predicate (or an
+`and`/`or`/`not` group of them, at most three deep) through
+`sourcingChecklistRuleSchema`, plus a hand-written strict JSON Schema
+(`sourcingChecklistSpecJsonSchema`) mirroring it for OpenAI Structured
+Outputs. `packages/application/src/sourcing-checklist-evaluator.ts` is the
+one pure, deterministic band producer -- no clock, no fetch, no database,
+`asOfDateUtc` injected exactly like the F1 compiler's own option --
+reusing `sourcing-profile-facts.ts`'s shared stint/tenure/promotion
+reading with the F7 scorer. Each requirement's closeness is `1`/`0`/`null`
+(unverified) for a membership predicate and a tolerance-scaled `[0, 1]` for
+a duration or count predicate (a 3-month floor / 12-month ceiling default
+for the two tenure predicates and years of experience, zero tolerance for
+promotion count); a row bands Match when every requirement passes, Near-miss
+when exactly one is near or exactly one is unverified and the rest pass, and
+Hidden otherwise. `runSourcingRun` branches on `isSourcingChecklistSpec`:
+a checklist row's band and evidence come from the evaluator instead of the
+legacy code scorer, while a legacy row still carries `band: null` exactly as
+before. `private.persist_sourcing_run_chunk` records a Hidden row
+`eligibility = 'filtered'` with no Candidacy and no rank before candidacy
+resolution ever runs; a freshly opened Match or Near-miss row gets its own
+immutable `checklist` `candidate_evaluations` row (tier 1 or 2) in the same
+statement that opens the Candidacy, mirroring the judgement pass's own
+projection update. `private.load_sourcing_run_results_filtered_page` grew a
+10-arg overload carrying a `p_band` filter and run-wide Match/Near-miss/
+Hidden counts (refusing a request that narrows both `tier` and `band` at
+once, since they are two different runs' own vocabulary); the historical
+9-arg signature survives as a thin wrapper pinned to `p_band = 'all'`. A
+Hidden row never reaches either signature's `rows_json` regardless of the
+requested band. A Near-miss row's `displayedScore` is `matchScore` scaled by
+the evidence's own closeness; every other row's `displayedScore` equals
+`matchScore`. `packages/database/src/sourcing-run-repository.ts` and
+`packages/application/src/sourcing-run.ts` carry `band` /
+`checklistEvidence` / `displayedScore` on each result row and `kind` /
+`matchCount` / `nearMissCount` / `hiddenCount` on the run summary through to
+`loadSourcingRunResultsPage`; nothing in `apps/web` reads them yet. A
+filtered-only snapshot -- referenced by nothing but Hidden rows -- is
+redacted to the `{"redacted":true}` content-free marker thirty days after
+the newest one that referenced it, by the new worker-only
+`redact-filtered-profile-snapshots-v1` (hourly, following
+`redact-webhook-payloads-v1`'s own bounded-batch shape) calling
+`private.redact_expired_filtered_profile_snapshots`; `app.person_profile_snapshots`'
+generic immutability guard is now the narrower
+`private.protect_person_profile_snapshot()`, which permits exactly that one
+`(profile_json, profile_redacted_at)` transition and nothing else.
+
+The chat agent can draft a checklist version too: prompt v9 retired v8
+through the same reviewed retire-then-activate shape, adding
+`reasoning_effort` (stored per prompt row, `'medium'` for v9, threaded from
+the claim through `SourcingChatAgentRequest` into the OpenAI adapter's
+`reasoning.effort`, falling back to `"low"` for an older prompt row with
+none stored) and bumping `claim_sourcing_chat_turn`'s `schema_version` to 3
+for the wider envelope, which the adapter's own
+`sourcing_chat_turn_v${schemaVersion}` Structured Outputs format name picks
+up automatically. The existing grounding guard in
+`packages/application/src/sourcing-chat-tools.ts` now also walks a
+checklist requirement's rule tree for `employer` predicates exactly as it
+already walked legacy `filters`/`ranking`: an ungrounded company id anywhere
+in a returned checklist spec is `sourcing_chat_output_invalid`, and a
+tool-grounded id's parallel name is overwritten with the tool's own
+canonical one before persistence, the same as a legacy company filter. The
+evaluation corpus (`packages/integrations/test/fixtures/sourcing-chat-evaluation.json`)
+gained four checklist cases proving this. pgTAP suite
+`167_sourcing_checklist_bands.test.sql` and the sourcing-run provider-free
+integration check's `exerciseChecklist` scenario prove the database
+functions and the real worker respectively; neither claims UI coverage.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.

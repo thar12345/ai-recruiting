@@ -1431,6 +1431,33 @@ coverage remains incomplete, the run fails visibly with exact scored counts;
 Retry scoring reuses the saved profiles and strategy without another search.
 Review and publication require complete evidence from the approval's run.
 
+A checklist version with code-checked requirements and Match / Near-miss
+bands is live on the backend (S1, PRO-300); no UI reads it yet (S1b, still
+ahead). `packages/contracts/src/sourcing-checklist.ts` adds a
+`kind: "checklist"` spec alongside the legacy shape: a recall-safe pool
+`filters` array, a `ranking` array that cannot carry a judgement criterion in
+S1, and up to twelve `requirements` -- each nesting an `employer` /
+`role_tenure_months` / `company_tenure_months` / `promotion_count` /
+`title_held` / `school` / `years_of_experience` predicate, or an
+`and`/`or`/`not` group of them -- against every same-Role source line the
+chat agent already trusts. `packages/application/src/sourcing-checklist-evaluator.ts`
+is the pure, deterministic band producer: Match when every requirement
+passes, Near-miss when exactly one is near its tolerance or unverified and
+the rest pass, Hidden otherwise. `private.persist_sourcing_run_chunk` records
+a Hidden row filtered with no Candidacy and no rank; a Match or Near-miss row
+opens a Candidacy and its own immutable `checklist` evaluation in the same
+statement. `private.load_sourcing_run_results_filtered_page`'s new 10-arg
+overload adds the band filter and run-wide Match/Near-miss/Hidden counts,
+excluding Hidden rows from the page regardless of the requested band; the
+historical 9-arg signature still works, pinned to "all". The chat agent can
+draft a checklist version too -- prompt v9 grounds a requirement's `employer`
+company id exactly as it already grounds a legacy filter's. A filtered-only
+snapshot is redacted thirty days after its newest reference by the new
+`redact-filtered-profile-snapshots-v1` worker. pgTAP suite
+`167_sourcing_checklist_bands.test.sql` and the sourcing-run integration
+check's `exerciseChecklist` scenario prove the database functions and the
+real worker; see `AGENTS.md`'s own Sourcing section for the full detail.
+
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
 live in `apps/web/src/components/ui`, and product screens live by feature under
