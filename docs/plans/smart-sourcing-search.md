@@ -865,14 +865,19 @@ limit 20;
   local reset, which deletes local test data.
 - `scripts/local/sourcing-canary-core.ts` still assumes luna pricing on that branch.
 
-### 13.3 Known bug, not fixed here
+### 13.3 Known bug, fixed by P0b (PRO-299)
 
-Grounded company names from `find_companies` (and possibly `resolve`) are copied into filter values
-without checking `isCanonicalWireLiteral`. Proposed fix: drop such companies at the tool boundary so
-the model never sees them, with a regression test using a pipe-named company. Do not rewrite the
-name: `past_company`/`current_company` **exclude** filters compile to `company_name not_in` on the
-exact name, so an edited name would silently stop excluding that company. The new engine removes the
-need to put company names into provider filters at all.
+Grounded company names from `find_companies` and `resolve` used to be copied into filter values
+without checking `isCanonicalWireLiteral`, surfacing 2026-09-25 as a real turn (11 tool calls, 1.5
+Crust credits, 137 s) rejected as `sourcing_chat_output_invalid` / `spec_schema_invalid` once
+Crustdata company 1257933, named `"Zerocoder | All top AI models in one place l AI Academy l AI
+Experts"`, was grounded and echoed back. P0b drops such a company at the tool boundary --
+authoritatively in `packages/application/src/sourcing-chat-tools.ts`'s executor and again in both
+`company-identify.ts` and `sourcing-chat-find-companies.ts` -- so the model never sees it and it
+never enters `groundedCompanies`, and reports a `droppedCount` so the reply can say a company could
+not be used. The name is never rewritten: `past_company`/`current_company` **exclude** filters
+compile to `company_name not_in` on the exact name, so an edited name would silently stop excluding
+that company. The new engine removes the need to put company names into provider filters at all.
 
 ## 14. Architecture and contract impact
 
@@ -906,7 +911,7 @@ P0 (this PR) ──► P1 ──► P2 ──► P3 ──► P4
 | ID  | Outcome                                                                                                                                                             | Depends on | Status    |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------- |
 | P0  | Failure-reason diagnostics + this plan                                                                                                                              | —          | In review |
-| P0b | Drop company names that violate filter-value rules at the tool boundary                                                                                             | —          | Planned   |
+| P0b | Drop company names that violate filter-value rules at the tool boundary                                                                                             | —          | Shipped   |
 | P1  | Checklist model with person-fact requirements (tenure, promotions, "any employer is X") evaluated in code after a broad pull; scan-until-N run; Matches/Near misses | P0         | Planned   |
 | P2  | Company facts store (snapshot, lazy history, cache) and company-fact requirements with editable definitions ("high-growth")                                         | P1         | Planned   |
 | P3  | Chat agent writes the checklist; bundled questions; sample-based estimate; safe narrowing                                                                           | P2         | Planned   |
@@ -961,9 +966,10 @@ The UI changes land inside the slice whose behaviour they expose, not as a separ
 | Reference experiment       | Crustdata MCP calls and local analysis (section 5) | 20 matches, ≈ 59 credits          | 2026-09-25 |
 | History research           | Crustdata enrich/search responses (section 6)      | History from 2021–22; ≈ 9 credits | 2026-09-25 |
 
-| Date       | Change or evidence                                                  | Next step                                     |
-| ---------- | ------------------------------------------------------------------- | --------------------------------------------- |
-| 2026-09-25 | Plan drafted from the design session; diagnostics shipped alongside | Create tracking tickets; resolve P1 decisions |
+| Date       | Change or evidence                                                                                                                                         | Next step                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| 2026-09-25 | Plan drafted from the design session; diagnostics shipped alongside                                                                                        | Create tracking tickets; resolve P1 decisions |
+| 2026-09-25 | P0b (PRO-299) shipped: company names failing filter-value rules are dropped at the tool boundary, never grounded, with a `droppedCount` reaching the model | P1 decisions remain open                      |
 
 ## Appendix A. Interim improvements considered for the current engine
 
@@ -975,7 +981,7 @@ They are superseded by the new engine but recorded for completeness:
    `all_employers`).
 3. Let `find_companies` sort by growth instead of size (proven possible in the F11 probe).
 4. Assume "NYC" means the candidates instead of asking (superseded by D2: ask when unsure).
-5. Drop company names that violate filter-value rules at the tool boundary (still needed: P0b).
+5. Drop company names that violate filter-value rules at the tool boundary (shipped: P0b, PRO-299).
 
 ## Appendix B. Chronology of the design session (2026-09-24/25)
 

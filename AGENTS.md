@@ -1529,7 +1529,15 @@ configured, with no separate execution flag. A tool-grounded company id's
 parallel `values[i]` is overwritten with the tool's own canonical name before
 a spec is ever persisted -- a company exclude filter compiles to
 `company_name not_in` on that literal, so the exact string matters, and the
-model's own placeholder text is discarded. Prompt v4 teaches the tool and the
+model's own placeholder text is discarded. A match whose canonical name fails
+`isCanonicalWireLiteral` is dropped at the tool boundary before it is ever
+grounded or shown to the model -- authoritatively in the executor
+(`packages/application/src/sourcing-chat-tools.ts`'s `withoutUngroundableNames`)
+and again in `company-identify.ts`'s own top-three slice, never rewritten, since
+the exclude filter's `company_name not_in` needs the exact provider string; each
+`resolve` result carries a `droppedCount` so the reply can say a company could
+not be used (PRO-299, after the 2026-09-25 production turn a pipe-named
+Crustdata company broke as `sourcing_chat_output_invalid`). Prompt v4 teaches the tool and the
 grounding rule -- resolve a named thing before using it, ambiguous matches
 are picked only when the Brains clearly prefer one and the pick is a stated
 assumption, an unresolved name is named in the reply and used as a judgement
@@ -1674,7 +1682,10 @@ signature does not fit the company catalog's row shape.
 parsing, a slot is spent only after admission through the shared `search`
 endpoint gate `admit_sourcing_chat_lookup` already fences, credits accumulate
 before the accept check, and every returned company's id and canonical name
-ground `groundedCompanies` exactly as a resolved company would.
+ground `groundedCompanies` exactly as a resolved company would -- except a
+company whose name fails `isCanonicalWireLiteral`, which the same executor
+guard and `toModelCompany` in `sourcing-chat-find-companies.ts` both drop,
+never rewritten, and count toward the result's `droppedCount` (PRO-299).
 `apps/workflows/src/lib/sourcing-chat-find-companies.ts` adapts the
 pre-existing, already-tested `createCrustCompanyCohortSearch` adapter
 (recovered from the deleted A5 Strategy lane and exported through

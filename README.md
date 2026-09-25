@@ -1326,7 +1326,10 @@ overwrites a tool-grounded id's parallel display value with the tool's own
 canonical name before persisting. `packages/integrations/src/crust/company-identify.ts`
 and `search-autocomplete.ts` are the two Crust adapters
 `createSourcingChatResolve` composes, selected only by the existing
-`CRUSTDATA_API_KEY` with no separate execution flag. Prompt v4 teaches the
+`CRUSTDATA_API_KEY` with no separate execution flag. A match whose canonical
+name fails the filter-value literal rule is dropped at the tool boundary --
+never rewritten, never grounded, and counted in a `droppedCount` the model
+reads so it can say a company could not be used (PRO-299). Prompt v4 teaches the
 tool and the grounding rule.
 The agent's second tool is live too (F9, PRO-259): `preview_people(spec,
 sample)` runs one small **paid** Crust `/person/search` call, at most three
@@ -1374,7 +1377,9 @@ reusing the pre-existing `createCrustCompanyCohortSearch` adapter, selected
 only by the existing `CRUSTDATA_API_KEY`); the executor mirrors
 `preview_people`'s own cap-then-admit-then-spend ladder, and every returned
 company's id and canonical name ground the turn's `groundedCompanies` map
-exactly as a resolved company would.
+exactly as a resolved company would -- except a company whose name fails the
+filter-value literal rule, dropped and counted the same way `resolve` does
+(PRO-299).
 `packages/contracts/src/sourcing-company-field-catalog.ts` is the closed
 eleven-field catalog and `packages/application/src/sourcing-company-search-compiler.ts`
 compiles it to the account's proven `and[ or[anchor], …bound]` request
