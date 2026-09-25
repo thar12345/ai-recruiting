@@ -18,6 +18,8 @@ import {
   sourcingRunBatchSizeSchema,
   sourcingRunFailFunctionCodes,
   sourcingSearchSpecSchema,
+  type SourcingChecklistBand,
+  type SourcingChecklistEvidence,
   type SourcingRunBatchSize,
   type SourcingRunFailFunctionCode,
   type SourcingRunNormalizedRow,
@@ -26,8 +28,11 @@ import {
   type SourcingResultsPageSize,
   type SourcingResultsTierFilter,
   type SourcingResultsScoreFilter,
+  type SourcingResultsBandFilter,
   type SourcingSignalScores,
 } from "@provena/contracts";
+
+export type { SourcingChecklistBand, SourcingChecklistEvidence };
 
 import { normalizeSourcingSearchRows } from "./sourcing-run-normalizer.ts";
 import type {
@@ -486,6 +491,10 @@ export type SourcingRunResultsPageCommand = SourcingRunActor &
     company: string | null;
     tier: SourcingResultsTierFilter;
     score: SourcingResultsScoreFilter;
+    /** S1 (PRO-300): a checklist run's Match/Near-miss filter. Defaults to
+     * "all" for a caller that predates it, matching the database's own
+     * rolling-compatibility 9-arg wrapper. */
+    band?: SourcingResultsBandFilter;
     roleId: string;
     runId?: string | null;
   }>;
@@ -516,6 +525,18 @@ export type SourcingRunResultRow = Readonly<{
   signalScores: SourcingSignalScores;
   /** 1..3, null until this row is fully scored. */
   tier: number | null;
+  /** S1 (PRO-300): null for a legacy (non-checklist) run's row. A checklist
+   * run never returns a Hidden row here at all -- the filtered page excludes
+   * `eligibility = 'filtered'` regardless of the requested band. */
+  band: Exclude<SourcingChecklistBand, "hidden"> | null;
+  /** S1 (PRO-300): the grounded predicate-by-predicate evidence behind
+   * `band`, null exactly when `band` is null. */
+  checklistEvidence: SourcingChecklistEvidence | null;
+  /** S1 (PRO-300): what the results table shows as the row's score -- equal
+   * to `matchScore` for every row except a Near-miss one, which is
+   * `matchScore` scaled by the evidence's own closeness. Null exactly when
+   * `matchScore` is null. */
+  displayedScore: number | null;
 }>;
 
 export type SourcingRunResultsPageRunSummary = Readonly<{
@@ -535,6 +556,16 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
   returnedCount: number;
   runNumber: number;
   status: string;
+  /** S1 (PRO-300): "checklist" once any row on the run carries a band,
+   * "legacy" otherwise -- independent of the visible page, so the Sourcing
+   * tab can choose its column set before any row loads. */
+  kind: "checklist" | "legacy";
+  /** S1 (PRO-300): run-wide Match/Near-miss/Hidden counts, independent of
+   * the visible page and of the requested band filter. Always 0 for a
+   * "legacy" run. */
+  matchCount: number;
+  nearMissCount: number;
+  hiddenCount: number;
 }>;
 
 export type SourcingResultsPagination = Readonly<{

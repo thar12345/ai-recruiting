@@ -135,6 +135,9 @@ describe("toSourcingResultsView", () => {
           providerRank: 26,
           rankingReason: "Saved evidence",
           tier: 2,
+          band: null,
+          checklistEvidence: null,
+          displayedScore: 79.9999,
           signalScores: {
             criteria: [],
             facts: {
@@ -165,6 +168,10 @@ describe("toSourcingResultsView", () => {
         returnedCount: 124,
         runNumber: 2,
         status: "completed",
+        kind: "legacy",
+        matchCount: 0,
+        nearMissCount: 0,
+        hiddenCount: 0,
       },
     });
     expect(view).toMatchObject({

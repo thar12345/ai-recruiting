@@ -108,6 +108,19 @@ export type SourcingResultsScoreFilter = z.infer<
   typeof sourcingResultsScoreFilterSchema
 >;
 
+/** S1 (PRO-300): a checklist run's Match/Near-miss filter, mirroring the tier
+ * and score filters above. `private.load_sourcing_run_results_filtered_page`
+ * refuses a request that sets both this and `tier` away from "all" at once,
+ * since a legacy run's tier and a checklist run's band are two different
+ * runs' own vocabulary. */
+export const sourcingResultsBandFilters = ["all", "match", "near_miss"] as const;
+export const sourcingResultsBandFilterSchema = z.enum(
+  sourcingResultsBandFilters,
+);
+export type SourcingResultsBandFilter = z.infer<
+  typeof sourcingResultsBandFilterSchema
+>;
+
 /** `linkedin.com/in/<slug>` canonicalized with the `https://www.` scheme this
  * feature stores, mirroring `normalizeSuppressionLinkedInUrl`'s own slug
  * character set (`packages/domain/src/company-suppression.ts`). */

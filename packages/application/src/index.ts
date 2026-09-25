@@ -1815,6 +1815,8 @@ export {
   type SourcingRunResultsPageRunSummary,
   type SourcingRunScoredRow,
   type SourcingSignalScores,
+  type SourcingChecklistBand,
+  type SourcingChecklistEvidence,
 } from "./sourcing-run.ts";
 export {
   normalizeSourcingSearchRow,

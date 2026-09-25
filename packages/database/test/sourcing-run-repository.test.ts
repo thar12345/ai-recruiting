@@ -322,6 +322,9 @@ describe("loadSourcingRunResultsPage", () => {
     tier: 2,
     evaluationKind: "judgement",
     evaluatedScore: 79.9999,
+    band: null,
+    checklistEvidence: null,
+    displayedScore: 80,
   };
   const run = {
     batchSize: 300,
@@ -338,6 +341,10 @@ describe("loadSourcingRunResultsPage", () => {
     runNumber: 1,
     scoredCount: 124,
     status: "completed",
+    kind: "legacy",
+    matchCount: 0,
+    nearMissCount: 0,
+    hiddenCount: 0,
   };
   const pagination = {
     page: 2,
@@ -523,6 +530,92 @@ describe("loadSourcingRunResultsPage", () => {
         } as typeof command),
       ).toEqual({ outcome: "role_not_found" });
       expect(execute).not.toHaveBeenCalled();
+    }
+  });
+
+  // S1 (PRO-300): the 10-arg checklist band filter.
+  const checklistEvidence = Object.freeze({
+    schemaVersion: 1,
+    closeness: 0.75,
+    requirements: [
+      {
+        id: "r1",
+        status: "near",
+        closeness: 0.75,
+        evidence: { employer: "Acme", months: 9, promotions: 0, truncated: false },
+      },
+    ],
+  });
+  const checklistRow = Object.freeze({
+    ...row,
+    band: "near_miss",
+    checklistEvidence,
+    displayedScore: 60,
+    matchScore: 80,
+  });
+  const checklistRun = Object.freeze({
+    ...run,
+    kind: "checklist",
+    matchCount: 1,
+    nearMissCount: 1,
+    hiddenCount: 1,
+  });
+
+  it("maps a checklist row's band, evidence and scaled displayed score", async () => {
+    const { port, execute } = repository(
+      envelope({ rowsJson: [checklistRow], runJson: checklistRun }),
+    );
+    const result = await port.loadSourcingRunResultsPage({
+      ...command,
+      band: "near_miss",
+      tier: "all",
+    });
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      run: { kind: "checklist", matchCount: 1, nearMissCount: 1, hiddenCount: 1 },
+      rows: [
+        {
+          band: "near_miss",
+          checklistEvidence,
+          displayedScore: 60,
+          matchScore: 80,
+        },
+      ],
+    });
+    expect(execute.mock.calls[0]).toContain("near_miss");
+  });
+
+  it("defaults the band argument to 'all' for a caller that predates it", async () => {
+    const { port, execute } = repository(envelope());
+    await port.loadSourcingRunResultsPage(command);
+    expect(execute.mock.calls[0]).toContain("all");
+  });
+
+  it("refuses a request that narrows both tier and band at once, before SQL", async () => {
+    const { port, execute } = repository([]);
+    expect(
+      await port.loadSourcingRunResultsPage({
+        ...command,
+        band: "match",
+      }),
+    ).toEqual({ outcome: "role_not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses a checklist row whose band and evidence disagree, or whose displayed score contradicts a null match score", async () => {
+    const samples = [
+      { ...checklistRow, checklistEvidence: null },
+      { ...checklistRow, band: null },
+      { ...checklistRow, matchScore: null, displayedScore: 60 },
+      { ...checklistRow, band: "hidden" },
+    ];
+    for (const sample of samples) {
+      const { port } = repository(
+        envelope({ rowsJson: [sample], runJson: checklistRun }),
+      );
+      await expect(
+        port.loadSourcingRunResultsPage({ ...command, band: "all" }),
+      ).rejects.toThrow(safeDatabaseError);
     }
   });
 });

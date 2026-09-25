@@ -408,6 +408,10 @@ describe("loadSourcingRunResultsPage", () => {
         returnedCount: 0,
         runNumber: 1,
         status: "completed",
+        kind: "legacy",
+        matchCount: 0,
+        nearMissCount: 0,
+        hiddenCount: 0,
       },
     };
     const port = fakePort({

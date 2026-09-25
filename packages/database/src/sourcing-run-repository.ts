@@ -14,6 +14,7 @@ import type {
   SourcingRunResultsPageCommand,
   SourcingRunScoredRow,
   SourcingSignalScores,
+  SourcingChecklistEvidence,
 } from "@provena/application";
 
 /**
@@ -480,7 +481,52 @@ const resultRowKeys = [
   "tier",
   "evaluationKind",
   "evaluatedScore",
+  "band",
+  "checklistEvidence",
+  "displayedScore",
 ] as const;
+
+const checklistBands: ReadonlySet<string> = new Set(["match", "near_miss"]);
+const checklistRequirementStatuses: ReadonlySet<string> = new Set([
+  "pass",
+  "near",
+  "fail",
+  "unverified",
+]);
+
+/**
+ * A shallow structural check, mirroring `readSignalScores`'s own rationale:
+ * the database package cannot import `@provena/contracts`'
+ * `sourcingChecklistEvidenceSchema`, and this JSON already passed that exact
+ * schema once, in the application layer, before persistence.
+ */
+function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
+  if (
+    !isRecord(value) ||
+    value.schemaVersion !== 1 ||
+    typeof value.closeness !== "number" ||
+    value.closeness < 0 ||
+    value.closeness > 1 ||
+    !Array.isArray(value.requirements) ||
+    value.requirements.some((requirement) => {
+      if (!isRecord(requirement) || !isRecord(requirement.evidence)) {
+        return true;
+      }
+      return (
+        typeof requirement.id !== "string" ||
+        typeof requirement.status !== "string" ||
+        !checklistRequirementStatuses.has(requirement.status) ||
+        (requirement.closeness !== null &&
+          (typeof requirement.closeness !== "number" ||
+            requirement.closeness < 0 ||
+            requirement.closeness > 1))
+      );
+    })
+  ) {
+    throw new Error("Invalid checklist evidence.");
+  }
+  return value as unknown as SourcingChecklistEvidence;
+}
 
 function readResultRow(value: unknown): SourcingRunResultRow {
   if (
@@ -543,6 +589,20 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   ) {
     throw new Error("Invalid sourcing evaluation evidence.");
   }
+  // S1 (PRO-300): band and checklistEvidence carry or clear together -- the
+  // filtered page never returns a Hidden (`band = 'hidden'`) row at all, so
+  // only "match"/"near_miss"/null ever reach here.
+  const band = value.band;
+  if (
+    (band !== null && (typeof band !== "string" || !checklistBands.has(band))) ||
+    (band === null) !== (value.checklistEvidence === null) ||
+    (value.displayedScore !== null &&
+      (typeof value.displayedScore !== "number" ||
+        !Number.isFinite(value.displayedScore))) ||
+    (value.matchScore === null) !== (value.displayedScore === null)
+  ) {
+    throw new Error("Invalid sourcing checklist band.");
+  }
   return Object.freeze({
     resultId,
     candidacyId,
@@ -561,6 +621,12 @@ function readResultRow(value: unknown): SourcingRunResultRow {
     rankingReason: value.rankingReason as string | null,
     signalScores: readSignalScores(value.signalScores),
     tier: tier as number | null,
+    band: band as SourcingRunResultRow["band"],
+    checklistEvidence:
+      value.checklistEvidence === null
+        ? null
+        : readChecklistEvidence(value.checklistEvidence),
+    displayedScore: value.displayedScore as number | null,
   });
 }
 
@@ -579,6 +645,10 @@ const runSummaryKeys = [
   "missingCount",
   "evaluationJobId",
   "judgementCriteriaCount",
+  "kind",
+  "matchCount",
+  "nearMissCount",
+  "hiddenCount",
 ] as const;
 const paginationKeys = [
   "page",
@@ -646,6 +716,17 @@ function mapResultsPage(
     !Number.isSafeInteger(run.scoredCount) ||
     !Number.isSafeInteger(run.missingCount) ||
     !Number.isSafeInteger(run.judgementCriteriaCount) ||
+    (run.kind !== "checklist" && run.kind !== "legacy") ||
+    !Number.isSafeInteger(run.matchCount) ||
+    !Number.isSafeInteger(run.nearMissCount) ||
+    !Number.isSafeInteger(run.hiddenCount) ||
+    (run.matchCount as number) < 0 ||
+    (run.nearMissCount as number) < 0 ||
+    (run.hiddenCount as number) < 0 ||
+    (run.kind === "legacy" &&
+      ((run.matchCount as number) !== 0 ||
+        (run.nearMissCount as number) !== 0 ||
+        (run.hiddenCount as number) !== 0)) ||
     (run.runNumber as number) < 1 ||
     (run.batchSize as number) < 1 ||
     (run.returnedCount as number) < 0 ||
@@ -751,6 +832,10 @@ function mapResultsPage(
       missingCount: run.missingCount as number,
       evaluationJobId,
       judgementCriteriaCount: run.judgementCriteriaCount as number,
+      kind: run.kind as "checklist" | "legacy",
+      matchCount: run.matchCount as number,
+      nearMissCount: run.nearMissCount as number,
+      hiddenCount: run.hiddenCount as number,
     }),
   });
 }
@@ -1064,6 +1149,8 @@ export function createSourcingRunRepository(
             command.pageSize !== 100) ||
           !["all", "1", "2", "3", "not_fully_scored"].includes(command.tier) ||
           !["all", "80_plus", "50_to_80", "below_50"].includes(command.score) ||
+          !["all", "match", "near_miss"].includes(command.band ?? "all") ||
+          ((command.band ?? "all") !== "all" && command.tier !== "all") ||
           (command.company !== null && !validCompanyToken(command.company))
         ) {
           return Object.freeze({ outcome: "role_not_found" as const });
@@ -1081,7 +1168,8 @@ export function createSourcingRunRepository(
             ${command.pageSize}::pg_catalog.int4,
             ${command.company}::pg_catalog.text,
             ${command.tier}::pg_catalog.text,
-            ${command.score}::pg_catalog.text
+            ${command.score}::pg_catalog.text,
+            ${command.band ?? "all"}::pg_catalog.text
           )`;
         return mapResultsPage(rows, command.pageSize, identifiers[3] ?? null);
       } catch {
