@@ -20,7 +20,8 @@ const settlementSchema = z
     ]),
     jobId: z.uuid(),
     profileSnapshotIds: z.array(z.uuid()),
-    profileSchemaVersions: z.tuple([z.literal(3)]),
+    // S1 (PRO-300) bumped the persisted normalizer schema version 3 -> 4.
+    profileSchemaVersions: z.tuple([z.literal(4)]),
     forbiddenNetworkAttempts: z.literal(0),
     resultIds: z.array(z.uuid()),
     returnedCount: z.number().int().positive().max(100),

@@ -427,7 +427,10 @@ async function runFixture(request: RunRequest) {
           row.candidacyId === null ||
           row.profileSnapshotId === null ||
           row.contactLeak ||
-          row.profileSchemaVersion !== 3,
+          // S1 (PRO-300) bumped the normalizer's own persisted schema
+          // version 3 -> 4 (20 employment entries, `employmentTruncated`);
+          // this real-worker settlement check follows it.
+          row.profileSchemaVersion !== 4,
       )
     ) {
       throw new Error("Worker settlement did not persist the expected run");
