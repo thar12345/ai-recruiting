@@ -2021,9 +2021,18 @@ unit level rather than through `InngestTestEngine`, whose `step.sleepUntil`
 mock does not reliably resolve when driven that way -- the same reason this
 codebase's existing sleep-based retry tests (`execute-sourcing-run.test.ts`,
 `evaluate-sourcing-run.test.ts`) call their exported helper directly with a
-hand-rolled fake `step` instead. No dedicated browser spec was added for S2
-in this change; `sourcing-controls.test.tsx` and `sourcing-checklist.test.tsx`
-cover the new UI at the component level.
+hand-rolled fake `step` instead. `apps/web/e2e/sourcing-scan.spec.ts` is the
+browser proof of the Run card and Checklist card UI: the Matches-to-find
+selector (25/50/100/200, default 50) versus a legacy version's batch-size
+one, the "Scanning…" progress line and the completed stop-reason line with
+counts and credits for both `target_reached` and `pool_exhausted`, and the
+Checklist card's per-requirement "N scanned so far passed" line -- present
+for the run's own scanned version and gone once an edit moves the current
+version past it. It settles a scan through the same page claim/dispatch/
+settle SQL doors `execute-sourcing-scan-v1` calls (`settleSourcingScanPage`,
+`finishSourcingScanRun` in `sourcing-fixture.ts`), letting the real SQL decide
+each stop reason rather than asserting a fixture-picked one; `sourcing-controls.test.tsx`
+and `sourcing-checklist.test.tsx` cover the same UI at the component level.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
