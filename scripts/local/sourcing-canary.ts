@@ -501,6 +501,7 @@ function createCanaryRunPort(
         identityConflictCount: 0,
         outcome: "persisted" as const,
         persistedCount: command.rows.length,
+        runDuplicateCount: 0,
       });
     },
     requestSourcingRun: unreachable,

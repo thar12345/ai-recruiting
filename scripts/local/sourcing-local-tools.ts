@@ -364,10 +364,13 @@ export async function createLocalSourcingRunSearch(
       });
       if (outcome.outcome === "accepted") {
         return Object.freeze({
+          cursorState: outcome.value.cursorState,
           dispatched: true,
           metadata,
+          nextCursor: outcome.value.nextCursor,
           outcome: "accepted" as const,
           profiles: outcome.value.profiles,
+          totalCount: outcome.value.totalCount,
         });
       }
       if (outcome.outcome === "ambiguous") {
