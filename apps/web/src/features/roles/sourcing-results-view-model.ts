@@ -41,11 +41,7 @@ export type SourcingResultsRowView = Readonly<{
   eligibility: SourcingRunResultEligibility;
   fullyScored: boolean;
   evaluationKind:
-    | "judgement"
-    | "deterministic"
-    | "not_ranked"
-    | "checklist"
-    | null;
+    "judgement" | "deterministic" | "not_ranked" | "checklist" | null;
   evaluatedScore: number | null;
   fullName: string;
   headline: string | null;

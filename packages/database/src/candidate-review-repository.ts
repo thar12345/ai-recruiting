@@ -626,10 +626,7 @@ export function createCandidateReviewRepository(
           evaluation = Object.freeze({
             id: d.evaluation.id as string,
             evaluationKind: d.evaluation.evaluationKind as
-              | "judgement"
-              | "deterministic"
-              | "not_ranked"
-              | "checklist",
+              "judgement" | "deterministic" | "not_ranked" | "checklist",
             score:
               d.evaluation.score === null ? null : num(d.evaluation.score)!,
             tier: d.evaluation.tier as number | null,

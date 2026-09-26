@@ -516,11 +516,7 @@ export type SourcingRunResultRow = Readonly<{
    * near_miss, never scored against the judgement/deterministic 80/50
    * buckets. */
   evaluationKind:
-    | "judgement"
-    | "deterministic"
-    | "not_ranked"
-    | "checklist"
-    | null;
+    "judgement" | "deterministic" | "not_ranked" | "checklist" | null;
   evaluatedScore: number | null;
   fullName: string;
   headline: string | null;
