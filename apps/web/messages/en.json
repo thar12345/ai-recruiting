@@ -817,7 +817,8 @@
             "titleHeldAny": "has held the title {values}",
             "school": "attended {values}",
             "withAllowance": "{rule} ({allowance})"
-          }
+          },
+          "requirementPassedCount": "{passedCount, number} scanned so far passed"
         },
         "approval": {
           "title": "Approve the strategy",
@@ -925,6 +926,17 @@
             "runActive": "A search is already running for this Role.",
             "strategyNotApproved": "Approve the strategy before running a search.",
             "unavailable": "The search could not be requested. Try again."
+          },
+          "matchesToFindLabel": "Matches to find",
+          "scanRunning": "Scanning… scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches",
+          "scanCompleted": "Scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches, {nearMissCount, number} near misses · {creditsKnown, select, true {{creditsDisplay} credits} other {credits unknown}} · stopped: {stopReasonText}",
+          "scanFailedPrefix": "Scanned {scannedCount, number} before the search failed. ",
+          "stopReason": {
+            "targetReached": "reached the requested match count",
+            "poolExhausted": "the provider's pool was exhausted",
+            "creditCap": "the credit cap was reached",
+            "pageCap": "the page cap was reached",
+            "failed": "a page failed"
           }
         },
         "results": {

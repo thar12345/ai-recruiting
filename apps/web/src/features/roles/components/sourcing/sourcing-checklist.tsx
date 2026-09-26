@@ -280,14 +280,44 @@ function RemoveButton({
   );
 }
 
+/**
+ * S2 (PRO-301): the current run's own per-requirement pass count, shown only
+ * when that run's pinned strategy version still equals the one being edited
+ * (otherwise the requirement ids may not even correspond) and it has scanned
+ * at least one page.
+ */
+function requirementPassedCount(
+  view: SourcingWorkspaceView,
+  requirementId: string,
+): number | null {
+  const run = view.latestRun;
+  if (
+    run === null ||
+    run.strategyVersionId !== view.currentVersionId ||
+    run.scannedCount === null ||
+    run.scannedCount <= 0
+  ) {
+    return null;
+  }
+  return (
+    run.requirementPassCounts.find((entry) => entry.id === requirementId)
+      ?.passedCount ?? 0
+  );
+}
+
 function RequirementRow({
   canRemove,
   isPending,
+  passedCount,
   requirement,
   t,
 }: {
   canRemove: boolean;
   isPending: boolean;
+  /** S2 (PRO-301): how many of the current run's scanned rows passed this
+   * requirement on its own, independent of the other requirements. Null
+   * when no run has scanned this exact version yet. */
+  passedCount: number | null;
   requirement: SourcingChecklistRequirementView;
   t: Translate;
 }) {
@@ -317,6 +347,11 @@ function RequirementRow({
           )}
         </p>
         <p className="type-caption text-muted-foreground">{ruleLine}</p>
+        {passedCount === null ? null : (
+          <p className="type-caption text-muted-foreground">
+            {t("checklist.requirementPassedCount", { passedCount })}
+          </p>
+        )}
       </div>
       {canRemove ? (
         <RemoveButton
@@ -488,6 +523,7 @@ export function SourcingChecklist({
                   key={requirement.id}
                   canRemove={canRemove}
                   isPending={isPending}
+                  passedCount={requirementPassedCount(view, requirement.id)}
                   requirement={requirement}
                   t={t}
                 />

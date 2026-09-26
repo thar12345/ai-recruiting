@@ -198,4 +198,82 @@ describe("SourcingChecklist", () => {
     expect(screen.getByText("No requirements yet.")).toBeInTheDocument();
     expect(screen.getByText("No preferences yet.")).toBeInTheDocument();
   });
+
+  it("shows each requirement's own pass count from the run pinned to this exact version", () => {
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: null,
+            createdAt: "2026-09-26T09:05:00.000Z",
+            creditCapMilli: 30000,
+            creditsKnown: true,
+            creditsUsedMilli: 1500,
+            failureCode: null,
+            hiddenCount: 1,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 3,
+            nearMissCount: 1,
+            netNewCount: 0,
+            pageCount: 1,
+            poolTotalCount: 100,
+            requestedMatchCount: 50,
+            requirementPassCounts: Object.freeze([
+              Object.freeze({ id: "worked-at-ramp", passedCount: 4 }),
+              Object.freeze({ id: "tenure-in-role", passedCount: 0 }),
+            ]),
+            returnedCount: 0,
+            runNumber: 1,
+            scannedCount: 100,
+            status: "running" as const,
+            stopReason: null,
+            strategyVersionId: versionId,
+          }),
+        }}
+      />,
+    );
+    expect(screen.getByText("4 scanned so far passed")).toBeInTheDocument();
+    expect(screen.getByText("0 scanned so far passed")).toBeInTheDocument();
+  });
+
+  it("hides pass counts once the run's pinned version is no longer current", () => {
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: null,
+            createdAt: "2026-09-26T09:05:00.000Z",
+            creditCapMilli: 30000,
+            creditsKnown: true,
+            creditsUsedMilli: 1500,
+            failureCode: null,
+            hiddenCount: 1,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 3,
+            nearMissCount: 1,
+            netNewCount: 0,
+            pageCount: 1,
+            poolTotalCount: 100,
+            requestedMatchCount: 50,
+            requirementPassCounts: Object.freeze([
+              Object.freeze({ id: "worked-at-ramp", passedCount: 4 }),
+            ]),
+            returnedCount: 0,
+            runNumber: 1,
+            scannedCount: 100,
+            status: "running" as const,
+            stopReason: null,
+            strategyVersionId: "99999999-9999-4999-8999-999999999999",
+          }),
+        }}
+      />,
+    );
+    expect(screen.queryByText(/scanned so far passed/)).not.toBeInTheDocument();
+  });
 });

@@ -159,6 +159,26 @@ export type SourcingRunSummaryView = Readonly<{
   returnedCount: number;
   runNumber: number;
   status: SourcingRunSummarySnapshot["status"];
+  /** S2 (PRO-301): a checklist scan's own progress; null/empty for a legacy run. */
+  requestedMatchCount: number | null;
+  scannedCount: number | null;
+  matchCount: number | null;
+  nearMissCount: number | null;
+  hiddenCount: number | null;
+  poolTotalCount: number | null;
+  creditsUsedMilli: number | null;
+  creditCapMilli: number | null;
+  creditsKnown: boolean;
+  stopReason: SourcingRunSummarySnapshot["stopReason"];
+  pageCount: number;
+  strategyVersionId: string;
+  /** Matched against the current version's own requirement ids; empty when
+   * the run's pinned strategyVersionId no longer equals the current one, or
+   * when no page has scanned yet. */
+  requirementPassCounts: readonly Readonly<{
+    id: string;
+    passedCount: number;
+  }>[];
 }>;
 
 /** F9 (PRO-259). One sample profile in a kept preview -- display-only,
@@ -249,12 +269,25 @@ function toRunSummaryView(
     batchSize: run.batchSize,
     completedAt: run.completedAt?.toISOString() ?? null,
     createdAt: run.createdAt.toISOString(),
+    creditCapMilli: run.creditCapMilli,
+    creditsKnown: run.creditsKnown,
+    creditsUsedMilli: run.creditsUsedMilli,
     failureCode: run.failureCode,
+    hiddenCount: run.hiddenCount,
     id: run.id,
+    matchCount: run.matchCount,
+    nearMissCount: run.nearMissCount,
     netNewCount: run.netNewCount,
+    pageCount: run.pageCount,
+    poolTotalCount: run.poolTotalCount,
+    requestedMatchCount: run.requestedMatchCount,
+    requirementPassCounts: run.requirementPassCounts,
     returnedCount: run.returnedCount,
     runNumber: run.runNumber,
+    scannedCount: run.scannedCount,
     status: run.status,
+    stopReason: run.stopReason,
+    strategyVersionId: run.strategyVersionId,
   });
 }
 

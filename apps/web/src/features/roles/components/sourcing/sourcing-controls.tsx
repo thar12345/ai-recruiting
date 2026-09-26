@@ -26,7 +26,9 @@ import { Separator } from "@/components/ui/separator";
 
 import {
   sourcingRunBatchSizes,
+  sourcingRunRequestedMatchCounts,
   type SourcingRunBatchSize,
+  type SourcingRunRequestedMatchCount,
 } from "@provena/contracts";
 
 import {
@@ -217,28 +219,74 @@ function runFailureText(t: Translate, failureCode: string | null): string {
   return t("run.failed.unknown");
 }
 
+const stopReasonKeys = {
+  target_reached: "targetReached",
+  pool_exhausted: "poolExhausted",
+  credit_cap: "creditCap",
+  page_cap: "pageCap",
+  failed: "failed",
+} as const;
+
+function stopReasonText(
+  t: Translate,
+  stopReason: SourcingRunSummaryView["stopReason"],
+): string {
+  if (stopReason === null) return "";
+  return t(`run.stopReason.${stopReasonKeys[stopReason]}`);
+}
+
 /**
  * The Run card's own status line: what the newest run is doing or found,
  * independent of the request-feedback alert above. Returns `null` when there
  * has never been a run for this Role, so the caller falls back to the
  * blocked-or-ready reason instead.
+ *
+ * S2 (PRO-301): a paged (checklist scan) run -- `requestedMatchCount` is
+ * non-null -- reports scan progress and, once settled, its stop reason and
+ * credit spend (or "unknown" when the provider never reported a cost)
+ * instead of the legacy single-request copy.
  */
 function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
+  const isPaged = run.requestedMatchCount !== null;
   switch (run.status) {
     case "queued":
       return t("run.queued");
     case "running":
     case "partially_completed":
-      return t("run.running");
+      if (!isPaged) return t("run.running");
+      return t("run.scanRunning", {
+        hasPool: run.poolTotalCount === null ? "false" : "true",
+        matchCount: run.matchCount ?? 0,
+        poolTotalCount: run.poolTotalCount ?? 0,
+        scannedCount: run.scannedCount ?? 0,
+      });
     case "evaluating":
       return t("run.scoring");
     case "completed":
-      return t("run.completed", {
-        netNewCount: run.netNewCount,
-        returnedCount: run.returnedCount,
+      if (!isPaged) {
+        return t("run.completed", {
+          netNewCount: run.netNewCount,
+          returnedCount: run.returnedCount,
+        });
+      }
+      return t("run.scanCompleted", {
+        creditsDisplay:
+          run.creditsUsedMilli === null
+            ? ""
+            : (run.creditsUsedMilli / 1000).toFixed(1),
+        creditsKnown: run.creditsKnown ? "true" : "false",
+        hasPool: run.poolTotalCount === null ? "false" : "true",
+        matchCount: run.matchCount ?? 0,
+        nearMissCount: run.nearMissCount ?? 0,
+        poolTotalCount: run.poolTotalCount ?? 0,
+        scannedCount: run.scannedCount ?? 0,
+        stopReasonText: stopReasonText(t, run.stopReason),
       });
     case "failed":
-      return runFailureText(t, run.failureCode);
+      return isPaged && run.scannedCount !== null && run.scannedCount > 0
+        ? t("run.scanFailedPrefix", { scannedCount: run.scannedCount }) +
+            runFailureText(t, run.failureCode)
+        : runFailureText(t, run.failureCode);
     case "cancelled":
       return t("run.cancelled");
   }
@@ -473,6 +521,8 @@ export function SourcingControls({
   );
 
   const [batchSize, setBatchSize] = useState<SourcingRunBatchSize>(300);
+  const [requestedMatchCount, setRequestedMatchCount] =
+    useState<SourcingRunRequestedMatchCount>(50);
   const [runState, runFormAction, isRunPending] = useActionState(
     (previousState: SourcingRunActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
@@ -620,7 +670,15 @@ export function SourcingControls({
 
       <form action={runFormAction} aria-busy={isRunPending}>
         <input name="roleId" type="hidden" value={view.roleId} />
-        <input name="batchSize" type="hidden" value={batchSize} />
+        {view.isChecklist ? (
+          <input
+            name="requestedMatchCount"
+            type="hidden"
+            value={requestedMatchCount}
+          />
+        ) : (
+          <input name="batchSize" type="hidden" value={batchSize} />
+        )}
 
         <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -634,27 +692,57 @@ export function SourcingControls({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <label className="sr-only" htmlFor={batchSizeId}>
-              {t("run.batchSizeLabel")}
-            </label>
-            <Select
-              disabled={isRunPending || view.runActive}
-              onValueChange={(value) =>
-                setBatchSize(Number(value) as SourcingRunBatchSize)
-              }
-              value={String(batchSize)}
-            >
-              <SelectTrigger id={batchSizeId} size="sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {sourcingRunBatchSizes.map((size) => (
-                  <SelectItem key={size} value={String(size)}>
-                    {size}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {view.isChecklist ? (
+              <>
+                <label className="sr-only" htmlFor={batchSizeId}>
+                  {t("run.matchesToFindLabel")}
+                </label>
+                <Select
+                  disabled={isRunPending || view.runActive}
+                  onValueChange={(value) =>
+                    setRequestedMatchCount(
+                      Number(value) as SourcingRunRequestedMatchCount,
+                    )
+                  }
+                  value={String(requestedMatchCount)}
+                >
+                  <SelectTrigger id={batchSizeId} size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sourcingRunRequestedMatchCounts.map((count) => (
+                      <SelectItem key={count} value={String(count)}>
+                        {count}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            ) : (
+              <>
+                <label className="sr-only" htmlFor={batchSizeId}>
+                  {t("run.batchSizeLabel")}
+                </label>
+                <Select
+                  disabled={isRunPending || view.runActive}
+                  onValueChange={(value) =>
+                    setBatchSize(Number(value) as SourcingRunBatchSize)
+                  }
+                  value={String(batchSize)}
+                >
+                  <SelectTrigger id={batchSizeId} size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sourcingRunBatchSizes.map((size) => (
+                      <SelectItem key={size} value={String(size)}>
+                        {size}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
             <Button
               aria-describedby={runReasonId}
               disabled={

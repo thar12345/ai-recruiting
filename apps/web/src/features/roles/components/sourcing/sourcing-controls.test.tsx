@@ -568,6 +568,19 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: null,
             id: "44444444-4444-4444-8444-444444444444",
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 0,
             returnedCount: 0,
             runNumber: 1,
@@ -594,6 +607,19 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: null,
             id: "44444444-4444-4444-8444-444444444444",
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 12,
             returnedCount: 40,
             runNumber: 1,
@@ -621,6 +647,19 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: "provider_timeout",
             id: "44444444-4444-4444-8444-444444444444",
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 0,
             returnedCount: 0,
             runNumber: 1,
@@ -648,6 +687,19 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-23T09:05:00.000Z",
             failureCode: "sourcing_scoring_incomplete",
             id: "44444444-4444-4444-8444-444444444444",
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 2,
             returnedCount: 2,
             runNumber: 1,
@@ -676,6 +728,19 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: "an_unrecognised_code",
             id: "44444444-4444-4444-8444-444444444444",
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 0,
             returnedCount: 0,
             runNumber: 1,
@@ -686,6 +751,148 @@ describe("SourcingControls Run", () => {
     );
     expect(
       screen.getByText("The search could not finish."),
+    ).toBeInTheDocument();
+  });
+
+  it("posts requestedMatchCount instead of batchSize for a checklist version", async () => {
+    runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{ ...approvedView, isChecklist: true }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
+    const [, formData] = runSourcingSearchAction.mock.calls[0]!;
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("requestedMatchCount")).toBe("50");
+    expect(formData.get("batchSize")).toBeNull();
+  });
+
+  it("shows scan progress for a running checklist scan", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: null,
+            createdAt: "2026-09-26T09:05:00.000Z",
+            creditCapMilli: 30000,
+            creditsKnown: true,
+            creditsUsedMilli: 1500,
+            failureCode: null,
+            hiddenCount: 1,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 3,
+            nearMissCount: 1,
+            netNewCount: 0,
+            pageCount: 2,
+            poolTotalCount: 250,
+            requestedMatchCount: 50,
+            requirementPassCounts: [],
+            returnedCount: 0,
+            runNumber: 1,
+            scannedCount: 150,
+            status: "running" as const,
+            stopReason: null,
+            strategyVersionId: versionId,
+          }),
+          runActive: true,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Scanning… scanned 150 of 250 · 3 matches"),
+    ).toBeInTheDocument();
+  });
+
+  it("reports a completed checklist scan's counts, credits and stop reason", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: "2026-09-26T09:10:00.000Z",
+            createdAt: "2026-09-26T09:05:00.000Z",
+            creditCapMilli: 30000,
+            creditsKnown: true,
+            creditsUsedMilli: 4500,
+            failureCode: null,
+            hiddenCount: 2,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 50,
+            nearMissCount: 10,
+            netNewCount: 0,
+            pageCount: 3,
+            poolTotalCount: 300,
+            requestedMatchCount: 50,
+            requirementPassCounts: [],
+            returnedCount: 300,
+            runNumber: 1,
+            scannedCount: 300,
+            status: "completed" as const,
+            stopReason: "target_reached" as const,
+            strategyVersionId: versionId,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scanned 300 of 300 · 50 matches, 10 near misses · 4.5 credits · stopped: reached the requested match count",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names an unknown credit spend rather than a fabricated zero", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: "2026-09-26T09:10:00.000Z",
+            createdAt: "2026-09-26T09:05:00.000Z",
+            creditCapMilli: 30000,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            failureCode: null,
+            hiddenCount: 0,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 5,
+            nearMissCount: 0,
+            netNewCount: 0,
+            pageCount: 1,
+            poolTotalCount: null,
+            requestedMatchCount: 50,
+            requirementPassCounts: [],
+            returnedCount: 100,
+            runNumber: 1,
+            scannedCount: 100,
+            status: "completed" as const,
+            stopReason: "pool_exhausted" as const,
+            strategyVersionId: versionId,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scanned 100 · 5 matches, 0 near misses · credits unknown · stopped: the provider's pool was exhausted",
+      ),
     ).toBeInTheDocument();
   });
 });

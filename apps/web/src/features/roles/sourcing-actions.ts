@@ -15,7 +15,12 @@ import {
   setSourcingStrategyApproval,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
-import { sourcingRunBatchSizeSchema } from "@provena/contracts";
+import {
+  isSourcingChecklistSpec,
+  sourcingRunBatchSizeSchema,
+  sourcingRunDefaultCreditCapMilli,
+  sourcingRunRequestedMatchCountSchema,
+} from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -445,8 +450,12 @@ export async function sendSourcingMessageAction(
 
 const runInputSchema = z
   .object({
-    batchSize: z.coerce.number().pipe(sourcingRunBatchSizeSchema),
+    batchSize: z.coerce.number().pipe(sourcingRunBatchSizeSchema).optional(),
     idempotencyKey: z.uuid(),
+    requestedMatchCount: z.coerce
+      .number()
+      .pipe(sourcingRunRequestedMatchCountSchema)
+      .optional(),
     roleId: z.uuid(),
   })
   .strict();
@@ -475,7 +484,14 @@ export async function runSourcingSearchAction(
 ): Promise<SourcingRunActionState> {
   const actor = await requireActiveMember();
   const input = runInputSchema.safeParse(
-    exactFormData(formData, new Set(["batchSize", "idempotencyKey", "roleId"])),
+    exactFormData(
+      formData,
+      new Set(["batchSize", "idempotencyKey", "roleId"]),
+    ) ??
+      exactFormData(
+        formData,
+        new Set(["idempotencyKey", "requestedMatchCount", "roleId"]),
+      ),
   );
   if (!input.success) {
     return runState({ code: "invalid-request", status: "error" });
@@ -520,13 +536,42 @@ export async function runSourcingSearchAction(
       });
     }
 
+    // The re-read current version's own kind decides the branch -- never the
+    // posted field, which a stale or mismatched client render could get
+    // wrong.
+    const isChecklist = isSourcingChecklistSpec(
+      workspace.snapshot.currentVersion.spec,
+    );
+    if (isChecklist && input.data.requestedMatchCount === undefined) {
+      return Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_run_conflict" as const,
+          kind: "conflict" as const,
+        }),
+        ok: false as const,
+      });
+    }
+    if (!isChecklist && input.data.batchSize === undefined) {
+      return Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_run_conflict" as const,
+          kind: "conflict" as const,
+        }),
+        ok: false as const,
+      });
+    }
+
     return requestSourcingRun(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
-      batchSize: input.data.batchSize,
+      batchSize: isChecklist ? 100 : input.data.batchSize!,
       correlationId,
+      creditCapMilli: isChecklist ? sourcingRunDefaultCreditCapMilli : null,
       idempotencyKey: input.data.idempotencyKey,
       providerQuery: compiled.value,
+      requestedMatchCount: isChecklist
+        ? (input.data.requestedMatchCount ?? null)
+        : null,
       roleId: input.data.roleId,
       versionId: workspace.snapshot.currentVersionId!,
       versionLockVersion: workspace.snapshot.lockVersion,
