@@ -1432,8 +1432,8 @@ Retry scoring reuses the saved profiles and strategy without another search.
 Review and publication require complete evidence from the approval's run.
 
 A checklist version with code-checked requirements and Match / Near-miss
-bands is live on the backend (S1, PRO-300); no UI reads it yet (S1b, still
-ahead). `packages/contracts/src/sourcing-checklist.ts` adds a
+bands is live end to end (S1, PRO-300: S1a backend, S1b UI).
+`packages/contracts/src/sourcing-checklist.ts` adds a
 `kind: "checklist"` spec alongside the legacy shape: a recall-safe pool
 `filters` array, a `ranking` array that cannot carry a judgement criterion in
 S1, and up to twelve `requirements` -- each nesting an `employer` /
@@ -1456,7 +1456,13 @@ snapshot is redacted thirty days after its newest reference by the new
 `redact-filtered-profile-snapshots-v1` worker. pgTAP suite
 `167_sourcing_checklist_bands.test.sql` and the sourcing-run integration
 check's `exerciseChecklist` scenario prove the database functions and the
-real worker; see `AGENTS.md`'s own Sourcing section for the full detail.
+real worker. The Sourcing tab's `sourcing-checklist.tsx` card renders a
+checklist version's Search pool, Requirements and Preferences in place of
+the legacy Filters/Ranking tabs, and its results table swaps in Matches /
+Near-misses tabs, a Score column and a Why column (one chip per requirement,
+never colour alone) instead of Match/Tier/Reason for a checklist run, while a
+legacy run's tab and table render exactly as before; see `AGENTS.md`'s own
+Sourcing section for the full detail.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

@@ -1857,8 +1857,8 @@ is the one local (outside `apps/workflows`) composition of the four
 Sourcing chat tool ports the canary and the eval recorder both depend on.
 
 A checklist version with code-checked requirements and Match / Near-miss
-bands is live on the backend now too (S1, PRO-300); its UI is not (S1b,
-still ahead). `packages/contracts/src/sourcing-checklist.ts` adds the
+bands is live end to end now too (S1, PRO-300: S1a backend, S1b UI).
+`packages/contracts/src/sourcing-checklist.ts` adds the
 `kind: "checklist"` member to the public `sourcingSearchSpecSchema` union
 beside the legacy shape F1-F13 built: a recall-safe pool `filters` array
 drawn only from `sourcingChecklistPoolFieldKeys` (title, location,
@@ -1901,8 +1901,26 @@ the evidence's own closeness; every other row's `displayedScore` equals
 `packages/application/src/sourcing-run.ts` carry `band` /
 `checklistEvidence` / `displayedScore` on each result row and `kind` /
 `matchCount` / `nearMissCount` / `hiddenCount` on the run summary through to
-`loadSourcingRunResultsPage`; nothing in `apps/web` reads them yet. A
-filtered-only snapshot -- referenced by nothing but Hidden rows -- is
+`loadSourcingRunResultsPage`, which `apps/web`'s Sourcing tab now reads (S1b,
+PRO-300). `sourcing-checklist.tsx` renders a checklist version's Search pool,
+Requirements and Preferences sections in place of `sourcing-strategy.tsx`'s
+Filters/Ranking tabs -- picked by `isSourcingChecklistSpec` in
+`sourcing-screen.tsx`, both sharing the same server-computed filter chips and
+ranking list a legacy version already used -- and each requirement or
+preference row's remove control posts the existing
+`removeSourcingStrategyFilterAction` under the `requirement|<id>` /
+`preference|<criterionKey>` chip keys `removeSourcingSearchChip` already
+handles. `sourcing-results.tsx` adds Matches/Near-misses tabs (`?resultsBand=`,
+resolved to `match` by the server loader when a checklist run's caller made no
+explicit choice, with counts from the run summary independent of the visible
+page), replaces the Match/Tier/Reason columns with Score (the row's
+`displayedScore`) and Why (one chip per requirement, its label from the
+current strategy version's matching requirement id -- falling back to the raw
+id when the version has since changed -- plus its met/near/not met/unverified
+status as plain text, never colour alone) for a checklist run, and hides the
+Tier filter, which the database also refuses alongside a chosen band; a legacy
+run's table renders exactly as it did before S1. A filtered-only snapshot --
+referenced by nothing but Hidden rows -- is
 redacted to the `{"redacted":true}` content-free marker thirty days after
 the newest one that referenced it, by the new worker-only
 `redact-filtered-profile-snapshots-v1` (hourly, following
@@ -1931,7 +1949,13 @@ evaluation corpus (`packages/integrations/test/fixtures/sourcing-chat-evaluation
 gained four checklist cases proving this. pgTAP suite
 `167_sourcing_checklist_bands.test.sql` and the sourcing-run provider-free
 integration check's `exerciseChecklist` scenario prove the database
-functions and the real worker respectively; neither claims UI coverage.
+functions and the real worker respectively. `apps/web/e2e/sourcing-checklist.spec.ts`
+is the browser proof of the UI: a seeded checklist version's card, the
+Matches/Near-misses tabs and Why chips over a real settled run whose fixture
+profiles land in every band, that a Hidden person opens no Candidacy, and
+that removing a requirement appends a version; `sourcing-strategy.spec.ts`
+keeps one case proving a legacy version still shows the Filters/Ranking tabs
+and still runs.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
