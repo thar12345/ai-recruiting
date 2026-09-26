@@ -1464,6 +1464,20 @@ never colour alone) instead of Match/Tier/Reason for a checklist run, while a
 legacy run's tab and table render exactly as before; see `AGENTS.md`'s own
 Sourcing section for the full detail.
 
+A checklist run now scans provider pages until it reaches its requested match
+count rather than stopping after one bounded pull (S2, PRO-301). A new
+`execute-sourcing-scan-v1` worker (`retries: 3`) claims, dispatches and
+settles one provider page per Inngest step through
+`private.claim_sourcing_run_page` / `mark_sourcing_run_page_dispatched` /
+`settle_sourcing_run_page`, stopping on the CPL's chosen match target
+(25/50/100/200), pool exhaustion, a ten-page cap, or a milli-credit cap
+(default 30,000); a legacy version keeps its single bounded request and
+`execute-sourcing-run-v1` exactly as F6 built it. The Sourcing tab's Run card
+shows a "Matches to find" selector for a checklist version and reports scan
+progress, stop reason, band counts and credit spend; the Checklist card names
+each requirement's own pass count from the run currently pinned to that
+version. See `AGENTS.md`'s own Sourcing section for the full detail.
+
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
 live in `apps/web/src/components/ui`, and product screens live by feature under

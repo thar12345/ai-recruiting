@@ -1957,6 +1957,74 @@ that removing a requirement appends a version; `sourcing-strategy.spec.ts`
 keeps one case proving a legacy version still shows the Filters/Ranking tabs
 and still runs.
 
+A checklist run now scans provider pages until it reaches its requested match
+count instead of stopping after one bounded pull (S2, PRO-301). A checklist
+strategy version's `request_sourcing_run` (an 11-arg overload; the 9-arg
+signature stays a rolling-compatibility wrapper) requires a CPL-chosen
+`requestedMatchCount` (25/50/100/200, default 50) and a `creditCapMilli`
+(default 30,000, ~30 credits) together and always writes an
+`execute-sourcing-scan-v1` job and a `sourcing-scan.requested.v1` outbox row;
+a legacy version's request keeps writing `execute-sourcing-run-v1` and
+`sourcing-run.requested.v1` exactly as F6 built them, and `runSourcingRun`,
+`claim_sourcing_run` (now also refusing a job whose run is paged) and the
+5-arg `complete_sourcing_run` are untouched. `execute-sourcing-scan-v1` is a
+new, separately registered `retries: 3` worker with one Inngest step per
+provider page (`runSourcingScanPage`, `packages/application/src/sourcing-run-scan.ts`),
+because ten pages at up to 30 seconds each cannot fit one invocation under
+this deployable's runtime ceiling. `private.claim_sourcing_run_page` claims,
+resumes or stops the next page: a still-`claimed` page from a crashed step is
+re-fenced and reissued, a `dispatched` one is settled ambiguous and the whole
+run failed, and a fresh page checks, in order, `target_reached`
+(`match_count >= requested_match_count`), `pool_exhausted` (the previous
+page's `cursor_state` or a short `returned_count`), `page_cap` (ten pages,
+the backstop when the provider's `x-credits-used` is missing), and
+`credit_cap` (a conservative milli-credit estimate that prices an unknown
+page at `page_size × 30` so a missing header never loosens the cap) before
+admitting the shared account-wide 30 rpm token-rate gate, whose `waiting`
+outcome is a normal retry (bounded to five waits and ten minutes), never a
+failure. `private.mark_sourcing_run_page_dispatched` records durable intent
+immediately before the paid call, and `private.settle_sourcing_run_page`
+settles it persisted (deriving the run's `scanned_count`/`match_count`/
+`near_miss_count`/`hidden_count`/`credits_used_milli` from `app.sourcing_run_pages`
+in SQL, never accumulated in the worker), failed, or ambiguous. The
+per-page provider-effect fence (key `v1|sourcing_scan_page|<page id>`) lives
+in these SQL doors, following `claim_enrichment_attempt`'s own shape.
+`private.persist_sourcing_run_chunk` gained a run-wide cross-page duplicate
+skip (a person already recorded on an earlier page is counted, not a 23505)
+and its return gained `run_duplicate_count`; `private.complete_sourcing_run`
+gained a 6-arg overload that a paged run's stop reason must supply, refuses
+while any page is unsettled, derives `returned_count` from `scanned_count`,
+and re-ranks the whole run over `eligibility <> 'filtered'` in the same
+match-before-near-miss, displayed-score-desc order the results reader
+already shows, using a two-phase `+1000000` offset so the update never
+collides with `sourcing_run_results_run_match_rank_key` mid-flight.
+`private.dead_letter_sourcing_scan` is the new terminal door a rate-limit
+timeout or exhausted Inngest retry reaches. `private.load_sourcing_workspace`'s
+`latest_run_json` gained the scan's own progress (requested match count,
+scanned/match/near-miss/hidden/pool counts, credits used and known, credit
+cap, stop reason, page count, the pinned `strategyVersionId`) and
+`requirementPassCounts` (each requirement's independent pass count, D3: never
+a cumulative funnel, summed in SQL over the run's persisted pages). The
+Sourcing tab's Run card shows a "Matches to find" selector instead of the
+batch-size one for a checklist version, and reports scan progress while
+running and the stop reason, scanned/match/near-miss counts and credit spend
+(or "unknown" when the provider never reported a cost) once settled; the
+Checklist card's own requirement rows show each requirement's own "N scanned
+so far passed" line, only when the latest run is still pinned to the version
+being edited and has scanned at least one page. `supabase/tests/176_sourcing_scan_pages.test.sql`,
+`packages/application/test/sourcing-run-scan.test.ts` and
+`apps/workflows/src/inngest/execute-sourcing-scan.test.ts` are the checked
+proof of the claim/resume/stop matrix, the page cap, the credit cap, the
+cross-page duplicate skip and the worker's page loop; a within-page
+`waiting -> sleepUntil -> retry` sequence is proven at the `runSourcingScanPage`
+unit level rather than through `InngestTestEngine`, whose `step.sleepUntil`
+mock does not reliably resolve when driven that way -- the same reason this
+codebase's existing sleep-based retry tests (`execute-sourcing-run.test.ts`,
+`evaluate-sourcing-run.test.ts`) call their exported helper directly with a
+hand-rolled fake `step` instead. No dedicated browser spec was added for S2
+in this change; `sourcing-controls.test.tsx` and `sourcing-checklist.test.tsx`
+cover the new UI at the component level.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.

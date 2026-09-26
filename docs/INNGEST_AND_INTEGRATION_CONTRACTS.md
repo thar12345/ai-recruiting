@@ -309,28 +309,29 @@ Events contain opaque durable IDs and non-sensitive control values only. They ne
 
 Initial registry:
 
-| Event name                                       | `recordId` means                          | Consumer                    |
-| ------------------------------------------------ | ----------------------------------------- | --------------------------- |
-| `provena/outbox.scan.requested.v1`               | requested Outbox Event or scan request ID | dispatcher                  |
-| `provena/webhook.process.requested.v1`           | Webhook Inbox row                         | inbox processor             |
-| `provena/company-brain.generate.requested.v1`    | pending Company Brain `app.job_runs.id`   | brain generator             |
-| `provena/role-brain.generate.requested.v1`       | Role Brain generation request/AI run      | brain generator             |
-| `provena/role-brain.diff.requested.v1`           | Role Brain weekly-diff job                | brain diff generator        |
-| `provena/campaign-copy.draft.requested.v1`       | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
-| `provena/sourcing-chat.turn.requested.v1`        | sourcing chat turn `app.job_runs.id`      | `respond-sourcing-chat-v1`  |
-| `provena/sourcing-run.requested.v1`              | sourcing run `app.job_runs.id`            | `execute-sourcing-run-v1`   |
-| `provena/sourcing-run.evaluation.requested.v1`   | sourcing run evaluation `app.job_runs.id` | `evaluate-sourcing-run-v1`  |
-| `provena/publication.enrich.requested.v1`        | Campaign Publication Batch                | enrichment workflow         |
-| `provena/provider-command.execute.requested.v1`  | idempotent provider command               | provider command executor   |
-| `provena/role-sending.setup.requested.v1`        | sending domain                            | `provision-role-sending-v1` |
-| `provena/role-sending.mailbox.requested.v1`      | sending inbox                             | `provision-role-sending-v1` |
-| `provena/reply.classify.requested.v1`            | Reply                                     | `accept-reply-v1`           |
-| `provena/message-draft.generate.requested.v1`    | Message Draft job                         | `generate-message-draft-v1` |
-| `provena/triage-classification.run.requested.v1` | reply classification job                  | `classify-reply-v1`         |
-| `provena/triage-reply.send.requested.v1`         | Triage reply send                         | `send-triage-reply-v1`      |
-| `provena/provider.reconcile.requested.v1`        | Provider Connection/cursor                | `reconcile-provider-v1`     |
-| `provena/sending.reconcile.requested.v1`         | Provider Connection/cursor                | `reconcile-sending-v1`      |
-| `provena/recovery.scan.requested.v1`             | recovery scan record                      | stale-work recovery         |
+| Event name                                         | `recordId` means                          | Consumer                    |
+| -------------------------------------------------- | ----------------------------------------- | --------------------------- |
+| `provena/outbox.scan.requested.v1`                 | requested Outbox Event or scan request ID | dispatcher                  |
+| `provena/webhook.process.requested.v1`             | Webhook Inbox row                         | inbox processor             |
+| `provena/company-brain.generate.requested.v1`      | pending Company Brain `app.job_runs.id`   | brain generator             |
+| `provena/role-brain.generate.requested.v1`         | Role Brain generation request/AI run      | brain generator             |
+| `provena/role-brain.diff.requested.v1`             | Role Brain weekly-diff job                | brain diff generator        |
+| `provena/campaign-copy.draft.requested.v1`         | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
+| `provena/sourcing-chat.turn.requested.v1`          | sourcing chat turn `app.job_runs.id`      | `respond-sourcing-chat-v1`  |
+| `provena/sourcing-run.requested.v1`                | sourcing run `app.job_runs.id`            | `execute-sourcing-run-v1`   |
+| `provena/sourcing-scan.requested.v1` (S2, PRO-301) | checklist scan `app.job_runs.id`          | `execute-sourcing-scan-v1`  |
+| `provena/sourcing-run.evaluation.requested.v1`     | sourcing run evaluation `app.job_runs.id` | `evaluate-sourcing-run-v1`  |
+| `provena/publication.enrich.requested.v1`          | Campaign Publication Batch                | enrichment workflow         |
+| `provena/provider-command.execute.requested.v1`    | idempotent provider command               | provider command executor   |
+| `provena/role-sending.setup.requested.v1`          | sending domain                            | `provision-role-sending-v1` |
+| `provena/role-sending.mailbox.requested.v1`        | sending inbox                             | `provision-role-sending-v1` |
+| `provena/reply.classify.requested.v1`              | Reply                                     | `accept-reply-v1`           |
+| `provena/message-draft.generate.requested.v1`      | Message Draft job                         | `generate-message-draft-v1` |
+| `provena/triage-classification.run.requested.v1`   | reply classification job                  | `classify-reply-v1`         |
+| `provena/triage-reply.send.requested.v1`           | Triage reply send                         | `send-triage-reply-v1`      |
+| `provena/provider.reconcile.requested.v1`          | Provider Connection/cursor                | `reconcile-provider-v1`     |
+| `provena/sending.reconcile.requested.v1`           | Provider Connection/cursor                | `reconcile-sending-v1`      |
+| `provena/recovery.scan.requested.v1`               | recovery scan record                      | stale-work recovery         |
 
 Every live Outbox event type maps one-to-one to a registry entry in checked-in
 code. Unknown event names or schema versions are dead-lettered with a safe
@@ -426,6 +427,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `draft-campaign-copy-v1` (live)                   | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
 | `respond-sourcing-chat-v1` (live)                 | sourcing chat turn event                            | interactive | 0       | 4 total; 1 per Role                  |
 | `execute-sourcing-run-v1` (live)                  | sourcing run event                                  | bulk        | 0       | 2 total; 1 per Role                  |
+| `execute-sourcing-scan-v1` (live, S2, PRO-301)    | checklist scan event                                | bulk        | 3       | 2 total; 1 per Role                  |
 | `evaluate-sourcing-run-v1` (live)                 | sourcing run evaluation event                       | bulk        | 3       | 2 total; 1 per Role                  |
 | `enrich-campaign-member-v1` (registered)          | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
 | `enrich-publication-v1` (registered)              | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
@@ -663,6 +665,34 @@ as `respond-sourcing-chat-v1`'s failure handler is -- rather than attempting a
 second search. Every other outcome, including one the claim itself already
 settled (`abandoned`, `busy`, `already_settled`, `not_found`, `rate_limited`),
 returns normally and writes nothing further.
+
+`execute-sourcing-scan-v1` (S2, PRO-301) is the checklist counterpart: a
+checklist strategy version's `request_sourcing_run` (11-arg overload) always
+writes this job type instead, never `execute-sourcing-run-v1`, which keeps
+serving a legacy version's single bounded request byte-for-byte. Because ten
+pages at up to 30 seconds each cannot fit inside one Vercel/Inngest
+invocation (`route.ts`'s `maxDuration = 300`, the client's `checkpointing.
+maxRuntime = "240s"`), the function loops one `scan-page-${ordinal}` step per
+page instead of one step for the whole run, and runs with `retries: 3`
+because a step that crashes mid-page must be safely retried without
+re-issuing that page's paid call -- `claim_sourcing_run_page`'s own resume
+matrix (a still-`claimed` page is re-fenced and reissued; a `dispatched` one
+is settled ambiguous and the run failed) is what makes that retry safe, not
+Inngest's own step memoization. `SourcingRunSearchRequest.cursor` (S2) carries
+the provider's own opaque `next_cursor` from the prior page's accepted
+`nextCursor`, forwarded only when non-null; `SourcingRunSearchOutcome`'s
+`accepted` case gained `nextCursor`, `cursorState`
+(`more_available`/`provider_exhausted`/`unreported`) and `totalCount` so the
+scan can decide `pool_exhausted` without a second call. A `waiting` claim
+outcome (the shared 30 rpm token-rate gate is momentarily held) is not a
+failure: the step `sleepUntil`s the gate's own reported `nextEligibleAt` and
+retries the same page, at most five times and never past a ten-minute
+horizon; beyond either bound the step throws, and `onFailure`'s
+`dead_letter_sourcing_scan` settles the run terminally rather than risking a
+very late or out-of-turn provider call. Every other claim/page outcome maps
+onto a closed worker status (`continue`, `completed`, `failed`, `busy`,
+`already_settled`, `not_found`, `role_inactive`) that crosses the step
+boundary as identifiers and counts only, never a profile or filter value.
 
 `evaluate-sourcing-run-v1` (F13, PRO-263) is the second function
 `private.complete_sourcing_run` can enqueue: when the pinned version carries a
