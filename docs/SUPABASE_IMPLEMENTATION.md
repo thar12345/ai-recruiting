@@ -430,7 +430,7 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260923220000`. The web runtime minimum is
+The combined checked head is `20260923230000`. The web runtime minimum is
 `20260923220000` for the post-intro Submit guard; the worker minimum remains
 `20260923160000` for SLK-15's intro-send contract. The common database
 compatibility floor is `20260923220000` because older web runtimes cannot
@@ -456,6 +456,10 @@ after a confirmed intro, preserving completed idempotency replay. Its floor
 requires the updated web and worker release to serve together. The older,
 scoped Sending staging bridge remains pinned to its reviewed
 `20260923210000` release and is not extended by this migration.
+The append-only `20260923230000` migration serializes an intro claim with
+Role archive and refuses archive while that intro is claimed or ambiguous.
+Queued intros remain cancellable by archive and are refused at claim. It adds
+no provider call or runtime API, so the runtime floor remains `20260923220000`.
 
 SLK-03's `20260923010000` Slack schema is included in this combined ledger.
 Its runtime remains separately gated for a later Slack release.

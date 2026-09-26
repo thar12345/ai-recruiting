@@ -72,7 +72,7 @@ describe("schema compatibility", () => {
     // recorded floor to the intro migration's 20260923140000. A later
     // post-intro Submit guard requires the web runtime to wait for the new
     // migration, while the unchanged worker remains compatible.
-    expect(MAX_SCHEMA_REVISION).toBe("20260923220000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260923230000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923220000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923160000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923220000");

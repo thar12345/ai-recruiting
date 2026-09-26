@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(115);
+select plan(120);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -645,6 +645,13 @@ insert into tr select 'intro-claim',to_jsonb(r) from private.claim_triage_reply_
 select is(pg_temp.dv('intro-claim','outcome'),'claimed','worker claims the frozen intro send');
 select ok(private.triage_reply_send_is_intro(pg_temp.du('intro-request','send_id')),
   'worker-only claim fact identifies the intro without changing the old claim signature');
+set local role provena_migrator;
+select throws_ok(pg_catalog.format('update app.roles set status=''archived'',archived_at=now() where id=%L::uuid',
+    pg_temp.s(1,'role_id')),
+  '23514',null,'Role archive refuses a claimed intro before its provider outcome is known');
+select is((select status::text from app.roles where id=pg_temp.s(1,'role_id')),
+  'active','refused archive leaves the Role active');
+set local role provena_worker;
 select is((select outcome from private.settle_triage_reply_send(pg_temp.du('intro-request','send_id'),
     pg_temp.du('intro-claim','claim_token'),'failed','provider_rate_limited')),
   'settled','a provider failure settles the intro without claiming delivery');
@@ -654,6 +661,11 @@ select is((select current_pipeline_state::text from app.candidacies where id=pg_
 select is((select status from app.operator_tasks where submission_id=pg_temp.k('sub-1')
     and type='post_approval_intro' order by created_at desc limit 1),'open',
   'a failed intro keeps the work open');
+savepoint failed_intro_archive_probe;
+update app.roles set status='archived',archived_at=now() where id=pg_temp.s(1,'role_id');
+select is((select status::text from app.roles where id=pg_temp.s(1,'role_id')),
+  'archived','Role archive is allowed after a definite intro failure');
+rollback to savepoint failed_intro_archive_probe;
 set local role provena_web;
 select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,actionRow,latestReplySend,bodyText}',
   'Looking forward to it, Synthetic','a failed intro retains its body for an edited retry');
@@ -675,6 +687,11 @@ select is((select current_pipeline_state::text from app.candidacies where id=pg_
 select is((select status from app.operator_tasks where submission_id=pg_temp.k('sub-1')
     and type='post_approval_intro' order by created_at desc limit 1),'open',
   'the intro task stays open while send outcome is ambiguous');
+select throws_ok(pg_catalog.format('update app.roles set status=''archived'',archived_at=now() where id=%L::uuid',
+    pg_temp.s(1,'role_id')),
+  '23514',null,'Role archive refuses an ambiguous intro until definite settlement');
+select is((select status::text from app.roles where id=pg_temp.s(1,'role_id')),
+  'active','ambiguous-send archive refusal leaves the Role active');
 set local role provena_worker;
 select is((select outcome from private.record_ambiguous_triage_reply_sent(
   pg_temp.du('intro-retry','send_id'),'Looking forward to it, Synthetic',
