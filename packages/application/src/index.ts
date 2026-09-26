@@ -1580,6 +1580,17 @@ export {
   type SourcingSignalScorerInputRow,
   type SourcingSignalScorerOutputRow,
 } from "./sourcing-signal-scorer.ts";
+// S1 (PRO-300): exported so the checklist evaluator can be exercised outside
+// `sourcing-run.ts`'s own `runSourcingRun` -- the browser acceptance fixture
+// (`apps/web/e2e/sourcing-fixture.ts`) settles a queued checklist run through
+// the same real, pure band producer production uses, following the existing
+// `scoreSourcingRunRows` precedent for the legacy code scorer.
+export {
+  evaluateSourcingChecklist,
+  type EvaluateSourcingChecklistOptions,
+  type SourcingChecklistEvaluatorInputRow,
+  type SourcingChecklistEvaluatorOutputRow,
+} from "./sourcing-checklist-evaluator.ts";
 export {
   blendSourcingJudgement,
   type SourcingCriterionEvaluationOutcome,
