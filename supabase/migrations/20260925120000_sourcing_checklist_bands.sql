@@ -940,7 +940,9 @@ begin
       )
       or (
         band_value = 'hidden'
-        and (match_rank_value is not null or checklist_evidence_value is not null)
+        and (match_rank_value is not null
+          or checklist_evidence_value is null
+          or pg_catalog.jsonb_typeof(checklist_evidence_value) <> 'object')
       )
       or (
         band_value in ('match', 'near_miss')

@@ -5,7 +5,7 @@
 -- run-wide Match/Near-miss/Hidden counts are proven here.
 begin;
 
-select plan(26);
+select plan(27);
 
 select ok(
   exists (
@@ -168,7 +168,7 @@ select outcome, persisted_count, identity_conflict_count
 from private.persist_sourcing_run_chunk(
   :'request_job_id'::uuid, :'claim_claim_token'::uuid,
   ('[' ||
-    '{"providerRank":1,"providerPersonId":"crust-hidden-1","linkedinUrl":null,"firstName":"Hidden","lastName":"Candidate","fullName":"Hidden Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"schemaVersion":4,"fullName":"Hidden Candidate"},"contentChecksum":"h111111111111111111111111111111111111111111111111111111111111111","signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}},"band":"hidden"},' ||
+    '{"providerRank":1,"providerPersonId":"crust-hidden-1","linkedinUrl":null,"firstName":"Hidden","lastName":"Candidate","fullName":"Hidden Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"schemaVersion":4,"fullName":"Hidden Candidate"},"contentChecksum":"h111111111111111111111111111111111111111111111111111111111111111","signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}},"band":"hidden","checklistEvidence":{"schemaVersion":1,"closeness":0,"requirements":[{"id":"r1","status":"fail","closeness":0,"evidence":{"employer":"Acme","months":2,"promotions":0,"truncated":false}}]}},' ||
     '{"providerRank":2,"providerPersonId":"crust-match-1","linkedinUrl":null,"firstName":"Match","lastName":"Candidate","fullName":"Match Candidate","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"schemaVersion":4,"fullName":"Match Candidate"},"contentChecksum":"m222222222222222222222222222222222222222222222222222222222222222","matchRank":1,"matchScore":92.5,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}},"band":"match","checklistEvidence":{"schemaVersion":1,"closeness":1,"requirements":[{"id":"r1","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":24,"promotions":1,"truncated":false}}]}},' ||
     '{"providerRank":3,"providerPersonId":"crust-near-1","linkedinUrl":null,"firstName":"Near","lastName":"Miss","fullName":"Near Miss","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"schemaVersion":4,"fullName":"Near Miss"},"contentChecksum":"n333333333333333333333333333333333333333333333333333333333333333","matchRank":2,"matchScore":80,"signalScores":{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}},"band":"near_miss","checklistEvidence":{"schemaVersion":1,"closeness":0.75,"requirements":[{"id":"r1","status":"near","closeness":0.75,"evidence":{"employer":"Acme","months":10,"promotions":0,"truncated":false}}]}}' ||
   ']')::jsonb
@@ -293,6 +293,22 @@ select throws_ok(
   '22023',
   'Sourcing run chunk row is missing a required field.',
   'a match row with no checklist evidence is refused'
+);
+
+-- A hidden row keeps its per-requirement evidence too -- it is simply never
+-- written anywhere, since the row opens no Candidacy and no evaluation --
+-- so a hidden row omitting it is refused exactly like a scored row would be.
+select throws_ok(
+  pg_catalog.format(
+    $sql$select * from private.persist_sourcing_run_chunk(
+      %L::uuid, %L::uuid,
+      '[{"providerRank":9,"providerPersonId":"crust-bad-3","linkedinUrl":null,"firstName":null,"lastName":null,"fullName":"Bad Row","headline":null,"currentTitle":null,"currentCompanyName":null,"photoUrl":null,"profileJson":{"fullName":"Bad Row"},"contentChecksum":"bad3333333333333333333333333333333333333333333333333333333333333","signalScores":{},"band":"hidden"}]'::jsonb
+    )$sql$,
+    :'request_job_id', :'claim_claim_token'
+  ),
+  '22023',
+  'Sourcing run chunk row is missing a required field.',
+  'a hidden row with no checklist evidence is refused'
 );
 
 -- The checklist strategy carries no judgement ranking criterion, so
