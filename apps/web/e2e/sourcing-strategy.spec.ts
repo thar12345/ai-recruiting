@@ -166,6 +166,46 @@ test.describe("the Sourcing tab's stored strategy", () => {
     ).toBeVisible();
   });
 
+  test("S1 (PRO-300): a legacy version still shows Filters/Ranking tabs, not the checklist card, and still runs", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      twoTitlesSpec,
+      "Current title includes Founding Account Executive, Account Executive",
+      "No ranking criteria yet.",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByRole("tab", { name: sourcing.strategy.filtersTab }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: sourcing.strategy.rankingTab }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: sourcing.checklist.title }),
+    ).toHaveCount(0);
+
+    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await expect(
+      page.getByRole("button", { name: sourcing.approval.undo }),
+    ).toBeVisible();
+    const actionResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.run }).click();
+    expect((await actionResponse).ok()).toBe(true);
+    await expect(
+      page.getByText(sourcing.run.queued, { exact: true }),
+    ).toBeVisible();
+  });
+
   test("removing a chip saves a version that survives reload", async ({
     page,
     syntheticSession,

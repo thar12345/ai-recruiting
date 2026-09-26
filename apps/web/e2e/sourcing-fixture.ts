@@ -1,8 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { scoreSourcingRunRows } from "@provena/application";
 import {
+  evaluateSourcingChecklist,
+  scoreSourcingRunRows,
+} from "@provena/application";
+import {
+  isSourcingChecklistSpec,
   sourcingProfileV3Schema,
   sourcingSearchSpecSchema,
 } from "@provena/contracts";
@@ -803,6 +807,30 @@ export async function readNewestSourcingRunIdentity(
   });
 }
 
+/**
+ * S1 (PRO-300). Whether a Candidacy exists for this Role and full name --
+ * `sourcing-checklist.spec.ts` uses this to prove a Hidden row never opens
+ * one, the way `persist_sourcing_run_chunk`'s own filtered branch intends.
+ */
+export async function readCandidacyExistsByFullName(
+  roleId: string,
+  fullName: string,
+): Promise<boolean> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_checklist_candidacy_lookup",
+    async (owner) => {
+      const result = await owner.query<{ count: number }>(
+        `select count(*)::int as count
+         from app.candidacies c
+         join app.people p on p.id = c.person_id
+         where c.role_id = $1::uuid and p.full_name = $2::text`,
+        [roleId, fullName],
+      );
+      return (result.rows[0]?.count ?? 0) > 0;
+    },
+  );
+}
+
 /** F7 (PRO-257): one job-history entry in the normalizer's persisted shape
  * (`packages/application/src/sourcing-run-normalizer.ts`) -- dates are
  * already `PartialCalendarDate`, since this fixture builds `profileJson`
@@ -948,20 +976,47 @@ function fixtureNormalizedRow(
   };
 }
 
-/** Browser expectations use the same pure, pinned scorer as worker settlement. */
+/**
+ * Browser expectations use the same pure, pinned scorer/evaluator as worker
+ * settlement. S1 (PRO-300): a checklist spec is banded through the real
+ * `evaluateSourcingChecklist`, exactly as `runSourcingRun` branches in
+ * production; a legacy spec keeps the F7 code scorer, with `band` and
+ * `checklistEvidence` normalized to `null` so `settleQueuedSourcingRun` can
+ * spread either shape onto a chunk row the same way.
+ */
 export function scoreSourcingFixtureRows(
   specInput: unknown,
   rows: readonly SourcingRunResultFixtureRow[],
 ) {
   const spec = sourcingSearchSpecSchema.parse(specInput);
   const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
-  return scoreSourcingRunRows(
-    spec,
-    normalizedRows.map((row) => ({
-      profileJson: row.profileJson as Record<string, unknown>,
-      providerRank: row.providerRank as number,
-    })),
-    { asOfDateUtc: new Date().toISOString().slice(0, 10) },
+  const inputRows = normalizedRows.map((row) => ({
+    profileJson: row.profileJson as Record<string, unknown>,
+    providerRank: row.providerRank as number,
+  }));
+  const asOfDateUtc = new Date().toISOString().slice(0, 10);
+
+  if (isSourcingChecklistSpec(spec)) {
+    return evaluateSourcingChecklist(spec, inputRows, { asOfDateUtc }).map(
+      (evaluated) => ({
+        band: evaluated.band,
+        checklistEvidence: evaluated.checklistEvidence,
+        matchRank: evaluated.matchRank,
+        matchScore: evaluated.matchScore,
+        providerRank: evaluated.providerRank,
+        signalScores: evaluated.signalScores,
+      }),
+    );
+  }
+  return scoreSourcingRunRows(spec, inputRows, { asOfDateUtc }).map(
+    (score) => ({
+      band: null,
+      checklistEvidence: null,
+      matchRank: score.matchRank,
+      matchScore: score.matchScore,
+      providerRank: score.providerRank,
+      signalScores: score.signalScores,
+    }),
   );
 }
 
@@ -1013,6 +1068,8 @@ export async function settleQueuedSourcingRun(
         }
         return {
           ...row,
+          band: score.band,
+          checklistEvidence: score.checklistEvidence,
           matchRank: score.matchRank,
           matchScore: score.matchScore,
           signalScores: score.signalScores,

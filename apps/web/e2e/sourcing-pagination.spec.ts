@@ -117,8 +117,11 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
   await seedApprovedRole(page, fixture.roleId, fixture.memberId);
   const rows = fixtureRows();
+  // S1 (PRO-300) widened `scoreSourcingFixtureRows`' shared return shape to
+  // cover a checklist run's nullable (Hidden-row) rank too; `signalSpec` is a
+  // legacy spec, whose rows always carry a rank.
   const scored = [...scoreSourcingFixtureRows(signalSpec, rows)].sort(
-    (left, right) => left.matchRank - right.matchRank,
+    (left, right) => left.matchRank! - right.matchRank!,
   );
   const high = scored.filter(
     (item) => item.matchScore !== null && item.matchScore >= 80,
