@@ -3,8 +3,9 @@
 -- `private` function body still names one of them, and the eleven restored
 -- baseline shell tables carry exactly their baseline columns, plus F6's
 -- three additive columns on `sourcing_runs` (20260918222914), F7's three on
--- `sourcing_run_results` (20260919120000), and PRO-296's evaluation_kind on
--- `candidate_evaluations` (20260923073824).
+-- `sourcing_run_results` (20260919120000), PRO-296's evaluation_kind on
+-- `candidate_evaluations` (20260923073824), and S2 (PRO-301)'s nine
+-- additive scan columns on `sourcing_runs` (20260926120000).
 begin;
 
 select no_plan();
@@ -228,6 +229,15 @@ values
   ('sourcing_runs', 23, 'credits_used_milli'),
   ('sourcing_runs', 24, 'job_run_id'),
   ('sourcing_runs', 25, 'correlation_id'),
+  ('sourcing_runs', 26, 'requested_match_count'),
+  ('sourcing_runs', 27, 'page_size'),
+  ('sourcing_runs', 28, 'scanned_count'),
+  ('sourcing_runs', 29, 'match_count'),
+  ('sourcing_runs', 30, 'near_miss_count'),
+  ('sourcing_runs', 31, 'hidden_count'),
+  ('sourcing_runs', 32, 'pool_total_count'),
+  ('sourcing_runs', 33, 'credit_cap_milli'),
+  ('sourcing_runs', 34, 'stop_reason'),
   ('sourcing_run_results', 1, 'id'),
   ('sourcing_run_results', 2, 'sourcing_run_id'),
   ('sourcing_run_results', 3, 'role_id'),

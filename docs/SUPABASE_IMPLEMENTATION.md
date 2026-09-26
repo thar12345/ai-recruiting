@@ -430,8 +430,8 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260925120000`. The worker and web runtime
-minimums, and the database compatibility floor, are all `20260925120000`,
+The combined checked head is `20260926120000`. The worker and web runtime
+minimums, and the database compatibility floor, are all `20260926120000`,
 because the checklist-bands revision (S1, PRO-300) reshapes
 `claim_sourcing_chat_turn`'s own return shape (a new `reasoning_effort`
 column and `schema_version` 3) and `load_sourcing_run_results_filtered_page`'s

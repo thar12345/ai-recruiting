@@ -202,7 +202,12 @@ describe("persistSourcingRunChunk", () => {
 
   it("serializes rows and maps a persisted result", async () => {
     const { port, execute } = repository([
-      { identityConflictCount: 0, outcome: "persisted", persistedCount: 1 },
+      {
+        identityConflictCount: 0,
+        outcome: "persisted",
+        persistedCount: 1,
+        runDuplicateCount: 0,
+      },
     ]);
     const result = await port.persistSourcingRunChunk({
       claimToken: ids.claim,
@@ -213,6 +218,7 @@ describe("persistSourcingRunChunk", () => {
       identityConflictCount: 0,
       outcome: "persisted",
       persistedCount: 1,
+      runDuplicateCount: 0,
     });
     const call = execute.mock.calls[0]!;
     expect(JSON.parse(call[3] as string)).toEqual([normalizedRow]);
@@ -627,5 +633,207 @@ describe("loadSourcingRunResultsPage", () => {
         port.loadSourcingRunResultsPage({ ...command, band: "all" }),
       ).rejects.toThrow(safeDatabaseError);
     }
+  });
+});
+
+const pageId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+describe("claimSourcingScanPage", () => {
+  it("maps a claimed page row", async () => {
+    const { port } = repository([
+      {
+        claimToken: ids.claim,
+        companyId: ids.company,
+        cursorIn: null,
+        jobId: ids.job,
+        leaseExpiresAt: new Date("2026-09-26T00:03:00.000Z"),
+        nextEligibleAt: null,
+        outcome: "page",
+        pageId,
+        pageOrdinal: 1,
+        pageSize: 100,
+        roleId: ids.role,
+        runId: ids.run,
+        specJson: { kind: "checklist" },
+        stopReason: null,
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 1);
+    expect(result.outcome).toBe("page");
+    if (result.outcome !== "page") return;
+    expect(result.pageId).toBe(pageId);
+    expect(result.pageOrdinal).toBe(1);
+    expect(result.cursorIn).toBeNull();
+  });
+
+  it("maps a waiting row without exposing a page", async () => {
+    const { port } = repository([
+      {
+        claimToken: null,
+        companyId: null,
+        cursorIn: null,
+        jobId: ids.job,
+        leaseExpiresAt: null,
+        nextEligibleAt: new Date("2026-09-26T00:00:02.000Z"),
+        outcome: "waiting",
+        pageId: null,
+        pageOrdinal: null,
+        pageSize: null,
+        roleId: null,
+        runId: ids.run,
+        specJson: null,
+        stopReason: null,
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 2);
+    expect(result).toEqual({
+      nextEligibleAt: "2026-09-26T00:00:02.000Z",
+      outcome: "waiting",
+    });
+  });
+
+  it("maps a stop row with its reason and a fresh claim token", async () => {
+    const { port } = repository([
+      {
+        claimToken: ids.claim,
+        companyId: null,
+        cursorIn: null,
+        jobId: ids.job,
+        leaseExpiresAt: new Date("2026-09-26T00:03:00.000Z"),
+        nextEligibleAt: null,
+        outcome: "stop",
+        pageId: null,
+        pageOrdinal: null,
+        pageSize: null,
+        roleId: null,
+        runId: ids.run,
+        specJson: null,
+        stopReason: "target_reached",
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 3);
+    expect(result).toEqual({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      outcome: "stop",
+      runId: ids.run,
+      stopReason: "target_reached",
+    });
+  });
+
+  it("maps a bare outcome without throwing", async () => {
+    const { port } = repository([
+      {
+        claimToken: null,
+        companyId: null,
+        cursorIn: null,
+        jobId: ids.job,
+        leaseExpiresAt: null,
+        nextEligibleAt: null,
+        outcome: "already_settled",
+        pageId: null,
+        pageOrdinal: null,
+        pageSize: null,
+        roleId: null,
+        runId: null,
+        specJson: null,
+        stopReason: null,
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 1);
+    expect(result).toEqual({ outcome: "already_settled" });
+  });
+
+  it("refuses an invalid ordinal without querying", async () => {
+    const { port, execute } = repository([]);
+    const result = await port.claimSourcingScanPage(ids.job, 0);
+    expect(result).toEqual({ outcome: "not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("markSourcingScanPageDispatched", () => {
+  it("maps a dispatched outcome", async () => {
+    const { port } = repository([{ outcome: "dispatched" }]);
+    const result = await port.markSourcingScanPageDispatched({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      pageId,
+    });
+    expect(result).toEqual({ outcome: "dispatched" });
+  });
+});
+
+describe("settleSourcingScanPage", () => {
+  const settleCommand = Object.freeze({
+    claimToken: ids.claim,
+    creditsUsedMilli: 1000,
+    cursorOut: null,
+    cursorState: "provider_exhausted" as const,
+    failureCode: null,
+    jobId: ids.job,
+    outcome: "persisted" as const,
+    pageId,
+    poolTotalCount: 1,
+    requirementPassCounts: [{ id: "r1", passedCount: 1 }],
+    returnedCount: 1,
+  });
+
+  it("maps a persisted settlement's derived run counts", async () => {
+    const { port } = repository([
+      {
+        hiddenCount: 0,
+        matchCount: 1,
+        nearMissCount: 0,
+        outcome: "persisted",
+        scannedCount: 1,
+      },
+    ]);
+    const result = await port.settleSourcingScanPage(settleCommand);
+    expect(result).toEqual({
+      hiddenCount: 0,
+      matchCount: 1,
+      nearMissCount: 0,
+      outcome: "persisted",
+      scannedCount: 1,
+    });
+  });
+
+  it("maps a replay without throwing", async () => {
+    const { port } = repository([
+      {
+        hiddenCount: null,
+        matchCount: null,
+        nearMissCount: null,
+        outcome: "replayed",
+        scannedCount: null,
+      },
+    ]);
+    const result = await port.settleSourcingScanPage(settleCommand);
+    expect(result.outcome).toBe("replayed");
+  });
+});
+
+describe("deadLetterSourcingScan", () => {
+  it("maps a dead_lettered outcome", async () => {
+    const { port } = repository([
+      { leaseExpiresAt: null, outcome: "dead_lettered" },
+    ]);
+    const result = await port.deadLetterSourcingScan(ids.job);
+    expect(result).toEqual({ outcome: "dead_lettered" });
+  });
+
+  it("maps a busy outcome to an ISO retry timestamp", async () => {
+    const { port } = repository([
+      {
+        leaseExpiresAt: new Date("2026-09-26T00:03:00.000Z"),
+        outcome: "busy",
+      },
+    ]);
+    const result = await port.deadLetterSourcingScan(ids.job);
+    expect(result).toEqual({
+      outcome: "busy",
+      retryAt: "2026-09-26T00:03:00.000Z",
+    });
   });
 });

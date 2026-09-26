@@ -147,18 +147,28 @@ insert into app.strategy_versions (
   '00000000-0000-4000-8000-000000016702'
 );
 
+-- S2 (PRO-301): a checklist strategy now always scans, so the request needs
+-- its requested-match-count/credit-cap pair, and the search itself runs
+-- through claim_sourcing_run_page rather than the legacy single-shot
+-- claim_sourcing_run/complete_sourcing_run door.
 select outcome, run_id, job_id, run_number
 from private.request_sourcing_run(
   '00000000-0000-4000-8000-000000016702', '00000000-0000-4000-8000-000000016701',
   '00000000-0000-4000-8000-000000016704', '00000000-0000-4000-8000-000000016708',
-  0, 100, null, 'r-checklist-bands', pg_catalog.gen_random_uuid()
+  0, 100, null, 'r-checklist-bands', pg_catalog.gen_random_uuid(),
+  50, 30000
 ) \gset request_
 
 select is(:'request_outcome'::text, 'created', 'the checklist strategy admits a run request');
 
-select claim_token, run_id
-from private.claim_sourcing_run(:'request_job_id'::uuid)
+select claim_token, run_id, page_id
+from private.claim_sourcing_run_page(:'request_job_id'::uuid, 1)
 \gset claim_
+
+select outcome
+from private.mark_sourcing_run_page_dispatched(
+  :'request_job_id'::uuid, :'claim_claim_token'::uuid, :'claim_page_id'::uuid
+) \gset dispatch_
 
 -- ---------------------------------------------------------------------------
 -- persist_sourcing_run_chunk: one hidden, one match and one near_miss row
@@ -313,9 +323,23 @@ select throws_ok(
 
 -- The checklist strategy carries no judgement ranking criterion, so
 -- completion moves the run straight to 'completed' rather than 'evaluating'.
+-- Settling the page persisted, exhausted, stops the scan at the very next
+-- claim; completing it under that stop reason is S2's own 6-arg door.
+select outcome
+from private.settle_sourcing_run_page(
+  :'request_job_id'::uuid, :'claim_claim_token'::uuid, :'claim_page_id'::uuid,
+  'persisted', 3, 1500, null, 'provider_exhausted', 3, null,
+  '[{"id":"r1","passedCount":1}]'::jsonb
+) \gset settle_
+
+select outcome, stop_reason, claim_token
+from private.claim_sourcing_run_page(:'request_job_id'::uuid, 2)
+\gset stop_
+
 select outcome
 from private.complete_sourcing_run(
-  :'request_job_id'::uuid, :'claim_claim_token'::uuid, 3, 2, null
+  :'request_job_id'::uuid, :'stop_claim_token'::uuid, 0, 0, null,
+  :'stop_stop_reason'::text
 ) \gset completed_
 
 select is(:'completed_outcome'::text, 'completed', 'the checklist run completes outright with no judgement pass');

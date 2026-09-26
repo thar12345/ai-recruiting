@@ -136,7 +136,7 @@ The catalog is intentionally normalized and represents the full PRD-capable V1. 
 | Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                    |
 | Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                   |
 | Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                |
-| Strategy and sourcing          | `strategies`, `strategy_versions`, `strategy_approvals`, `strategy_criteria`, `sourcing_runs`, `sourcing_run_results`, `sourcing_chat_turns`, `candidate_evaluations`, `criterion_evaluations`                                                                                                                            |
+| Strategy and sourcing          | `strategies`, `strategy_versions`, `strategy_approvals`, `strategy_criteria`, `sourcing_runs`, `sourcing_run_pages`, `sourcing_run_results`, `sourcing_chat_turns`, `candidate_evaluations`, `criterion_evaluations`                                                                                                      |
 
 ### 1. Identity, access, activity, and audit
 
@@ -1253,6 +1253,41 @@ the first writer of `evaluating`, moving a run there instead of completing it
 outright when its pinned version carries a judgement ranking criterion and at
 least one eligible row. `finalize_sourcing_run_evaluation` is what then moves
 an `evaluating` run to `completed`.
+
+S2 (PRO-301) adds nine nullable scan columns, all null for a legacy row:
+`requested_match_count` (25/50/100/200), `page_size` (fixed 100 for a paged
+run), `scanned_count`, `match_count`, `near_miss_count`, `hidden_count`,
+`pool_total_count`, `credit_cap_milli`, and `stop_reason`
+(`target_reached | pool_exhausted | credit_cap | page_cap | failed`); a check
+requires `page_size` and `requested_match_count` to be null together, and
+`stop_reason` requires `page_size` to be non-null. `provider_cursor_json` on a
+paged run holds `{schemaVersion, cursor, state, afterPageOrdinal}` after the
+newest persisted page.
+
+#### `sourcing_run_pages` (S2, PRO-301)
+
+One row per provider page a checklist scan claimed, dispatched and settled:
+`id`, `sourcing_run_id` (FK restrict), `page_ordinal` (UQ with the run),
+nullable `cursor_in`/`cursor_out`, nullable `cursor_state`
+(`more_available | provider_exhausted | unreported`), `status`
+(`claimed | dispatched | persisted | failed | ambiguous`, default `claimed`),
+nullable `credits_used_milli`, `returned_count`, `pool_total_count`,
+`failure_code`, and `requirement_pass_counts_json` (bounded to 16 KiB, one
+`{id, passedCount}` entry per checklist requirement from the evaluator's own
+output for that page), `claimed_at`, and `settled_at` (non-null exactly when
+`status` is terminal). Worker-only: RLS on, no runtime grants beyond the
+backup role's read. `private.claim_sourcing_run_page` is the only writer of a
+`claimed` row; `private.mark_sourcing_run_page_dispatched` and
+`private.settle_sourcing_run_page` own the rest of the lifecycle. The
+per-page provider-effect fence (`claim_provider_effect` /
+`complete_provider_effect` / `fail_provider_effect` /
+`mark_provider_effect_ambiguous`, key `v1|sourcing_scan_page|<page id>`, scope
+`provider_effect:crust`) lives inside these doors, following
+`claim_enrichment_attempt`/`settle_enrichment_attempt`'s own shape, so a crash
+between the paid call and its settlement can never re-issue that exact page.
+`sourcing_runs.scanned_count`/`match_count`/`near_miss_count`/`hidden_count`/
+`credits_used_milli` are derived in SQL from this table's persisted rows on
+every settle, never accumulated incrementally in the worker.
 
 #### `sourcing_run_results`
 

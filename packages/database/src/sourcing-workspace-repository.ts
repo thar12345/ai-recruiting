@@ -72,6 +72,19 @@ const latestRunKeys = Object.freeze([
   "failureCode",
   "createdAt",
   "completedAt",
+  "requestedMatchCount",
+  "scannedCount",
+  "matchCount",
+  "nearMissCount",
+  "hiddenCount",
+  "poolTotalCount",
+  "creditsUsedMilli",
+  "creditCapMilli",
+  "creditsKnown",
+  "stopReason",
+  "pageCount",
+  "strategyVersionId",
+  "requirementPassCounts",
 ] as const);
 
 const maximumBatchSize = 500;
@@ -286,6 +299,31 @@ function mapApproval(value: unknown): SourcingWorkspacePortApproval | null {
   });
 }
 
+function readRequirementPassCounts(
+  value: unknown,
+): readonly Readonly<{ id: string; passedCount: number }>[] {
+  if (!Array.isArray(value)) fail();
+  return Object.freeze(
+    value.map((entry) => {
+      if (
+        !isRecord(entry) ||
+        typeof entry.id !== "string" ||
+        entry.id.length === 0 ||
+        entry.id.length > 64 ||
+        typeof entry.passedCount !== "number" ||
+        !Number.isInteger(entry.passedCount) ||
+        entry.passedCount < 0
+      ) {
+        fail();
+      }
+      return Object.freeze({
+        id: (entry as { id: string }).id,
+        passedCount: (entry as { passedCount: number }).passedCount,
+      });
+    }),
+  );
+}
+
 function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
   if (value === null) return null;
   if (!isRecord(value) || !hasExactKeys(value, latestRunKeys)) fail();
@@ -294,14 +332,41 @@ function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
     completedAt:
       value.completedAt === null ? null : readIsoDate(value.completedAt),
     createdAt: readIsoDate(value.createdAt),
+    creditCapMilli: readNullableInteger(
+      value.creditCapMilli,
+      1,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    creditsKnown: readBoolean(value.creditsKnown),
+    creditsUsedMilli: readNullableInteger(
+      value.creditsUsedMilli,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    ),
     // The failure code enum is a business vocabulary the application layer
     // owns; this adapter only proves it is some non-empty string.
     failureCode: readNullableText(value.failureCode, maximumSourceLength),
+    hiddenCount: readNullableInteger(value.hiddenCount, 0, maximumCount),
     id: readUuid(value.id),
+    matchCount: readNullableInteger(value.matchCount, 0, maximumCount),
+    nearMissCount: readNullableInteger(value.nearMissCount, 0, maximumCount),
     netNewCount: readInteger(value.netNewCount, 0, maximumCount),
+    pageCount: readInteger(value.pageCount, 0, maximumCount),
+    poolTotalCount: readNullableInteger(value.poolTotalCount, 0, maximumCount),
+    requestedMatchCount: readNullableInteger(
+      value.requestedMatchCount,
+      1,
+      maximumCount,
+    ),
+    requirementPassCounts: readRequirementPassCounts(
+      value.requirementPassCounts,
+    ),
     returnedCount: readInteger(value.returnedCount, 0, maximumCount),
     runNumber: readInteger(value.runNumber, 1, maximumRunNumber),
+    scannedCount: readNullableInteger(value.scannedCount, 0, maximumCount),
     status: readText(value.status, maximumSourceLength),
+    stopReason: readNullableText(value.stopReason, maximumSourceLength),
+    strategyVersionId: readUuid(value.strategyVersionId),
   });
 }
 

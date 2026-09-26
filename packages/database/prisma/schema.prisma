@@ -2952,6 +2952,28 @@ model sourcing_chat_turns {
   @@schema("app")
 }
 
+model sourcing_run_pages {
+  id                           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_id              String        @db.Uuid
+  page_ordinal                 Int
+  cursor_in                    String?
+  cursor_out                   String?
+  cursor_state                 String?
+  status                       String        @default("claimed")
+  credits_used_milli           BigInt?
+  returned_count               Int?
+  pool_total_count             Int?
+  failure_code                 String?
+  requirement_pass_counts_json Json?
+  claimed_at                   DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                   DateTime?     @db.Timestamptz(6)
+  sourcing_runs                sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
+
+  @@unique([sourcing_run_id, page_ordinal], map: "sourcing_run_pages_run_ordinal_key")
+  @@index([sourcing_run_id, page_ordinal], map: "sourcing_run_pages_run_idx")
+  @@schema("app")
+}
+
 model sourcing_run_results {
   id                                                                                                                                                 String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   sourcing_run_id                                                                                                                                    String                   @db.Uuid
@@ -3040,8 +3062,18 @@ model sourcing_runs {
   credits_used_milli                                                                             BigInt?
   job_run_id                                                                                     String                         @unique @db.Uuid
   correlation_id                                                                                 String                         @db.Uuid
+  requested_match_count                                                                          Int?                           @db.SmallInt
+  page_size                                                                                      Int?                           @db.SmallInt
+  scanned_count                                                                                  Int?
+  match_count                                                                                    Int?
+  near_miss_count                                                                                Int?
+  hidden_count                                                                                   Int?
+  pool_total_count                                                                               Int?
+  credit_cap_milli                                                                               BigInt?
+  stop_reason                                                                                    String?
   review_bulk_operations                                                                         review_bulk_operations[]
   sourcing_judgement_batches                                                                     sourcing_judgement_batches[]
+  sourcing_run_pages                                                                             sourcing_run_pages[]
   sourcing_run_results                                                                           sourcing_run_results[]
   company_brain_versions                                                                         company_brain_versions?        @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_feedback_reviews_sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews strategy_feedback_reviews?     @relation("sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews", fields: [strategy_feedback_review_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_runs_feedback_review_id_fkey")

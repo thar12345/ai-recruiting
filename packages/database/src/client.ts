@@ -41,6 +41,7 @@ import type {
   RoleSourcingActivationPort,
   SourcingChatTurnPort,
   SourcingRunPort,
+  SourcingRunScanPort,
   SourcingRunEvaluationPort,
   CandidatePipelinePort,
   CompanyBrainEditPort,
@@ -330,6 +331,7 @@ export interface Database
     RoleSourcingActivationPort,
     SourcingChatTurnPort,
     SourcingRunPort,
+    SourcingRunScanPort,
     CandidateReviewPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
@@ -3309,6 +3311,40 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.deadLetterSourcingRun(...arguments_);
+    },
+    claimSourcingScanPage: async (
+      ...arguments_: Parameters<SourcingRunScanPort["claimSourcingScanPage"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.claimSourcingScanPage(...arguments_);
+    },
+    markSourcingScanPageDispatched: async (
+      ...arguments_: Parameters<
+        SourcingRunScanPort["markSourcingScanPageDispatched"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.markSourcingScanPageDispatched(...arguments_);
+    },
+    settleSourcingScanPage: async (
+      ...arguments_: Parameters<SourcingRunScanPort["settleSourcingScanPage"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.settleSourcingScanPage(...arguments_);
+    },
+    deadLetterSourcingScan: async (
+      ...arguments_: Parameters<SourcingRunScanPort["deadLetterSourcingScan"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.deadLetterSourcingScan(...arguments_);
     },
     beginSourcingRunEvaluation: async (
       ...arguments_: Parameters<
