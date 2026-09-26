@@ -72,6 +72,58 @@ export const sourcingRunBatchSizeSchema = z.union(
   sourcingRunBatchSizes.map((size) => z.literal(size)),
 );
 
+/**
+ * S2 (PRO-301). A checklist run's "matches to find" target: `execute-sourcing-
+ * scan-v1` scans provider pages, evaluating each as it arrives, until it
+ * reaches this many banded matches, exhausts the provider's pool, or hits the
+ * page or credit cap below. A legacy (non-checklist) version keeps the single
+ * bounded `batchSize` request above untouched.
+ */
+export const sourcingRunRequestedMatchCounts = [25, 50, 100, 200] as const;
+
+export type SourcingRunRequestedMatchCount =
+  (typeof sourcingRunRequestedMatchCounts)[number];
+
+export const sourcingRunRequestedMatchCountSchema = z.union(
+  sourcingRunRequestedMatchCounts.map((count) => z.literal(count)),
+);
+
+/** The fixed page size a checklist scan requests per provider page. */
+export const sourcingRunScanPageSize = 100 as const;
+
+/** The default credit cap for a checklist scan, in milli-credits (plan §12:
+ * ~30 credits at the observed 0.03 credits/result rate). */
+export const sourcingRunDefaultCreditCapMilli = 30_000 as const;
+
+export const sourcingRunMinimumCreditCapMilli = 1_000 as const;
+export const sourcingRunMaximumCreditCapMilli = 1_000_000 as const;
+
+/** Why a checklist scan stopped issuing pages. `failed` covers a provider
+ * failure or an ambiguous page -- `sourcing_runs.failure_code` names it. */
+export const sourcingScanStopReasons = [
+  "target_reached",
+  "pool_exhausted",
+  "credit_cap",
+  "page_cap",
+  "failed",
+] as const;
+
+export type SourcingScanStopReason = (typeof sourcingScanStopReasons)[number];
+
+/** One requirement's independent pass count across every scanned row on a
+ * checklist run so far (D3: never a cumulative funnel). `id` mirrors a
+ * requirement's own bounded, hyphenated slug id. */
+export const sourcingRunRequirementPassCountSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    passedCount: z.number().int().min(0),
+  })
+  .strict();
+
+export type SourcingRunRequirementPassCount = z.infer<
+  typeof sourcingRunRequirementPassCountSchema
+>;
+
 /** Closed controls for the persisted Sourcing results read. */
 export const sourcingResultsPageSizes = [25, 50, 100] as const;
 export const sourcingResultsPageSizeSchema = z.union(

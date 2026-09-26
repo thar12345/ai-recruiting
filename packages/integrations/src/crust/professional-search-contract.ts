@@ -103,6 +103,9 @@ export const crustIndexedSearchRequestSchema = z
     fields: indexedProjectionSchema,
     limit: z.number().int().min(1).max(500),
     sorts: indexedSearchSortsSchema,
+    /** S2 (PRO-301): the provider's own opaque page cursor, forwarded
+     * verbatim from a prior page's `next_cursor`. Absent on page one. */
+    cursor: z.string().min(1).max(16_384).optional(),
   })
   .strict();
 

@@ -19,6 +19,20 @@ export type SourcingRunSearchFakeScenario =
   | "accepted"
   /** Caller-supplied synthetic provider rows for an integration fixture. */
   | Readonly<{ kind: "accepted"; profiles: readonly unknown[] }>
+  /** S2 (PRO-301): a fixed sequence of provider pages, served by the cursor
+   * the caller supplies -- `null`/absent for page one, then each page's own
+   * `nextCursor` for the next. Exhausting the array serves the last page's
+   * `cursorState`/`nextCursor` again (a scan stops on `pool_exhausted`
+   * before ever requesting a page past the end). */
+  | Readonly<{
+      kind: "paged";
+      pages: readonly Readonly<{
+        profiles: readonly unknown[];
+        nextCursor: string | null;
+        creditsUsedMilli: number | null;
+        totalCount: number | null;
+      }>[];
+    }>
   /** An empty accepted response: the search ran and returned nobody. */
   | "empty"
   | "ambiguous"
@@ -159,10 +173,47 @@ export class FakeSourcingRunSearch implements SourcingRunSearchPort {
 
     if (typeof scenario === "object" && scenario.kind === "accepted") {
       return Object.freeze({
+        cursorState: "unreported" as const,
         dispatched: true,
         metadata,
+        nextCursor: null,
         outcome: "accepted" as const,
         profiles: scenario.profiles.slice(0, request.limit),
+        totalCount: null,
+      }) satisfies SourcingRunSearchOutcome;
+    }
+
+    if (typeof scenario === "object" && scenario.kind === "paged") {
+      const cursor = request.cursor ?? null;
+      const index =
+        cursor === null
+          ? 0
+          : Math.max(
+              0,
+              scenario.pages.findIndex((page) => page.nextCursor === cursor),
+            );
+      const page = scenario.pages[Math.min(index, scenario.pages.length - 1)];
+      if (page === undefined) {
+        return Object.freeze({
+          cursorState: "provider_exhausted" as const,
+          dispatched: true,
+          metadata,
+          nextCursor: null,
+          outcome: "accepted" as const,
+          profiles: Object.freeze([]),
+          totalCount: null,
+        }) satisfies SourcingRunSearchOutcome;
+      }
+      const cursorState: "more_available" | "provider_exhausted" =
+        page.nextCursor === null ? "provider_exhausted" : "more_available";
+      return Object.freeze({
+        cursorState,
+        dispatched: true,
+        metadata: Object.freeze({ creditsUsedMilli: page.creditsUsedMilli }),
+        nextCursor: page.nextCursor,
+        outcome: "accepted" as const,
+        profiles: page.profiles.slice(0, request.limit),
+        totalCount: page.totalCount,
       }) satisfies SourcingRunSearchOutcome;
     }
 
@@ -184,8 +235,10 @@ export class FakeSourcingRunSearch implements SourcingRunSearchPort {
     }
 
     return Object.freeze({
+      cursorState: "unreported" as const,
       dispatched: true,
       metadata,
+      nextCursor: null,
       outcome: "accepted" as const,
       profiles:
         scenario === "empty"
@@ -194,6 +247,7 @@ export class FakeSourcingRunSearch implements SourcingRunSearchPort {
               0,
               Math.min(request.limit, sourcingRunFakeAcceptedProfiles.length),
             ),
+      totalCount: null,
     }) satisfies SourcingRunSearchOutcome;
   };
 }
