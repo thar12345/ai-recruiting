@@ -1,0 +1,201 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import type { SourcingActionState } from "@/features/roles/sourcing-action-state";
+import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
+import { renderWithIntl } from "@/test/render-with-intl";
+
+const removeSourcingStrategyFilterAction = vi.fn<
+  (
+    previous: SourcingActionState,
+    formData: FormData,
+  ) => Promise<SourcingActionState>
+>(async () => ({ status: "idle" }));
+
+vi.mock("@/features/roles/sourcing-actions", () => ({
+  removeSourcingStrategyFilterAction: (
+    previous: SourcingActionState,
+    formData: FormData,
+  ) => removeSourcingStrategyFilterAction(previous, formData),
+}));
+
+import { SourcingChecklist } from "./sourcing-checklist";
+
+const roleId = "11111111-1111-4111-8111-111111111111";
+const versionId = "22222222-2222-4222-8222-222222222222";
+
+const view: SourcingWorkspaceView = Object.freeze({
+  approval: Object.freeze({ kind: "not_approved" as const }),
+  approveBlockedReason: null,
+  brainApproved: true,
+  checklistRequirements: Object.freeze([
+    Object.freeze({
+      id: "worked-at-ramp",
+      label: "Worked at Ramp",
+      origin: "agent" as const,
+      rule: Object.freeze({
+        kind: "employer" as const,
+        quantifier: "any" as const,
+        companyIds: Object.freeze([1]),
+        values: Object.freeze(["Ramp"]),
+      }),
+      allowanceMinMonths: null,
+      allowanceMaxMonths: null,
+    }),
+    Object.freeze({
+      id: "tenure-in-role",
+      label: "12-24 months in current role",
+      origin: "assumed" as const,
+      rule: Object.freeze({
+        kind: "role_tenure_months" as const,
+        min: 12,
+        max: 24,
+      }),
+      allowanceMinMonths: 3,
+      allowanceMaxMonths: 12,
+    }),
+  ]),
+  currentVersionId: versionId,
+  isChecklist: true,
+  filterGroups: Object.freeze([
+    Object.freeze({
+      chips: Object.freeze([
+        Object.freeze({
+          displayGroup: "currentTitle" as const,
+          field: "current_title" as const,
+          format: "value" as const,
+          key: "current_title|include|Account Executive",
+          max: null,
+          min: null,
+          mode: "include" as const,
+          radiusKm: null,
+          value: "Account Executive",
+        }),
+      ]),
+      group: "currentTitle" as const,
+    }),
+  ]),
+  hasActiveTurn: false,
+  hasStrategy: true,
+  latestRun: null,
+  lockVersion: "1",
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      key: "signal|promoted_into_current_role",
+      kind: "signal" as const,
+      max: null,
+      min: null,
+      needsDetails: false,
+      signal: "promoted_into_current_role" as const,
+      text: null,
+      values: null,
+      weight: "medium" as const,
+    }),
+  ]),
+  roleId,
+  runActive: false,
+  runBlockedReason: "not_approved" as const,
+  sort: "stable" as const,
+  turns: Object.freeze([]),
+  undoBlockedReason: null,
+  versionMeta: Object.freeze({
+    createdAt: "2026-09-17T00:00:00.000Z",
+    createdByName: "Sam Whitfield",
+    source: "human_edit" as const,
+    versionNumber: 2,
+  }),
+});
+
+describe("SourcingChecklist", () => {
+  it("renders the three always-visible sections from server-computed data", () => {
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    expect(screen.getByText("Search pool")).toBeInTheDocument();
+    expect(screen.getByText("Account Executive")).toBeInTheDocument();
+    expect(screen.getByText("Requirements")).toBeInTheDocument();
+    expect(screen.getByText("Worked at Ramp")).toBeInTheDocument();
+    expect(screen.getByText("worked at Ramp")).toBeInTheDocument();
+    expect(
+      screen.getByText("12-24 months in current role"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("12–24 months in the current role (-3/+12 mo)"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Preferences")).toBeInTheDocument();
+    expect(screen.getByText("Promoted into current role")).toBeInTheDocument();
+  });
+
+  it("names each requirement's origin, but only for assumed/chosen", () => {
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    expect(screen.getByText("Assumed")).toBeInTheDocument();
+    // "agent" (the default, unflagged origin) shows no badge at all.
+    expect(screen.queryByText("You chose")).toBeNull();
+  });
+
+  it("posts a requirement chip key when its remove button is pressed", async () => {
+    removeSourcingStrategyFilterAction.mockResolvedValueOnce({
+      status: "idle",
+    });
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Remove requirement: Worked at Ramp",
+      }),
+    );
+    await waitFor(() =>
+      expect(removeSourcingStrategyFilterAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = removeSourcingStrategyFilterAction.mock.calls[0]!;
+    expect(formData.get("chipKey")).toBe("requirement|worked-at-ramp");
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("currentVersionId")).toBe(versionId);
+    expect(formData.get("lockVersion")).toBe("1");
+  });
+
+  it("posts a preference chip key when its remove button is pressed", async () => {
+    removeSourcingStrategyFilterAction.mockResolvedValueOnce({
+      status: "idle",
+    });
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Remove preference: Promoted into current role",
+      }),
+    );
+    await waitFor(() =>
+      expect(removeSourcingStrategyFilterAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = removeSourcingStrategyFilterAction.mock.calls[0]!;
+    expect(formData.get("chipKey")).toBe(
+      "preference|signal|promoted_into_current_role",
+    );
+  });
+
+  it("withholds every remove control on an archived Role", () => {
+    renderWithIntl(<SourcingChecklist archived view={view} />);
+    expect(
+      screen.queryByRole("button", {
+        name: "Remove requirement: Worked at Ramp",
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Remove Account Executive" }),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        "This Role is archived, so its strategy cannot be edited.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows empty states for a checklist version with no requirements or preferences", () => {
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{ ...view, checklistRequirements: [], ranking: [] }}
+      />,
+    );
+    expect(screen.getByText("No requirements yet.")).toBeInTheDocument();
+    expect(screen.getByText("No preferences yet.")).toBeInTheDocument();
+  });
+});

@@ -768,6 +768,57 @@
           "notEditableArchived": "This Role is archived, so its strategy cannot be edited.",
           "notEditableBrainNotApproved": "The Role Brain must be approved before the strategy can be edited."
         },
+        "checklist": {
+          "title": "Checklist",
+          "sections": {
+            "pool": "Search pool",
+            "poolDescription": "Who the search returns.",
+            "requirements": "Requirements",
+            "requirementsDescription": "What a candidate must satisfy, checked after the search.",
+            "preferences": "Preferences",
+            "preferencesDescription": "How the returned people are ordered, most important first."
+          },
+          "requirementsEmpty": "No requirements yet.",
+          "preferencesEmpty": "No preferences yet.",
+          "origin": {
+            "assumed": "Assumed",
+            "chosen": "You chose"
+          },
+          "removeRequirement": "Remove requirement: {label}",
+          "removingRequirement": "Removing {label}…",
+          "removePreference": "Remove preference: {label}",
+          "removingPreference": "Removing {label}…",
+          "allowance": {
+            "symmetric": "±{months, number} mo",
+            "asymmetric": "-{min, number}/+{max, number} mo",
+            "minOnly": "-{min, number} mo",
+            "maxOnly": "+{max, number} mo"
+          },
+          "rule": {
+            "groupNot": "not ({rule})",
+            "groupAnd": " and ",
+            "groupOr": " or ",
+            "employerAny": "worked at {values}",
+            "employerCurrent": "currently works at {values}",
+            "employerPast": "previously worked at {values}",
+            "roleTenureBoth": "{min, number}–{max, number} months in the current role",
+            "roleTenureMin": "at least {min, number} months in the current role",
+            "roleTenureMax": "at most {max, number} months in the current role",
+            "companyTenureBoth": "{min, number}–{max, number} months at the current company",
+            "companyTenureMin": "at least {min, number} months at the current company",
+            "companyTenureMax": "at most {max, number} months at the current company",
+            "yearsOfExperienceBoth": "{min, number}–{max, number} years of experience",
+            "yearsOfExperienceMin": "at least {min, number} years of experience",
+            "yearsOfExperienceMax": "at most {max, number} years of experience",
+            "promotionCountBoth": "{min, number}–{max, number} promotions",
+            "promotionCountMin": "at least {min, number} promotions",
+            "promotionCountMax": "at most {max, number} promotions",
+            "titleHeldCurrent": "currently holds the title {values}",
+            "titleHeldAny": "has held the title {values}",
+            "school": "attended {values}",
+            "withAllowance": "{rule} ({allowance})"
+          }
+        },
         "approval": {
           "title": "Approve the strategy",
           "approve": "Approve strategy",
@@ -902,8 +953,16 @@
           "unavailableTitle": "Results aren't available right now",
           "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
           "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
+          "summaryChecklist": "Run {runNumber, number} · {matchCount, number} matches · {nearMissCount, number} near misses · {hiddenCount, number} hidden",
           "scoringNote": " · Scoring candidates…",
           "scoredCount": "{scored, number} of {eligible, number} candidates fully scored",
+          "band": {
+            "tabsLabel": "Result bands",
+            "matchWithCount": "Matches ({count, number})",
+            "nearMissWithCount": "Near misses ({count, number})",
+            "emptyTitle": "No candidates in this band",
+            "emptyDescription": "No candidates fell into this band for this run."
+          },
           "incomplete": {
             "title": "Scoring incomplete",
             "description": "Some candidates have no saved evaluation. Review and publishing stay closed until this run is fully scored.",
@@ -922,11 +981,20 @@
             "candidate": "Candidate",
             "currentRole": "Current role",
             "match": "Match",
+            "score": "Score",
+            "why": "Why",
             "tier": "Tier",
             "reason": "Reason",
             "trajectory": "Growth trajectory",
             "tenure": "Tenure",
             "status": "Status"
+          },
+          "why": {
+            "chip": "{label} · {status}",
+            "met": "Met",
+            "near": "Near",
+            "notMet": "Not met",
+            "unverified": "Unverified"
           },
           "match": {
             "score": "{score}",

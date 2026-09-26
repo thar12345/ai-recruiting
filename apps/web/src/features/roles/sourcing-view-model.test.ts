@@ -7,7 +7,10 @@ import type {
 } from "@provena/application";
 import { sourcingSearchSpecSchema } from "@provena/contracts";
 
-import { toSourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
+import {
+  toSourcingChecklistView,
+  toSourcingWorkspaceView,
+} from "@/features/roles/sourcing-view-model";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
@@ -473,5 +476,112 @@ describe("toSourcingWorkspaceView turns (F9, PRO-259)", () => {
       roleId,
     );
     expect(view.turns[0]?.preview).toBeNull();
+  });
+});
+
+describe("checklist views (S1, PRO-300)", () => {
+  const checklistSpec = sourcingSearchSpecSchema.parse({
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: ["Account Executive"],
+      },
+    ],
+    ranking: [
+      {
+        kind: "signal",
+        signal: "promoted_into_current_role",
+        text: null,
+        weight: "medium",
+        values: null,
+        companyIds: null,
+        min: null,
+        max: null,
+      },
+    ],
+    sort: "stable",
+    requirements: [
+      {
+        id: "worked-at-ramp",
+        label: "Worked at Ramp",
+        rule: {
+          kind: "employer",
+          quantifier: "any",
+          companyIds: [1],
+          values: ["Ramp"],
+        },
+        allowance: { min: null, max: null },
+        origin: "agent",
+      },
+      {
+        id: "tenure-in-role",
+        label: "12-24 months in current role",
+        rule: { kind: "role_tenure_months", min: 12, max: 24 },
+        allowance: { min: 6, max: null },
+        origin: "assumed",
+      },
+    ],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  }) as Extract<
+    ReturnType<typeof sourcingSearchSpecSchema.parse>,
+    { kind: "checklist" }
+  >;
+
+  it("toSourcingChecklistView resolves each requirement's allowance defaults", () => {
+    const requirements = toSourcingChecklistView(checklistSpec);
+    expect(requirements).toEqual([
+      {
+        id: "worked-at-ramp",
+        label: "Worked at Ramp",
+        origin: "agent",
+        rule: checklistSpec.requirements[0]!.rule,
+        allowanceMinMonths: null,
+        allowanceMaxMonths: null,
+      },
+      {
+        id: "tenure-in-role",
+        label: "12-24 months in current role",
+        origin: "assumed",
+        rule: checklistSpec.requirements[1]!.rule,
+        // The stored `min: 6` is kept as-is; `max: null` falls back to the
+        // rule's own default ceiling of 12 months.
+        allowanceMinMonths: 6,
+        allowanceMaxMonths: 12,
+      },
+    ]);
+  });
+
+  it("toSourcingWorkspaceView flags a checklist version and carries its requirements", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: { ...snapshot().currentVersion!, spec: checklistSpec },
+      }),
+      roleId,
+    );
+    expect(view.isChecklist).toBe(true);
+    expect(view.checklistRequirements).toHaveLength(2);
+    expect(view.checklistRequirements[0]?.id).toBe("worked-at-ramp");
+    // The pool (`filters`) and ranking (`preferences`) still read the same
+    // way a legacy spec's do -- the checklist card reuses `filterGroups` and
+    // `ranking` rather than a second copy of either.
+    expect(view.filterGroups.map((group) => group.group)).toEqual([
+      "currentTitle",
+    ]);
+    expect(view.ranking).toHaveLength(1);
+    expect(view.ranking[0]?.signal).toBe("promoted_into_current_role");
+  });
+
+  it("toSourcingWorkspaceView reads a legacy version as non-checklist with no requirements", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(view.isChecklist).toBe(false);
+    expect(view.checklistRequirements).toEqual([]);
   });
 });

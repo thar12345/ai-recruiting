@@ -13,6 +13,7 @@ const defaults = {
   company: null,
   tier: "all",
   score: "all",
+  band: "all",
 } as const;
 
 describe("Sourcing results URL", () => {
@@ -35,6 +36,20 @@ describe("Sourcing results URL", () => {
   });
   it.each(["80_plus", "50_to_80", "below_50"])("accepts Score %s", (score) => {
     expect(parseSourcingResultsPage({ resultsScore: score }).score).toBe(score);
+  });
+  it.each(["match", "near_miss"])(
+    "accepts Band %s and forces Tier to all alongside it (S1, PRO-300)",
+    (band) => {
+      const parsed = parseSourcingResultsPage({
+        resultsBand: band,
+        resultsTier: "2",
+      });
+      expect(parsed.band).toBe(band);
+      expect(parsed.tier).toBe("all");
+    },
+  );
+  it("ignores an unrecognized Band value", () => {
+    expect(parseSourcingResultsPage({ resultsBand: "bogus" }).band).toBe("all");
   });
   it("retains a valid unknown company token without treating it as All", () => {
     expect(
@@ -79,6 +94,7 @@ describe("Sourcing results URL", () => {
         company: "name:ramp",
         tier: "2",
         score: "50_to_80",
+        band: "all",
       },
       "new",
     );
@@ -91,6 +107,14 @@ describe("Sourcing results URL", () => {
     expect(
       sourcingResultsHref("role-1", "run=old&resultsPage=4", defaults, "old"),
     ).toBe("/roles/role-1/sourcing?run=old");
+  });
+  it("emits resultsBand and never resultsTier alongside a chosen band (S1, PRO-300)", () => {
+    const href = sourcingResultsHref("role-1", "", {
+      ...defaults,
+      band: "near_miss",
+      tier: "2",
+    });
+    expect(href).toBe("/roles/role-1/sourcing?resultsBand=near_miss");
   });
   it("matches server and live URL signatures only for the same results state", () => {
     expect(sourcingResultsQuerySignature({ run: "r", resultsPage: "2" })).toBe(

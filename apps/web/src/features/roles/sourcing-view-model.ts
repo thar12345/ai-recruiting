@@ -8,8 +8,13 @@ import {
   type SourcingWorkspaceSnapshot,
 } from "@provena/application";
 import {
+  isSourcingChecklistSpec,
+  sourcingChecklistDefaultAllowance,
   sourcingFilterDisplayGroups,
   sourcingSearchCriterionKey,
+  type SourcingChecklistRequirementOrigin,
+  type SourcingChecklistRule,
+  type SourcingChecklistSpec,
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
   type SourcingFilterMode,
@@ -76,6 +81,41 @@ function needsRankingDetails(criterion: SourcingSearchCriterion): boolean {
     (criterion.companyIds === null || criterion.companyIds.length === 0) &&
     criterion.min === null &&
     criterion.max === null
+  );
+}
+
+/** S1 (PRO-300). One checklist requirement, server-rendered for the
+ * Checklist card: `rule` is passed through as-is (already plain, JSON-safe
+ * data closed by `sourcingChecklistRuleSchema`) so the client component can
+ * render its own localized text through `t()`, mirroring how `chipLabel`
+ * renders a legacy filter chip from plain field/value data rather than a
+ * pre-rendered string. The allowance is resolved with
+ * `sourcingChecklistDefaultAllowance` filled in, so the component never
+ * needs to know a requirement's own stored-vs-default distinction. */
+export type SourcingChecklistRequirementView = Readonly<{
+  allowanceMaxMonths: number | null;
+  allowanceMinMonths: number | null;
+  id: string;
+  label: string;
+  origin: SourcingChecklistRequirementOrigin;
+  rule: SourcingChecklistRule;
+}>;
+
+export function toSourcingChecklistView(
+  spec: SourcingChecklistSpec,
+): readonly SourcingChecklistRequirementView[] {
+  return Object.freeze(
+    spec.requirements.map((requirement) => {
+      const defaults = sourcingChecklistDefaultAllowance(requirement.rule);
+      return Object.freeze({
+        allowanceMaxMonths: requirement.allowance.max ?? defaults.max,
+        allowanceMinMonths: requirement.allowance.min ?? defaults.min,
+        id: requirement.id,
+        label: requirement.label,
+        origin: requirement.origin,
+        rule: requirement.rule,
+      });
+    }),
   );
 }
 
@@ -172,9 +212,16 @@ export type SourcingWorkspaceView = Readonly<{
   /** Null when the current version, if any, may be approved as is. */
   approveBlockedReason: SourcingApprovalBlockedReason | null;
   brainApproved: boolean;
+  /** S1 (PRO-300): each current-version requirement, empty for a legacy
+   * spec or when there is no strategy yet. */
+  checklistRequirements: readonly SourcingChecklistRequirementView[];
   currentVersionId: string | null;
   filterGroups: readonly SourcingFilterGroupView[];
   hasStrategy: boolean;
+  /** S1 (PRO-300): true when the current version is a checklist spec --
+   * `sourcing-screen.tsx` renders `SourcingChecklist` instead of
+   * `SourcingStrategy` when this is true. */
+  isChecklist: boolean;
   /** True while any turn is pending or processing: the composer stays closed. */
   hasActiveTurn: boolean;
   /** Null until a `crust_search` run has ever been requested for this Role. */
@@ -324,6 +371,7 @@ export function toSourcingWorkspaceView(
   const chips = spec === null ? [] : describeSourcingSearchChips(spec);
   const turns = Object.freeze(snapshot.turns.map(toTurnView));
   const hasFilters = (spec?.filters.length ?? 0) > 0;
+  const isChecklist = spec !== null && isSourcingChecklistSpec(spec);
   const isApproved =
     snapshot.approval !== null &&
     snapshot.approval.versionId === snapshot.currentVersionId;
@@ -336,10 +384,15 @@ export function toSourcingWorkspaceView(
         ? ("empty_strategy" as const)
         : null,
     brainApproved: snapshot.roleBrainApproved,
+    checklistRequirements:
+      spec !== null && isSourcingChecklistSpec(spec)
+        ? toSourcingChecklistView(spec)
+        : Object.freeze([]),
     currentVersionId: snapshot.currentVersionId,
     filterGroups: toFilterGroups(chips),
     hasActiveTurn: turns.some((turn) => turn.isActive),
     hasStrategy: snapshot.currentVersion !== null,
+    isChecklist,
     latestRun: toRunSummaryView(snapshot.latestRun),
     lockVersion: snapshot.lockVersion?.toString() ?? null,
     ranking: Object.freeze(

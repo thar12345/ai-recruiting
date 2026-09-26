@@ -3,8 +3,10 @@ import "server-only";
 import {
   loadCandidateReviewQueue,
   loadSourcingRunResultsPage,
+  loadSourcingWorkspace,
 } from "@provena/application";
 import type { CandidateReviewQueueOutcome } from "@provena/application";
+import { isSourcingChecklistSpec } from "@provena/contracts";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
@@ -21,8 +23,44 @@ export type SourcingResultsData =
       status: "ready";
       view: SourcingResultsView;
       review?: CandidateReviewQueueOutcome | null;
+      /** S1 (PRO-300): the current strategy version's requirement id ->
+       * label map, for the Why column's chips. Best-effort: a failed or
+       * stale-version read leaves this empty and the column falls back to
+       * the raw requirement id rather than failing the whole results read. */
+      requirementLabels: Readonly<Record<string, string>>;
     }>
   | Readonly<{ status: "unavailable" }>;
+
+/** Best-effort, on the same connection as the results read: a checklist
+ * requirement can be renamed or removed since a given run was searched, so a
+ * missing label is an expected, harmless miss rather than a read failure. */
+async function loadChecklistRequirementLabels(
+  database: Database,
+  actor: Readonly<{ authUserId: string; id: string }>,
+  roleId: string,
+): Promise<Readonly<Record<string, string>>> {
+  try {
+    const workspace = await loadSourcingWorkspace(
+      database,
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+    );
+    const spec = workspace.ok
+      ? (workspace.snapshot.currentVersion?.spec ?? null)
+      : null;
+    if (spec === null || !isSourcingChecklistSpec(spec)) return {};
+    return Object.freeze(
+      Object.fromEntries(
+        spec.requirements.map((requirement) => [
+          requirement.id,
+          requirement.label,
+        ]),
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Load the Sourcing tab's results table, independently of the strategy and
@@ -57,6 +95,7 @@ export async function loadSourcingResultsData(
       company: page.company,
       tier: page.tier,
       score: page.score,
+      band: page.band,
       roleId,
       runId: page.runId,
     } as const;
@@ -79,6 +118,7 @@ export async function loadSourcingResultsData(
       if (result.error.code === "sourcing_run_results_no_completed_run") {
         return Object.freeze({
           review: null,
+          requirementLabels: {},
           status: "ready",
           view: Object.freeze({ outcome: "no_completed_run" as const }),
         });
@@ -86,17 +126,37 @@ export async function loadSourcingResultsData(
       return Object.freeze({ status: "unavailable" });
     }
 
-    const review = await loadCandidateReviewQueue(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      roleId,
-      runId: result.run.id,
-      resultId: null,
-    }).catch(() => null);
+    // S1 (PRO-300): "Matches" is a checklist run's default tab. The caller
+    // cannot know a run's kind before this first read, so an unresolved
+    // ("all") band on a run that turns out to be a checklist run re-reads
+    // once, scoped to "match", so the initial render already carries the
+    // right page and pagination rather than flashing every band merged.
+    if (result.run.kind === "checklist" && page.band === "all") {
+      const reband = await loadSourcingRunResultsPage(database, {
+        ...command,
+        band: "match",
+        runId: result.run.id,
+      });
+      if (reband.ok) result = reband;
+    }
+
+    const [review, requirementLabels] = await Promise.all([
+      loadCandidateReviewQueue(database, {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        roleId,
+        runId: result.run.id,
+        resultId: null,
+      }).catch(() => null),
+      result.run.kind === "checklist"
+        ? loadChecklistRequirementLabels(database, actor, roleId)
+        : Promise.resolve({}),
+    ]);
     await database.close();
 
     return Object.freeze({
       review,
+      requirementLabels,
       status: "ready",
       view: toSourcingResultsView(result),
     });

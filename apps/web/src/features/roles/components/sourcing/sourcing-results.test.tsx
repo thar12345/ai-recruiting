@@ -37,6 +37,7 @@ const query: SourcingResultsPageQuery = Object.freeze({
   company: null,
   tier: "all",
   score: "all",
+  band: "all",
 });
 const signalScores = Object.freeze({
   tenure: Object.freeze({ averageMonths: 35, currentMonths: 35, employers: 1 }),
@@ -64,6 +65,9 @@ const row = Object.freeze({
   providerRank: 1,
   rankingReason: "Strong match",
   tier: 2,
+  band: null,
+  checklistEvidence: null,
+  displayedScore: 83.2,
   ...signalScores,
 });
 const run = Object.freeze({
@@ -81,14 +85,20 @@ const run = Object.freeze({
   returnedCount: 30,
   runNumber: 2,
   status: "completed",
+  kind: "legacy" as const,
+  matchCount: 0,
+  nearMissCount: 0,
+  hiddenCount: 0,
 });
 function data(
   overrides: Partial<
     NonNullable<Extract<SourcingResultsData, { status: "ready" }>["view"]>
   > = {},
+  requirementLabels: Readonly<Record<string, string>> = {},
 ): SourcingResultsData {
   return {
     status: "ready",
+    requirementLabels,
     view: {
       outcome: "loaded",
       rows: [row],
@@ -320,7 +330,7 @@ describe("SourcingResults", () => {
     expect(filtered.status).toBe("ready");
     if (filtered.status !== "ready") throw new Error("Fixture must be ready.");
     render(
-      { status: "ready", view: filtered.view, review },
+      { status: "ready", view: filtered.view, review, requirementLabels: {} },
       { ...query, score: "below_50" },
     );
     expect(screen.getByText("No matching candidates")).toBeInTheDocument();
@@ -505,12 +515,138 @@ describe("SourcingResults", () => {
     ).toBeInTheDocument();
     rerender(
       <SourcingResults
-        data={{ status: "ready", view: { outcome: "no_completed_run" } }}
+        data={{
+          status: "ready",
+          view: { outcome: "no_completed_run" },
+          requirementLabels: {},
+        }}
         roleId={roleId}
         query={query}
         querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
       />,
     );
     expect(screen.getByText("No candidates yet")).toBeInTheDocument();
+  });
+});
+
+describe("SourcingResults checklist runs (S1, PRO-300)", () => {
+  const checklistRun = Object.freeze({
+    ...run,
+    judgementCriteriaCount: 0,
+    kind: "checklist" as const,
+    matchCount: 2,
+    nearMissCount: 1,
+    hiddenCount: 3,
+  });
+  const checklistRow = Object.freeze({
+    ...row,
+    resultId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    fullName: "Casey Match",
+    evaluationKind: "checklist" as const,
+    evaluatedScore: null,
+    tier: 1,
+    band: "match" as const,
+    checklistEvidence: {
+      schemaVersion: 1 as const,
+      closeness: 1,
+      requirements: [
+        {
+          id: "worked-at-ramp",
+          status: "pass" as const,
+          closeness: 1,
+          evidence: {
+            employer: "Ramp",
+            months: null,
+            promotions: null,
+            truncated: null,
+          },
+        },
+        {
+          id: "unknown-requirement",
+          status: "unverified" as const,
+          closeness: null,
+          evidence: {
+            employer: null,
+            months: null,
+            promotions: null,
+            truncated: true,
+          },
+        },
+      ],
+    },
+    displayedScore: 90,
+  });
+  const requirementLabels = Object.freeze({
+    "worked-at-ramp": "Worked at Ramp",
+  });
+
+  it("renders Matches/Near misses tabs with run-wide counts and hides the Tier filter", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+    );
+    expect(
+      screen.getByRole("tab", { name: "Matches (2)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Near misses (1)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Tier" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the checklist summary line with match/near-miss/hidden counts", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+    );
+    expect(
+      screen.getByText("Run 2 · 2 matches · 1 near misses · 3 hidden"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows Score and Why columns in place of Match/Tier/Reason", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+    );
+    expect(
+      screen.getByRole("columnheader", { name: "Score" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Why" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("columnheader", { name: "Tier" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("90")).toBeInTheDocument();
+    expect(screen.getByText("Worked at Ramp · Met")).toBeInTheDocument();
+    // A requirement id the current strategy no longer carries falls back to
+    // the raw id, never colour alone.
+    expect(
+      screen.getByText("unknown-requirement · Unverified"),
+    ).toBeInTheDocument();
+  });
+
+  it("navigates to the near_miss band and clears any stale tier on tab click", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+      { ...query, band: "match" },
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Near misses (1)" }));
+    expect(mocks.push).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?run=${runId}&resultsBand=near_miss`,
+      { scroll: false },
+    );
+  });
+
+  it("renders a legacy run's table exactly as before, with no band tabs", () => {
+    render(data());
+    expect(screen.queryByRole("tab", { name: /Matches/ })).toBeNull();
+    expect(
+      screen.getByRole("columnheader", { name: "Match" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Tier" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Why" })).toBeNull();
   });
 });

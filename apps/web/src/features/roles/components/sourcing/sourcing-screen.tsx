@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import { SourcingChat } from "@/features/roles/components/sourcing/sourcing-chat";
+import { SourcingChecklist } from "@/features/roles/components/sourcing/sourcing-checklist";
 import { SourcingControls } from "@/features/roles/components/sourcing/sourcing-controls";
 import { SourcingStrategy } from "@/features/roles/components/sourcing/sourcing-strategy";
 import { SourcingUnavailableCard } from "@/features/roles/components/sourcing/sourcing-unavailable-card";
@@ -45,7 +46,11 @@ export function SourcingScreen({
     >
       <div className="grid min-w-0 gap-4 lg:h-144 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <SourcingChat archived={archived} view={data.view} />
-        <SourcingStrategy view={data.view} archived={archived} />
+        {data.view.isChecklist ? (
+          <SourcingChecklist view={data.view} archived={archived} />
+        ) : (
+          <SourcingStrategy view={data.view} archived={archived} />
+        )}
       </div>
 
       <SourcingControls

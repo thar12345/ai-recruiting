@@ -1,4 +1,6 @@
 import type {
+  SourcingChecklistEvidence,
+  SourcingResultsBandFilter,
   SourcingResultsPageSize,
   SourcingResultsScoreFilter,
   SourcingResultsTierFilter,
@@ -17,6 +19,7 @@ export const sourcingResultsQueryKeys = [
   "resultsCompany",
   "resultsTier",
   "resultsScore",
+  "resultsBand",
   "resultsAfter",
   "resultsBefore",
 ] as const;
@@ -27,6 +30,11 @@ export type SourcingResultsPageQuery = Readonly<{
   company: string | null;
   tier: SourcingResultsTierFilter;
   score: SourcingResultsScoreFilter;
+  /** S1 (PRO-300): a checklist run's Match/Near-miss tab. "all" means no
+   * explicit choice was made yet -- `SourcingResults` resolves that to
+   * "match" for a checklist run and canonicalizes the URL, mirroring how it
+   * already pins `run=`. Always "all" for a legacy run. */
+  band: SourcingResultsBandFilter;
 }>;
 
 export type SourcingResultsTrajectoryView =
@@ -54,6 +62,16 @@ export type SourcingResultsRowView = Readonly<{
   tenure: SourcingResultsTenureView;
   tier: number | null;
   trajectory: SourcingResultsTrajectoryView;
+  /** S1 (PRO-300): null for a legacy run's row. The filtered page never
+   * returns a Hidden row, so this is always "match" or "near_miss" here. */
+  band: "match" | "near_miss" | null;
+  /** S1 (PRO-300): the grounded predicate-by-predicate evidence behind
+   * `band`, null exactly when `band` is null. */
+  checklistEvidence: SourcingChecklistEvidence | null;
+  /** S1 (PRO-300): what the results table shows as the row's score --
+   * `matchScore` scaled by the evidence's own closeness for a Near-miss row,
+   * `matchScore` otherwise. Null exactly when `matchScore` is null. */
+  displayedScore: number | null;
 }>;
 
 export type SourcingResultsRunView = Readonly<{
@@ -71,6 +89,11 @@ export type SourcingResultsRunView = Readonly<{
   returnedCount: number;
   runNumber: number;
   status: string;
+  /** S1 (PRO-300): "checklist" once any row on the run carries a band. */
+  kind: "checklist" | "legacy";
+  matchCount: number;
+  nearMissCount: number;
+  hiddenCount: number;
 }>;
 
 export type SourcingResultsPaginationView = Readonly<{
@@ -123,6 +146,9 @@ export function toSourcingResultsView(
           tenure: row.signalScores.facts.tenure,
           tier: row.tier,
           trajectory: row.signalScores.facts.trajectory,
+          band: row.band,
+          checklistEvidence: row.checklistEvidence,
+          displayedScore: row.displayedScore,
         }),
       ),
     ),
@@ -141,6 +167,10 @@ export function toSourcingResultsView(
       returnedCount: result.run.returnedCount,
       runNumber: result.run.runNumber,
       status: result.run.status,
+      kind: result.run.kind,
+      matchCount: result.run.matchCount,
+      nearMissCount: result.run.nearMissCount,
+      hiddenCount: result.run.hiddenCount,
     }),
   });
 }
@@ -179,6 +209,9 @@ export function parseSourcingResultsPage(
   const rawCompany = single(searchParams.resultsCompany);
   const rawTier = single(searchParams.resultsTier);
   const rawScore = single(searchParams.resultsScore);
+  const rawBand = single(searchParams.resultsBand);
+  const band: SourcingResultsBandFilter =
+    rawBand === "match" || rawBand === "near_miss" ? rawBand : "all";
   return Object.freeze({
     page: parsePage(searchParams.resultsPage),
     pageSize: rawSize === "50" ? 50 : rawSize === "100" ? 100 : 25,
@@ -186,19 +219,26 @@ export function parseSourcingResultsPage(
       rawCompany !== null && validSourcingCompanyToken(rawCompany)
         ? rawCompany
         : null,
+    // S1 (PRO-300): the database refuses a request that narrows both the
+    // legacy tier and the checklist band at once, so a band already fixes
+    // tier to "all" here rather than letting a stale `resultsTier` query
+    // param reach the port alongside it.
     tier:
-      rawTier === "1" ||
-      rawTier === "2" ||
-      rawTier === "3" ||
-      rawTier === "not_fully_scored"
-        ? rawTier
-        : "all",
+      band !== "all"
+        ? "all"
+        : rawTier === "1" ||
+            rawTier === "2" ||
+            rawTier === "3" ||
+            rawTier === "not_fully_scored"
+          ? rawTier
+          : "all",
     score:
       rawScore === "80_plus" ||
       rawScore === "50_to_80" ||
       rawScore === "below_50"
         ? rawScore
         : "all",
+    band,
   });
 }
 
@@ -219,8 +259,14 @@ export function sourcingResultsHref(
   if (state.pageSize !== 25)
     params.set("resultsPageSize", String(state.pageSize));
   if (state.company !== null) params.set("resultsCompany", state.company);
-  if (state.tier !== "all") params.set("resultsTier", state.tier);
+  // A band and a tier are two different runs' own vocabulary (S1, PRO-300):
+  // the database refuses a request that narrows both at once, so this
+  // builder never emits `resultsTier` alongside a chosen band.
+  if (state.band === "all" && state.tier !== "all") {
+    params.set("resultsTier", state.tier);
+  }
   if (state.score !== "all") params.set("resultsScore", state.score);
+  if (state.band !== "all") params.set("resultsBand", state.band);
   const query = params.toString();
   return `/roles/${roleId}/sourcing${query.length === 0 ? "" : `?${query}`}`;
 }

@@ -7,12 +7,14 @@ const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   loadCandidateReviewQueue: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
+  loadSourcingWorkspace: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
   loadCandidateReviewQueue: mocks.loadCandidateReviewQueue,
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
+  loadSourcingWorkspace: mocks.loadSourcingWorkspace,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("@provena/config/web-server", () => ({
@@ -35,6 +37,7 @@ const page = {
   company: "name:later company",
   tier: "2" as const,
   score: "50_to_80" as const,
+  band: "all" as const,
   runId: "selected-run",
   runInvalid: false,
 };
@@ -78,6 +81,10 @@ describe("sourcing results data", () => {
     mocks.loadCandidateReviewQueue
       .mockReset()
       .mockResolvedValue({ outcome: "no_pending_candidates" });
+    mocks.loadSourcingWorkspace.mockReset().mockResolvedValue({
+      ok: false,
+      error: { code: "sourcing_workspace_role_not_found", kind: "not_found" },
+    });
     mocks.requireActiveMember.mockReset().mockResolvedValue(actor);
   });
 
@@ -93,6 +100,7 @@ describe("sourcing results data", () => {
       company: "name:later company",
       tier: "2",
       score: "50_to_80",
+      band: "all",
     });
     expect(result).toMatchObject({
       status: "ready",
@@ -177,5 +185,124 @@ describe("sourcing results data", () => {
       await loadSourcingResultsData("role-id", { ...page, runInvalid: true }),
     ).toEqual({ status: "unavailable" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  describe("checklist runs (S1, PRO-300)", () => {
+    const checklistRun = {
+      ...read.run,
+      kind: "checklist" as const,
+      matchCount: 3,
+      nearMissCount: 1,
+      hiddenCount: 2,
+    };
+
+    it("re-reads once scoped to 'match' when the caller made no band choice", async () => {
+      mocks.loadSourcingRunResultsPage
+        .mockResolvedValueOnce({ ...read, run: checklistRun })
+        .mockResolvedValueOnce({
+          ...read,
+          run: checklistRun,
+          pagination: { ...read.pagination, totalCount: 3 },
+        });
+
+      const result = await loadSourcingResultsData("role-id", page);
+
+      expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledTimes(2);
+      expect(mocks.loadSourcingRunResultsPage).toHaveBeenNthCalledWith(
+        1,
+        database,
+        expect.objectContaining({ band: "all" }),
+      );
+      expect(mocks.loadSourcingRunResultsPage).toHaveBeenNthCalledWith(
+        2,
+        database,
+        expect.objectContaining({ band: "match", runId: "selected-run" }),
+      );
+      expect(result).toMatchObject({
+        status: "ready",
+        view: { pagination: { totalCount: 3 } },
+      });
+    });
+
+    it("never re-reads when the caller already chose a band", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: checklistRun,
+      });
+
+      await loadSourcingResultsData("role-id", { ...page, band: "near_miss" });
+
+      expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledTimes(1);
+    });
+
+    it("loads the current strategy's requirement labels for a checklist run", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: checklistRun,
+      });
+      mocks.loadSourcingWorkspace.mockResolvedValue({
+        ok: true,
+        snapshot: {
+          currentVersion: {
+            spec: {
+              kind: "checklist",
+              schemaVersion: 1,
+              filters: [],
+              ranking: [],
+              sort: "stable",
+              requirements: [
+                {
+                  id: "worked-at-ramp",
+                  label: "Worked at Ramp",
+                  rule: {
+                    kind: "employer",
+                    quantifier: "any",
+                    companyIds: [1],
+                    values: ["Ramp"],
+                  },
+                  allowance: { min: null, max: null },
+                  origin: "agent",
+                },
+              ],
+              definitions: [],
+              notes: { assumptions: [], answers: [] },
+            },
+          },
+        },
+      });
+
+      const result = await loadSourcingResultsData("role-id", {
+        ...page,
+        band: "match",
+      });
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
+        database,
+        { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+        "role-id",
+      );
+      expect(result).toMatchObject({
+        status: "ready",
+        requirementLabels: { "worked-at-ramp": "Worked at Ramp" },
+      });
+    });
+
+    it("falls back to no labels when the requirement-label read fails", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: checklistRun,
+      });
+      mocks.loadSourcingWorkspace.mockRejectedValue(new Error("boom"));
+
+      const result = await loadSourcingResultsData("role-id", {
+        ...page,
+        band: "match",
+      });
+
+      expect(result).toMatchObject({
+        status: "ready",
+        requirementLabels: {},
+      });
+    });
   });
 });
