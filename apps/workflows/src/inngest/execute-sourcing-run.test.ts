@@ -65,6 +65,7 @@ function database(): SourcingRunPort {
       identityConflictCount: 0,
       outcome: "persisted",
       persistedCount: 2,
+      runDuplicateCount: 0,
     }),
     requestSourcingRun: vi.fn(),
     requestSourcingRunRescore: vi.fn(),
@@ -161,6 +162,7 @@ describe("execute-sourcing-run-v1", () => {
       identityConflictCount: 0,
       outcome: "lease_expired",
       persistedCount: 0,
+      runDuplicateCount: 0,
     });
     const search = new FakeSourcingRunSearch("accepted");
     const engine = workflow(db, search);
