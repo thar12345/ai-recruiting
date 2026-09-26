@@ -1,0 +1,474 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  runSourcingScanPage,
+  type SourcingRunScanPort,
+} from "../src/sourcing-run-scan.ts";
+import type {
+  SourcingRunSearchOutcome,
+  SourcingRunSearchPort,
+} from "../src/sourcing-run-search-port.ts";
+
+const ids = Object.freeze({
+  claim: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  job: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  page: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  run: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+});
+
+const validSpec = Object.freeze({
+  definitions: [] as const,
+  filters: [
+    {
+      companyIds: null,
+      field: "current_title" as const,
+      max: null,
+      min: null,
+      mode: "include" as const,
+      radiusKm: null,
+      values: ["Founding Account Executive"],
+    },
+  ],
+  kind: "checklist" as const,
+  notes: { answers: [], assumptions: [] },
+  ranking: [],
+  requirements: [
+    {
+      allowance: { max: null, min: null },
+      id: "r1",
+      label: "Held a founding title",
+      origin: "member" as const,
+      rule: {
+        kind: "title_held" as const,
+        scope: "any" as const,
+        values: ["Founding Account Executive"],
+      },
+    },
+  ],
+  schemaVersion: 1 as const,
+  sort: "stable" as const,
+});
+
+const pageClaim = Object.freeze({
+  claimToken: ids.claim,
+  companyId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  cursorIn: null,
+  jobId: ids.job,
+  outcome: "page" as const,
+  pageId: ids.page,
+  pageOrdinal: 3,
+  pageSize: 100,
+  roleId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+  runId: ids.run,
+  specJson: validSpec,
+});
+
+function fakePort(
+  overrides: Partial<SourcingRunScanPort> = {},
+): SourcingRunScanPort {
+  return {
+    claimSourcingScanPage: vi.fn(),
+    completeSourcingRun: vi.fn(),
+    deadLetterSourcingScan: vi.fn(),
+    markSourcingScanPageDispatched: vi.fn(),
+    persistSourcingRunChunk: vi.fn(),
+    settleSourcingScanPage: vi.fn(),
+    ...overrides,
+  };
+}
+
+function fakeSearch(outcome: SourcingRunSearchOutcome): SourcingRunSearchPort {
+  return {
+    provider: "crust",
+    search: vi.fn().mockResolvedValue(outcome),
+  };
+}
+
+const acceptedProfile = Object.freeze({
+  basic_profile: Object.freeze({
+    current_title: "Founding Account Executive",
+    headline: "Sales @ Ramp",
+    name: "Jane Doe",
+  }),
+  crustdata_person_id: "crust-scan-1",
+  education: Object.freeze({ schools: Object.freeze([]) }),
+  experience: Object.freeze({
+    employment_details: Object.freeze({
+      current: Object.freeze([
+        Object.freeze({
+          crustdata_company_id: 1,
+          end_date: null,
+          name: "Ramp",
+          start_date: "2022-01-01T00:00:00",
+          title: "Founding Account Executive",
+        }),
+      ]),
+      past: Object.freeze([]),
+    }),
+  }),
+  professional_network: Object.freeze({}),
+  social_handles: Object.freeze({
+    professional_network_identifier: Object.freeze({
+      profile_url: "https://www.linkedin.com/in/jane-doe-scan",
+    }),
+  }),
+});
+
+const clock = { now: () => new Date("2026-09-26T00:00:00.000Z") };
+
+describe("runSourcingScanPage", () => {
+  it("returns a waiting outcome with only the timestamp, calling nothing else", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue({
+        nextEligibleAt: "2026-09-26T00:00:02.000Z",
+        outcome: "waiting",
+      }),
+    });
+    const search = fakeSearch({
+      dispatched: true,
+      metadata: { creditsUsedMilli: null },
+      outcome: "accepted",
+      cursorState: "unreported",
+      nextCursor: null,
+      profiles: [],
+      totalCount: null,
+    });
+    const result = await runSourcingScanPage(port, search, ids.job, 3, clock);
+    expect(result).toEqual({
+      nextEligibleAt: "2026-09-26T00:00:02.000Z",
+      outcome: "waiting",
+    });
+    expect(search.search).not.toHaveBeenCalled();
+    expect(port.settleSourcingScanPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["already_persisted", "continue"],
+    ["ambiguous", "failed"],
+  ] as const)(
+    "maps claim outcome %s to %s without touching search",
+    async (claimOutcome, expectedOutcome) => {
+      const port = fakePort({
+        claimSourcingScanPage: vi
+          .fn()
+          .mockResolvedValue({ outcome: claimOutcome }),
+      });
+      const search = fakeSearch({
+        dispatched: true,
+        metadata: { creditsUsedMilli: null },
+        outcome: "accepted",
+        cursorState: "unreported",
+        nextCursor: null,
+        profiles: [],
+        totalCount: null,
+      });
+      const result = await runSourcingScanPage(port, search, ids.job, 3, clock);
+      expect(result).toEqual({ outcome: expectedOutcome });
+      expect(search.search).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["not_found", "already_settled", "role_inactive"] as const)(
+    "passes a claim-settled outcome %s straight through",
+    async (outcome) => {
+      const port = fakePort({
+        claimSourcingScanPage: vi.fn().mockResolvedValue({ outcome }),
+      });
+      const search = fakeSearch({
+        dispatched: true,
+        metadata: { creditsUsedMilli: null },
+        outcome: "accepted",
+        cursorState: "unreported",
+        nextCursor: null,
+        profiles: [],
+        totalCount: null,
+      });
+      const result = await runSourcingScanPage(port, search, ids.job, 1, clock);
+      expect(result).toEqual({ outcome });
+    },
+  );
+
+  it("completes the run when the claim itself decides to stop", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue({
+        claimToken: ids.claim,
+        jobId: ids.job,
+        outcome: "stop",
+        runId: ids.run,
+        stopReason: "pool_exhausted",
+      }),
+      completeSourcingRun: vi.fn().mockResolvedValue({
+        netNewCount: 3,
+        outcome: "completed",
+        runId: ids.run,
+      }),
+    });
+    const search = fakeSearch({
+      dispatched: true,
+      metadata: { creditsUsedMilli: null },
+      outcome: "accepted",
+      cursorState: "unreported",
+      nextCursor: null,
+      profiles: [],
+      totalCount: null,
+    });
+    const result = await runSourcingScanPage(port, search, ids.job, 3, clock);
+    expect(result).toEqual({
+      outcome: "completed",
+      runId: ids.run,
+      stopReason: "pool_exhausted",
+    });
+    expect(port.completeSourcingRun).toHaveBeenCalledWith({
+      claimToken: ids.claim,
+      creditsUsedMilli: null,
+      jobId: ids.job,
+      quarantinedCount: 0,
+      returnedCount: 0,
+      stopReason: "pool_exhausted",
+    });
+    expect(search.search).not.toHaveBeenCalled();
+  });
+
+  it("reports role_inactive when completion finds the Role has gone inactive", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue({
+        claimToken: ids.claim,
+        jobId: ids.job,
+        outcome: "stop",
+        runId: ids.run,
+        stopReason: "target_reached",
+      }),
+      completeSourcingRun: vi.fn().mockResolvedValue({
+        netNewCount: null,
+        outcome: "role_inactive",
+        runId: null,
+      }),
+    });
+    const result = await runSourcingScanPage(
+      port,
+      fakeSearch({
+        dispatched: true,
+        metadata: { creditsUsedMilli: null },
+        outcome: "accepted",
+        cursorState: "unreported",
+        nextCursor: null,
+        profiles: [],
+        totalCount: null,
+      }),
+      ids.job,
+      3,
+      clock,
+    );
+    expect(result).toEqual({ outcome: "role_inactive" });
+  });
+
+  it("settles a page failed when the pinned spec no longer compiles", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue({
+        ...pageClaim,
+        specJson: { not: "a valid spec" },
+      }),
+      settleSourcingScanPage: vi.fn().mockResolvedValue({
+        hiddenCount: null,
+        matchCount: null,
+        nearMissCount: null,
+        outcome: "failed",
+        scannedCount: null,
+      }),
+    });
+    const result = await runSourcingScanPage(
+      port,
+      fakeSearch({
+        dispatched: true,
+        metadata: { creditsUsedMilli: null },
+        outcome: "accepted",
+        cursorState: "unreported",
+        nextCursor: null,
+        profiles: [],
+        totalCount: null,
+      }),
+      ids.job,
+      3,
+      clock,
+    );
+    expect(result).toEqual({ outcome: "failed" });
+    expect(port.settleSourcingScanPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        failureCode: "sourcing_run_spec_invalid",
+        outcome: "failed",
+        pageId: ids.page,
+      }),
+    );
+    expect(port.markSourcingScanPageDispatched).not.toHaveBeenCalled();
+  });
+
+  it("dispatches, searches with the offset providerRank/matchRank and settles persisted", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue(pageClaim),
+      markSourcingScanPageDispatched: vi
+        .fn()
+        .mockResolvedValue({ outcome: "dispatched" }),
+      persistSourcingRunChunk: vi.fn().mockResolvedValue({
+        identityConflictCount: 0,
+        outcome: "persisted",
+        persistedCount: 1,
+        runDuplicateCount: 0,
+      }),
+      settleSourcingScanPage: vi.fn().mockResolvedValue({
+        hiddenCount: 0,
+        matchCount: 1,
+        nearMissCount: 0,
+        outcome: "persisted",
+        scannedCount: 1,
+      }),
+    });
+    const search = fakeSearch({
+      cursorState: "more_available",
+      dispatched: true,
+      metadata: { creditsUsedMilli: 1000 },
+      nextCursor: "next-cursor",
+      outcome: "accepted",
+      profiles: [acceptedProfile],
+      totalCount: 250,
+    });
+
+    const result = await runSourcingScanPage(port, search, ids.job, 3, clock);
+
+    expect(result).toEqual({ outcome: "continue" });
+    expect(port.markSourcingScanPageDispatched).toHaveBeenCalledWith({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      pageId: ids.page,
+    });
+    expect(search.search).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: null, limit: 100 }),
+      expect.any(Object),
+    );
+
+    const chunkCall = vi.mocked(port.persistSourcingRunChunk).mock.calls[0]![0];
+    expect(chunkCall.rows).toHaveLength(1);
+    // ordinal 3, page size 100 -> firstProviderRank = 201, matchRank offset = 200.
+    expect(chunkCall.rows[0]!.providerRank).toBe(201);
+    expect(chunkCall.rows[0]!.matchRank).toBe(201);
+    expect(chunkCall.rows[0]!.band).toBe("match");
+
+    expect(port.settleSourcingScanPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cursorOut: "next-cursor",
+        cursorState: "more_available",
+        outcome: "persisted",
+        pageId: ids.page,
+        poolTotalCount: 250,
+        requirementPassCounts: [{ id: "r1", passedCount: 1 }],
+        returnedCount: 1,
+      }),
+    );
+  });
+
+  it("settles failed and never calls search twice when the dispatch mark is stale", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue(pageClaim),
+      markSourcingScanPageDispatched: vi
+        .fn()
+        .mockResolvedValue({ outcome: "stale" }),
+    });
+    const search = fakeSearch({
+      dispatched: true,
+      metadata: { creditsUsedMilli: null },
+      outcome: "accepted",
+      cursorState: "unreported",
+      nextCursor: null,
+      profiles: [],
+      totalCount: null,
+    });
+    const result = await runSourcingScanPage(port, search, ids.job, 3, clock);
+    expect(result).toEqual({ outcome: "busy" });
+    expect(search.search).not.toHaveBeenCalled();
+  });
+
+  it("settles the page failed with the mapped provider error code", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue(pageClaim),
+      markSourcingScanPageDispatched: vi
+        .fn()
+        .mockResolvedValue({ outcome: "dispatched" }),
+      settleSourcingScanPage: vi.fn().mockResolvedValue({
+        hiddenCount: null,
+        matchCount: null,
+        nearMissCount: null,
+        outcome: "failed",
+        scannedCount: null,
+      }),
+    });
+    const search = fakeSearch({
+      dispatched: true,
+      errorCode: "provider_credits_exhausted",
+      metadata: { creditsUsedMilli: 500 },
+      outcome: "failed",
+    });
+    const result = await runSourcingScanPage(port, search, ids.job, 3, clock);
+    expect(result).toEqual({ outcome: "failed" });
+    expect(port.settleSourcingScanPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creditsUsedMilli: 500,
+        failureCode: "provider_credits_exhausted",
+        outcome: "failed",
+      }),
+    );
+  });
+
+  it("settles the page ambiguous when the search port itself throws", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue(pageClaim),
+      markSourcingScanPageDispatched: vi
+        .fn()
+        .mockResolvedValue({ outcome: "dispatched" }),
+      settleSourcingScanPage: vi.fn().mockResolvedValue({
+        hiddenCount: null,
+        matchCount: null,
+        nearMissCount: null,
+        outcome: "ambiguous",
+        scannedCount: null,
+      }),
+    });
+    const search: SourcingRunSearchPort = {
+      provider: "crust",
+      search: vi.fn().mockRejectedValue(new Error("network")),
+    };
+    const result = await runSourcingScanPage(port, search, ids.job, 3, clock);
+    expect(result).toEqual({ outcome: "failed" });
+    expect(port.settleSourcingScanPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        failureCode: "sourcing_search_outcome_unknown",
+        outcome: "ambiguous",
+      }),
+    );
+  });
+
+  it("returns busy without settling when the chunk write finds a stale lease", async () => {
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue(pageClaim),
+      markSourcingScanPageDispatched: vi
+        .fn()
+        .mockResolvedValue({ outcome: "dispatched" }),
+      persistSourcingRunChunk: vi.fn().mockResolvedValue({
+        identityConflictCount: 0,
+        outcome: "lease_expired",
+        persistedCount: 0,
+        runDuplicateCount: 0,
+      }),
+    });
+    const search = fakeSearch({
+      cursorState: "provider_exhausted",
+      dispatched: true,
+      metadata: { creditsUsedMilli: 100 },
+      nextCursor: null,
+      outcome: "accepted",
+      profiles: [acceptedProfile],
+      totalCount: 1,
+    });
+    const result = await runSourcingScanPage(port, search, ids.job, 1, clock);
+    expect(result).toEqual({ outcome: "busy" });
+    expect(port.settleSourcingScanPage).not.toHaveBeenCalled();
+  });
+});

@@ -1801,6 +1801,7 @@ export {
   requestSourcingRunRescore,
   runSourcingRun,
   sourcingRunFailFunctionCodes,
+  sourcingScanStopReasons,
   type ClaimSourcingRunPortResult,
   type CompleteSourcingRunPortResult,
   type LoadSourcingRunResultsPagePortResult,
@@ -1825,6 +1826,7 @@ export {
   type SourcingRunResultsPageResult,
   type SourcingRunResultsPageRunSummary,
   type SourcingRunScoredRow,
+  type SourcingScanStopReason,
   type SourcingSignalScores,
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
@@ -1832,9 +1834,19 @@ export {
 export {
   normalizeSourcingSearchRow,
   normalizeSourcingSearchRows,
+  type NormalizeSourcingSearchRowsOptions,
   type SourcingRunNormalizeBatchResult,
   type SourcingRunNormalizeRowResult,
 } from "./sourcing-run-normalizer.ts";
+export {
+  runSourcingScanPage,
+  type ClaimSourcingScanPagePortResult,
+  type MarkSourcingScanPageDispatchedPortResult,
+  type RunSourcingScanPageOutcome,
+  type SettleSourcingScanPageCommand,
+  type SettleSourcingScanPagePortResult,
+  type SourcingRunScanPort,
+} from "./sourcing-run-scan.ts";
 export {
   unavailableSourcingRunSearch,
   type SourcingRunSearchCallContext,

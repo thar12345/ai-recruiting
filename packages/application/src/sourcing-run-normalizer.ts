@@ -423,22 +423,39 @@ export type SourcingRunNormalizeBatchResult = Readonly<{
   quarantinedCount: number;
 }>;
 
+export type NormalizeSourcingSearchRowsOptions = Readonly<{
+  /** S2 (PRO-301): a scan page's rows continue the run-wide provider-rank
+   * sequence rather than restarting at 1, so `(ordinal - 1) * pageSize + 1`
+   * keeps every page's ranks disjoint before `persist_sourcing_run_chunk`'s
+   * own `(sourcing_run_id, provider_rank)` uniqueness ever sees them.
+   * Defaults to 1, F6's original single-batch behaviour. */
+  firstProviderRank?: number;
+}>;
+
 /**
  * Normalizes a whole search response in provider order. `providerRank` is
- * the row's 1-based ordinal in that response -- gaps form wherever a row is
- * quarantined, since its ordinal is spent but never persisted. Dedupe is
- * first-wins within one receipt: a later row resolving to an identity
- * already accepted in this same response is quarantined, never merged.
+ * the row's 1-based ordinal in that response (offset by `firstProviderRank`
+ * for a scan page) -- gaps form wherever a row is quarantined, since its
+ * ordinal is spent but never persisted. Dedupe is first-wins within one
+ * receipt: a later row resolving to an identity already accepted in this
+ * same response is quarantined, never merged. Cross-page duplicates (the
+ * same person on two pages of one run) are not caught here -- they are a
+ * database-level, run-wide concern `persist_sourcing_run_chunk` owns.
  */
 export async function normalizeSourcingSearchRows(
   rawRows: readonly unknown[],
+  options?: NormalizeSourcingSearchRowsOptions,
 ): Promise<SourcingRunNormalizeBatchResult> {
+  const firstProviderRank = options?.firstProviderRank ?? 1;
   const accepted: SourcingRunNormalizedRow[] = [];
   const seenIdentities = new Set<string>();
   let quarantinedCount = 0;
 
   for (const [index, raw] of rawRows.entries()) {
-    const result = await normalizeSourcingSearchRow(raw, index + 1);
+    const result = await normalizeSourcingSearchRow(
+      raw,
+      firstProviderRank + index,
+    );
     if (!result.accepted) {
       quarantinedCount += 1;
       continue;

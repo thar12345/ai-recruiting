@@ -208,9 +208,12 @@ describe("runSourcingRun", () => {
       }),
     });
     const search = fakeSearch({
+      cursorState: "unreported",
       dispatched: true,
       metadata: { creditsUsedMilli: 500 },
+      nextCursor: null,
       outcome: "accepted",
+      totalCount: null,
       profiles: [
         {
           basic_profile: { name: "Jane Doe" },
@@ -274,9 +277,12 @@ describe("runSourcingRun", () => {
       }),
     });
     const search = fakeSearch({
+      cursorState: "unreported",
       dispatched: true,
       metadata: { creditsUsedMilli: 500 },
+      nextCursor: null,
       outcome: "accepted",
+      totalCount: null,
       profiles: [
         {
           basic_profile: { name: "No Match" },
@@ -366,7 +372,10 @@ describe("runSourcingRun", () => {
     const search = fakeSearch({
       dispatched: true,
       metadata: { creditsUsedMilli: 100 },
+      nextCursor: null,
+      cursorState: "unreported",
       outcome: "accepted",
+      totalCount: null,
       profiles: [
         { basic_profile: { name: "Jane Doe" }, crustdata_person_id: "crust-1" },
       ],

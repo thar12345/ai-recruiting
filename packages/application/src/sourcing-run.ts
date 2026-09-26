@@ -17,18 +17,22 @@ import {
   isSourcingChecklistSpec,
   sourcingRunBatchSizeSchema,
   sourcingRunFailFunctionCodes,
+  sourcingRunRequestedMatchCountSchema,
+  sourcingScanStopReasons,
   sourcingSearchSpecSchema,
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
   type SourcingRunBatchSize,
   type SourcingRunFailFunctionCode,
   type SourcingRunNormalizedRow,
+  type SourcingRunRequestedMatchCount,
   type SourcingRunResultEligibility,
   type SourcingRunScoredRow,
   type SourcingResultsPageSize,
   type SourcingResultsTierFilter,
   type SourcingResultsScoreFilter,
   type SourcingResultsBandFilter,
+  type SourcingScanStopReason,
   type SourcingSignalScores,
 } from "@provena/contracts";
 
@@ -67,6 +71,11 @@ export type RequestSourcingRunCommand = SourcingRunActor &
     roleId: string;
     versionId: string;
     versionLockVersion: bigint | null;
+    /** S2 (PRO-301): set together, only for a checklist version -- the door
+     * refuses a legacy request that sets either. Null/omitted for a legacy
+     * request keeps `batchSize`'s single-call path exactly as F6 built it. */
+    requestedMatchCount?: SourcingRunRequestedMatchCount | null;
+    creditCapMilli?: number | null;
   }>;
 
 export type RequestedSourcingRun = Readonly<{
@@ -175,6 +184,11 @@ export type PersistSourcingRunChunkPortResult = Readonly<{
   identityConflictCount: number;
   outcome: "lease_expired" | "persisted" | "stale";
   persistedCount: number;
+  /** S2 (PRO-301): a row whose person already appears on an earlier page of
+   * this same run, skipped and counted rather than raising the run's own
+   * `(sourcing_run_id, person_id)` uniqueness. Always 0 for a legacy run's
+   * single-batch chunk. */
+  runDuplicateCount: number;
 }>;
 
 export type CompleteSourcingRunPortResult = Readonly<{
@@ -204,6 +218,9 @@ export interface SourcingRunPort {
       jobId: string;
       quarantinedCount: number;
       returnedCount: number;
+      /** S2 (PRO-301): required to complete a paged (checklist scan) run;
+       * omitted/null for a legacy run, which keeps F6's 5-arg door. */
+      stopReason?: SourcingScanStopReason | null;
     }>,
   ) => Promise<CompleteSourcingRunPortResult>;
   readonly deadLetterSourcingRun: (
@@ -265,7 +282,9 @@ export type RunSourcingRunOutcome =
    * retried, since the search already happened. */
   | Readonly<{ outcome: "incomplete" }>;
 
-function mapSearchErrorCode(errorCode: string): SourcingRunFailFunctionCode {
+export function mapSearchErrorCode(
+  errorCode: string,
+): SourcingRunFailFunctionCode {
   switch (errorCode) {
     case "provider_not_configured":
       return "configuration_unavailable";
@@ -292,7 +311,7 @@ function mapSearchErrorCode(errorCode: string): SourcingRunFailFunctionCode {
   }
 }
 
-function chunk<T>(
+export function chunk<T>(
   items: readonly T[],
   size: number,
 ): readonly (readonly T[])[] {
@@ -699,9 +718,18 @@ function validRequest(command: RequestSourcingRunCommand): boolean {
     command.roleId,
     command.versionId,
   ];
+  const requestedMatchCount = command.requestedMatchCount ?? null;
+  const creditCapMilli = command.creditCapMilli ?? null;
   return (
     identifiers.every((value) => uuidPattern.test(value)) &&
-    sourcingRunBatchSizeSchema.safeParse(command.batchSize).success
+    sourcingRunBatchSizeSchema.safeParse(command.batchSize).success &&
+    (requestedMatchCount === null ||
+      sourcingRunRequestedMatchCountSchema.safeParse(requestedMatchCount)
+        .success) &&
+    (creditCapMilli === null ||
+      (Number.isSafeInteger(creditCapMilli) &&
+        creditCapMilli >= 1_000 &&
+        creditCapMilli <= 1_000_000))
   );
 }
 
@@ -774,10 +802,12 @@ export async function requestSourcingRunRescore(
 
 export {
   sourcingRunFailFunctionCodes,
+  sourcingScanStopReasons,
   type SourcingRunBatchSize,
   type SourcingRunFailFunctionCode,
   type SourcingRunNormalizedRow,
   type SourcingRunResultEligibility,
   type SourcingRunScoredRow,
+  type SourcingScanStopReason,
   type SourcingSignalScores,
 };

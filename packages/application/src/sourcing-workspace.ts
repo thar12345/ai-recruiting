@@ -22,6 +22,7 @@ import {
   sourcingChecklistDefaultAllowance,
   sourcingRunFailureCodes,
   sourcingRunStatuses,
+  sourcingScanStopReasons,
   sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
   type SourcingChatTurnPreview,
@@ -29,7 +30,9 @@ import {
   type SourcingChecklistRequirement,
   type SourcingChecklistRule,
   type SourcingRunFailureCode,
+  type SourcingRunRequirementPassCount,
   type SourcingRunStatus,
+  type SourcingScanStopReason,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
@@ -94,6 +97,20 @@ export type SourcingRunSummarySnapshot = Readonly<{
   returnedCount: number;
   runNumber: number;
   status: SourcingRunStatus;
+  /** S2 (PRO-301): a checklist scan's own progress. Null for a legacy run. */
+  requestedMatchCount: number | null;
+  scannedCount: number | null;
+  matchCount: number | null;
+  nearMissCount: number | null;
+  hiddenCount: number | null;
+  poolTotalCount: number | null;
+  creditsUsedMilli: number | null;
+  creditCapMilli: number | null;
+  creditsKnown: boolean;
+  stopReason: SourcingScanStopReason | null;
+  pageCount: number;
+  strategyVersionId: string;
+  requirementPassCounts: readonly SourcingRunRequirementPassCount[];
 }>;
 
 export type SourcingWorkspaceSnapshot = Readonly<{
@@ -140,6 +157,22 @@ export type SourcingWorkspacePortLatestRun = Readonly<{
   returnedCount: number;
   runNumber: number;
   status: string;
+  requestedMatchCount: number | null;
+  scannedCount: number | null;
+  matchCount: number | null;
+  nearMissCount: number | null;
+  hiddenCount: number | null;
+  poolTotalCount: number | null;
+  creditsUsedMilli: number | null;
+  creditCapMilli: number | null;
+  creditsKnown: boolean;
+  stopReason: string | null;
+  pageCount: number;
+  strategyVersionId: string;
+  requirementPassCounts: readonly Readonly<{
+    id: string;
+    passedCount: number;
+  }>[];
 }>;
 
 /** What the database handed back for the approval pointer, before parsing. */
@@ -383,6 +416,16 @@ function readRunFailureCode(
   return value as SourcingRunFailureCode;
 }
 
+function readScanStopReason(
+  value: string | null,
+): SourcingScanStopReason | null {
+  if (value === null) return null;
+  if (!(sourcingScanStopReasons as readonly string[]).includes(value)) {
+    throw new Error(`Unknown sourcing scan stop reason: ${value}`);
+  }
+  return value as SourcingScanStopReason;
+}
+
 function toLatestRunSnapshot(
   latestRun: SourcingWorkspacePortLatestRun | null,
 ): SourcingRunSummarySnapshot | null {
@@ -391,12 +434,25 @@ function toLatestRunSnapshot(
     batchSize: latestRun.batchSize,
     completedAt: latestRun.completedAt,
     createdAt: latestRun.createdAt,
+    creditCapMilli: latestRun.creditCapMilli,
+    creditsKnown: latestRun.creditsKnown,
+    creditsUsedMilli: latestRun.creditsUsedMilli,
     failureCode: readRunFailureCode(latestRun.failureCode),
+    hiddenCount: latestRun.hiddenCount,
     id: latestRun.id,
+    matchCount: latestRun.matchCount,
+    nearMissCount: latestRun.nearMissCount,
     netNewCount: latestRun.netNewCount,
+    pageCount: latestRun.pageCount,
+    poolTotalCount: latestRun.poolTotalCount,
+    requestedMatchCount: latestRun.requestedMatchCount,
+    requirementPassCounts: latestRun.requirementPassCounts,
     returnedCount: latestRun.returnedCount,
     runNumber: latestRun.runNumber,
+    scannedCount: latestRun.scannedCount,
     status: readRunStatus(latestRun.status),
+    stopReason: readScanStopReason(latestRun.stopReason),
+    strategyVersionId: latestRun.strategyVersionId,
   });
 }
 
