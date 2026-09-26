@@ -15,6 +15,7 @@ import {
   sourcingRunFakeAcceptedProfiles,
 } from "@provena/testkit";
 import { unavailableSourcingRunSearch } from "@provena/application";
+import { sourcingRunDefaultCreditCapMilli } from "@provena/contracts";
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { Client } from "pg";
@@ -32,6 +33,7 @@ import {
 } from "../../../scripts/local/workflow-runtime-diagnostics.js";
 import { createOutboxDispatcher } from "../src/inngest/outbox-dispatcher.js";
 import { createExecuteSourcingRun } from "../src/inngest/execute-sourcing-run.js";
+import { createExecuteSourcingScan } from "../src/inngest/execute-sourcing-scan.js";
 import { createEvaluateSourcingRun } from "../src/inngest/evaluate-sourcing-run.js";
 
 const failureMessage = "The local sourcing run integration check failed.";
@@ -234,6 +236,23 @@ async function runWorkerOnce(
   });
 }
 
+/** S2 (PRO-301): a checklist request now dispatches to the paged scan
+ * worker instead of `execute-sourcing-run-v1`. */
+async function runScanWorkerOnce(
+  worker: Database,
+  search: Parameters<typeof createExecuteSourcingScan>[2],
+  envelope: unknown,
+) {
+  const workerFunction = createExecuteSourcingScan(
+    new Inngest({ id: "local-sourcing-scan-worker", isDev: true }),
+    worker,
+    search,
+  );
+  return new InngestTestEngine({ function: workerFunction }).execute({
+    events: [{ data: envelope, name: "provena/sourcing-scan.requested.v1" }],
+  });
+}
+
 async function runEvaluationWorkerOnce(
   worker: Database,
   judge: Parameters<typeof createEvaluateSourcingRun>[2],
@@ -269,6 +288,40 @@ async function requestAndDispatch(
     providerQuery: { filters: {}, sorts: [] },
     roleId: input.roleId,
     versionId,
+    versionLockVersion: null,
+  });
+  if (!requested.ok || requested.run.wasReplayed) fail();
+  const publisher = new RecordingEventPublisher();
+  const dispatched = await scanGenericDispatcher(worker, publisher);
+  if (dispatched.error !== undefined) fail();
+  const publication = publisher.published.find(
+    (event) =>
+      isRecord(event.envelope) &&
+      event.envelope.recordId === requested.run.jobId,
+  );
+  if (publication === undefined) fail();
+  return Object.freeze({ envelope: publication.envelope, run: requested.run });
+}
+
+/** S2 (PRO-301): a checklist version's request always sets both scan
+ * operands and always dispatches to `execute-sourcing-scan-v1`, never the
+ * legacy single-shot worker `requestAndDispatch` exercises above. */
+async function requestAndDispatchChecklist(
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<Readonly<{ envelope: unknown; run: RequestedSourcingRun }>> {
+  const requested = await requestSourcingRun(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    batchSize: 100,
+    correlationId: randomUUID(),
+    creditCapMilli: sourcingRunDefaultCreditCapMilli,
+    idempotencyKey: randomUUID(),
+    providerQuery: { filters: {}, sorts: [] },
+    requestedMatchCount: 50,
+    roleId: input.roleId,
+    versionId: input.strategyVersionId,
     versionLockVersion: null,
   });
   if (!requested.ok || requested.run.wasReplayed) fail();
@@ -1327,9 +1380,11 @@ async function exerciseJudgement(
  * `persist_sourcing_run_chunk`'s hidden vs. match/near_miss branching, the
  * Candidacy/evaluation projection a freshly opened match/near_miss row gets,
  * and `loadSourcingRunResultsPage`'s band filter and run-wide counts, all
- * through the real `execute-sourcing-run-v1` worker and a fake search
- * adapter -- not a direct database call the way pgTAP suite 167 already
- * proves the same functions in isolation.
+ * through the real `execute-sourcing-scan-v1` worker (S2, PRO-301: a
+ * checklist request always scans) and a fake search adapter -- not a direct
+ * database call the way pgTAP suite 167 already proves the same functions in
+ * isolation. The fake's three profiles are fewer than one page, so the scan
+ * stops after its first page on a short-page `pool_exhausted`.
  */
 async function exerciseChecklist(
   owner: Client,
@@ -1338,7 +1393,7 @@ async function exerciseChecklist(
   input: RunFixture,
 ): Promise<void> {
   const role = await insertChecklistRoleFixture(owner, input);
-  const requested = await requestAndDispatch(web, worker, role);
+  const requested = await requestAndDispatchChecklist(web, worker, role);
   const search = new FakeSourcingRunSearch(
     Object.freeze({
       kind: "accepted" as const,
@@ -1350,7 +1405,7 @@ async function exerciseChecklist(
     }),
     1500,
   );
-  const searched = await runWorkerOnce(worker, search, requested.envelope);
+  const searched = await runScanWorkerOnce(worker, search, requested.envelope);
   if (searched.error !== undefined) fail();
 
   const settled = await owner.query<{ status: string }>(
