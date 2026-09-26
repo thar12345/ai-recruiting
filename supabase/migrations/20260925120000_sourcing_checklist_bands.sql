@@ -910,7 +910,15 @@ begin
     match_score_value := (row_value ->> 'matchScore')::numeric(8, 4);
     signal_scores_value := row_value -> 'signalScores';
     band_value := row_value ->> 'band';
-    checklist_evidence_value := row_value -> 'checklistEvidence';
+    -- `->` (unlike `->>`) returns the jsonb literal `null` for an explicit
+    -- JSON null, which is not SQL NULL and would make every `is not null`
+    -- check below true for a legacy (non-checklist) row -- every caller
+    -- serializes `checklistEvidence: null` explicitly via JSON.stringify,
+    -- never omits the key.
+    checklist_evidence_value := case
+      when (row_value -> 'checklistEvidence') = 'null'::jsonb then null
+      else row_value -> 'checklistEvidence'
+    end;
     profile_schema_version_value := coalesce(
       (profile_json_value ->> 'schemaVersion')::integer, 1
     );
