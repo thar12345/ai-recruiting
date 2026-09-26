@@ -182,7 +182,9 @@ export type CandidateReviewDetail = Readonly<{
   signalScores: SourcingSignalScores;
   evaluation: null | Readonly<{
     id: string;
-    evaluationKind: "judgement" | "deterministic" | "not_ranked";
+    /** S1 (PRO-300): a `checklist` evaluation carries no `criteria` -- its
+     * per-requirement evidence lives on the sourcing run result, not here. */
+    evaluationKind: "judgement" | "deterministic" | "not_ranked" | "checklist";
     score: number | null;
     tier: number | null;
     rankingReason: string;

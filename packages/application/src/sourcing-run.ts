@@ -511,7 +511,16 @@ export type SourcingRunResultRow = Readonly<{
    * true when the run has no judgement criteria at all is not implied here;
    * the caller reads `judgementCriteriaCount` on the run summary for that. */
   fullyScored: boolean;
-  evaluationKind: "judgement" | "deterministic" | "not_ranked" | null;
+  /** S1 (PRO-300): `checklist` covers a Match/Near-miss row's evidence-backed
+   * evaluation -- its `tier` is the row's `band`, 1 for match and 2 for
+   * near_miss, never scored against the judgement/deterministic 80/50
+   * buckets. */
+  evaluationKind:
+    | "judgement"
+    | "deterministic"
+    | "not_ranked"
+    | "checklist"
+    | null;
   evaluatedScore: number | null;
   fullName: string;
   headline: string | null;

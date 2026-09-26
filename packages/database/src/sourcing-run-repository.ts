@@ -567,7 +567,8 @@ function readResultRow(value: unknown): SourcingRunResultRow {
     kind !== null &&
     kind !== "judgement" &&
     kind !== "deterministic" &&
-    kind !== "not_ranked"
+    kind !== "not_ranked" &&
+    kind !== "checklist"
   )
     throw new Error("Invalid sourcing evaluation kind.");
   if (
@@ -585,7 +586,17 @@ function readResultRow(value: unknown): SourcingRunResultRow {
         score < 0 ||
         score > 100 ||
         !Number.isInteger(tier) ||
-        tier !== (score >= 80 ? 1 : score >= 50 ? 2 : 3)))
+        tier !== (score >= 80 ? 1 : score >= 50 ? 2 : 3))) ||
+    // S1 (PRO-300): a checklist row's tier is its band (1 for match, 2 for
+    // near_miss), never the judgement/deterministic score buckets -- the
+    // band/checklistEvidence check below independently confirms the band
+    // itself is valid.
+    (kind === "checklist" &&
+      (typeof score !== "number" ||
+        !Number.isFinite(score) ||
+        score < 0 ||
+        score > 100 ||
+        (tier !== 1 && tier !== 2)))
   ) {
     throw new Error("Invalid sourcing evaluation evidence.");
   }
