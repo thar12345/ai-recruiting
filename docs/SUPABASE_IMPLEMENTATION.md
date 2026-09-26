@@ -430,7 +430,7 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260923230000`. The web runtime minimum is
+The combined checked head is `20260926010000`. The web runtime minimum is
 `20260923220000` for the post-intro Submit guard; the worker minimum remains
 `20260923160000` for SLK-15's intro-send contract. The common database
 compatibility floor is `20260923220000` because older web runtimes cannot
@@ -1640,3 +1640,9 @@ Supabase infrastructure is ready for product code only when a clean clone can ru
   staged-compatibility sequence; floor-advancing contract/drop releases remain
   a separate future capability;
 - restore a backup into a separate test project and reprovision runtime credentials according to [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
+
+The append-only `20260926010000` projection includes bounded structured sourced
+employment and education in submission-note inputs. It preserves exact legacy
+input for queued jobs by matching their pinned checksum, rewrites no profile or
+source row, and leaves the existing runtime floor unchanged. Its two helper
+functions are internal only; the protected draft claim remains the worker door.

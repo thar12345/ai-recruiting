@@ -1039,6 +1039,10 @@ Company page can create, invite to, check, and replace a private Slack Connect
 channel. Only the Add-a-person search makes a synchronous Slack read. The gated
 channel workers create and observe channels, while the signed
 `POST /api/slack/events` route accepts callbacks into a durable inbox. Triage
+drafts client notes from the stored profile and the candidate’s replies. The
+profile projection supports structured sourced employment and education facts
+without including profile links or inventing missing facts. Submission cards
+read the stored headline when available and omit it when absent. Triage
 queues Submission cards through an identifiers-only outbox event; the delivery
 worker freezes the original channel, recovers uncertain posts through Slack
 metadata, and stores transcript-chunk receipts. Triage shows delivery,
