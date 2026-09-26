@@ -166,7 +166,11 @@ export type RunSourcingScanPageOutcome =
  * output -- a row the evaluator never saw (quarantined at normalization)
  * contributes to none of them, and a requirement with zero passes on this
  * page is still reported at 0, never omitted. */
-function requirementPassCountsForPage(
+/** Exported for the e2e checklist fixture, which settles a synthetic scan
+ * page directly against the SQL doors and must derive the same
+ * `p_requirement_pass_counts` value `runSourcingScanPage` would, rather than
+ * approximating it. */
+export function requirementPassCountsForPage(
   requirementIds: readonly string[],
   evaluated: readonly Readonly<{
     checklistEvidence: Readonly<{

@@ -1839,6 +1839,7 @@ export {
   type SourcingRunNormalizeRowResult,
 } from "./sourcing-run-normalizer.ts";
 export {
+  requirementPassCountsForPage,
   runSourcingScanPage,
   type ClaimSourcingScanPagePortResult,
   type MarkSourcingScanPageDispatchedPortResult,

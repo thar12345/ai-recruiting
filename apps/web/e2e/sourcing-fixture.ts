@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import {
   evaluateSourcingChecklist,
+  requirementPassCountsForPage,
   scoreSourcingRunRows,
 } from "@provena/application";
 import {
@@ -1025,7 +1026,12 @@ export function scoreSourcingFixtureRows(
  * result rows and complete it through the exact worker-only doors
  * `execute-sourcing-run-v1` would call -- there is no worker in the
  * Playwright lane, so this stands in for it the way `settleSourcingChatTurn`
- * stands in for the sourcing chat worker.
+ * stands in for the sourcing chat worker. S2 (PRO-301): a checklist version
+ * always queues `execute-sourcing-scan-v1` instead, so a checklist spec
+ * settles through the page claim/dispatch/settle doors and the 6-arg
+ * `complete_sourcing_run`, as one page holding every fixture row and
+ * stopping `pool_exhausted` -- `claim_sourcing_run` now refuses a paged job
+ * outright, exactly as it must for a real in-flight scan.
  */
 export async function settleQueuedSourcingRun(
   roleId: string,
@@ -1038,20 +1044,9 @@ export async function settleQueuedSourcingRun(
         "provena_e2e_sourcing_run_lookup",
         (owner) => newestSourcingRunJob(owner, roleId),
       );
-      const claimed = await worker.query<{
-        claimToken: string;
-        outcome: string;
-      }>(
-        `select outcome, claim_token as "claimToken"
-         from private.claim_sourcing_run($1::uuid)
-         limit 1`,
-        [jobId],
+      const isChecklist = isSourcingChecklistSpec(
+        sourcingSearchSpecSchema.parse(specJson),
       );
-      const claim = claimed.rows[0];
-      if (claim === undefined || claim.outcome !== "claimed") {
-        fail(new Error(`Could not claim sourcing run job ${jobId}`));
-      }
-      const claimToken = claim.claimToken;
 
       // F7 (PRO-257): the real, pure scorer -- not a fixture approximation --
       // ranks every row against the run's own pinned spec before persisting,
@@ -1076,6 +1071,61 @@ export async function settleQueuedSourcingRun(
         };
       });
 
+      let claimToken: string;
+      let pageId: string | null = null;
+      if (isChecklist) {
+        const paged = await worker.query<{
+          claimToken: string | null;
+          outcome: string;
+          pageId: string | null;
+        }>(
+          `select outcome, page_id as "pageId", claim_token as "claimToken"
+           from private.claim_sourcing_run_page($1::uuid, 1)
+           limit 1`,
+          [jobId],
+        );
+        const claim = paged.rows[0];
+        if (
+          claim === undefined ||
+          claim.outcome !== "page" ||
+          claim.pageId === null ||
+          claim.claimToken === null
+        ) {
+          fail(
+            new Error(`Could not claim sourcing scan page for job ${jobId}`),
+          );
+        }
+        claimToken = claim.claimToken;
+        pageId = claim.pageId;
+        const dispatched = await worker.query<{ outcome: string }>(
+          `select outcome
+           from private.mark_sourcing_run_page_dispatched($1::uuid, $2::uuid, $3::uuid)`,
+          [jobId, claimToken, pageId],
+        );
+        if (dispatched.rows[0]?.outcome !== "dispatched") {
+          fail(
+            new Error(
+              `Sourcing scan page dispatch refused: ${dispatched.rows[0]?.outcome}`,
+            ),
+          );
+        }
+      } else {
+        const claimed = await worker.query<{
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, claim_token as "claimToken"
+           from private.claim_sourcing_run($1::uuid)
+           limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing run job ${jobId}`));
+        }
+        claimToken = claim.claimToken;
+      }
+
       for (let index = 0; index < scoredRows.length; index += 100) {
         const batch = scoredRows.slice(index, index + 100);
         const persisted = await worker.query<{ outcome: string }>(
@@ -1094,17 +1144,66 @@ export async function settleQueuedSourcingRun(
         }
       }
 
-      const completed = await worker.query<{
-        netNewCount: number | null;
-        outcome: string;
-        runId: string | null;
-      }>(
-        `select outcome, net_new_count as "netNewCount", run_id as "runId"
-         from private.complete_sourcing_run(
-           $1::uuid, $2::uuid, $3::integer, $4::integer, null::bigint
-         )`,
-        [jobId, claimToken, rows.length, 0],
-      );
+      if (isChecklist) {
+        const spec = sourcingSearchSpecSchema.parse(specJson);
+        const requirementIds = isSourcingChecklistSpec(spec)
+          ? spec.requirements.map((requirement) => requirement.id)
+          : [];
+        const requirementPassCounts = requirementPassCountsForPage(
+          requirementIds,
+          scoredRows.map((row) => ({
+            checklistEvidence: row.checklistEvidence ?? {
+              requirements: [],
+            },
+          })),
+        );
+        const settled = await worker.query<{ outcome: string }>(
+          `select outcome
+           from private.settle_sourcing_run_page(
+             $1::uuid, $2::uuid, $3::uuid, 'persisted', $4::integer,
+             null::bigint, null::text, 'provider_exhausted', $4::integer,
+             null::text, $5::jsonb
+           )`,
+          [
+            jobId,
+            claimToken,
+            pageId,
+            rows.length,
+            JSON.stringify(requirementPassCounts),
+          ],
+        );
+        if (settled.rows[0]?.outcome !== "persisted") {
+          fail(
+            new Error(
+              `Sourcing scan page settlement refused: ${settled.rows[0]?.outcome}`,
+            ),
+          );
+        }
+      }
+
+      const completed = isChecklist
+        ? await worker.query<{
+            netNewCount: number | null;
+            outcome: string;
+            runId: string | null;
+          }>(
+            `select outcome, net_new_count as "netNewCount", run_id as "runId"
+             from private.complete_sourcing_run(
+               $1::uuid, $2::uuid, $3::integer, 0, null::bigint, 'pool_exhausted'
+             )`,
+            [jobId, claimToken, rows.length],
+          )
+        : await worker.query<{
+            netNewCount: number | null;
+            outcome: string;
+            runId: string | null;
+          }>(
+            `select outcome, net_new_count as "netNewCount", run_id as "runId"
+             from private.complete_sourcing_run(
+               $1::uuid, $2::uuid, $3::integer, $4::integer, null::bigint
+             )`,
+            [jobId, claimToken, rows.length, 0],
+          );
       const result = completed.rows[0];
       if (
         result === undefined ||
