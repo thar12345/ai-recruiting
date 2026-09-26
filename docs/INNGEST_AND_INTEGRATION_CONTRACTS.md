@@ -687,9 +687,10 @@ scan can decide `pool_exhausted` without a second call. A `waiting` claim
 outcome (the shared 30 rpm token-rate gate is momentarily held) is not a
 failure: the step `sleepUntil`s the gate's own reported `nextEligibleAt` and
 retries the same page, at most five times and never past a ten-minute
-horizon; beyond either bound the step throws, and `onFailure`'s
-`dead_letter_sourcing_scan` settles the run terminally rather than risking a
-very late or out-of-turn provider call. Every other claim/page outcome maps
+horizon; beyond either bound the worker calls `dead_letter_sourcing_scan`
+itself as `provider_rate_limited` (waiting out the job's own live lease first,
+exactly as `onFailure` does) and returns `failed`, with no throw and no retry
+spent, rather than risking a very late or out-of-turn provider call. Every other claim/page outcome maps
 onto a closed worker status (`continue`, `completed`, `failed`, `busy`,
 `already_settled`, `not_found`, `role_inactive`) that crosses the step
 boundary as identifiers and counts only, never a profile or filter value.

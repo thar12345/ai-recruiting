@@ -18,6 +18,7 @@ import {
   isSourcingChecklistSpec,
   sourcingSearchSpecSchema,
   type SourcingRunFailFunctionCode,
+  type SourcingRunFailureCode,
   type SourcingRunRequirementPassCount,
   type SourcingRunScoredRow,
   type SourcingScanStopReason,
@@ -126,6 +127,7 @@ export interface SourcingRunScanPort {
   ) => Promise<CompleteSourcingRunPortResult>;
   readonly deadLetterSourcingScan: (
     jobId: string,
+    failureCode?: SourcingRunFailureCode,
   ) => Promise<
     | Readonly<{ outcome: "busy"; retryAt: string }>
     | Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>

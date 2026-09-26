@@ -14,6 +14,7 @@ import type {
   SettleSourcingScanPagePortResult,
   SourcingRunClaim,
   SourcingRunFailFunctionCode,
+  SourcingRunFailureCode,
   SourcingRunPort,
   SourcingRunResultRow,
   SourcingRunResultsPageCommand,
@@ -1478,7 +1479,10 @@ export function createSourcingRunRepository(
         throw createError();
       }
     },
-    async deadLetterSourcingScan(jobId: string) {
+    async deadLetterSourcingScan(
+      jobId: string,
+      failureCode: SourcingRunFailureCode = "workflow_retries_exhausted",
+    ) {
       try {
         const canonicalJobId = normalizeUuid(jobId);
         if (canonicalJobId === null) {
@@ -1486,7 +1490,9 @@ export function createSourcingRunRepository(
         }
         const rows = await execute`
           select outcome, lease_expires_at as "leaseExpiresAt"
-          from private.dead_letter_sourcing_scan(${canonicalJobId}::pg_catalog.uuid)
+          from private.dead_letter_sourcing_scan(
+            ${canonicalJobId}::pg_catalog.uuid, ${failureCode}::pg_catalog.text
+          )
         `;
         const parsed = exactRows(rows, ["leaseExpiresAt", "outcome"]);
         if (parsed === null || parsed.length !== 1) {

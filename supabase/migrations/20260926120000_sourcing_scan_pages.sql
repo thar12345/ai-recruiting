@@ -2147,7 +2147,10 @@ comment on function private.settle_sourcing_run_page(
 --     dead_letter_sourcing_run's own shape.
 -- ---------------------------------------------------------------------------
 
-create function private.dead_letter_sourcing_scan(p_job_id uuid)
+create function private.dead_letter_sourcing_scan(
+  p_job_id uuid,
+  p_failure_code text default 'workflow_retries_exhausted'
+)
 returns table (outcome text, lease_expires_at timestamptz)
 language plpgsql
 volatile
@@ -2160,6 +2163,17 @@ declare
   page_record app.sourcing_run_pages%rowtype;
   effect_key text;
 begin
+  if p_failure_code is null or p_failure_code not in (
+    'configuration_unavailable','provider_authentication_failed','provider_credits_exhausted',
+    'provider_not_entitled','provider_rate_limited','provider_invalid_request',
+    'provider_unavailable','provider_timeout','provider_response_invalid',
+    'sourcing_search_outcome_unknown','sourcing_run_spec_invalid',
+    'workflow_retries_exhausted','role_inactive','sourcing_scoring_incomplete'
+  ) then
+    raise exception using errcode = '22023',
+      message = 'Sourcing scan dead-letter failure code is invalid.';
+  end if;
+
   select job_row.* into job_record
   from app.job_runs as job_row
   where job_row.id = p_job_id
@@ -2197,7 +2211,7 @@ begin
   set status = 'dead_lettered'::app.work_status,
     completed_at = pg_catalog.transaction_timestamp(),
     heartbeat_at = pg_catalog.transaction_timestamp(),
-    error_code = 'workflow_retries_exhausted',
+    error_code = p_failure_code,
     claim_token = null,
     lease_expires_at = null
   where id = p_job_id;
@@ -2208,7 +2222,7 @@ begin
     update app.sourcing_runs
     set status = 'failed'::app.run_status,
       completed_at = pg_catalog.transaction_timestamp(),
-      failure_code = 'workflow_retries_exhausted',
+      failure_code = p_failure_code,
       stop_reason = 'failed'
     where id = run_record.id;
 
@@ -2226,7 +2240,7 @@ begin
         perform private.release_provider_effect('provider_effect:crust', effect_key);
         update app.sourcing_run_pages
         set status = 'failed', settled_at = pg_catalog.transaction_timestamp(),
-          failure_code = 'workflow_retries_exhausted'
+          failure_code = p_failure_code
         where id = page_record.id;
       else
         perform private.mark_provider_effect_ambiguous(
@@ -2244,21 +2258,21 @@ begin
 end
 $function$;
 
-comment on function private.dead_letter_sourcing_scan(uuid) is
-  'Terminalizes a checklist scan whose worker delivery is exhausted. A leftover claimed page is released and marked failed (never dispatched); a leftover dispatched page is marked ambiguous.';
+comment on function private.dead_letter_sourcing_scan(uuid, text) is
+  'Terminalizes a checklist scan under the given closed failure code (default workflow_retries_exhausted, e.g. provider_rate_limited for a rate-gate horizon overrun). A leftover claimed page is released and marked failed (never dispatched); a leftover dispatched page is marked ambiguous.';
 
 revoke all privileges on function
   private.claim_sourcing_run_page(uuid, integer),
   private.mark_sourcing_run_page_dispatched(uuid, uuid, uuid),
   private.settle_sourcing_run_page(uuid, uuid, uuid, text, integer, bigint, text, text, integer, text, jsonb),
-  private.dead_letter_sourcing_scan(uuid)
+  private.dead_letter_sourcing_scan(uuid, text)
 from public, anon, authenticated, service_role, authenticator,
   supabase_auth_admin, provena_web, provena_worker, provena_backup;
 grant execute on function
   private.claim_sourcing_run_page(uuid, integer),
   private.mark_sourcing_run_page_dispatched(uuid, uuid, uuid),
   private.settle_sourcing_run_page(uuid, uuid, uuid, text, integer, bigint, text, text, integer, text, jsonb),
-  private.dead_letter_sourcing_scan(uuid)
+  private.dead_letter_sourcing_scan(uuid, text)
 to provena_worker;
 
 -- ---------------------------------------------------------------------------

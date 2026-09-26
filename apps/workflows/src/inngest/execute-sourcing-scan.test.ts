@@ -260,7 +260,7 @@ describe("execute-sourcing-scan-v1", () => {
   // mock does not reliably resolve when driven that way. The horizon check
   // below (no sleep reached) and `runSourcingScanPage`'s own "waiting"
   // pass-through (`sourcing-run-scan.test.ts`) cover the rest of this path.
-  it("throws once the wait horizon exceeds ten minutes, for onFailure to dead-letter", async () => {
+  it("gives up in one step and settles failed once the wait horizon exceeds ten minutes", async () => {
     vi.mocked(db.claimSourcingScanPage).mockResolvedValue({
       nextEligibleAt: new Date(Date.now() + 11 * 60 * 1000).toISOString(),
       outcome: "waiting",
@@ -269,8 +269,15 @@ describe("execute-sourcing-scan-v1", () => {
     const engine = workflow(db, search);
     const result = await engine.execute({ events: [event()] });
 
-    expect(result.error).toBeDefined();
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ outcome: "failed" });
+    expect(db.deadLetterSourcingScan).toHaveBeenCalledTimes(1);
+    expect(db.deadLetterSourcingScan).toHaveBeenCalledWith(
+      ids.job,
+      "provider_rate_limited",
+    );
     expect(db.completeSourcingRun).not.toHaveBeenCalled();
+    expect(search.requests).toHaveLength(0);
   });
 });
 

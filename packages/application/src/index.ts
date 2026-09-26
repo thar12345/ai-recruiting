@@ -1818,6 +1818,7 @@ export {
   type SourcingRunBatchSize,
   type SourcingRunClaim,
   type SourcingRunFailFunctionCode,
+  type SourcingRunFailureCode,
   type SourcingRunNormalizedRow,
   type SourcingRunPort,
   type SourcingRunResultEligibility,

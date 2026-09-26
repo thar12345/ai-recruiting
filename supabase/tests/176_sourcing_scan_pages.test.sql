@@ -6,7 +6,7 @@
 -- stop reasons (page cap, credit cap).
 begin;
 
-select plan(41);
+select plan(46);
 
 select ok(
   exists (
@@ -653,6 +653,76 @@ select is(
   (:'workspace_latest_run_json'::jsonb ->> 'stopReason'),
   'credit_cap',
   'the workspace reports the newest run''s own stop reason'
+);
+
+-- ---------------------------------------------------------------------------
+-- dead_letter_sourcing_scan (2-arg): a rate-gate horizon overrun settles the
+-- run failed under the given provider_rate_limited code, not the default
+-- workflow_retries_exhausted the 1-arg call still records.
+-- ---------------------------------------------------------------------------
+
+select outcome, run_id, job_id
+from private.request_sourcing_run(
+  '00000000-0000-4000-8000-000000017602', '00000000-0000-4000-8000-000000017601',
+  '00000000-0000-4000-8000-000000017604', '00000000-0000-4000-8000-000000017608',
+  0, 100, null, 'r-scan-rate-limited', pg_catalog.gen_random_uuid(),
+  200, 30000
+) \gset rate_limited_request_
+
+update app.crust_token_rate_gate
+set next_allowed_at = '-infinity', cooldown_until = null
+where singleton;
+
+select outcome
+from private.claim_sourcing_run_page(:'rate_limited_request_job_id'::uuid, 1)
+\gset rate_limited_claim_
+
+select is(
+  :'rate_limited_claim_outcome'::text, 'page',
+  'the rate-limited scenario claims its first page normally before the gate would hold'
+);
+
+-- The worker only gives up after waiting out the gate for up to ten
+-- minutes, comfortably longer than the 180-second lease the claim above
+-- just set; age it to prove dead-lettering does not read as busy against
+-- its own now-expired lease.
+update app.job_runs
+set lease_expires_at = pg_catalog.transaction_timestamp() - interval '1 second'
+where id = :'rate_limited_request_job_id'::uuid;
+
+select throws_ok(
+  pg_catalog.format(
+    'select * from private.dead_letter_sourcing_scan(%L::uuid, %L)',
+    :'rate_limited_request_job_id', 'not_a_real_code'
+  ),
+  '22023',
+  'Sourcing scan dead-letter failure code is invalid.',
+  'an unrecognised failure code is refused before anything is dead-lettered'
+);
+
+select outcome
+from private.dead_letter_sourcing_scan(
+  :'rate_limited_request_job_id'::uuid, 'provider_rate_limited'
+) \gset rate_limited_dead_letter_
+
+select is(
+  :'rate_limited_dead_letter_outcome'::text, 'dead_lettered',
+  'the 2-arg door dead-letters a still-running scan'
+);
+
+select is(
+  (
+    select status::text || ':' || stop_reason || ':' || failure_code
+    from app.sourcing_runs where id = :'rate_limited_request_run_id'::uuid
+  ),
+  'failed:failed:provider_rate_limited',
+  'the run settles failed with the given provider_rate_limited failure code, not the default'
+);
+
+select is(
+  (select error_code from app.job_runs where id = :'rate_limited_request_job_id'::uuid),
+  'provider_rate_limited',
+  'the job record carries the same given failure code'
 );
 
 select * from finish();

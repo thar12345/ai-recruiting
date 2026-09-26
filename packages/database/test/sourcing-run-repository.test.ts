@@ -836,4 +836,22 @@ describe("deadLetterSourcingScan", () => {
       retryAt: "2026-09-26T00:03:00.000Z",
     });
   });
+
+  it("defaults the failure code to workflow_retries_exhausted", async () => {
+    const { execute, port } = repository([
+      { leaseExpiresAt: null, outcome: "dead_lettered" },
+    ]);
+    await port.deadLetterSourcingScan(ids.job);
+    const call = execute.mock.calls[0]!;
+    expect(call[2]).toBe("workflow_retries_exhausted");
+  });
+
+  it("passes a given failure code through to the door", async () => {
+    const { execute, port } = repository([
+      { leaseExpiresAt: null, outcome: "dead_lettered" },
+    ]);
+    await port.deadLetterSourcingScan(ids.job, "provider_rate_limited");
+    const call = execute.mock.calls[0]!;
+    expect(call[2]).toBe("provider_rate_limited");
+  });
 });

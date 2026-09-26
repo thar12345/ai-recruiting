@@ -64,9 +64,12 @@ export async function settleSourcingScanFailure(
  * A `waiting` outcome (the shared account-wide token-rate gate is momentarily
  * held) sleeps until the gate's own reported `nextEligibleAt` and retries the
  * same page, up to five times and never past a ten-minute horizon; beyond
- * either bound the step throws, which onFailure's `dead_letter_sourcing_scan`
- * settles the run terminally (as `workflow_retries_exhausted`) rather than
- * risking a very late or out-of-turn provider call.
+ * either bound the function gives up in its own step -- one direct
+ * `dead_letter_sourcing_scan(jobId, "provider_rate_limited")` call, no
+ * throw and no retry spent -- because this is what happened to the provider
+ * (its rate gate never freed up in time), not a worker delivery failure;
+ * `onFailure`'s `workflow_retries_exhausted` default remains for a genuine
+ * crash that exhausts the three Inngest retries instead.
  */
 export function createExecuteSourcingScan(
   inngest: Inngest,
@@ -109,13 +112,15 @@ export function createExecuteSourcingScan(
         );
 
         let wait = 0;
+        let horizonExceeded = false;
         while (result.outcome === "waiting" && wait < maximumWaitsPerPage) {
           const nextEligibleAt = new Date(result.nextEligibleAt);
           if (
             Number.isNaN(nextEligibleAt.getTime()) ||
             nextEligibleAt.getTime() - Date.now() > maximumWaitHorizonMs
           ) {
-            throw new Error("sourcing_scan_rate_limit_horizon_exceeded");
+            horizonExceeded = true;
+            break;
           }
           await step.sleepUntil(`wait-page-${ordinal}-${wait}`, nextEligibleAt);
           wait += 1;
@@ -126,8 +131,23 @@ export function createExecuteSourcingScan(
           );
         }
 
-        if (result.outcome === "waiting") {
-          throw new Error("sourcing_scan_rate_limit_retries_exhausted");
+        if (horizonExceeded || result.outcome === "waiting") {
+          // The token-less dead-letter door answers `busy` while the job's
+          // own lease is live -- the common case here, since the previous
+          // page renewed it seconds ago and the horizon check needs no sleep
+          // -- so the give-up waits the lease out exactly as onFailure does;
+          // otherwise the run would be left `running` with no step to settle it.
+          await settleSourcingScanFailure(
+            (attempt) => {
+              const suffix = attempt === 0 ? "" : `-after-lease-${attempt}`;
+              return step.run(`give-up-page-${ordinal}${suffix}`, () =>
+                database.deadLetterSourcingScan(jobId, "provider_rate_limited"),
+              );
+            },
+            (date, attempt) =>
+              step.sleepUntil(`give-up-page-${ordinal}-wait-${attempt}`, date),
+          );
+          return { outcome: "failed" as const };
         }
         if (result.outcome === "continue") {
           continue;

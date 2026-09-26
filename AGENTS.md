@@ -1998,8 +1998,15 @@ and re-ranks the whole run over `eligibility <> 'filtered'` in the same
 match-before-near-miss, displayed-score-desc order the results reader
 already shows, using a two-phase `+1000000` offset so the update never
 collides with `sourcing_run_results_run_match_rank_key` mid-flight.
-`private.dead_letter_sourcing_scan` is the new terminal door a rate-limit
-timeout or exhausted Inngest retry reaches. `private.load_sourcing_workspace`'s
+`private.dead_letter_sourcing_scan` is the new terminal door an exhausted
+Inngest retry reaches through `onFailure`, under its default
+`workflow_retries_exhausted` code; its optional `p_failure_code` parameter
+(validated against the closed sourcing-run failure-code set) lets the worker's
+own page loop call it directly instead, as `provider_rate_limited`, the
+moment a rate-gate wait exceeds five attempts or a ten-minute horizon --
+settling the run `failed`/`provider_rate_limited` in one step, with no throw
+and no retry spent, because that is what happened to the provider, not a
+worker delivery failure. `private.load_sourcing_workspace`'s
 `latest_run_json` gained the scan's own progress (requested match count,
 scanned/match/near-miss/hidden/pool counts, credits used and known, credit
 cap, stop reason, page count, the pinned `strategyVersionId`) and
@@ -2021,7 +2028,12 @@ unit level rather than through `InngestTestEngine`, whose `step.sleepUntil`
 mock does not reliably resolve when driven that way -- the same reason this
 codebase's existing sleep-based retry tests (`execute-sourcing-run.test.ts`,
 `evaluate-sourcing-run.test.ts`) call their exported helper directly with a
-hand-rolled fake `step` instead. `apps/web/e2e/sourcing-scan.spec.ts` is the
+hand-rolled fake `step` instead. A dedicated case proves the ten-minute
+horizon itself: a fake claim answering `waiting` with a `nextEligibleAt`
+eleven minutes out ends the function with `failed` after exactly one
+give-up step and no search call; a matching pgTAP case and a repository test
+prove the 2-arg door's own failure-code default and validation.
+`apps/web/e2e/sourcing-scan.spec.ts` is the
 browser proof of the Run card and Checklist card UI: the Matches-to-find
 selector (25/50/100/200, default 50) versus a legacy version's batch-size
 one, the "Scanning…" progress line and the completed stop-reason line with
