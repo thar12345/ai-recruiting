@@ -116,6 +116,8 @@ test("approved Slack card leads to one edited intro, then a plain reply to the c
     pipelineState: "client_approved",
     taskStatus: "open",
   });
+  const introSentBanner = page.getByText(/Intro sent/u).first();
+  await expect(introSentBanner).toHaveCount(0);
   expect(deliverSyntheticIntro(sendId)).toMatchObject({
     firstOutcome: "sent",
     duplicateOutcome: "stale",
@@ -134,8 +136,9 @@ test("approved Slack card leads to one edited intro, then a plain reply to the c
       submissionStatus: "approved",
       taskStatus: "completed",
     });
-  await page.reload();
-  await expect(page.getByText(/Intro sent/u).first()).toBeVisible();
+  // Let the real twenty-second Triage tick surface the settled intro without
+  // navigation or reload. Allow two ticks plus rendering time on the CI worker.
+  await expect(introSentBanner).toBeVisible({ timeout: 45_000 });
   await page.goto("/tasks");
   await expect(
     page
