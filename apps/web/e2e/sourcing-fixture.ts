@@ -1229,6 +1229,237 @@ export async function settleQueuedSourcingRun(
   });
 }
 
+/**
+ * S2 (PRO-301). Claims and settles exactly one checklist scan page holding
+ * `rows`, without completing the run -- proves the Run card's in-progress
+ * scan status against real settled counts. The real, pure scorer -- not a
+ * fixture approximation -- computes each row's band before persisting, and
+ * `requirementPassCountsForPage` derives the same requirement-pass evidence
+ * `runSourcingScanPage` would. Returns `"stop"` when the claim itself
+ * decided to stop before ever dispatching this ordinal (an earlier page
+ * already met the requested match count or exhausted the pool).
+ */
+export async function settleSourcingScanPage(
+  roleId: string,
+  ordinal: number,
+  rows: readonly SourcingRunResultFixtureRow[],
+  creditsUsedMilli: number | null = null,
+): Promise<Readonly<{ outcome: "page" | "stop"; stopReason: string | null }>> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_scan_page_settle",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const { jobId, specJson } = await withOwnerClient(
+          "provena_e2e_sourcing_scan_page_lookup",
+          (owner) => newestSourcingRunJob(owner, roleId),
+        );
+        const claimed = await worker.query<{
+          claimToken: string | null;
+          outcome: string;
+          pageId: string | null;
+          stopReason: string | null;
+        }>(
+          `select outcome, page_id as "pageId", claim_token as "claimToken",
+             stop_reason as "stopReason"
+           from private.claim_sourcing_run_page($1::uuid, $2::integer)
+           limit 1`,
+          [jobId, ordinal],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined) {
+          fail(
+            new Error(`Could not claim sourcing scan page ${String(ordinal)}`),
+          );
+        }
+        if (claim.outcome === "stop") {
+          await worker.query("commit");
+          return Object.freeze({
+            outcome: "stop" as const,
+            stopReason: claim.stopReason,
+          });
+        }
+        if (
+          claim.outcome !== "page" ||
+          claim.pageId === null ||
+          claim.claimToken === null
+        ) {
+          fail(
+            new Error(
+              `Unexpected sourcing scan page claim outcome: ${claim.outcome}`,
+            ),
+          );
+        }
+        const claimToken = claim.claimToken;
+        const pageId = claim.pageId;
+        const dispatched = await worker.query<{ outcome: string }>(
+          `select outcome
+           from private.mark_sourcing_run_page_dispatched($1::uuid, $2::uuid, $3::uuid)`,
+          [jobId, claimToken, pageId],
+        );
+        if (dispatched.rows[0]?.outcome !== "dispatched") {
+          fail(
+            new Error(
+              `Sourcing scan page dispatch refused: ${dispatched.rows[0]?.outcome}`,
+            ),
+          );
+        }
+
+        const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
+        const scores = scoreSourcingFixtureRows(specJson, rows);
+        const scoreByProviderRank = new Map(
+          scores.map((score) => [score.providerRank, score]),
+        );
+        const scoredRows = normalizedRows.map((row) => {
+          const score = scoreByProviderRank.get(row.providerRank as number);
+          if (score === undefined) {
+            fail(new Error("Sourcing scan page fixture scorer dropped a row."));
+          }
+          return {
+            ...row,
+            band: score.band,
+            checklistEvidence: score.checklistEvidence,
+            matchRank: score.matchRank,
+            matchScore: score.matchScore,
+            signalScores: score.signalScores,
+          };
+        });
+
+        for (let index = 0; index < scoredRows.length; index += 100) {
+          const batch = scoredRows.slice(index, index + 100);
+          const persisted = await worker.query<{ outcome: string }>(
+            `select outcome
+             from private.persist_sourcing_run_chunk($1::uuid, $2::uuid, $3::jsonb)`,
+            [jobId, claimToken, JSON.stringify(batch)],
+          );
+          if (persisted.rows[0]?.outcome !== "persisted") {
+            fail(
+              new Error(
+                `Sourcing scan page chunk refused: ${persisted.rows[0]?.outcome}`,
+              ),
+            );
+          }
+        }
+
+        const parsedSpec = sourcingSearchSpecSchema.parse(specJson);
+        const requirementIds = isSourcingChecklistSpec(parsedSpec)
+          ? parsedSpec.requirements.map((requirement) => requirement.id)
+          : [];
+        const requirementPassCounts = requirementPassCountsForPage(
+          requirementIds,
+          scoredRows.map((row) => ({
+            checklistEvidence: row.checklistEvidence ?? { requirements: [] },
+          })),
+        );
+        const cursorState =
+          rows.length < 100 ? "provider_exhausted" : "more_available";
+        // Pool total left null (unknown): this fixture proves the "no pool
+        // count" branch of the Run card's progress copy, since the provider
+        // does not always report one either.
+        const settled = await worker.query<{ outcome: string }>(
+          `select outcome
+           from private.settle_sourcing_run_page(
+             $1::uuid, $2::uuid, $3::uuid, 'persisted', $4::integer,
+             $5::bigint, null::text, $6::text, null::integer, null::text,
+             $7::jsonb
+           )`,
+          [
+            jobId,
+            claimToken,
+            pageId,
+            rows.length,
+            creditsUsedMilli,
+            cursorState,
+            JSON.stringify(requirementPassCounts),
+          ],
+        );
+        if (settled.rows[0]?.outcome !== "persisted") {
+          fail(
+            new Error(
+              `Sourcing scan page settlement refused: ${settled.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({ outcome: "page" as const, stopReason: null });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * S2 (PRO-301). Claims the next page ordinal -- letting the real SQL decide
+ * why the scan stops, exactly as `runSourcingScanPage` does -- and completes
+ * the run with that computed reason.
+ */
+export async function finishSourcingScanRun(
+  roleId: string,
+  nextOrdinal: number,
+): Promise<Readonly<{ runId: string; stopReason: string }>> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_scan_finish",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const { jobId } = await withOwnerClient(
+          "provena_e2e_sourcing_scan_finish_lookup",
+          (owner) => newestSourcingRunJob(owner, roleId),
+        );
+        const claimed = await worker.query<{
+          claimToken: string | null;
+          outcome: string;
+          stopReason: string | null;
+        }>(
+          `select outcome, claim_token as "claimToken", stop_reason as "stopReason"
+           from private.claim_sourcing_run_page($1::uuid, $2::integer)
+           limit 1`,
+          [jobId, nextOrdinal],
+        );
+        const claim = claimed.rows[0];
+        if (
+          claim === undefined ||
+          claim.outcome !== "stop" ||
+          claim.claimToken === null ||
+          claim.stopReason === null
+        ) {
+          fail(
+            new Error(
+              `Expected the scan to stop at ordinal ${String(nextOrdinal)}, got ${claim?.outcome}`,
+            ),
+          );
+        }
+        const completed = await worker.query<{
+          outcome: string;
+          runId: string | null;
+        }>(
+          `select outcome, run_id as "runId"
+           from private.complete_sourcing_run(
+             $1::uuid, $2::uuid, 0, 0, null::bigint, $3::text
+           )`,
+          [jobId, claim.claimToken, claim.stopReason],
+        );
+        const result = completed.rows[0];
+        if (result?.outcome !== "completed" || result.runId === null) {
+          fail(
+            new Error(`Sourcing scan completion refused: ${result?.outcome}`),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          runId: result.runId,
+          stopReason: claim.stopReason,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
 /** Settle the exact pending evaluation job through the real provider-free worker. */
 export async function settleSourcingRunEvaluation(
   roleId: string,
