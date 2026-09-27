@@ -28,6 +28,7 @@ const view: SourcingWorkspaceView = Object.freeze({
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,
+  checklistDefinitions: Object.freeze([]),
   checklistRequirements: Object.freeze([
     Object.freeze({
       id: "worked-at-ramp",
@@ -41,6 +42,7 @@ const view: SourcingWorkspaceView = Object.freeze({
       }),
       allowanceMinMonths: null,
       allowanceMaxMonths: null,
+      allowanceUnit: "months" as const,
     }),
     Object.freeze({
       id: "tenure-in-role",
@@ -53,6 +55,7 @@ const view: SourcingWorkspaceView = Object.freeze({
       }),
       allowanceMinMonths: 3,
       allowanceMaxMonths: 12,
+      allowanceUnit: "months" as const,
     }),
   ]),
   currentVersionId: versionId,

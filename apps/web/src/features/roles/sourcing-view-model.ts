@@ -8,10 +8,13 @@ import {
   type SourcingWorkspaceSnapshot,
 } from "@provena/application";
 import {
+  forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
+  sourcingChecklistAllowanceUnit,
   sourcingChecklistDefaultAllowance,
   sourcingFilterDisplayGroups,
   sourcingSearchCriterionKey,
+  type SourcingChecklistCompanyClassPredicate,
   type SourcingChecklistRequirementOrigin,
   type SourcingChecklistRule,
   type SourcingChecklistSpec,
@@ -95,6 +98,10 @@ function needsRankingDetails(criterion: SourcingSearchCriterion): boolean {
 export type SourcingChecklistRequirementView = Readonly<{
   allowanceMaxMonths: number | null;
   allowanceMinMonths: number | null;
+  /** S3 (PRO-302): what the allowance numbers mean -- every existing
+   * predicate tolerates months, an `employer_definition` requirement
+   * tolerates growth percentage points. */
+  allowanceUnit: "months" | "points";
   id: string;
   label: string;
   origin: SourcingChecklistRequirementOrigin;
@@ -110,12 +117,49 @@ export function toSourcingChecklistView(
       return Object.freeze({
         allowanceMaxMonths: requirement.allowance.max ?? defaults.max,
         allowanceMinMonths: requirement.allowance.min ?? defaults.min,
+        allowanceUnit: sourcingChecklistAllowanceUnit(requirement.rule),
         id: requirement.id,
         label: requirement.label,
         origin: requirement.origin,
         rule: requirement.rule,
       });
     }),
+  );
+}
+
+/** S3 (PRO-302): one editable company-fact definition, plus how many current
+ * requirements reference it (the Checklist card's "used by N requirements"
+ * line) -- computed here, server-side, rather than asking the client
+ * component to walk the rule tree itself. */
+export type SourcingChecklistDefinitionView = Readonly<{
+  id: string;
+  name: string;
+  predicate: SourcingChecklistCompanyClassPredicate;
+  usedByCount: number;
+}>;
+
+export function toSourcingChecklistDefinitionsView(
+  spec: SourcingChecklistSpec,
+): readonly SourcingChecklistDefinitionView[] {
+  const usageCounts = new Map<string, number>();
+  for (const requirement of spec.requirements) {
+    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+      if (predicate.kind !== "employer_definition") return;
+      usageCounts.set(
+        predicate.definitionId,
+        (usageCounts.get(predicate.definitionId) ?? 0) + 1,
+      );
+    });
+  }
+  return Object.freeze(
+    spec.definitions.map((definition) =>
+      Object.freeze({
+        id: definition.id,
+        name: definition.name,
+        predicate: definition.predicate,
+        usedByCount: usageCounts.get(definition.id) ?? 0,
+      }),
+    ),
   );
 }
 
@@ -235,6 +279,9 @@ export type SourcingWorkspaceView = Readonly<{
   /** S1 (PRO-300): each current-version requirement, empty for a legacy
    * spec or when there is no strategy yet. */
   checklistRequirements: readonly SourcingChecklistRequirementView[];
+  /** S3 (PRO-302): the current version's editable company-fact definitions;
+   * empty for a legacy spec or when there is no strategy yet. */
+  checklistDefinitions: readonly SourcingChecklistDefinitionView[];
   currentVersionId: string | null;
   filterGroups: readonly SourcingFilterGroupView[];
   hasStrategy: boolean;
@@ -417,6 +464,10 @@ export function toSourcingWorkspaceView(
         ? ("empty_strategy" as const)
         : null,
     brainApproved: snapshot.roleBrainApproved,
+    checklistDefinitions:
+      spec !== null && isSourcingChecklistSpec(spec)
+        ? toSourcingChecklistDefinitionsView(spec)
+        : Object.freeze([]),
     checklistRequirements:
       spec !== null && isSourcingChecklistSpec(spec)
         ? toSourcingChecklistView(spec)

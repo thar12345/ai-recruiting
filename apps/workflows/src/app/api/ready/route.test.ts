@@ -605,6 +605,13 @@ function databaseHandle(
     listRelevant: vi.fn().mockResolvedValue([]),
     loadRoleSourcingActivation: vi.fn(),
     activateRoleForSourcing: vi.fn(),
+    loadCompanyFacts: vi.fn(),
+    reserveSnapshots: vi.fn(),
+    reserveHistory: vi.fn(),
+    recordSnapshots: vi.fn(),
+    recordHistory: vi.fn(),
+    admitCompanyFactFetch: vi.fn(),
+    recordCompanyCreditsUsed: vi.fn(),
   } satisfies Database;
 }
 

@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
   compileSourcingSearch,
   activateRoleForSourcing,
+  editSourcingChecklistDefinition,
   loadSourcingWorkspace,
   removeSourcingStrategyFilter,
   requestSourcingChatTurn,
@@ -263,6 +264,131 @@ export async function removeSourcingStrategyFilterAction(
   }
 
   revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return state({
+    lockVersion: result.lockVersion.toString(),
+    status: "success",
+    versionId: result.versionId,
+    versionNumber: result.versionNumber,
+  });
+}
+
+const maximumDefinitionNameLength = 80;
+const maximumHeadcountGrowthPctPerYear = 500;
+const definitionIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/u);
+
+const saveDefinitionInputSchema = z
+  .object({
+    currentVersionId: z.union([z.literal(""), z.uuid()]),
+    definitionId: definitionIdSchema,
+    foundedAfter: z.union([z.literal(""), z.string().regex(/^[0-9]{4}$/u)]),
+    idempotencyKey: z.uuid(),
+    lockVersion: z.union([
+      z.literal(""),
+      z
+        .string()
+        .regex(/^(?:0|[1-9][0-9]{0,18})$/u)
+        .refine((value) => BigInt(value) <= maximumPostgresBigint),
+    ]),
+    measured: z.enum(["while_there", "today"]),
+    minHeadcountGrowthPctPerYear: z
+      .string()
+      .regex(/^[0-9]{1,3}$/u)
+      .refine((value) => Number(value) <= maximumHeadcountGrowthPctPerYear),
+    minTotalRaisedUsdMillions: z.string().regex(/^[0-9]{1,6}$/u),
+    name: z.string().trim().min(1).max(maximumDefinitionNameLength),
+    notAcquired: z.enum(["false", "true"]),
+    notPublic: z.enum(["false", "true"]),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+/**
+ * Edit a company-fact definition's structured predicate fields (S3-2,
+ * PRO-302): the browser posts the whole form, never a partial patch, and
+ * `editSourcingChecklistDefinition` re-reads the workspace, replaces the one
+ * definition in pure code and re-validates before saving a new version.
+ */
+export async function saveSourcingDefinitionAction(
+  _previousState: SourcingActionState,
+  formData: FormData,
+): Promise<SourcingActionState> {
+  const actor = await requireActiveMember();
+  const input = saveDefinitionInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set([
+        "currentVersionId",
+        "definitionId",
+        "foundedAfter",
+        "idempotencyKey",
+        "lockVersion",
+        "measured",
+        "minHeadcountGrowthPctPerYear",
+        "minTotalRaisedUsdMillions",
+        "name",
+        "notAcquired",
+        "notPublic",
+        "roleId",
+      ]),
+    ),
+  );
+  if (!input.success) {
+    return state({ code: "invalid-request", status: "error" });
+  }
+  const data = input.data;
+
+  const result = await executeSourcingCommand((database) =>
+    editSourcingChecklistDefinition(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      definitionId: data.definitionId,
+      expectedCurrentVersionId:
+        data.currentVersionId === "" ? null : data.currentVersionId,
+      expectedLockVersion:
+        data.lockVersion === "" ? null : BigInt(data.lockVersion),
+      idempotencyKey: data.idempotencyKey,
+      name: data.name,
+      predicate: {
+        foundedAfter: data.foundedAfter === "" ? null : Number(data.foundedAfter),
+        measured: data.measured,
+        minHeadcountGrowthPctPerYear: Number(data.minHeadcountGrowthPctPerYear),
+        minTotalRaisedUsd: Number(data.minTotalRaisedUsdMillions) * 1_000_000,
+        notAcquired: data.notAcquired === "true",
+        notPublic: data.notPublic === "true",
+      },
+      roleId: data.roleId,
+    }),
+  );
+  if (result === null) return state({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_workspace_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_workspace_conflict":
+        revalidatePath(`/roles/${data.roleId}/sourcing`);
+        refresh();
+        return state({ code: "conflict", status: "error" });
+      case "sourcing_workspace_role_locked":
+        return state({ code: "role-locked", status: "error" });
+      case "sourcing_workspace_role_brain_not_approved":
+        return state({ code: "role-brain-not-approved", status: "error" });
+      case "sourcing_workspace_role_not_found":
+      case "sourcing_workspace_definition_not_found":
+        return state({ code: "not-found", status: "error" });
+      case "sourcing_workspace_invalid_spec":
+        return state({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  revalidatePath(`/roles/${data.roleId}/sourcing`);
   refresh();
   return state({
     lockVersion: result.lockVersion.toString(),

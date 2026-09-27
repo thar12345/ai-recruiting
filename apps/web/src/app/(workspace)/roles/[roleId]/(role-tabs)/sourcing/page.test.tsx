@@ -42,6 +42,7 @@ const readySourcing = {
     approval: { kind: "unavailable" },
     approveBlockedReason: "empty_strategy",
     brainApproved: true,
+    checklistDefinitions: [],
     checklistRequirements: [],
     currentVersionId: null,
     filterGroups: [],

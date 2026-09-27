@@ -28,7 +28,8 @@ const view: SourcingWorkspaceView = Object.freeze({
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,
-  checklistRequirements: Object.freeze([]),
+  checklistDefinitions: Object.freeze([]),
+    checklistRequirements: Object.freeze([]),
   currentVersionId: versionId,
   isChecklist: false,
   filterGroups: Object.freeze([

@@ -36,6 +36,7 @@ function baseView(
     approval: Object.freeze({ kind: "unavailable" as const }),
     approveBlockedReason: "empty_strategy" as const,
     brainApproved: true,
+    checklistDefinitions: Object.freeze([]),
     checklistRequirements: Object.freeze([]),
     currentVersionId: null,
     filterGroups: Object.freeze([]),

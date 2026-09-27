@@ -744,7 +744,9 @@
             "school_set": "Attended one of these schools",
             "job_change_recency": "Changed jobs recently",
             "promoted_into_current_role": "Promoted into current role",
-            "named_company_experience": "Experience at a named company"
+            "named_company_experience": "Experience at a named company",
+            "employer_growth": "Employer growth",
+            "current_company_tenure_sweet_spot": "Current company tenure"
           },
           "rankingListLabel": "Ranking criteria",
           "rankingEmpty": "No ranking criteria yet.",
@@ -792,7 +794,8 @@
             "symmetric": "±{months, number} mo",
             "asymmetric": "-{min, number}/+{max, number} mo",
             "minOnly": "-{min, number} mo",
-            "maxOnly": "+{max, number} mo"
+            "maxOnly": "+{max, number} mo",
+            "points": "±{points, number} pts"
           },
           "rule": {
             "groupNot": "not ({rule})",
@@ -801,6 +804,9 @@
             "employerAny": "worked at {values}",
             "employerCurrent": "currently works at {values}",
             "employerPast": "previously worked at {values}",
+            "employerDefinitionAny": "any employer meets \"{name}\"",
+            "employerDefinitionCurrent": "current employer meets \"{name}\"",
+            "employerDefinitionPast": "a past employer meets \"{name}\"",
             "roleTenureBoth": "{min, number}–{max, number} months in the current role",
             "roleTenureMin": "at least {min, number} months in the current role",
             "roleTenureMax": "at most {max, number} months in the current role",
@@ -818,7 +824,38 @@
             "school": "attended {values}",
             "withAllowance": "{rule} ({allowance})"
           },
-          "requirementPassedCount": "{passedCount, number} scanned so far passed"
+          "requirementPassedCount": "{passedCount, number} scanned so far passed",
+          "definitions": {
+            "title": "Definitions",
+            "description": "Editable company-fact definitions an \"employer meets a definition\" requirement can reference.",
+            "empty": "No definitions yet.",
+            "usedBy": "Used by {count, plural, =0 {no requirements} one {# requirement} other {# requirements}}",
+            "edit": "Edit definition: {name}",
+            "cancel": "Cancel",
+            "save": "Save",
+            "saving": "Saving…",
+            "fields": {
+              "name": "Name",
+              "minRaised": "Minimum raised ($M)",
+              "minGrowth": "Minimum headcount growth (%/yr)",
+              "foundedAfter": "Founded after (year)",
+              "foundedAfterPlaceholder": "Any year",
+              "notAcquired": "Not acquired",
+              "notPublic": "Not public",
+              "measured": "Growth measured"
+            },
+            "measured": {
+              "while_there": "while there",
+              "today": "today"
+            },
+            "predicate": {
+              "notAcquired": "not acquired",
+              "notPublic": "not public",
+              "foundedAfter": "founded after {year, number}",
+              "minRaised": "raised >= ${millions, number}M",
+              "growth": "headcount growth >= {percent, number}%/yr, measured {measured}"
+            }
+          }
         },
         "approval": {
           "title": "Approve the strategy",
@@ -1003,10 +1040,13 @@
           },
           "why": {
             "chip": "{label} · {status}",
+            "chipWithGrowth": "{label} · {status} · {growth}",
             "met": "Met",
             "near": "Near",
             "notMet": "Not met",
-            "unverified": "Unverified"
+            "unverified": "Unverified",
+            "growthWhileThere": "+{percent, number}%/yr while there",
+            "growthToday": "+{percent, number}%/yr measured today"
           },
           "match": {
             "score": "{score}",

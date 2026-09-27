@@ -584,6 +584,7 @@ describe("checklist views (S1, PRO-300)", () => {
         rule: checklistSpec.requirements[0]!.rule,
         allowanceMinMonths: null,
         allowanceMaxMonths: null,
+        allowanceUnit: "months",
       },
       {
         id: "tenure-in-role",
@@ -594,6 +595,7 @@ describe("checklist views (S1, PRO-300)", () => {
         // rule's own default ceiling of 12 months.
         allowanceMinMonths: 6,
         allowanceMaxMonths: 12,
+        allowanceUnit: "months",
       },
     ]);
   });

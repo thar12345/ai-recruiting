@@ -145,6 +145,14 @@ const whyStatusKey = {
   unverified: "results.why.unverified",
 } as const satisfies Record<SourcingChecklistRequirementStatus, string>;
 
+/** S3 (PRO-302): which of the two growth labels a `WhyChips` growth chip
+ * uses, keyed the same way `whyStatusKey` is rather than a ternary `t()`
+ * call the locale-catalog lint rule cannot statically verify. */
+const growthMeasuredKey = {
+  today: "results.why.growthToday",
+  while_there: "results.why.growthWhileThere",
+} as const satisfies Record<"today" | "while_there", string>;
+
 /** S1 (PRO-300). One chip per requirement, never colour alone: the badge
  * variant is a supplementary visual cue, but the label and status word are
  * both plain text a screen reader announces the same way a sighted Member
@@ -163,16 +171,30 @@ function WhyChips({
   if (row.checklistEvidence === null) return null;
   return (
     <ul className="flex flex-wrap gap-1.5">
-      {row.checklistEvidence.requirements.map((item) => (
-        <li key={item.id}>
-          <Badge variant={whyBadgeVariant[item.status]}>
-            {t("results.why.chip", {
-              label: requirementLabels[item.id] ?? item.id,
-              status: t(whyStatusKey[item.status]),
-            })}
-          </Badge>
-        </li>
-      ))}
+      {row.checklistEvidence.requirements.map((item) => {
+        const label = requirementLabels[item.id] ?? item.id;
+        const status = t(whyStatusKey[item.status]);
+        // S3 (PRO-302): a requirement an `employer_definition` branch decided
+        // carries a growth figure and whether it was measured while the
+        // person was there or against today's snapshot.
+        const growthPercent = item.evidence.growthPctPerYear;
+        const growthMeasured = item.evidence.growthMeasured;
+        const text =
+          growthPercent === null || growthMeasured === null
+            ? t("results.why.chip", { label, status })
+            : t("results.why.chipWithGrowth", {
+                growth: t(growthMeasuredKey[growthMeasured], {
+                  percent: growthPercent,
+                }),
+                label,
+                status,
+              });
+        return (
+          <li key={item.id}>
+            <Badge variant={whyBadgeVariant[item.status]}>{text}</Badge>
+          </li>
+        );
+      })}
     </ul>
   );
 }

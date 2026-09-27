@@ -547,7 +547,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     tier: 1,
     band: "match" as const,
     checklistEvidence: {
-      schemaVersion: 1 as const,
+      schemaVersion: 2 as const,
       closeness: 1,
       requirements: [
         {
@@ -555,7 +555,10 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
           status: "pass" as const,
           closeness: 1,
           evidence: {
+            definitionId: null,
             employer: "Ramp",
+            growthMeasured: null,
+            growthPctPerYear: null,
             months: null,
             promotions: null,
             truncated: null,
@@ -566,7 +569,10 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
           status: "unverified" as const,
           closeness: null,
           evidence: {
+            definitionId: null,
             employer: null,
+            growthMeasured: null,
+            growthPctPerYear: null,
             months: null,
             promotions: null,
             truncated: true,
