@@ -29,7 +29,9 @@ function json(body: unknown, init: ResponseInit = {}) {
 
 describe("createCrustCompanyEnrich", () => {
   it("parses the synthetic Anrok-shaped weekly history and dated funding rounds", async () => {
-    const fetchApi = vi.fn().mockResolvedValue(json(syntheticCompanyEnrichResponse()));
+    const fetchApi = vi
+      .fn()
+      .mockResolvedValue(json(syntheticCompanyEnrichResponse()));
     const port = createCrustCompanyEnrich({ apiKey: "test-key", fetchApi });
 
     const result = await port.enrich([900101, 900102], context());
@@ -40,7 +42,9 @@ describe("createCrustCompanyEnrich", () => {
     );
     expect(result.results).toHaveLength(2);
 
-    const anrok = result.results.find((row) => row.providerCompanyId === 900101);
+    const anrok = result.results.find(
+      (row) => row.providerCompanyId === 900101,
+    );
     expect(anrok?.history).toEqual([
       { headcount: 9, observedOn: "2021-09-27" },
       { headcount: 60, observedOn: "2023-01-02" },
@@ -49,11 +53,16 @@ describe("createCrustCompanyEnrich", () => {
     // The is_fund milestone is dropped; a real round without one keeps its
     // amount and round type.
     expect(anrok?.rounds).toEqual([
-      expect.objectContaining({ announcedOn: "2024-06-01", roundType: "series_c" }),
+      expect.objectContaining({
+        announcedOn: "2024-06-01",
+        roundType: "series_c",
+      }),
       expect.objectContaining({ announcedOn: "2021-06-14", roundType: "seed" }),
     ]);
 
-    const daloopa = result.results.find((row) => row.providerCompanyId === 900102);
+    const daloopa = result.results.find(
+      (row) => row.providerCompanyId === 900102,
+    );
     expect(daloopa?.history).toEqual([
       { headcount: 185, observedOn: "2022-05-30" },
       { headcount: 543, observedOn: "2026-09-05" },
@@ -96,7 +105,9 @@ describe("createCrustCompanyEnrich", () => {
   });
 
   it("settles as empty results (not a throw) on a provider failure", async () => {
-    const fetchApi = vi.fn().mockResolvedValue(new Response("", { status: 500 }));
+    const fetchApi = vi
+      .fn()
+      .mockResolvedValue(new Response("", { status: 500 }));
     const port = createCrustCompanyEnrich({ apiKey: "test-key", fetchApi });
 
     const result = await port.enrich([900101], context());

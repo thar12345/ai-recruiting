@@ -862,7 +862,11 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
         minTenureRequirement,
         maxTenureRequirement,
       ],
-      [namedCompanyPreference, employerGrowthPreference, tenureSweetSpotPreference],
+      [
+        namedCompanyPreference,
+        employerGrowthPreference,
+        tenureSweetSpotPreference,
+      ],
     ),
     definitions: [highGrowthDefinition],
   };

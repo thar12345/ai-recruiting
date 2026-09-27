@@ -832,7 +832,8 @@ function describeChecklistRule(
           : rule.quantifier === "past"
             ? "a past employer"
             : "any employer";
-      const name = definitionsById.get(rule.definitionId)?.name ?? rule.definitionId;
+      const name =
+        definitionsById.get(rule.definitionId)?.name ?? rule.definitionId;
       return `${scope} meets definition "${name}"`;
     }
     case "role_tenure_months":
@@ -900,7 +901,9 @@ function describeChecklistDefinition(
     parts.push(`founded after ${String(predicate.foundedAfter)}`);
   }
   if (predicate.minTotalRaisedUsd > 0) {
-    parts.push(`raised >= $${String(Math.round(predicate.minTotalRaisedUsd / 1_000_000))}M`);
+    parts.push(
+      `raised >= $${String(Math.round(predicate.minTotalRaisedUsd / 1_000_000))}M`,
+    );
   }
   parts.push(
     `headcount growth >= ${String(predicate.minHeadcountGrowthPctPerYear)}%/yr (${predicate.measured === "while_there" ? "measured while there" : "measured today"})`,
@@ -957,7 +960,11 @@ export function renderSourcingStrategyText(
   const criteriaDisplayText = isSourcingChecklistSpec(spec)
     ? `Requirements: ${renderRequirementsText(
         spec.requirements,
-        new Map(spec.definitions.map((definition) => [definition.id, definition] as const)),
+        new Map(
+          spec.definitions.map(
+            (definition) => [definition.id, definition] as const,
+          ),
+        ),
       )}; Preferences: ${renderRankingText(spec.ranking)}${renderDefinitionsText(spec.definitions)}`
     : renderRankingText(spec.ranking);
 
@@ -1136,7 +1143,9 @@ export function replaceSourcingChecklistDefinition(
     name: string;
     predicate: SourcingChecklistDefinition["predicate"];
   }>,
-): Readonly<{ error?: undefined; ok: true; spec: SourcingChecklistSpec }> | Readonly<{ ok: false }> {
+):
+  | Readonly<{ error?: undefined; ok: true; spec: SourcingChecklistSpec }>
+  | Readonly<{ ok: false }> {
   const index = spec.definitions.findIndex(
     (definition) => definition.id === definitionId,
   );

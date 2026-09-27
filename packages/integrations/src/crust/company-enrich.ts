@@ -315,7 +315,8 @@ export function createCrustCompanyEnrich(
           response.status,
           body,
         );
-        if (httpFailure) return Object.freeze({ creditsUsedMilli, results: [] });
+        if (httpFailure)
+          return Object.freeze({ creditsUsedMilli, results: [] });
         if (!Array.isArray(body)) {
           return Object.freeze({ creditsUsedMilli, results: [] });
         }

@@ -211,7 +211,9 @@ function evaluateEmployerDefinitionRule(
   const outcomes = scope.map((stint) =>
     employerDefinitionCloseness(
       definition,
-      stint.companyId === null ? undefined : context.companyFacts.get(stint.companyId),
+      stint.companyId === null
+        ? undefined
+        : context.companyFacts.get(stint.companyId),
       stint,
       context.allowance.min,
       context.asOf,
@@ -232,8 +234,15 @@ function evaluateEmployerDefinitionRule(
   }
 
   const unresolved = outcomes.some((outcome) => outcome.closeness === null);
-  if (unresolved || context.employmentTruncated !== false || scope.length === 0) {
-    return { closeness: null, evidence: { ...emptyEvidenceDetail, definitionId: rule.definitionId } };
+  if (
+    unresolved ||
+    context.employmentTruncated !== false ||
+    scope.length === 0
+  ) {
+    return {
+      closeness: null,
+      evidence: { ...emptyEvidenceDetail, definitionId: rule.definitionId },
+    };
   }
 
   const best = outcomes.reduce(
@@ -556,7 +565,8 @@ export function evaluateSourcingChecklist(
     precision: "day" as const,
     value: options.asOfDateUtc,
   });
-  const companyFacts = options.companyFacts ?? new Map<number, CompanyFactsView>();
+  const companyFacts =
+    options.companyFacts ?? new Map<number, CompanyFactsView>();
   const definitionsById = new Map(
     spec.definitions.map((definition) => [definition.id, definition] as const),
   );

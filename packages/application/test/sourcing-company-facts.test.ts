@@ -43,7 +43,11 @@ describe("collectEmployerCompanyIds", () => {
           ],
         },
       },
-      { profileJson: { currentEmployment: [{ companyId: 3, employerName: "C" }] } },
+      {
+        profileJson: {
+          currentEmployment: [{ companyId: 3, employerName: "C" }],
+        },
+      },
       { profileJson: { currentEmployment: [{ employerName: "No id" }] } },
     ]);
     expect(ids).toEqual([1, 2, 3]);
@@ -103,7 +107,11 @@ describe("growthWhileThere", () => {
   it("returns null for a past stint with no known end date", () => {
     const history = [{ headcount: 1000, observedOn: "2024-01-01" }];
     expect(
-      growthWhileThere(history, stint({ isCurrent: false, latestEnd: null }), asOf),
+      growthWhileThere(
+        history,
+        stint({ isCurrent: false, latestEnd: null }),
+        asOf,
+      ),
     ).toBeNull();
   });
 });
@@ -187,12 +195,24 @@ describe("planCompanyHistoryNeeds", () => {
 
   it("names a company whose categorical snapshot already passes under a while_there definition", () => {
     const factsMap = new Map([[1, facts({ providerCompanyId: 1 })]]);
-    expect(planCompanyHistoryNeeds(checklistSpecWithDefinition(), [row], factsMap, asOf)).toEqual([1]);
+    expect(
+      planCompanyHistoryNeeds(
+        checklistSpecWithDefinition(),
+        [row],
+        factsMap,
+        asOf,
+      ),
+    ).toEqual([1]);
   });
 
   it("skips a company with no snapshot yet", () => {
     expect(
-      planCompanyHistoryNeeds(checklistSpecWithDefinition(), [row], new Map(), asOf),
+      planCompanyHistoryNeeds(
+        checklistSpecWithDefinition(),
+        [row],
+        new Map(),
+        asOf,
+      ),
     ).toEqual([]);
   });
 
@@ -201,7 +221,12 @@ describe("planCompanyHistoryNeeds", () => {
       [1, facts({ acquisitionStatus: "acquired", providerCompanyId: 1 })],
     ]);
     expect(
-      planCompanyHistoryNeeds(checklistSpecWithDefinition(), [row], factsMap, asOf),
+      planCompanyHistoryNeeds(
+        checklistSpecWithDefinition(),
+        [row],
+        factsMap,
+        asOf,
+      ),
     ).toEqual([]);
   });
 
@@ -221,7 +246,12 @@ describe("planCompanyHistoryNeeds", () => {
     };
     const factsMap = new Map([[1, facts({ providerCompanyId: 1 })]]);
     expect(
-      planCompanyHistoryNeeds(checklistSpecWithDefinition(), [shortRow], factsMap, asOf),
+      planCompanyHistoryNeeds(
+        checklistSpecWithDefinition(),
+        [shortRow],
+        factsMap,
+        asOf,
+      ),
     ).toEqual([]);
   });
 
@@ -264,7 +294,9 @@ function fakeClock(startMs: number) {
 
 function fakeStore(
   initial: ReadonlyMap<number, CompanyFactsView> = new Map(),
-  admit: CompanyFactsStorePort["admit"] = async () => ({ outcome: "admitted" as const }),
+  admit: CompanyFactsStorePort["admit"] = async () => ({
+    outcome: "admitted" as const,
+  }),
 ): CompanyFactsStorePort & {
   cache: Map<number, CompanyFactsView>;
   snapshotCalls: number;
@@ -284,7 +316,9 @@ function fakeStore(
       return result;
     },
     async recordHistory(params) {
-      const existing = cache.get(params.companyId) ?? facts({ providerCompanyId: params.companyId });
+      const existing =
+        cache.get(params.companyId) ??
+        facts({ providerCompanyId: params.companyId });
       cache.set(params.companyId, {
         ...existing,
         history: params.write?.history ?? existing.history,
@@ -296,7 +330,8 @@ function fakeStore(
       for (const snapshot of params.snapshots) {
         const existing = cache.get(snapshot.providerCompanyId);
         cache.set(snapshot.providerCompanyId, {
-          ...(existing ?? facts({ providerCompanyId: snapshot.providerCompanyId })),
+          ...(existing ??
+            facts({ providerCompanyId: snapshot.providerCompanyId })),
           ...snapshot,
           snapshotObservedAt: "2026-01-01T00:00:00.000Z",
         });
@@ -304,7 +339,10 @@ function fakeStore(
       this.snapshotCalls += 1;
     },
     async reserveHistory(params) {
-      const outcomes = new Map<number, "fresh" | "pending_elsewhere" | "reserve">();
+      const outcomes = new Map<
+        number,
+        "fresh" | "pending_elsewhere" | "reserve"
+      >();
       for (const id of params.companyIds) {
         const existing = cache.get(id);
         outcomes.set(
@@ -315,7 +353,10 @@ function fakeStore(
       return outcomes;
     },
     async reserveSnapshots(params) {
-      const outcomes = new Map<number, "fresh" | "pending_elsewhere" | "reserve">();
+      const outcomes = new Map<
+        number,
+        "fresh" | "pending_elsewhere" | "reserve"
+      >();
       for (const id of params.companyIds) {
         outcomes.set(id, cache.has(id) ? "fresh" : "reserve");
       }
@@ -335,14 +376,18 @@ function fakeProvider(
       port.enrichCalls += 1;
       return {
         creditsUsedMilli: companyIds.length * 2_000,
-        results: history.filter((row) => companyIds.includes(row.providerCompanyId)),
+        results: history.filter((row) =>
+          companyIds.includes(row.providerCompanyId),
+        ),
       };
     },
     async searchByIds(companyIds: readonly number[]) {
       port.searchCalls += 1;
       return {
         creditsUsedMilli: companyIds.length * 30,
-        results: snapshots.filter((row) => companyIds.includes(row.providerCompanyId)),
+        results: snapshots.filter((row) =>
+          companyIds.includes(row.providerCompanyId),
+        ),
       };
     },
     searchCalls: 0,
@@ -394,7 +439,13 @@ describe("ensureCompanyFacts", () => {
   it("a second run over the same employers makes zero provider calls", async () => {
     const store = fakeStore(
       new Map([
-        [1, facts({ providerCompanyId: 1, snapshotObservedAt: "2026-01-01T00:00:00.000Z" })],
+        [
+          1,
+          facts({
+            providerCompanyId: 1,
+            snapshotObservedAt: "2026-01-01T00:00:00.000Z",
+          }),
+        ],
       ]),
     );
     const provider = fakeProvider([]);

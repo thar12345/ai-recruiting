@@ -26,8 +26,13 @@ function json(body: unknown, init: ResponseInit = {}) {
 
 describe("createCrustCompanySearchByIds", () => {
   it("maps every new field (year founded, total raised, ipo date) alongside the existing ones", async () => {
-    const fetchApi = vi.fn().mockResolvedValue(json(syntheticCompanySearchByIdsResponse()));
-    const port = createCrustCompanySearchByIds({ apiKey: "test-key", fetchApi });
+    const fetchApi = vi
+      .fn()
+      .mockResolvedValue(json(syntheticCompanySearchByIdsResponse()));
+    const port = createCrustCompanySearchByIds({
+      apiKey: "test-key",
+      fetchApi,
+    });
 
     const result = await port.searchByIds([900101, 900102], context());
 
@@ -36,7 +41,9 @@ describe("createCrustCompanySearchByIds", () => {
       expect.objectContaining({ method: "POST" }),
     );
     expect(result.results).toHaveLength(2);
-    const anrok = result.results.find((row) => row.providerCompanyId === 900101);
+    const anrok = result.results.find(
+      (row) => row.providerCompanyId === 900101,
+    );
     expect(anrok).toMatchObject({
       acquisitionStatus: null,
       growthPctTwelveMonthToday: 42.5,
@@ -45,14 +52,19 @@ describe("createCrustCompanySearchByIds", () => {
       totalInvestmentUsd: 90_000_000,
       yearFounded: 2019,
     });
-    const daloopa = result.results.find((row) => row.providerCompanyId === 900102);
+    const daloopa = result.results.find(
+      (row) => row.providerCompanyId === 900102,
+    );
     expect(daloopa?.ipoOn).toBeNull();
     expect(daloopa?.yearFounded).toBe(2018);
   });
 
   it("refuses a batch larger than the pinned maximum without calling the provider", async () => {
     const fetchApi = vi.fn();
-    const port = createCrustCompanySearchByIds({ apiKey: "test-key", fetchApi });
+    const port = createCrustCompanySearchByIds({
+      apiKey: "test-key",
+      fetchApi,
+    });
     const ids = Array.from(
       { length: crustCompanySearchByIdsMaximum + 1 },
       (_, index) => index + 1,
@@ -65,10 +77,13 @@ describe("createCrustCompanySearchByIds", () => {
   });
 
   it("settles as empty results (not a throw) on a provider failure", async () => {
-    const fetchApi = vi.fn().mockResolvedValue(
-      new Response("", { status: 500 }),
-    );
-    const port = createCrustCompanySearchByIds({ apiKey: "test-key", fetchApi });
+    const fetchApi = vi
+      .fn()
+      .mockResolvedValue(new Response("", { status: 500 }));
+    const port = createCrustCompanySearchByIds({
+      apiKey: "test-key",
+      fetchApi,
+    });
 
     const result = await port.searchByIds([900101], context());
 

@@ -355,7 +355,8 @@ export async function saveSourcingDefinitionAction(
       idempotencyKey: data.idempotencyKey,
       name: data.name,
       predicate: {
-        foundedAfter: data.foundedAfter === "" ? null : Number(data.foundedAfter),
+        foundedAfter:
+          data.foundedAfter === "" ? null : Number(data.foundedAfter),
         measured: data.measured,
         minHeadcountGrowthPctPerYear: Number(data.minHeadcountGrowthPctPerYear),
         minTotalRaisedUsd: Number(data.minTotalRaisedUsdMillions) * 1_000_000,

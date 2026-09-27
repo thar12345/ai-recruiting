@@ -3356,7 +3356,9 @@ export function createDatabase(
       return sourcingRun.deadLetterSourcingScan(...arguments_);
     },
     loadCompanyFacts: async (
-      ...arguments_: Parameters<CompanyFactsMaintenanceStore["loadCompanyFacts"]>
+      ...arguments_: Parameters<
+        CompanyFactsMaintenanceStore["loadCompanyFacts"]
+      >
     ) => {
       if (closed || options.runtime !== "worker") {
         throw new RuntimeDatabaseError();
@@ -3364,7 +3366,9 @@ export function createDatabase(
       return companyFacts.loadCompanyFacts(...arguments_);
     },
     reserveSnapshots: async (
-      ...arguments_: Parameters<CompanyFactsMaintenanceStore["reserveSnapshots"]>
+      ...arguments_: Parameters<
+        CompanyFactsMaintenanceStore["reserveSnapshots"]
+      >
     ) => {
       if (closed || options.runtime !== "worker") {
         throw new RuntimeDatabaseError();
@@ -3396,7 +3400,9 @@ export function createDatabase(
       return companyFacts.recordHistory(...arguments_);
     },
     admitCompanyFactFetch: async (
-      ...arguments_: Parameters<CompanyFactsMaintenanceStore["admitCompanyFactFetch"]>
+      ...arguments_: Parameters<
+        CompanyFactsMaintenanceStore["admitCompanyFactFetch"]
+      >
     ) => {
       if (closed || options.runtime !== "worker") {
         throw new RuntimeDatabaseError();
@@ -3404,7 +3410,9 @@ export function createDatabase(
       return companyFacts.admitCompanyFactFetch(...arguments_);
     },
     recordCompanyCreditsUsed: async (
-      ...arguments_: Parameters<CompanyFactsMaintenanceStore["recordCompanyCreditsUsed"]>
+      ...arguments_: Parameters<
+        CompanyFactsMaintenanceStore["recordCompanyCreditsUsed"]
+      >
     ) => {
       if (closed || options.runtime !== "worker") {
         throw new RuntimeDatabaseError();

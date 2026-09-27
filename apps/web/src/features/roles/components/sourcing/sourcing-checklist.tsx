@@ -245,8 +245,11 @@ function describeAllowance(
   t: Translate,
   requirement: SourcingChecklistRequirementView,
 ): string | null {
-  const { allowanceMaxMonths: max, allowanceMinMonths: min, allowanceUnit } =
-    requirement;
+  const {
+    allowanceMaxMonths: max,
+    allowanceMinMonths: min,
+    allowanceUnit,
+  } = requirement;
   if (min === null && max === null) return null;
   if (allowanceUnit === "points") {
     return t("checklist.allowance.points", { points: min ?? 0 });
@@ -507,7 +510,7 @@ function DefinitionRow({
     return (
       <li className="flex flex-col gap-1 rounded-lg border border-border bg-background px-3 py-2.5">
         <div className="flex items-start justify-between gap-3">
-          <p className="min-w-0 flex-1 font-medium type-body">
+          <p className="min-w-0 flex-1 type-body font-medium">
             {definition.name}
           </p>
           {canEdit ? (
@@ -606,7 +609,9 @@ function DefinitionRow({
               type="number"
               inputMode="numeric"
               defaultValue={predicate.foundedAfter ?? ""}
-              placeholder={t("checklist.definitions.fields.foundedAfterPlaceholder")}
+              placeholder={t(
+                "checklist.definitions.fields.foundedAfterPlaceholder",
+              )}
             />
           </div>
           <div className="flex flex-col gap-1.5">

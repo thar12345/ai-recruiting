@@ -384,7 +384,8 @@ function scoreEmployerGrowth(
     if (stint.companyId === null) continue;
     const facts = companyFacts.get(stint.companyId);
     if (facts === undefined || facts.snapshotObservedAt === null) continue;
-    const growth = growthWhileThere(facts.history, stint, asOf) ?? growthToday(facts);
+    const growth =
+      growthWhileThere(facts.history, stint, asOf) ?? growthToday(facts);
     if (growth === null) continue;
     if (best === null || growth > best) best = growth;
   }

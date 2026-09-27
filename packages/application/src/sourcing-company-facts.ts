@@ -82,7 +82,9 @@ export function collectEmployerCompanyIds(
 const growthMinimumStintMonths = 6;
 const growthHistoryAnchorToleranceDays = 90;
 
-function daysSinceEpoch(day: Readonly<{ day: number; month: number; year: number }>): number {
+function daysSinceEpoch(
+  day: Readonly<{ day: number; month: number; year: number }>,
+): number {
   return Math.floor(Date.UTC(day.year, day.month - 1, day.day) / 86_400_000);
 }
 
@@ -135,7 +137,10 @@ function nearestHistoryPoint(
  */
 export function growthWhileThere(
   history: readonly CompanyHeadcountPoint[],
-  stint: Pick<SourcingEmployerStint, "earliestStart" | "isCurrent" | "latestEnd">,
+  stint: Pick<
+    SourcingEmployerStint,
+    "earliestStart" | "isCurrent" | "latestEnd"
+  >,
   asOf: PartialCalendarDate,
 ): number | null {
   if (history.length === 0 || stint.earliestStart === null) return null;
@@ -157,7 +162,8 @@ export function growthWhileThere(
   if (startPoint === null || endPoint === null) return null;
   if (startPoint.headcount <= 0 || endPoint.headcount <= 0) return null;
 
-  const cagr = Math.pow(endPoint.headcount / startPoint.headcount, 12 / spanMonths) - 1;
+  const cagr =
+    Math.pow(endPoint.headcount / startPoint.headcount, 12 / spanMonths) - 1;
   return Math.round(cagr * 1_000) / 10;
 }
 
@@ -362,11 +368,15 @@ export function planCompanyHistoryNeeds(
             : stints;
       for (const stint of scope) {
         if (stint.companyId === null) continue;
-        if (stint.knownSpanMonths === null || stint.knownSpanMonths < growthMinimumStintMonths) {
+        if (
+          stint.knownSpanMonths === null ||
+          stint.knownSpanMonths < growthMinimumStintMonths
+        ) {
           continue;
         }
         const snapshot = facts.get(stint.companyId);
-        if (snapshot === undefined || snapshot.snapshotObservedAt === null) continue;
+        if (snapshot === undefined || snapshot.snapshotObservedAt === null)
+          continue;
         if (categoricalOutcome(definition.predicate, snapshot) !== 1) continue;
         if (stint.earliestStart === null) continue;
 
@@ -418,7 +428,8 @@ export type CompanyHistoryWrite = Readonly<{
   rounds: readonly CompanyFundingRound[];
 }>;
 
-export type CompanyFactsReserveOutcome = "fresh" | "pending_elsewhere" | "reserve";
+export type CompanyFactsReserveOutcome =
+  "fresh" | "pending_elsewhere" | "reserve";
 
 export type CompanyFactsAdmitEndpoint = "company_enrich" | "company_search";
 
@@ -431,7 +442,9 @@ export type CompanyFactsAdmitOutcome =
 /** The worker-only door surface `packages/database/src/company-facts-repository.ts`
  * implements over `app.company_facts`/`app.company_headcount_history`. */
 export type CompanyFactsStorePort = Readonly<{
-  admit: (endpoint: CompanyFactsAdmitEndpoint) => Promise<CompanyFactsAdmitOutcome>;
+  admit: (
+    endpoint: CompanyFactsAdmitEndpoint,
+  ) => Promise<CompanyFactsAdmitOutcome>;
   loadCompanyFacts: (
     companyIds: readonly number[],
   ) => Promise<ReadonlyMap<number, CompanyFactsView>>;
@@ -472,15 +485,17 @@ export type CompanyFactsStorePort = Readonly<{
  * one `/company/search` by-id call and one `/company/enrich` call, each
  * already batched to the provider's own accepted size by the caller below. */
 export type CompanyFactsProviderPort = Readonly<{
-  enrich: (
-    companyIds: readonly number[],
-  ) => Promise<
-    Readonly<{ creditsUsedMilli: number | null; results: readonly CompanyHistoryWrite[] }>
+  enrich: (companyIds: readonly number[]) => Promise<
+    Readonly<{
+      creditsUsedMilli: number | null;
+      results: readonly CompanyHistoryWrite[];
+    }>
   >;
-  searchByIds: (
-    companyIds: readonly number[],
-  ) => Promise<
-    Readonly<{ creditsUsedMilli: number | null; results: readonly CompanySnapshotWrite[] }>
+  searchByIds: (companyIds: readonly number[]) => Promise<
+    Readonly<{
+      creditsUsedMilli: number | null;
+      results: readonly CompanySnapshotWrite[];
+    }>
   >;
 }>;
 
@@ -522,7 +537,10 @@ const defaultHistoryBatchSize = 10;
 const defaultHistoryPageCap = 25;
 const maximumAdmitWaitMilliseconds = 8_000;
 
-function chunk<T>(items: readonly T[], size: number): readonly (readonly T[])[] {
+function chunk<T>(
+  items: readonly T[],
+  size: number,
+): readonly (readonly T[])[] {
   const chunks: T[][] = [];
   for (let index = 0; index < items.length; index += size) {
     chunks.push(items.slice(index, index + size));
@@ -545,7 +563,9 @@ async function runAdmittedBatches(
   clock: CompanyFactsClockPort,
   deadline: Date,
   dispatch: (batch: readonly number[]) => Promise<number | null>,
-): Promise<Readonly<{ calls: number; creditsUsedMilli: number; timedOut: boolean }>> {
+): Promise<
+  Readonly<{ calls: number; creditsUsedMilli: number; timedOut: boolean }>
+> {
   let calls = 0;
   let creditsUsedMilli = 0;
   for (const batch of batches) {
@@ -562,7 +582,10 @@ async function runAdmittedBatches(
         admitted = true;
         break;
       }
-      if (admission.outcome === "credits_exhausted" || admission.outcome === "not_entitled") {
+      if (
+        admission.outcome === "credits_exhausted" ||
+        admission.outcome === "not_entitled"
+      ) {
         return { calls, creditsUsedMilli, timedOut: false };
       }
       const waitMs = Math.min(
@@ -659,9 +682,7 @@ export async function ensureCompanyFacts(
         jobId,
         runId,
       });
-      const toFetch = needed.filter(
-        (id) => reservations.get(id) === "reserve",
-      );
+      const toFetch = needed.filter((id) => reservations.get(id) === "reserve");
       if (toFetch.length > 0) {
         const phase2 = await runAdmittedBatches(
           chunk(toFetch, historyBatchSize),
@@ -672,7 +693,9 @@ export async function ensureCompanyFacts(
           async (batch) => {
             const response = await provider.enrich(batch);
             const byId = new Map(
-              response.results.map((result) => [result.providerCompanyId, result] as const),
+              response.results.map(
+                (result) => [result.providerCompanyId, result] as const,
+              ),
             );
             for (const id of batch) {
               const write = byId.get(id) ?? null;

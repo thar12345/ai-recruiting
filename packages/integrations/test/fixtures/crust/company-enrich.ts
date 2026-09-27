@@ -108,7 +108,9 @@ export function syntheticCompanyEnrichResponse() {
 
 /** The same shape for a company id the account has never observed: an empty
  * `matches` array, not an absent entry (the probe's own envelope contract). */
-export function syntheticCompanyEnrichNotFoundResponse(providerCompanyId: number) {
+export function syntheticCompanyEnrichNotFoundResponse(
+  providerCompanyId: number,
+) {
   return [
     {
       matched_on: providerCompanyId,

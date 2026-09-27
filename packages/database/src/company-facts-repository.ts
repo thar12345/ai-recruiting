@@ -22,8 +22,10 @@ import type {
  * Mirrors `SourcingProfileRedactionStore`'s own "maintenance-only interface
  * with no application-layer port of its own" shape.
  */
-export interface CompanyFactsMaintenanceStore
-  extends Omit<CompanyFactsStorePort, "admit"> {
+export interface CompanyFactsMaintenanceStore extends Omit<
+  CompanyFactsStorePort,
+  "admit"
+> {
   readonly admitCompanyFactFetch: (
     jobId: string,
     claimToken: string,
@@ -61,7 +63,7 @@ function normalizeUuid(value: string): string | null {
 /** Basis points (percent * 100) -> percent, one decimal, or null. */
 function bpToPercent(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  return Math.round(value / 100 * 10) / 10;
+  return Math.round((value / 100) * 10) / 10;
 }
 
 function toDateString(value: unknown): string | null {
@@ -109,8 +111,7 @@ function rowToFactsView(row: Record<string, unknown>): CompanyFactsView {
         : typeof row.totalInvestmentUsd === "string"
           ? Number(row.totalInvestmentUsd)
           : null,
-    yearFounded:
-      typeof row.yearFounded === "number" ? row.yearFounded : null,
+    yearFounded: typeof row.yearFounded === "number" ? row.yearFounded : null,
   });
 }
 
@@ -144,7 +145,9 @@ export function createCompanyFactsRepository(
     ),
 
     async recordCompanyCreditsUsed(
-      params: Parameters<CompanyFactsMaintenanceStore["recordCompanyCreditsUsed"]>[0],
+      params: Parameters<
+        CompanyFactsMaintenanceStore["recordCompanyCreditsUsed"]
+      >[0],
     ): Promise<boolean> {
       try {
         const jobId = normalizeUuid(params.jobId);
@@ -153,14 +156,16 @@ export function createCompanyFactsRepository(
         if (jobId === null || claimToken === null || pageId === null) {
           return false;
         }
-        const rows = asRows(await execute`
+        const rows = asRows(
+          await execute`
           select private.record_company_credits_used(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
             ${pageId}::pg_catalog.uuid,
             ${params.companyCreditsUsedMilli}::pg_catalog.int8
           ) as recorded
-        `);
+        `,
+        );
         return rows[0]?.recorded === true;
       } catch {
         throw createError();
@@ -172,7 +177,8 @@ export function createCompanyFactsRepository(
     ): Promise<ReadonlyMap<number, CompanyFactsView>> {
       try {
         if (companyIds.length === 0) return new Map();
-        const rows = asRows(await execute`
+        const rows = asRows(
+          await execute`
           select provider_company_id as "providerCompanyId",
             name, year_founded as "yearFounded",
             acquisition_status as "acquisitionStatus", ipo_on as "ipoOn",
@@ -182,7 +188,8 @@ export function createCompanyFactsRepository(
             history_status as "historyStatus",
             history_points as "historyPoints"
           from private.load_company_facts(${companyIds}::pg_catalog.int8[])
-        `);
+        `,
+        );
         const result = new Map<number, CompanyFactsView>();
         for (const row of rows) {
           const view = rowToFactsView(row);
@@ -246,10 +253,12 @@ export function createCompanyFactsRepository(
         const runId = normalizeUuid(params.runId);
         const result = new Map<number, CompanyFactsReserveOutcome>();
         if (jobId === null || claimToken === null || runId === null) {
-          for (const id of params.companyIds) result.set(id, "pending_elsewhere");
+          for (const id of params.companyIds)
+            result.set(id, "pending_elsewhere");
           return result;
         }
-        const rows = asRows(await execute`
+        const rows = asRows(
+          await execute`
           select company_id as "companyId", outcome
           from private.reserve_company_fact_fetches(
             ${jobId}::pg_catalog.uuid,
@@ -258,7 +267,8 @@ export function createCompanyFactsRepository(
             'history'::text,
             ${runId}::pg_catalog.uuid
           )
-        `);
+        `,
+        );
         for (const row of rows) {
           const outcome = row.outcome;
           if (
@@ -283,10 +293,12 @@ export function createCompanyFactsRepository(
         const claimToken = normalizeUuid(params.claimToken);
         const result = new Map<number, CompanyFactsReserveOutcome>();
         if (jobId === null || claimToken === null) {
-          for (const id of params.companyIds) result.set(id, "pending_elsewhere");
+          for (const id of params.companyIds)
+            result.set(id, "pending_elsewhere");
           return result;
         }
-        const rows = asRows(await execute`
+        const rows = asRows(
+          await execute`
           select company_id as "companyId", outcome
           from private.reserve_company_fact_fetches(
             ${jobId}::pg_catalog.uuid,
@@ -295,7 +307,8 @@ export function createCompanyFactsRepository(
             'snapshot'::text,
             null::pg_catalog.uuid
           )
-        `);
+        `,
+        );
         for (const row of rows) {
           const outcome = row.outcome;
           if (
@@ -325,21 +338,27 @@ function createCompanyFactsAdmitForJobExecutor(
   execute: CompanyFactsQueryExecutor,
   createError: ErrorFactory,
 ): CompanyFactsMaintenanceStore["admitCompanyFactFetch"] {
-  return async (jobId: string, claimToken: string, endpoint: CompanyFactsAdmitEndpoint) => {
+  return async (
+    jobId: string,
+    claimToken: string,
+    endpoint: CompanyFactsAdmitEndpoint,
+  ) => {
     try {
       const normalizedJobId = normalizeUuid(jobId);
       const normalizedClaimToken = normalizeUuid(claimToken);
       if (normalizedJobId === null || normalizedClaimToken === null) {
         return Object.freeze({ outcome: "not_entitled" as const });
       }
-      const rows = asRows(await execute`
+      const rows = asRows(
+        await execute`
         select outcome, next_eligible_at as "nextEligibleAt"
         from private.admit_company_fact_fetch(
           ${normalizedJobId}::pg_catalog.uuid,
           ${normalizedClaimToken}::pg_catalog.uuid,
           ${endpoint}::text
         )
-      `);
+      `,
+      );
       const row = rows[0];
       if (
         row === undefined ||

@@ -319,8 +319,7 @@ export function buildEmployerStints(
     const companyId =
       sorted.find((entry) => entry.companyId !== null)?.companyId ?? null;
     const employerName =
-      sorted.find((entry) => entry.employerName !== null)?.employerName ??
-      null;
+      sorted.find((entry) => entry.employerName !== null)?.employerName ?? null;
 
     stints.push(
       Object.freeze({

@@ -295,7 +295,8 @@ export function createCrustCompanySearchByIds(
           response.status,
           body,
         );
-        if (httpFailure) return Object.freeze({ creditsUsedMilli, results: [] });
+        if (httpFailure)
+          return Object.freeze({ creditsUsedMilli, results: [] });
         const companies = path(body, ["companies"]);
         if (!Array.isArray(companies)) {
           return Object.freeze({ creditsUsedMilli, results: [] });
