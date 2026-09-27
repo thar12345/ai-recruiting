@@ -5,7 +5,11 @@ import {
   loadSourcingRunResultsPage,
   requestSourcingRun,
   unavailableSourcingProfileJudge,
+  type CompanyFactsProviderPort,
+  type CompanyHistoryWrite,
+  type CompanySnapshotWrite,
   type RequestedSourcingRun,
+  type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
 import {
@@ -237,16 +241,21 @@ async function runWorkerOnce(
 }
 
 /** S2 (PRO-301): a checklist request now dispatches to the paged scan
- * worker instead of `execute-sourcing-run-v1`. */
+ * worker instead of `execute-sourcing-run-v1`. `companyFacts` (S3, PRO-302)
+ * is undefined for every scenario but `exerciseCompanyFacts`, matching
+ * production: a spec with no `employer_definition`/`employer_growth` makes
+ * no company-facts call even when the ports are wired in. */
 async function runScanWorkerOnce(
   worker: Database,
   search: Parameters<typeof createExecuteSourcingScan>[2],
   envelope: unknown,
+  companyFacts?: Parameters<typeof createExecuteSourcingScan>[3],
 ) {
   const workerFunction = createExecuteSourcingScan(
     new Inngest({ id: "local-sourcing-scan-worker", isDev: true }),
     worker,
     search,
+    companyFacts,
   );
   return new InngestTestEngine({ function: workerFunction }).execute({
     events: [{ data: envelope, name: "provena/sourcing-scan.requested.v1" }],
@@ -301,6 +310,26 @@ async function requestAndDispatch(
   );
   if (publication === undefined) fail();
   return Object.freeze({ envelope: publication.envelope, run: requested.run });
+}
+
+/**
+ * Resets the shared account-wide `app.crust_token_rate_gate` singleton, the
+ * same reset every `removeFixture` here and in `verify-sourcing-chat-
+ * integration.ts` already runs at teardown -- reused mid-run (S3, PRO-302)
+ * so a scan's own `'search'` admission never lands inside a still-live
+ * spacing window from an earlier scenario's admission. Needs the elevated
+ * role every other write to this RLS'd table in this file already takes.
+ */
+async function resetCrustTokenRateGate(owner: Client): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query("delete from app.crust_token_rate_gate where singleton");
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
 }
 
 /** S2 (PRO-301): a checklist version's request always sets both scan
@@ -1554,6 +1583,443 @@ async function exerciseChecklist(
   await removeChecklistRoleFixture(owner, role);
 }
 
+// ---------------------------------------------------------------------------
+// S3 (PRO-302): `employer_definition` wired through the real scan worker and
+// the real `company_facts`/`company_headcount_history` doors, against an
+// injected fake provider -- never a real Crustdata call.
+// ---------------------------------------------------------------------------
+
+/** Jane Doe's own two employers (`sourcing-run-fakes.ts`): current at "Ramp"
+ * since 2022-01-01, so a `while_there` definition's growth needs history
+ * anchored near that start date and near today; past at "Stripe" (2019-01 to
+ * 2021-12). The `any`-quantifier requirement below only needs Ramp to reach
+ * closeness 1, but `collectEmployerCompanyIds` fetches every employer on the
+ * profile regardless of which one a requirement names, so Stripe needs its
+ * own registered snapshot and history too -- otherwise it would never gain a
+ * cached row and would be re-fetched (breaking the "second run makes zero
+ * calls" proof) rather than genuinely caching. */
+const companyFactsCompanyId = 5_001_001;
+const companyFactsPastCompanyId = 5_001_002;
+
+const companyFactsDefinition = Object.freeze({
+  id: "high-growth",
+  kind: "company_class" as const,
+  name: "High-growth",
+  predicate: Object.freeze({
+    foundedAfter: null,
+    measured: "while_there" as const,
+    minHeadcountGrowthPctPerYear: 10,
+    minTotalRaisedUsd: 0,
+    notAcquired: false,
+    notPublic: false,
+  }),
+});
+
+const companyFactsSpec = Object.freeze({
+  kind: "checklist",
+  schemaVersion: 1,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable",
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "worked-high-growth",
+      label: "Worked at a high-growth company",
+      rule: Object.freeze({
+        kind: "employer_definition",
+        quantifier: "any",
+        definitionId: "high-growth",
+      }),
+      allowance: Object.freeze({ min: 10, max: null }),
+      origin: "member",
+    }),
+  ]),
+  definitions: Object.freeze([companyFactsDefinition]),
+  notes: Object.freeze({ assumptions: [], answers: [] }),
+});
+
+/** In-memory `CompanyFactsProviderPort`: never touches the network. Counts
+ * calls so `exerciseCompanyFacts` can prove a second run over the same
+ * employer spends zero further company-facts calls. */
+class FakeCompanyFactsProvider implements CompanyFactsProviderPort {
+  public enrichCalls = 0;
+  public searchByIdsCalls = 0;
+
+  constructor(
+    private readonly snapshots: ReadonlyMap<number, CompanySnapshotWrite>,
+    private readonly histories: ReadonlyMap<number, CompanyHistoryWrite>,
+  ) {}
+
+  async enrich(companyIds: readonly number[]) {
+    this.enrichCalls += 1;
+    const results = companyIds
+      .map((id) => this.histories.get(id))
+      .filter((value): value is CompanyHistoryWrite => value !== undefined);
+    return Object.freeze({
+      creditsUsedMilli: results.length * 2_000,
+      results: Object.freeze(results),
+    });
+  }
+
+  async searchByIds(companyIds: readonly number[]) {
+    this.searchByIdsCalls += 1;
+    const results = companyIds
+      .map((id) => this.snapshots.get(id))
+      .filter((value): value is CompanySnapshotWrite => value !== undefined);
+    return Object.freeze({
+      creditsUsedMilli: results.length * 30,
+      results: Object.freeze(results),
+    });
+  }
+}
+
+function companyFactsPorts(
+  worker: Database,
+  provider: CompanyFactsProviderPort,
+): SourcingRunScanCompanyFactsPorts {
+  return Object.freeze({
+    clock: Object.freeze({
+      now: () => new Date(),
+      sleep: async () => undefined,
+    }),
+    provider,
+    store: Object.freeze({
+      admitCompanyFactFetch: (
+        ...arguments_: Parameters<Database["admitCompanyFactFetch"]>
+      ) => worker.admitCompanyFactFetch(...arguments_),
+      loadCompanyFacts: (
+        ...arguments_: Parameters<Database["loadCompanyFacts"]>
+      ) => worker.loadCompanyFacts(...arguments_),
+      recordHistory: (...arguments_: Parameters<Database["recordHistory"]>) =>
+        worker.recordHistory(...arguments_),
+      recordSnapshots: (
+        ...arguments_: Parameters<Database["recordSnapshots"]>
+      ) => worker.recordSnapshots(...arguments_),
+      reserveHistory: (...arguments_: Parameters<Database["reserveHistory"]>) =>
+        worker.reserveHistory(...arguments_),
+      reserveSnapshots: (
+        ...arguments_: Parameters<Database["reserveSnapshots"]>
+      ) => worker.reserveSnapshots(...arguments_),
+    }),
+  });
+}
+
+async function insertCompanyFactsRoleFixture(
+  owner: Client,
+  input: RunFixture,
+  roleTitle: string,
+): Promise<RunFixture> {
+  const roleId = randomUUID();
+  const roleBrainId = randomUUID();
+  const roleBrainVersionId = randomUUID();
+  const strategyId = randomUUID();
+  const strategyVersionId = randomUUID();
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.roles (
+         id, company_id, title, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, $3::text, 'active', 'UTC', $4::uuid
+       )`,
+      [roleId, input.companyId, roleTitle, input.memberId],
+    );
+    await owner.query(
+      `insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)`,
+      [roleBrainId, roleId],
+    );
+    await owner.query(
+      `insert into app.role_brain_versions (
+         id, role_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', 1, 'synthetic-company-facts-checksum',
+         pg_catalog.jsonb_build_object(
+           'must_have', 'covered', 'nice_to_have', 'not_covered',
+           'anti_pattern', 'not_covered', 'target_company', 'not_covered',
+           'target_background', 'not_covered', 'salary_band', 'not_covered',
+           'location_rule', 'not_covered', 'seniority', 'not_covered',
+           'selling_point', 'not_covered'
+         ), $3::uuid
+       )`,
+      [roleBrainVersionId, roleBrainId, input.memberId],
+    );
+    await owner.query(
+      `update app.role_brains
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [roleBrainVersionId, roleBrainId],
+    );
+    await owner.query(
+      `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+      [strategyId, roleId],
+    );
+    await owner.query(
+      `insert into app.strategy_versions (
+         id, strategy_id, version_number, source, role_brain_version_id,
+         filters_json, filters_display_text, criteria_display_text,
+         change_reason, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', $3::uuid, $4::jsonb,
+         'Title includes Founding Account Executive',
+         'Requirements: worked at a high-growth company',
+         'Synthetic S3 company-facts integration fixture.', $5::uuid
+       )`,
+      [
+        strategyVersionId,
+        strategyId,
+        roleBrainVersionId,
+        JSON.stringify(companyFactsSpec),
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      `update app.strategies
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [strategyVersionId, strategyId],
+    );
+    await owner.query(
+      `insert into app.strategy_approvals (
+         id, strategy_version_id, approved_by_member_id, approved_at
+       ) values (
+         pg_catalog.gen_random_uuid(), $1::uuid, $2::uuid, pg_catalog.transaction_timestamp()
+       )`,
+      [strategyVersionId, input.memberId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+  return Object.freeze({
+    authUserId: input.authUserId,
+    companyId: input.companyId,
+    memberId: input.memberId,
+    roleBrainId,
+    roleBrainVersionId,
+    roleId,
+    strategyId,
+    strategyVersionId,
+  });
+}
+
+/**
+ * Proves S3's real wiring end to end: `execute-sourcing-scan-v1` fetches and
+ * caches company facts through the real `app.company_facts`/
+ * `app.company_headcount_history` doors against an injected fake provider,
+ * bands Jane Doe (current at "Ramp" since 2022-01-01) Match with
+ * `while_there` evidence, and spends company credits recorded on the run.
+ * A second run over a fresh Role -- same employer, same global cache --
+ * proves the cache: zero further provider calls.
+ *
+ * Resets the shared account-wide `app.crust_token_rate_gate` singleton
+ * before each of its two scans (mirroring `removeFixture`'s own end-of-file
+ * reset of the same row, required for exactly this reason by
+ * `verify-enrichment-integration.ts`'s and `verify-outreach-production-
+ * journey.ts`'s own exclusivity proofs). `claim_sourcing_run_page` admits
+ * the shared `'search'` endpoint at 30 rpm on every claim -- the same
+ * endpoint `exerciseChecklist`'s own scan just admitted -- so an unreset gate
+ * can make this scenario's very next claim land inside that spacing window
+ * and answer `waiting`. `execute-sourcing-scan-v1`'s existing retry loop
+ * would otherwise `step.sleepUntil` that wait, which `InngestTestEngine`
+ * cannot resolve (documented in `docs/plans/smart-sourcing-search.md`'s S2
+ * evidence row for the same reason its own retry tests call the exported
+ * helper directly instead), hanging this check indefinitely rather than
+ * failing loudly.
+ */
+async function exerciseCompanyFacts(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
+  const snapshots = new Map<number, CompanySnapshotWrite>([
+    [
+      companyFactsCompanyId,
+      Object.freeze({
+        acquisitionStatus: null,
+        growthPctTwelveMonthToday: null,
+        ipoOn: null,
+        providerCompanyId: companyFactsCompanyId,
+        totalInvestmentUsd: null,
+        yearFounded: null,
+      }),
+    ],
+    [
+      companyFactsPastCompanyId,
+      Object.freeze({
+        acquisitionStatus: null,
+        growthPctTwelveMonthToday: null,
+        ipoOn: null,
+        providerCompanyId: companyFactsPastCompanyId,
+        totalInvestmentUsd: null,
+        yearFounded: null,
+      }),
+    ],
+  ]);
+  // 50 -> 5000 headcount between the stint's 2022-01-01 start and today
+  // comfortably clears the definition's 10%/yr floor across any span this
+  // fixture will ever run over (even 20 years is ~26%/yr), so the assertion
+  // below never depends on the exact date this check happens to run. Stripe
+  // (the past employer) gets an empty but present history: this definition's
+  // categorical checks are all disabled, so both employers would otherwise
+  // need a history fetch, and an empty response still records
+  // `history_status = 'complete'` -- exactly what proves the second run's
+  // cache hit, since an unregistered company would stay `reserve` forever.
+  const histories = new Map<number, CompanyHistoryWrite>([
+    [
+      companyFactsCompanyId,
+      Object.freeze({
+        history: Object.freeze([
+          Object.freeze({ headcount: 50, observedOn: "2022-01-10" }),
+          Object.freeze({ headcount: 5_000, observedOn: todayIso }),
+        ]),
+        providerCompanyId: companyFactsCompanyId,
+        rounds: Object.freeze([]),
+      }),
+    ],
+    [
+      companyFactsPastCompanyId,
+      Object.freeze({
+        history: Object.freeze([]),
+        providerCompanyId: companyFactsPastCompanyId,
+        rounds: Object.freeze([]),
+      }),
+    ],
+  ]);
+  const provider = new FakeCompanyFactsProvider(snapshots, histories);
+  const search = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "accepted" as const,
+      profiles: Object.freeze([sourcingRunFakeAcceptedProfiles[0]]),
+    }),
+    1500,
+  );
+
+  const firstRole = await insertCompanyFactsRoleFixture(
+    owner,
+    input,
+    "Synthetic Company Facts Role 1",
+  );
+  const firstRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    firstRole,
+  );
+  await resetCrustTokenRateGate(owner);
+  const firstSearched = await runScanWorkerOnce(
+    worker,
+    search,
+    firstRequested.envelope,
+    companyFactsPorts(worker, provider),
+  );
+  if (firstSearched.error !== undefined) fail();
+  if (provider.searchByIdsCalls !== 1 || provider.enrichCalls !== 1) fail();
+
+  const firstRun = await owner.query<{
+    company_credits_used_milli: string;
+    status: string;
+  }>(
+    `select status, company_credits_used_milli::text as company_credits_used_milli
+     from app.sourcing_runs where id = $1::uuid`,
+    [firstRequested.run.runId],
+  );
+  if (
+    firstRun.rows[0]?.status !== "completed" ||
+    Number(firstRun.rows[0]?.company_credits_used_milli ?? "0") <= 0
+  ) {
+    fail();
+  }
+
+  const firstResult = await owner.query<{
+    band: string | null;
+    checklist_evidence_json: {
+      requirements: readonly {
+        evidence: {
+          definitionId: string | null;
+          growthMeasured: string | null;
+          growthPctPerYear: number | null;
+        };
+        status: string;
+      }[];
+      schemaVersion: number;
+    };
+  }>(
+    `select rr.band, ce.checklist_evidence_json
+     from app.sourcing_run_results rr
+     join app.candidate_evaluations ce on ce.sourcing_run_result_id = rr.id
+     where rr.sourcing_run_id = $1::uuid and rr.provider_rank = 1`,
+    [firstRequested.run.runId],
+  );
+  const firstRequirement =
+    firstResult.rows[0]?.checklist_evidence_json.requirements[0];
+  if (
+    firstResult.rows[0]?.band !== "match" ||
+    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 2 ||
+    firstRequirement?.status !== "pass" ||
+    firstRequirement.evidence.definitionId !== "high-growth" ||
+    firstRequirement.evidence.growthMeasured !== "while_there" ||
+    (firstRequirement.evidence.growthPctPerYear ?? 0) <= 10
+  ) {
+    fail();
+  }
+
+  const cachedSnapshot = await owner.query<{ count: string }>(
+    `select count(*)::text as count from app.company_facts
+     where provider_company_id = $1::bigint and snapshot_observed_at is not null`,
+    [companyFactsCompanyId],
+  );
+  if (cachedSnapshot.rows[0]?.count !== "1") fail();
+
+  // A second run over the same employer, on a fresh Role (so persistence
+  // does not read the first run's Candidacy as a duplicate), spends zero
+  // further company-facts provider calls -- the cache `ensureCompanyFacts`
+  // and the door-level 30-day/permanent-history freshness rules exist for.
+  const secondRole = await insertCompanyFactsRoleFixture(
+    owner,
+    input,
+    "Synthetic Company Facts Role 2",
+  );
+  const secondSearch = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "accepted" as const,
+      profiles: Object.freeze([sourcingRunFakeAcceptedProfiles[0]]),
+    }),
+    1500,
+  );
+  const secondRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    secondRole,
+  );
+  await resetCrustTokenRateGate(owner);
+  const secondSearched = await runScanWorkerOnce(
+    worker,
+    secondSearch,
+    secondRequested.envelope,
+    companyFactsPorts(worker, provider),
+  );
+  if (secondSearched.error !== undefined) fail();
+  if (provider.searchByIdsCalls !== 1 || provider.enrichCalls !== 1) fail();
+
+  await removeChecklistRoleFixture(owner, secondRole);
+  await removeChecklistRoleFixture(owner, firstRole);
+}
+
 async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
   await owner.query("begin");
   try {
@@ -1738,6 +2204,8 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await exerciseJudgement(owner, web, worker, input);
     stage = "exercise";
     await exerciseChecklist(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseCompanyFacts(owner, web, worker, input);
   } catch (caught) {
     reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;
