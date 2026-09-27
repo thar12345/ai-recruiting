@@ -21,6 +21,7 @@ import {
   sourcingChecklistDefaultAllowance,
   type SourcingChecklistAllowance,
   type SourcingChecklistBand,
+  type SourcingChecklistDefinition,
   type SourcingChecklistEvidence,
   type SourcingChecklistEvidenceDetail,
   type SourcingChecklistRequirement,
@@ -40,12 +41,21 @@ import {
   type SourcingReadProfile,
 } from "./sourcing-profile-facts.ts";
 import {
+  employerDefinitionCloseness,
+  type CompanyFactsView,
+} from "./sourcing-company-facts.ts";
+import {
   matchScoreFromSignalScores,
   scoreSourcingSignalsForRow,
 } from "./sourcing-signal-scorer.ts";
 
 export type EvaluateSourcingChecklistOptions = Readonly<{
   asOfDateUtc: string;
+  /** S3 (PRO-302): the run's already-loaded company facts cache, keyed by
+   * provider company id. Absent (or a company missing from the map) reads
+   * exactly like a company whose snapshot was never fetched -- an
+   * `employer_definition` requirement over it is unverified. */
+  companyFacts?: ReadonlyMap<number, CompanyFactsView>;
 }>;
 
 export type SourcingChecklistEvaluatorInputRow = Readonly<{
@@ -74,7 +84,10 @@ type LeafOutcome = Readonly<{
 }>;
 
 const emptyEvidenceDetail: SourcingChecklistEvidenceDetail = Object.freeze({
+  definitionId: null,
   employer: null,
+  growthMeasured: null,
+  growthPctPerYear: null,
   months: null,
   promotions: null,
   truncated: null,
@@ -110,6 +123,8 @@ function numericCloseness(
 type RequirementEvaluationContext = Readonly<{
   allowance: SourcingChecklistAllowance;
   asOf: PartialCalendarDate;
+  companyFacts: ReadonlyMap<number, CompanyFactsView>;
+  definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>;
   employmentTruncated: boolean | null;
   profile: SourcingReadProfile;
   stints: readonly SourcingEmployerStint[];
@@ -168,6 +183,73 @@ function evaluateEmployerRule(
     };
   }
   return { closeness: 0, evidence: { ...emptyEvidenceDetail } };
+}
+
+/**
+ * S3 (PRO-302): "any/current/past employer meets this editable definition",
+ * evaluated over stints rather than a fixed company list. The best
+ * (highest-closeness) stint decides a pass outright; otherwise a genuinely
+ * unresolved stint (no snapshot yet) or truncated history keeps the whole
+ * requirement unverified rather than confidently failing it, mirroring the
+ * named-employer rule's own truncation guard above.
+ */
+function evaluateEmployerDefinitionRule(
+  rule: Extract<SourcingChecklistRule, { kind: "employer_definition" }>,
+  context: RequirementEvaluationContext,
+): LeafOutcome {
+  const definition = context.definitionsById.get(rule.definitionId);
+  if (definition === undefined) {
+    return { closeness: null, evidence: { ...emptyEvidenceDetail } };
+  }
+  const scope =
+    rule.quantifier === "current"
+      ? context.stints.filter((stint) => stint.isCurrent)
+      : rule.quantifier === "past"
+        ? context.stints.filter((stint) => !stint.isCurrent)
+        : context.stints;
+
+  const outcomes = scope.map((stint) =>
+    employerDefinitionCloseness(
+      definition,
+      stint.companyId === null ? undefined : context.companyFacts.get(stint.companyId),
+      stint,
+      context.allowance.min,
+      context.asOf,
+    ),
+  );
+
+  const passing = outcomes.find((outcome) => outcome.closeness === 1);
+  if (passing !== undefined) {
+    return {
+      closeness: 1,
+      evidence: {
+        ...emptyEvidenceDetail,
+        definitionId: passing.definitionId,
+        growthMeasured: passing.growthMeasured,
+        growthPctPerYear: passing.growthPctPerYear,
+      },
+    };
+  }
+
+  const unresolved = outcomes.some((outcome) => outcome.closeness === null);
+  if (unresolved || context.employmentTruncated !== false || scope.length === 0) {
+    return { closeness: null, evidence: { ...emptyEvidenceDetail, definitionId: rule.definitionId } };
+  }
+
+  const best = outcomes.reduce(
+    (winner, outcome) =>
+      (outcome.closeness ?? 0) > (winner.closeness ?? 0) ? outcome : winner,
+    outcomes[0]!,
+  );
+  return {
+    closeness: best.closeness ?? 0,
+    evidence: {
+      ...emptyEvidenceDetail,
+      definitionId: best.definitionId,
+      growthMeasured: best.growthMeasured,
+      growthPctPerYear: best.growthPctPerYear,
+    },
+  };
 }
 
 function evaluateRoleTenureRule(
@@ -321,9 +403,17 @@ function evaluateSchoolRule(
   return { closeness: matched ? 1 : 0, evidence: { ...emptyEvidenceDetail } };
 }
 
-/** `and` = min, `or` = max, `not` = `1 - closeness`; an unverified operand
- * propagates through every combinator, since none of them can safely resolve
- * around a genuinely unknown value (plan §9.1). */
+/**
+ * `not` = `1 - closeness` (an unverified operand stays unverified). `or`
+ * answers 1 the moment any operand is exactly 1 -- an unverified sibling
+ * cannot drag a genuine pass down -- and otherwise unverified propagates
+ * before falling back to the highest operand; `and` mirrors this, answering
+ * 0 the moment any operand is exactly 0. This is the S3 (PRO-302) fix: S1's
+ * combinator let any unverified operand force the whole group unverified
+ * even when another operand already decided it (plan §9.1's own
+ * "unverified never passes" only ever meant a genuinely undecided group, not
+ * one a sibling branch already settled).
+ */
 function evaluateRule(
   rule: SourcingChecklistRule,
   context: RequirementEvaluationContext,
@@ -337,11 +427,15 @@ function evaluateRule(
         evidence: only.evidence,
       };
     }
-    if (outcomes.some((outcome) => outcome.closeness === null)) {
-      const unverifiedEvidence =
-        outcomes.find((outcome) => outcome.closeness === null)?.evidence ??
-        emptyEvidenceDetail;
-      return { closeness: null, evidence: unverifiedEvidence };
+
+    const decisive = rule.op === "or" ? 1 : 0;
+    const decided = outcomes.find((outcome) => outcome.closeness === decisive);
+    if (decided !== undefined) {
+      return { closeness: decisive, evidence: decided.evidence };
+    }
+    const unverified = outcomes.find((outcome) => outcome.closeness === null);
+    if (unverified !== undefined) {
+      return { closeness: null, evidence: unverified.evidence };
     }
     const closenessValues = outcomes.map((outcome) => outcome.closeness!);
     const combined =
@@ -358,6 +452,8 @@ function evaluateRule(
   switch (rule.kind) {
     case "employer":
       return evaluateEmployerRule(rule, context);
+    case "employer_definition":
+      return evaluateEmployerDefinitionRule(rule, context);
     case "role_tenure_months":
       return evaluateRoleTenureRule(context, rule);
     case "company_tenure_months":
@@ -394,6 +490,8 @@ function evaluateRequirement(
   profile: SourcingReadProfile,
   stints: readonly SourcingEmployerStint[],
   asOf: PartialCalendarDate,
+  companyFacts: ReadonlyMap<number, CompanyFactsView>,
+  definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>,
 ): RequirementResult {
   const allowance: SourcingChecklistAllowance = {
     min:
@@ -406,6 +504,8 @@ function evaluateRequirement(
   const context: RequirementEvaluationContext = {
     allowance,
     asOf,
+    companyFacts,
+    definitionsById,
     employmentTruncated: profile.employmentTruncated,
     profile,
     stints,
@@ -456,12 +556,23 @@ export function evaluateSourcingChecklist(
     precision: "day" as const,
     value: options.asOfDateUtc,
   });
+  const companyFacts = options.companyFacts ?? new Map<number, CompanyFactsView>();
+  const definitionsById = new Map(
+    spec.definitions.map((definition) => [definition.id, definition] as const),
+  );
 
   const evaluated = rows.map((row) => {
     const profile = readProfile(row.profileJson);
     const stints = buildEmployerStints(profile, asOf);
     const results = spec.requirements.map((requirement) =>
-      evaluateRequirement(requirement, profile, stints, asOf),
+      evaluateRequirement(
+        requirement,
+        profile,
+        stints,
+        asOf,
+        companyFacts,
+        definitionsById,
+      ),
     );
     const { band, closeness } = computeBand(results);
 
@@ -469,6 +580,7 @@ export function evaluateSourcingChecklist(
       spec,
       row.profileJson,
       asOf,
+      companyFacts,
     );
     const matchScore = matchScoreFromSignalScores(signalScores);
 
@@ -480,7 +592,7 @@ export function evaluateSourcingChecklist(
         id: result.id,
         status: result.status,
       })),
-      schemaVersion: 1,
+      schemaVersion: 2,
     };
 
     const displayedScore =

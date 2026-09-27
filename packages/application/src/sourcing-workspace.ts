@@ -16,6 +16,7 @@
  */
 
 import {
+  forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
   sourcingChatTurnPreviewSchema,
   sourcingChatWebSourcesSchema,
@@ -27,8 +28,10 @@ import {
   sourcingSearchSpecSchema,
   type SourcingChatTurnPreview,
   type SourcingChatWebSource,
+  type SourcingChecklistDefinition,
   type SourcingChecklistRequirement,
   type SourcingChecklistRule,
+  type SourcingChecklistSpec,
   type SourcingRunFailureCode,
   type SourcingRunRequirementPassCount,
   type SourcingRunStatus,
@@ -322,6 +325,13 @@ export type SourcingWorkspaceFilterNotFound = Readonly<{
   kind: "not_found";
 }>;
 
+/** S3 (PRO-302): the definition an edit named no longer exists on the
+ * current version -- another save already removed or replaced it. */
+export type SourcingWorkspaceDefinitionNotFound = Readonly<{
+  code: "sourcing_workspace_definition_not_found";
+  kind: "not_found";
+}>;
+
 export type SourcingWorkspaceInvalidSpec = Readonly<{
   code: "sourcing_workspace_invalid_spec";
   kind: "validation";
@@ -376,6 +386,11 @@ const workspaceRunActive = Object.freeze({
   code: "sourcing_workspace_run_active",
   kind: "conflict",
 } as const satisfies SourcingWorkspaceRunActive);
+
+const workspaceDefinitionNotFound = Object.freeze({
+  code: "sourcing_workspace_definition_not_found",
+  kind: "not_found",
+} as const satisfies SourcingWorkspaceDefinitionNotFound);
 
 function readSource(value: string): SourcingStrategyVersionSource {
   if (!(sourcingStrategyVersionSources as readonly string[]).includes(value)) {
@@ -600,6 +615,30 @@ export type RemoveSourcingSearchChipResult =
       ok: false;
     }>;
 
+/** S3 (PRO-302): drops a definition once no surviving requirement's rule
+ * tree names it -- exercised when a requirement removal (above) leaves its
+ * `employer_definition` orphaned. Never called from a definition edit itself
+ * (`replaceSourcingChecklistDefinition`, below), which only ever changes an
+ * existing definition's predicate in place. */
+function pruneUnreferencedDefinitions(
+  definitions: SourcingChecklistSpec["definitions"],
+  requirements: readonly SourcingChecklistRequirement[],
+): SourcingChecklistSpec["definitions"] {
+  if (definitions.length === 0) return definitions;
+  const referenced = new Set<string>();
+  for (const requirement of requirements) {
+    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+      if (predicate.kind === "employer_definition") {
+        referenced.add(predicate.definitionId);
+      }
+    });
+  }
+  const remaining = definitions.filter((definition) =>
+    referenced.has(definition.id),
+  );
+  return remaining.length === definitions.length ? definitions : remaining;
+}
+
 const chipNotFound = Object.freeze({
   error: Object.freeze({
     code: "filter_not_found" as const,
@@ -637,15 +676,20 @@ export function removeSourcingSearchChip(
       (requirement) => requirement.id === id,
     );
     if (target === undefined) return chipNotFound;
+    const remainingRequirements = spec.requirements.filter(
+      (requirement) => requirement.id !== id,
+    );
     return Object.freeze({
       kind: "requirement" as const,
       ok: true as const,
       removedRequirement: Object.freeze({ id: target.id, label: target.label }),
       spec: Object.freeze({
         ...spec,
-        requirements: Object.freeze(
-          spec.requirements.filter((requirement) => requirement.id !== id),
+        definitions: pruneUnreferencedDefinitions(
+          spec.definitions,
+          remainingRequirements,
         ),
+        requirements: Object.freeze(remainingRequirements),
       }) as SourcingSearchSpec,
     });
   }
@@ -756,10 +800,18 @@ function renderRankingText(ranking: SourcingSearchSpec["ranking"]): string {
 }
 
 /** S1 (PRO-300): plain-text rendering of one requirement's rule tree, for
- * `renderSourcingStrategyText`'s stored audit text -- not UI copy. */
-function describeChecklistRule(rule: SourcingChecklistRule): string {
+ * `renderSourcingStrategyText`'s stored audit text -- not UI copy.
+ * `definitionsById` resolves an `employer_definition` predicate's name (S3,
+ * PRO-302); a definition no longer present renders its raw id, since the
+ * schema's own validation is what guarantees it exists on a persisted spec. */
+function describeChecklistRule(
+  rule: SourcingChecklistRule,
+  definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>,
+): string {
   if (rule.kind === "group") {
-    const parts = rule.rules.map(describeChecklistRule);
+    const parts = rule.rules.map((child) =>
+      describeChecklistRule(child, definitionsById),
+    );
     if (rule.op === "not") return `not (${parts[0] ?? ""})`;
     return parts.join(rule.op === "and" ? " and " : " or ");
   }
@@ -772,6 +824,16 @@ function describeChecklistRule(rule: SourcingChecklistRule): string {
             ? "previously at"
             : "at";
       return `worked ${scope} ${rule.values.join(" or ")}`;
+    }
+    case "employer_definition": {
+      const scope =
+        rule.quantifier === "current"
+          ? "current employer"
+          : rule.quantifier === "past"
+            ? "a past employer"
+            : "any employer";
+      const name = definitionsById.get(rule.definitionId)?.name ?? rule.definitionId;
+      return `${scope} meets definition "${name}"`;
     }
     case "role_tenure_months":
       return describeBound("months in current role", rule.min, rule.max);
@@ -814,14 +876,43 @@ function describeRequirementAllowance(
 
 function renderRequirementsText(
   requirements: readonly SourcingChecklistRequirement[],
+  definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>,
 ): string {
   if (requirements.length === 0) return "No requirements yet.";
   return requirements
     .map(
       (requirement) =>
-        `${requirement.label}: ${describeChecklistRule(requirement.rule)}${describeRequirementAllowance(requirement)}`,
+        `${requirement.label}: ${describeChecklistRule(requirement.rule, definitionsById)}${describeRequirementAllowance(requirement)}`,
     )
     .join("; ");
+}
+
+/** S3 (PRO-302): one line per stored company-fact definition, for the same
+ * stored audit text `renderRequirementsText` produces -- not UI copy. */
+function describeChecklistDefinition(
+  definition: SourcingChecklistDefinition,
+): string {
+  const predicate = definition.predicate;
+  const parts: string[] = [];
+  if (predicate.notAcquired) parts.push("not acquired");
+  if (predicate.notPublic) parts.push("not public");
+  if (predicate.foundedAfter !== null) {
+    parts.push(`founded after ${String(predicate.foundedAfter)}`);
+  }
+  if (predicate.minTotalRaisedUsd > 0) {
+    parts.push(`raised >= $${String(Math.round(predicate.minTotalRaisedUsd / 1_000_000))}M`);
+  }
+  parts.push(
+    `headcount growth >= ${String(predicate.minHeadcountGrowthPctPerYear)}%/yr (${predicate.measured === "while_there" ? "measured while there" : "measured today"})`,
+  );
+  return `${definition.name}: ${parts.join(", ")}`;
+}
+
+function renderDefinitionsText(
+  definitions: readonly SourcingChecklistDefinition[],
+): string {
+  if (definitions.length === 0) return "";
+  return `; Definitions: ${definitions.map(describeChecklistDefinition).join("; ")}`;
 }
 
 /**
@@ -864,7 +955,10 @@ export function renderSourcingStrategyText(
           .join("; ");
 
   const criteriaDisplayText = isSourcingChecklistSpec(spec)
-    ? `Requirements: ${renderRequirementsText(spec.requirements)}; Preferences: ${renderRankingText(spec.ranking)}`
+    ? `Requirements: ${renderRequirementsText(
+        spec.requirements,
+        new Map(spec.definitions.map((definition) => [definition.id, definition] as const)),
+      )}; Preferences: ${renderRankingText(spec.ranking)}${renderDefinitionsText(spec.definitions)}`
     : renderRankingText(spec.ranking);
 
   return Object.freeze({ criteriaDisplayText, filtersDisplayText });
@@ -981,6 +1075,167 @@ export async function removeSourcingStrategyFilter(
     actorAuthUserId: command.actorAuthUserId,
     actorMemberId: command.actorMemberId,
     changeReason,
+    correlationId: command.correlationId,
+    criteriaDisplayText: texts.criteriaDisplayText,
+    expectedCurrentVersionId: command.expectedCurrentVersionId,
+    expectedLockVersion: command.expectedLockVersion,
+    filtersDisplayText: texts.filtersDisplayText,
+    idempotencyKey: command.idempotencyKey,
+    roleId: command.roleId,
+    spec: parsed.data,
+  });
+
+  switch (result.outcome) {
+    case "replayed":
+    case "saved":
+      if (
+        result.strategyId === null ||
+        result.versionId === null ||
+        result.versionNumber === null ||
+        result.lockVersion === null
+      ) {
+        return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+      }
+      return Object.freeze({
+        lockVersion: result.lockVersion,
+        ok: true,
+        strategyId: result.strategyId,
+        versionId: result.versionId,
+        versionNumber: result.versionNumber,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: workspaceForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: workspaceRoleNotFound, ok: false });
+    case "role_locked":
+      return Object.freeze({ error: workspaceRoleLocked, ok: false });
+    case "role_brain_not_approved":
+      return Object.freeze({
+        error: workspaceRoleBrainNotApproved,
+        ok: false,
+      });
+    case "conflict":
+      return Object.freeze({ error: workspaceConflict, ok: false });
+    case "invalid_request":
+      return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+  }
+}
+
+/**
+ * S3 (PRO-302): replace one stored definition's name and predicate in pure
+ * code, leaving every requirement referencing it and every other definition
+ * untouched. `sourcing-checklist.ts`'s own schema (unique ids, every
+ * `employer_definition.definitionId` grounded) still owns validity; this
+ * function only ever edits a definition that already exists, never adds or
+ * removes one.
+ */
+export function replaceSourcingChecklistDefinition(
+  spec: SourcingChecklistSpec,
+  definitionId: string,
+  next: Readonly<{
+    name: string;
+    predicate: SourcingChecklistDefinition["predicate"];
+  }>,
+): Readonly<{ error?: undefined; ok: true; spec: SourcingChecklistSpec }> | Readonly<{ ok: false }> {
+  const index = spec.definitions.findIndex(
+    (definition) => definition.id === definitionId,
+  );
+  if (index === -1) return Object.freeze({ ok: false });
+  const definitions = spec.definitions.map((definition, position) =>
+    position === index
+      ? { ...definition, name: next.name, predicate: next.predicate }
+      : definition,
+  );
+  return Object.freeze({
+    ok: true,
+    spec: {
+      ...spec,
+      definitions,
+    },
+  });
+}
+
+export type EditSourcingChecklistDefinitionCommand = SourcingWorkspaceActor &
+  Readonly<{
+    correlationId: string;
+    definitionId: string;
+    expectedCurrentVersionId: string | null;
+    expectedLockVersion: bigint | null;
+    idempotencyKey: string;
+    name: string;
+    predicate: SourcingChecklistDefinition["predicate"];
+    roleId: string;
+  }>;
+
+export type EditSourcingChecklistDefinitionResult =
+  | Readonly<{
+      lockVersion: bigint;
+      ok: true;
+      strategyId: string;
+      versionId: string;
+      versionNumber: number;
+    }>
+  | Readonly<{
+      error:
+        | SourcingWorkspaceConflict
+        | SourcingWorkspaceDefinitionNotFound
+        | SourcingWorkspaceForbidden
+        | SourcingWorkspaceInvalidSpec
+        | SourcingWorkspaceRoleBrainNotApproved
+        | SourcingWorkspaceRoleLocked
+        | SourcingWorkspaceRoleNotFound;
+      ok: false;
+    }>;
+
+/**
+ * Edit a stored company-fact definition and save the result as a new
+ * immutable version, mirroring `removeSourcingStrategyFilter`'s own
+ * read-check-mutate-validate-save shape (S3-2, PRO-302).
+ */
+export async function editSourcingChecklistDefinition(
+  port: SourcingWorkspacePort,
+  command: EditSourcingChecklistDefinitionCommand,
+): Promise<EditSourcingChecklistDefinitionResult> {
+  const loaded = await loadSourcingWorkspace(
+    port,
+    {
+      actorAuthUserId: command.actorAuthUserId,
+      actorMemberId: command.actorMemberId,
+    },
+    command.roleId,
+  );
+  if (!loaded.ok) return Object.freeze({ error: loaded.error, ok: false });
+
+  const snapshot = loaded.snapshot;
+  if (
+    snapshot.currentVersion === null ||
+    !isSourcingChecklistSpec(snapshot.currentVersion.spec) ||
+    snapshot.currentVersionId !== command.expectedCurrentVersionId ||
+    (command.expectedLockVersion !== null &&
+      snapshot.lockVersion !== command.expectedLockVersion)
+  ) {
+    return Object.freeze({ error: workspaceConflict, ok: false });
+  }
+
+  const replaced = replaceSourcingChecklistDefinition(
+    snapshot.currentVersion.spec,
+    command.definitionId,
+    { name: command.name, predicate: command.predicate },
+  );
+  if (!replaced.ok) {
+    return Object.freeze({ error: workspaceDefinitionNotFound, ok: false });
+  }
+
+  const parsed = sourcingSearchSpecSchema.safeParse(replaced.spec);
+  if (!parsed.success) {
+    return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+  }
+
+  const texts = renderSourcingStrategyText(parsed.data);
+  const result = await port.saveSourcingStrategyEdit({
+    actorAuthUserId: command.actorAuthUserId,
+    actorMemberId: command.actorMemberId,
+    changeReason: `Edited definition: ${command.name}`,
     correlationId: command.correlationId,
     criteriaDisplayText: texts.criteriaDisplayText,
     expectedCurrentVersionId: command.expectedCurrentVersionId,

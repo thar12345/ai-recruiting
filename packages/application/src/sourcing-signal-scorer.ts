@@ -44,6 +44,11 @@ import {
   type SourcingProfileEmploymentEntry,
   type SourcingReadProfile,
 } from "./sourcing-profile-facts.ts";
+import {
+  growthToday,
+  growthWhileThere,
+  type CompanyFactsView,
+} from "./sourcing-company-facts.ts";
 
 export type ScoreSourcingRunRowsOptions = Readonly<{ asOfDateUtc: string }>;
 
@@ -353,6 +358,65 @@ function scoreNamedCompanyExperience(
   return scored(allInternship ? 0.6 : 1);
 }
 
+/** Plan §9.4: 0%/yr -> 0, 20%/yr -> 0.5, 50%+/yr -> 1.0, linear on each leg. */
+function employerGrowthFulfilment(growthPctPerYear: number): number {
+  if (growthPctPerYear <= 0) return 0;
+  if (growthPctPerYear < 20) return (0.5 * growthPctPerYear) / 20;
+  if (growthPctPerYear < 50) return 0.5 + (0.5 * (growthPctPerYear - 20)) / 30;
+  return 1;
+}
+
+/**
+ * S3 (PRO-302): the best growth figure across *all* of a person's stints with
+ * a known figure -- while-there when history covers the stint, else today's
+ * snapshot figure -- not only stints that pass some `employer_definition`.
+ * Recorded as a deliberate divergence from plan §9.4's "best qualifying
+ * employer" wording: this preference is useful even on a spec with no
+ * definition at all, exactly like every other preference signal.
+ */
+function scoreEmployerGrowth(
+  stints: readonly EmployerStint[],
+  companyFacts: ReadonlyMap<number, CompanyFactsView>,
+  asOf: PartialCalendarDate,
+): SignalOutcome {
+  let best: number | null = null;
+  for (const stint of stints) {
+    if (stint.companyId === null) continue;
+    const facts = companyFacts.get(stint.companyId);
+    if (facts === undefined || facts.snapshotObservedAt === null) continue;
+    const growth = growthWhileThere(facts.history, stint, asOf) ?? growthToday(facts);
+    if (growth === null) continue;
+    if (best === null || growth > best) best = growth;
+  }
+  if (best === null) return unknown;
+  return scored(employerGrowthFulfilment(best));
+}
+
+/** Plan §9.4: 24-42 months at the current company -> 1.0; 12 -> 0.5 rising
+ * linearly to 24; falling to 0.5 at 48, then to 0 at 60 (and, by the same
+ * slope the 12-24 leg already fixes, extended down to 0 at month 0). */
+function currentCompanyTenureSweetSpotFulfilment(months: number): number {
+  if (months <= 0) return 0;
+  if (months < 12) return months / 24;
+  if (months < 24) return 0.5 + (months - 12) / 24;
+  if (months <= 42) return 1;
+  if (months < 48) return 1 - (0.5 * (months - 42)) / 6;
+  if (months < 60) return (0.5 * (60 - months)) / 12;
+  return 0;
+}
+
+function scoreCurrentCompanyTenureSweetSpot(
+  stints: readonly EmployerStint[],
+): SignalOutcome {
+  const currentStint = stints.find((stint) => stint.isCurrent) ?? null;
+  if (currentStint === null || currentStint.knownSpanMonths === null) {
+    return unknown;
+  }
+  return scored(
+    currentCompanyTenureSweetSpotFulfilment(currentStint.knownSpanMonths),
+  );
+}
+
 function scoreSignal(
   signal: SourcingSearchSignal,
   criterion: SourcingSearchCriterion,
@@ -360,6 +424,7 @@ function scoreSignal(
   facts: SourcingSignalScoreFacts,
   stints: readonly EmployerStint[],
   asOf: PartialCalendarDate,
+  companyFacts: ReadonlyMap<number, CompanyFactsView>,
 ): SignalOutcome {
   switch (signal) {
     case "company_set":
@@ -380,6 +445,10 @@ function scoreSignal(
       return scorePromotedIntoCurrentRole(profile);
     case "named_company_experience":
       return scoreNamedCompanyExperience(criterion, profile);
+    case "employer_growth":
+      return scoreEmployerGrowth(stints, companyFacts, asOf);
+    case "current_company_tenure_sweet_spot":
+      return scoreCurrentCompanyTenureSweetSpot(stints);
   }
 }
 
@@ -409,6 +478,7 @@ export function scoreSourcingSignalsForRow(
   spec: SourcingSearchSpec,
   profileJson: unknown,
   asOf: PartialCalendarDate,
+  companyFacts: ReadonlyMap<number, CompanyFactsView> = new Map(),
 ): SourcingSignalScores {
   const profile = readProfile(profileJson);
   const stints = buildEmployerStints(profile, asOf);
@@ -429,6 +499,7 @@ export function scoreSourcingSignalsForRow(
       facts,
       stints,
       asOf,
+      companyFacts,
     );
     criteria.push(
       Object.freeze({

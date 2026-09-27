@@ -1,0 +1,508 @@
+import { describe, expect, it } from "vitest";
+
+import type { SourcingChecklistSpec } from "@provena/contracts";
+
+import {
+  collectEmployerCompanyIds,
+  ensureCompanyFacts,
+  growthToday,
+  growthWhileThere,
+  planCompanyHistoryNeeds,
+  type CompanyFactsProviderPort,
+  type CompanyFactsStorePort,
+  type CompanyFactsView,
+  type CompanyHistoryWrite,
+  type CompanySnapshotWrite,
+} from "../src/sourcing-company-facts.ts";
+import type { SourcingEmployerStint } from "../src/sourcing-profile-facts.ts";
+
+function facts(overrides: Partial<CompanyFactsView> = {}): CompanyFactsView {
+  return {
+    acquisitionStatus: null,
+    growthPctTwelveMonthToday: null,
+    history: [],
+    historyStatus: "none",
+    ipoOn: null,
+    providerCompanyId: 1,
+    snapshotObservedAt: "2025-12-01T00:00:00.000Z",
+    totalInvestmentUsd: null,
+    yearFounded: null,
+    ...overrides,
+  };
+}
+
+describe("collectEmployerCompanyIds", () => {
+  it("gathers every distinct provider company id across current and past employment", () => {
+    const ids = collectEmployerCompanyIds([
+      {
+        profileJson: {
+          currentEmployment: [{ companyId: 1, employerName: "A" }],
+          pastEmployment: [
+            { companyId: 2, employerName: "B" },
+            { companyId: 1, employerName: "A" },
+          ],
+        },
+      },
+      { profileJson: { currentEmployment: [{ companyId: 3, employerName: "C" }] } },
+      { profileJson: { currentEmployment: [{ employerName: "No id" }] } },
+    ]);
+    expect(ids).toEqual([1, 2, 3]);
+  });
+
+  it("returns an empty array for rows with no dated companies", () => {
+    expect(collectEmployerCompanyIds([{ profileJson: {} }])).toEqual([]);
+  });
+});
+
+const asOf = Object.freeze({ precision: "day" as const, value: "2026-01-01" });
+
+function stint(
+  overrides: Partial<SourcingEmployerStint> = {},
+): SourcingEmployerStint {
+  return {
+    companyId: 1,
+    earliestStart: { precision: "day", value: "2024-01-01" },
+    employerName: "Acme",
+    isCurrent: true,
+    knownSpanMonths: 24,
+    latestEnd: null,
+    promotions: 0,
+    ...overrides,
+  };
+}
+
+describe("growthWhileThere", () => {
+  it("computes CAGR between the points nearest the stint's start and end", () => {
+    const history = [
+      { headcount: 1000, observedOn: "2024-01-01" },
+      { headcount: 1440, observedOn: "2026-01-01" },
+    ];
+    // 1440/1000 over 24 months -> (1.44)^(0.5) - 1 = 0.2 -> 20%.
+    expect(growthWhileThere(history, stint(), asOf)).toBe(20);
+  });
+
+  it("returns null for a stint shorter than six months", () => {
+    const history = [
+      { headcount: 1000, observedOn: "2025-08-01" },
+      { headcount: 1100, observedOn: "2026-01-01" },
+    ];
+    expect(
+      growthWhileThere(
+        history,
+        stint({ earliestStart: { precision: "day", value: "2025-08-01" } }),
+        asOf,
+      ),
+    ).toBeNull();
+  });
+
+  it("returns null when no history point falls within 90 days of an anchor", () => {
+    const history = [{ headcount: 1000, observedOn: "2020-01-01" }];
+    expect(growthWhileThere(history, stint(), asOf)).toBeNull();
+  });
+
+  it("returns null for a past stint with no known end date", () => {
+    const history = [{ headcount: 1000, observedOn: "2024-01-01" }];
+    expect(
+      growthWhileThere(history, stint({ isCurrent: false, latestEnd: null }), asOf),
+    ).toBeNull();
+  });
+});
+
+describe("growthToday", () => {
+  it("reads the snapshot's stored 12-month figure", () => {
+    expect(growthToday(facts({ growthPctTwelveMonthToday: 12.5 }))).toBe(12.5);
+  });
+
+  it("is null when the snapshot never reported one", () => {
+    expect(growthToday(facts())).toBeNull();
+  });
+});
+
+function checklistSpecWithDefinition(
+  overrides: Partial<SourcingChecklistSpec> = {},
+): SourcingChecklistSpec {
+  return {
+    definitions: [
+      {
+        id: "high-growth",
+        kind: "company_class",
+        name: "High-growth",
+        predicate: {
+          foundedAfter: null,
+          measured: "while_there",
+          minHeadcountGrowthPctPerYear: 20,
+          minTotalRaisedUsd: 0,
+          notAcquired: true,
+          notPublic: true,
+        },
+      },
+    ],
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: ["Engineer"],
+      },
+    ],
+    kind: "checklist",
+    notes: { answers: [], assumptions: [] },
+    ranking: [],
+    requirements: [
+      {
+        allowance: { max: null, min: null },
+        id: "req",
+        label: "Meets the definition",
+        origin: "agent",
+        rule: {
+          definitionId: "high-growth",
+          kind: "employer_definition",
+          quantifier: "any",
+        },
+      },
+    ],
+    schemaVersion: 1,
+    sort: "stable",
+    ...overrides,
+  };
+}
+
+describe("planCompanyHistoryNeeds", () => {
+  const row = {
+    profileJson: {
+      currentEmployment: [
+        {
+          companyId: 1,
+          employerName: "Acme",
+          endDate: null,
+          startDate: { precision: "day", value: "2024-01-01" },
+          title: "Engineer",
+        },
+      ],
+    },
+  };
+
+  it("names a company whose categorical snapshot already passes under a while_there definition", () => {
+    const factsMap = new Map([[1, facts({ providerCompanyId: 1 })]]);
+    expect(planCompanyHistoryNeeds(checklistSpecWithDefinition(), [row], factsMap, asOf)).toEqual([1]);
+  });
+
+  it("skips a company with no snapshot yet", () => {
+    expect(
+      planCompanyHistoryNeeds(checklistSpecWithDefinition(), [row], new Map(), asOf),
+    ).toEqual([]);
+  });
+
+  it("skips a company that fails the categorical parts (no history could change that)", () => {
+    const factsMap = new Map([
+      [1, facts({ acquisitionStatus: "acquired", providerCompanyId: 1 })],
+    ]);
+    expect(
+      planCompanyHistoryNeeds(checklistSpecWithDefinition(), [row], factsMap, asOf),
+    ).toEqual([]);
+  });
+
+  it("skips a stint shorter than six months", () => {
+    const shortRow = {
+      profileJson: {
+        currentEmployment: [
+          {
+            companyId: 1,
+            employerName: "Acme",
+            endDate: null,
+            startDate: { precision: "day", value: "2025-11-01" },
+            title: "Engineer",
+          },
+        ],
+      },
+    };
+    const factsMap = new Map([[1, facts({ providerCompanyId: 1 })]]);
+    expect(
+      planCompanyHistoryNeeds(checklistSpecWithDefinition(), [shortRow], factsMap, asOf),
+    ).toEqual([]);
+  });
+
+  it("returns nothing when every definition is measured today", () => {
+    const spec = checklistSpecWithDefinition({
+      definitions: [
+        {
+          id: "high-growth",
+          kind: "company_class",
+          name: "High-growth",
+          predicate: {
+            foundedAfter: null,
+            measured: "today",
+            minHeadcountGrowthPctPerYear: 20,
+            minTotalRaisedUsd: 0,
+            notAcquired: true,
+            notPublic: true,
+          },
+        },
+      ],
+    });
+    const factsMap = new Map([[1, facts({ providerCompanyId: 1 })]]);
+    expect(planCompanyHistoryNeeds(spec, [row], factsMap, asOf)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// `ensureCompanyFacts`
+// ---------------------------------------------------------------------------
+
+function fakeClock(startMs: number) {
+  let now = startMs;
+  return {
+    now: () => new Date(now),
+    sleep: async (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+function fakeStore(
+  initial: ReadonlyMap<number, CompanyFactsView> = new Map(),
+  admit: CompanyFactsStorePort["admit"] = async () => ({ outcome: "admitted" as const }),
+): CompanyFactsStorePort & {
+  cache: Map<number, CompanyFactsView>;
+  snapshotCalls: number;
+  historyCalls: number;
+} {
+  const cache = new Map(initial);
+  return {
+    admit,
+    cache,
+    historyCalls: 0,
+    loadCompanyFacts: async (ids) => {
+      const result = new Map<number, CompanyFactsView>();
+      for (const id of ids) {
+        const value = cache.get(id);
+        if (value !== undefined) result.set(id, value);
+      }
+      return result;
+    },
+    async recordHistory(params) {
+      const existing = cache.get(params.companyId) ?? facts({ providerCompanyId: params.companyId });
+      cache.set(params.companyId, {
+        ...existing,
+        history: params.write?.history ?? existing.history,
+        historyStatus: params.status,
+      });
+      this.historyCalls += 1;
+    },
+    async recordSnapshots(params) {
+      for (const snapshot of params.snapshots) {
+        const existing = cache.get(snapshot.providerCompanyId);
+        cache.set(snapshot.providerCompanyId, {
+          ...(existing ?? facts({ providerCompanyId: snapshot.providerCompanyId })),
+          ...snapshot,
+          snapshotObservedAt: "2026-01-01T00:00:00.000Z",
+        });
+      }
+      this.snapshotCalls += 1;
+    },
+    async reserveHistory(params) {
+      const outcomes = new Map<number, "fresh" | "pending_elsewhere" | "reserve">();
+      for (const id of params.companyIds) {
+        const existing = cache.get(id);
+        outcomes.set(
+          id,
+          existing?.historyStatus === "complete" ? "fresh" : "reserve",
+        );
+      }
+      return outcomes;
+    },
+    async reserveSnapshots(params) {
+      const outcomes = new Map<number, "fresh" | "pending_elsewhere" | "reserve">();
+      for (const id of params.companyIds) {
+        outcomes.set(id, cache.has(id) ? "fresh" : "reserve");
+      }
+      return outcomes;
+    },
+    snapshotCalls: 0,
+  };
+}
+
+function fakeProvider(
+  snapshots: readonly CompanySnapshotWrite[],
+  history: readonly CompanyHistoryWrite[] = [],
+): CompanyFactsProviderPort & { enrichCalls: number; searchCalls: number } {
+  const port = {
+    enrichCalls: 0,
+    async enrich(companyIds: readonly number[]) {
+      port.enrichCalls += 1;
+      return {
+        creditsUsedMilli: companyIds.length * 2_000,
+        results: history.filter((row) => companyIds.includes(row.providerCompanyId)),
+      };
+    },
+    async searchByIds(companyIds: readonly number[]) {
+      port.searchCalls += 1;
+      return {
+        creditsUsedMilli: companyIds.length * 30,
+        results: snapshots.filter((row) => companyIds.includes(row.providerCompanyId)),
+      };
+    },
+    searchCalls: 0,
+  };
+  return port;
+}
+
+describe("ensureCompanyFacts", () => {
+  it("fetches a snapshot for every distinct company on the first run", async () => {
+    const store = fakeStore();
+    const provider = fakeProvider([
+      {
+        acquisitionStatus: null,
+        growthPctTwelveMonthToday: 10,
+        ipoOn: null,
+        providerCompanyId: 1,
+        totalInvestmentUsd: null,
+        yearFounded: 2018,
+      },
+      {
+        acquisitionStatus: null,
+        growthPctTwelveMonthToday: 15,
+        ipoOn: null,
+        providerCompanyId: 2,
+        totalInvestmentUsd: null,
+        yearFounded: 2019,
+      },
+    ]);
+
+    const result = await ensureCompanyFacts({
+      claimToken: "token",
+      clock: fakeClock(0),
+      companyIds: [1, 2],
+      deadline: new Date(60_000),
+      jobId: "job",
+      planHistory: () => [],
+      provider,
+      runId: "run",
+      store,
+    });
+
+    expect(result.snapshotCalls).toBe(1);
+    expect(result.facts.size).toBe(2);
+    expect(result.facts.get(1)?.growthPctTwelveMonthToday).toBe(10);
+    expect(result.companyCreditsUsedMilli).toBe(2 * 30);
+    expect(provider.searchCalls).toBe(1);
+  });
+
+  it("a second run over the same employers makes zero provider calls", async () => {
+    const store = fakeStore(
+      new Map([
+        [1, facts({ providerCompanyId: 1, snapshotObservedAt: "2026-01-01T00:00:00.000Z" })],
+      ]),
+    );
+    const provider = fakeProvider([]);
+
+    const result = await ensureCompanyFacts({
+      claimToken: "token",
+      clock: fakeClock(0),
+      companyIds: [1],
+      deadline: new Date(60_000),
+      jobId: "job",
+      planHistory: () => [],
+      provider,
+      runId: "run",
+      store,
+    });
+
+    expect(result.snapshotCalls).toBe(0);
+    expect(provider.searchCalls).toBe(0);
+    expect(result.facts.get(1)).toBeDefined();
+  });
+
+  it("fetches history only for the ids planHistory names, after snapshots are loaded", async () => {
+    const store = fakeStore();
+    const provider = fakeProvider(
+      [
+        {
+          acquisitionStatus: null,
+          growthPctTwelveMonthToday: null,
+          ipoOn: null,
+          providerCompanyId: 1,
+          totalInvestmentUsd: null,
+          yearFounded: 2018,
+        },
+      ],
+      [
+        {
+          history: [
+            { headcount: 100, observedOn: "2024-01-01" },
+            { headcount: 150, observedOn: "2026-01-01" },
+          ],
+          providerCompanyId: 1,
+          rounds: [],
+        },
+      ],
+    );
+
+    let plannedWith: readonly number[] = [];
+    const result = await ensureCompanyFacts({
+      claimToken: "token",
+      clock: fakeClock(0),
+      companyIds: [1],
+      deadline: new Date(60_000),
+      jobId: "job",
+      planHistory: (factsMap) => {
+        plannedWith = [...factsMap.keys()];
+        return [1];
+      },
+      provider,
+      runId: "run",
+      store,
+    });
+
+    expect(plannedWith).toEqual([1]);
+    expect(result.historyCalls).toBe(1);
+    expect(result.facts.get(1)?.history).toHaveLength(2);
+    expect(result.companyCreditsUsedMilli).toBe(30 + 2_000);
+  });
+
+  it("stops without failing when the deadline has already passed", async () => {
+    const store = fakeStore();
+    const provider = fakeProvider([]);
+
+    const result = await ensureCompanyFacts({
+      claimToken: "token",
+      clock: fakeClock(120_000),
+      companyIds: [1],
+      deadline: new Date(60_000),
+      jobId: "job",
+      planHistory: () => [],
+      provider,
+      runId: "run",
+      store,
+    });
+
+    expect(result.timedOut).toBe(true);
+    expect(result.snapshotCalls).toBe(0);
+  });
+
+  it("stops the phase without throwing when the gate reports credits exhausted", async () => {
+    const store = fakeStore(new Map(), async () => ({
+      outcome: "credits_exhausted" as const,
+    }));
+    const provider = fakeProvider([]);
+
+    const result = await ensureCompanyFacts({
+      claimToken: "token",
+      clock: fakeClock(0),
+      companyIds: [1],
+      deadline: new Date(60_000),
+      jobId: "job",
+      planHistory: () => [],
+      provider,
+      runId: "run",
+      store,
+    });
+
+    expect(result.snapshotCalls).toBe(0);
+    expect(result.timedOut).toBe(false);
+    expect(provider.searchCalls).toBe(0);
+  });
+});

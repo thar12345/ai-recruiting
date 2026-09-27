@@ -742,3 +742,486 @@ describe("evaluateSourcingChecklist -- rank order", () => {
     expect(byProviderRank.get(3)!.matchRank).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// S3 (PRO-302): company facts -- `employer_definition`, `employer_growth`,
+// `current_company_tenure_sweet_spot`, and the `or`/`and` combinator fix.
+// Candidates A-E reproduce `docs/plans/smart-sourcing-search.md` §10.2's
+// worked example (own synthetic headcount history engineered to hit its
+// exact illustrative percentages: Ramp +35%/yr over 27 months, Anrok +60%/yr
+// over 37 months -- comfortably above the >=50% clamp the illustrative
+// "~69%/yr" also clears -- and Daloopa +28%/yr over 52 months).
+// ---------------------------------------------------------------------------
+
+import type { CompanyFactsView } from "../src/sourcing-company-facts.ts";
+
+describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
+  const ROBINHOOD = 631432;
+  const PALANTIR = 900001;
+  const RAMP = 900002;
+  const RIPPLING = 900003;
+  const ANROK = 900004;
+  const DALOOPA = 900005;
+  const OTHER_CO = 900006;
+
+  const highGrowthDefinition = {
+    id: "high-growth",
+    kind: "company_class" as const,
+    name: "High-growth startup",
+    predicate: {
+      foundedAfter: null,
+      measured: "while_there" as const,
+      minHeadcountGrowthPctPerYear: 20,
+      minTotalRaisedUsd: 0,
+      notAcquired: true,
+      notPublic: true,
+    },
+  };
+
+  function companyFacts(
+    overrides: Partial<CompanyFactsView> = {},
+  ): CompanyFactsView {
+    return {
+      acquisitionStatus: null,
+      growthPctTwelveMonthToday: null,
+      history: [],
+      historyStatus: "none",
+      ipoOn: null,
+      providerCompanyId: 0,
+      snapshotObservedAt: "2025-12-01T00:00:00.000Z",
+      totalInvestmentUsd: null,
+      yearFounded: 2015,
+      ...overrides,
+    };
+  }
+
+  const employerOrDefinitionRequirement = requirement({
+    id: "employer-or-definition",
+    rule: {
+      kind: "group",
+      op: "or",
+      rules: [
+        {
+          companyIds: [ROBINHOOD, PALANTIR],
+          kind: "employer",
+          quantifier: "any",
+          values: ["Robinhood", "Palantir"],
+        },
+        {
+          definitionId: "high-growth",
+          kind: "employer_definition",
+          quantifier: "any",
+        },
+      ],
+    },
+  });
+  const minTenureRequirement = requirement({
+    id: "min-company-tenure",
+    rule: { kind: "company_tenure_months", max: null, min: 12 },
+  });
+  const maxTenureRequirement = requirement({
+    id: "max-company-tenure",
+    rule: { kind: "company_tenure_months", max: 48, min: null },
+  });
+
+  const namedCompanyPreference = {
+    companyIds: [ROBINHOOD, PALANTIR],
+    kind: "signal" as const,
+    max: null,
+    min: null,
+    signal: "named_company_experience" as const,
+    text: null,
+    values: ["Robinhood", "Palantir"],
+    weight: "high" as const,
+  };
+  const employerGrowthPreference = {
+    companyIds: null,
+    kind: "signal" as const,
+    max: null,
+    min: null,
+    signal: "employer_growth" as const,
+    text: null,
+    values: null,
+    weight: "medium" as const,
+  };
+  const tenureSweetSpotPreference = {
+    companyIds: null,
+    kind: "signal" as const,
+    max: null,
+    min: null,
+    signal: "current_company_tenure_sweet_spot" as const,
+    text: null,
+    values: null,
+    weight: "low" as const,
+  };
+
+  const workedExampleSpec: SourcingChecklistSpec = {
+    ...checklistSpec(
+      [
+        employerOrDefinitionRequirement,
+        minTenureRequirement,
+        maxTenureRequirement,
+      ],
+      [namedCompanyPreference, employerGrowthPreference, tenureSweetSpotPreference],
+    ),
+    definitions: [highGrowthDefinition],
+  };
+
+  function requirementEvidence(
+    result: ReturnType<typeof evaluateSourcingChecklist>[number],
+    id: string,
+  ) {
+    const evidence = result.checklistEvidence.requirements.find(
+      (item) => item.id === id,
+    );
+    if (evidence === undefined) throw new Error(`missing requirement ${id}`);
+    return evidence;
+  }
+
+  it("candidate A: Ramp (+35%/yr while there) OR named Robinhood -> Match, 92", () => {
+    const row = {
+      profileJson: profileJson({
+        currentEmployment: [
+          {
+            companyId: RAMP,
+            employerName: "Ramp",
+            endDate: null,
+            startDate: { precision: "day", value: "2023-10-01" },
+            title: "Senior Software Engineer",
+          },
+        ],
+        pastEmployment: [
+          {
+            companyId: ROBINHOOD,
+            employerName: "Robinhood",
+            endDate: { precision: "day", value: "2023-01-01" },
+            startDate: { precision: "day", value: "2020-01-01" },
+            title: "Software Engineer",
+          },
+        ],
+      }),
+      providerRank: 1,
+    };
+    const facts = new Map([
+      [
+        RAMP,
+        companyFacts({
+          history: [
+            { headcount: 1000, observedOn: "2023-10-01" },
+            { headcount: 1964, observedOn: "2026-01-01" },
+          ],
+          providerCompanyId: RAMP,
+        }),
+      ],
+    ]);
+
+    const [result] = evaluateSourcingChecklist(workedExampleSpec, [row], {
+      asOfDateUtc,
+      companyFacts: facts,
+    });
+
+    expect(result!.band).toBe("match");
+    expect(result!.checklistEvidence.closeness).toBe(1);
+    expect(result!.matchScore).toBeCloseTo(91.6667, 3);
+  });
+
+  it("candidate B: Rippling (+28%/yr measured today) with a Palantir internship -> Match, 65", () => {
+    const row = {
+      profileJson: profileJson({
+        currentEmployment: [
+          {
+            companyId: RIPPLING,
+            employerName: "Rippling",
+            endDate: null,
+            startDate: { precision: "day", value: "2024-05-01" },
+            title: "SWE II",
+          },
+        ],
+        pastEmployment: [
+          {
+            companyId: PALANTIR,
+            employerName: "Palantir",
+            endDate: { precision: "day", value: "2019-09-01" },
+            startDate: { precision: "day", value: "2019-06-01" },
+            title: "Software Engineering Intern",
+          },
+        ],
+      }),
+      providerRank: 2,
+    };
+    const facts = new Map([
+      [
+        RIPPLING,
+        companyFacts({
+          growthPctTwelveMonthToday: 28,
+          providerCompanyId: RIPPLING,
+        }),
+      ],
+    ]);
+
+    const [result] = evaluateSourcingChecklist(workedExampleSpec, [row], {
+      asOfDateUtc,
+      companyFacts: facts,
+    });
+
+    expect(result!.band).toBe("match");
+    expect(result!.matchScore).toBeCloseTo(65, 3);
+  });
+
+  it("candidate C: Anrok (+60%/yr while there, unnamed) -> Match, 50", () => {
+    const row = {
+      profileJson: profileJson({
+        currentEmployment: [
+          {
+            companyId: ANROK,
+            employerName: "Anrok",
+            endDate: null,
+            startDate: { precision: "day", value: "2022-12-01" },
+            title: "Staff Engineer",
+          },
+        ],
+      }),
+      providerRank: 3,
+    };
+    const facts = new Map([
+      [
+        ANROK,
+        companyFacts({
+          history: [
+            { headcount: 1000, observedOn: "2022-12-01" },
+            { headcount: 4260, observedOn: "2026-01-01" },
+          ],
+          providerCompanyId: ANROK,
+        }),
+      ],
+    ]);
+
+    const [result] = evaluateSourcingChecklist(workedExampleSpec, [row], {
+      asOfDateUtc,
+      companyFacts: facts,
+    });
+
+    expect(result!.band).toBe("match");
+    expect(result!.matchScore).toBeCloseTo(50, 3);
+    const evidence = requirementEvidence(result!, "employer-or-definition");
+    expect(evidence.evidence.growthMeasured).toBe("while_there");
+    expect(evidence.evidence.growthPctPerYear).toBe(60);
+  });
+
+  it("candidate D: Daloopa (+28%/yr while there), 52 months -> Near miss, ~17.78", () => {
+    const row = {
+      profileJson: profileJson({
+        currentEmployment: [
+          {
+            companyId: DALOOPA,
+            employerName: "Daloopa",
+            endDate: null,
+            startDate: { precision: "day", value: "2021-09-01" },
+            title: "Software Engineer",
+          },
+        ],
+      }),
+      providerRank: 4,
+    };
+    const facts = new Map([
+      [
+        DALOOPA,
+        companyFacts({
+          history: [
+            { headcount: 1000, observedOn: "2021-09-01" },
+            { headcount: 2915, observedOn: "2026-01-01" },
+          ],
+          providerCompanyId: DALOOPA,
+        }),
+      ],
+    ]);
+
+    const [result] = evaluateSourcingChecklist(workedExampleSpec, [row], {
+      asOfDateUtc,
+      companyFacts: facts,
+    });
+
+    expect(result!.band).toBe("near_miss");
+    const closeness = result!.checklistEvidence.closeness;
+    expect(closeness).toBeCloseTo(0.6667, 3);
+    expect(result!.matchScore).toBeCloseTo(26.6667, 3);
+    expect(result!.matchScore! * closeness).toBeCloseTo(17.78, 1);
+
+    const tenureEvidence = requirementEvidence(result!, "max-company-tenure");
+    expect(tenureEvidence.status).toBe("near");
+  });
+
+  it("candidate E: 72 months at the current company -> Hidden", () => {
+    const row = {
+      profileJson: profileJson({
+        currentEmployment: [
+          {
+            companyId: OTHER_CO,
+            employerName: "Other Co",
+            endDate: null,
+            startDate: { precision: "day", value: "2020-01-01" },
+            title: "Software Engineer",
+          },
+        ],
+      }),
+      providerRank: 5,
+    };
+    const facts = new Map([
+      [
+        OTHER_CO,
+        companyFacts({
+          growthPctTwelveMonthToday: 25,
+          providerCompanyId: OTHER_CO,
+        }),
+      ],
+    ]);
+
+    const [result] = evaluateSourcingChecklist(workedExampleSpec, [row], {
+      asOfDateUtc,
+      companyFacts: facts,
+    });
+
+    expect(result!.band).toBe("hidden");
+    expect(result!.matchRank).toBeNull();
+    const tenureEvidence = requirementEvidence(result!, "max-company-tenure");
+    expect(tenureEvidence.status).toBe("fail");
+    expect(tenureEvidence.closeness).toBe(0);
+  });
+
+  it("measured-today fallback: a stint predating usable history reads 'today', not 'while there' (S3-3)", () => {
+    const spec = checklistSpec([
+      requirement({
+        id: "high-growth-any",
+        rule: {
+          definitionId: "high-growth",
+          kind: "employer_definition",
+          quantifier: "any",
+        },
+      }),
+    ]);
+    const specWithDefinition: SourcingChecklistSpec = {
+      ...spec,
+      definitions: [highGrowthDefinition],
+    };
+    const row = {
+      profileJson: profileJson({
+        pastEmployment: [
+          {
+            companyId: PALANTIR,
+            employerName: "Palantir",
+            endDate: { precision: "day", value: "2019-09-01" },
+            startDate: { precision: "day", value: "2019-06-01" },
+            title: "Software Engineering Intern",
+          },
+        ],
+      }),
+      providerRank: 1,
+    };
+    // The company's history simply does not reach back to 2019 -- exactly
+    // the S3-3 cap/time-budget fallback shape, indistinguishable at this
+    // pure layer from "history was never fetched for this stint's window".
+    const facts = new Map([
+      [
+        PALANTIR,
+        companyFacts({
+          growthPctTwelveMonthToday: 22,
+          history: [{ headcount: 5000, observedOn: "2025-01-01" }],
+          providerCompanyId: PALANTIR,
+        }),
+      ],
+    ]);
+
+    const [result] = evaluateSourcingChecklist(specWithDefinition, [row], {
+      asOfDateUtc,
+      companyFacts: facts,
+    });
+
+    const evidence = requirementEvidence(result!, "high-growth-any");
+    expect(evidence.evidence.growthMeasured).toBe("today");
+    expect(evidence.evidence.growthPctPerYear).toBe(22);
+    expect(evidence.status).toBe("pass");
+  });
+
+  it("categorical short-circuit needs no history: an acquired company fails without reading growth", () => {
+    const spec = checklistSpec([
+      requirement({
+        id: "high-growth-any",
+        rule: {
+          definitionId: "high-growth",
+          kind: "employer_definition",
+          quantifier: "any",
+        },
+      }),
+    ]);
+    const specWithDefinition: SourcingChecklistSpec = {
+      ...spec,
+      definitions: [highGrowthDefinition],
+    };
+    const row = {
+      profileJson: profileJson({
+        currentEmployment: [
+          {
+            companyId: RAMP,
+            employerName: "Ramp",
+            endDate: null,
+            startDate: { precision: "day", value: "2023-10-01" },
+            title: "Software Engineer",
+          },
+        ],
+      }),
+      providerRank: 1,
+    };
+    const facts = new Map([
+      [
+        RAMP,
+        companyFacts({
+          acquisitionStatus: "acquired",
+          providerCompanyId: RAMP,
+        }),
+      ],
+    ]);
+
+    const [result] = evaluateSourcingChecklist(specWithDefinition, [row], {
+      asOfDateUtc,
+      companyFacts: facts,
+    });
+
+    const evidence = requirementEvidence(result!, "high-growth-any");
+    expect(evidence.status).toBe("fail");
+    expect(evidence.evidence.growthPctPerYear).toBeNull();
+    expect(evidence.evidence.growthMeasured).toBeNull();
+  });
+
+  it("or/and fix: a passing named-employer branch outweighs an unresolved definition sibling (was forced unverified pre-S3)", () => {
+    const spec = checklistSpec([employerOrDefinitionRequirement]);
+    const specWithDefinition: SourcingChecklistSpec = {
+      ...spec,
+      definitions: [highGrowthDefinition],
+    };
+    const row = {
+      profileJson: profileJson({
+        currentEmployment: [
+          {
+            companyId: ROBINHOOD,
+            employerName: "Robinhood",
+            endDate: null,
+            startDate: { precision: "day", value: "2024-01-01" },
+            title: "Software Engineer",
+          },
+        ],
+      }),
+      providerRank: 1,
+    };
+    // No facts entry at all for Robinhood: the `employer_definition` branch
+    // is genuinely unresolved (no snapshot), while the named-employer branch
+    // still passes outright.
+    const [result] = evaluateSourcingChecklist(specWithDefinition, [row], {
+      asOfDateUtc,
+      companyFacts: new Map(),
+    });
+
+    const evidence = requirementEvidence(result!, "employer-or-definition");
+    expect(evidence.status).toBe("pass");
+    expect(evidence.closeness).toBe(1);
+  });
+});

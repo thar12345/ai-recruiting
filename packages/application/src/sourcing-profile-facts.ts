@@ -209,12 +209,25 @@ export function isPromotionTransition(
 // ---------------------------------------------------------------------------
 
 export type SourcingEmployerStint = Readonly<{
+  /** The provider company id shared by this stint's entries, when any entry
+   * carries one (S3, PRO-302: the key `planCompanyHistoryNeeds` and the
+   * `employer_definition` evaluator use to look up cached company facts). */
+  companyId: number | null;
+  /** A representative employer name for this stint, when any entry carries
+   * one (S3, PRO-302: display evidence when no `companyId` is known). */
+  employerName: string | null;
   /** Null when no entry in the group carries a known start date. */
   earliestStart: PartialCalendarDate | null;
   isCurrent: boolean;
   /** Whole-company tenure in months, tightest (minimum) bound. Null when
    * `earliestStart` is null. */
   knownSpanMonths: number | null;
+  /** The latest known end date among this stint's entries, or `null` for a
+   * still-ongoing stint or one with no dated end at all (S3, PRO-302: the
+   * anchor `growthWhileThere` measures a past stint's ending growth point
+   * against). Already computed while folding entries below; stored here so
+   * `sourcing-company-facts.ts` does not have to re-derive it. */
+  latestEnd: PartialCalendarDate | null;
   promotions: number;
 }>;
 
@@ -282,34 +295,42 @@ export function buildEmployerStints(
     }
 
     let knownSpanMonths: number | null = null;
-    if (earliestStart !== null) {
-      const stillOngoing = group.entries.some(
-        (entry) => entry.endDate === null,
-      );
-      if (stillOngoing) {
-        knownSpanMonths = monthsBetween(earliestStart, asOf);
-      } else {
-        let latestEnd: PartialCalendarDate | null = null;
-        for (const entry of group.entries) {
-          if (entry.endDate === null) continue;
-          latestEnd =
-            latestEnd === null
-              ? entry.endDate
-              : earlierDate(entry.endDate, latestEnd) === entry.endDate
-                ? latestEnd
-                : entry.endDate;
-        }
-        knownSpanMonths =
-          latestEnd === null ? null : monthsBetween(earliestStart, latestEnd);
+    let latestEnd: PartialCalendarDate | null = null;
+    const stillOngoing = group.entries.some((entry) => entry.endDate === null);
+    if (!stillOngoing) {
+      for (const entry of group.entries) {
+        if (entry.endDate === null) continue;
+        latestEnd =
+          latestEnd === null
+            ? entry.endDate
+            : earlierDate(entry.endDate, latestEnd) === entry.endDate
+              ? latestEnd
+              : entry.endDate;
       }
     }
+    if (earliestStart !== null) {
+      knownSpanMonths = stillOngoing
+        ? monthsBetween(earliestStart, asOf)
+        : latestEnd === null
+          ? null
+          : monthsBetween(earliestStart, latestEnd);
+    }
+
+    const companyId =
+      sorted.find((entry) => entry.companyId !== null)?.companyId ?? null;
+    const employerName =
+      sorted.find((entry) => entry.employerName !== null)?.employerName ??
+      null;
 
     stints.push(
       Object.freeze({
+        companyId,
         earliestStart,
+        employerName,
         isCurrent: group.hasCurrent,
         knownSpanMonths:
           knownSpanMonths === null ? null : Math.max(0, knownSpanMonths),
+        latestEnd: stillOngoing ? null : latestEnd,
         promotions,
       }),
     );
