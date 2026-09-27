@@ -193,6 +193,7 @@ describe("loadSourcingWorkspace", () => {
   it("loads a failed run whose persisted scoring is incomplete", async () => {
     const latestRun = Object.freeze({
       batchSize: 100,
+      companyCreditsUsedMilli: 0,
       completedAt: new Date("2026-09-23T09:10:00.000Z"),
       createdAt: new Date("2026-09-23T09:05:00.000Z"),
       creditCapMilli: null,
@@ -243,6 +244,7 @@ describe("loadSourcingWorkspace", () => {
               loadedResult(specWithTwoTitles, {
                 latestRun: Object.freeze({
                   batchSize: 100,
+                  companyCreditsUsedMilli: 0,
                   completedAt: new Date("2026-09-23T09:10:00.000Z"),
                   createdAt: new Date("2026-09-23T09:05:00.000Z"),
                   creditCapMilli: null,

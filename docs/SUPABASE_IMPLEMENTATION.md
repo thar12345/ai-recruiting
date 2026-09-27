@@ -430,15 +430,25 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260927130000`. The worker and web runtime
-minimums, and the database compatibility floor, are all `20260927130000`,
-because the prompt-v10 revision (S3, PRO-302) bumps `claim_sourcing_chat_turn`'s
-own returned `schema_version` from 3 to 4 for the definitions envelope,
-patching `request_sourcing_chat_turn` and `complete_sourcing_chat_turn` in
-place the same way -- the worker's own repository adapter refuses any other
-value, so an older build reading a schema_version-4 claim, or a newer build
-reading a schema_version-3 one, fails readiness rather than misparsing the
-envelope. Before that, the combined checked head was `20260927120000`,
+The combined checked head is `20260927140000`. The worker and web runtime
+minimums, and the database compatibility floor, are all `20260927140000`,
+because the scan credit-cap/visibility revision (S3 follow-up, PRO-302) widens
+`load_sourcing_workspace`'s `latest_run_json` with a new `companyCreditsUsedMilli`
+key -- the web repository adapter's `hasExactKeys` check refuses any row with
+an unexpected key, so an older build reading a row carrying that new key fails
+readiness rather than silently dropping it. `claim_sourcing_run_page`'s
+credit-cap comparison is widened in the same migration to include
+`company_credits_used_milli` alongside the people-search total, but that
+change is worker-internal and does not by itself require a floor bump; the
+floor moves because of the `load_sourcing_workspace` key. Before that, the
+combined checked head was `20260927130000`, because the prompt-v10 revision
+(S3, PRO-302) bumps `claim_sourcing_chat_turn`'s own returned `schema_version`
+from 3 to 4 for the definitions envelope, patching `request_sourcing_chat_turn`
+and `complete_sourcing_chat_turn` in place the same way -- the worker's own
+repository adapter refuses any other value, so an older build reading a
+schema_version-4 claim, or a newer build reading a schema_version-3 one, fails
+readiness rather than misparsing the envelope. Before that, the combined
+checked head was `20260927120000`,
 because the company-facts revision (S3, PRO-302) adds `app.company_facts` /
 `app.company_headcount_history` / `app.company_funding_rounds`, five
 worker-only doors, a widened Crust pacing gate endpoint set, a

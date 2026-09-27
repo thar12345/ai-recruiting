@@ -108,6 +108,7 @@ export type SourcingRunSummarySnapshot = Readonly<{
   hiddenCount: number | null;
   poolTotalCount: number | null;
   creditsUsedMilli: number | null;
+  companyCreditsUsedMilli: number;
   creditCapMilli: number | null;
   creditsKnown: boolean;
   stopReason: SourcingScanStopReason | null;
@@ -167,6 +168,7 @@ export type SourcingWorkspacePortLatestRun = Readonly<{
   hiddenCount: number | null;
   poolTotalCount: number | null;
   creditsUsedMilli: number | null;
+  companyCreditsUsedMilli: number;
   creditCapMilli: number | null;
   creditsKnown: boolean;
   stopReason: string | null;
@@ -449,6 +451,7 @@ function toLatestRunSnapshot(
     batchSize: latestRun.batchSize,
     completedAt: latestRun.completedAt,
     createdAt: latestRun.createdAt,
+    companyCreditsUsedMilli: latestRun.companyCreditsUsedMilli,
     creditCapMilli: latestRun.creditCapMilli,
     creditsKnown: latestRun.creditsKnown,
     creditsUsedMilli: latestRun.creditsUsedMilli,

@@ -270,14 +270,23 @@ function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
         });
       }
       return t("run.scanCompleted", {
+        companyCreditsDisplay: (run.companyCreditsUsedMilli / 1000).toFixed(1),
         creditsDisplay:
           run.creditsUsedMilli === null
             ? ""
-            : (run.creditsUsedMilli / 1000).toFixed(1),
+            : (
+                (run.creditsUsedMilli + run.companyCreditsUsedMilli) /
+                1000
+              ).toFixed(1),
         creditsKnown: run.creditsKnown ? "true" : "false",
+        hasCompanyCredits: run.companyCreditsUsedMilli > 0 ? "true" : "false",
         hasPool: run.poolTotalCount === null ? "false" : "true",
         matchCount: run.matchCount ?? 0,
         nearMissCount: run.nearMissCount ?? 0,
+        peopleCreditsDisplay:
+          run.creditsUsedMilli === null
+            ? ""
+            : (run.creditsUsedMilli / 1000).toFixed(1),
         poolTotalCount: run.poolTotalCount ?? 0,
         scannedCount: run.scannedCount ?? 0,
         stopReasonText: stopReasonText(t, run.stopReason),

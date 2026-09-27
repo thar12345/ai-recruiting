@@ -79,6 +79,7 @@ const latestRunKeys = Object.freeze([
   "hiddenCount",
   "poolTotalCount",
   "creditsUsedMilli",
+  "companyCreditsUsedMilli",
   "creditCapMilli",
   "creditsKnown",
   "stopReason",
@@ -335,6 +336,11 @@ function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
     creditCapMilli: readNullableInteger(
       value.creditCapMilli,
       1,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    companyCreditsUsedMilli: readInteger(
+      value.companyCreditsUsedMilli,
+      0,
       Number.MAX_SAFE_INTEGER,
     ),
     creditsKnown: readBoolean(value.creditsKnown),

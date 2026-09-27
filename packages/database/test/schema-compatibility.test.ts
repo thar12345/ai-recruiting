@@ -85,10 +85,10 @@ describe("schema compatibility", () => {
     // `matchCount`, `nearMissCount`, `hiddenCount`) -- the worker's and web's
     // own repository adapters always call the widened forms, so both runtime
     // minimums and the checked head all raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20260927130000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260927130000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260927130000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260927130000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260927140000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260927140000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260927140000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260927140000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

@@ -211,6 +211,7 @@ export type SourcingRunSummaryView = Readonly<{
   hiddenCount: number | null;
   poolTotalCount: number | null;
   creditsUsedMilli: number | null;
+  companyCreditsUsedMilli: number;
   creditCapMilli: number | null;
   creditsKnown: boolean;
   stopReason: SourcingRunSummarySnapshot["stopReason"];
@@ -316,6 +317,7 @@ function toRunSummaryView(
     batchSize: run.batchSize,
     completedAt: run.completedAt?.toISOString() ?? null,
     createdAt: run.createdAt.toISOString(),
+    companyCreditsUsedMilli: run.companyCreditsUsedMilli,
     creditCapMilli: run.creditCapMilli,
     creditsKnown: run.creditsKnown,
     creditsUsedMilli: run.creditsUsedMilli,

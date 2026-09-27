@@ -569,6 +569,7 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: null,
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
             creditCapMilli: null,
             creditsKnown: false,
             creditsUsedMilli: null,
@@ -608,6 +609,7 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: null,
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
             creditCapMilli: null,
             creditsKnown: false,
             creditsUsedMilli: null,
@@ -648,6 +650,7 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: "provider_timeout",
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
             creditCapMilli: null,
             creditsKnown: false,
             creditsUsedMilli: null,
@@ -688,6 +691,7 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-23T09:05:00.000Z",
             failureCode: "sourcing_scoring_incomplete",
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
             creditCapMilli: null,
             creditsKnown: false,
             creditsUsedMilli: null,
@@ -729,6 +733,7 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: "an_unrecognised_code",
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
             creditCapMilli: null,
             creditsKnown: false,
             creditsUsedMilli: null,
@@ -784,6 +789,7 @@ describe("SourcingControls Run", () => {
             batchSize: 100,
             completedAt: null,
             createdAt: "2026-09-26T09:05:00.000Z",
+            companyCreditsUsedMilli: 0,
             creditCapMilli: 30000,
             creditsKnown: true,
             creditsUsedMilli: 1500,
@@ -825,6 +831,7 @@ describe("SourcingControls Run", () => {
             batchSize: 100,
             completedAt: "2026-09-26T09:10:00.000Z",
             createdAt: "2026-09-26T09:05:00.000Z",
+            companyCreditsUsedMilli: 0,
             creditCapMilli: 30000,
             creditsKnown: true,
             creditsUsedMilli: 4500,
@@ -855,6 +862,49 @@ describe("SourcingControls Run", () => {
     ).toBeInTheDocument();
   });
 
+  it("splits credits into people and company spend once a company-facts definition has been priced (PRO-302 S3)", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: "2026-09-26T09:10:00.000Z",
+            createdAt: "2026-09-26T09:05:00.000Z",
+            companyCreditsUsedMilli: 1500,
+            creditCapMilli: 30000,
+            creditsKnown: true,
+            creditsUsedMilli: 4500,
+            failureCode: null,
+            hiddenCount: 2,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 50,
+            nearMissCount: 10,
+            netNewCount: 0,
+            pageCount: 3,
+            poolTotalCount: 300,
+            requestedMatchCount: 50,
+            requirementPassCounts: [],
+            returnedCount: 300,
+            runNumber: 1,
+            scannedCount: 300,
+            status: "completed" as const,
+            stopReason: "target_reached" as const,
+            strategyVersionId: versionId,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scanned 300 of 300 · 50 matches, 10 near misses · 6.0 credits (4.5 people + 1.5 company) · stopped: reached the requested match count",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("names an unknown credit spend rather than a fabricated zero", () => {
     renderWithIntl(
       <SourcingControls
@@ -867,6 +917,7 @@ describe("SourcingControls Run", () => {
             batchSize: 100,
             completedAt: "2026-09-26T09:10:00.000Z",
             createdAt: "2026-09-26T09:05:00.000Z",
+            companyCreditsUsedMilli: 0,
             creditCapMilli: 30000,
             creditsKnown: false,
             creditsUsedMilli: null,

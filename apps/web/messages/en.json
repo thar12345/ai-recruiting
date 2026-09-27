@@ -966,7 +966,7 @@
           },
           "matchesToFindLabel": "Matches to find",
           "scanRunning": "Scanning… scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches",
-          "scanCompleted": "Scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches, {nearMissCount, number} near misses · {creditsKnown, select, true {{creditsDisplay} credits} other {credits unknown}} · stopped: {stopReasonText}",
+          "scanCompleted": "Scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches, {nearMissCount, number} near misses · {creditsKnown, select, true {{creditsDisplay} credits{hasCompanyCredits, select, true { ({peopleCreditsDisplay} people + {companyCreditsDisplay} company)} other {}}} other {credits unknown}} · stopped: {stopReasonText}",
           "scanFailedPrefix": "Scanned {scannedCount, number} before the search failed. ",
           "stopReason": {
             "targetReached": "reached the requested match count",

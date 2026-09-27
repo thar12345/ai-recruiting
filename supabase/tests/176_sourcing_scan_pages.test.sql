@@ -6,7 +6,7 @@
 -- stop reasons (page cap, credit cap).
 begin;
 
-select plan(46);
+select plan(49);
 
 select ok(
   exists (
@@ -653,6 +653,77 @@ select is(
   (:'workspace_latest_run_json'::jsonb ->> 'stopReason'),
   'credit_cap',
   'the workspace reports the newest run''s own stop reason'
+);
+
+-- ---------------------------------------------------------------------------
+-- PRO-302 S3 follow-up: the credit cap comparison includes company-facts
+-- spend, not only the people-search total, and load_sourcing_workspace
+-- exposes that spend for the Run card. One already-persisted page carries a
+-- modest people-search cost that alone would leave headroom under the cap;
+-- the run's own company_credits_used_milli (as `record_company_credits_used`
+-- would have accumulated it) pushes the running total over the cap by
+-- itself.
+-- ---------------------------------------------------------------------------
+
+select outcome, run_id, job_id
+from private.request_sourcing_run(
+  '00000000-0000-4000-8000-000000017602', '00000000-0000-4000-8000-000000017601',
+  '00000000-0000-4000-8000-000000017604', '00000000-0000-4000-8000-000000017608',
+  0, 100, null, 'r-scan-company-credit-cap', pg_catalog.gen_random_uuid(),
+  200, 65000
+) \gset company_credit_request_
+
+update app.sourcing_runs
+set status = 'running'::app.run_status, started_at = pg_catalog.transaction_timestamp(),
+  credits_used_milli = 3000, company_credits_used_milli = 60000
+where id = :'company_credit_request_run_id'::uuid;
+
+update app.job_runs
+set status = 'processing'::app.work_status,
+  started_at = pg_catalog.transaction_timestamp(),
+  claim_token = pg_catalog.gen_random_uuid(),
+  lease_expires_at = pg_catalog.transaction_timestamp() + interval '180 seconds'
+where id = :'company_credit_request_job_id'::uuid;
+
+insert into app.sourcing_run_pages (
+  sourcing_run_id, page_ordinal, status, settled_at, returned_count,
+  credits_used_milli, company_credits_used_milli, cursor_out, cursor_state
+) values (
+  :'company_credit_request_run_id'::uuid, 1, 'persisted',
+  pg_catalog.transaction_timestamp(), 100, 3000, 60000, 'cursor-1', 'more_available'
+);
+
+select outcome, stop_reason, claim_token
+from private.claim_sourcing_run_page(:'company_credit_request_job_id'::uuid, 2)
+\gset company_credit_cap_
+
+select is(
+  :'company_credit_cap_outcome'::text || ':' || :'company_credit_cap_stop_reason'::text,
+  'stop:credit_cap',
+  'company-facts spend alone pushes a run over its credit cap even though the people-search total and next page''s price estimate stay well under it'
+);
+
+select outcome
+from private.complete_sourcing_run(
+  :'company_credit_request_job_id'::uuid, :'company_credit_cap_claim_token'::uuid, 0, 0,
+  null, 'credit_cap'
+) \gset company_credit_complete_
+
+select is(
+  :'company_credit_complete_outcome'::text, 'completed',
+  'the company-credit-cap run completes cleanly, freeing the Role for the next request'
+);
+
+select latest_run_json
+from private.load_sourcing_workspace(
+  '00000000-0000-4000-8000-000000017602', '00000000-0000-4000-8000-000000017601',
+  '00000000-0000-4000-8000-000000017604'
+) \gset company_credit_workspace_
+
+select is(
+  (:'company_credit_workspace_latest_run_json'::jsonb ->> 'companyCreditsUsedMilli'),
+  '60000',
+  'load_sourcing_workspace exposes the run''s accumulated company-facts credit spend'
 );
 
 -- ---------------------------------------------------------------------------
