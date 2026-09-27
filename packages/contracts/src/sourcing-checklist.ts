@@ -39,6 +39,10 @@ const maximumAllowanceMonths = 120;
 const maximumNotesLength = 500;
 const maximumNotesCount = 20;
 const maximumEvidenceBytes = 16_384;
+const maximumDefinitionNameLength = 80;
+const maximumDefinitions = 6;
+const maximumHeadcountGrowthPctPerYear = 500;
+const defaultEmployerDefinitionAllowanceMin = 10;
 
 /**
  * The closed recall-safe pool fields (plan §"Contracts"): text titles,
@@ -110,6 +114,7 @@ const checklistRankingSchema = z
 export const sourcingChecklistRuleKinds = Object.freeze([
   "group",
   "employer",
+  "employer_definition",
   "role_tenure_months",
   "company_tenure_months",
   "promotion_count",
@@ -143,6 +148,18 @@ export const sourcingChecklistGroupOperators = Object.freeze([
 export type SourcingChecklistGroupOperator =
   (typeof sourcingChecklistGroupOperators)[number];
 
+/** Hoisted above the predicate schemas below because `employer_definition`
+ * (S3, PRO-302) needs it for its own `definitionId` field, before the
+ * requirement envelope that otherwise first introduced it. */
+const requirementIdSchema = z
+  .string()
+  .min(1)
+  .max(maximumRequirementIdLength)
+  .regex(
+    /^[a-z0-9]+(-[a-z0-9]+)*$/,
+    "A requirement id must be a stable, lowercase, hyphenated slug.",
+  );
+
 export interface SourcingChecklistGroupRule {
   kind: "group";
   op: SourcingChecklistGroupOperator;
@@ -154,6 +171,19 @@ export interface SourcingChecklistEmployerRule {
   quantifier: SourcingChecklistEmployerQuantifier;
   companyIds: readonly number[];
   values: readonly string[];
+}
+
+/**
+ * S3 (PRO-302): "worked at a company meeting this editable definition",
+ * evaluated against a person's employer *stints* (not a fixed company list)
+ * so the agent never has to guess who counts. `quantifier` selects which
+ * stints qualify exactly like `SourcingChecklistEmployerRule`'s own
+ * `current`/`past`/`any`.
+ */
+export interface SourcingChecklistEmployerDefinitionRule {
+  kind: "employer_definition";
+  quantifier: SourcingChecklistEmployerQuantifier;
+  definitionId: string;
 }
 
 export interface SourcingChecklistNumericRule {
@@ -181,6 +211,7 @@ export interface SourcingChecklistSchoolRule {
 
 export type SourcingChecklistPredicateRule =
   | SourcingChecklistEmployerRule
+  | SourcingChecklistEmployerDefinitionRule
   | SourcingChecklistNumericRule
   | SourcingChecklistPromotionCountRule
   | SourcingChecklistTitleHeldRule
@@ -219,6 +250,14 @@ const employerRuleSchema = z
       });
     }
   });
+
+const employerDefinitionRuleSchema = z
+  .object({
+    kind: z.literal("employer_definition"),
+    quantifier: z.enum(sourcingChecklistEmployerQuantifiers),
+    definitionId: requirementIdSchema,
+  })
+  .strict();
 
 function numericPredicateSchema<Kind extends string>(kind: Kind) {
   return z
@@ -272,6 +311,7 @@ const schoolRuleSchema = z
 
 const predicateRuleSchema = z.discriminatedUnion("kind", [
   employerRuleSchema,
+  employerDefinitionRuleSchema,
   roleTenureMonthsRuleSchema,
   companyTenureMonthsRuleSchema,
   promotionCountRuleSchema,
@@ -329,15 +369,6 @@ const sourcingChecklistOrigins = Object.freeze([
 export type SourcingChecklistRequirementOrigin =
   (typeof sourcingChecklistOrigins)[number];
 
-const requirementIdSchema = z
-  .string()
-  .min(1)
-  .max(maximumRequirementIdLength)
-  .regex(
-    /^[a-z0-9]+(-[a-z0-9]+)*$/,
-    "A requirement id must be a stable, lowercase, hyphenated slug.",
-  );
-
 const allowanceSchema = z
   .object({
     min: z.number().int().nonnegative().max(maximumAllowanceMonths).nullable(),
@@ -345,6 +376,93 @@ const allowanceSchema = z
   })
   .strict();
 export type SourcingChecklistAllowance = z.infer<typeof allowanceSchema>;
+
+/**
+ * S3 (PRO-302): a company-fact definition ("high-growth startups") the agent
+ * or a Member writes once and an `employer_definition` requirement applies
+ * to whichever employers actually appear in scanned profiles, rather than a
+ * guessed company list. `predicate` is a closed, structured shape so the
+ * Checklist card can render and edit it with inline fields (owner decision
+ * S3-2) instead of free text. Every categorical field is a hard 0/1 gate;
+ * `minHeadcountGrowthPctPerYear` is the one field with partial credit
+ * (`sourcingChecklistDefaultAllowance`'s `employer_definition` tolerance).
+ */
+export const sourcingChecklistDefinitionMeasured = Object.freeze([
+  "while_there",
+  "today",
+] as const);
+export type SourcingChecklistDefinitionMeasured =
+  (typeof sourcingChecklistDefinitionMeasured)[number];
+
+const companyClassPredicateSchema = z
+  .object({
+    notAcquired: z.boolean(),
+    notPublic: z.boolean(),
+    foundedAfter: z.number().int().nullable(),
+    minTotalRaisedUsd: z.number().int().nonnegative(),
+    minHeadcountGrowthPctPerYear: z
+      .number()
+      .int()
+      .min(0)
+      .max(maximumHeadcountGrowthPctPerYear),
+    measured: z.enum(sourcingChecklistDefinitionMeasured),
+  })
+  .strict();
+export type SourcingChecklistCompanyClassPredicate = z.infer<
+  typeof companyClassPredicateSchema
+>;
+
+export const sourcingChecklistDefinitionSchema = z
+  .object({
+    id: requirementIdSchema,
+    name: z.string().trim().min(1).max(maximumDefinitionNameLength),
+    kind: z.literal("company_class"),
+    predicate: companyClassPredicateSchema,
+  })
+  .strict();
+export type SourcingChecklistDefinition = z.infer<
+  typeof sourcingChecklistDefinitionSchema
+>;
+
+/**
+ * Visits every leaf predicate in a rule tree, descending through `group`
+ * nodes. Shared by the spec's own `definitionId` grounding/uniqueness check
+ * below and by `packages/application/src/sourcing-chat-tools.ts`'s three
+ * employer walkers (S3, PRO-302), so the tree-walking shape is written once.
+ */
+export function forEachSourcingChecklistPredicate(
+  rule: SourcingChecklistRule,
+  visit: (predicate: SourcingChecklistPredicateRule) => void,
+): void {
+  if (rule.kind === "group") {
+    rule.rules.forEach((child) =>
+      forEachSourcingChecklistPredicate(child, visit),
+    );
+    return;
+  }
+  visit(rule);
+}
+
+/**
+ * The unit a requirement's `allowance` is expressed in, driven by its rule's
+ * predicate kind (S3, PRO-302): every existing predicate tolerates months (or
+ * an exact count for `promotion_count`, still rendered "mo" today), while
+ * `employer_definition`'s allowance is growth-percentage-point tolerance.
+ * Descends into a group's first child exactly like
+ * `sourcingChecklistDefaultAllowance`, since a requirement's allowance is
+ * rendered once, not per nested predicate.
+ */
+export function sourcingChecklistAllowanceUnit(
+  rule: SourcingChecklistRule,
+): "months" | "points" {
+  if (rule.kind === "group") {
+    const first = rule.rules[0];
+    return first === undefined
+      ? "months"
+      : sourcingChecklistAllowanceUnit(first);
+  }
+  return rule.kind === "employer_definition" ? "points" : "months";
+}
 
 /**
  * `null` on either side of a requirement's stored `allowance` means "use the
@@ -372,6 +490,8 @@ export function sourcingChecklistDefaultAllowance(
     case "title_held":
     case "school":
       return { min: null, max: null };
+    case "employer_definition":
+      return { min: defaultEmployerDefinitionAllowanceMin, max: null };
     case "promotion_count":
       return {
         min: rule.min !== null ? 0 : null,
@@ -420,8 +540,11 @@ export const sourcingChecklistSpecSchema = z
     ranking: checklistRankingSchema,
     sort: z.enum(sourcingSearchSorts),
     requirements: z.array(requirementSchema).max(maximumChecklistRequirements),
-    // Reserved for S3's company-fact definitions; always empty in S1.
-    definitions: z.tuple([]),
+    // S3 (PRO-302): editable company-fact definitions an `employer_definition`
+    // requirement can reference; empty through S1/S2.
+    definitions: z
+      .array(sourcingChecklistDefinitionSchema)
+      .max(maximumDefinitions),
     notes: z
       .object({
         assumptions: z
@@ -445,6 +568,41 @@ export const sourcingChecklistSpecSchema = z
         });
       }
       seenIds.add(requirement.id);
+    });
+
+    const definitionIds = new Set<string>();
+    spec.definitions.forEach((definition, index) => {
+      if (definitionIds.has(definition.id)) {
+        context.addIssue({
+          code: "custom",
+          message: `Duplicate definition id "${definition.id}".`,
+          path: ["definitions", index, "id"],
+        });
+      }
+      definitionIds.add(definition.id);
+    });
+
+    spec.requirements.forEach((requirement, index) => {
+      let referencesDefinition = false;
+      forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+        if (predicate.kind !== "employer_definition") return;
+        referencesDefinition = true;
+        if (!definitionIds.has(predicate.definitionId)) {
+          context.addIssue({
+            code: "custom",
+            message: `Requirement "${requirement.id}" references unknown definition "${predicate.definitionId}".`,
+            path: ["requirements", index, "rule"],
+          });
+        }
+      });
+      if (referencesDefinition && requirement.allowance.max !== null) {
+        context.addIssue({
+          code: "custom",
+          message:
+            'An "employer_definition" requirement\'s allowance.max must be null.',
+          path: ["requirements", index, "allowance", "max"],
+        });
+      }
     });
   });
 
@@ -491,8 +649,10 @@ export type SourcingChecklistRequirementStatus =
 /** Data only -- no English -- so the UI renders the words from copy keys
  * rather than storing display strings. Every key is present (nullable)
  * regardless of which predicate produced the evidence, keeping the shape
- * closed rather than a per-kind union the UI would need to switch on. */
-const sourcingChecklistEvidenceDetailSchema = z
+ * closed rather than a per-kind union the UI would need to switch on. This
+ * is the S1 (pre-S3) shape, kept only so the reader union below can still
+ * accept a historical row; nothing writes it any more. */
+const sourcingChecklistEvidenceDetailV1Schema = z
   .object({
     employer: z.string().min(1).max(300).nullable(),
     months: z.number().int().nullable(),
@@ -500,9 +660,38 @@ const sourcingChecklistEvidenceDetailSchema = z
     truncated: z.boolean().nullable(),
   })
   .strict();
+
+/**
+ * S3 (PRO-302) evidence v2: adds the company-fact growth figure, whether it
+ * was measured while the person was there or today, and which definition (if
+ * any) decided the requirement -- what the Sourcing tab's `WhyChips` needs to
+ * render "measured while there" / "measured today" without a second read.
+ * `sourcingRunScoredRowSchema.checklistEvidence` (`sourcing-run.ts`) validates
+ * against this shape only; every fresh evaluation writes it.
+ */
+const sourcingChecklistEvidenceDetailSchema = z
+  .object({
+    employer: z.string().min(1).max(300).nullable(),
+    months: z.number().int().nullable(),
+    promotions: z.number().int().nonnegative().nullable(),
+    truncated: z.boolean().nullable(),
+    growthPctPerYear: z.number().nullable(),
+    growthMeasured: z.enum(sourcingChecklistDefinitionMeasured).nullable(),
+    definitionId: requirementIdSchema.nullable(),
+  })
+  .strict();
 export type SourcingChecklistEvidenceDetail = z.infer<
   typeof sourcingChecklistEvidenceDetailSchema
 >;
+
+const sourcingChecklistRequirementEvidenceV1Schema = z
+  .object({
+    id: requirementIdSchema,
+    status: z.enum(sourcingChecklistRequirementStatuses),
+    closeness: z.number().min(0).max(1).nullable(),
+    evidence: sourcingChecklistEvidenceDetailV1Schema,
+  })
+  .strict();
 
 const sourcingChecklistRequirementEvidenceSchema = z
   .object({
@@ -513,28 +702,64 @@ const sourcingChecklistRequirementEvidenceSchema = z
   })
   .strict();
 
-export const sourcingChecklistEvidenceSchema = z
+function checklistEvidenceByteLimitCheck(
+  evidence: unknown,
+  context: z.RefinementCtx,
+): void {
+  const byteLength = new TextEncoder().encode(JSON.stringify(evidence)).length;
+  if (byteLength > maximumEvidenceBytes) {
+    context.addIssue({
+      code: "custom",
+      message: `Checklist evidence must be at most ${String(maximumEvidenceBytes)} bytes.`,
+    });
+  }
+}
+
+const sourcingChecklistEvidenceV1Schema = z
   .object({
     schemaVersion: z.literal(1),
+    closeness: z.number().min(0).max(1),
+    requirements: z
+      .array(sourcingChecklistRequirementEvidenceV1Schema)
+      .max(maximumChecklistRequirements),
+  })
+  .strict()
+  .superRefine(checklistEvidenceByteLimitCheck);
+export type SourcingChecklistEvidenceV1 = z.infer<
+  typeof sourcingChecklistEvidenceV1Schema
+>;
+
+/** The current (S3) evidence envelope. `sourcingRunScoredRowSchema` writes
+ * this shape only; use this schema (not the reader union below) wherever
+ * fresh evidence is produced or validated. */
+export const sourcingChecklistEvidenceV2Schema = z
+  .object({
+    schemaVersion: z.literal(2),
     closeness: z.number().min(0).max(1),
     requirements: z
       .array(sourcingChecklistRequirementEvidenceSchema)
       .max(maximumChecklistRequirements),
   })
   .strict()
-  .superRefine((evidence, context) => {
-    const byteLength = new TextEncoder().encode(
-      JSON.stringify(evidence),
-    ).length;
-    if (byteLength > maximumEvidenceBytes) {
-      context.addIssue({
-        code: "custom",
-        message: `Checklist evidence must be at most ${String(maximumEvidenceBytes)} bytes.`,
-      });
-    }
-  });
-
+  .superRefine(checklistEvidenceByteLimitCheck);
 export type SourcingChecklistEvidence = z.infer<
+  typeof sourcingChecklistEvidenceV2Schema
+>;
+
+/**
+ * Reader union: accepts either a historical v1 row or a current v2 row,
+ * discriminated by `schemaVersion`. Nothing in this codebase writes v1
+ * evidence any more (see `sourcingChecklistEvidenceV2Schema` above);
+ * `packages/database/src/sourcing-run-repository.ts` is the one caller that
+ * may read an old row, and it upgrades it to the v2 shape (new fields null)
+ * at that single boundary so every other reader sees `SourcingChecklistEvidence`
+ * (v2) only.
+ */
+export const sourcingChecklistEvidenceSchema = z.discriminatedUnion(
+  "schemaVersion",
+  [sourcingChecklistEvidenceV1Schema, sourcingChecklistEvidenceV2Schema],
+);
+export type SourcingChecklistEvidenceEither = z.infer<
   typeof sourcingChecklistEvidenceSchema
 >;
 
@@ -610,6 +835,8 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
             "job_change_recency",
             "promoted_into_current_role",
             "named_company_experience",
+            "employer_growth",
+            "current_company_tenure_sweet_spot",
           ],
           type: ["string", "null"],
         },
@@ -660,6 +887,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
         kind: {
           enum: [
             "employer",
+            "employer_definition",
             "role_tenure_months",
             "company_tenure_months",
             "promotion_count",
@@ -671,6 +899,10 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
         },
         quantifier: {
           enum: ["any", "current", "past", null],
+          type: ["string", "null"],
+        },
+        definitionId: {
+          maxLength: maximumRequirementIdLength,
           type: ["string", "null"],
         },
         companyIds: {
@@ -690,12 +922,51 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
       required: [
         "kind",
         "quantifier",
+        "definitionId",
         "companyIds",
         "values",
         "scope",
         "min",
         "max",
       ],
+      type: "object",
+    },
+    checklistDefinition: {
+      additionalProperties: false,
+      properties: {
+        id: {
+          maxLength: maximumRequirementIdLength,
+          minLength: 1,
+          type: "string",
+        },
+        name: {
+          maxLength: maximumDefinitionNameLength,
+          minLength: 1,
+          type: "string",
+        },
+        kind: { const: "company_class", type: "string" },
+        predicate: {
+          additionalProperties: false,
+          properties: {
+            notAcquired: { type: "boolean" },
+            notPublic: { type: "boolean" },
+            foundedAfter: { type: ["integer", "null"] },
+            minTotalRaisedUsd: { type: "integer" },
+            minHeadcountGrowthPctPerYear: { type: "integer" },
+            measured: { enum: ["while_there", "today"], type: "string" },
+          },
+          required: [
+            "notAcquired",
+            "notPublic",
+            "foundedAfter",
+            "minTotalRaisedUsd",
+            "minHeadcountGrowthPctPerYear",
+            "measured",
+          ],
+          type: "object",
+        },
+      },
+      required: ["id", "name", "kind", "predicate"],
       type: "object",
     },
     checklistRequirement: {
@@ -732,7 +1003,11 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
   },
   additionalProperties: false,
   properties: {
-    definitions: { items: {}, maxItems: 0, type: "array" },
+    definitions: {
+      items: { $ref: "#/$defs/checklistDefinition" },
+      maxItems: maximumDefinitions,
+      type: "array",
+    },
     filters: {
       items: { $ref: "#/$defs/checklistFilter" },
       maxItems: maximumChecklistFilters,

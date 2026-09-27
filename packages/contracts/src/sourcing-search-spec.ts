@@ -33,6 +33,12 @@ export const sourcingSearchSignals = Object.freeze([
   // `signalsWithCompanyIds` below).
   "promoted_into_current_role",
   "named_company_experience",
+  // S3 (PRO-302): company-facts-backed preference signals. Both are
+  // parameterless; on the legacy (non-checklist) run path, which never fetches
+  // company facts, `sourcing-signal-scorer.ts` scores them `unknown` rather
+  // than refusing the criterion.
+  "employer_growth",
+  "current_company_tenure_sweet_spot",
 ] as const);
 export type SourcingSearchSignal = (typeof sourcingSearchSignals)[number];
 
