@@ -630,12 +630,17 @@ function readResultRow(value: unknown): SourcingRunResultRow {
     // S1 (PRO-300): a checklist row's tier is its band (1 for match, 2 for
     // near_miss), never the judgement/deterministic score buckets -- the
     // band/checklistEvidence check below independently confirms the band
-    // itself is valid.
+    // itself is valid. PRO-302 S3 follow-up: `candidate_evaluations_kind_
+    // check` allows a `checklist` row's own `score` to be null (a spec with
+    // no ranking criteria has nothing to compute one from -- `matchScore`
+    // stays null exactly as F7 documents), so this reader must accept that
+    // combination too rather than treating every checklist row as scored.
     (kind === "checklist" &&
-      (typeof score !== "number" ||
-        !Number.isFinite(score) ||
-        score < 0 ||
-        score > 100 ||
+      ((score !== null &&
+        (typeof score !== "number" ||
+          !Number.isFinite(score) ||
+          score < 0 ||
+          score > 100)) ||
         (tier !== 1 && tier !== 2)))
   ) {
     throw new Error("Invalid sourcing evaluation evidence.");

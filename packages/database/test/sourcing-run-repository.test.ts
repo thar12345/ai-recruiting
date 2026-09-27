@@ -619,6 +619,45 @@ describe("loadSourcingRunResultsPage", () => {
     expect(execute.mock.calls[0]).toContain("near_miss");
   });
 
+  // PRO-302 S3 follow-up: `candidate_evaluations_kind_check` explicitly
+  // allows a `checklist` row's `score` to be null (a version with no ranking
+  // criteria has nothing to compute one from), but this reader's own
+  // `evaluationKind === "checklist"` branch used to require a numeric score
+  // regardless -- a real spec with an `employer_definition` requirement and
+  // no ranking preference reproduced this and reached "Results aren't
+  // available right now" for a genuinely valid, fully-scored Match row.
+  it("accepts a checklist row with no ranking criteria and therefore no score", async () => {
+    const unrankedChecklistRow = Object.freeze({
+      ...checklistRow,
+      band: "match",
+      displayedScore: null,
+      evaluatedScore: null,
+      evaluationKind: "checklist",
+      matchScore: null,
+      tier: 1,
+    });
+    const { port } = repository(
+      envelope({ rowsJson: [unrankedChecklistRow], runJson: checklistRun }),
+    );
+    const result = await port.loadSourcingRunResultsPage({
+      ...command,
+      band: "all",
+      tier: "all",
+    });
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      rows: [
+        {
+          band: "match",
+          displayedScore: null,
+          evaluatedScore: null,
+          evaluationKind: "checklist",
+          matchScore: null,
+        },
+      ],
+    });
+  });
+
   it("defaults the band argument to 'all' for a caller that predates it", async () => {
     const { port, execute } = repository(envelope());
     await port.loadSourcingRunResultsPage(command);
