@@ -93,6 +93,28 @@ export {
   type CrustCompanyIdentifyResult,
 } from "./company-identify.ts";
 export {
+  createCrustCompanySearchByIds,
+  crustCompanySearchByIdsMaximum,
+  crustCompanySearchByIdsUrl,
+  unavailableCompanySearchByIds,
+  type CompanySearchByIdsObservation,
+  type CrustCompanySearchByIdsOptions,
+  type CrustCompanySearchByIdsPort,
+  type CrustCompanySearchByIdsResult,
+} from "./company-search-by-ids.ts";
+export {
+  createCrustCompanyEnrich,
+  crustCompanyEnrichMaximum,
+  crustCompanyEnrichUrl as crustCompanyEnrichUrlV3,
+  unavailableCompanyEnrich,
+  type CompanyEnrichFundingRound,
+  type CompanyEnrichHeadcountPoint,
+  type CompanyEnrichObservation,
+  type CrustCompanyEnrichOptions,
+  type CrustCompanyEnrichPort,
+  type CrustCompanyEnrichResult,
+} from "./company-enrich.ts";
+export {
   createCrustSearchAutocomplete,
   crustCompanySearchAutocompleteUrl,
   crustExploreValuesRequestSchema,
