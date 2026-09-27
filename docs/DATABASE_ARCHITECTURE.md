@@ -137,6 +137,7 @@ The catalog is intentionally normalized and represents the full PRD-capable V1. 
 | Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                   |
 | Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                |
 | Strategy and sourcing          | `strategies`, `strategy_versions`, `strategy_approvals`, `strategy_criteria`, `sourcing_runs`, `sourcing_run_pages`, `sourcing_run_results`, `sourcing_chat_turns`, `candidate_evaluations`, `criterion_evaluations`                                                                                                      |
+| Company facts                  | `company_facts`, `company_headcount_history`, `company_funding_rounds`                                                                                                                                                                                                                                                    |
 
 ### 1. Identity, access, activity, and audit
 
@@ -1461,6 +1462,62 @@ older completed runs that still have actionable pending or skipped work.
 `sourcing_runs.strategy_feedback_review_id` still points at the last of
 these, unwritten by any F1-F13 command.
 
+### 11. Company facts
+
+S3 (PRO-302, `supabase/migrations/20260927120000_company_facts.sql`) adds a
+worker-only, company-scoped cache backing the checklist's `employer_definition`
+predicate and `employer_growth` preference: a cheap `/company/search`-by-id
+snapshot refreshed after 30 days, and an expensive `/company/enrich` weekly
+headcount history and dated funding rounds fetched once and cached
+permanently. Nothing here is person data.
+
+#### `company_facts`
+
+One row per Crustdata company id (`provider_company_id bigint`, PK): `name`,
+`year_founded`, `headcount_total`, `headcount_growth_{1m,3m,6m,12m}_bp`,
+`total_investment_usd`, `last_round_type`, `last_fundraise_on`, `ipo_on`,
+`acquisition_status`, `snapshot_observed_at`, `snapshot_reserved_by_job_id`,
+`snapshot_reserved_until`, `history_status` (`none | pending | complete |
+unavailable`), `history_observed_at`, `history_from`, `history_to`,
+`history_requested_by_run_id` (FK `sourcing_runs`), `history_reserved_by_job_id`,
+`history_reserved_until`. RLS on, every runtime grant revoked, `backup_select`
+read only. `private.reserve_company_fact_fetches(job, token, ids, kind)`
+reserves a snapshot when no row exists, the snapshot is older than 30 days, or
+a reservation has expired; it reserves history only from `history_status =
+'none'` (or an expired pending reservation), capped at 100 companies per run
+and 25 per page. `private.record_company_fact_snapshots` and
+`private.record_company_history` upsert the fetched facts and clear the
+reservation; `private.load_company_facts(ids)` is the cache-only read both the
+worker and (later, S5) a re-score consume. `private.admit_company_fact_fetch`
+wraps the existing shared `private.admit_crust_token_rate` gate, widened with
+the `company_search`/`company_enrich` endpoints.
+
+#### `company_headcount_history` and `company_funding_rounds`
+
+Append-only (`private.guard_company_facts_history_immutable()` raises on any
+update or delete): `company_headcount_history` is unique on
+`(provider_company_id, observed_on)`; `company_funding_rounds` is unique on
+`(provider_company_id, announced_on, round_type)`. Provider-derived and
+recreatable -- neither table is ever backfilled by a migration.
+
+#### Credit accounting and evidence
+
+`sourcing_run_pages` and `sourcing_runs` each gain `company_credits_used_milli`,
+incremented by `private.record_company_credits_used(job, token, page_id,
+milli)`, a narrow door separate from `settle_sourcing_run_page` so that S2
+function's own contract stays untouched. `app.candidate_evaluations`' checklist
+evidence check widens to accept `schemaVersion in (1, 2)`: v2 adds
+`growthPctPerYear`, `growthMeasured` (`while_there | today`), and
+`definitionId` to each requirement's evidence, so a stored v1 row (predating
+S3) still reads back through `packages/database/src/sourcing-run-repository.ts`'s
+`readChecklistEvidence`, upgraded in place with those three fields null.
+
+#### Retention
+
+Implemented (S3, PRO-302): a snapshot is refreshed after 30 days; history and
+funding rounds are permanent and provider-derived, so re-fetching them after a
+disaster-recovery restore is always possible and never a data-loss event.
+
 ## Database-enforced invariants
 
 Application validation improves errors; PostgreSQL constraints protect truth. The migration set must implement and test these invariants:
@@ -1854,6 +1911,7 @@ Provena stores candidate PII, client feedback, private intake material, and outr
 | Company suppression identifiers                    | Retain while necessary to honor opt-out/DNC; restrict access and consider HMAC matching plus encrypted display values                                                                                    |
 | Raw webhooks and provider payloads                 | 30 days on success, up to 90 days for unresolved failures; normalized records live longer                                                                                                                |
 | Filtered (Hidden checklist) profile snapshots      | Implemented (S1, PRO-300): `profile_json` redacted to a content-free marker 30 days after the newest Hidden reference; identity/name/title columns and any other still-referenced snapshot are untouched |
+| Company facts (snapshot and history)               | Implemented (S3, PRO-302): a snapshot refreshes after 30 days; headcount history and funding rounds are permanent, provider-derived, and recreatable -- never personal data                              |
 | Outbound reconciliation evidence copy              | Private address/subject/body columns redact after 90 days; exact identity, disposition, references, and digest remain                                                                                    |
 | Raw JD fetch artifacts and generated exports       | Days, not indefinite; reproducible from normalized data                                                                                                                                                  |
 | Intake transcripts and Brain evidence              | Engagement duration plus an agreed review window                                                                                                                                                         |

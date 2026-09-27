@@ -1478,6 +1478,18 @@ progress, stop reason, band counts and credit spend; the Checklist card names
 each requirement's own pass count from the run currently pinned to that
 version. See `AGENTS.md`'s own Sourcing section for the full detail.
 
+A checklist requirement can also name an editable, plain-English company
+definition (S3, PRO-302) -- "high-growth", "well-funded" -- applied to
+whichever employers actually appear in a scanned profile, backed by a
+Crustdata-derived company-facts cache stored in `app.company_facts` and its
+two append-only history tables. A cheap by-id snapshot refreshes every 30
+days; an expensive weekly headcount history is fetched only when it decides a
+requirement, capped per run and per page, and cached permanently.
+`execute-sourcing-scan-v1` fetches and caches whatever a page's employers
+still need before evaluating a definition or an `employer_growth` preference;
+a spec with neither makes no company-facts call. See `AGENTS.md`'s own
+Sourcing section for the full detail.
+
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
 live in `apps/web/src/components/ui`, and product screens live by feature under

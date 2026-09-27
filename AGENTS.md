@@ -2046,6 +2046,60 @@ settle SQL doors `execute-sourcing-scan-v1` calls (`settleSourcingScanPage`,
 each stop reason rather than asserting a fixture-picked one; `sourcing-controls.test.tsx`
 and `sourcing-checklist.test.tsx` cover the same UI at the component level.
 
+A checklist requirement can name an editable company-class definition instead
+of a guessed company list too (S3, PRO-302), backed by a company-facts cache
+fetched once per employer from Crustdata and cached in PostgreSQL. A
+`company_class` definition (`notAcquired`, `notPublic`, `foundedAfter`,
+`minTotalRaisedUsd`, `minHeadcountGrowthPctPerYear`, `measured: while_there |
+today`) lives on the spec's own `definitions` array, and a new
+`employer_definition` predicate (`quantifier: any | current | past`,
+`definitionId`) applies it to whichever employers actually appear on a scanned
+profile's stints -- never a company id the agent invented.
+`packages/application/src/sourcing-company-facts.ts` is the pure planning and
+arithmetic (`collectEmployerCompanyIds`, `growthWhileThere` -- CAGR between the
+history points nearest a stint's start and end, each within 90 days,
+falling back to today's cheap 12-month figure when history cannot decide it --
+`employerDefinitionCloseness`, `planCompanyHistoryNeeds`) plus the one
+side-effecting use case, `ensureCompanyFacts`, that reserves, fetches and
+records whatever a run's rows still need behind injected store/provider ports.
+`sourcing-checklist-evaluator.ts`'s `or`/`and` combinator was fixed at the same
+time: a decisive `1` (`or`) or `0` (`and`) now wins over an unverified sibling
+rather than the whole group reading unverified, so `or[employer(Ramp),
+employer_definition(high-growth)]` does not go near-miss merely because one
+branch lacks a snapshot. Two parameterless signals, `employer_growth` (best
+growth across every stint with a known figure) and
+`current_company_tenure_sweet_spot` (a curve peaking at 24-42 months), score on
+the legacy code-ranked path too. Stored checklist evidence bumped to
+schema v2 (`growthPctPerYear`, `growthMeasured`, `definitionId` per
+requirement); `packages/database/src/sourcing-run-repository.ts`'s
+`readChecklistEvidence` accepts both versions and upgrades a stored v1 row to
+v2 shape with those three fields null, so a pre-S3 result still loads.
+`app.company_facts` (a 30-day-refreshed snapshot) plus the permanent,
+append-only `app.company_headcount_history` and `app.company_funding_rounds`
+are worker-only, RLS-on, never person data; `private.reserve_company_fact_fetches`,
+`record_company_fact_snapshots`, `record_company_history`, `load_company_facts`
+and `admit_company_fact_fetch` are the fenced doors, and
+`private.record_company_credits_used` adds a page's company-facts spend to the
+existing `sourcing_run_pages`/`sourcing_runs` credit columns without touching
+`settle_sourcing_run_page`'s own contract. `execute-sourcing-scan-v1`'s
+`runSourcingScanPage` calls `ensureCompanyFacts` between normalizing and
+evaluating a page's rows only when the pinned spec actually carries an
+`employer_definition` requirement or an `employer_growth` preference, against
+a 120-second phase deadline inside the page's own lease; a spec with neither,
+or the legacy `execute-sourcing-run-v1` path, makes zero company-facts calls.
+`apps/workflows/src/lib/sourcing-company-facts.ts` composes the two real Crust
+adapters (`company-search-by-ids.ts`, `company-enrich.ts` in
+`packages/integrations/src/crust/`) behind the existing `CRUSTDATA_API_KEY`,
+with no separate execution flag. The Checklist card renders each definition's
+predicate in plain English with a structured inline edit form
+(`saveSourcingDefinitionAction`, `editSourcingChecklistDefinition` in
+`sourcing-workspace.ts`) that appends a `human_edit` version exactly like
+removing a filter chip; the results table's Why chip names whether a passing
+`employer_definition` requirement's growth was measured while the person was
+there or only as of today. The chat agent does not draft a definition or an
+`employer_definition` predicate yet -- that is prompt v10, not shipped by this
+slice -- so today only a human edit can create one.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.
