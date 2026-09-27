@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import type { CompanyFactsView } from "@provena/application";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -163,6 +164,122 @@ const hiddenRow: SourcingRunResultFixtureRow = Object.freeze({
         employerName: "Ramp",
         title: "Account Executive",
         startDate: monthsAgo(1),
+      }),
+    ]),
+  }),
+});
+
+/**
+ * S3 (PRO-302). A checklist requirement naming an editable `company_class`
+ * definition instead of a guessed company list: "worked at a currently
+ * high-growth company", growth measured while the person was there. The
+ * browser lane has no worker to run `ensureCompanyFacts`, so
+ * `companyDefinitionFacts` below stands in for its cache exactly as
+ * `settleQueuedSourcingRun`'s injected rows stand in for a real Crust
+ * search.
+ */
+const highGrowthCompanyId = 5_001_001;
+
+const highGrowthDefinition = Object.freeze({
+  id: "high-growth",
+  name: "High-growth company",
+  kind: "company_class" as const,
+  predicate: Object.freeze({
+    notAcquired: false,
+    notPublic: false,
+    foundedAfter: null,
+    minTotalRaisedUsd: 0,
+    minHeadcountGrowthPctPerYear: 20,
+    measured: "while_there" as const,
+  }),
+});
+
+const companyDefinitionSpec = Object.freeze({
+  kind: "checklist" as const,
+  schemaVersion: 1 as const,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable" as const,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "high-growth-employer",
+      label: "Worked at a high-growth company",
+      rule: Object.freeze({
+        kind: "employer_definition" as const,
+        quantifier: "current" as const,
+        definitionId: "high-growth",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  definitions: Object.freeze([highGrowthDefinition]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
+// The stint spans exactly 24 months, comfortably over the 6-month floor
+// `growthWhileThere` requires; both anchors have an exact (zero-distance)
+// history point, well inside the 90-day tolerance. Headcount 1000 -> 2000
+// over 24 months is a 41.4%/yr CAGR -- clear of both the definition's
+// original 20%/yr floor and the 30%/yr this suite edits it to, so the row
+// reads Met before and after the edit without depending on the exact
+// threshold.
+const companyDefinitionStintStart = monthsAgo(24).value;
+
+function companyDefinitionFacts(): ReadonlyMap<number, CompanyFactsView> {
+  return new Map([
+    [
+      highGrowthCompanyId,
+      Object.freeze({
+        acquisitionStatus: null,
+        growthPctTwelveMonthToday: null,
+        history: Object.freeze([
+          Object.freeze({
+            headcount: 1000,
+            observedOn: companyDefinitionStintStart,
+          }),
+          Object.freeze({
+            headcount: 2000,
+            observedOn: new Date().toISOString().slice(0, 10),
+          }),
+        ]),
+        historyStatus: "complete" as const,
+        ipoOn: null,
+        providerCompanyId: highGrowthCompanyId,
+        snapshotObservedAt: new Date().toISOString(),
+        totalInvestmentUsd: null,
+        yearFounded: null,
+      }),
+    ],
+  ]);
+}
+
+const companyDefinitionMatchRow: SourcingRunResultFixtureRow = Object.freeze({
+  currentCompanyName: "Ramp",
+  currentTitle: "Account Executive",
+  fullName: "Gray Growth",
+  linkedinUrl: "https://www.linkedin.com/in/gray-growth",
+  providerRank: 1,
+  employment: Object.freeze({
+    current: Object.freeze([
+      Object.freeze({
+        companyId: highGrowthCompanyId,
+        employerName: "Ramp",
+        title: "Account Executive",
+        startDate: monthsAgo(24),
       }),
     ]),
   }),
@@ -356,6 +473,192 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     expect(
       await readCandidacyExistsByFullName(fixture.roleId, "Nia Nearmiss"),
     ).toBe(true);
+  });
+});
+
+test.describe("the Checklist card's company-fact Definitions section (S3, PRO-302)", () => {
+  test("renders a definition, edits its growth threshold, and a settled run's Why chip shows the measured growth", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      companyDefinitionSpec,
+      "Current title includes Account Executive",
+      "Requirements: worked at a high-growth company",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    await expect(
+      page.getByRole("heading", { name: sourcing.checklist.definitions.title }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("High-growth company", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("headcount growth >= 20%/yr, measured while there", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-definitions-card-axe-results",
+      page,
+      testInfo,
+    });
+
+    // Edit the growth threshold 20 -> 30 through the real inline form.
+    await page
+      .getByRole("button", { name: "Edit definition: High-growth company" })
+      .click();
+    const growthInput = page.getByLabel(
+      sourcing.checklist.definitions.fields.minGrowth,
+    );
+    await growthInput.fill("30");
+    await page
+      .getByRole("button", { name: sourcing.checklist.definitions.save })
+      .click();
+
+    await expect(
+      page.getByRole("alert").getByText(/Version 2 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText("headcount growth >= 30%/yr, measured while there", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("headcount growth >= 20%/yr, measured while there", {
+        exact: true,
+      }),
+    ).toHaveCount(0);
+
+    // The edited value survives a reload, read back from the stored version.
+    await page.reload();
+    await expect(
+      page.getByText("headcount growth >= 30%/yr, measured while there", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // Approve the now-current (edited) version and run the search.
+    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await expect(
+      page.getByRole("button", { name: sourcing.approval.undo }),
+    ).toBeVisible();
+    await requestRun(page);
+    await settleQueuedSourcingRun(
+      fixture.roleId,
+      [companyDefinitionMatchRow],
+      companyDefinitionFacts(),
+    );
+
+    await page.reload();
+    await expect(page.getByText("Gray Growth", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(
+        "Worked at a high-growth company · Met · +41.4%/yr while there",
+      ),
+    ).toBeVisible();
+  });
+});
+
+test.describe("the Checklist card's Definitions section at phone width", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("renders the Definitions section and a settled Why chip without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      companyDefinitionSpec,
+      "Current title includes Account Executive",
+      "Requirements: worked at a high-growth company",
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await expect(
+      page.getByRole("button", { name: sourcing.approval.undo }),
+    ).toBeVisible();
+    await requestRun(page);
+    await settleQueuedSourcingRun(
+      fixture.roleId,
+      [companyDefinitionMatchRow],
+      companyDefinitionFacts(),
+    );
+    await page.reload();
+
+    await expect(
+      page.getByRole("heading", { name: sourcing.checklist.definitions.title }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Worked at a high-growth company · Met · +41.4%/yr while there",
+      ),
+    ).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-definitions-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("the Checklist card's Definitions section in dark mode", () => {
+  test("renders the Definitions section and Why chip without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      companyDefinitionSpec,
+      "Current title includes Account Executive",
+      "Requirements: worked at a high-growth company",
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await expect(
+      page.getByRole("button", { name: sourcing.approval.undo }),
+    ).toBeVisible();
+    await requestRun(page);
+    await settleQueuedSourcingRun(
+      fixture.roleId,
+      [companyDefinitionMatchRow],
+      companyDefinitionFacts(),
+    );
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+
+    await expect(
+      page.getByRole("heading", { name: sourcing.checklist.definitions.title }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Worked at a high-growth company · Met · +41.4%/yr while there",
+      ),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-definitions-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
   });
 });
 

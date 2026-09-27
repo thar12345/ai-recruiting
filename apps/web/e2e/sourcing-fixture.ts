@@ -5,6 +5,7 @@ import {
   evaluateSourcingChecklist,
   requirementPassCountsForPage,
   scoreSourcingRunRows,
+  type CompanyFactsView,
 } from "@provena/application";
 import {
   isSourcingChecklistSpec,
@@ -988,6 +989,7 @@ function fixtureNormalizedRow(
 export function scoreSourcingFixtureRows(
   specInput: unknown,
   rows: readonly SourcingRunResultFixtureRow[],
+  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
 ) {
   const spec = sourcingSearchSpecSchema.parse(specInput);
   const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
@@ -998,16 +1000,17 @@ export function scoreSourcingFixtureRows(
   const asOfDateUtc = new Date().toISOString().slice(0, 10);
 
   if (isSourcingChecklistSpec(spec)) {
-    return evaluateSourcingChecklist(spec, inputRows, { asOfDateUtc }).map(
-      (evaluated) => ({
-        band: evaluated.band,
-        checklistEvidence: evaluated.checklistEvidence,
-        matchRank: evaluated.matchRank,
-        matchScore: evaluated.matchScore,
-        providerRank: evaluated.providerRank,
-        signalScores: evaluated.signalScores,
-      }),
-    );
+    return evaluateSourcingChecklist(spec, inputRows, {
+      asOfDateUtc,
+      ...(companyFacts === undefined ? {} : { companyFacts }),
+    }).map((evaluated) => ({
+      band: evaluated.band,
+      checklistEvidence: evaluated.checklistEvidence,
+      matchRank: evaluated.matchRank,
+      matchScore: evaluated.matchScore,
+      providerRank: evaluated.providerRank,
+      signalScores: evaluated.signalScores,
+    }));
   }
   return scoreSourcingRunRows(spec, inputRows, { asOfDateUtc }).map(
     (score) => ({
@@ -1036,6 +1039,7 @@ export function scoreSourcingFixtureRows(
 export async function settleQueuedSourcingRun(
   roleId: string,
   rows: readonly SourcingRunResultFixtureRow[],
+  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
 ): Promise<Readonly<{ netNewCount: number; runId: string }>> {
   return withWorkerClient("provena_e2e_sourcing_run_settle", async (worker) => {
     await worker.query("begin");
@@ -1050,9 +1054,13 @@ export async function settleQueuedSourcingRun(
 
       // F7 (PRO-257): the real, pure scorer -- not a fixture approximation --
       // ranks every row against the run's own pinned spec before persisting,
-      // exactly as `runSourcingRun` does in production.
+      // exactly as `runSourcingRun` does in production. PRO-302 S3: an
+      // `employer_definition` requirement additionally needs its employers'
+      // company facts, which the browser lane has no worker to fetch --
+      // callers pass them in-memory exactly as `ensureCompanyFacts` would
+      // have cached them.
       const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
-      const scores = scoreSourcingFixtureRows(specJson, rows);
+      const scores = scoreSourcingFixtureRows(specJson, rows, companyFacts);
       const scoreByProviderRank = new Map(
         scores.map((score) => [score.providerRank, score]),
       );
