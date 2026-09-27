@@ -2096,9 +2096,55 @@ predicate in plain English with a structured inline edit form
 `sourcing-workspace.ts`) that appends a `human_edit` version exactly like
 removing a filter chip; the results table's Why chip names whether a passing
 `employer_definition` requirement's growth was measured while the person was
-there or only as of today. The chat agent does not draft a definition or an
-`employer_definition` predicate yet -- that is prompt v10, not shipped by this
-slice -- so today only a human edit can create one.
+there or only as of today. Prompt v10 retires v9 through the same reviewed
+retire-then-activate shape and teaches the model both the vocabulary and how
+to draft one: a default `high-growth` `company_class` definition
+(`minHeadcountGrowthPctPerYear`, `measured: while_there`) and the
+`employer_definition` predicate, with the existing grounding guard in
+`packages/application/src/sourcing-chat-tools.ts` walking a returned
+definition's `employer` references the same way it already walked a legacy
+`filters`/`ranking` company id. Three new evaluation-corpus cases --
+`sdr_high_growth_or_named_employer`, `well_funded_definition_no_growth_floor`
+and `measure_growth_now_followup` -- exercise a first-turn draft, a
+no-growth-floor `minTotalRaisedUsd` definition, and a follow-up that narrows
+an existing definition's growth floor, each replayed through the real adapter
+and `runSourcingChatTurn`'s own schema/grounding/compile checks. Like every
+other corpus case, their `recordedOutput` is provisional and hand-authored
+pending an owner-approved `pnpm local:ai:sourcing-chat:record` run against the
+real account -- no live turn has actually drafted a definition yet, so a human
+edit remains the only way a definition exists against a real Role today.
+
+A follow-up (migration `20260927140000`) widens `claim_sourcing_run_page`'s
+credit-cap comparison to include the run's own `company_credits_used_milli`
+alongside the people-search total: a checklist run with an
+`employer_definition` requirement could otherwise keep issuing pages past its
+`credit_cap_milli` on company-facts spend alone, since
+`record_company_credits_used` never fed back into that comparison. The same
+migration widens `load_sourcing_workspace`'s `latest_run_json` with that same
+`companyCreditsUsedMilli` figure so the Run card's stop-reason line can show
+the people/company split beside the total credits spent. Both doors are
+`create or replace function` on an unchanged signature; the schema floor still
+moves, because the web repository adapter's `hasExactKeys` check refuses any
+row carrying `load_sourcing_workspace`'s new key under an older build.
+
+`apps/web/e2e/sourcing-checklist.spec.ts` gained the browser proof of the
+Definitions section itself: a seeded `employer_definition` requirement and its
+`high-growth` definition render in plain English, editing the growth threshold
+through the real inline form appends a version whose alert and new value both
+survive the form's own collapse, and a settled run whose fixture employer
+carries in-memory company facts (`scoreSourcingFixtureRows`/
+`settleQueuedSourcingRun` now accept an optional `companyFacts` map, since the
+browser lane has no worker to run `ensureCompanyFacts`) shows the Why chip's
+growth figure and while-there/today label, at phone width and in dark mode.
+That spec surfaced two real bugs no earlier test exercised: `DefinitionRow`
+closed its own edit form the instant a save succeeded, discarding that same
+render's success alert before it ever committed to the DOM (the alert now
+renders in the collapsed view too, not only inside the form); and
+`readResultRow` required every `checklist`-kind row to carry a numeric score,
+though `candidate_evaluations_kind_check` always allowed one to be null for a
+version with no ranking criteria to compute one from -- a checklist spec with
+only requirements and no preferences reproduced this and reached "Results
+aren't available right now" for a genuinely valid, fully-scored Match row.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
