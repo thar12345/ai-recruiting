@@ -506,9 +506,19 @@ function DefinitionRow({
 
   if (state.status === "success" && editing) setEditing(false);
 
+  // Rendered in both branches below: closing the form on success (above)
+  // must not also discard the very feedback that success produced.
+  const feedbackNode =
+    feedback === null ? null : (
+      <Alert variant={feedback.variant} role="alert">
+        <AlertDescription>{feedback.text}</AlertDescription>
+      </Alert>
+    );
+
   if (!editing) {
     return (
       <li className="flex flex-col gap-1 rounded-lg border border-border bg-background px-3 py-2.5">
+        {feedbackNode}
         <div className="flex items-start justify-between gap-3">
           <p className="min-w-0 flex-1 type-body font-medium">
             {definition.name}
@@ -550,11 +560,7 @@ function DefinitionRow({
         <input type="hidden" name="lockVersion" value={lockVersion ?? ""} />
         <input type="hidden" name="definitionId" value={definition.id} />
 
-        {feedback === null ? null : (
-          <Alert variant={feedback.variant} role="alert">
-            <AlertDescription>{feedback.text}</AlertDescription>
-          </Alert>
-        )}
+        {feedbackNode}
 
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${definition.id}-name`}>

@@ -12,11 +12,22 @@ const removeSourcingStrategyFilterAction = vi.fn<
   ) => Promise<SourcingActionState>
 >(async () => ({ status: "idle" }));
 
+const saveSourcingDefinitionAction = vi.fn<
+  (
+    previous: SourcingActionState,
+    formData: FormData,
+  ) => Promise<SourcingActionState>
+>(async () => ({ status: "idle" }));
+
 vi.mock("@/features/roles/sourcing-actions", () => ({
   removeSourcingStrategyFilterAction: (
     previous: SourcingActionState,
     formData: FormData,
   ) => removeSourcingStrategyFilterAction(previous, formData),
+  saveSourcingDefinitionAction: (
+    previous: SourcingActionState,
+    formData: FormData,
+  ) => saveSourcingDefinitionAction(previous, formData),
 }));
 
 import { SourcingChecklist } from "./sourcing-checklist";
@@ -278,5 +289,62 @@ describe("SourcingChecklist", () => {
       />,
     );
     expect(screen.queryByText(/scanned so far passed/)).not.toBeInTheDocument();
+  });
+
+  // PRO-302 S3 follow-up: `DefinitionRow` used to close its own edit form the
+  // instant a save succeeded, and its success alert lived only inside that
+  // form -- so a real save's confirmation could never actually commit to the
+  // DOM before React discarded it, and a person editing a definition never
+  // saw it saved. The alert now renders in the collapsed view too.
+  it("shows the saved definition's alert and its new value together once editing collapses", async () => {
+    saveSourcingDefinitionAction.mockResolvedValueOnce({
+      lockVersion: "2",
+      status: "success",
+      versionId: "33333333-3333-4333-8333-333333333333",
+      versionNumber: 2,
+    });
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          checklistDefinitions: Object.freeze([
+            Object.freeze({
+              id: "high-growth",
+              name: "High-growth company",
+              predicate: Object.freeze({
+                notAcquired: false,
+                notPublic: false,
+                foundedAfter: null,
+                minTotalRaisedUsd: 0,
+                minHeadcountGrowthPctPerYear: 20,
+                measured: "while_there" as const,
+              }),
+              usedByCount: 1,
+            }),
+          ]),
+        }}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Edit definition: High-growth company",
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("Minimum headcount growth (%/yr)"), {
+      target: { value: "30" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    // The form closes on success (the component's own choice), which used to
+    // discard the alert in the same render -- it must now survive into the
+    // collapsed view instead of disappearing with the form.
+    await waitFor(() => {
+      expect(
+        screen.queryByLabelText("Minimum headcount growth (%/yr)"),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/Version 2 saved/u);
   });
 });
