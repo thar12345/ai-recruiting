@@ -1332,41 +1332,43 @@ model job_description_versions {
 }
 
 model job_runs {
-  id                              String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  job_type                        String
-  workload_lane                   String
-  subject_type                    String
-  subject_id                      String                       @unique(map: "job_runs_one_active_company_brain_generation", where: raw("((job_type = 'generate-company-brain-v1'::text) AND (subject_type = 'company_brain'::text) AND (status = ANY (ARRAY['pending'::app.work_status, 'processing'::app.work_status])))")) @db.Uuid
-  inngest_run_id                  String?
-  status                          work_status                  @default(pending)
-  attempt_number                  Int
-  idempotency_key                 String
-  input_json                      Json
-  output_summary_json             Json?
-  started_at                      DateTime?                    @db.Timestamptz(6)
-  completed_at                    DateTime?                    @db.Timestamptz(6)
-  heartbeat_at                    DateTime?                    @db.Timestamptz(6)
-  error_code                      String?
-  correlation_id                  String                       @db.Uuid
-  created_at                      DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  claim_token                     String?                      @db.Uuid
-  lease_expires_at                DateTime?                    @db.Timestamptz(6)
-  execution_attempt_count         Int                          @default(0)
-  trigger_kind                    String?
-  base_company_brain_version_id   String?                      @db.Uuid
-  base_company_brain_lock_version BigInt?
-  refresh_bucket                  DateTime?                    @db.Date
-  workflow_outbox_event_id        String?                      @db.Uuid
-  preclaim_recovery_count         Int                          @default(0)
-  ai_runs                         ai_runs[]
-  campaign_copy_drafts            campaign_copy_drafts?
-  company_brain_versions          company_brain_versions?      @relation(fields: [base_company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_base_company_brain_version_fkey")
-  outbox_events                   outbox_events?               @relation(fields: [workflow_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_workflow_outbox_event_fkey")
-  message_draft_jobs              message_draft_jobs?
-  reply_classification_jobs       reply_classification_jobs?
-  sourcing_chat_turns             sourcing_chat_turns?
-  sourcing_judgement_batches      sourcing_judgement_batches[]
-  sourcing_runs                   sourcing_runs?
+  id                                                                String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  job_type                                                          String
+  workload_lane                                                     String
+  subject_type                                                      String
+  subject_id                                                        String                       @unique(map: "job_runs_one_active_company_brain_generation", where: raw("((job_type = 'generate-company-brain-v1'::text) AND (subject_type = 'company_brain'::text) AND (status = ANY (ARRAY['pending'::app.work_status, 'processing'::app.work_status])))")) @db.Uuid
+  inngest_run_id                                                    String?
+  status                                                            work_status                  @default(pending)
+  attempt_number                                                    Int
+  idempotency_key                                                   String
+  input_json                                                        Json
+  output_summary_json                                               Json?
+  started_at                                                        DateTime?                    @db.Timestamptz(6)
+  completed_at                                                      DateTime?                    @db.Timestamptz(6)
+  heartbeat_at                                                      DateTime?                    @db.Timestamptz(6)
+  error_code                                                        String?
+  correlation_id                                                    String                       @db.Uuid
+  created_at                                                        DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  claim_token                                                       String?                      @db.Uuid
+  lease_expires_at                                                  DateTime?                    @db.Timestamptz(6)
+  execution_attempt_count                                           Int                          @default(0)
+  trigger_kind                                                      String?
+  base_company_brain_version_id                                     String?                      @db.Uuid
+  base_company_brain_lock_version                                   BigInt?
+  refresh_bucket                                                    DateTime?                    @db.Date
+  workflow_outbox_event_id                                          String?                      @db.Uuid
+  preclaim_recovery_count                                           Int                          @default(0)
+  ai_runs                                                           ai_runs[]
+  campaign_copy_drafts                                              campaign_copy_drafts?
+  company_facts_company_facts_history_reserved_by_job_idTojob_runs  company_facts[]              @relation("company_facts_history_reserved_by_job_idTojob_runs")
+  company_facts_company_facts_snapshot_reserved_by_job_idTojob_runs company_facts[]              @relation("company_facts_snapshot_reserved_by_job_idTojob_runs")
+  company_brain_versions                                            company_brain_versions?      @relation(fields: [base_company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_base_company_brain_version_fkey")
+  outbox_events                                                     outbox_events?               @relation(fields: [workflow_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_workflow_outbox_event_fkey")
+  message_draft_jobs                                                message_draft_jobs?
+  reply_classification_jobs                                         reply_classification_jobs?
+  sourcing_chat_turns                                               sourcing_chat_turns?
+  sourcing_judgement_batches                                        sourcing_judgement_batches[]
+  sourcing_runs                                                     sourcing_runs?
 
   @@unique([job_type, idempotency_key, attempt_number], map: "job_runs_job_idempotency_attempt_key")
   @@index([workload_lane, status, created_at], map: "job_runs_lane_status_created_idx")
@@ -2979,32 +2981,39 @@ model sourcing_run_pages {
 /// after 30 days) plus whether/when its weekly headcount history has been
 /// fetched. Worker-written only.
 model company_facts {
-  provider_company_id         BigInt    @id
-  name                        String?
-  year_founded                Int?
-  headcount_total              BigInt?
-  headcount_growth_1m_bp       Int?
-  headcount_growth_3m_bp       Int?
-  headcount_growth_6m_bp       Int?
-  headcount_growth_12m_bp      Int?
-  total_investment_usd         BigInt?
-  last_round_type               String?
-  last_fundraise_on             DateTime? @db.Date
-  ipo_on                         DateTime? @db.Date
-  acquisition_status             String?
-  snapshot_observed_at           DateTime? @db.Timestamptz(6)
-  snapshot_reserved_by_job_id    String?   @db.Uuid
-  snapshot_reserved_until        DateTime? @db.Timestamptz(6)
-  history_status                  String    @default("none")
-  history_observed_at             DateTime? @db.Timestamptz(6)
-  history_from                    DateTime? @db.Date
-  history_to                      DateTime? @db.Date
-  history_requested_by_run_id     String?   @db.Uuid
-  history_reserved_by_job_id      String?   @db.Uuid
-  history_reserved_until          DateTime? @db.Timestamptz(6)
-  created_at                       DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                       DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  provider_company_id                                          BigInt                      @id
+  name                                                         String?
+  year_founded                                                 Int?
+  headcount_total                                              BigInt?
+  headcount_growth_1m_bp                                       Int?
+  headcount_growth_3m_bp                                       Int?
+  headcount_growth_6m_bp                                       Int?
+  headcount_growth_12m_bp                                      Int?
+  total_investment_usd                                         BigInt?
+  last_round_type                                              String?
+  last_fundraise_on                                            DateTime?                   @db.Date
+  ipo_on                                                       DateTime?                   @db.Date
+  acquisition_status                                           String?
+  snapshot_observed_at                                         DateTime?                   @db.Timestamptz(6)
+  snapshot_reserved_by_job_id                                  String?                     @db.Uuid
+  snapshot_reserved_until                                      DateTime?                   @db.Timestamptz(6)
+  history_status                                               String                      @default("none")
+  history_observed_at                                          DateTime?                   @db.Timestamptz(6)
+  history_from                                                 DateTime?                   @db.Date
+  history_to                                                   DateTime?                   @db.Date
+  history_requested_by_run_id                                  String?                     @db.Uuid
+  history_reserved_by_job_id                                   String?                     @db.Uuid
+  history_reserved_until                                       DateTime?                   @db.Timestamptz(6)
+  created_at                                                   DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                   DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sourcing_runs                                                sourcing_runs?              @relation(fields: [history_requested_by_run_id], references: [id], onUpdate: NoAction)
+  job_runs_company_facts_history_reserved_by_job_idTojob_runs  job_runs?                   @relation("company_facts_history_reserved_by_job_idTojob_runs", fields: [history_reserved_by_job_id], references: [id], onUpdate: NoAction)
+  job_runs_company_facts_snapshot_reserved_by_job_idTojob_runs job_runs?                   @relation("company_facts_snapshot_reserved_by_job_idTojob_runs", fields: [snapshot_reserved_by_job_id], references: [id], onUpdate: NoAction)
+  company_funding_rounds                                       company_funding_rounds[]
+  company_headcount_history                                    company_headcount_history[]
 
+  @@index([history_requested_by_run_id], map: "company_facts_history_requested_by_run_idx", where: raw("(history_requested_by_run_id IS NOT NULL)"))
+  @@index([snapshot_observed_at], map: "company_facts_snapshot_stale_idx", where: raw("(snapshot_observed_at IS NOT NULL)"))
   @@schema("app")
 }
 
@@ -3012,9 +3021,10 @@ model company_facts {
 /// append-only and permanent.
 model company_headcount_history {
   provider_company_id BigInt
-  observed_on          DateTime @db.Date
-  headcount            BigInt
-  created_at           DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  observed_on         DateTime      @db.Date
+  headcount           BigInt
+  created_at          DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  company_facts       company_facts @relation(fields: [provider_company_id], references: [provider_company_id], onUpdate: NoAction)
 
   @@id([provider_company_id, observed_on])
   @@schema("app")
@@ -3024,10 +3034,11 @@ model company_headcount_history {
 /// permanent.
 model company_funding_rounds {
   provider_company_id BigInt
-  announced_on         DateTime @db.Date
-  round_type           String
-  amount_usd           BigInt?
-  created_at           DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  announced_on        DateTime      @db.Date
+  round_type          String
+  amount_usd          BigInt?
+  created_at          DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  company_facts       company_facts @relation(fields: [provider_company_id], references: [provider_company_id], onUpdate: NoAction)
 
   @@id([provider_company_id, announced_on, round_type])
   @@schema("app")
@@ -3131,6 +3142,7 @@ model sourcing_runs {
   credit_cap_milli                                                                               BigInt?
   stop_reason                                                                                    String?
   company_credits_used_milli                                                                     BigInt                         @default(0)
+  company_facts                                                                                  company_facts[]
   review_bulk_operations                                                                         review_bulk_operations[]
   sourcing_judgement_batches                                                                     sourcing_judgement_batches[]
   sourcing_run_pages                                                                             sourcing_run_pages[]
