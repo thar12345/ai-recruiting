@@ -564,6 +564,24 @@ describe("loadSourcingRunResultsPage", () => {
     displayedScore: 60,
     matchScore: 80,
   });
+  // A stored v1 row is upgraded to the current v2 evidence shape on read
+  // (S3, PRO-302): each requirement's evidence gains the new company-facts
+  // fields as explicit nulls rather than failing to parse.
+  const expectedChecklistEvidence = Object.freeze({
+    ...checklistEvidence,
+    schemaVersion: 2,
+    requirements: checklistEvidence.requirements.map((requirement) =>
+      Object.freeze({
+        ...requirement,
+        evidence: Object.freeze({
+          ...requirement.evidence,
+          definitionId: null,
+          growthMeasured: null,
+          growthPctPerYear: null,
+        }),
+      }),
+    ),
+  });
   const checklistRun = Object.freeze({
     ...run,
     kind: "checklist",
@@ -592,7 +610,7 @@ describe("loadSourcingRunResultsPage", () => {
       rows: [
         {
           band: "near_miss",
-          checklistEvidence,
+          checklistEvidence: expectedChecklistEvidence,
           displayedScore: 60,
           matchScore: 80,
         },

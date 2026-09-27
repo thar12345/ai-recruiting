@@ -511,11 +511,17 @@ const checklistRequirementStatuses: ReadonlySet<string> = new Set([
  * the database package cannot import `@provena/contracts`'
  * `sourcingChecklistEvidenceSchema`, and this JSON already passed that exact
  * schema once, in the application layer, before persistence.
+ *
+ * S3 (PRO-302): accepts a historical v1 row (schemaVersion 1, no
+ * growthPctPerYear/growthMeasured/definitionId) or a current v2 row, and
+ * upgrades a v1 row to the v2 shape (the three new fields null) at this one
+ * read boundary -- `SourcingChecklistEvidence` denotes v2 everywhere else in
+ * this codebase, so every other reader sees v2 only.
  */
 function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   if (
     !isRecord(value) ||
-    value.schemaVersion !== 1 ||
+    (value.schemaVersion !== 1 && value.schemaVersion !== 2) ||
     typeof value.closeness !== "number" ||
     value.closeness < 0 ||
     value.closeness > 1 ||
@@ -537,7 +543,29 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   ) {
     throw new Error("Invalid checklist evidence.");
   }
-  return value as unknown as SourcingChecklistEvidence;
+  if (value.schemaVersion === 2) {
+    return value as unknown as SourcingChecklistEvidence;
+  }
+  const requirements = (value.requirements as readonly unknown[]).map(
+    (requirement) => {
+      const record = requirement as Record<string, unknown>;
+      const evidence = record.evidence as Record<string, unknown>;
+      return {
+        ...record,
+        evidence: {
+          ...evidence,
+          definitionId: null,
+          growthMeasured: null,
+          growthPctPerYear: null,
+        },
+      };
+    },
+  );
+  return {
+    ...value,
+    requirements,
+    schemaVersion: 2,
+  } as unknown as SourcingChecklistEvidence;
 }
 
 function readResultRow(value: unknown): SourcingRunResultRow {
