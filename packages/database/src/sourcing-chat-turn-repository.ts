@@ -301,7 +301,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     typeof first.promptTemplate !== "string" ||
     first.promptTemplate === "" ||
     !isRecord(first.outputSchema) ||
-    first.schemaVersion !== 3 ||
+    first.schemaVersion !== 4 ||
     typeof first.roleTitle !== "string" ||
     typeof first.companyName !== "string"
   ) {
@@ -325,7 +325,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
       row.promptTemplate !== first.promptTemplate ||
       row.memberMessage !== first.memberMessage ||
       row.reasoningEffort !== first.reasoningEffort ||
-      row.schemaVersion !== 3
+      row.schemaVersion !== 4
     ) {
       throw new Error("Invalid sourcing chat turn claim result.");
     }
@@ -367,7 +367,7 @@ function mapClaim(value: unknown): ClaimSourcingChatTurnPortResult {
     recentTurns,
     roleId,
     roleTitle: first.roleTitle,
-    schemaVersion: 3,
+    schemaVersion: 4,
     sources: Object.freeze(sources),
     strategyId,
     turnId,

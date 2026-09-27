@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+import { sourcingChecklistSpecJsonSchema } from "@provena/contracts";
+
+/**
+ * S3 (PRO-302). Prompt v9's own embedded checklist branch was hand-pasted
+ * into the migration with no check that it matched the contracts package's
+ * own JSON Schema; this test closes that gap for v10 onward. The migration
+ * hoists the checklist shape's own `$defs` to the envelope's top-level
+ * `$defs` (required for OpenAI Structured Outputs' `$ref` resolution, which
+ * is always relative to the whole schema document, never to a nested
+ * subschema) and keeps the remaining `additionalProperties`/`properties`/
+ * `required`/`type` keys as the `spec` field's checklist `anyOf` branch. This
+ * test undoes exactly that split and asserts the reunited object is
+ * byte-identical (by deep structural equality) to `sourcingChecklistSpecJsonSchema`,
+ * so the two can never silently drift again.
+ */
+
+const migrationUrl = new URL(
+  "../../supabase/migrations/20260927130000_sourcing_chat_prompt_v10.sql",
+  import.meta.url,
+);
+
+async function readEmbeddedSchema(): Promise<unknown> {
+  const text = await readFile(migrationUrl, "utf8");
+  const match = /new_schema jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(
+    text,
+  );
+  assert.ok(
+    match,
+    "prompt v10 migration must embed a $schema$-delimited schema",
+  );
+  return JSON.parse(match[1]!);
+}
+
+test("prompt v10's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+  const embedded = await readEmbeddedSchema();
+  assert.ok(embedded !== null && typeof embedded === "object");
+  const envelope = embedded as {
+    readonly $defs: unknown;
+    readonly properties: {
+      readonly spec: { readonly anyOf: readonly unknown[] };
+    };
+  };
+  const checklistBranch = envelope.properties.spec.anyOf[1] as Record<
+    string,
+    unknown
+  >;
+  assert.ok(
+    checklistBranch !== null && typeof checklistBranch === "object",
+    "spec.anyOf[1] must be the checklist branch",
+  );
+  const reunited = { ...checklistBranch, $defs: envelope.$defs };
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(reunited)),
+    JSON.parse(JSON.stringify(sourcingChecklistSpecJsonSchema)),
+  );
+});
+
+test("prompt v10's legacy branch and envelope shape are unchanged from v9", async () => {
+  const v9text = await readFile(
+    new URL(
+      "../../supabase/migrations/20260925120000_sourcing_checklist_bands.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const v9Match = /new_schema jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(
+    v9text,
+  );
+  assert.ok(
+    v9Match,
+    "prompt v9 migration must embed a $schema$-delimited schema",
+  );
+  const v9Schema = JSON.parse(v9Match[1]!) as {
+    readonly properties: {
+      readonly assumptions: unknown;
+      readonly reply: unknown;
+      readonly spec: { readonly anyOf: readonly unknown[] };
+    };
+  };
+
+  const embedded = await readEmbeddedSchema();
+  const v10Schema = embedded as {
+    readonly properties: {
+      readonly assumptions: unknown;
+      readonly reply: unknown;
+      readonly spec: { readonly anyOf: readonly unknown[] };
+    };
+  };
+
+  assert.deepEqual(
+    v10Schema.properties.assumptions,
+    v9Schema.properties.assumptions,
+  );
+  assert.deepEqual(v10Schema.properties.reply, v9Schema.properties.reply);
+  assert.deepEqual(
+    v10Schema.properties.spec.anyOf[0],
+    v9Schema.properties.spec.anyOf[0],
+  );
+  assert.deepEqual(v10Schema.properties.spec.anyOf[2], { type: "null" });
+});

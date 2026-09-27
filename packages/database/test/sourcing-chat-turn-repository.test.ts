@@ -65,7 +65,7 @@ const claimedRowBase = {
   recentTurnsJson: [],
   roleId: ids.role,
   roleTitle: "Founding Account Executive",
-  schemaVersion: 3,
+  schemaVersion: 4,
   strategyId: null,
   turnId: ids.turn,
 };

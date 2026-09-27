@@ -480,8 +480,8 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '9:openai:gpt-6-sol',
-  'the active prompt is version 9 on the reviewed provider and model, after S1a retires v8'
+  '10:openai:gpt-6-sol',
+  'the active prompt is version 10 on the reviewed provider and model, after S3 retires v9'
 );
 
 select ok(

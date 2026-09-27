@@ -700,7 +700,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(recorded.recording.cases).toHaveLength(fixture.cases.length);
   });
 
-  it("covers exactly the reviewed twenty-nine cases", () => {
+  it("covers exactly the reviewed thirty-two cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -731,6 +731,9 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       "checklist_employer_requirement_resolved",
       "checklist_employer_requirement_ungrounded",
       "checklist_duplicate_requirement_ids",
+      "sdr_high_growth_or_named_employer",
+      "well_funded_definition_no_growth_floor",
+      "measure_growth_now_followup",
     ]);
   });
 
@@ -1558,6 +1561,96 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(port.completeSourcingChatTurn).not.toHaveBeenCalled();
     expect(port.failSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({ errorCode: "sourcing_chat_output_invalid" }),
+    );
+  });
+
+  it("checklist: a named employer or a company-class definition persists as one or-group requirement (S3, PRO-302)", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "sdr_high_growth_or_named_employer",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      definitions: readonly {
+        id: string;
+        predicate: { measured: string; minHeadcountGrowthPctPerYear: number };
+      }[];
+      requirements: readonly {
+        rule: {
+          kind: string;
+          op: string;
+          rules: readonly {
+            kind: string;
+            companyIds?: readonly number[];
+            definitionId?: string;
+          }[];
+        };
+      }[];
+    };
+    expect(spec.definitions).toHaveLength(1);
+    expect(spec.definitions[0]?.id).toBe("high-growth");
+    expect(spec.definitions[0]?.predicate.measured).toBe("while_there");
+    expect(spec.definitions[0]?.predicate.minHeadcountGrowthPctPerYear).toBe(
+      20,
+    );
+    const rule = spec.requirements[0]?.rule;
+    expect(rule?.kind).toBe("group");
+    expect(rule?.op).toBe("or");
+    expect(rule?.rules[0]?.kind).toBe("employer");
+    expect(rule?.rules[0]?.companyIds).toEqual([800101]);
+    expect(rule?.rules[1]?.kind).toBe("employer_definition");
+    expect(rule?.rules[1]?.definitionId).toBe("high-growth");
+  });
+
+  it("checklist: a raised-only definition needs no growth floor, and an unexpressible industry qualifier is named as an assumption (S3, PRO-302)", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "well_funded_definition_no_growth_floor",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      definitions: readonly {
+        predicate: {
+          minHeadcountGrowthPctPerYear: number;
+          minTotalRaisedUsd: number;
+        };
+      }[];
+    };
+    expect(spec.definitions).toHaveLength(1);
+    expect(spec.definitions[0]?.predicate.minTotalRaisedUsd).toBe(50_000_000);
+    expect(spec.definitions[0]?.predicate.minHeadcountGrowthPctPerYear).toBe(0);
+    expect(testCase.recordedOutput.assumptions).toContain(
+      "This dataset's checklist has no industry field, so the fintech qualifier could not be checked -- only the funding bar was applied.",
+    );
+  });
+
+  it("checklist: a follow-up can switch an existing definition's measured field without touching anything else (S3, PRO-302)", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "measure_growth_now_followup",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      definitions: readonly { id: string; predicate: { measured: string } }[];
+      requirements: readonly unknown[];
+    };
+    expect(spec.definitions).toHaveLength(1);
+    expect(spec.definitions[0]?.id).toBe("high-growth");
+    expect(spec.definitions[0]?.predicate.measured).toBe("today");
+    // The employer_definition requirement itself, and the resolved Ramp
+    // employer branch beside it, carry over untouched from the current spec.
+    expect(spec.requirements).toEqual(
+      (testCase.currentSpec as { requirements: readonly unknown[] })
+        .requirements,
     );
   });
 });

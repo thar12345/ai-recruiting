@@ -1226,12 +1226,12 @@ test("scoped staging maintenance preserves source checks and requires retired In
     bridge,
     /SCOPED_SENDING_CONTRACT_BRIDGE: \$\{\{ inputs[.]scoped_sending_contract_bridge \}\}/u,
   );
-  assert.match(bridge, /TARGET_SCHEMA_HEAD.*20260927120000/su);
-  assert.match(bridge, /TARGET_SCHEMA_MINIMUM_RUNTIME.*20260927120000/su);
+  assert.match(bridge, /TARGET_SCHEMA_HEAD.*20260927130000/su);
+  assert.match(bridge, /TARGET_SCHEMA_MINIMUM_RUNTIME.*20260927130000/su);
   assert.match(bridge, /[.]schemaRevision == "20260914020000"/u);
   assert.match(bridge, /[.]minimumRuntimeSchemaRevision == "20260908022000"/u);
-  assert.match(bridge, /[.]schemaRevision == "20260927120000"/u);
-  assert.match(bridge, /[.]minimumRuntimeSchemaRevision == "20260927120000"/u);
+  assert.match(bridge, /[.]schemaRevision == "20260927130000"/u);
+  assert.match(bridge, /[.]minimumRuntimeSchemaRevision == "20260927130000"/u);
   assert.match(bridge, /[.]sendingReleaseEnabled == false/u);
   assert.match(bridge, /[.]data[.]isArchived == true/u);
   assert.match(bridge, /test "\$\{HISTORICAL_CONTRACT_BRIDGE\}" = "false"/u);

@@ -2358,6 +2358,336 @@
           "sort": "stable"
         }
       }
+    },
+    {
+      "id": "sdr_high_growth_or_named_employer",
+      "roleTitle": "SDR",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "SDRs who worked at Ramp or other high-growth startups",
+      "recordedToolRounds": [
+        {
+          "tool": "resolve",
+          "calls": [
+            {
+              "kind": "company",
+              "queries": ["Ramp"]
+            }
+          ],
+          "results": [
+            {
+              "query": "Ramp",
+              "matches": [
+                {
+                  "companyId": 800101,
+                  "confidence": 1,
+                  "domain": "ramp.example",
+                  "name": "Ramp"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Defined \"high-growth\" as private (no IPO, not acquired), having raised at least $20M, with at least 20%/yr headcount growth measured across each person's own time there."
+        ],
+        "reply": "I set up a checklist requiring SDR experience at Ramp or another high-growth startup.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "companyIds": null,
+              "field": "current_title",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "radiusKm": null,
+              "values": ["SDR"]
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "worked-at-ramp-or-high-growth",
+              "label": "Worked at Ramp or a high-growth startup",
+              "rule": {
+                "kind": "group",
+                "op": "or",
+                "rules": [
+                  {
+                    "kind": "employer",
+                    "quantifier": "any",
+                    "companyIds": [800101],
+                    "values": ["Ramp (placeholder pending resolve)"]
+                  },
+                  {
+                    "kind": "employer_definition",
+                    "quantifier": "any",
+                    "definitionId": "high-growth"
+                  }
+                ]
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "member"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "high-growth",
+              "name": "High-growth",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": true,
+                "notPublic": true,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 20000000,
+                "minHeadcountGrowthPctPerYear": 20,
+                "measured": "while_there"
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": [
+              "Defined \"high-growth\" as private (no IPO, not acquired), having raised at least $20M, with at least 20%/yr headcount growth measured across each person's own time there."
+            ],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "well_funded_definition_no_growth_floor",
+      "roleTitle": "Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "AEs who worked at well-funded fintechs",
+      "recordedOutput": {
+        "assumptions": [
+          "Defined \"well-funded\" as having raised at least $50M, with no growth floor.",
+          "This dataset's checklist has no industry field, so the fintech qualifier could not be checked -- only the funding bar was applied."
+        ],
+        "reply": "I set up a checklist requiring AE experience at a well-funded company (raised at least $50M); this version cannot check the fintech industry, so that part was left unapplied.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "companyIds": null,
+              "field": "current_title",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "radiusKm": null,
+              "values": ["Account Executive"]
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "worked-at-well-funded",
+              "label": "Worked at a well-funded company",
+              "rule": {
+                "kind": "employer_definition",
+                "quantifier": "any",
+                "definitionId": "well-funded"
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "member"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "well-funded",
+              "name": "Well-funded",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": false,
+                "notPublic": false,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 50000000,
+                "minHeadcountGrowthPctPerYear": 0,
+                "measured": "while_there"
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": [
+              "Defined \"well-funded\" as having raised at least $50M, with no growth floor.",
+              "This dataset's checklist has no industry field, so the fintech qualifier could not be checked -- only the funding bar was applied."
+            ],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "measure_growth_now_followup",
+      "roleTitle": "SDR",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["SDR"]
+          }
+        ],
+        "ranking": [],
+        "requirements": [
+          {
+            "id": "worked-at-ramp-or-high-growth",
+            "label": "Worked at Ramp or a high-growth startup",
+            "rule": {
+              "kind": "group",
+              "op": "or",
+              "rules": [
+                {
+                  "kind": "employer",
+                  "quantifier": "any",
+                  "companyIds": [800101],
+                  "values": ["Ramp"]
+                },
+                {
+                  "kind": "employer_definition",
+                  "quantifier": "any",
+                  "definitionId": "high-growth"
+                }
+              ]
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "member"
+          }
+        ],
+        "definitions": [
+          {
+            "id": "high-growth",
+            "name": "High-growth",
+            "kind": "company_class",
+            "predicate": {
+              "notAcquired": true,
+              "notPublic": true,
+              "foundedAfter": null,
+              "minTotalRaisedUsd": 20000000,
+              "minHeadcountGrowthPctPerYear": 20,
+              "measured": "while_there"
+            }
+          }
+        ],
+        "notes": {
+          "assumptions": [
+            "Defined \"high-growth\" as private (no IPO, not acquired), having raised at least $20M, with at least 20%/yr headcount growth measured across each person's own time there."
+          ],
+          "answers": []
+        },
+        "sort": "stable"
+      },
+      "recentTurns": [
+        {
+          "memberMessage": "SDRs who worked at Ramp or other high-growth startups",
+          "agentReply": "I set up a checklist requiring SDR experience at Ramp or another high-growth startup."
+        }
+      ],
+      "newMessage": "measure growth as of today instead, not from when they joined",
+      "recordedOutput": {
+        "assumptions": [
+          "Switched the high-growth definition to measure today's growth instead of growth while there, as asked."
+        ],
+        "reply": "I switched the high-growth definition to measure current growth instead of growth while someone worked there.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "companyIds": null,
+              "field": "current_title",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "radiusKm": null,
+              "values": ["SDR"]
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "worked-at-ramp-or-high-growth",
+              "label": "Worked at Ramp or a high-growth startup",
+              "rule": {
+                "kind": "group",
+                "op": "or",
+                "rules": [
+                  {
+                    "kind": "employer",
+                    "quantifier": "any",
+                    "companyIds": [800101],
+                    "values": ["Ramp"]
+                  },
+                  {
+                    "kind": "employer_definition",
+                    "quantifier": "any",
+                    "definitionId": "high-growth"
+                  }
+                ]
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "member"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "high-growth",
+              "name": "High-growth",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": true,
+                "notPublic": true,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 20000000,
+                "minHeadcountGrowthPctPerYear": 20,
+                "measured": "today"
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": [
+              "Switched the high-growth definition to measure today's growth instead of growth while there, as asked."
+            ],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
     }
   ]
 }
