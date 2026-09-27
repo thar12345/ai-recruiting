@@ -190,8 +190,7 @@ function createHandlers(config: WorkflowsConfig) {
       recordHistory: (...arguments_) => database.recordHistory(...arguments_),
       recordSnapshots: (...arguments_) =>
         database.recordSnapshots(...arguments_),
-      reserveHistory: (...arguments_) =>
-        database.reserveHistory(...arguments_),
+      reserveHistory: (...arguments_) => database.reserveHistory(...arguments_),
       reserveSnapshots: (...arguments_) =>
         database.reserveSnapshots(...arguments_),
     },

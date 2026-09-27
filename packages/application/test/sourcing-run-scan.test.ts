@@ -451,9 +451,7 @@ describe("runSourcingScanPage", () => {
       const admitOutcome: CompanyFactsAdmitOutcome = { outcome: "admitted" };
       const store = {
         admitCompanyFactFetch: vi.fn().mockResolvedValue(admitOutcome),
-        loadCompanyFacts: vi
-          .fn()
-          .mockResolvedValue(new Map([[1, loaded]])),
+        loadCompanyFacts: vi.fn().mockResolvedValue(new Map([[1, loaded]])),
         recordHistory: vi.fn(),
         recordSnapshots: vi.fn().mockResolvedValue(undefined),
         reserveHistory: vi.fn().mockResolvedValue(new Map()),
@@ -479,7 +477,10 @@ describe("runSourcingScanPage", () => {
         }),
       };
       return {
-        clock: { now: () => new Date("2026-09-26T00:00:00.000Z"), sleep: vi.fn() },
+        clock: {
+          now: () => new Date("2026-09-26T00:00:00.000Z"),
+          sleep: vi.fn(),
+        },
         provider,
         store,
       };

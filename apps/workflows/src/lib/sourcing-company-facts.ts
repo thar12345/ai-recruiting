@@ -17,8 +17,7 @@ const providerCallTimeoutMilliseconds = 30_000;
 
 export const unavailableSourcingCompanyFacts: CompanyFactsProviderPort =
   Object.freeze({
-    enrich: async () =>
-      Object.freeze({ creditsUsedMilli: null, results: [] }),
+    enrich: async () => Object.freeze({ creditsUsedMilli: null, results: [] }),
     searchByIds: async () =>
       Object.freeze({ creditsUsedMilli: null, results: [] }),
   });
