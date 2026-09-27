@@ -32,7 +32,10 @@ import {
   createOpenAISourcingChatAgent,
   unavailableSourcingChatAgent,
 } from "@provena/integrations/sourcing-chat/openai";
-import { unavailableSourcingProfileJudge } from "@provena/application";
+import {
+  unavailableSourcingProfileJudge,
+  type SourcingRunScanCompanyFactsPorts,
+} from "@provena/application";
 import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
@@ -100,6 +103,7 @@ import {
 } from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
+import { createSourcingCompanyFacts } from "../../../lib/sourcing-company-facts";
 import { createSourcingChatResolve } from "../../../lib/sourcing-chat-resolve";
 import { createSourcingChatPreview } from "../../../lib/sourcing-chat-preview";
 import { createSourcingChatExplore } from "../../../lib/sourcing-chat-explore";
@@ -167,6 +171,31 @@ function createHandlers(config: WorkflowsConfig) {
       ? unavailableSourcingProfileJudge
       : createOpenAISourcingProfileJudge(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
+  const sourcingCompanyFactsProvider = createSourcingCompanyFacts(config);
+  // S3 (PRO-302): `ensureCompanyFacts`'s own in-process admission wait needs
+  // a real timer, not an Inngest step -- it runs inside one `step.run` and
+  // must settle (or hit its own deadline) before that step returns.
+  const sourcingCompanyFacts: SourcingRunScanCompanyFactsPorts = {
+    clock: {
+      now: () => new Date(),
+      sleep: (milliseconds) =>
+        new Promise((resolve) => setTimeout(resolve, milliseconds)),
+    },
+    provider: sourcingCompanyFactsProvider,
+    store: {
+      admitCompanyFactFetch: (...arguments_) =>
+        database.admitCompanyFactFetch(...arguments_),
+      loadCompanyFacts: (...arguments_) =>
+        database.loadCompanyFacts(...arguments_),
+      recordHistory: (...arguments_) => database.recordHistory(...arguments_),
+      recordSnapshots: (...arguments_) =>
+        database.recordSnapshots(...arguments_),
+      reserveHistory: (...arguments_) =>
+        database.reserveHistory(...arguments_),
+      reserveSnapshots: (...arguments_) =>
+        database.reserveSnapshots(...arguments_),
+    },
+  };
   const sourcingChatResolve = createSourcingChatResolve(config);
   const sourcingChatPreview = createSourcingChatPreview(config);
   const sourcingChatExplore = createSourcingChatExplore(config);
@@ -383,7 +412,12 @@ function createHandlers(config: WorkflowsConfig) {
           resolve: sourcingChatResolve,
         }),
         createExecuteSourcingRun(client, database, sourcingRunSearch),
-        createExecuteSourcingScan(client, database, sourcingRunSearch),
+        createExecuteSourcingScan(
+          client,
+          database,
+          sourcingRunSearch,
+          sourcingCompanyFacts,
+        ),
         createEvaluateSourcingRun(client, database, sourcingProfileJudge),
         createAcceptReply(
           client,

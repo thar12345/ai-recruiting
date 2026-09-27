@@ -14,9 +14,12 @@
  * built it.
  */
 
+import type { PartialCalendarDate } from "@provena/domain";
 import {
+  forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
   sourcingSearchSpecSchema,
+  type SourcingChecklistSpec,
   type SourcingRunFailFunctionCode,
   type SourcingRunFailureCode,
   type SourcingRunRequirementPassCount,
@@ -36,12 +39,88 @@ import {
 } from "./sourcing-search-compiler.ts";
 import { evaluateSourcingChecklist } from "./sourcing-checklist-evaluator.ts";
 import {
+  collectEmployerCompanyIds,
+  ensureCompanyFacts,
+  planCompanyHistoryNeeds,
+  type CompanyFactsAdmitEndpoint,
+  type CompanyFactsAdmitOutcome,
+  type CompanyFactsClockPort,
+  type CompanyFactsProviderPort,
+  type CompanyFactsStorePort,
+  type CompanyFactsView,
+} from "./sourcing-company-facts.ts";
+import {
   chunk,
   mapSearchErrorCode,
   type CompleteSourcingRunPortResult,
   type PersistSourcingRunChunkPortResult,
   type RunSourcingRunClock,
 } from "./sourcing-run.ts";
+
+/**
+ * The company-facts store surface this module needs, matching
+ * `packages/database/src/company-facts-repository.ts`'s
+ * `CompanyFactsMaintenanceStore` minus `recordCompanyCreditsUsed` (that one
+ * lives on `SourcingRunScanPort` instead, since it is settled once per page
+ * rather than once per `ensureCompanyFacts` call). `admitCompanyFactFetch`
+ * keeps its explicit `(jobId, claimToken, endpoint)` shape here -- unlike
+ * `CompanyFactsStorePort.admit`, which `ensureCompanyFacts` calls already
+ * bound to one claim -- because this port is supplied once, before any page
+ * is claimed, and `runSourcingScanPage` is what binds it to the current
+ * claim below.
+ */
+export type SourcingRunScanCompanyFactsStore = Readonly<{
+  admitCompanyFactFetch: (
+    jobId: string,
+    claimToken: string,
+    endpoint: CompanyFactsAdmitEndpoint,
+  ) => Promise<CompanyFactsAdmitOutcome>;
+  loadCompanyFacts: CompanyFactsStorePort["loadCompanyFacts"];
+  recordHistory: CompanyFactsStorePort["recordHistory"];
+  recordSnapshots: CompanyFactsStorePort["recordSnapshots"];
+  reserveHistory: CompanyFactsStorePort["reserveHistory"];
+  reserveSnapshots: CompanyFactsStorePort["reserveSnapshots"];
+}>;
+
+/**
+ * The company-facts ports `execute-sourcing-scan-v1` composes once for every
+ * job (S3, PRO-302): the worker-only database doors and the Crust adapter,
+ * plus a clock satisfying `ensureCompanyFacts`'s own `now`/`sleep` shape --
+ * `RunSourcingRunClock` only has `now`, so this is a distinct clock rather
+ * than a widening of that existing type.
+ */
+export type SourcingRunScanCompanyFactsPorts = Readonly<{
+  clock: CompanyFactsClockPort;
+  provider: CompanyFactsProviderPort;
+  store: SourcingRunScanCompanyFactsStore;
+}>;
+
+/** Deadline, from page-claim time, for the whole company-facts phase (S3
+ * §6): comfortably inside the 180 s job lease alongside the up-to-30 s
+ * search call and persistence. */
+const companyFactsDeadlineMilliseconds = 120_000;
+
+/**
+ * Whether this spec's requirements or ranking need the company-facts cache
+ * at all -- a scan with neither an `employer_definition` requirement nor an
+ * `employer_growth` preference makes zero company-facts calls, even when the
+ * caller wires the ports in.
+ */
+export function sourcingChecklistSpecNeedsCompanyFacts(
+  spec: SourcingChecklistSpec,
+): boolean {
+  for (const requirement of spec.requirements) {
+    let found = false;
+    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+      if (predicate.kind === "employer_definition") found = true;
+    });
+    if (found) return true;
+  }
+  return spec.ranking.some(
+    (criterion) =>
+      criterion.kind === "signal" && criterion.signal === "employer_growth",
+  );
+}
 
 // -----------------------------------------------------------------------
 // Claiming one page
@@ -142,6 +221,22 @@ export interface SourcingRunScanPort {
       rows: readonly SourcingRunScoredRow[];
     }>,
   ) => Promise<PersistSourcingRunChunkPortResult>;
+  /** S3 (PRO-302): adds this page's company-facts credit spend to the page
+   * and run totals. A separate door from `settleSourcingScanPage` (see
+   * `20260927120000_company_facts.sql` §6), called only when `companyFacts`
+   * was supplied and actually spent a credit -- `packages/database/src/
+   * client.ts` implements this from its `companyFacts` repository, not
+   * `sourcingRun` (`createSourcingRunRepository` is typed against
+   * `Omit<SourcingRunScanPort, "recordCompanyCreditsUsed">` for exactly this
+   * reason). */
+  readonly recordCompanyCreditsUsed: (
+    command: Readonly<{
+      claimToken: string;
+      companyCreditsUsedMilli: number;
+      jobId: string;
+      pageId: string;
+    }>,
+  ) => Promise<boolean>;
   readonly settleSourcingScanPage: (
     command: SettleSourcingScanPageCommand,
   ) => Promise<SettleSourcingScanPagePortResult>;
@@ -209,6 +304,7 @@ export async function runSourcingScanPage(
   pageOrdinal: number,
   clock: RunSourcingRunClock,
   compileOptions?: CompileSourcingSearchOptions,
+  companyFacts?: SourcingRunScanCompanyFactsPorts,
 ): Promise<RunSourcingScanPageOutcome> {
   const claim = await port.claimSourcingScanPage(jobId, pageOrdinal);
 
@@ -387,8 +483,65 @@ export async function runSourcingScanPage(
     profileJson: row.profileJson,
     providerRank: row.providerRank,
   }));
+
+  // S3 (PRO-302): fetch/cache whatever this page's employers still need
+  // before an `employer_definition` requirement or `employer_growth`
+  // preference can be evaluated confidently. A spec with neither, or a
+  // caller that wired no company-facts ports (the legacy `execute-sourcing-
+  // run-v1` path never does), makes zero company-facts calls.
+  let companyFactsView: ReadonlyMap<number, CompanyFactsView> | undefined;
+  if (
+    companyFacts !== undefined &&
+    sourcingChecklistSpecNeedsCompanyFacts(parsedSpec)
+  ) {
+    const companyIds = collectEmployerCompanyIds(inputRows);
+    const asOf: PartialCalendarDate = Object.freeze({
+      precision: "day" as const,
+      value: asOfDateUtc,
+    });
+    const ensured = await ensureCompanyFacts({
+      claimToken: claim.claimToken,
+      clock: companyFacts.clock,
+      companyIds,
+      deadline: new Date(now.getTime() + companyFactsDeadlineMilliseconds),
+      jobId: claim.jobId,
+      planHistory: (facts) =>
+        planCompanyHistoryNeeds(parsedSpec, inputRows, facts, asOf),
+      provider: companyFacts.provider,
+      runId: claim.runId,
+      // Binds the store's job-agnostic `admitCompanyFactFetch` to this
+      // page's own claim, since `CompanyFactsStorePort.admit` (unlike every
+      // other store method here) carries no job/claim identity of its own.
+      store: {
+        admit: (endpoint) =>
+          companyFacts.store.admitCompanyFactFetch(
+            claim.jobId,
+            claim.claimToken,
+            endpoint,
+          ),
+        loadCompanyFacts: companyFacts.store.loadCompanyFacts,
+        recordHistory: companyFacts.store.recordHistory,
+        recordSnapshots: companyFacts.store.recordSnapshots,
+        reserveHistory: companyFacts.store.reserveHistory,
+        reserveSnapshots: companyFacts.store.reserveSnapshots,
+      },
+    });
+    companyFactsView = ensured.facts;
+    if (ensured.companyCreditsUsedMilli > 0) {
+      await port.recordCompanyCreditsUsed({
+        claimToken: claim.claimToken,
+        companyCreditsUsedMilli: ensured.companyCreditsUsedMilli,
+        jobId: claim.jobId,
+        pageId: claim.pageId,
+      });
+    }
+  }
+
   const evaluated = evaluateSourcingChecklist(parsedSpec, inputRows, {
     asOfDateUtc,
+    ...(companyFactsView === undefined
+      ? {}
+      : { companyFacts: companyFactsView }),
   });
   const scoreByProviderRank = new Map(
     evaluated.map((row) => [row.providerRank, row]),

@@ -2,6 +2,7 @@ import { eventType, type Inngest } from "inngest";
 
 import {
   runSourcingScanPage,
+  type SourcingRunScanCompanyFactsPorts,
   type SourcingRunScanPort,
 } from "@provena/application";
 import type { SourcingRunSearchPort } from "@provena/application";
@@ -75,6 +76,7 @@ export function createExecuteSourcingScan(
   inngest: Inngest,
   database: SourcingRunScanPort,
   search: SourcingRunSearchPort,
+  companyFacts?: SourcingRunScanCompanyFactsPorts,
 ) {
   return inngest.createFunction(
     {
@@ -106,9 +108,15 @@ export function createExecuteSourcingScan(
 
       for (let ordinal = 1; ordinal <= maximumPageOrdinal; ordinal += 1) {
         let result = await step.run(`scan-page-${ordinal}`, () =>
-          runSourcingScanPage(database, search, jobId, ordinal, {
-            now: () => new Date(),
-          }),
+          runSourcingScanPage(
+            database,
+            search,
+            jobId,
+            ordinal,
+            { now: () => new Date() },
+            undefined,
+            companyFacts,
+          ),
         );
 
         let wait = 0;
@@ -125,9 +133,15 @@ export function createExecuteSourcingScan(
           await step.sleepUntil(`wait-page-${ordinal}-${wait}`, nextEligibleAt);
           wait += 1;
           result = await step.run(`scan-page-${ordinal}-retry-${wait}`, () =>
-            runSourcingScanPage(database, search, jobId, ordinal, {
-              now: () => new Date(),
-            }),
+            runSourcingScanPage(
+              database,
+              search,
+              jobId,
+              ordinal,
+              { now: () => new Date() },
+              undefined,
+              companyFacts,
+            ),
           );
         }
 

@@ -1062,7 +1062,12 @@ export function createSourcingRunRepository(
   execute: SourcingRunQueryExecutor,
   createError: ErrorFactory = () =>
     new Error("Sourcing run database unavailable."),
-): SourcingRunPort & SourcingProfileRedactionStore & SourcingRunScanPort {
+): SourcingRunPort &
+  SourcingProfileRedactionStore &
+  // `recordCompanyCreditsUsed` (S3, PRO-302) is implemented by
+  // `client.ts`'s `companyFacts` repository instead, never by this one --
+  // see that method's own doc comment on `SourcingRunScanPort`.
+  Omit<SourcingRunScanPort, "recordCompanyCreditsUsed"> {
   return Object.freeze({
     async redactExpiredFilteredProfileSnapshots(
       request: Readonly<{ batchSize: number; now: Date }>,

@@ -91,6 +91,7 @@ function database(): SourcingRunScanPort {
       persistedCount: 1,
       runDuplicateCount: 0,
     }),
+    recordCompanyCreditsUsed: vi.fn().mockResolvedValue(true),
     settleSourcingScanPage: vi.fn().mockResolvedValue({
       hiddenCount: 0,
       matchCount: 1,

@@ -2,12 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   runSourcingScanPage,
+  type SourcingRunScanCompanyFactsPorts,
   type SourcingRunScanPort,
 } from "../src/sourcing-run-scan.ts";
 import type {
   SourcingRunSearchOutcome,
   SourcingRunSearchPort,
 } from "../src/sourcing-run-search-port.ts";
+import type {
+  CompanyFactsAdmitOutcome,
+  CompanyFactsReserveOutcome,
+  CompanyFactsView,
+} from "../src/sourcing-company-facts.ts";
 
 const ids = Object.freeze({
   claim: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -72,6 +78,7 @@ function fakePort(
     deadLetterSourcingScan: vi.fn(),
     markSourcingScanPageDispatched: vi.fn(),
     persistSourcingRunChunk: vi.fn(),
+    recordCompanyCreditsUsed: vi.fn(),
     settleSourcingScanPage: vi.fn(),
     ...overrides,
   };
@@ -363,6 +370,239 @@ describe("runSourcingScanPage", () => {
         returnedCount: 1,
       }),
     );
+  });
+
+  // S3 (PRO-302): `runSourcingScanPage` wires `ensureCompanyFacts` into the
+  // page loop for a spec with an `employer_definition` requirement, threads
+  // the loaded facts into the evaluator and records spent company credits
+  // through the port's own separate door.
+  describe("company facts (S3, PRO-302)", () => {
+    const companyFactsSpec = Object.freeze({
+      ...validSpec,
+      definitions: Object.freeze([
+        Object.freeze({
+          id: "hg",
+          kind: "company_class" as const,
+          name: "High growth",
+          predicate: Object.freeze({
+            foundedAfter: null,
+            measured: "today" as const,
+            minHeadcountGrowthPctPerYear: 10,
+            minTotalRaisedUsd: 0,
+            notAcquired: false,
+            notPublic: false,
+          }),
+        }),
+      ]),
+      requirements: Object.freeze([
+        Object.freeze({
+          allowance: { max: null, min: 10 },
+          id: "high-growth",
+          label: "Worked at a high-growth company",
+          origin: "member" as const,
+          rule: Object.freeze({
+            kind: "employer_definition" as const,
+            definitionId: "hg",
+            quantifier: "any" as const,
+          }),
+        }),
+      ]),
+    });
+
+    const companyFactsPageClaim = Object.freeze({
+      ...pageClaim,
+      specJson: companyFactsSpec,
+    });
+
+    function fakeCompanyFacts(
+      overrides: Partial<{
+        readonly loaded: CompanyFactsView;
+        readonly searchCreditsUsedMilli: number | null;
+      }> = {},
+    ): SourcingRunScanCompanyFactsPorts & {
+      readonly store: {
+        readonly admitCompanyFactFetch: ReturnType<typeof vi.fn>;
+        readonly loadCompanyFacts: ReturnType<typeof vi.fn>;
+        readonly recordSnapshots: ReturnType<typeof vi.fn>;
+        readonly reserveHistory: ReturnType<typeof vi.fn>;
+        readonly reserveSnapshots: ReturnType<typeof vi.fn>;
+      };
+      readonly provider: {
+        readonly enrich: ReturnType<typeof vi.fn>;
+        readonly searchByIds: ReturnType<typeof vi.fn>;
+      };
+    } {
+      const loaded: CompanyFactsView =
+        overrides.loaded ??
+        Object.freeze({
+          acquisitionStatus: null,
+          growthPctTwelveMonthToday: 25,
+          history: Object.freeze([]),
+          historyStatus: "none" as const,
+          ipoOn: null,
+          providerCompanyId: 1,
+          snapshotObservedAt: "2026-09-25T00:00:00.000Z",
+          totalInvestmentUsd: null,
+          yearFounded: null,
+        });
+      const reserveMap = new Map<number, CompanyFactsReserveOutcome>([
+        [1, "reserve"],
+      ]);
+      const admitOutcome: CompanyFactsAdmitOutcome = { outcome: "admitted" };
+      const store = {
+        admitCompanyFactFetch: vi.fn().mockResolvedValue(admitOutcome),
+        loadCompanyFacts: vi
+          .fn()
+          .mockResolvedValue(new Map([[1, loaded]])),
+        recordHistory: vi.fn(),
+        recordSnapshots: vi.fn().mockResolvedValue(undefined),
+        reserveHistory: vi.fn().mockResolvedValue(new Map()),
+        reserveSnapshots: vi.fn().mockResolvedValue(reserveMap),
+      };
+      const provider = {
+        enrich: vi.fn(),
+        searchByIds: vi.fn().mockResolvedValue({
+          creditsUsedMilli:
+            overrides.searchCreditsUsedMilli === undefined
+              ? 30
+              : overrides.searchCreditsUsedMilli,
+          results: [
+            {
+              acquisitionStatus: loaded.acquisitionStatus,
+              growthPctTwelveMonthToday: loaded.growthPctTwelveMonthToday,
+              ipoOn: loaded.ipoOn,
+              providerCompanyId: 1,
+              totalInvestmentUsd: loaded.totalInvestmentUsd,
+              yearFounded: loaded.yearFounded,
+            },
+          ],
+        }),
+      };
+      return {
+        clock: { now: () => new Date("2026-09-26T00:00:00.000Z"), sleep: vi.fn() },
+        provider,
+        store,
+      };
+    }
+
+    it("fetches company facts, records credits and bands a passing definition", async () => {
+      const companyFacts = fakeCompanyFacts();
+      const port = fakePort({
+        claimSourcingScanPage: vi.fn().mockResolvedValue(companyFactsPageClaim),
+        markSourcingScanPageDispatched: vi
+          .fn()
+          .mockResolvedValue({ outcome: "dispatched" }),
+        persistSourcingRunChunk: vi.fn().mockResolvedValue({
+          identityConflictCount: 0,
+          outcome: "persisted",
+          persistedCount: 1,
+          runDuplicateCount: 0,
+        }),
+        recordCompanyCreditsUsed: vi.fn().mockResolvedValue(true),
+        settleSourcingScanPage: vi.fn().mockResolvedValue({
+          hiddenCount: 0,
+          matchCount: 1,
+          nearMissCount: 0,
+          outcome: "persisted",
+          scannedCount: 1,
+        }),
+      });
+      const search = fakeSearch({
+        cursorState: "provider_exhausted",
+        dispatched: true,
+        metadata: { creditsUsedMilli: 1000 },
+        nextCursor: null,
+        outcome: "accepted",
+        profiles: [acceptedProfile],
+        totalCount: 1,
+      });
+
+      const result = await runSourcingScanPage(
+        port,
+        search,
+        ids.job,
+        3,
+        clock,
+        undefined,
+        companyFacts,
+      );
+
+      expect(result).toEqual({ outcome: "continue" });
+      expect(companyFacts.store.reserveSnapshots).toHaveBeenCalledWith({
+        claimToken: ids.claim,
+        companyIds: [1],
+        jobId: ids.job,
+      });
+      expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+      // The definition is measured "today", so no history is ever needed.
+      expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
+      expect(companyFacts.provider.enrich).not.toHaveBeenCalled();
+      expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith({
+        claimToken: ids.claim,
+        companyCreditsUsedMilli: 30,
+        jobId: ids.job,
+        pageId: ids.page,
+      });
+
+      const chunkCall = vi.mocked(port.persistSourcingRunChunk).mock
+        .calls[0]![0];
+      expect(chunkCall.rows[0]!.band).toBe("match");
+      const requirement =
+        chunkCall.rows[0]!.checklistEvidence!.requirements[0]!;
+      expect(requirement.id).toBe("high-growth");
+      expect(requirement.status).toBe("pass");
+      expect(requirement.evidence).toMatchObject({
+        definitionId: "hg",
+        growthMeasured: "today",
+        growthPctPerYear: 25,
+      });
+    });
+
+    it("makes zero company-facts calls for a spec with no definition or employer_growth preference", async () => {
+      const companyFacts = fakeCompanyFacts();
+      const port = fakePort({
+        claimSourcingScanPage: vi.fn().mockResolvedValue(pageClaim),
+        markSourcingScanPageDispatched: vi
+          .fn()
+          .mockResolvedValue({ outcome: "dispatched" }),
+        persistSourcingRunChunk: vi.fn().mockResolvedValue({
+          identityConflictCount: 0,
+          outcome: "persisted",
+          persistedCount: 1,
+          runDuplicateCount: 0,
+        }),
+        settleSourcingScanPage: vi.fn().mockResolvedValue({
+          hiddenCount: 0,
+          matchCount: 1,
+          nearMissCount: 0,
+          outcome: "persisted",
+          scannedCount: 1,
+        }),
+      });
+      const search = fakeSearch({
+        cursorState: "more_available",
+        dispatched: true,
+        metadata: { creditsUsedMilli: 1000 },
+        nextCursor: "next-cursor",
+        outcome: "accepted",
+        profiles: [acceptedProfile],
+        totalCount: 250,
+      });
+
+      await runSourcingScanPage(
+        port,
+        search,
+        ids.job,
+        3,
+        clock,
+        undefined,
+        companyFacts,
+      );
+
+      expect(companyFacts.store.reserveSnapshots).not.toHaveBeenCalled();
+      expect(companyFacts.provider.searchByIds).not.toHaveBeenCalled();
+      expect(port.recordCompanyCreditsUsed).not.toHaveBeenCalled();
+    });
   });
 
   it("settles failed and never calls search twice when the dispatch mark is stale", async () => {

@@ -1870,11 +1870,14 @@ export {
 export {
   requirementPassCountsForPage,
   runSourcingScanPage,
+  sourcingChecklistSpecNeedsCompanyFacts,
   type ClaimSourcingScanPagePortResult,
   type MarkSourcingScanPageDispatchedPortResult,
   type RunSourcingScanPageOutcome,
   type SettleSourcingScanPageCommand,
   type SettleSourcingScanPagePortResult,
+  type SourcingRunScanCompanyFactsPorts,
+  type SourcingRunScanCompanyFactsStore,
   type SourcingRunScanPort,
 } from "./sourcing-run-scan.ts";
 export {
