@@ -430,9 +430,18 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260926120000`. The worker and web runtime
-minimums, and the database compatibility floor, are all `20260926120000`,
-because the checklist-bands revision (S1, PRO-300) reshapes
+The combined checked head is `20260927120000`. The worker and web runtime
+minimums, and the database compatibility floor, are all `20260927120000`,
+because the company-facts revision (S3, PRO-302) adds `app.company_facts` /
+`app.company_headcount_history` / `app.company_funding_rounds`, five
+worker-only doors, a widened Crust pacing gate endpoint set, a
+`company_credits_used_milli` column on `app.sourcing_run_pages` and
+`app.sourcing_runs`, and widens `candidate_evaluations_kind_check` to accept
+checklist evidence `schemaVersion` 1 or 2 -- `evaluateSourcingChecklist`
+(`@provena/application`) always writes v2 now, so an older build's narrower
+check would refuse every checklist run, not only one using an
+`employer_definition` requirement. Before that, the combined checked head was
+`20260926120000`, because the checklist-bands revision (S1, PRO-300) reshapes
 `claim_sourcing_chat_turn`'s own return shape (a new `reasoning_effort`
 column and `schema_version` 3) and `load_sourcing_run_results_filtered_page`'s
 row and run keys (`band`, `checklistEvidence`, `displayedScore`, `kind`,

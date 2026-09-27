@@ -3,6 +3,10 @@ import { createSlackClientThreadRepository } from "./slack-client-thread-reposit
 import { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
 import { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
 import { createSlackMemberClientFacetsRepository } from "./slack-member-client-facets-repository.ts";
+import {
+  createCompanyFactsRepository,
+  type CompanyFactsMaintenanceStore,
+} from "./company-facts-repository.ts";
 import { ReadDiagnosticPool } from "./read-diagnostic-pool.ts";
 import {
   diagnoseReadFailure,
@@ -332,6 +336,7 @@ export interface Database
     SourcingChatTurnPort,
     SourcingRunPort,
     SourcingRunScanPort,
+    CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
@@ -657,6 +662,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingRun = createSourcingRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const companyFacts = createCompanyFactsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3345,6 +3354,62 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.deadLetterSourcingScan(...arguments_);
+    },
+    loadCompanyFacts: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["loadCompanyFacts"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.loadCompanyFacts(...arguments_);
+    },
+    reserveSnapshots: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["reserveSnapshots"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.reserveSnapshots(...arguments_);
+    },
+    reserveHistory: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["reserveHistory"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.reserveHistory(...arguments_);
+    },
+    recordSnapshots: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["recordSnapshots"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.recordSnapshots(...arguments_);
+    },
+    recordHistory: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["recordHistory"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.recordHistory(...arguments_);
+    },
+    admitCompanyFactFetch: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["admitCompanyFactFetch"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.admitCompanyFactFetch(...arguments_);
+    },
+    recordCompanyCreditsUsed: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["recordCompanyCreditsUsed"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.recordCompanyCreditsUsed(...arguments_);
     },
     beginSourcingRunEvaluation: async (
       ...arguments_: Parameters<

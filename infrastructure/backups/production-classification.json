@@ -78,6 +78,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.company_facts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_funding_rounds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_headcount_history",
+      "disposition": "exported"
+    },
+    {
       "name": "app.company_profile_facts",
       "disposition": "exported"
     },

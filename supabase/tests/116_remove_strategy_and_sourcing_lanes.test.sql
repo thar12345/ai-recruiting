@@ -238,6 +238,7 @@ values
   ('sourcing_runs', 32, 'pool_total_count'),
   ('sourcing_runs', 33, 'credit_cap_milli'),
   ('sourcing_runs', 34, 'stop_reason'),
+  ('sourcing_runs', 35, 'company_credits_used_milli'),
   ('sourcing_run_results', 1, 'id'),
   ('sourcing_run_results', 2, 'sourcing_run_id'),
   ('sourcing_run_results', 3, 'role_id'),
