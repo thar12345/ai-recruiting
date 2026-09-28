@@ -875,19 +875,25 @@ no synthetic Company rows behind.
 
 ## Runbook: separately authorized Sourcing hardening canary
 
-This canary (F14, PRO-264) is not part of local/CI validation and must not
-run from ordinary implementation authority. The release owner, OpenAI account
-owner, and Crustdata account owner must authorize the exact environment,
-commit, and the two independent worst-case reservations `pnpm
-local:sourcing:canary -- preview` reports (a fixed 15-credit Crustdata cap and
-a US$10 OpenAI cap) before it starts. As of September 20, 2026, this canary
-has never been executed; the checked evidence is local/CI only, against fake
-tool ports and a fake sender.
+This canary (F14, PRO-264, extended by S7, PRO-306) is not part of local/CI
+validation and must not run from ordinary implementation authority. The release
+owner, OpenAI account owner, and Crustdata account owner must authorize the
+exact environment, commit, and the two independent worst-case reservations
+`pnpm local:sourcing:canary -- preview` reports (a fixed 150-credit Crustdata
+cap, previewing a 147.15-credit worst case, and a US$15 OpenAI cap, previewing
+US$11.48 at the dated prices) before it starts. The cohort is fifteen cases:
+the eight F4-F13 cases, then the SF-engineers questions turn, answered turn,
+paged scan and rescore, and the NYC-SDRs turn, paged scan and judgement pass.
+A case that names `dependsOn` receives its predecessor's state in memory, and
+the two scans are held to the 30-credit run cap; the NYC scan must also return
+at least twenty matches. As of September 28, 2026, this canary has never been
+executed; the checked evidence is local/CI only, against fake tool ports and a
+fake sender.
 
 1. Confirm the workflows environment alone holds both credentials, the
-   OpenAI project permits the pinned `gpt-5.6-luna` model, and the Crustdata
-   account's remaining credit balance comfortably exceeds the reservation's
-   worst case.
+   OpenAI project permits the pinned `gpt-6-sol` model (the chat and judgement
+   prompt rows, both at `medium` effort), and the Crustdata account's remaining
+   credit balance comfortably exceeds the reservation's worst case.
 2. Reserve the local database lane and stop workflows and the Inngest Dev
    Server, exactly as the AI account canary above requires.
 3. Run `pnpm local:sourcing:canary -- preview` and review its printed cohort,
@@ -917,6 +923,30 @@ tool ports and a fake sender.
    fix the defect in a separate, reviewed change and record a fresh evidence
    file for a later authorized attempt, following the AI account canary's own
    continuation precedent.
+
+### Sourcing evaluation recorder and model comparison
+
+`pnpm local:ai:sourcing-chat:record` re-records the evaluation fixture
+(`packages/integrations/test/fixtures/sourcing-chat-evaluation.json`) from live
+turns, and with `--model`, `--effort` and `--out` runs the same cases on another
+model without touching the fixture. It needs the same separate authorization as
+the canary and has never been run. Its `preview` prints the thirty-four cases it
+would record, the five hand-authored adversarial cases it keeps verbatim and the
+caps (40 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
+US$90 for `gpt-6-astra`).
+
+1. Authorize each run separately, on a clean tree at an exact commit.
+2. Record on the shipped model with
+   `pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat "$(git rev-parse HEAD)"`.
+   It refuses a dirty tree and aborts before a turn that could pass either cap.
+   It writes the fixture only when every case completed, and the fixture's
+   `recording.status` then becomes `recorded`.
+3. For each comparison model, add `--model <id> --effort medium --out
+.provena-local-sourcing-eval/<name>.json`; the output directory is gitignored.
+4. Run `pnpm local:ai:sourcing-chat:compare -- .provena-local-sourcing-eval/*.json`
+   and report the pass rate, median and 95th percentile latency and cost per turn
+   in the terminal. A change of model is a new prompt-row migration, reviewed on
+   its own; do not change the active prompt from a comparison alone.
 
 ## Runbook: rolling back AI-judged Sourcing requirements
 

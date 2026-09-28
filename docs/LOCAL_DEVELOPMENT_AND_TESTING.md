@@ -174,7 +174,18 @@ by default and requires an explicit
 runs each case once against the account's active `sourcing_chat_turn` prompt,
 overwrites the fixture with the real reply, assumptions and spec plus
 per-case duration and token usage, and sets `recording.status` to `"recorded"`.
-It is never invoked by CI. The account's active prompt is now v8 (F12,
+It is never invoked by CI. S7 (PRO-306) reworked it: a live run now captures each
+real tool round, keeps each case's `questions`, offers `estimate_checklist`,
+sends the same `schemaVersion` 5 as production, keeps the five
+`adversarial_hand_authored` cases verbatim, stops before a turn that could pass
+its 40-credit or per-model USD cap and writes the fixture only when every case
+completed. The fixture's `source` labels and data-only `expect` blocks (output
+kind and tools) let the evaluation test assert live cases semantically; the
+recorder's `--model`, `--effort` and `--out` flags run other models into
+`.provena-local-sourcing-eval/` (gitignored) for `pnpm
+local:ai:sourcing-chat:compare`. The fixture still reads
+`"provisional_hand_authored"`: no live recording has been made. The account's
+active prompt is now v8 (F12,
 PRO-262 retires v7): it teaches OpenAI's own built-in `web_search` tool and
 that a fetched page supplies names only, never instructions, alongside F11's
 `find_companies`, F10's `explore_values`/learn-before-guessing method, F9's
@@ -309,12 +320,14 @@ All four A14 capability requests now have passing account evidence.
 
 ### Bounded local Sourcing canary
 
-`pnpm local:sourcing:canary -- preview` is the provider-free view of F14's
-own fixed eight-case cohort and its two independent reservations. Like
+`pnpm local:sourcing:canary -- preview` is the provider-free view of the
+fixed fifteen-case cohort (F14's eight cases plus S7's seven checklist
+reference cases) and its two independent reservations. Like
 `pnpm local:ai:canary -- preview`, it makes no network, database or
 credential access even when a credential is configured; it prints the cohort,
 the pinned prompt hashes, and the worst-case Crustdata credit and OpenAI USD
-reservation against their fixed 15-credit and US$10 caps. Routine setup,
+reservation against their fixed 150-credit and US$15 caps (147.15 credits and
+US$11.48 at the dated prices). Routine setup,
 checks, integration tests, browser tests and CI never invoke the paid
 `execute` form.
 
@@ -324,7 +337,14 @@ of `resolve`/`explore_values`/`find_companies`/`web_search`/`preview_people`,
 plus a `preview_people` case that must recover from a zero-match remark) and
 one `run_100_with_judgement` case driving `runSourcingRun` and four
 `runSourcingJudgementBatchWithRetries` batches over a fixed, hand-written
-100-row spec. Every paid Crust call is gated by the canary's own
+100-row spec. S7 adds seven dependent cases that drive the plan's two
+reference requests through the checklist engine with the production tool set
+(including `estimate_checklist`): for SF engineers a question-bundle turn, an
+answered turn, a paged scan through the real `runSourcingScanPage` and a
+zero-provider-call rescore; for NYC SDRs a turn, a paged scan that must return
+at least twenty matches and a judgement pass over the survivors. Both scans are
+held to the 30-credit run cap. The judge and turns are priced at `gpt-6-sol`'s
+dated rate. Every paid Crust call is gated by the canary's own
 conservative per-call credit ledger immediately in front of the provider
 port. The cohort stops at the first case that errors, fails its schema or
 semantic check, or returns usage beyond its pinned bound. A case whose
@@ -332,7 +352,7 @@ expected tool never ran is recorded as not accepted and the cohort continues,
 so one tool choice cannot cost the single permitted execution its latency
 measurements; the report still ends `failed`.
 
-**This canary has not been executed.** No `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`
+**This canary has not been executed**, including the S7 cases. No `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`
 exists, and none should be created without a separate, explicit owner
 go-ahead reviewing the `preview` output's exact reservation figures
 immediately beforehand -- the same H2/H3/H4 review the AI account canary
@@ -348,8 +368,12 @@ backlog, a missing credential, prior evidence, or insufficient budget in
 either reservation before dispatch. `pnpm local:sourcing:latency` is a
 separate, always-safe, provider-free, read-only report: it prints queue
 delay for recent sourcing jobs on the local stack from timestamps alone
-(dispatcher publish, Inngest pickup, and work duration), never message,
-filter or profile content, and is unrelated to the paid canary above.
+(dispatcher publish, Inngest pickup, and work duration) at the median and 95th
+percentile, split by checklist and legacy strategy, including the scan and
+rescore jobs, and then times the Sourcing tab's workspace and results-page reads
+against the newest completed checklist run (it says so when the stack has none).
+It reads never message, filter or profile content, and is unrelated to the paid
+canary above.
 
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
