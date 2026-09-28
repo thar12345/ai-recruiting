@@ -275,6 +275,10 @@ export async function runSlackJourney(
           app,
           { ...channels, ...effects, ...alerts },
           fake.port,
+          {
+            now: () => new Date(),
+            coreMemberUserIds: ["U0FAKE0001", "U0FAKE0002", "U0FAKE0003"],
+          },
         ),
         await event(events.provision),
       );
