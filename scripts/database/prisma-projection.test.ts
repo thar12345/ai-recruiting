@@ -143,6 +143,12 @@ model roles {
   @@schema("app")
 }
 
+model sourcing_runs {
+  other_sourcing_runs_sourcing_runs_parent_run_idTosourcing_runs sourcing_runs?
+
+  @@schema("app")
+}
+
 model candidate_state_events {
   candidacies_candidacies_current_state_event_id_idTocandidate_state_events candidacies?
 
@@ -315,6 +321,10 @@ test("normalizes every reviewed many-side relation including historical sourcing
   const sanitized = sanitizePrismaMultiSchemaIntrospection(raw);
 
   assert.match(sanitized, /sourcing_runs\s+sourcing_runs\[\]/u);
+  assert.match(
+    sanitized,
+    /other_sourcing_runs_sourcing_runs_parent_run_idTosourcing_runs\s+sourcing_runs\[\]/u,
+  );
   assert.match(sanitized, /sequence_send_plans\s+sequence_send_plans\[\]/u);
   assert.match(
     sanitized,
@@ -333,7 +343,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(sanitized, /unrelated_evaluations\s+candidate_evaluations\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    23,
+    24,
   );
   const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
   assert.doesNotThrow(() => verify(checked, sanitized, sanitized));
