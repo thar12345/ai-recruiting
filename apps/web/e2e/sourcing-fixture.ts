@@ -1281,6 +1281,14 @@ export async function settleSourcingScanPage(
   ordinal: number,
   rows: readonly SourcingRunResultFixtureRow[],
   creditsUsedMilli: number | null = null,
+  // S5a (PRO-303): the opaque provider cursor token itself -- distinct from
+  // `cursor_state` below, which only ever says whether one exists.
+  // `findMore.available` requires both a non-null cursor and a
+  // `more_available` state, so a Find N more test must pass a synthetic
+  // token here; every earlier caller only ever exercised `provider_exhausted`
+  // pool endings, where the token was never read, so this default keeps them
+  // unchanged.
+  cursorOut: string | null = null,
 ): Promise<Readonly<{ outcome: "page" | "stop"; stopReason: string | null }>> {
   return withWorkerClient(
     "provena_e2e_sourcing_scan_page_settle",
@@ -1397,8 +1405,8 @@ export async function settleSourcingScanPage(
           `select outcome
            from private.settle_sourcing_run_page(
              $1::uuid, $2::uuid, $3::uuid, 'persisted', $4::integer,
-             $5::bigint, null::text, $6::text, null::integer, null::text,
-             $7::jsonb
+             $5::bigint, $6::text, $7::text, null::integer, null::text,
+             $8::jsonb
            )`,
           [
             jobId,
@@ -1406,6 +1414,7 @@ export async function settleSourcingScanPage(
             pageId,
             rows.length,
             creditsUsedMilli,
+            cursorOut,
             cursorState,
             JSON.stringify(requirementPassCounts),
           ],
@@ -1534,7 +1543,7 @@ export async function settleSourcingRescore(roleId: string): Promise<
           specJson: unknown;
         }>(
           `select outcome, claim_token as "claimToken", batch_count as "batchCount",
-           spec_json as "specJson", pool_as_of_date as "poolAsOfDate"
+           spec_json as "specJson", pool_as_of_date::text as "poolAsOfDate"
          from private.claim_sourcing_rescore($1::uuid)
          limit 1`,
           [jobId],

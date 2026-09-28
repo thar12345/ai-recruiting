@@ -626,8 +626,15 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
       sourcing.checklist.definitions.fields.minGrowth,
     );
     await growthInput.fill("30");
+    // S5a/S5b (PRO-303) also gave this same requirement's own allowance
+    // stepper a "Save allowance: …" button on this page -- `exact` keeps
+    // this locator on the Definitions section's own plain "Save" button
+    // rather than substring-matching both.
     await page
-      .getByRole("button", { name: sourcing.checklist.definitions.save })
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
       .click();
 
     await expect(
