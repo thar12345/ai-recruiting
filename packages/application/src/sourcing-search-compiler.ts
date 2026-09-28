@@ -110,7 +110,10 @@ export function sourcingCompiledFiltersEqual(
  * `validateSourcingFilterSet` refuses two filters on the same `(field, mode)`
  * pair) must equal what `deriveSafeNarrowing` would compute fresh right now,
  * or the compile fails closed as stale narrowing rather than silently
- * running a pool bound nobody re-derived after an edit. Compared field by
+ * running a pool bound nobody re-derived after an edit. A spec carrying no
+ * derived filter at all compiles unnarrowed: every S4 write path derives, so
+ * only a version saved before S4 lacks one, and a wider pool never drops a
+ * match. Compared field by
  * field, with `fromRequirementIds` order-independent, rather than by a whole-
  * array serialization: a spec round-tripped through `jsonb` can reorder an
  * object's own keys, which a naive `JSON.stringify` comparison would treat as
@@ -123,8 +126,8 @@ function checklistDerivedFilterIsFresh(
     filter.derived !== null && filter.derived !== undefined;
   const stored = spec.filters.find(isDerived);
   const fresh = deriveSafeNarrowing(spec).filters.find(isDerived);
-  if (stored === undefined && fresh === undefined) return true;
-  if (stored === undefined || fresh === undefined) return false;
+  if (stored === undefined) return true;
+  if (fresh === undefined) return false;
   if (
     stored.field !== fresh.field ||
     stored.mode !== fresh.mode ||
