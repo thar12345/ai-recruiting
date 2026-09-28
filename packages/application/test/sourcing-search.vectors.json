@@ -1428,6 +1428,95 @@
           }
         ]
       }
+    },
+    {
+      "name": "S4 SF example: a derived current_role_tenure_months filter compiles to asOf minus 60 months (48 + the default 12-month allowance)",
+      "asOfDateUtc": "2026-09-25",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Account Executive"]
+          },
+          {
+            "companyIds": null,
+            "derived": { "fromRequirementIds": ["recent-promotion"] },
+            "field": "current_role_tenure_months",
+            "max": 60,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "recent-promotion",
+            "label": "Promoted into current role within the last 4 years",
+            "rule": { "kind": "role_tenure_months", "min": null, "max": 48 },
+            "allowance": { "min": null, "max": null },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": { "assumptions": [], "answers": [] }
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "field": "experience.employment_details.current.title",
+              "type": "(.)",
+              "value": "Account Executive"
+            },
+            {
+              "field": "experience.employment_details.current.start_date",
+              "type": "=>",
+              "value": "2021-09-25"
+            }
+          ]
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Account Executive",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": "Account Executive"
+          },
+          {
+            "displayGroup": "experience",
+            "field": "current_role_tenure_months",
+            "format": "months",
+            "key": "current_role_tenure_months|include|",
+            "max": 60,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
     }
   ],
   "rejected": [
@@ -1588,6 +1677,39 @@
         ],
         "ranking": [],
         "sort": "stable"
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "S4: a stale derived current_role_tenure_months filter is refused (the requirement's own max would re-derive to 60, not 999)",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "derived": { "fromRequirementIds": ["recent-promotion"] },
+            "field": "current_role_tenure_months",
+            "max": 999,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "recent-promotion",
+            "label": "Promoted into current role within the last 4 years",
+            "rule": { "kind": "role_tenure_months", "min": null, "max": 48 },
+            "allowance": { "min": null, "max": null },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": { "assumptions": [], "answers": [] }
       },
       "expectedCode": "invalid_spec"
     }

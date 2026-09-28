@@ -18,6 +18,9 @@
 import {
   forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
+  sourcingChatQuestionsSchema,
+  sourcingChatResolvedAnswersSchema,
+  sourcingChatTurnEstimateSchema,
   sourcingChatTurnPreviewSchema,
   sourcingChatWebSourcesSchema,
   sourcingChecklistDefaultAllowance,
@@ -26,6 +29,9 @@ import {
   sourcingScanStopReasons,
   sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
+  type SourcingChatQuestion,
+  type SourcingChatResolvedAnswer,
+  type SourcingChatTurnEstimate,
   type SourcingChatTurnPreview,
   type SourcingChatWebSource,
   type SourcingChecklistDefinition,
@@ -43,6 +49,7 @@ import {
   describeSourcingSearchChips,
   type SourcingSearchChip,
 } from "./sourcing-search-compiler.ts";
+import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 import type {
   SourcingChatTurnSnapshot,
   SourcingChatTurnStatus,
@@ -124,6 +131,9 @@ export type SourcingWorkspaceSnapshot = Readonly<{
   currentVersion: SourcingStrategyVersionSnapshot | null;
   currentVersionId: string | null;
   latestApprovedVersionId: string | null;
+  /** S4 (PRO-304). The newest estimate a turn on the current version produced
+   * or reused, or null until any turn on the current version has estimated. */
+  latestEstimate: SourcingChatTurnEstimate | null;
   /** Null until a `crust_search` run has ever been requested for this Role. */
   latestRun: SourcingRunSummarySnapshot | null;
   lockVersion: bigint | null;
@@ -191,11 +201,18 @@ export type SourcingWorkspacePortApproval = Readonly<{
 /** One turn row as the database handed it back, before status is narrowed. */
 export type SourcingWorkspacePortTurn = Readonly<{
   agentReply: string | null;
+  /** S4 (PRO-304). Opaque jsonb array the loader handed back, still to be
+   * parsed against resolved-answer shapes. Null for an ordinary message. */
+  answers: unknown;
   /** Already an array of strings; the database function bounds it to eight. */
   assumptions: readonly string[];
   baseVersionId: string | null;
   completedAt: Date | null;
   createdAt: Date;
+  /** S4 (PRO-304). Opaque jsonb the loader handed back, still to be parsed
+   * against `sourcingChatTurnEstimateSchema`. Null for a turn that never
+   * estimated, or whose estimate went stale. */
+  estimate: unknown;
   errorCode: string | null;
   id: string;
   memberMessage: string;
@@ -205,6 +222,10 @@ export type SourcingWorkspacePortTurn = Readonly<{
   preview: unknown;
   progressDetail: string | null;
   progressLabel: string;
+  /** S4 (PRO-304). Opaque jsonb array the loader handed back, still to be
+   * parsed against `sourcingChatQuestionsSchema`. Null for a turn that asked
+   * nothing. */
+  questions: unknown;
   resultVersionId: string | null;
   status: string;
   /** F12 (PRO-262). Opaque jsonb array the loader handed back, still to be
@@ -218,6 +239,11 @@ export type LoadSourcingWorkspacePortResult =
       approval: SourcingWorkspacePortApproval | null;
       currentVersion: SourcingWorkspacePortVersion | null;
       currentVersionId: string | null;
+      /** S4 (PRO-304). The newest estimate whose turn produced the current
+       * version, or whose unchanged turn was based on it -- opaque jsonb,
+       * still to be parsed against `sourcingChatTurnEstimateSchema`. Null
+       * until any turn on the current version has ever estimated. */
+      latestEstimate: unknown;
       latestApprovedVersionId: string | null;
       latestRun: SourcingWorkspacePortLatestRun | null;
       lockVersion: bigint | null;
@@ -498,21 +524,60 @@ function toWebSourcesSnapshot(
   return sourcingChatWebSourcesSchema.parse(value);
 }
 
+/**
+ * S4 (PRO-304). This turn's own resolved answers, opaque jsonb parsed
+ * against the locally-owned shape above. A document the schema refuses is a
+ * read failure, following `toPreviewSnapshot`'s own precedent.
+ */
+function toAnswersSnapshot(
+  value: unknown,
+): readonly SourcingChatResolvedAnswer[] | null {
+  if (value === null) return null;
+  return sourcingChatResolvedAnswersSchema.parse(value);
+}
+
+/**
+ * S4 (PRO-304). The stored estimate is opaque jsonb, parsed against the same
+ * closed schema the executor's `estimate_checklist` tool result is built
+ * from. A document this schema refuses is a read failure, following
+ * `toPreviewSnapshot`'s own precedent.
+ */
+function toEstimateSnapshot(value: unknown): SourcingChatTurnEstimate | null {
+  if (value === null) return null;
+  return sourcingChatTurnEstimateSchema.parse(value);
+}
+
+/**
+ * S4 (PRO-304). The stored question bundle is opaque jsonb, parsed against
+ * the same closed schema the agent's own envelope is validated against. A
+ * document this schema refuses is a read failure, following
+ * `toPreviewSnapshot`'s own precedent.
+ */
+function toQuestionsSnapshot(
+  value: unknown,
+): readonly SourcingChatQuestion[] | null {
+  if (value === null) return null;
+  return sourcingChatQuestionsSchema.parse(value);
+}
+
 function toTurnSnapshot(
   turn: SourcingWorkspacePortTurn,
 ): SourcingChatTurnSnapshot {
   return Object.freeze({
     agentReply: turn.agentReply,
+    answers: toAnswersSnapshot(turn.answers),
     assumptions: turn.assumptions,
     baseVersionId: turn.baseVersionId,
     completedAt: turn.completedAt,
     createdAt: turn.createdAt,
+    estimate: toEstimateSnapshot(turn.estimate),
     errorCode: turn.errorCode,
     id: turn.id,
     memberMessage: turn.memberMessage,
     preview: toPreviewSnapshot(turn.preview),
     progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
+    questions: toQuestionsSnapshot(turn.questions),
     resultVersionId: turn.resultVersionId,
     status: readTurnStatus(turn.status),
     webSources: toWebSourcesSnapshot(turn.webSources),
@@ -559,6 +624,7 @@ function toSnapshot(
           }),
     currentVersionId: result.currentVersionId,
     latestApprovedVersionId: result.latestApprovedVersionId,
+    latestEstimate: toEstimateSnapshot(result.latestEstimate),
     latestRun: toLatestRunSnapshot(result.latestRun),
     lockVersion: result.lockVersion,
     roleBrainApproved: result.roleBrainApproved,
@@ -640,6 +706,16 @@ function pruneUnreferencedDefinitions(
     referenced.has(definition.id),
   );
   return remaining.length === definitions.length ? definitions : remaining;
+}
+
+/** S4 (PRO-304): every human-edit save path re-derives the checklist's one
+ * safe `current_role_tenure_months` filter before saving, rather than
+ * trusting whatever the edit itself left behind -- removing a tenure
+ * requirement must remove its now-orphaned derived filter, and any other
+ * edit must keep it in lockstep with the requirements that produced it. A
+ * legacy spec has no requirements to derive from and is returned unchanged. */
+function withFreshSafeNarrowing(spec: SourcingSearchSpec): SourcingSearchSpec {
+  return isSourcingChecklistSpec(spec) ? deriveSafeNarrowing(spec) : spec;
 }
 
 const chipNotFound = Object.freeze({
@@ -727,6 +803,20 @@ export function removeSourcingSearchChip(
   const chips = describeSourcingSearchChips(spec);
   const target = chips.find((chip) => chip.key === chipKey);
   if (target === undefined) return chipNotFound;
+
+  // S4 (PRO-304): a derived filter (`current_role_tenure_months`) is safe
+  // narrowing `deriveSafeNarrowing` computed from the requirements, not a
+  // Member's own choice -- it carries no remove control, and refuses here as
+  // a backstop against a stale or hand-crafted chip key.
+  const derivingFilter = spec.filters.find(
+    (filter) =>
+      filter.field === target.field &&
+      filter.mode === target.mode &&
+      "derived" in filter &&
+      filter.derived !== null &&
+      filter.derived !== undefined,
+  );
+  if (derivingFilter !== undefined) return chipNotFound;
 
   const filters = spec.filters.flatMap((filter) => {
     if (filter.field !== target.field || filter.mode !== target.mode) {
@@ -1068,7 +1158,13 @@ export async function removeSourcingStrategyFilter(
     });
   }
 
-  const parsed = sourcingSearchSpecSchema.safeParse(removed.spec);
+  const parsedRemoval = sourcingSearchSpecSchema.safeParse(removed.spec);
+  if (!parsedRemoval.success) {
+    return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+  }
+  const parsed = sourcingSearchSpecSchema.safeParse(
+    withFreshSafeNarrowing(parsedRemoval.data),
+  );
   if (!parsed.success) {
     return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }
@@ -1238,7 +1334,13 @@ export async function editSourcingChecklistDefinition(
     return Object.freeze({ error: workspaceDefinitionNotFound, ok: false });
   }
 
-  const parsed = sourcingSearchSpecSchema.safeParse(replaced.spec);
+  const parsedReplacement = sourcingSearchSpecSchema.safeParse(replaced.spec);
+  if (!parsedReplacement.success) {
+    return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+  }
+  const parsed = sourcingSearchSpecSchema.safeParse(
+    withFreshSafeNarrowing(parsedReplacement.data),
+  );
   if (!parsed.success) {
     return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }

@@ -3,6 +3,7 @@ import {
   sourcingFieldCatalog,
   sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
+  type SourcingChecklistFilter,
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
   type SourcingFilterMode,
@@ -11,6 +12,8 @@ import {
   type SourcingSearchSort,
   type SourcingSearchSpec,
 } from "@provena/contracts";
+
+import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 
 /** The catalog's own element type, not the exported `SourcingFieldCatalogRow`
  * union: that type keeps `key: string` generic across variants, while every
@@ -98,6 +101,43 @@ export function sourcingCompiledFiltersEqual(
     leftLeaf.field === rightLeaf.field &&
     leftLeaf.type === rightLeaf.type &&
     JSON.stringify(leftLeaf.value) === JSON.stringify(rightLeaf.value)
+  );
+}
+
+/**
+ * S4 (PRO-304): a checklist spec's own `derived` filter (at most one --
+ * `current_role_tenure_months` is the only derived-only pool key, and
+ * `validateSourcingFilterSet` refuses two filters on the same `(field, mode)`
+ * pair) must equal what `deriveSafeNarrowing` would compute fresh right now,
+ * or the compile fails closed as stale narrowing rather than silently
+ * running a pool bound nobody re-derived after an edit. Compared field by
+ * field, with `fromRequirementIds` order-independent, rather than by a whole-
+ * array serialization: a spec round-tripped through `jsonb` can reorder an
+ * object's own keys, which a naive `JSON.stringify` comparison would treat as
+ * a spurious mismatch.
+ */
+function checklistDerivedFilterIsFresh(
+  spec: Extract<SourcingSearchSpec, { kind: "checklist" }>,
+): boolean {
+  const isDerived = (filter: SourcingChecklistFilter): boolean =>
+    filter.derived !== null && filter.derived !== undefined;
+  const stored = spec.filters.find(isDerived);
+  const fresh = deriveSafeNarrowing(spec).filters.find(isDerived);
+  if (stored === undefined && fresh === undefined) return true;
+  if (stored === undefined || fresh === undefined) return false;
+  if (
+    stored.field !== fresh.field ||
+    stored.mode !== fresh.mode ||
+    stored.min !== fresh.min ||
+    stored.max !== fresh.max
+  ) {
+    return false;
+  }
+  const storedIds = [...(stored.derived?.fromRequirementIds ?? [])].sort();
+  const freshIds = [...(fresh.derived?.fromRequirementIds ?? [])].sort();
+  return (
+    storedIds.length === freshIds.length &&
+    storedIds.every((id, index) => id === freshIds[index])
   );
 }
 
@@ -366,6 +406,16 @@ export function compileSourcingSearch(
 
   if (parsed.data.filters.length === 0) {
     return { error: { code: "empty_filters", path: "filters" }, ok: false };
+  }
+
+  if (
+    isSourcingChecklistSpec(parsed.data) &&
+    !checklistDerivedFilterIsFresh(parsed.data)
+  ) {
+    return {
+      error: { code: "invalid_spec", path: "filters" },
+      ok: false,
+    };
   }
 
   const personLeaves: CompiledSourcingWireNode[] = [];

@@ -1591,6 +1591,17 @@ export {
   type SourcingChecklistEvaluatorInputRow,
   type SourcingChecklistEvaluatorOutputRow,
 } from "./sourcing-checklist-evaluator.ts";
+// S4 (PRO-304).
+export { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
+export {
+  projectSourcingChecklistScan,
+  runSourcingChecklistEstimate,
+  sourcingChecklistScanPageCap,
+  type ProjectSourcingChecklistScanOptions,
+  type RunSourcingChecklistEstimateOptions,
+  type RunSourcingChecklistEstimateResult,
+  type SourcingChecklistEstimatePorts,
+} from "./sourcing-chat-estimate.ts";
 export {
   collectEmployerCompanyIds,
   employerDefinitionCloseness,
@@ -1725,9 +1736,12 @@ export {
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
+  type SourcingChatQuestion,
   type SourcingChatRecentTurn,
+  type SourcingChatResolvedAnswer,
   type SourcingChatTurnActor,
   type SourcingChatTurnClaim,
+  type SourcingChatTurnEstimate,
   type SourcingChatTurnErrorCode,
   type SourcingChatTurnFailureCode,
   type SourcingChatTurnFailureDetail,
