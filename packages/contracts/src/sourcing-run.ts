@@ -110,6 +110,31 @@ export const sourcingScanStopReasons = [
 
 export type SourcingScanStopReason = (typeof sourcingScanStopReasons)[number];
 
+/**
+ * S5a (PRO-303). A checklist run's place in its own lineage: `continuation`
+ * ("Find N more" -- resumes the lineage's stored provider cursor into a
+ * child run) or `rescore` (a tuning edit re-checks every row the lineage has
+ * already scanned from stored profile snapshots, spending nothing). `null`
+ * (not part of this union) means the run is its own lineage root.
+ */
+export const sourcingRunLineageKinds = ["continuation", "rescore"] as const;
+
+export type SourcingRunLineageKind = (typeof sourcingRunLineageKinds)[number];
+
+/** Why `load_sourcing_workspace`'s `findMore` hint is unavailable on the
+ * lineage tip. A best-effort read; the request door's own checks are
+ * authoritative, in particular for `pool_changed`. */
+export const sourcingRunFindMoreUnavailableReasons = [
+  "not_completed",
+  "pool_exhausted",
+  "no_cursor",
+  "not_approved",
+  "pool_changed_possible",
+] as const;
+
+export type SourcingRunFindMoreUnavailableReason =
+  (typeof sourcingRunFindMoreUnavailableReasons)[number];
+
 /** One requirement's independent pass count across every scanned row on a
  * checklist run so far (D3: never a cumulative funnel). `id` mirrors a
  * requirement's own bounded, hyphenated slug id. */
