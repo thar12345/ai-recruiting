@@ -638,11 +638,22 @@ export async function ensureCompanyFacts(
   let timedOut = false;
 
   if (companyIds.length > 0) {
-    const reservations = await store.reserveSnapshots({
-      claimToken,
-      companyIds,
-      jobId,
-    });
+    // `private.reserve_company_fact_fetches` refuses more than 25 ids in one
+    // call, so a caller whose page or sample spans more distinct employers
+    // than that (any real page, and S4's 100-profile estimate sample) must
+    // reserve in the same provider-sized batches the fetch phase below
+    // already uses, merging each batch's outcomes into one map.
+    const reservations = new Map<number, CompanyFactsReserveOutcome>();
+    for (const batch of chunk(companyIds, snapshotBatchSize)) {
+      const batchReservations = await store.reserveSnapshots({
+        claimToken,
+        companyIds: batch,
+        jobId,
+      });
+      for (const [id, outcome] of batchReservations) {
+        reservations.set(id, outcome);
+      }
+    }
     const toFetch = companyIds.filter(
       (id) => reservations.get(id) === "reserve",
     );
