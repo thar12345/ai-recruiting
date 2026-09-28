@@ -135,6 +135,7 @@ const whyBadgeVariant = {
   fail: "destructive",
   near: "warning",
   pass: "success",
+  pending_judgement: "outline",
   unverified: "outline",
 } as const satisfies Record<SourcingChecklistRequirementStatus, string>;
 
@@ -142,6 +143,7 @@ const whyStatusKey = {
   fail: "results.why.notMet",
   near: "results.why.near",
   pass: "results.why.met",
+  pending_judgement: "results.why.pending",
   unverified: "results.why.unverified",
 } as const satisfies Record<SourcingChecklistRequirementStatus, string>;
 

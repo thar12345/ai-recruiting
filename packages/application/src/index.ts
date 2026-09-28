@@ -1586,11 +1586,20 @@ export {
 // the same real, pure band producer production uses, following the existing
 // `scoreSourcingRunRows` precedent for the legacy code scorer.
 export {
+  computeBand,
   evaluateSourcingChecklist,
   type EvaluateSourcingChecklistOptions,
+  type RequirementResult,
   type SourcingChecklistEvaluatorInputRow,
   type SourcingChecklistEvaluatorOutputRow,
 } from "./sourcing-checklist-evaluator.ts";
+// S6 (PRO-305).
+export {
+  notFullyScoredChecklistEvaluation,
+  resolveSourcingChecklistJudgement,
+  type SourcingChecklistJudgementAssessmentInput,
+  type SourcingChecklistJudgementResolution,
+} from "./sourcing-checklist-judgement.ts";
 // S4 (PRO-304).
 export { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 export {
@@ -1648,6 +1657,8 @@ export {
   type SourcingJudgementBatchCriterion,
   type SourcingJudgementBatchRow,
   type SourcingJudgementCandidateRowCommand,
+  type SourcingJudgementChecklistRowCommand,
+  type SourcingJudgementSettleRowCommand,
   type SourcingProfileJudgeCriterionInput,
   type SourcingProfileJudgeOutcome,
   type SourcingProfileJudgePort,
@@ -1774,6 +1785,7 @@ export {
   everySourcingSpecCompanyIdKnown,
   fillGroundedSourcingSpecCompanyNames,
   knownSourcingSpecCompanyIds,
+  normalizeSourcingChecklistPredicateShape,
   ungroundedSourcingSpecCompanyIds,
   withGroundedSourcingSpecNames,
   type SourcingChatHostedWebSearchRoundInput,

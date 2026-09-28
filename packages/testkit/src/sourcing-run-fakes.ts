@@ -268,8 +268,13 @@ export type SourcingProfileJudgeFakeScenario =
 
 /** `p1` (the batch's first row) reads "not"; every other ref reads "met" --
  * a deterministic split a test can use to prove a batch re-orders away from
- * provider order once the judgement pass finishes. */
-function defaultVerdictForRef(ref: string): SourcingProfileJudgementVerdict {
+ * provider order once the judgement pass finishes. Ignores `criterionIndex`
+ * and `role`, so every criterion on a row shares one verdict by default. */
+function defaultVerdictForRef(
+  ref: string,
+  _criterionIndex: number,
+  _role: "preference" | "requirement",
+): SourcingProfileJudgementVerdict {
   return ref === "p1" ? "not" : "met";
 }
 
@@ -281,6 +286,7 @@ export class FakeSourcingProfileJudge implements SourcingProfileJudgePort {
   #verdictForRef: (
     ref: string,
     criterionIndex: number,
+    role: "preference" | "requirement",
   ) => SourcingProfileJudgementVerdict;
 
   constructor(
@@ -288,6 +294,7 @@ export class FakeSourcingProfileJudge implements SourcingProfileJudgePort {
     verdictForRef: (
       ref: string,
       criterionIndex: number,
+      role: "preference" | "requirement",
     ) => SourcingProfileJudgementVerdict = defaultVerdictForRef,
   ) {
     this.#scenario = scenario;
@@ -311,10 +318,10 @@ export class FakeSourcingProfileJudge implements SourcingProfileJudgePort {
     }
 
     const profiles = request.rows.map((row) => ({
-      assessments: request.criteria.map((_criterion, index) => ({
+      assessments: request.criteria.map((criterion, index) => ({
         criterion: index,
         explanation: `Synthetic explanation for ${row.ref}, criterion ${index}.`,
-        verdict: this.#verdictForRef(row.ref, index),
+        verdict: this.#verdictForRef(row.ref, index, criterion.role),
       })),
       reason: `Synthetic reason for ${row.ref}.`,
       ref: row.ref,

@@ -290,6 +290,8 @@ function describeChecklistRule(
     }
     case "school":
       return t("checklist.rule.school", { values: rule.values.join(", ") });
+    case "judgement":
+      return t("checklist.rule.judgement", { text: rule.text });
   }
 }
 

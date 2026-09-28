@@ -31,7 +31,9 @@ type SourcingProfileJudgeOpenAIRequest = Readonly<{
   instructions: string;
   max_output_tokens: 16_000;
   model: string;
-  reasoning: Readonly<{ effort: "low" }>;
+  reasoning: Readonly<{
+    effort: "high" | "low" | "medium" | "minimal";
+  }>;
   store: false;
   stream: false;
   text: Readonly<{
@@ -104,12 +106,18 @@ function containsRefusal(response: Response): boolean {
  * criteria itself, and beside one-based `p1` refs it answered one-based, which
  * validation rejects. The model never sees `strategyCriterionId` or the
  * weight, since neither means anything to the assessment itself.
+ *
+ * S6 (PRO-305): `role` distinguishes a requirement's hard admission gate
+ * ("requirement") from a preference the worker still blends by weight
+ * ("preference"), per prompt v2's own instructions on how to weigh the two
+ * differently; a legacy run's criteria are always `"preference"`.
  */
 function judgementInput(request: SourcingProfileJudgeRequest): string {
   return JSON.stringify({
     untrustedRequest: {
       criteria: request.criteria.map((criterion, index) => ({
         criterion: index,
+        role: criterion.role,
         text: criterion.text,
       })),
       profiles: request.rows.map((row) => ({
@@ -144,7 +152,10 @@ export function createOpenAISourcingProfileJudgeFromSender(
             // the classifier's 4,000 would truncate an ordinary batch.
             max_output_tokens: 16_000,
             model: request.model,
-            reasoning: { effort: "low" },
+            // S6 (PRO-305): threaded from the claimed prompt row, falling
+            // back to "low" for an older row with none stored -- the same
+            // rule the sourcing chat adapter's own `reasoningEffortOf` uses.
+            reasoning: { effort: request.reasoningEffort ?? "low" },
             store: false,
             stream: false,
             text: {

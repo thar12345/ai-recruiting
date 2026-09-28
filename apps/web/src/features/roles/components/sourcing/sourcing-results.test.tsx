@@ -547,8 +547,9 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     tier: 1,
     band: "match" as const,
     checklistEvidence: {
-      schemaVersion: 2 as const,
+      schemaVersion: 3 as const,
       closeness: 1,
+      judgement: { state: "none" as const },
       requirements: [
         {
           id: "worked-at-ramp",
@@ -563,6 +564,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             promotions: null,
             truncated: null,
           },
+          judgement: null,
         },
         {
           id: "unknown-requirement",
@@ -577,6 +579,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             promotions: null,
             truncated: true,
           },
+          judgement: null,
         },
       ],
     },

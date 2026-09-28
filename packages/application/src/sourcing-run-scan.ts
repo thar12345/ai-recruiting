@@ -337,6 +337,7 @@ export async function runSourcingScanPage(
     }
     if (
       (completeResult.outcome === "completed" ||
+        completeResult.outcome === "evaluating" ||
         completeResult.outcome === "replayed") &&
       completeResult.runId !== null
     ) {

@@ -32,6 +32,7 @@ import {
   everySourcingSpecCompanyIdKnown,
   fillGroundedSourcingSpecCompanyNames,
   knownSourcingSpecCompanyIds,
+  normalizeSourcingChecklistPredicateShape,
   ungroundedSourcingSpecCompanyIds,
   withGroundedSourcingSpecNames,
   type SourcingChatToolSet,
@@ -1037,7 +1038,7 @@ export async function runSourcingChatTurn(
   // rejecting a spec the grounding checks below would happily accept anyway.
   const parsed = sourcingSearchSpecSchema.safeParse(
     fillGroundedSourcingSpecCompanyNames(
-      answered.spec,
+      normalizeSourcingChecklistPredicateShape(answered.spec),
       grounded,
       basePreviousSpec,
     ),

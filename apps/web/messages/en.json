@@ -854,6 +854,7 @@
             "titleHeldCurrent": "currently holds the title {values}",
             "titleHeldAny": "has held the title {values}",
             "school": "attended {values}",
+            "judgement": "AI-judged: {text}",
             "withAllowance": "{rule} ({allowance})"
           },
           "requirementPassedCount": "{passedCount, number} scanned so far passed",
@@ -1125,6 +1126,7 @@
             "near": "Near",
             "notMet": "Not met",
             "unverified": "Unverified",
+            "pending": "Scoring…",
             "growthWhileThere": "+{percent, number}%/yr while there",
             "growthToday": "+{percent, number}%/yr measured today"
           },

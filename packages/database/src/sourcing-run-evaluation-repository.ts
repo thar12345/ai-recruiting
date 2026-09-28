@@ -89,16 +89,42 @@ function readCriteria(
       typeof entry.text !== "string" ||
       (entry.weight !== "high" &&
         entry.weight !== "medium" &&
-        entry.weight !== "low")
+        entry.weight !== "low") ||
+      (entry.role !== "requirement" && entry.role !== "preference") ||
+      (entry.requirementId !== null && typeof entry.requirementId !== "string")
     ) {
       throw new Error("Invalid sourcing judgement criteria.");
     }
     return Object.freeze({
+      requirementId: entry.requirementId as string | null,
+      role: entry.role,
       strategyCriterionId,
       text: entry.text,
       weight: entry.weight,
     });
   });
+}
+
+/** S6 (PRO-305): a shallow structural check, mirroring `readSignalScores`'s
+ * own rationale -- this database package does not import `@provena/contracts`'
+ * `sourcingChecklistEvidenceSchema`, and this JSON already passed that exact
+ * schema once (schemaVersion 3) before it was staged as
+ * `code_checklist_evidence_json`. */
+function readCodeChecklistEvidence(
+  value: unknown,
+): SourcingJudgementBatchRow["codeChecklistEvidence"] {
+  if (value === null || value === undefined) return null;
+  if (
+    !isRecord(value) ||
+    value.schemaVersion !== 3 ||
+    typeof value.closeness !== "number" ||
+    !isRecord(value.judgement) ||
+    typeof value.judgement.state !== "string" ||
+    !Array.isArray(value.requirements)
+  ) {
+    throw new Error("Invalid sourcing judgement batch row evidence.");
+  }
+  return value as unknown as SourcingJudgementBatchRow["codeChecklistEvidence"];
 }
 
 function readBatchRows(value: unknown): readonly SourcingJudgementBatchRow[] {
@@ -110,12 +136,23 @@ function readBatchRows(value: unknown): readonly SourcingJudgementBatchRow[] {
     if (
       resultId === null ||
       !isRecord(entry) ||
-      entry.profileJson === undefined
+      entry.profileJson === undefined ||
+      (entry.provisionalBand !== null &&
+        entry.provisionalBand !== "match" &&
+        entry.provisionalBand !== "near_miss" &&
+        entry.provisionalBand !== "hidden") ||
+      (entry.provisionalMatchScore !== null &&
+        typeof entry.provisionalMatchScore !== "number")
     ) {
       throw new Error("Invalid sourcing judgement batch rows.");
     }
     return Object.freeze({
+      codeChecklistEvidence: readCodeChecklistEvidence(
+        entry.codeChecklistEvidence,
+      ),
       profileJson: entry.profileJson,
+      provisionalBand: entry.provisionalBand,
+      provisionalMatchScore: entry.provisionalMatchScore,
       resultId,
       signalScoresJson: readSignalScores(entry.signalScoresJson),
     });
@@ -173,8 +210,17 @@ const beginBatchKeys = [
   "outcome",
   "outputSchemaJson",
   "promptTemplate",
+  "reasoningEffort",
   "rowsJson",
+  "runKind",
 ] as const;
+
+const reasoningEfforts: ReadonlySet<string> = new Set([
+  "high",
+  "low",
+  "medium",
+  "minimal",
+]);
 
 const beginBatchSettledOutcomes: ReadonlySet<string> = new Set([
   "already_scored",
@@ -210,7 +256,11 @@ function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
     typeof row.promptTemplate !== "string" ||
     typeof row.model !== "string" ||
     row.outputSchemaJson === null ||
-    row.outputSchemaJson === undefined
+    row.outputSchemaJson === undefined ||
+    (row.runKind !== "checklist" && row.runKind !== "legacy") ||
+    (row.reasoningEffort !== null &&
+      (typeof row.reasoningEffort !== "string" ||
+        !reasoningEfforts.has(row.reasoningEffort)))
   ) {
     throw new Error("Invalid sourcing judgement batch begin result.");
   }
@@ -234,7 +284,14 @@ function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
     outcome: "claimed" as const,
     outputSchemaJson: row.outputSchemaJson,
     promptTemplate: row.promptTemplate,
+    reasoningEffort: row.reasoningEffort as
+      | "high"
+      | "low"
+      | "medium"
+      | "minimal"
+      | null,
     rows: readBatchRows(row.rowsJson),
+    runKind: row.runKind,
   });
 }
 
@@ -334,6 +391,7 @@ export function createSourcingRunEvaluationRepository(
             claim_token as "claimToken", attempt_number as "attemptNumber",
             prompt_template as "promptTemplate",
             output_schema_json as "outputSchemaJson", model,
+            reasoning_effort as "reasoningEffort", run_kind as "runKind",
             criteria_json as "criteriaJson", rows_json as "rowsJson"
           from private.begin_sourcing_judgement_batch(
             ${jobId}::pg_catalog.uuid, ${command.batchIndex}::pg_catalog.int4

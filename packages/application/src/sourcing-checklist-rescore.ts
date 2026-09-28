@@ -101,7 +101,11 @@ export type CompleteSourcingChecklistRescorePortResult = Readonly<{
   matchCount: number | null;
   nearMissCount: number | null;
   notRecheckedCount: number | null;
-  outcome: "completed" | "replayed" | "stale";
+  /** S6 (PRO-305): "evaluating" is a rescore of a judgement-bearing version
+   * with any code survivor -- the rescore's own job succeeded, exactly like
+   * "completed"; a separate evaluate-sourcing-run-v1 job now owns finishing
+   * the run. */
+  outcome: "completed" | "evaluating" | "replayed" | "stale";
   runId: string | null;
 }>;
 

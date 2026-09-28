@@ -475,6 +475,12 @@ function evaluateRule(
       return evaluateTitleHeldRule(rule, context);
     case "school":
       return evaluateSchoolRule(rule, context);
+    case "judgement":
+      // D15 (S6, PRO-305): the schema refuses a judgement predicate nested
+      // inside a group, so this arm exists only for type exhaustiveness --
+      // `evaluateRequirement` below short-circuits a top-level judgement
+      // rule before it ever reaches here.
+      return { closeness: null, evidence: { ...emptyEvidenceDetail } };
   }
 }
 
@@ -487,7 +493,7 @@ function statusFromCloseness(
   return "fail";
 }
 
-type RequirementResult = Readonly<{
+export type RequirementResult = Readonly<{
   id: string;
   status: SourcingChecklistRequirementStatus;
   closeness: number | null;
@@ -502,6 +508,17 @@ function evaluateRequirement(
   companyFacts: ReadonlyMap<number, CompanyFactsView>,
   definitionsById: ReadonlyMap<string, SourcingChecklistDefinition>,
 ): RequirementResult {
+  // S6 (PRO-305): a judgement predicate is never scored in code -- it
+  // returns "pending_judgement" unconditionally, a provisional pass for
+  // `computeBand` below, resolved only once the AI judge worker runs.
+  if (requirement.rule.kind === "judgement") {
+    return {
+      closeness: null,
+      evidence: { ...emptyEvidenceDetail },
+      id: requirement.id,
+      status: "pending_judgement",
+    };
+  }
   const allowance: SourcingChecklistAllowance = {
     min:
       requirement.allowance.min ??
@@ -534,11 +551,19 @@ function evaluateRequirement(
 
 const nearMissDisplayCloseness = 0.5;
 
-function computeBand(results: readonly RequirementResult[]): Readonly<{
+/**
+ * S6 (PRO-305): a "pending_judgement" requirement counts as a provisional
+ * pass (D16) so a version with judgement criteria still bands its code
+ * survivors before any AI verdict exists; the judge worker's own settle
+ * path resolves the real band once verdicts land.
+ */
+export function computeBand(results: readonly RequirementResult[]): Readonly<{
   band: SourcingChecklistBand;
   closeness: number;
 }> {
-  const nonPassing = results.filter((result) => result.status !== "pass");
+  const nonPassing = results.filter(
+    (result) => result.status !== "pass" && result.status !== "pending_judgement",
+  );
   if (nonPassing.length === 0) return { band: "match", closeness: 1 };
   if (nonPassing.length === 1) {
     const only = nonPassing[0]!;
@@ -594,15 +619,24 @@ export function evaluateSourcingChecklist(
     );
     const matchScore = matchScoreFromSignalScores(signalScores);
 
+    // S6 (PRO-305): the pure code evaluator never knows whether a
+    // judgement-bearing survivor will ultimately be judged, so it always
+    // writes "none" here -- this evidence is either the final answer (a
+    // version with no judgement criteria, unchanged from S1-S5) or interim
+    // staging data (`code_checklist_evidence_json`) that
+    // `settle_sourcing_judgement_batch`/`finalize_sourcing_run_evaluation_unchecked`
+    // replace wholesale with "complete"/"unavailable" once verdicts exist.
     const checklistEvidence: SourcingChecklistEvidence = {
       closeness,
+      judgement: { state: "none" },
       requirements: results.map((result) => ({
         closeness: result.closeness,
         evidence: result.evidence,
         id: result.id,
+        judgement: null,
         status: result.status,
       })),
-      schemaVersion: 2,
+      schemaVersion: 3,
     };
 
     const displayedScore =

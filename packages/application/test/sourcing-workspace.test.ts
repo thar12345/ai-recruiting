@@ -1105,7 +1105,35 @@ describe("setSourcingChecklistAllowance", () => {
       "unknown-requirement",
       { max: 24, min: 6 },
     );
-    expect(result).toEqual(Object.freeze({ ok: false }));
+    expect(result).toEqual(Object.freeze({ ok: false, reason: "not_found" }));
+  });
+
+  // S6 (PRO-305): a judgement requirement's allowance is fixed at
+  // {min:null,max:null} by the schema itself, so an edit against one is
+  // refused rather than writing a value the next save would fail on.
+  it("refuses a judgement requirement", () => {
+    const spec = {
+      ...checklistSpecWithAllowanceAndPreference,
+      requirements: [
+        ...checklistSpecWithAllowanceAndPreference.requirements,
+        {
+          id: "payments-judgement",
+          label: "Worked on payments infrastructure",
+          rule: {
+            kind: "judgement" as const,
+            text: "has worked on payments infrastructure",
+          },
+          allowance: { min: null, max: null },
+          origin: "agent" as const,
+        },
+      ],
+    };
+    const result = setSourcingChecklistAllowance(
+      spec,
+      "payments-judgement",
+      { max: 24, min: 6 },
+    );
+    expect(result).toEqual(Object.freeze({ ok: false, reason: "not_allowed" }));
   });
 });
 

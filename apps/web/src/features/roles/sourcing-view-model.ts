@@ -111,8 +111,9 @@ export type SourcingChecklistRequirementView = Readonly<{
   allowanceMinMonths: number | null;
   /** S3 (PRO-302): what the allowance numbers mean -- every existing
    * predicate tolerates months, an `employer_definition` requirement
-   * tolerates growth percentage points. */
-  allowanceUnit: "months" | "points";
+   * tolerates growth percentage points. S6 (PRO-305): a judgement
+   * requirement's allowance is fixed at {min:null,max:null} ("none"). */
+  allowanceUnit: "months" | "none" | "points";
   id: string;
   label: string;
   origin: SourcingChecklistRequirementOrigin;

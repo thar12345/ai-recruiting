@@ -10,10 +10,16 @@
  */
 
 import {
+  type SourcingChecklistBand,
+  type SourcingChecklistEvidence,
   type SourcingSearchCriterionWeight,
   type SourcingSignalScores,
 } from "@provena/contracts";
 
+import {
+  resolveSourcingChecklistJudgement,
+  type SourcingChecklistJudgementAssessmentInput,
+} from "./sourcing-checklist-judgement.ts";
 import {
   blendSourcingJudgement,
   type SourcingCriterionEvaluationOutcome,
@@ -48,7 +54,12 @@ export const sourcingProfileJudgementFailureCodes = Object.freeze([
 export type SourcingProfileJudgementFailureCode =
   (typeof sourcingProfileJudgementFailureCodes)[number];
 
+/** S6 (PRO-305): `role` distinguishes a requirement's hard admission gate
+ * from a preference the judge worker still blends by weight -- sent to the
+ * model so its reply frames the two differently, per prompt v2's own
+ * instructions. A legacy run's criteria are always `"preference"`. */
 export type SourcingProfileJudgeCriterionInput = Readonly<{
+  role: "preference" | "requirement";
   strategyCriterionId: string;
   text: string;
   weight: SourcingSearchCriterionWeight;
@@ -67,6 +78,10 @@ export type SourcingProfileJudgeRequest = Readonly<{
   jsonSchema: unknown;
   model: string;
   promptTemplate: string;
+  /** S6 (PRO-305): threaded from the claimed prompt row, falling back to
+   * `"low"` at the adapter for an older row with none stored -- the same
+   * rule the sourcing chat adapter's own `reasoningEffortOf` already uses. */
+  reasoningEffort: "high" | "low" | "medium" | "minimal" | null;
   rows: readonly SourcingProfileJudgeRowInput[];
 }>;
 
@@ -117,13 +132,23 @@ export type BeginSourcingRunEvaluationPortResult =
   | Readonly<{ batchCount: number; outcome: "claimed"; runId: string }>;
 
 export type SourcingJudgementBatchCriterion = Readonly<{
+  /** S6 (PRO-305): non-null only for `role: "requirement"`, naming the
+   * checklist requirement id this verdict resolves back to. */
+  requirementId: string | null;
+  role: "preference" | "requirement";
   strategyCriterionId: string;
   text: string;
   weight: SourcingSearchCriterionWeight;
 }>;
 
 export type SourcingJudgementBatchRow = Readonly<{
+  /** S6 (PRO-305): the row's staged code evidence
+   * (`code_checklist_evidence_json`) and provisional band/score, non-null
+   * only for a checklist run's row -- `null` for a legacy row. */
+  codeChecklistEvidence: SourcingChecklistEvidence | null;
   profileJson: unknown;
+  provisionalBand: SourcingChecklistBand | null;
+  provisionalMatchScore: number | null;
   resultId: string;
   signalScoresJson: SourcingSignalScores;
 }>;
@@ -147,22 +172,49 @@ export type BeginSourcingJudgementBatchPortResult =
       outcome: "claimed";
       outputSchemaJson: unknown;
       promptTemplate: string;
+      /** S6 (PRO-305): `reasoningEffort` and `runKind` come from the claim
+       * so the caller never has to re-derive them from a strategy version
+       * it did not load. */
+      reasoningEffort: "high" | "low" | "medium" | "minimal" | null;
       rows: readonly SourcingJudgementBatchRow[];
+      runKind: "checklist" | "legacy";
     }>;
 
+type SourcingJudgementRowAssessment = Readonly<{
+  explanation: string;
+  outcome: SourcingCriterionEvaluationOutcome;
+  scoreContribution: number;
+  strategyCriterionId: string;
+}>;
+
 export type SourcingJudgementCandidateRowCommand = Readonly<{
-  assessments: readonly Readonly<{
-    explanation: string;
-    outcome: SourcingCriterionEvaluationOutcome;
-    scoreContribution: number;
-    strategyCriterionId: string;
-  }>[];
+  assessments: readonly SourcingJudgementRowAssessment[];
+  kind: "legacy";
   rankingReason: string;
   resultId: string;
   score: number;
   thresholdsVersion: number;
   tier: number;
 }>;
+
+/** S6 (PRO-305): a judged checklist row's settle payload -- `assessments`
+ * carries only its preference-role verdicts (a requirement-role verdict has
+ * no `strategy_criteria` weight to blend and lives entirely inside
+ * `checklistEvidenceJson` instead), mirroring `criterion_evaluations`'
+ * existing judgement-only scope. */
+export type SourcingJudgementChecklistRowCommand = Readonly<{
+  assessments: readonly SourcingJudgementRowAssessment[];
+  band: SourcingChecklistBand;
+  checklistEvidenceJson: SourcingChecklistEvidence;
+  kind: "checklist";
+  resultId: string;
+  score: number | null;
+  tier: 1 | 2;
+}>;
+
+export type SourcingJudgementSettleRowCommand =
+  | SourcingJudgementCandidateRowCommand
+  | SourcingJudgementChecklistRowCommand;
 
 export type SettleSourcingJudgementBatchCommand = Readonly<{
   aiRunId: string;
@@ -175,7 +227,7 @@ export type SettleSourcingJudgementBatchCommand = Readonly<{
   jobId: string;
   outputTokenCount: number;
   retryable: boolean;
-  rows: readonly SourcingJudgementCandidateRowCommand[];
+  rows: readonly SourcingJudgementSettleRowCommand[];
 }>;
 
 export type SettleSourcingJudgementBatchPortResult = Readonly<{
@@ -278,7 +330,9 @@ export async function runSourcingJudgementBatch(
     model,
     outputSchemaJson,
     promptTemplate,
+    reasoningEffort,
     rows,
+    runKind,
   } = begin;
   const resultIdByRef = new Map(
     rows.map((row, index) => [batchRef(index), row.resultId]),
@@ -290,6 +344,7 @@ export async function runSourcingJudgementBatch(
       jsonSchema: outputSchemaJson,
       model,
       promptTemplate,
+      reasoningEffort,
       rows: rows.map((row, index) => ({
         profileJson: toModelPreviewSample(
           isRecord(row.profileJson) ? row.profileJson : {},
@@ -313,7 +368,7 @@ export async function runSourcingJudgementBatch(
           criteria.length,
         )
       : null;
-  const commandRows: SourcingJudgementCandidateRowCommand[] = [];
+  const commandRows: SourcingJudgementSettleRowCommand[] = [];
   if (validation !== null) {
     for (const profile of validation.profiles) {
       const resultId = resultIdByRef.get(profile.ref)!;
@@ -322,11 +377,34 @@ export async function runSourcingJudgementBatch(
         const criterion = criteria[assessment.criterion]!;
         return Object.freeze({
           explanation: assessment.explanation,
+          requirementId: criterion.requirementId,
+          role: criterion.role,
           strategyCriterionId: criterion.strategyCriterionId,
           verdict: assessment.verdict,
           weight: criterion.weight,
         });
       });
+
+      if (runKind === "checklist") {
+        const resolution = resolveSourcingChecklistJudgement({
+          assessments: assessmentInputs,
+          codeEvidence: row.codeChecklistEvidence!,
+          signalScores: row.signalScoresJson,
+        });
+        commandRows.push(
+          Object.freeze({
+            assessments: resolution.preferenceAssessments,
+            band: resolution.band,
+            checklistEvidenceJson: resolution.checklistEvidence,
+            kind: "checklist" as const,
+            resultId,
+            score: resolution.matchScore,
+            tier: resolution.tier!,
+          }),
+        );
+        continue;
+      }
+
       const blend = blendSourcingJudgement(
         row.signalScoresJson,
         assessmentInputs,
@@ -334,6 +412,7 @@ export async function runSourcingJudgementBatch(
       commandRows.push(
         Object.freeze({
           assessments: blend.criteria,
+          kind: "legacy" as const,
           rankingReason: profile.reason,
           resultId,
           score: blend.score,

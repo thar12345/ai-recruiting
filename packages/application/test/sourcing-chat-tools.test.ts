@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createSourcingChatToolExecutor,
   fillGroundedSourcingSpecCompanyNames,
+  normalizeSourcingChecklistPredicateShape,
   type SourcingChatToolCall,
   type SourcingChatToolExecutorPort,
 } from "../src/sourcing-chat-tools.ts";
@@ -1808,6 +1809,142 @@ describe("fillGroundedSourcingSpecCompanyNames", () => {
       null,
     );
 
+    expect(JSON.stringify(spec)).toBe(snapshot);
+  });
+});
+
+// S6 (PRO-305), Step 0: the model-facing checklist predicate JSON Schema
+// sends every sibling key required and nullable, but each per-kind zod
+// schema is `.strict()` and declares only its own kind's keys -- a real
+// model reply in that flat shape fails validation before this normalizer
+// runs.
+describe("normalizeSourcingChecklistPredicateShape (S6, PRO-305, Step 0)", () => {
+  function flatSpec(rule: Record<string, unknown>) {
+    return {
+      kind: "checklist",
+      schemaVersion: 1,
+      filters: [
+        {
+          companyIds: null,
+          field: "current_title",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["SDR"],
+        },
+      ],
+      ranking: [],
+      sort: "stable",
+      requirements: [
+        {
+          id: "req-1",
+          label: "A requirement",
+          rule,
+          allowance: { min: null, max: null },
+          origin: "agent",
+        },
+      ],
+      definitions: [],
+      notes: { assumptions: [], answers: [] },
+    };
+  }
+
+  const flatRoleTenureRule = {
+    kind: "role_tenure_months",
+    quantifier: null,
+    definitionId: null,
+    companyIds: null,
+    values: null,
+    scope: null,
+    min: 12,
+    max: 24,
+    text: null,
+  };
+
+  it("rejects the model's own flat predicate shape without the normalizer", () => {
+    const result = sourcingSearchSpecSchema.safeParse(
+      flatSpec(flatRoleTenureRule),
+    );
+    expect(result.success).toBe(false);
+  });
+
+  it("strips the irrelevant null keys so the flat shape parses", () => {
+    const normalized = normalizeSourcingChecklistPredicateShape(
+      flatSpec(flatRoleTenureRule),
+    );
+    const result = sourcingSearchSpecSchema.safeParse(normalized);
+    expect(result.success).toBe(true);
+  });
+
+  it("normalizes a judgement predicate's flat shape too", () => {
+    const flatJudgementRule = {
+      kind: "judgement",
+      quantifier: null,
+      definitionId: null,
+      companyIds: null,
+      values: null,
+      scope: null,
+      min: null,
+      max: null,
+      text: "has worked on payments infrastructure",
+    };
+    const result = sourcingSearchSpecSchema.safeParse(
+      normalizeSourcingChecklistPredicateShape(flatSpec(flatJudgementRule)),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it("normalizes a nested group's own predicate children", () => {
+    const nested = flatSpec({
+      kind: "group",
+      op: "and",
+      rules: [
+        {
+          kind: "employer",
+          quantifier: "any",
+          definitionId: null,
+          companyIds: [1],
+          values: ["Ramp"],
+          scope: null,
+          min: null,
+          max: null,
+          text: null,
+        },
+        flatRoleTenureRule,
+      ],
+    });
+    const result = sourcingSearchSpecSchema.safeParse(
+      normalizeSourcingChecklistPredicateShape(nested),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it("leaves a non-null irrelevant key alone so the schema still refuses it", () => {
+    const badRule = { ...flatRoleTenureRule, text: "should not be here" };
+    const normalized = normalizeSourcingChecklistPredicateShape(
+      flatSpec(badRule),
+    );
+    const result = sourcingSearchSpecSchema.safeParse(normalized);
+    expect(result.success).toBe(false);
+  });
+
+  it("leaves an already-clean spec untouched", () => {
+    const clean = flatSpec({ kind: "role_tenure_months", min: 12, max: 24 });
+    expect(normalizeSourcingChecklistPredicateShape(clean)).toEqual(clean);
+  });
+
+  it.each([null, undefined, "text", 42, [1, 2, 3]])(
+    "passes non-object input %p through unchanged",
+    (value) => {
+      expect(normalizeSourcingChecklistPredicateShape(value)).toBe(value);
+    },
+  );
+
+  it("does not mutate its input", () => {
+    const spec = flatSpec(flatRoleTenureRule);
+    const snapshot = JSON.stringify(spec);
+    normalizeSourcingChecklistPredicateShape(spec);
     expect(JSON.stringify(spec)).toBe(snapshot);
   });
 });

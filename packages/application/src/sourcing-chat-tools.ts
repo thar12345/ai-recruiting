@@ -605,6 +605,96 @@ function filledSourcingSpecCompanyNameItem(
   return { ...record, values: names };
 }
 
+/**
+ * S6 (PRO-305), Step 0. The model-facing `checklistRulePredicate` JSON
+ * Schema sends every predicate as one flat object where every sibling key
+ * (`quantifier`, `definitionId`, `companyIds`, `values`, `scope`, `min`,
+ * `max`, `text`) is required and nullable, because OpenAI Structured
+ * Outputs' strict mode cannot express a discriminated union the way this
+ * file's own per-kind zod schemas do -- each of those is its own narrow
+ * `.strict()` object declaring only the keys its kind actually uses, so a
+ * genuine model reply carrying the other kinds' keys at `null` fails that
+ * `.strict()` check before validation ever gets a chance to look at the
+ * value. This strips exactly the keys irrelevant to a predicate's own kind,
+ * and only when they are `null` -- a non-null irrelevant key is left alone
+ * so the schema still refuses it by name rather than silently discarding a
+ * genuine model mistake. Runs on the raw, not-yet-validated spec, before
+ * the first schema parse; never mutates its input.
+ */
+const sourcingChecklistPredicateKeysByKind: Readonly<
+  Record<string, readonly string[]>
+> = Object.freeze({
+  employer: ["kind", "quantifier", "companyIds", "values"],
+  employer_definition: ["kind", "quantifier", "definitionId"],
+  role_tenure_months: ["kind", "min", "max"],
+  company_tenure_months: ["kind", "min", "max"],
+  years_of_experience: ["kind", "min", "max"],
+  promotion_count: ["kind", "min", "max"],
+  title_held: ["kind", "values", "scope"],
+  school: ["kind", "values"],
+  judgement: ["kind", "text"],
+});
+
+function normalizedSourcingChecklistPredicate(
+  predicate: Record<string, unknown>,
+): unknown {
+  const kind = predicate.kind;
+  if (typeof kind !== "string") return predicate;
+  const allowedKeys = sourcingChecklistPredicateKeysByKind[kind];
+  if (allowedKeys === undefined) return predicate;
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(predicate)) {
+    if (allowedKeys.includes(key) || value !== null) {
+      next[key] = value;
+      continue;
+    }
+    changed = true;
+  }
+  return changed ? next : predicate;
+}
+
+function normalizedSourcingChecklistRule(rule: unknown): unknown {
+  if (rule === null || typeof rule !== "object" || Array.isArray(rule)) {
+    return rule;
+  }
+  const record = rule as Record<string, unknown>;
+  if (record.kind === "group" && Array.isArray(record.rules)) {
+    let changed = false;
+    const rules = record.rules.map((child) => {
+      const normalized = normalizedSourcingChecklistRule(child);
+      if (normalized !== child) changed = true;
+      return normalized;
+    });
+    return changed ? { ...record, rules } : record;
+  }
+  return normalizedSourcingChecklistPredicate(record);
+}
+
+export function normalizeSourcingChecklistPredicateShape(
+  spec: unknown,
+): unknown {
+  if (spec === null || typeof spec !== "object" || Array.isArray(spec)) {
+    return spec;
+  }
+  const record = spec as Record<string, unknown>;
+  if (!Array.isArray(record.requirements)) return spec;
+  let changed = false;
+  const requirements = record.requirements.map((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      return item;
+    }
+    const requirementRecord = item as Record<string, unknown>;
+    const normalizedRule = normalizedSourcingChecklistRule(
+      requirementRecord.rule,
+    );
+    if (normalizedRule === requirementRecord.rule) return item;
+    changed = true;
+    return { ...requirementRecord, rule: normalizedRule };
+  });
+  return changed ? { ...record, requirements } : spec;
+}
+
 function filledSourcingSpecCompanyNameArray(
   value: unknown,
   known: ReadonlyMap<number, string>,

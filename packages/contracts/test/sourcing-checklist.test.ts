@@ -3,14 +3,18 @@ import { describe, expect, it } from "vitest";
 import {
   isSourcingChecklistSpec,
   sourcingChecklistDefaultAllowance,
+  sourcingChecklistEvidenceSchema,
+  sourcingChecklistJudgementCriteria,
   sourcingChecklistPoolFieldKeys,
   sourcingChecklistRuleDepth,
+  sourcingChecklistRuleKinds,
   sourcingChecklistSpecJsonSchema,
   sourcingChecklistSpecSchema,
   sourcingSearchSignals,
   sourcingSearchSorts,
   sourcingSearchSpecSchema,
   type SourcingChecklistRequirement,
+  type SourcingChecklistSpec,
 } from "../src/index.js";
 
 function baseRequirement(
@@ -119,7 +123,8 @@ describe("sourcingChecklistSpecSchema", () => {
     }
   });
 
-  it("refuses a judgement ranking preference in S1", () => {
+  // S6 (PRO-305) lifts S1's own ban on a judgement ranking preference.
+  it("accepts a judgement ranking preference", () => {
     const spec = sdrChecklistSpec();
     spec.ranking = [
       {
@@ -134,7 +139,7 @@ describe("sourcingChecklistSpecSchema", () => {
       },
     ] as never;
     const result = sourcingChecklistSpecSchema.safeParse(spec);
-    expect(result.success).toBe(false);
+    expect(result.success).toBe(true);
   });
 
   it("refuses a numeric predicate with no bound", () => {
@@ -533,5 +538,310 @@ describe("Zod and JSON Schema agreement (checklist)", () => {
         true,
       );
     }
+  });
+});
+
+// S6 (PRO-305): AI-judged requirements and preferences.
+describe("judgement requirements (S6, PRO-305)", () => {
+  function judgementRequirement(
+    overrides: Partial<SourcingChecklistRequirement> = {},
+  ): SourcingChecklistRequirement {
+    return baseRequirement({
+      id: "payments-infra",
+      label: "Worked on payments infrastructure",
+      rule: { kind: "judgement", text: "has worked on payments infrastructure" },
+      ...overrides,
+    });
+  }
+
+  it("accepts a judgement requirement as a requirement's whole rule", () => {
+    const spec = sdrChecklistSpec();
+    spec.requirements.push(judgementRequirement());
+    const result = sourcingChecklistSpecSchema.safeParse(spec);
+    expect(result.success).toBe(true);
+  });
+
+  it("refuses a judgement predicate nested inside a group (D15)", () => {
+    const spec = sdrChecklistSpec();
+    spec.requirements.push(
+      judgementRequirement({
+        rule: {
+          kind: "group",
+          op: "or",
+          rules: [
+            {
+              kind: "judgement",
+              text: "has worked on payments infrastructure",
+            },
+            { kind: "employer", quantifier: "any", companyIds: [1], values: ["Ramp"] },
+          ],
+        },
+      }) as never,
+    );
+    const result = sourcingChecklistSpecSchema.safeParse(spec);
+    expect(result.success).toBe(false);
+  });
+
+  it("refuses a non-null allowance on a judgement requirement", () => {
+    const spec = sdrChecklistSpec();
+    spec.requirements.push(
+      judgementRequirement({ allowance: { min: 3, max: null } }),
+    );
+    const result = sourcingChecklistSpecSchema.safeParse(spec);
+    expect(result.success).toBe(false);
+  });
+
+  it("refuses a duplicate requirement judgement text", () => {
+    const spec = sdrChecklistSpec();
+    spec.requirements.push(
+      judgementRequirement({ id: "payments-infra-1" }),
+      judgementRequirement({ id: "payments-infra-2" }),
+    );
+    const result = sourcingChecklistSpecSchema.safeParse(spec);
+    expect(result.success).toBe(false);
+  });
+
+  it("refuses a duplicate ranking judgement text, independent of requirement text", () => {
+    const spec = sdrChecklistSpec();
+    spec.ranking = [
+      {
+        companyIds: null,
+        kind: "judgement",
+        max: null,
+        min: null,
+        signal: null,
+        text: "Seems ambitious",
+        values: null,
+        weight: "medium",
+      },
+      {
+        companyIds: null,
+        kind: "judgement",
+        max: null,
+        min: null,
+        signal: null,
+        text: "Seems ambitious",
+        values: null,
+        weight: "high",
+      },
+    ] as never;
+    const result = sourcingChecklistSpecSchema.safeParse(spec);
+    expect(result.success).toBe(false);
+  });
+
+  it("allows the same text as both a requirement and a preference (distinct namespaces)", () => {
+    const spec = sdrChecklistSpec();
+    spec.requirements.push(judgementRequirement({ id: "shared-text" }));
+    spec.ranking = [
+      {
+        companyIds: null,
+        kind: "judgement",
+        max: null,
+        min: null,
+        signal: null,
+        text: "has worked on payments infrastructure",
+        values: null,
+        weight: "medium",
+      },
+    ] as never;
+    const result = sourcingChecklistSpecSchema.safeParse(spec);
+    expect(result.success).toBe(true);
+  });
+
+  it("refuses more than twelve judgement criteria across requirements and preferences", () => {
+    const spec = sdrChecklistSpec();
+    for (let index = 0; index < 8; index += 1) {
+      spec.requirements.push(
+        judgementRequirement({
+          id: `judgement-req-${String(index)}`,
+          label: `Judged ${String(index)}`,
+          rule: { kind: "judgement", text: `judged condition ${String(index)}` },
+        }),
+      );
+    }
+    spec.ranking = Array.from({ length: 5 }, (_, index) => ({
+      companyIds: null,
+      kind: "judgement" as const,
+      max: null,
+      min: null,
+      signal: null,
+      text: `judged preference ${String(index)}`,
+      values: null,
+      weight: "medium" as const,
+    })) as never;
+    const result = sourcingChecklistSpecSchema.safeParse(spec);
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts exactly twelve judgement criteria across requirements and preferences", () => {
+    const spec = sdrChecklistSpec();
+    for (let index = 0; index < 8; index += 1) {
+      spec.requirements.push(
+        judgementRequirement({
+          id: `judgement-req-${String(index)}`,
+          label: `Judged ${String(index)}`,
+          rule: { kind: "judgement", text: `judged condition ${String(index)}` },
+        }),
+      );
+    }
+    spec.ranking = Array.from({ length: 4 }, (_, index) => ({
+      companyIds: null,
+      kind: "judgement" as const,
+      max: null,
+      min: null,
+      signal: null,
+      text: `judged preference ${String(index)}`,
+      values: null,
+      weight: "medium" as const,
+    })) as never;
+    const result = sourcingChecklistSpecSchema.safeParse(spec);
+    expect(result.success).toBe(true);
+  });
+
+  it("mirrors the closed rule-kind set in the JSON Schema's predicate enum", () => {
+    const kinds = sourcingChecklistSpecJsonSchema.$defs.checklistRulePredicate
+      .properties.kind.enum as readonly string[];
+    const nonGroupKinds = sourcingChecklistRuleKinds.filter(
+      (kind) => kind !== "group",
+    );
+    expect(kinds.slice().sort()).toEqual([...nonGroupKinds].sort());
+  });
+
+  it("gives sourcingChecklistDefaultAllowance a null/null default for judgement", () => {
+    expect(
+      sourcingChecklistDefaultAllowance({
+        kind: "judgement",
+        text: "anything",
+      }),
+    ).toEqual({ min: null, max: null });
+  });
+});
+
+describe("sourcingChecklistJudgementCriteria", () => {
+  it("lists both requirement and preference judgement criteria, in order", () => {
+    const spec: SourcingChecklistSpec = {
+      ...sdrChecklistSpec(),
+      requirements: [
+        baseRequirement({
+          id: "payments-infra",
+          rule: { kind: "judgement", text: "has worked on payments infrastructure" },
+        }),
+      ],
+      ranking: [
+        {
+          companyIds: null,
+          kind: "judgement",
+          max: null,
+          min: null,
+          signal: null,
+          text: "Seems ambitious",
+          values: null,
+          weight: "high",
+        },
+      ],
+    } as never;
+
+    const criteria = sourcingChecklistJudgementCriteria(spec);
+    expect(criteria).toEqual([
+      {
+        key: "requirement|has worked on payments infrastructure",
+        role: "requirement",
+        text: "has worked on payments infrastructure",
+        weight: null,
+      },
+      {
+        key: "judgement|Seems ambitious",
+        role: "preference",
+        text: "Seems ambitious",
+        weight: "high",
+      },
+    ]);
+  });
+
+  it("returns an empty list for a version with no judgement criteria", () => {
+    const spec = sourcingChecklistSpecSchema.parse(sdrChecklistSpec());
+    expect(sourcingChecklistJudgementCriteria(spec)).toEqual([]);
+  });
+});
+
+describe("evidence v3 and the reader union (S6, PRO-305)", () => {
+  it("accepts a v3 row with judgement fields", () => {
+    const result = sourcingChecklistEvidenceSchema.safeParse({
+      schemaVersion: 3,
+      closeness: 1,
+      judgement: { state: "complete" },
+      requirements: [
+        {
+          id: "payments-infra",
+          status: "pass",
+          closeness: 1,
+          evidence: {
+            employer: null,
+            months: null,
+            promotions: null,
+            truncated: null,
+            growthPctPerYear: null,
+            growthMeasured: null,
+            definitionId: null,
+          },
+          judgement: { verdict: "met", explanation: "Led the payments team." },
+        },
+      ],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("still accepts a historical v1 row", () => {
+    const result = sourcingChecklistEvidenceSchema.safeParse({
+      schemaVersion: 1,
+      closeness: 1,
+      requirements: [
+        {
+          id: "worked-at-ramp",
+          status: "pass",
+          closeness: 1,
+          evidence: {
+            employer: "Ramp",
+            months: null,
+            promotions: null,
+            truncated: null,
+          },
+        },
+      ],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("still accepts a historical v2 row", () => {
+    const result = sourcingChecklistEvidenceSchema.safeParse({
+      schemaVersion: 2,
+      closeness: 1,
+      requirements: [
+        {
+          id: "worked-at-ramp",
+          status: "pass",
+          closeness: 1,
+          evidence: {
+            employer: "Ramp",
+            months: null,
+            promotions: null,
+            truncated: null,
+            growthPctPerYear: null,
+            growthMeasured: null,
+            definitionId: null,
+          },
+        },
+      ],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("refuses a v3 row missing the top-level judgement field", () => {
+    const result = sourcingChecklistEvidenceSchema.safeParse({
+      schemaVersion: 3,
+      closeness: 1,
+      requirements: [],
+    });
+    expect(result.success).toBe(false);
   });
 });

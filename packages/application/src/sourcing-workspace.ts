@@ -1069,6 +1069,8 @@ function describeChecklistRule(
       return `held title ${rule.values.join(" or ")} (${rule.scope})`;
     case "school":
       return `attended ${rule.values.join(" or ")}`;
+    case "judgement":
+      return `AI-judged: ${rule.text}`;
   }
 }
 
@@ -1407,15 +1409,23 @@ export function setSourcingChecklistAllowance(
   next: Readonly<{ max: number | null; min: number | null }>,
 ):
   | Readonly<{ error?: undefined; ok: true; spec: SourcingChecklistSpec }>
-  | Readonly<{ ok: false }> {
+  | Readonly<{ ok: false; reason: "not_allowed" | "not_found" }> {
   const index = spec.requirements.findIndex(
     (requirement) => requirement.id === requirementId,
   );
-  if (index === -1) return Object.freeze({ ok: false });
-  const requirements = spec.requirements.map((requirement, position) =>
+  if (index === -1) return Object.freeze({ ok: false, reason: "not_found" });
+  const requirement = spec.requirements[index]!;
+  // S6 (PRO-305): a judgement requirement's allowance is fixed at
+  // {min:null,max:null} -- the schema itself refuses any other value -- so
+  // an allowance stepper edit against one is refused rather than silently
+  // writing a value the next save would fail on.
+  if (requirement.rule.kind === "judgement") {
+    return Object.freeze({ ok: false, reason: "not_allowed" });
+  }
+  const requirements = spec.requirements.map((candidate, position) =>
     position === index
-      ? { ...requirement, allowance: { max: next.max, min: next.min } }
-      : requirement,
+      ? { ...candidate, allowance: { max: next.max, min: next.min } }
+      : candidate,
   );
   return Object.freeze({ ok: true, spec: { ...spec, requirements } });
 }
@@ -1517,6 +1527,7 @@ function applySourcingChecklistTuningEdit(
       error:
         | SourcingWorkspaceCriterionNotFound
         | SourcingWorkspaceDefinitionNotFound
+        | SourcingWorkspaceInvalidSpec
         | SourcingWorkspaceRequirementNotFound;
       ok: false;
     }> {
@@ -1528,7 +1539,10 @@ function applySourcingChecklistTuningEdit(
       });
       if (!applied.ok) {
         return Object.freeze({
-          error: workspaceRequirementNotFound,
+          error:
+            applied.reason === "not_allowed"
+              ? workspaceInvalidSpec
+              : workspaceRequirementNotFound,
           ok: false,
         });
       }

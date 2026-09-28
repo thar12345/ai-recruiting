@@ -11,9 +11,11 @@ import {
   validateSourcingSearchFilterFields,
   wireLiteralSchema,
   type SourcingSearchCriterion,
+  type SourcingSearchCriterionWeight,
   type SourcingSearchFilter,
 } from "./sourcing-search-spec.ts";
 import type { SourcingFieldKey } from "./sourcing-field-catalog.ts";
+import { sourcingProfileJudgementVerdicts } from "./sourcing-profile-judgement.ts";
 
 /**
  * S1 (PRO-300): the checklist strategy version. A recall-safe search
@@ -44,6 +46,11 @@ const maximumDefinitionNameLength = 80;
 const maximumDefinitions = 6;
 const maximumHeadcountGrowthPctPerYear = 500;
 const defaultEmployerDefinitionAllowanceMin = 10;
+/** S6 (PRO-305): the judge's output schema addresses a criterion by a 0..11
+ * index (`sourcingProfileJudgementAssessmentSchema.criterion`), so
+ * requirements and ranking together can carry at most this many judgement
+ * criteria. */
+const maximumTotalJudgementCriteria = 12;
 
 /**
  * The closed recall-safe pool fields (plan §"Contracts"): text titles,
@@ -179,16 +186,6 @@ const checklistRankingSchema = z
   .max(maximumChecklistRankingCriteria)
   .superRefine((ranking, context) => {
     validateSourcingRankingSet(ranking, context);
-    ranking.forEach((criterion, index) => {
-      if (criterion.kind === "judgement") {
-        context.addIssue({
-          code: "custom",
-          message:
-            "A checklist version cannot carry a judgement preference in S1.",
-          path: [index, "kind"],
-        });
-      }
-    });
   });
 
 // ---------------------------------------------------------------------------
@@ -206,6 +203,7 @@ export const sourcingChecklistRuleKinds = Object.freeze([
   "title_held",
   "school",
   "years_of_experience",
+  "judgement",
 ] as const);
 export type SourcingChecklistRuleKind =
   (typeof sourcingChecklistRuleKinds)[number];
@@ -282,13 +280,27 @@ export interface SourcingChecklistSchoolRule {
   values: readonly string[];
 }
 
+/**
+ * S6 (PRO-305). A plain-English condition no catalog field, derived fact, or
+ * company fact can answer in code -- "has worked on payments infrastructure".
+ * D15 (owner decision): a judgement predicate is only ever a requirement's
+ * whole top-level `rule`, never nested inside a `group`; the evaluator (below)
+ * never scores it itself, only marks it `pending_judgement` for the AI judge
+ * worker to resolve after code survivors are known.
+ */
+export interface SourcingChecklistJudgementRule {
+  kind: "judgement";
+  text: string;
+}
+
 export type SourcingChecklistPredicateRule =
   | SourcingChecklistEmployerRule
   | SourcingChecklistEmployerDefinitionRule
   | SourcingChecklistNumericRule
   | SourcingChecklistPromotionCountRule
   | SourcingChecklistTitleHeldRule
-  | SourcingChecklistSchoolRule;
+  | SourcingChecklistSchoolRule
+  | SourcingChecklistJudgementRule;
 
 export type SourcingChecklistRule =
   SourcingChecklistGroupRule | SourcingChecklistPredicateRule;
@@ -382,6 +394,23 @@ const schoolRuleSchema = z
   })
   .strict();
 
+const maximumJudgementTextLength = 300;
+const controlCharacterPattern = /[\p{Cc}]/u;
+
+const judgementRuleSchema = z
+  .object({
+    kind: z.literal("judgement"),
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumJudgementTextLength)
+      .refine((value) => !controlCharacterPattern.test(value), {
+        message: "Judgement text must not contain control characters.",
+      }),
+  })
+  .strict();
+
 const predicateRuleSchema = z.discriminatedUnion("kind", [
   employerRuleSchema,
   employerDefinitionRuleSchema,
@@ -391,6 +420,7 @@ const predicateRuleSchema = z.discriminatedUnion("kind", [
   titleHeldRuleSchema,
   schoolRuleSchema,
   yearsOfExperienceRuleSchema,
+  judgementRuleSchema,
 ]);
 
 /** Depth of a rule tree: a leaf predicate is 1, a group is one more than its
@@ -518,13 +548,14 @@ export function forEachSourcingChecklistPredicate(
  */
 export function sourcingChecklistAllowanceUnit(
   rule: SourcingChecklistRule,
-): "months" | "points" {
+): "months" | "points" | "none" {
   if (rule.kind === "group") {
     const first = rule.rules[0];
     return first === undefined
       ? "months"
       : sourcingChecklistAllowanceUnit(first);
   }
+  if (rule.kind === "judgement") return "none";
   return rule.kind === "employer_definition" ? "points" : "months";
 }
 
@@ -553,6 +584,7 @@ export function sourcingChecklistDefaultAllowance(
     case "employer":
     case "title_held":
     case "school":
+    case "judgement":
       return { min: null, max: null };
     case "employer_definition":
       return { min: defaultEmployerDefinitionAllowanceMin, max: null };
@@ -586,6 +618,32 @@ const requirementSchema = z
         code: "custom",
         message: `A requirement's rule may nest at most ${String(maximumRuleDepth)} levels deep.`,
         path: ["rule"],
+      });
+    }
+    // D15 (S6, PRO-305): a judgement predicate is only ever a requirement's
+    // whole top-level rule, never nested inside a group -- the evaluator
+    // never re-runs inside the judge worker, so a nested judgement leaf
+    // would have no code path that could ever resolve it.
+    if (requirement.rule.kind !== "judgement") {
+      forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+        if (predicate.kind === "judgement") {
+          context.addIssue({
+            code: "custom",
+            message:
+              'A judgement predicate may only be a requirement\'s whole rule, never nested inside a group.',
+            path: ["rule"],
+          });
+        }
+      });
+    }
+    if (
+      requirement.rule.kind === "judgement" &&
+      (requirement.allowance.min !== null || requirement.allowance.max !== null)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: 'A judgement requirement\'s allowance must be {min:null,max:null}.',
+        path: ["allowance"],
       });
     }
   });
@@ -684,9 +742,109 @@ export const sourcingChecklistSpecSchema = z
         }
       });
     });
+
+    // S6 (PRO-305): requirement judgement texts are unique, ranking
+    // judgement texts are unique (each is its own namespace -- a
+    // requirement and a preference may share wording), and the two arrays
+    // together carry at most twelve judgement criteria, because the judge's
+    // own output schema addresses a criterion by a 0..11 index.
+    const seenRequirementJudgementTexts = new Set<string>();
+    spec.requirements.forEach((requirement, index) => {
+      if (requirement.rule.kind !== "judgement") return;
+      if (seenRequirementJudgementTexts.has(requirement.rule.text)) {
+        context.addIssue({
+          code: "custom",
+          message: `Duplicate requirement judgement text "${requirement.rule.text}".`,
+          path: ["requirements", index, "rule", "text"],
+        });
+      }
+      seenRequirementJudgementTexts.add(requirement.rule.text);
+    });
+
+    const seenRankingJudgementTexts = new Set<string>();
+    spec.ranking.forEach((criterion, index) => {
+      if (criterion.kind !== "judgement" || criterion.text === null) return;
+      if (seenRankingJudgementTexts.has(criterion.text)) {
+        context.addIssue({
+          code: "custom",
+          message: `Duplicate ranking judgement text "${criterion.text}".`,
+          path: ["ranking", index, "text"],
+        });
+      }
+      seenRankingJudgementTexts.add(criterion.text);
+    });
+
+    const totalJudgementCriteria =
+      seenRequirementJudgementTexts.size +
+      spec.ranking.filter(
+        (criterion) => criterion.kind === "judgement" && criterion.text !== null,
+      ).length;
+    if (totalJudgementCriteria > maximumTotalJudgementCriteria) {
+      context.addIssue({
+        code: "custom",
+        message: `A checklist version may carry at most ${String(maximumTotalJudgementCriteria)} judgement criteria across requirements and preferences.`,
+        path: ["requirements"],
+      });
+    }
   });
 
 export type SourcingChecklistSpec = z.infer<typeof sourcingChecklistSpecSchema>;
+
+// ---------------------------------------------------------------------------
+// S6 (PRO-305): every judgement criterion a checklist version carries,
+// across both requirements and preferences -- the one TypeScript source of
+// truth `private.sourcing_version_judgement_criteria` (the SQL migration)
+// mirrors.
+// ---------------------------------------------------------------------------
+
+export const sourcingChecklistJudgementCriterionRoles = Object.freeze([
+  "requirement",
+  "preference",
+] as const);
+export type SourcingChecklistJudgementCriterionRole =
+  (typeof sourcingChecklistJudgementCriterionRoles)[number];
+
+/** `requirement|<text>` or `judgement|<text>` (the latter matching
+ * `sourcingSearchCriterionKey`'s own template for a legacy/preference
+ * judgement criterion, so the two never drift). A requirement criterion
+ * carries no weight -- it is a hard pass/fail admission gate, never blended
+ * by magnitude the way a preference is. */
+export type SourcingChecklistJudgementCriterion = Readonly<{
+  key: string;
+  role: SourcingChecklistJudgementCriterionRole;
+  text: string;
+  weight: SourcingSearchCriterionWeight | null;
+}>;
+
+export function sourcingChecklistJudgementCriteria(
+  spec: SourcingChecklistSpec,
+): readonly SourcingChecklistJudgementCriterion[] {
+  const requirementCriteria: SourcingChecklistJudgementCriterion[] = [];
+  for (const requirement of spec.requirements) {
+    if (requirement.rule.kind !== "judgement") continue;
+    requirementCriteria.push(
+      Object.freeze({
+        key: `requirement|${requirement.rule.text}`,
+        role: "requirement" as const,
+        text: requirement.rule.text,
+        weight: null,
+      }),
+    );
+  }
+  const preferenceCriteria: SourcingChecklistJudgementCriterion[] = [];
+  for (const criterion of spec.ranking) {
+    if (criterion.kind !== "judgement" || criterion.text === null) continue;
+    preferenceCriteria.push(
+      Object.freeze({
+        key: `judgement|${criterion.text}`,
+        role: "preference" as const,
+        text: criterion.text,
+        weight: criterion.weight,
+      }),
+    );
+  }
+  return Object.freeze([...requirementCriteria, ...preferenceCriteria]);
+}
 
 // ---------------------------------------------------------------------------
 // The public union: every sourcing search spec this codebase can persist.
@@ -722,6 +880,7 @@ export const sourcingChecklistRequirementStatuses = Object.freeze([
   "near",
   "fail",
   "unverified",
+  "pending_judgement",
 ] as const);
 export type SourcingChecklistRequirementStatus =
   (typeof sourcingChecklistRequirementStatuses)[number];
@@ -782,6 +941,40 @@ const sourcingChecklistRequirementEvidenceSchema = z
   })
   .strict();
 
+/** S6 (PRO-305): a judged requirement's verdict and the judge's own
+ * one-sentence explanation; `null` for a requirement the judge never
+ * resolved (every non-judgement requirement, or a judgement requirement on
+ * a row admitted through the "not fully scored" fallback). */
+const sourcingChecklistRequirementJudgementSchema = z
+  .object({
+    explanation: z.string().trim().min(1).max(400),
+    verdict: z.enum(sourcingProfileJudgementVerdicts),
+  })
+  .strict();
+
+const sourcingChecklistRequirementEvidenceV3Schema = z
+  .object({
+    id: requirementIdSchema,
+    status: z.enum(sourcingChecklistRequirementStatuses),
+    closeness: z.number().min(0).max(1).nullable(),
+    evidence: sourcingChecklistEvidenceDetailSchema,
+    judgement: sourcingChecklistRequirementJudgementSchema.nullable(),
+  })
+  .strict();
+
+/** S6 (PRO-305): whether this evidence's judgement-kind requirements (if
+ * any) have been resolved -- "none" when the version carries no judgement
+ * criterion at all (byte-identical to the pre-S6 immediate-open path),
+ * "complete" once the judge worker settled every one, "unavailable" for the
+ * finalize-time "not fully scored" fallback. */
+export const sourcingChecklistEvidenceJudgementStates = Object.freeze([
+  "complete",
+  "unavailable",
+  "none",
+] as const);
+export type SourcingChecklistEvidenceJudgementState =
+  (typeof sourcingChecklistEvidenceJudgementStates)[number];
+
 function checklistEvidenceByteLimitCheck(
   evidence: unknown,
   context: z.RefinementCtx,
@@ -809,9 +1002,9 @@ export type SourcingChecklistEvidenceV1 = z.infer<
   typeof sourcingChecklistEvidenceV1Schema
 >;
 
-/** The current (S3) evidence envelope. `sourcingRunScoredRowSchema` writes
- * this shape only; use this schema (not the reader union below) wherever
- * fresh evidence is produced or validated. */
+/** The S3 evidence envelope. Nothing in this codebase writes v2 evidence any
+ * more (see `sourcingChecklistEvidenceV3Schema` below); kept only so the
+ * reader union can still accept a historical row. */
 export const sourcingChecklistEvidenceV2Schema = z
   .object({
     schemaVersion: z.literal(2),
@@ -822,22 +1015,46 @@ export const sourcingChecklistEvidenceV2Schema = z
   })
   .strict()
   .superRefine(checklistEvidenceByteLimitCheck);
-export type SourcingChecklistEvidence = z.infer<
+export type SourcingChecklistEvidenceV2 = z.infer<
   typeof sourcingChecklistEvidenceV2Schema
 >;
 
+/** The current (S6) evidence envelope. `sourcingRunScoredRowSchema` writes
+ * this shape only; use this schema (not the reader union below) wherever
+ * fresh evidence is produced or validated. */
+export const sourcingChecklistEvidenceV3Schema = z
+  .object({
+    schemaVersion: z.literal(3),
+    closeness: z.number().min(0).max(1),
+    judgement: z
+      .object({ state: z.enum(sourcingChecklistEvidenceJudgementStates) })
+      .strict(),
+    requirements: z
+      .array(sourcingChecklistRequirementEvidenceV3Schema)
+      .max(maximumChecklistRequirements),
+  })
+  .strict()
+  .superRefine(checklistEvidenceByteLimitCheck);
+export type SourcingChecklistEvidence = z.infer<
+  typeof sourcingChecklistEvidenceV3Schema
+>;
+
 /**
- * Reader union: accepts either a historical v1 row or a current v2 row,
- * discriminated by `schemaVersion`. Nothing in this codebase writes v1
- * evidence any more (see `sourcingChecklistEvidenceV2Schema` above);
+ * Reader union: accepts a historical v1 or v2 row, or a current v3 row,
+ * discriminated by `schemaVersion`. Nothing in this codebase writes v1 or v2
+ * evidence any more (see `sourcingChecklistEvidenceV3Schema` above);
  * `packages/database/src/sourcing-run-repository.ts` is the one caller that
- * may read an old row, and it upgrades it to the v2 shape (new fields null)
- * at that single boundary so every other reader sees `SourcingChecklistEvidence`
- * (v2) only.
+ * may read an old row, and it upgrades it to the v3 shape (new fields null,
+ * `judgement.state` "none") at that single boundary so every other reader
+ * sees `SourcingChecklistEvidence` (v3) only.
  */
 export const sourcingChecklistEvidenceSchema = z.discriminatedUnion(
   "schemaVersion",
-  [sourcingChecklistEvidenceV1Schema, sourcingChecklistEvidenceV2Schema],
+  [
+    sourcingChecklistEvidenceV1Schema,
+    sourcingChecklistEvidenceV2Schema,
+    sourcingChecklistEvidenceV3Schema,
+  ],
 );
 export type SourcingChecklistEvidenceEither = z.infer<
   typeof sourcingChecklistEvidenceSchema
@@ -908,7 +1125,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
           maxItems: maximumSourcingSearchCompanyIds,
           type: ["array", "null"],
         },
-        kind: { enum: ["signal"], type: "string" },
+        kind: { enum: ["signal", "judgement"], type: "string" },
         max: { type: ["integer", "null"] },
         min: { type: ["integer", "null"] },
         signal: {
@@ -927,7 +1144,10 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
           ],
           type: ["string", "null"],
         },
-        text: { type: "null" },
+        text: {
+          maxLength: maximumJudgementTextLength,
+          type: ["string", "null"],
+        },
         values: {
           items: { maxLength: 200, minLength: 1, type: "string" },
           maxItems: 25,
@@ -981,6 +1201,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
             "title_held",
             "school",
             "years_of_experience",
+            "judgement",
           ],
           type: "string",
         },
@@ -1005,6 +1226,10 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
         scope: { enum: ["current", "any", null], type: ["string", "null"] },
         min: { type: ["integer", "null"] },
         max: { type: ["integer", "null"] },
+        text: {
+          maxLength: maximumJudgementTextLength,
+          type: ["string", "null"],
+        },
       },
       required: [
         "kind",
@@ -1015,6 +1240,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
         "scope",
         "min",
         "max",
+        "text",
       ],
       type: "object",
     },

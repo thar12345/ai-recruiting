@@ -798,7 +798,9 @@ describe("checklist envelopes (S1, PRO-300)", () => {
     );
   });
 
-  it("refuses spec_schema_invalid when a checklist ranking preference is a judgement criterion", async () => {
+  // S6 (PRO-305) lifts S1's ban on a checklist ranking judgement preference:
+  // the turn now completes and persists it exactly like a signal preference.
+  it("accepts a checklist ranking preference that is a judgement criterion", async () => {
     const specWithJudgementPreference = {
       ...validChecklistSpec,
       requirements: [],
@@ -830,12 +832,19 @@ describe("checklist envelopes (S1, PRO-300)", () => {
       clock,
     );
 
-    expect(result.outcome).toBe("failed");
-    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
-    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+    expect(result.outcome).toBe("completed");
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({
-        errorCode: "sourcing_chat_output_invalid",
-        errorDetail: expect.objectContaining({ reason: "spec_schema_invalid" }),
+        spec: expect.objectContaining({
+          kind: "checklist",
+          ranking: [
+            expect.objectContaining({
+              kind: "judgement",
+              text: "Seems ambitious",
+            }),
+          ],
+        }),
       }),
     );
   });
