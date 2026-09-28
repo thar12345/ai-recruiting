@@ -84,6 +84,32 @@ describe("RoleOverviewScreen publish checklist", () => {
     expect(form?.get("expectedSchedulingUrl")).toBe("");
     expect(form?.get("schedulingUrl")).toBe("https://cal.com/ari/interview");
   });
+  it("announces a stored scheduling URL as a link", () => {
+    renderWithIntl(
+      <RoleOverviewScreen
+        companyName="Acme"
+        companySlug="acme"
+        detailsAvailability="unavailable"
+        readiness={projectRoleReadiness({
+          brainApproval: unavailable,
+          jobDescription: { availability: "available", met: false },
+          slackChannel: { availability: "available", met: false },
+          warmedInbox: unavailable,
+        })}
+        setup={{
+          hiringManagerName: null,
+          hiringManagerEmail: null,
+          jobDescription: null,
+          schedulingUrl: "https://cal.com/ari/interview",
+          slackChannelConfigured: false,
+          weeklyApprovalTarget: 3,
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "Open Scheduling link" }),
+    ).toHaveAttribute("href", "https://cal.com/ari/interview");
+  });
   it.each([
     { name: null, email: null, label: "Not provided" },
     { name: "Sam Lee", email: null, label: "Sam Lee" },
@@ -200,7 +226,7 @@ describe("RoleOverviewScreen publish checklist", () => {
     expect(properties).not.toBeNull();
     expect(screen.getByText("Sam Lee · sam@ashby.example")).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Open Job description" }),
+      screen.getByRole("link", { name: "Open Job description" }),
     ).toHaveAttribute("href", "https://jobs.ashbyhq.com/ashby/role-id");
     expect(screen.getByText("4 approved / week")).toBeVisible();
     expect(screen.getByText("Ready", { exact: true })).toBeVisible();

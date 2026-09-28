@@ -431,6 +431,7 @@ function RolePropertiesCard({
                             />
                           }
                           nativeButton={false}
+                          role="link"
                         >
                           <span className="truncate">{property.value}</span>
                           <ExternalLinkIcon
