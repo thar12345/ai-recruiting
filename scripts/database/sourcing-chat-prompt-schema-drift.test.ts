@@ -40,9 +40,10 @@ const migrationUrl = new URL(
 
 async function readEmbeddedSchema(): Promise<unknown> {
   const text = await readFile(migrationUrl, "utf8");
-  const match = /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(
-    text,
-  );
+  const match =
+    /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(
+      text,
+    );
   assert.ok(
     match,
     "prompt v12 migration must embed a $schema$-delimited schema",

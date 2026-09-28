@@ -288,9 +288,7 @@ describe("sourcing evaluation repository", () => {
       { outcome: "settled", scoredCount: 1 },
     ]);
 
-    const result = await port.settleSourcingJudgementBatch(
-      checklistSettlement,
-    );
+    const result = await port.settleSourcingJudgementBatch(checklistSettlement);
 
     expect(result).toEqual({ outcome: "settled", scoredCount: 1 });
     const [, ...values] = execute.mock.calls[0]!;

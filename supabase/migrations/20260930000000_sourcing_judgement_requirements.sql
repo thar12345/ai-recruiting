@@ -1621,7 +1621,7 @@ begin
 
   select sv.* into version_record from app.strategy_versions sv
     where sv.id = run_record.strategy_version_id;
-  is_checklist := version_record.filters_json ->> 'kind' = 'checklist';
+  is_checklist := coalesce(version_record.filters_json ->> 'kind' = 'checklist', false);
 
   -- S6 (PRO-305): materializes both a checklist requirement's judgement
   -- rule (role "requirement") and a ranking judgement preference (role
@@ -1761,7 +1761,7 @@ begin
 
   select sv.* into version_record from app.strategy_versions sv
     where sv.id = run_record.strategy_version_id;
-  is_checklist := version_record.filters_json ->> 'kind' = 'checklist';
+  is_checklist := coalesce(version_record.filters_json ->> 'kind' = 'checklist', false);
   run_kind_value := case when is_checklist then 'checklist' else 'legacy' end;
 
   now_value:=pg_catalog.clock_timestamp();
@@ -1970,7 +1970,7 @@ begin
 
   select sv.* into version_record from app.strategy_versions sv
     where sv.id = run_record.strategy_version_id;
-  is_checklist := version_record.filters_json ->> 'kind' = 'checklist';
+  is_checklist := coalesce(version_record.filters_json ->> 'kind' = 'checklist', false);
   now_value:=pg_catalog.clock_timestamp();
 
   select b.* into batch_record from app.sourcing_judgement_batches b
@@ -2415,7 +2415,7 @@ begin
 
   select sv.* into version_record from app.strategy_versions sv
     where sv.id=run_record.strategy_version_id;
-  is_checklist := version_record.filters_json ->> 'kind' = 'checklist';
+  is_checklist := coalesce(version_record.filters_json ->> 'kind' = 'checklist', false);
 
   if is_checklist then
     for result_record in select * from app.sourcing_run_results

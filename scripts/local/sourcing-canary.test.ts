@@ -38,6 +38,8 @@ function canaryEvaluationFixture() {
     "00000000-0000-4000-8000-000000000104",
     [
       {
+        requirementId: null,
+        role: "preference",
         strategyCriterionId: "00000000-0000-4000-8000-000000000106",
         text: "Relevant experience",
         weight: "high",
@@ -102,6 +104,7 @@ it("the offline judgement port retains valid partial rows and retries only missi
     retryable: true,
     rows: [
       {
+        kind: "legacy" as const,
         resultId: ids[0]!,
         score: 80,
         tier: 1,

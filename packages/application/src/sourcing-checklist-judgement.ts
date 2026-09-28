@@ -21,7 +21,10 @@ import {
   type SourcingSignalScores,
 } from "@provena/contracts";
 
-import { computeBand, type RequirementResult } from "./sourcing-checklist-evaluator.ts";
+import {
+  computeBand,
+  type RequirementResult,
+} from "./sourcing-checklist-evaluator.ts";
 import {
   blendSourcingJudgement,
   type SourcingJudgementAssessmentInput,
@@ -118,7 +121,12 @@ export function resolveSourcingChecklistJudgement(
       const { closeness, status } = verdictRequirementStatus(
         assessment.verdict,
       );
-      return { closeness, evidence: requirement.evidence, id: requirement.id, status };
+      return {
+        closeness,
+        evidence: requirement.evidence,
+        id: requirement.id,
+        status,
+      };
     },
   );
 
@@ -130,21 +138,22 @@ export function resolveSourcingChecklistJudgement(
   const preferenceAssessments =
     band === "hidden"
       ? []
-      : input.assessments.filter((assessment) => assessment.role === "preference");
+      : input.assessments.filter(
+          (assessment) => assessment.role === "preference",
+        );
   const scorableSignalCount = input.signalScores.criteria.filter(
     (criterion) => criterion.status !== "not_scorable",
   ).length;
   const hasScorableCriterion =
     scorableSignalCount > 0 || preferenceAssessments.length > 0;
 
-  const blendInputs: SourcingJudgementAssessmentInput[] = preferenceAssessments.map(
-    (assessment) => ({
+  const blendInputs: SourcingJudgementAssessmentInput[] =
+    preferenceAssessments.map((assessment) => ({
       explanation: assessment.explanation,
       strategyCriterionId: assessment.strategyCriterionId,
       verdict: assessment.verdict,
       weight: assessment.weight,
-    }),
-  );
+    }));
   const blend = blendSourcingJudgement(input.signalScores, blendInputs);
   const matchScore =
     band === "hidden" ? null : hasScorableCriterion ? blend.score : null;
@@ -161,7 +170,10 @@ export function resolveSourcingChecklistJudgement(
         judgement:
           assessment === undefined
             ? null
-            : { explanation: assessment.explanation, verdict: assessment.verdict },
+            : {
+                explanation: assessment.explanation,
+                verdict: assessment.verdict,
+              },
         status: result.status,
       };
     }),

@@ -549,7 +549,10 @@ describe("judgement requirements (S6, PRO-305)", () => {
     return baseRequirement({
       id: "payments-infra",
       label: "Worked on payments infrastructure",
-      rule: { kind: "judgement", text: "has worked on payments infrastructure" },
+      rule: {
+        kind: "judgement",
+        text: "has worked on payments infrastructure",
+      },
       ...overrides,
     });
   }
@@ -573,7 +576,12 @@ describe("judgement requirements (S6, PRO-305)", () => {
               kind: "judgement",
               text: "has worked on payments infrastructure",
             },
-            { kind: "employer", quantifier: "any", companyIds: [1], values: ["Ramp"] },
+            {
+              kind: "employer",
+              quantifier: "any",
+              companyIds: [1],
+              values: ["Ramp"],
+            },
           ],
         },
       }) as never,
@@ -655,7 +663,10 @@ describe("judgement requirements (S6, PRO-305)", () => {
         judgementRequirement({
           id: `judgement-req-${String(index)}`,
           label: `Judged ${String(index)}`,
-          rule: { kind: "judgement", text: `judged condition ${String(index)}` },
+          rule: {
+            kind: "judgement",
+            text: `judged condition ${String(index)}`,
+          },
         }),
       );
     }
@@ -680,7 +691,10 @@ describe("judgement requirements (S6, PRO-305)", () => {
         judgementRequirement({
           id: `judgement-req-${String(index)}`,
           label: `Judged ${String(index)}`,
-          rule: { kind: "judgement", text: `judged condition ${String(index)}` },
+          rule: {
+            kind: "judgement",
+            text: `judged condition ${String(index)}`,
+          },
         }),
       );
     }
@@ -724,7 +738,10 @@ describe("sourcingChecklistJudgementCriteria", () => {
       requirements: [
         baseRequirement({
           id: "payments-infra",
-          rule: { kind: "judgement", text: "has worked on payments infrastructure" },
+          rule: {
+            kind: "judgement",
+            text: "has worked on payments infrastructure",
+          },
         }),
       ],
       ranking: [

@@ -562,7 +562,8 @@ export function computeBand(results: readonly RequirementResult[]): Readonly<{
   closeness: number;
 }> {
   const nonPassing = results.filter(
-    (result) => result.status !== "pass" && result.status !== "pending_judgement",
+    (result) =>
+      result.status !== "pass" && result.status !== "pending_judgement",
   );
   if (nonPassing.length === 0) return { band: "match", closeness: 1 };
   if (nonPassing.length === 1) {

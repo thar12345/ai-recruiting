@@ -332,6 +332,8 @@ describe("loadSourcingRunResultsPage", () => {
     band: null,
     checklistEvidence: null,
     displayedScore: 80,
+    scoringState: null,
+    notFullyScored: false,
   };
   const run = {
     batchSize: 300,
@@ -352,6 +354,7 @@ describe("loadSourcingRunResultsPage", () => {
     matchCount: 0,
     nearMissCount: 0,
     hiddenCount: 0,
+    pendingJudgementCount: 0,
   };
   const pagination = {
     page: 2,
@@ -565,12 +568,14 @@ describe("loadSourcingRunResultsPage", () => {
     displayedScore: 60,
     matchScore: 80,
   });
-  // A stored v1 row is upgraded to the current v2 evidence shape on read
-  // (S3, PRO-302): each requirement's evidence gains the new company-facts
-  // fields as explicit nulls rather than failing to parse.
+  // A stored v1 row is upgraded to the current v3 evidence shape on read:
+  // each requirement's evidence gains the S3 (PRO-302) company-facts fields
+  // as explicit nulls, and the S6 (PRO-305) judgement fields default to
+  // "none"/null rather than failing to parse.
   const expectedChecklistEvidence = Object.freeze({
     ...checklistEvidence,
-    schemaVersion: 2,
+    judgement: { state: "none" },
+    schemaVersion: 3,
     requirements: checklistEvidence.requirements.map((requirement) =>
       Object.freeze({
         ...requirement,
@@ -580,6 +585,7 @@ describe("loadSourcingRunResultsPage", () => {
           growthMeasured: null,
           growthPctPerYear: null,
         }),
+        judgement: null,
       }),
     ),
   });

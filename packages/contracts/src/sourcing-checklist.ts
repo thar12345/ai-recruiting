@@ -630,7 +630,7 @@ const requirementSchema = z
           context.addIssue({
             code: "custom",
             message:
-              'A judgement predicate may only be a requirement\'s whole rule, never nested inside a group.',
+              "A judgement predicate may only be a requirement's whole rule, never nested inside a group.",
             path: ["rule"],
           });
         }
@@ -642,7 +642,8 @@ const requirementSchema = z
     ) {
       context.addIssue({
         code: "custom",
-        message: 'A judgement requirement\'s allowance must be {min:null,max:null}.',
+        message:
+          "A judgement requirement's allowance must be {min:null,max:null}.",
         path: ["allowance"],
       });
     }
@@ -777,7 +778,8 @@ export const sourcingChecklistSpecSchema = z
     const totalJudgementCriteria =
       seenRequirementJudgementTexts.size +
       spec.ranking.filter(
-        (criterion) => criterion.kind === "judgement" && criterion.text !== null,
+        (criterion) =>
+          criterion.kind === "judgement" && criterion.text !== null,
       ).length;
     if (totalJudgementCriteria > maximumTotalJudgementCriteria) {
       context.addIssue({

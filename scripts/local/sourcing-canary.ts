@@ -565,7 +565,10 @@ export function createCanaryRunEvaluationPort(
       claims.set(command.batchIndex, { aiRunId, claimToken });
       const rows: SourcingJudgementBatchRow[] = unresolved.map((entry) =>
         Object.freeze({
+          codeChecklistEvidence: null,
           profileJson: entry.row.profileJson,
+          provisionalBand: null,
+          provisionalMatchScore: null,
           resultId: entry.id,
           signalScoresJson: entry.row.signalScores,
         }),
@@ -579,7 +582,9 @@ export function createCanaryRunEvaluationPort(
         outcome: "claimed" as const,
         outputSchemaJson: prompt.outputSchema,
         promptTemplate: prompt.promptTemplate,
+        reasoningEffort: null,
         rows: Object.freeze(rows),
+        runKind: "legacy" as const,
       });
     },
     beginSourcingRunEvaluation: unreachable,
@@ -719,6 +724,8 @@ async function invokeRunCase(
 
   const criteria: SourcingJudgementBatchCriterion[] = [
     Object.freeze({
+      requirementId: null,
+      role: "preference" as const,
       strategyCriterionId: randomUUID(),
       text: runCaseSpec.ranking[0]!.text,
       weight: runCaseSpec.ranking[0]!.weight as "high" | "low" | "medium",

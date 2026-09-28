@@ -1622,6 +1622,456 @@ async function exerciseChecklist(
 }
 
 // ---------------------------------------------------------------------------
+// S6 (PRO-305): AI-judged requirements, only on survivors -- through the
+// real `execute-sourcing-scan-v1` and `evaluate-sourcing-run-v1` workers
+// against an injected `FakeSourcingProfileJudge`, never a real OpenAI call.
+// ---------------------------------------------------------------------------
+
+/**
+ * One code-checked title requirement (everyone passes) plus one judgement
+ * requirement, so a row's final band is driven entirely by the judge's own
+ * verdict, and one ranking preference so `saveSourcingChecklistTuning`'s
+ * `preference_weight` edit kind has something to tune without touching any
+ * requirement a scenario below depends on for banding.
+ */
+const checklistJudgementSpec = Object.freeze({
+  kind: "checklist",
+  schemaVersion: 1,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "tenure_stability",
+      text: null,
+      values: null,
+      weight: "medium",
+    }),
+  ]),
+  sort: "stable",
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "ae-title",
+      label: "Title includes Account Executive",
+      rule: Object.freeze({
+        kind: "title_held",
+        values: Object.freeze(["Account Executive"]),
+        scope: "current",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+    Object.freeze({
+      id: "payments-infra",
+      label: "Has worked on payments infrastructure",
+      rule: Object.freeze({
+        kind: "judgement",
+        text: "has worked on payments infrastructure",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
+/** Every code requirement in `checklistJudgementSpec` refuses no one, so a
+ * requirement no profile here can ever satisfy isolates the "zero survivors"
+ * scenario from the judgement pass entirely -- no row ever reaches
+ * `awaiting_judgement`, so no evaluation job or batch is ever created. */
+const checklistNoSurvivorsSpec = Object.freeze({
+  ...checklistJudgementSpec,
+  filters: Object.freeze([]),
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "impossible-title",
+      label: "Title includes a title nobody holds",
+      rule: Object.freeze({
+        kind: "title_held",
+        values: Object.freeze(["Nobody Holds This Title"]),
+        scope: "current",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+    checklistJudgementSpec.requirements[1]!,
+  ]),
+});
+
+const checklistJudgementProfiles = Object.freeze([
+  sourcingRunFakeAcceptedProfiles[0]!, // Jane Doe, provider rank 1 -> ref p1
+  sourcingRunFakeAcceptedProfiles[1]!, // Sam Rivera, provider rank 2 -> ref p2
+  checklistThirdProfile, // Alex Chen, provider rank 3 -> ref p3
+]);
+
+async function exerciseChecklistJudgement(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  // ---- Bands finalise after the batch: met -> Match, partly -> Near-miss,
+  // not -> Hidden. ----
+  const bandsRole = await insertChecklistRoleFixture(
+    owner,
+    input,
+    checklistJudgementSpec,
+  );
+  await resetCrustTokenRateGate(owner);
+  const bandsRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    bandsRole,
+  );
+  const bandsSearched = await runScanWorkerOnce(
+    worker,
+    new FakeSourcingRunSearch(
+      Object.freeze({
+        kind: "accepted" as const,
+        profiles: checklistJudgementProfiles,
+      }),
+      1500,
+    ),
+    bandsRequested.envelope,
+  );
+  if (bandsSearched.error !== undefined) fail();
+
+  const bandsEvaluating = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [bandsRequested.run.runId],
+  );
+  if (bandsEvaluating.rows[0]?.status !== "evaluating") fail();
+
+  const bandsEvaluationEnvelope = await dispatchEvaluationForRun(
+    owner,
+    worker,
+    bandsRequested.run.runId,
+  );
+  const bandsJudge = new FakeSourcingProfileJudge("succeeded", (ref) =>
+    ref === "p1" ? "not" : ref === "p2" ? "met" : "partly",
+  );
+  const bandsEvaluated = await runEvaluationWorkerOnce(
+    worker,
+    bandsJudge,
+    bandsEvaluationEnvelope,
+  );
+  if (bandsEvaluated.error !== undefined) fail();
+  if (bandsJudge.requests.length !== 1) fail();
+
+  const bandsSettled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [bandsRequested.run.runId],
+  );
+  if (bandsSettled.rows[0]?.status !== "completed") fail();
+
+  const bandsResults = await owner.query<{
+    band: string | null;
+    candidacy_id: string | null;
+    eligibility: string;
+    provider_rank: number;
+  }>(
+    `select provider_rank, band, eligibility, candidacy_id
+     from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid
+     order by provider_rank asc`,
+    [bandsRequested.run.runId],
+  );
+  const bandsByProviderRank = new Map(
+    bandsResults.rows.map((row) => [row.provider_rank, row]),
+  );
+  if (
+    bandsByProviderRank.get(1)?.band !== "hidden" ||
+    bandsByProviderRank.get(1)?.eligibility !== "filtered" ||
+    bandsByProviderRank.get(1)?.candidacy_id !== null ||
+    bandsByProviderRank.get(2)?.band !== "match" ||
+    bandsByProviderRank.get(2)?.eligibility !== "eligible" ||
+    bandsByProviderRank.get(2)?.candidacy_id === null ||
+    bandsByProviderRank.get(3)?.band !== "near_miss" ||
+    bandsByProviderRank.get(3)?.eligibility !== "eligible" ||
+    bandsByProviderRank.get(3)?.candidacy_id === null
+  ) {
+    fail();
+  }
+
+  // ---- A permanently failing batch leaves every awaiting row admitted on
+  // its provisional code band, marked "not fully scored", and the run
+  // completes rather than failing -- unlike a legacy F13 run. ----
+  const failedRole = await insertChecklistRoleFixture(
+    owner,
+    input,
+    checklistJudgementSpec,
+  );
+  await resetCrustTokenRateGate(owner);
+  const failedRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    failedRole,
+  );
+  const failedSearched = await runScanWorkerOnce(
+    worker,
+    new FakeSourcingRunSearch(
+      Object.freeze({
+        kind: "accepted" as const,
+        profiles: checklistJudgementProfiles,
+      }),
+      1500,
+    ),
+    failedRequested.envelope,
+  );
+  if (failedSearched.error !== undefined) fail();
+  const failedEvaluationEnvelope = await dispatchEvaluationForRun(
+    owner,
+    worker,
+    failedRequested.run.runId,
+  );
+  const failingJudge = new FakeSourcingProfileJudge(
+    Object.freeze({
+      errorCode: "provider_refused" as const,
+      kind: "failure" as const,
+      retryable: false,
+    }),
+  );
+  const failedEvaluated = await runEvaluationWorkerOnce(
+    worker,
+    failingJudge,
+    failedEvaluationEnvelope,
+  );
+  if (failedEvaluated.error !== undefined) fail();
+
+  const failedSettled = await owner.query<{
+    failure_code: string | null;
+    status: string;
+  }>(`select status, failure_code from app.sourcing_runs where id = $1::uuid`, [
+    failedRequested.run.runId,
+  ]);
+  if (
+    failedSettled.rows[0]?.status !== "completed" ||
+    failedSettled.rows[0]?.failure_code !== null
+  ) {
+    fail();
+  }
+
+  const failedResults = await owner.query<{
+    eligibility: string;
+    evaluation_kind: string | null;
+    judgement_state: string | null;
+  }>(
+    `select rr.eligibility, ce.evaluation_kind,
+       ce.checklist_evidence_json -> 'judgement' ->> 'state' as judgement_state
+     from app.sourcing_run_results rr
+     left join app.candidate_evaluations ce on ce.sourcing_run_result_id = rr.id
+     where rr.sourcing_run_id = $1::uuid`,
+    [failedRequested.run.runId],
+  );
+  if (
+    failedResults.rows.length !== 3 ||
+    failedResults.rows.some(
+      (row) =>
+        row.eligibility !== "eligible" ||
+        row.evaluation_kind !== "checklist" ||
+        row.judgement_state !== "unavailable",
+    )
+  ) {
+    fail();
+  }
+
+  const failedPage = await loadSourcingRunResultsPage(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    roleId: failedRole.roleId,
+    runId: failedRequested.run.runId,
+    page: 1,
+    pageSize: 25,
+    company: null,
+    tier: "all",
+    score: "all",
+    band: "all",
+  });
+  if (
+    !failedPage.ok ||
+    failedPage.run.pendingJudgementCount !== 0 ||
+    failedPage.rows.length !== 3 ||
+    failedPage.rows.some((row) => !row.notFullyScored)
+  ) {
+    fail();
+  }
+
+  // ---- Zero survivors: every row is Hidden by the code requirement alone,
+  // so the run completes directly with no evaluation job or batch. ----
+  const noSurvivorsRole = await insertChecklistRoleFixture(
+    owner,
+    input,
+    checklistNoSurvivorsSpec,
+  );
+  await resetCrustTokenRateGate(owner);
+  const noSurvivorsRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    noSurvivorsRole,
+  );
+  const noSurvivorsSearched = await runScanWorkerOnce(
+    worker,
+    new FakeSourcingRunSearch(
+      Object.freeze({
+        kind: "accepted" as const,
+        profiles: checklistJudgementProfiles,
+      }),
+      1500,
+    ),
+    noSurvivorsRequested.envelope,
+  );
+  if (noSurvivorsSearched.error !== undefined) fail();
+
+  const noSurvivorsSettled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [noSurvivorsRequested.run.runId],
+  );
+  if (noSurvivorsSettled.rows[0]?.status !== "completed") fail();
+
+  const noSurvivorsCoverage = await owner.query<{
+    awaiting_count: number;
+    batch_count: number;
+    job_count: number;
+  }>(
+    `select
+       (select pg_catalog.count(*) from app.sourcing_run_results rr
+          where rr.sourcing_run_id = $1::uuid
+            and rr.eligibility = 'awaiting_judgement')::integer as awaiting_count,
+       (select pg_catalog.count(*) from app.job_runs jr
+          where jr.job_type = 'evaluate-sourcing-run-v1'
+            and jr.idempotency_key = $1::text)::integer as job_count,
+       (select pg_catalog.count(*) from app.sourcing_judgement_batches sjb
+          join app.job_runs jr on jr.id = sjb.evaluation_job_id
+          where jr.idempotency_key = $1::text)::integer as batch_count`,
+    [noSurvivorsRequested.run.runId],
+  );
+  if (
+    noSurvivorsCoverage.rows[0]?.awaiting_count !== 0 ||
+    noSurvivorsCoverage.rows[0]?.job_count !== 0 ||
+    noSurvivorsCoverage.rows[0]?.batch_count !== 0
+  ) {
+    fail();
+  }
+
+  // ---- A tuning edit on a completed judgement version's newest run
+  // requests a rescore, which re-judges every code survivor from scratch --
+  // spending a fresh judge call rather than replaying the happy-path run's
+  // verdicts above. ----
+  const tuning = await saveSourcingChecklistTuning(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    edit: Object.freeze({
+      kind: "preference_weight" as const,
+      criterionKey: "signal|tenure_stability",
+      weight: "high" as const,
+    }),
+    expectedCurrentVersionId: bandsRole.strategyVersionId,
+    expectedLockVersion: null,
+    idempotencyKey: randomUUID(),
+    roleId: bandsRole.roleId,
+  });
+  if (
+    !tuning.ok ||
+    tuning.rescoreJobId === null ||
+    tuning.rescoreRunId === null
+  ) {
+    fail();
+  }
+  const rescoreJobId = tuning.rescoreJobId;
+  const rescoreRunId = tuning.rescoreRunId;
+
+  const rescorePublisher = new RecordingEventPublisher();
+  const rescoreDispatched = await scanGenericDispatcher(
+    worker,
+    rescorePublisher,
+  );
+  if (rescoreDispatched.error !== undefined) fail();
+  const rescorePublication = rescorePublisher.published.find(
+    (event) =>
+      isRecord(event.envelope) && event.envelope.recordId === rescoreJobId,
+  );
+  if (rescorePublication === undefined) fail();
+  const rescored = await runRescoreWorkerOnce(
+    worker,
+    rescorePublication.envelope,
+  );
+  if (rescored.error !== undefined) fail();
+
+  const rescoreEvaluating = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [rescoreRunId],
+  );
+  if (rescoreEvaluating.rows[0]?.status !== "evaluating") fail();
+
+  const rescoreEvaluationEnvelope = await dispatchEvaluationForRun(
+    owner,
+    worker,
+    rescoreRunId,
+  );
+  // Deliberately the inverse of `bandsJudge`'s verdicts above (Jane now
+  // "met", Sam now "not") -- if the rescore merely replayed the original
+  // run's evaluation instead of spending a fresh judge call, these bands
+  // would come back unchanged.
+  const rescoreJudge = new FakeSourcingProfileJudge("succeeded", (ref) =>
+    ref === "p2" ? "not" : "met",
+  );
+  const rescoreEvaluated = await runEvaluationWorkerOnce(
+    worker,
+    rescoreJudge,
+    rescoreEvaluationEnvelope,
+  );
+  if (rescoreEvaluated.error !== undefined) fail();
+  if (rescoreJudge.requests.length !== 1) fail();
+
+  const rescoreSettled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [rescoreRunId],
+  );
+  if (rescoreSettled.rows[0]?.status !== "completed") fail();
+
+  const rescoreResults = await owner.query<{
+    band: string | null;
+    provider_rank: number;
+  }>(
+    `select provider_rank, band from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid
+     order by provider_rank asc`,
+    [rescoreRunId],
+  );
+  const rescoreByProviderRank = new Map(
+    rescoreResults.rows.map((row) => [row.provider_rank, row]),
+  );
+  if (
+    rescoreByProviderRank.get(1)?.band !== "match" ||
+    rescoreByProviderRank.get(2)?.band !== "hidden" ||
+    rescoreByProviderRank.get(3)?.band !== "match"
+  ) {
+    fail();
+  }
+
+  await removeChecklistRoleFixture(owner, bandsRole);
+  await removeChecklistRoleFixture(owner, failedRole);
+  await removeChecklistRoleFixture(owner, noSurvivorsRole);
+}
+
+// ---------------------------------------------------------------------------
 // S3 (PRO-302): `employer_definition` wired through the real scan worker and
 // the real `company_facts`/`company_headcount_history` doors, against an
 // injected fake provider -- never a real Crustdata call.
@@ -2601,6 +3051,8 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await exerciseJudgement(owner, web, worker, input);
     stage = "exercise";
     await exerciseChecklist(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseChecklistJudgement(owner, web, worker, input);
     stage = "exercise";
     await exerciseContinuation(owner, web, worker, input);
     stage = "exercise";

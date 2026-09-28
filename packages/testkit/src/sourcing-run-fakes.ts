@@ -270,11 +270,7 @@ export type SourcingProfileJudgeFakeScenario =
  * a deterministic split a test can use to prove a batch re-orders away from
  * provider order once the judgement pass finishes. Ignores `criterionIndex`
  * and `role`, so every criterion on a row shares one verdict by default. */
-function defaultVerdictForRef(
-  ref: string,
-  _criterionIndex: number,
-  _role: "preference" | "requirement",
-): SourcingProfileJudgementVerdict {
+function defaultVerdictForRef(ref: string): SourcingProfileJudgementVerdict {
   return ref === "p1" ? "not" : "met";
 }
 

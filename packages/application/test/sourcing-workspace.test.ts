@@ -1128,11 +1128,10 @@ describe("setSourcingChecklistAllowance", () => {
         },
       ],
     };
-    const result = setSourcingChecklistAllowance(
-      spec,
-      "payments-judgement",
-      { max: 24, min: 6 },
-    );
+    const result = setSourcingChecklistAllowance(spec, "payments-judgement", {
+      max: 24,
+      min: 6,
+    });
     expect(result).toEqual(Object.freeze({ ok: false, reason: "not_allowed" }));
   });
 });

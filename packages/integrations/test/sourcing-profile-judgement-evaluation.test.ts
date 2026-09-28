@@ -272,9 +272,7 @@ describe("sourcing profile judgement evaluation corpus", () => {
     if (row?.kind !== "legacy") throw new Error("expected a legacy row");
     expect(row.rankingReason).toMatch(/not enough evidence/iu);
     expect(
-      row.assessments.every(
-        (assessment) => assessment.scoreContribution === 0,
-      ),
+      row.assessments.every((assessment) => assessment.scoreContribution === 0),
     ).toBe(true);
   });
 

@@ -16,10 +16,7 @@ import {
   type SourcingSignalScores,
 } from "@provena/contracts";
 
-import {
-  resolveSourcingChecklistJudgement,
-  type SourcingChecklistJudgementAssessmentInput,
-} from "./sourcing-checklist-judgement.ts";
+import { resolveSourcingChecklistJudgement } from "./sourcing-checklist-judgement.ts";
 import {
   blendSourcingJudgement,
   type SourcingCriterionEvaluationOutcome,
@@ -216,8 +213,7 @@ export type SourcingJudgementChecklistRowCommand = Readonly<{
 }>;
 
 export type SourcingJudgementSettleRowCommand =
-  | SourcingJudgementCandidateRowCommand
-  | SourcingJudgementChecklistRowCommand;
+  SourcingJudgementCandidateRowCommand | SourcingJudgementChecklistRowCommand;
 
 export type SettleSourcingJudgementBatchCommand = Readonly<{
   aiRunId: string;

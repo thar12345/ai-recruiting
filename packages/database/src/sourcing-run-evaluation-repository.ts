@@ -285,11 +285,7 @@ function mapBeginBatch(value: unknown): BeginSourcingJudgementBatchPortResult {
     outputSchemaJson: row.outputSchemaJson,
     promptTemplate: row.promptTemplate,
     reasoningEffort: row.reasoningEffort as
-      | "high"
-      | "low"
-      | "medium"
-      | "minimal"
-      | null,
+      "high" | "low" | "medium" | "minimal" | null,
     rows: readBatchRows(row.rowsJson),
     runKind: row.runKind,
   });
