@@ -1503,6 +1503,28 @@ checklist pool chips, and a credit-cap confirmation dialog Run opens before a
 re-projection that would exceed the fixed 30-credit cap. See `AGENTS.md`'s own
 Sourcing section for the full detail.
 
+A completed checklist scan's backend can now be continued for more matches or
+re-checked at no cost after a rule edit (S5a, PRO-303: backend only, no
+Sourcing tab UI yet). Both share one lineage on `app.sourcing_runs`
+(`parent_run_id`, `lineage_kind`, `lineage_root_run_id`, `pool_as_of_date`,
+carried counts) and a `carried_from_result_id` column on
+`app.sourcing_run_results`; `source` stays `crust_search` throughout, so no
+new run-source value or index changes. A checked 13-argument
+`request_sourcing_run` overload takes an optional parent and pinned pool
+date; a continuation requires its parent to be the Role's newest completed
+run in a checklist lineage that stopped `target_reached`/`credit_cap`/
+`page_cap` with a `more_available` cursor and the current approved version,
+bulk-carries the parent's rows and evaluations forward, then resumes
+`execute-sourcing-scan-v1` from the inherited cursor and date. A new
+`private.save_sourcing_checklist_tuning` door reuses
+`save_sourcing_strategy_edit` for an allowance, preference-weight or
+definition edit and, when the Role's newest completed run belongs to a
+checklist lineage, requests a rescore in the same transaction; the new
+`rescore-sourcing-run-v1` worker (`retries: 3`, database-only) re-checks the
+lineage's own carried rows from their stored profile snapshots and the S3
+company-facts cache through the existing `evaluateSourcingChecklist`, never
+the provider. See `AGENTS.md`'s own Sourcing section for the full detail.
+
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
 live in `apps/web/src/components/ui`, and product screens live by feature under

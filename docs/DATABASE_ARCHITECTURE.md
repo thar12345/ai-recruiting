@@ -136,7 +136,7 @@ The catalog is intentionally normalized and represents the full PRD-capable V1. 
 | Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                    |
 | Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                   |
 | Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                |
-| Strategy and sourcing          | `strategies`, `strategy_versions`, `strategy_approvals`, `strategy_criteria`, `sourcing_runs`, `sourcing_run_pages`, `sourcing_run_results`, `sourcing_chat_turns`, `candidate_evaluations`, `criterion_evaluations`                                                                                                      |
+| Strategy and sourcing          | `strategies`, `strategy_versions`, `strategy_approvals`, `strategy_criteria`, `sourcing_runs`, `sourcing_run_pages`, `sourcing_rescore_batches`, `sourcing_run_results`, `sourcing_chat_turns`, `candidate_evaluations`, `criterion_evaluations`                                                                          |
 | Company facts                  | `company_facts`, `company_headcount_history`, `company_funding_rounds`                                                                                                                                                                                                                                                    |
 
 ### 1. Identity, access, activity, and audit
@@ -1265,6 +1265,23 @@ requires `page_size` and `requested_match_count` to be null together, and
 paged run holds `{schemaVersion, cursor, state, afterPageOrdinal}` after the
 newest persisted page.
 
+S5a (PRO-303) adds six nullable lineage columns, all null for a fresh root
+run: `parent_run_id` (composite FK `(parent_run_id, role_id)` ->
+`sourcing_runs(id, role_id)`), `lineage_kind` (`continuation | rescore`, null
+exactly when `parent_run_id` is null), `lineage_root_run_id` (the lineage's
+own root id; a reader uses `coalesce(lineage_root_run_id, id)`),
+`pool_as_of_date` (the UTC date the pool was compiled for -- inherited by a
+continuation or rescore, set to today for a fresh root run), and the rescore
+snapshot pair `carried_result_count`/`carried_requirement_pass_counts_json`.
+Checks require a `rescore` run to carry null `page_size`/
+`requested_match_count`/`stop_reason` and a `continuation` to be paged (non-
+null `page_size`). A partial unique index on `parent_run_id` for statuses
+`queued`, `running` and `completed` keeps the lineage linear while still
+allowing a failed child to be retried; `source` stays `crust_search`
+throughout a lineage, so no new `run_source` value or index change was
+needed. A Candidacy belongs to a lineage when an `eligible` result with its
+`candidacy_id` exists in any run sharing the lineage root.
+
 #### `sourcing_run_pages` (S2, PRO-301)
 
 One row per provider page a checklist scan claimed, dispatched and settled:
@@ -1289,6 +1306,31 @@ between the paid call and its settlement can never re-issue that exact page.
 `sourcing_runs.scanned_count`/`match_count`/`near_miss_count`/`hidden_count`/
 `credits_used_milli` are derived in SQL from this table's persisted rows on
 every settle, never accumulated incrementally in the worker.
+
+#### `sourcing_rescore_batches` (S5a, PRO-303)
+
+New table: one row per hundred parent rows a rescore claims. Columns: `id`,
+`sourcing_run_id` (FK restrict), `batch_index` (UQ with the run), `status`
+(`claimed | persisted`, default `claimed`), nullable `row_count`/
+`not_rechecked_count`, `requirement_pass_counts_json` (bounded to 16 KiB, the
+batch's own contribution to the run-wide requirement pass counts),
+`claimed_at`, and `settled_at`. Worker-only: RLS on, no runtime grants beyond
+the backup role's read, following `sourcing_run_pages`'s own shape. Unlike a
+scan page, every batch row's fence is the calling `rescore-sourcing-run-v1`
+job's own `claim_token`/180-second lease rather than a per-batch token
+(`private.rescore_claim_job`, an internal helper mirroring
+`company_facts_claim_job`'s shape) -- rescoring has no AI retry ladder to
+fence independently, unlike F13's judgement batches. `private.claim_sourcing_rescore`
+idempotently seeds one row per hundred parent rows (ordered by id) the moment
+the run is claimed; `private.persist_sourcing_rescore_chunk` is the only
+writer of `persisted`, and is idempotent both on `(sourcing_run_id,
+carried_from_result_id)` in `sourcing_run_results` and on the batch row
+itself, so a replayed chunk answers with its already-settled counts rather
+than re-applying them. `sourcing_runs.scanned_count`/`match_count`/
+`near_miss_count`/`hidden_count` and the rescore-only `recheckedCount`/
+`notRecheckedCount` the workspace read reports are all derived in SQL from
+this run's own result rows and this table's persisted batches, never
+accumulated in the worker.
 
 #### `sourcing_run_results`
 
@@ -1328,6 +1370,17 @@ requested band. A Near-miss row's returned `displayedScore` is `match_score`
 scaled by its own `candidate_evaluations.checklist_evidence_json.closeness`;
 every other row's is `match_score` unchanged. The 9-arg signature survives as
 a thin wrapper pinned to `p_band = 'all'`.
+
+S5a (PRO-303) adds nullable `carried_from_result_id`, a same-Role FK to
+another result row, unique with `sourcing_run_id` so carrying a parent row
+forward into a continuation or a rescore is idempotent -- a replayed carry or
+chunk cannot create a second copy of the same parent row in the child run. A
+continuation's carry-forward bulk-copies every parent row's band, scores and
+evidence with a provisional `match_rank` offset by +2,000,000 so it never
+collides with the child's own freshly scanned pages before the whole run is
+re-ranked at completion; a rescore's `persist_sourcing_rescore_chunk` writes
+one new row per parent row instead, banding it fresh from the parent's stored
+profile snapshot rather than copying the parent's own scores.
 
 #### `sourcing_chat_turns`
 

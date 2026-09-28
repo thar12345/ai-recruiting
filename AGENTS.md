@@ -2263,6 +2263,125 @@ yet, or a zero-match sample) never blocks Run. Component tests
 the Run card, and the credit-cap confirmation opening, confirming and
 cancelling, at phone width and in dark mode.
 
+A completed checklist scan can be continued for more matches or re-checked at
+no cost after a rule edit, without spending another search (S5a, PRO-303:
+backend only -- the Sourcing tab does not yet expose either action, S5b). Both
+share one lineage: `app.sourcing_runs` gained nullable `parent_run_id`,
+`lineage_kind` (`continuation | rescore`), `lineage_root_run_id`,
+`pool_as_of_date`, `carried_result_count` and
+`carried_requirement_pass_counts_json`, and `app.sourcing_run_results` gained
+`carried_from_result_id`, unique with `sourcing_run_id` so carrying a parent
+row forward is idempotent. `source` stays `crust_search` for every lineage
+member; no new `app.run_source` value exists, so the one-active-run index and
+every existing `source = 'crust_search'` reader apply unchanged. A partial
+unique index allows at most one non-terminal (`queued | running | completed`)
+child per parent, so the lineage stays linear while a failed child can still
+be retried. A Candidacy belongs to a lineage when an `eligible` result with
+its `candidacy_id` exists in any run sharing the lineage root.
+`private.request_sourcing_run` gained a checked 13-argument overload (`+
+p_parent_run_id`, `+ p_pool_as_of_date`, the posted date required within one
+day of today's UTC date); the 11-argument door remains a wrapper passing a
+null parent and today. Continuation (a parent id given) requires the parent to
+be the Role's newest `crust_search` run, `completed`, part of a checklist
+lineage, with its lineage's newest paged run stopped
+`target_reached`/`credit_cap`/`page_cap` and a `provider_cursor_json` cursor
+still `more_available`; the posted version must be current and approved, and
+the posted provider query must equal that paged run's byte for byte or the
+request is refused `pool_changed` -- both refusals, plus
+`continuation_unavailable`, are conflicts the application layer maps to
+`sourcing_run_continuation_unavailable`/`sourcing_run_pool_changed`. A
+successful continuation writes the child with the parent's inherited
+`pool_as_of_date` and a copy of its cursor, then bulk-carries every parent
+result row (band, scores, evidence, `carried_from_result_id` set,
+provisional `match_rank` offset by +2,000,000) and each row's `checklist`
+evaluation before the existing `execute-sourcing-scan-v1` worker resumes from
+the cursor with a fresh page/credit budget; `claim_sourcing_run_page` now
+returns `pool_as_of_date` so the worker compiles at the lineage's own date
+rather than the clock's today, falling back to today only for a run from
+before this migration. `private.complete_sourcing_run`'s existing 6-argument
+form now also syncs each carried row's `review_disposition` to its parent
+row's current value (a decision made on the parent while the child ran is
+kept) and advances a `surfaced` Candidacy's `latest_evaluation_id` to the
+child's own evaluation. `private.load_unfinished_candidate_review_runs` lists
+only lineage tips (a run with no completed child), so a lineage appears once
+per Role, and `approve/reject/skip_reviewed_candidate` all refuse
+`run_superseded` once their run has a completed child, so a stale tab cannot
+decide on a superseded row.
+
+A tuning edit -- an allowance, a preference weight or a company-fact
+definition -- can request a zero-cost rescore of the Role's newest completed
+checklist run in the same transaction. `private.save_sourcing_checklist_tuning`
+is the CPL-facing door: it refuses `run_active` before writing anything (no
+version is saved while a search is in flight, because the point of a tuning
+edit is the rescore it can trigger, which must read a run that is not still
+writing rows), reuses `private.save_sourcing_strategy_edit`'s own compare-
+and-swap and version-append for the new immutable version, and, only when the
+Role's newest completed run belongs to a checklist lineage, calls the
+internal, no-runtime-grant `private.request_sourcing_checklist_rescore` to
+write the rescore child (`lineage_kind = 'rescore'`, a copy of the parent's
+cursor and pool date, `requested_batch_size` 100, no
+`page_size`/`requested_match_count`/`stop_reason`), its `rescore-sourcing-
+run-v1` job and one IDs-only `provena/sourcing-run.rescore.requested.v1`
+outbox row -- never re-checking strategy approval, since a rescore pins the
+new, unapproved version and is reviewable immediately. Worker-only rescore
+doors follow F13's claim-and-lease shape, fenced by the calling job's own
+`claim_token`/180-second lease rather than a per-batch token:
+`claim_sourcing_rescore` moves the run `queued -> running` and idempotently
+seeds one `app.sourcing_rescore_batches` row per hundred parent rows;
+`load_sourcing_rescore_batch` returns each row's identifiers, `profile_json`
+and a re-derived `redacted` flag, callable only inside a step so profile
+content never crosses a step result; `persist_sourcing_rescore_chunk` is
+idempotent per `(sourcing_run_id, carried_from_result_id)` and per batch row --
+a redacted snapshot carries as `filtered`, not re-checked; a new Hidden band
+writes `filtered` leaving the Candidacy and its decision untouched; a person
+whose Candidacy already belongs to this lineage gets a fresh `eligible` row on
+the same `candidacy_id`, its disposition drawn from the parent row when
+directly linked or else from the Candidacy's own pipeline state
+(`surfaced -> pending`, `cpl_rejected -> rejected`, anything else ->
+`approved`); otherwise the ordinary precedence applies (a non-lineage
+Candidacy is `duplicate`, then suppression, then `open_candidacy`), which lets
+a formerly Hidden person open theirs; `complete_sourcing_rescore` refuses
+while any batch is claimed, derives scanned/match/near-miss/hidden and not-
+rechecked counts from the run's own rows, re-ranks it exactly as
+`complete_sourcing_run_unchecked` does, sets `credits_used_milli` to zero and
+marks the run completed. `private.load_sourcing_workspace`'s `latest_run_json`
+gained `lineageKind`, `parentRunId`, `lineageScanPoolAsOfDate`,
+`lineageScanVersionId`, lineage-wide `resultMatchCount`/`resultNearMissCount`,
+rescore-only `recheckedCount`/`notRecheckedCount`, a lineage-aware
+`requirementPassCounts` (carried snapshot plus own pages for a continuation,
+own batches for a rescore) and a best-effort `findMore { available, reason }`
+hint (`not_completed | pool_exhausted | no_cursor | not_approved |
+pool_changed_possible`) -- the request door's own checks remain authoritative,
+in particular for `pool_changed`.
+
+`packages/application/src/sourcing-checklist-rescore.ts`'s
+`runSourcingChecklistRescoreBatch` is the one sensitive operation a
+`rescore-batch-${i}` step wraps: it parses the claim's pinned spec, evaluates
+every non-redacted row through the existing `evaluateSourcingChecklist` using
+only `CompanyFactsStorePort.loadCompanyFacts`'s cache read (never
+`ensureCompanyFacts`, so a rescore makes zero provider calls even for a spec
+with an `employer_definition` requirement), and persists the chunk. Named
+`checklistRescore` throughout the TypeScript layers rather than bare
+`rescore`, since that word already names F13's scoring repair
+(`request_sourcing_run_rescore`/`requestSourcingRunRescore`).
+`packages/application/src/sourcing-workspace.ts`'s `saveSourcingChecklistTuning`
+is the one CPL-facing use case behind all three tuning edit kinds
+(`SourcingChecklistTuningEdit`): load, compare-and-swap, apply the edit
+through a pure function (the new `setSourcingChecklistAllowance`/
+`setSourcingPreferenceWeight`, or the existing
+`replaceSourcingChecklistDefinition`), re-derive safe narrowing, validate,
+render and call the door. `editSourcingChecklistDefinition` is rerouted
+through it, so a definition edit is now also refused `run_active` exactly
+like an allowance or weight edit. `apps/workflows/src/inngest/rescore-
+sourcing-run.ts`'s `rescore-sourcing-run-v1` claims once in `begin-rescore`
+(reused by every later batch step, unlike the scan worker's per-page claims),
+runs one `rescore-batch-${i}` step per batch, then `complete-rescore`;
+`retries: 3` is safe because every step is database-only, and `onFailure`
+dead-letters through the same busy-wait-the-lease pattern
+`execute-sourcing-scan-v1` already established. Nothing here calls a
+provider, and the Sourcing tab does not yet render Find N more or a tuning
+save's own rescore progress -- both are S5b.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.
