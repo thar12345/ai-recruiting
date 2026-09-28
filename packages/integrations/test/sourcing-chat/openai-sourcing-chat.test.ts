@@ -30,11 +30,14 @@ const sources = Object.freeze([
 const recentTurns = Object.freeze([
   Object.freeze({
     agentReply: "I set up a starting search.",
+    answers: null,
     memberMessage: "Find founding AEs",
+    questions: null,
   }),
 ]);
 
 const request = Object.freeze({
+  answers: null,
   baseSpec: null,
   companyName: "Warp",
   memberMessage: "senior engineers in NY",
@@ -82,6 +85,7 @@ function response(overrides: Record<string, unknown> = {}) {
     ],
     output_text: JSON.stringify({
       assumptions: ['Read "senior" as the Senior seniority level.'],
+      questions: null,
       reply: "I set up a search for senior engineers.",
       spec: validSpec,
     }),
@@ -108,6 +112,7 @@ describe("OpenAI sourcing chat adapter", () => {
       inputTokenCount: 42,
       outcome: "drafted",
       outputTokenCount: 24,
+      questions: null,
       reply: "I set up a search for senior engineers.",
       spec: validSpec,
     });
@@ -190,6 +195,7 @@ describe("OpenAI sourcing chat adapter", () => {
       "currentSpec",
       "recentTurns",
       "newMessage",
+      "answers",
     ]);
     expect(parsedInput).toEqual({
       untrustedRequest: {
@@ -213,10 +219,13 @@ describe("OpenAI sourcing chat adapter", () => {
         recentTurns: [
           {
             agentReply: "I set up a starting search.",
+            answers: null,
             memberMessage: "Find founding AEs",
+            questions: null,
           },
         ],
         newMessage: "senior engineers in NY",
+        answers: null,
       },
     });
   });
@@ -236,6 +245,7 @@ describe("OpenAI sourcing chat adapter", () => {
         response({
           output_text: JSON.stringify({
             assumptions: [],
+            questions: null,
             reply: "Should this include contractors, or full-time only?",
             spec: null,
           }),
@@ -252,6 +262,7 @@ describe("OpenAI sourcing chat adapter", () => {
       inputTokenCount: 42,
       outcome: "drafted",
       outputTokenCount: 24,
+      questions: null,
       reply: "Should this include contractors, or full-time only?",
       spec: null,
     });
@@ -323,6 +334,7 @@ describe("OpenAI sourcing chat adapter", () => {
         response({
           output_text: JSON.stringify({
             assumptions: [],
+            questions: null,
             reply: "",
             spec: null,
           }),
@@ -1006,6 +1018,7 @@ describe("the built-in web_search tool (F12, PRO-262)", () => {
       ],
       output_text: JSON.stringify({
         assumptions: [],
+        questions: null,
         reply: "Found via web search.",
         spec: validSpec,
       }),

@@ -329,9 +329,17 @@ function chatInput(request: SourcingChatAgentRequest): string {
       currentSpec: request.baseSpec,
       recentTurns: request.recentTurns.map((turn) => ({
         agentReply: turn.agentReply,
+        // S4 (PRO-304). Present only on a turn that asked or answered a
+        // question bundle; a plain message carries neither.
+        answers: turn.answers,
         memberMessage: turn.memberMessage,
+        questions: turn.questions,
       })),
       newMessage: request.memberMessage,
+      // S4 (PRO-304). This turn's own answers to an earlier bundle, or null
+      // for an ordinary message -- resolved prompt/label text only, never
+      // the raw questionId/optionId identifiers the model never saw.
+      answers: request.answers,
     },
   });
 }
@@ -367,6 +375,10 @@ function parsedOutcome(
     inputTokenCount,
     outcome: "drafted" as const,
     outputTokenCount,
+    // S4 (PRO-304). The model's raw `questions` value; `runSourcingChatTurn`
+    // validates it against `sourcingChatQuestionsSchema` once `spec` is
+    // confirmed null, never trusted at this layer.
+    questions: parsed.data.questions,
     reply: parsed.data.reply,
     spec: parsed.data.spec,
   });
