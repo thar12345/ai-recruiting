@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260927140000',
-  'the combined head includes Sending, Triage, Candidate Review, Sourcing, Slack decisions, the Toronto sending window, filtered sourcing results, the reviewed activation time zone, sourcing chat failure diagnostics, checklist bands, company facts, prompt v10 and the scan credit-cap/visibility widening'
+  '20260928010000',
+  'the combined head includes Sending, Triage, Candidate Review, Sourcing, Slack decisions, the Toronto sending window, filtered sourcing results, the reviewed activation time zone, sourcing chat failure diagnostics, checklist bands, company facts, prompt v10, the scan credit-cap/visibility widening, S4 bundled questions/estimate and prompt v11'
 );
 
 select is(

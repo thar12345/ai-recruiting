@@ -430,9 +430,23 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260927140000`. The worker and web runtime
-minimums, and the database compatibility floor, are all `20260927140000`,
-because the scan credit-cap/visibility revision (S3 follow-up, PRO-302) widens
+The combined checked head is `20260928010000`. The worker and web runtime
+minimums, and the database compatibility floor, are all `20260928010000`,
+because the S4 (PRO-304) questions/estimate revision (`20260928000000`) drops
+and recreates `claim_sourcing_chat_turn` (new `answersJson`/
+`baseVersionEstimated` columns) and `load_sourcing_workspace` (each turn gains
+`questions`/`answers`/`estimate`, plus a new top-level `latestEstimateJson`
+key) -- both adapters' own `hasExactKeys` checks refuse an older or newer
+shape they cannot describe, so an older build reading either result fails
+readiness rather than silently misreading it. `request_sourcing_chat_turn`
+and `complete_sourcing_chat_turn` also gain new overloads (answering a
+question bundle; persisting `questions`/`estimate`) the web and worker
+adapters call unconditionally. The prompt-v11 revision (`20260928010000`,
+same PRO-304) is additive to the prompt row alone and does not move the
+floor further, but every S4 door's `schema_version` literal already moved
+4 -> 5 in the questions/estimate revision, so the combined head still lands
+there. Before that, the combined checked head was `20260927140000`, because
+the scan credit-cap/visibility revision (S3 follow-up, PRO-302) widens
 `load_sourcing_workspace`'s `latest_run_json` with a new `companyCreditsUsedMilli`
 key -- the web repository adapter's `hasExactKeys` check refuses any row with
 an unexpected key, so an older build reading a row carrying that new key fails

@@ -60,6 +60,7 @@ const loadKeys = Object.freeze([
   "latestRun",
   "approval",
   "runActive",
+  "latestEstimate",
 ] as const);
 
 const latestRunKeys = Object.freeze([
@@ -109,6 +110,9 @@ const turnKeys = Object.freeze([
   "assumptions",
   "preview",
   "webSources",
+  "questions",
+  "answers",
+  "estimate",
   "errorCode",
   "baseVersionId",
   "resultVersionId",
@@ -254,11 +258,18 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
   if (!isRecord(value) || !hasExactKeys(value, turnKeys)) fail();
   return Object.freeze({
     agentReply: readNullableText(value.agentReply, maximumDisplayTextLength),
+    // S4 (PRO-304). Opaque jsonb (or null): the application layer parses it
+    // against its own locally-owned resolved-answer shape, exactly like
+    // `preview`.
+    answers: value.answers,
     assumptions: readAssumptions(value.assumptions),
     baseVersionId: readNullableUuid(value.baseVersionId),
     completedAt:
       value.completedAt === null ? null : readIsoDate(value.completedAt),
     createdAt: readIsoDate(value.createdAt),
+    // S4 (PRO-304). Opaque jsonb (or null): the application layer parses it
+    // against `sourcingChatTurnEstimateSchema`, exactly like `preview`.
+    estimate: value.estimate,
     errorCode: readNullableText(value.errorCode, maximumSourceLength),
     id: readUuid(value.id),
     memberMessage: readText(value.memberMessage, maximumDisplayTextLength),
@@ -271,6 +282,9 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
       maximumProgressDetailLength,
     ),
     progressLabel: readText(value.progressLabel, maximumSourceLength),
+    // S4 (PRO-304). Opaque jsonb array (or null): the application layer
+    // parses it against `sourcingChatQuestionsSchema`, exactly like `preview`.
+    questions: value.questions,
     resultVersionId: readNullableUuid(value.resultVersionId),
     status: readText(value.status, maximumSourceLength),
     // F12 (PRO-262). Opaque jsonb array the loader handed back, still to be
@@ -408,7 +422,8 @@ export function createSourcingWorkspaceRepository(
             loaded.turns_json as "turns",
             loaded.latest_run_json as "latestRun",
             loaded.approval_json as "approval",
-            loaded.run_active as "runActive"
+            loaded.run_active as "runActive",
+            loaded.latest_estimate_json as "latestEstimate"
           from private.load_sourcing_workspace(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
@@ -425,6 +440,10 @@ export function createSourcingWorkspaceRepository(
           latestApprovedVersionId: readNullableUuid(
             row.latestApprovedVersionId,
           ),
+          // S4 (PRO-304). Opaque jsonb (or null): the application layer
+          // parses it against `sourcingChatTurnEstimateSchema`, exactly like
+          // each turn's own `estimate`.
+          latestEstimate: row.latestEstimate,
           latestRun: mapLatestRun(row.latestRun),
           lockVersion: readNullableBigInt(row.lockVersion),
           outcome,

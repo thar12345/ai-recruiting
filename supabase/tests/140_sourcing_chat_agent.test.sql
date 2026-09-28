@@ -125,8 +125,8 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '10:openai:gpt-6-sol',
-  'the active prompt is version 10 on the reviewed provider and model, after S3 retires v9'
+  '11:openai:gpt-6-sol',
+  'the active prompt is version 11 on the reviewed provider and model, after S4 retires v10'
 );
 
 select ok(
@@ -334,8 +334,8 @@ cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
 
 select is(
   (select claimed.schema_version::text from first_turn_claim as claimed limit 1),
-  '4',
-  'the claim reports schema version 4'
+  '5',
+  'the claim reports schema version 5'
 );
 
 select is(
@@ -429,7 +429,9 @@ select is(
     select pg_catalog.jsonb_build_array(
       pg_catalog.jsonb_build_object(
         'memberMessage', 'Find people',
-        'agentReply', 'Should this include contractors, or full-time only?'
+        'agentReply', 'Should this include contractors, or full-time only?',
+        'questions', null::jsonb,
+        'answers', null::jsonb
       )
     )
   ),
@@ -553,11 +555,15 @@ select is(
   pg_catalog.jsonb_build_array(
     pg_catalog.jsonb_build_object(
       'memberMessage', 'Find people',
-      'agentReply', 'Should this include contractors, or full-time only?'
+      'agentReply', 'Should this include contractors, or full-time only?',
+      'questions', null::jsonb,
+      'answers', null::jsonb
     ),
     pg_catalog.jsonb_build_object(
       'memberMessage', 'Founding AEs, full-time only',
-      'agentReply', 'I set up a search for founding account executives.'
+      'agentReply', 'I set up a search for founding account executives.',
+      'questions', null::jsonb,
+      'answers', null::jsonb
     )
   ),
   'the remembered turns are exactly the two succeeded ones, oldest first'

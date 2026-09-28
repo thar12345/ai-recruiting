@@ -48,7 +48,9 @@ function repository(rows: unknown) {
 
 const claimedRowBase = {
   aiRunId: ids.aiRun,
+  answersJson: null,
   baseSpec: null,
+  baseVersionEstimated: false,
   baseVersionId: null,
   claimToken: ids.claim,
   companyId: ids.company,
@@ -65,7 +67,7 @@ const claimedRowBase = {
   recentTurnsJson: [],
   roleId: ids.role,
   roleTitle: "Founding Account Executive",
-  schemaVersion: 4,
+  schemaVersion: 5,
   strategyId: null,
   turnId: ids.turn,
 };
@@ -201,11 +203,15 @@ describe("claiming a sourcing chat turn", () => {
     expect(result.claim.recentTurns).toEqual([
       {
         agentReply: "I set up a starting search.",
+        answers: null,
         memberMessage: "Find founding AEs",
+        questions: null,
       },
       {
         agentReply: "I narrowed it to New York.",
+        answers: null,
         memberMessage: "Make it New York only",
+        questions: null,
       },
     ]);
   });
@@ -266,12 +272,14 @@ describe("completing a sourcing chat turn", () => {
     claimToken: ids.claim,
     costMinor: 0,
     criteriaDisplayText: "No ranking criteria yet.",
+    estimate: null,
     filtersDisplayText: "Current title includes Founding Account Executive",
     inputTokenCount: 10,
     jobId: ids.job,
     output: { spec: {}, reply: "ok" },
     outputTokenCount: 20,
     preview: null,
+    questions: null,
     spec: Object.freeze({
       filters: Object.freeze([]),
       ranking: Object.freeze([]),

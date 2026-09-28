@@ -1847,6 +1847,18 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 259"]),
     version: "20260927140000",
   }),
+  Object.freeze({
+    filename: "20260928000000_sourcing_chat_questions_estimate.sql",
+    name: "sourcing_chat_questions_estimate",
+    statements: Object.freeze(["select 260"]),
+    version: "20260928000000",
+  }),
+  Object.freeze({
+    filename: "20260928010000_sourcing_chat_prompt_v11.sql",
+    name: "sourcing_chat_prompt_v11",
+    statements: Object.freeze(["select 261"]),
+    version: "20260928010000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2324,7 +2336,15 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance accepts only reviewed floor boundaries through the combined release", async () => {
+// S4 (PRO-304) moves the checked head past this bridge's own reviewed
+// target (20260927140000): `isReviewedScopedSendingContractBridge` refuses
+// unconditionally once the head advances past the release it was reviewed
+// for, by design ("this stays a runtime refusal once the head moves past
+// that release, rather than narrowing to a comparison TypeScript can prove
+// impossible and quietly drop"). Every boundary this test once accepted is
+// therefore now refused too; the boundary table itself stays as a historical
+// record of what the retired bridge validated.
+test("scoped staging maintenance now refuses every boundary -- the checked head has moved past its reviewed target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2390,7 +2410,7 @@ test("scoped staging maintenance accepts only reviewed floor boundaries through 
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
@@ -2406,7 +2426,7 @@ test("scoped staging maintenance accepts only reviewed floor boundaries through 
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }

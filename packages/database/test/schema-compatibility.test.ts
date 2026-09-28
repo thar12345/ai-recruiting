@@ -85,10 +85,20 @@ describe("schema compatibility", () => {
     // `matchCount`, `nearMissCount`, `hiddenCount`) -- the worker's and web's
     // own repository adapters always call the widened forms, so both runtime
     // minimums and the checked head all raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20260927140000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260927140000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260927140000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260927140000");
+    //
+    // S4 (PRO-304) part 1 (20260928000000) drops and recreates
+    // `claim_sourcing_chat_turn` (answers_json, base_version_estimated) and
+    // `load_sourcing_workspace` (each turn's questions/answers/estimate, plus
+    // latest_estimate_json), and reshapes `request_sourcing_chat_turn` and
+    // `complete_sourcing_chat_turn` with new overloads the worker's and web's
+    // adapters always call. Part 2 (20260928010000, prompt v11) is additive
+    // to the prompt row alone, but every S4 door's schema_version literal
+    // moved 4 -> 5 in the same part-1 migration, so both runtime floors and
+    // the checked head all raise to the combined head.
+    expect(MAX_SCHEMA_REVISION).toBe("20260928010000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260928010000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260928010000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260928010000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
