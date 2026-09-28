@@ -12,6 +12,7 @@ Accepted architectural decisions are immutable historical records. Supersede an 
 | [0006](./0006-precreated-v1-schema-baseline.md)   | The dormant V1 relational catalog is precreated before feature activation                         |
 | [0007](./0007-bounded-web-document-extraction.md) | Web may synchronously execute one bounded, credentialless JD read adapter                         |
 | [0009](./0009-chat-driven-sourcing.md)            | Chat-driven Sourcing: the model proposes meaning, code owns the wire format, diff and every blend |
+| [0010](./0010-checklist-sourcing-engine.md)       | Checklist Sourcing: facts are checked in code, and AI is spent only on survivors                  |
 
 ## Decisions under review
 
