@@ -7,7 +7,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { CircleAlertIcon, CircleCheckIcon, InfoIcon } from "lucide-react";
 
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -227,15 +227,12 @@ export function SubmissionDeliveryBanner({
         {held || failed || posted ? (
           <AlertAction className="flex flex-wrap gap-2">
             {held || failed ? (
-              <Button
-                size="sm"
-                variant="outline"
-                render={
-                  <Link href={`/companies/${delivery.companySlug}` as Route} />
-                }
+              <Link
+                className={buttonVariants({ size: "sm", variant: "outline" })}
+                href={`/companies/${delivery.companySlug}` as Route}
               >
                 {t("openCompany")}
-              </Button>
+              </Link>
             ) : null}
             {failed ? (
               <Button
