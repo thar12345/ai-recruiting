@@ -7,11 +7,15 @@ import {
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
+  type CompanyFactsProviderPort,
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
   type SourcingChatTurnTools,
+  type SourcingPeoplePreviewPort,
+  type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
+import { estimateChecklistToolName } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import {
   fakeResolvedCompanies,
@@ -1399,6 +1403,385 @@ async function exercise(
     fail();
   }
   if (fakeResolveForWebSearch.resolveCalls.length !== 1) fail();
+
+  // ---- S4 (PRO-304): estimate_checklist samples a checklist draft through
+  // the real preview port, prices a bounded, most-frequent-employer-first
+  // company-facts fetch trimmed to its own twelve-credit ceiling, persists
+  // the kept estimate, and refuses a redundant re-estimate against an
+  // unchanged base with no further preview or company-facts dispatch. ----
+  await exerciseChatEstimate(owner, web, worker, input);
+}
+
+const estimateCurrentCompanyId = 9_500_000;
+const estimateFirstUncachedCompanyId = 9_500_001;
+const estimateProfileCount = 100;
+const estimatePastEmployersPerProfile = 4;
+const estimateCeilingMilli = 12_000;
+const estimatePeoplePriceMilli = 3_000;
+const estimateCompanySnapshotPriceMilli = 30;
+const estimateMaxAffordableCompanies = Math.floor(
+  (estimateCeilingMilli - estimatePeoplePriceMilli) /
+    estimateCompanySnapshotPriceMilli,
+);
+
+/** One synthetic profile with four distinct, never-cached past employers
+ * (`estimatePastEmployersPerProfile` each) so the whole hundred-person
+ * sample names four hundred distinct companies -- comfortably more than
+ * `estimateMaxAffordableCompanies` (300) can ever afford, proving the trim
+ * rather than merely exercising an unreached code path. */
+function estimateProfile(index: number) {
+  const personId = `estimate-${index}`;
+  const past = Array.from(
+    { length: estimatePastEmployersPerProfile },
+    (_unused, employerIndex) => {
+      const companyId =
+        estimateFirstUncachedCompanyId +
+        index * estimatePastEmployersPerProfile +
+        employerIndex;
+      return Object.freeze({
+        crustdata_company_id: companyId,
+        end_date: "2021-01",
+        name: `Estimate Employer ${companyId}`,
+        start_date: "2019-01",
+        title: "Engineer",
+      });
+    },
+  );
+  return Object.freeze({
+    basic_profile: Object.freeze({
+      current_title: "Engineer",
+      headline: "Engineer",
+      location: "New York, NY",
+      name: `Estimate Person ${index}`,
+    }),
+    crustdata_person_id: personId,
+    education: Object.freeze({ schools: Object.freeze([]) }),
+    experience: Object.freeze({
+      employment_details: Object.freeze({
+        current: Object.freeze([
+          Object.freeze({
+            crustdata_company_id: estimateCurrentCompanyId,
+            name: "Estimate Current Co",
+            start_date: "2024-01",
+            title: "Engineer",
+          }),
+        ]),
+        past,
+      }),
+    }),
+    professional_network: Object.freeze({}),
+    social_handles: Object.freeze({
+      professional_network_identifier: Object.freeze({
+        profile_url: `https://www.linkedin.com/in/estimate-${index}`,
+      }),
+    }),
+  });
+}
+
+const estimateProfiles = Object.freeze(
+  Array.from({ length: estimateProfileCount }, (_unused, index) =>
+    estimateProfile(index),
+  ),
+);
+
+/** A checklist draft needing company facts (`employer_definition`) but no
+ * role/company tenure requirement, so `deriveSafeNarrowing` leaves it
+ * byte-identical -- the "unchanged base" refusal this scenario's second
+ * turn proves depends on that idempotence. */
+const estimateSpec = Object.freeze({
+  definitions: Object.freeze([
+    Object.freeze({
+      id: "high-growth-def",
+      kind: "company_class" as const,
+      name: "High growth",
+      predicate: Object.freeze({
+        foundedAfter: null,
+        measured: "today" as const,
+        minHeadcountGrowthPctPerYear: 20,
+        minTotalRaisedUsd: 20_000_000,
+        notAcquired: true,
+        notPublic: true,
+      }),
+    }),
+  ]),
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title" as const,
+      max: null,
+      min: null,
+      mode: "include" as const,
+      radiusKm: null,
+      values: Object.freeze(["Engineer"]),
+    }),
+  ]),
+  kind: "checklist" as const,
+  notes: Object.freeze({
+    answers: Object.freeze([]),
+    assumptions: Object.freeze([]),
+  }),
+  ranking: Object.freeze([]),
+  requirements: Object.freeze([
+    Object.freeze({
+      allowance: Object.freeze({ max: null, min: null }),
+      id: "high-growth",
+      label: "Worked at a high-growth company",
+      origin: "agent" as const,
+      rule: Object.freeze({
+        definitionId: "high-growth-def",
+        kind: "employer_definition" as const,
+        quantifier: "any" as const,
+      }),
+    }),
+  ]),
+  schemaVersion: 1 as const,
+  sort: "stable" as const,
+});
+
+/** In-memory `CompanyFactsProviderPort`: every requested id gets an
+ * identical, definition-passing snapshot, and `enrich` (history) is never
+ * called -- the estimate only ever prices a snapshot. */
+class FakeChatEstimateCompanyFactsProvider implements CompanyFactsProviderPort {
+  public requestedIds: number[] = [];
+
+  async enrich(): Promise<never> {
+    throw new Error("The estimate must never request company history.");
+  }
+
+  async searchByIds(companyIds: readonly number[]) {
+    this.requestedIds.push(...companyIds);
+    return Object.freeze({
+      creditsUsedMilli: companyIds.length * estimateCompanySnapshotPriceMilli,
+      results: Object.freeze(
+        companyIds.map((id) =>
+          Object.freeze({
+            acquisitionStatus: null,
+            growthPctTwelveMonthToday: 25,
+            ipoOn: null,
+            providerCompanyId: id,
+            totalInvestmentUsd: 30_000_000,
+            yearFounded: 2015,
+          }),
+        ),
+      ),
+    });
+  }
+}
+
+function estimateCompanyFactsPorts(
+  worker: Database,
+  provider: CompanyFactsProviderPort,
+): SourcingRunScanCompanyFactsPorts {
+  return Object.freeze({
+    clock: Object.freeze({
+      now: () => new Date(),
+      sleep: async () => undefined,
+    }),
+    provider,
+    store: Object.freeze({
+      admitCompanyFactFetch: (
+        ...arguments_: Parameters<Database["admitCompanyFactFetch"]>
+      ) => worker.admitCompanyFactFetch(...arguments_),
+      loadCompanyFacts: (
+        ...arguments_: Parameters<Database["loadCompanyFacts"]>
+      ) => worker.loadCompanyFacts(...arguments_),
+      recordHistory: (...arguments_: Parameters<Database["recordHistory"]>) =>
+        worker.recordHistory(...arguments_),
+      recordSnapshots: (
+        ...arguments_: Parameters<Database["recordSnapshots"]>
+      ) => worker.recordSnapshots(...arguments_),
+      reserveHistory: (...arguments_: Parameters<Database["reserveHistory"]>) =>
+        worker.reserveHistory(...arguments_),
+      reserveSnapshots: (
+        ...arguments_: Parameters<Database["reserveSnapshots"]>
+      ) => worker.reserveSnapshots(...arguments_),
+    }),
+  });
+}
+
+async function exerciseChatEstimate(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: ChatFixture,
+): Promise<void> {
+  const provider = new FakeChatEstimateCompanyFactsProvider();
+  let previewCalls = 0;
+  const preview: SourcingPeoplePreviewPort = Object.freeze({
+    previewPeople: async () => {
+      previewCalls += 1;
+      return Object.freeze({
+        creditsUsedMilli: null,
+        dispatched: true,
+        outcome: "accepted" as const,
+        profiles: estimateProfiles,
+        remarks: Object.freeze([]),
+        totalCount: estimateProfileCount,
+        totalCountRelation: null,
+      });
+    },
+    provider: "crust" as const,
+  });
+
+  const requested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "Find engineers who worked at high-growth companies",
+    roleId: input.roleId,
+  });
+  if (!requested.ok) fail();
+  const publisher = new RecordingEventPublisher();
+  const dispatched = await scanGenericDispatcher(worker, publisher);
+  if (dispatched.error !== undefined) fail();
+  const publication = publisher.published.find(
+    (event) => event.externalEventId === requested.turn.outboxEventId,
+  );
+  if (publication === undefined) fail();
+
+  const estimatingAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const outcome = await request.tools.executeRound([
+        Object.freeze({
+          callId: "estimate-1",
+          name: estimateChecklistToolName,
+          rawArguments: JSON.stringify({ spec: estimateSpec }),
+        }),
+      ]);
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        questions: null,
+        reply: "About how many people match, before running the full scan.",
+        spec: estimateSpec,
+      });
+    },
+  });
+
+  const completed = await runWorkerOnce(
+    worker,
+    estimatingAgent,
+    publication.envelope,
+    {
+      companyFacts: estimateCompanyFactsPorts(worker, provider),
+      preview,
+    },
+  );
+  if (completed.error !== undefined) fail();
+
+  const settled = await owner.query<{
+    estimate_json: Readonly<{
+      companyCreditsMilli: number;
+      matchCount: number;
+    }> | null;
+    result_version_id: string | null;
+    turn_status: string;
+  }>(
+    `select status as turn_status, result_version_id, estimate_json
+     from app.sourcing_chat_turns where id = $1::uuid`,
+    [requested.turn.turnId],
+  );
+  const settledRow = settled.rows[0];
+  if (
+    settledRow?.turn_status !== "succeeded" ||
+    settledRow.result_version_id === null ||
+    settledRow.estimate_json === null ||
+    settledRow.estimate_json.companyCreditsMilli >
+      estimateCeilingMilli - estimatePeoplePriceMilli ||
+    previewCalls !== 1 ||
+    provider.requestedIds.length === 0 ||
+    provider.requestedIds.length > estimateMaxAffordableCompanies
+  ) {
+    fail();
+  }
+
+  const reloaded = await loadSourcingWorkspace(
+    web,
+    { actorAuthUserId: input.authUserId, actorMemberId: input.memberId },
+    input.roleId,
+  );
+  if (
+    !reloaded.ok ||
+    reloaded.snapshot.latestEstimate === null ||
+    reloaded.snapshot.currentVersion?.id !== settledRow.result_version_id
+  ) {
+    fail();
+  }
+
+  // ---- A second turn calling estimate_checklist against the exact same,
+  // unchanged base spends no further preview or company-facts call. ----
+  const secondRequested = await requestSourcingChatTurn(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    message: "How many would that be again?",
+    roleId: input.roleId,
+  });
+  if (!secondRequested.ok) fail();
+  const secondPublisher = new RecordingEventPublisher();
+  const secondDispatched = await scanGenericDispatcher(worker, secondPublisher);
+  if (secondDispatched.error !== undefined) fail();
+  const secondPublication = secondPublisher.published.find(
+    (event) => event.externalEventId === secondRequested.turn.outboxEventId,
+  );
+  if (secondPublication === undefined) fail();
+
+  let secondToolResult: string | null = null;
+  const secondEstimatingAgent: SourcingChatAgentPort = Object.freeze({
+    respond: async (request: SourcingChatAgentRequest) => {
+      if (request.tools === null) throw new Error("expected tools");
+      const outcome = await request.tools.executeRound([
+        Object.freeze({
+          callId: "estimate-2",
+          name: estimateChecklistToolName,
+          rawArguments: JSON.stringify({ spec: estimateSpec }),
+        }),
+      ]);
+      if (outcome.outcome !== "completed") {
+        throw new Error("expected completed");
+      }
+      secondToolResult = outcome.outputs[0]?.output ?? null;
+      return Object.freeze({
+        assumptions: Object.freeze([]),
+        costMinor: 0,
+        inputTokenCount: 0,
+        outcome: "drafted" as const,
+        outputTokenCount: 0,
+        questions: null,
+        reply: "Still about the same.",
+        spec: estimateSpec,
+      });
+    },
+  });
+
+  const secondCompleted = await runWorkerOnce(
+    worker,
+    secondEstimatingAgent,
+    secondPublication.envelope,
+    {
+      companyFacts: estimateCompanyFactsPorts(worker, provider),
+      preview,
+    },
+  );
+  if (secondCompleted.error !== undefined) fail();
+
+  if (
+    previewCalls !== 1 ||
+    provider.requestedIds.length > estimateMaxAffordableCompanies ||
+    secondToolResult === null ||
+    JSON.parse(secondToolResult).untrustedToolResult?.status !== "unchanged"
+  ) {
+    fail();
+  }
 }
 
 async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {
@@ -1411,6 +1794,12 @@ async function removeFixture(owner: Client, input: ChatFixture): Promise<void> {
     // another verifier never inherits its state, following
     // `verify-sourcing-run-integration.ts`'s own teardown.
     await owner.query("delete from app.crust_token_rate_gate where singleton");
+    // S4 (PRO-304): the estimate exercise's synthetic company-facts cache
+    // rows are global, not Role-scoped, so they need their own cleanup by id
+    // range rather than the Role cascade below.
+    await owner.query(
+      "delete from app.company_facts where provider_company_id between 9500000 and 9500400",
+    );
     await owner.query(
       `delete from app.outbox_events where aggregate_id in (
          select id from app.sourcing_chat_turns where role_id = $1::uuid
