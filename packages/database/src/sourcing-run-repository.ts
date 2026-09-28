@@ -1094,6 +1094,7 @@ const checklistRescoreClaimKeys = [
   "companyId",
   "specJson",
   "batchCount",
+  "poolAsOfDate",
 ] as const;
 
 const checklistRescoreClaimBareOutcomes: ReadonlySet<string> = new Set([
@@ -1137,7 +1138,10 @@ function mapChecklistRescoreClaim(
     !isRecord(row.specJson) ||
     typeof row.batchCount !== "number" ||
     !Number.isInteger(row.batchCount) ||
-    row.batchCount < 0
+    row.batchCount < 0 ||
+    (row.poolAsOfDate !== null &&
+      (typeof row.poolAsOfDate !== "string" ||
+        !poolAsOfDatePattern.test(row.poolAsOfDate)))
   ) {
     throw new Error("Invalid sourcing checklist rescore claim result.");
   }
@@ -1147,6 +1151,7 @@ function mapChecklistRescoreClaim(
     companyId,
     outcome: "claimed" as const,
     parentRunId,
+    poolAsOfDate: row.poolAsOfDate as string | null,
     roleId,
     runId,
     specJson: row.specJson,
@@ -1793,7 +1798,7 @@ export function createSourcingRunRepository(
           select outcome, claim_token as "claimToken", run_id as "runId",
             parent_run_id as "parentRunId", role_id as "roleId",
             company_id as "companyId", spec_json as "specJson",
-            batch_count as "batchCount"
+            batch_count as "batchCount", pool_as_of_date as "poolAsOfDate"
           from private.claim_sourcing_rescore(${canonicalJobId}::pg_catalog.uuid)
         `;
         return mapChecklistRescoreClaim(rows);

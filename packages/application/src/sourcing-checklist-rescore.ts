@@ -59,6 +59,12 @@ export type ClaimSourcingChecklistRescorePortResult =
       companyId: string;
       outcome: "claimed";
       parentRunId: string;
+      /** The lineage's own pinned compile date, inherited from the parent --
+       * null only for a pre-S5a run, which can never actually reach a
+       * rescore claim. `createRescoreSourcingRun` falls back to today when
+       * this is null purely for defensive symmetry with the scan worker's
+       * own `poolAsOfDate` fallback. */
+      poolAsOfDate: string | null;
       roleId: string;
       runId: string;
       specJson: unknown;

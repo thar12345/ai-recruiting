@@ -2385,7 +2385,8 @@ returns table (
   role_id uuid,
   company_id uuid,
   spec_json jsonb,
-  batch_count integer
+  batch_count integer,
+  pool_as_of_date date
 )
 language plpgsql
 volatile
@@ -2406,7 +2407,7 @@ declare
 begin
   if p_job_id is null then
     return query select 'not_found'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::jsonb, null::integer;
+      null::uuid, null::uuid, null::jsonb, null::integer, null::date;
     return;
   end if;
 
@@ -2419,7 +2420,7 @@ begin
 
   if job_record.id is null then
     return query select 'not_found'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::jsonb, null::integer;
+      null::uuid, null::uuid, null::jsonb, null::integer, null::date;
     return;
   end if;
 
@@ -2429,7 +2430,7 @@ begin
   ) then
     return query select 'already_settled'::text, null::uuid,
       job_record.subject_id, null::uuid, null::uuid, null::uuid, null::jsonb,
-      null::integer;
+      null::integer, null::date;
     return;
   end if;
 
@@ -2445,7 +2446,7 @@ begin
   then
     return query select 'already_settled'::text, null::uuid, run_record.id,
       run_record.parent_run_id, run_record.role_id, null::uuid, null::jsonb,
-      null::integer;
+      null::integer, run_record.pool_as_of_date;
     return;
   end if;
 
@@ -2474,7 +2475,7 @@ begin
     end if;
     return query select 'role_inactive'::text, null::uuid, run_record.id,
       run_record.parent_run_id, run_record.role_id, company_record.id,
-      null::jsonb, null::integer;
+      null::jsonb, null::integer, run_record.pool_as_of_date;
     return;
   end if;
 
@@ -2517,12 +2518,13 @@ begin
 
   return query select 'claimed'::text, new_claim_token, run_record.id,
     run_record.parent_run_id, run_record.role_id, company_record.id,
-    version_record.filters_json, computed_batch_count;
+    version_record.filters_json, computed_batch_count,
+    run_record.pool_as_of_date;
 end
 $function$;
 
 comment on function private.claim_sourcing_rescore(uuid) is
-  'S5a (PRO-303). Worker-only. Moves a rescore run queued -> running, mints a fresh job claim_token/180s lease and idempotently seeds one sourcing_rescore_batches row per hundred parent rows (ordered by id), returning the pinned spec to evaluate against and the batch count to iterate.';
+  'S5a (PRO-303). Worker-only. Moves a rescore run queued -> running, mints a fresh job claim_token/180s lease and idempotently seeds one sourcing_rescore_batches row per hundred parent rows (ordered by id), returning the pinned spec to evaluate against, the batch count to iterate and the inherited pool_as_of_date to compile at.';
 
 revoke all privileges on function private.claim_sourcing_rescore(uuid)
 from public, anon, authenticated, service_role, authenticator,
