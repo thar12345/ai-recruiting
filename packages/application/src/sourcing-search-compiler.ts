@@ -4,6 +4,7 @@ import {
   sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
   type SourcingChecklistFilter,
+  type SourcingChecklistRequirementOrigin,
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
   type SourcingFilterMode,
@@ -474,6 +475,11 @@ export type SourcingSearchChipFormat =
 
 export type SourcingSearchChip = Readonly<{
   displayGroup: SourcingFilterDisplayGroup;
+  /** S4 (PRO-304). True exactly for `deriveSafeNarrowing`'s own
+   * `current_role_tenure_months` filter — a checklist spec's only
+   * derived-only pool key. Never true for a legacy spec, whose filters
+   * carry no `derived` field at all. */
+  derived: boolean;
   field: SourcingFieldKey;
   format: SourcingSearchChipFormat;
   /** `field|mode|value` — stable across spec versions, which is what a chip
@@ -482,27 +488,43 @@ export type SourcingSearchChip = Readonly<{
   max: number | null;
   min: number | null;
   mode: SourcingFilterMode;
+  /** S4 (PRO-304). A checklist filter's own stamped origin, or null for a
+   * legacy spec's filter (no such field exists) or a checklist filter that
+   * carries none. Always null for a `derived` chip: the model never authors
+   * narrowing, so `deriveSafeNarrowing`'s own output stamps no origin. */
+  origin: SourcingChecklistRequirementOrigin | null;
   radiusKm: number | null;
   value: string | null;
 }>;
 
 function chip(
   row: SourcingCatalogRow,
-  filter: SourcingSearchFilter,
+  filter: SourcingSearchFilter | SourcingChecklistFilter,
   format: SourcingSearchChipFormat,
   value: string | null,
   min: number | null,
   max: number | null,
   radiusKm: number | null,
 ): SourcingSearchChip {
+  const derived =
+    "derived" in filter &&
+    filter.derived !== null &&
+    filter.derived !== undefined;
+  const origin = derived
+    ? null
+    : "origin" in filter && filter.origin !== undefined
+      ? filter.origin
+      : null;
   return Object.freeze({
     displayGroup: row.displayGroup,
+    derived,
     field: row.key,
     format,
     key: `${row.key}|${filter.mode}|${value ?? ""}`,
     max,
     min,
     mode: filter.mode,
+    origin,
     radiusKm,
     value,
   });
