@@ -286,9 +286,11 @@ const fixtureSchema = z.strictObject({
                   nearMissCount: z.number().int().min(0),
                   totalCount: z.number().int().min(0).nullable(),
                   totalCountRelation: z.string().min(1).nullable(),
-                  scannedCount: z.number().int().min(0),
-                  peopleCreditsMilli: z.number().int().min(0),
-                  companyCreditsMilli: z.number().int().min(0),
+                  // Measured by a recording run beside the tool's own answer,
+                  // which does not carry them; absent when it could not.
+                  scannedCount: z.number().int().min(0).optional(),
+                  peopleCreditsMilli: z.number().int().min(0).optional(),
+                  companyCreditsMilli: z.number().int().min(0).optional(),
                   companyFacts: z.strictObject({
                     cached: z.number().int().min(0),
                     fetched: z.number().int().min(0),
