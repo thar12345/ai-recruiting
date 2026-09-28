@@ -195,10 +195,9 @@ export type SourcingJudgementCandidateRowCommand = Readonly<{
 }>;
 
 /** S6 (PRO-305): a judged checklist row's settle payload -- `assessments`
- * carries only its preference-role verdicts (a requirement-role verdict has
- * no `strategy_criteria` weight to blend and lives entirely inside
- * `checklistEvidenceJson` instead), mirroring `criterion_evaluations`'
- * existing judgement-only scope. A judgement requirement's "not" verdict can
+ * carries one entry per judged criterion of both roles (a requirement's
+ * carries a zero score contribution; the evidence copy in
+ * `checklistEvidenceJson` is for display). A judgement requirement's "not" verdict can
  * still flip a provisional Match/Near-miss to Hidden, so `band` may be
  * "hidden" here too, with `tier` null -- the row is settled `filtered` and
  * carries no assessments in that case. */
@@ -392,7 +391,10 @@ export async function runSourcingJudgementBatch(
         });
         commandRows.push(
           Object.freeze({
-            assessments: resolution.preferenceAssessments,
+            assessments: [
+              ...resolution.requirementAssessments,
+              ...resolution.preferenceAssessments,
+            ],
             band: resolution.band,
             checklistEvidenceJson: resolution.checklistEvidence,
             kind: "checklist" as const,

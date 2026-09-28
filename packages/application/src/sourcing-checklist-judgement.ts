@@ -27,6 +27,7 @@ import {
 } from "./sourcing-checklist-evaluator.ts";
 import {
   blendSourcingJudgement,
+  sourcingJudgementVerdictOutcome,
   type SourcingJudgementAssessmentInput,
   type SourcingJudgementCriterionBlend,
 } from "./sourcing-judgement-blend.ts";
@@ -55,6 +56,10 @@ export type SourcingChecklistJudgementResolution = Readonly<{
    * appears here, since it lives entirely inside `checklistEvidence`
    * instead (see the module doc comment). */
   preferenceAssessments: readonly SourcingJudgementCriterionBlend[];
+  /** One row per judgement requirement, for the same admitted rows: the
+   * verdict as a criterion outcome with a zero score contribution, since a
+   * requirement gates the band instead of blending into the score. */
+  requirementAssessments: readonly SourcingJudgementCriterionBlend[];
   tier: 1 | 2 | null;
 }>;
 
@@ -185,6 +190,19 @@ export function resolveSourcingChecklistJudgement(
     checklistEvidence,
     matchScore,
     preferenceAssessments: blend.criteria,
+    requirementAssessments:
+      band === "hidden"
+        ? []
+        : input.assessments
+            .filter((assessment) => assessment.role === "requirement")
+            .map((assessment) =>
+              Object.freeze({
+                explanation: assessment.explanation,
+                outcome: sourcingJudgementVerdictOutcome(assessment.verdict),
+                scoreContribution: 0,
+                strategyCriterionId: assessment.strategyCriterionId,
+              }),
+            ),
     tier: tierForBand(band),
   });
 }

@@ -2113,7 +2113,7 @@ begin
         or pg_catalog.jsonb_typeof(row_value->'assessments')<>'array'
         or (band_value='hidden' and pg_catalog.jsonb_array_length(row_value->'assessments')<>0)
         or (band_value<>'hidden'
-          and pg_catalog.jsonb_array_length(row_value->'assessments')<>criteria_total)
+          and pg_catalog.jsonb_array_length(row_value->'assessments')<>any_criteria_total)
       then
         raise exception using errcode='22023',message='invalid_sourcing_batch_candidate';
       end if;
@@ -2182,7 +2182,8 @@ begin
               or not exists (select 1 from app.strategy_criteria sc
                 where sc.id=(assessment_value->>'strategyCriterionId')::uuid
                   and sc.strategy_version_id=run_record.strategy_version_id
-                  and sc.criterion_key like 'judgement|%')
+                  and (sc.criterion_key like 'judgement|%'
+                    or sc.criterion_key like 'requirement|%'))
               or pg_catalog.btrim(assessment_value->>'explanation')=''
               or pg_catalog.length(assessment_value->>'explanation')>300
               or (assessment_value->>'scoreContribution')::numeric not between -100 and 100
@@ -2565,10 +2566,13 @@ comment on function private.finalize_sourcing_run_evaluation_unchecked(uuid) is
 
 
 -- ---------------------------------------------------------------------------
--- 14. request_sourcing_run_rescore: same 7-arg signature. Refuses a
---     checklist run as not_repairable -- "not fully scored" is terminal for
---     that version (S6, PRO-305); a later tuning rescore (S5a) can judge
---     again. Otherwise byte-identical to the F13 (PRO-263) body.
+-- 14. request_sourcing_run_rescore: same 7-arg signature. Derives the
+--     judgement count through the shared helper (a requirement-only
+--     checklist version counts), sees awaiting_judgement rows through
+--     coverage so a checklist run stuck in evaluating can be re-enqueued
+--     exactly like a legacy one, and never runs the deterministic backfill
+--     on a banded row. A not-fully-scored row reads complete, so a finished
+--     checklist run answers already_complete.
 -- ---------------------------------------------------------------------------
 
 create or replace function private.request_sourcing_run_rescore(p_actor_member_id uuid, p_actor_auth_user_id uuid, p_role_id uuid, p_run_id uuid, p_expected_evaluation_job_id uuid, p_idempotency_key uuid, p_correlation_id uuid)
@@ -2619,13 +2623,6 @@ begin
   end if;
   select sv.* into version_record from app.strategy_versions sv
     where sv.id=run_record.strategy_version_id;
-  -- S6 (PRO-305): a checklist run is never left sourcing_scoring_incomplete
-  -- -- its finalize always completes with the "not fully scored" fallback --
-  -- so this repair door has nothing to offer it.
-  if version_record.filters_json ->> 'kind' = 'checklist' then
-    return query select 'not_repairable'::text,null::uuid,null::uuid,false,null::uuid;
-    return;
-  end if;
   claim_scope:='sourcing.rescore:'||p_actor_member_id::text||':'||p_run_id::text;
   request_hash:=pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
     pg_catalog.jsonb_build_object('roleId',p_role_id,'runId',p_run_id,
@@ -2685,7 +2682,8 @@ begin
     or exists (select 1 from app.sourcing_run_results rr
       left join app.person_profile_snapshots ps
         on ps.id=rr.profile_snapshot_id and ps.person_id=rr.person_id
-      where rr.sourcing_run_id=p_run_id and rr.eligibility='eligible'
+      where rr.sourcing_run_id=p_run_id
+        and rr.eligibility in ('eligible','awaiting_judgement')
         and (ps.id is null or rr.signal_scores_json is null)) then
     return query select 'source_unavailable'::text,null::uuid,null::uuid,false,null::uuid;
     return;
@@ -2711,9 +2709,7 @@ begin
   values(claim_scope,p_idempotency_key::text,request_hash,'processing',now_value,
     now_value+interval '30 days') returning * into existing_claim;
   select pg_catalog.count(*)::integer into judgement_count
-  from pg_catalog.jsonb_array_elements(
-    coalesce(version_record.filters_json->'ranking','[]'::jsonb)) criterion(value)
-  where criterion.value->>'kind'='judgement';
+  from private.sourcing_version_judgement_criteria(version_record.id);
   if judgement_count=0 then
     insert into app.candidate_evaluations(
       sourcing_run_result_id,role_id,person_id,candidacy_id,strategy_version_id,
@@ -2800,7 +2796,7 @@ end
 $function$;
 
 comment on function private.request_sourcing_run_rescore(uuid, uuid, uuid, uuid, uuid, uuid, uuid) is
-  'F13 (PRO-263). Active-Member Retry: repairs a legacy run left sourcing_scoring_incomplete. S6 (PRO-305): refuses a checklist run as not_repairable, since its finalize always completes through the "not fully scored" fallback -- a later S5a tuning rescore judges again instead.';
+  'F13 (PRO-263). Active-Member Retry: repairs a run left sourcing_scoring_incomplete. S6 (PRO-305): also re-enqueues a checklist run stuck in evaluating with awaiting_judgement rows; a completed checklist run whose rows are complete or "not fully scored" answers already_complete.';
 
 
 -- ---------------------------------------------------------------------------
@@ -2874,9 +2870,7 @@ begin
   select sv.* into version_record from app.strategy_versions sv
     where sv.id=run_record.strategy_version_id;
   select pg_catalog.count(*) into judgement_count
-    from pg_catalog.jsonb_array_elements(
-      coalesce(version_record.filters_json->'ranking','[]'::jsonb)) item(value)
-    where item.value->>'kind'='judgement';
+    from private.sourcing_version_judgement_criteria(version_record.id);
   select * into coverage_record from private.sourcing_run_evaluation_coverage(run_record.id);
   select j.id into latest_job_id from app.job_runs j
     where j.job_type='evaluate-sourcing-run-v1' and j.subject_id=run_record.id
@@ -3331,6 +3325,199 @@ $function$;
 
 comment on function private.load_sourcing_workspace(uuid, uuid, uuid) is
   'S5a (PRO-303). The Sourcing tab''s one workspace read: strategy, current version, recent turns, the newest run''s progress and lineage, approval and the kept estimate. S6 (PRO-305): latest_run_json also carries pendingJudgementCount.';
+
+
+-- ---------------------------------------------------------------------------
+-- 17. Continuation carries judged evaluations: request_sourcing_run_unchecked
+--     copied each parent checklist evaluation with ai_run_id null, which the
+--     widened candidate_evaluations_kind_check refuses for a judged one. Carry
+--     the parent's ai_run_id and its criterion_evaluations rows (same
+--     strategy version, so both foreign keys hold). Patched in place from the
+--     live definition, asserting the replace matched.
+-- ---------------------------------------------------------------------------
+
+do $patch$
+declare
+  definition text;
+  patched text;
+  old_chunk constant text := $old$
+      null, parent_evaluation.score, parent_evaluation.tier,
+      parent_evaluation.ranking_reason, parent_evaluation.thresholds_version,
+      parent_evaluation.evaluation_kind, parent_evaluation.checklist_evidence_json
+    from app.sourcing_run_results as carried_result
+    join app.candidate_evaluations as parent_evaluation
+      on parent_evaluation.sourcing_run_result_id = carried_result.carried_from_result_id
+    where carried_result.sourcing_run_id = new_run_id
+      and parent_evaluation.evaluation_kind = 'checklist';
+$old$;
+  new_chunk constant text := $new$
+      parent_evaluation.ai_run_id, parent_evaluation.score, parent_evaluation.tier,
+      parent_evaluation.ranking_reason, parent_evaluation.thresholds_version,
+      parent_evaluation.evaluation_kind, parent_evaluation.checklist_evidence_json
+    from app.sourcing_run_results as carried_result
+    join app.candidate_evaluations as parent_evaluation
+      on parent_evaluation.sourcing_run_result_id = carried_result.carried_from_result_id
+    where carried_result.sourcing_run_id = new_run_id
+      and parent_evaluation.evaluation_kind = 'checklist';
+
+    insert into app.criterion_evaluations (
+      candidate_evaluation_id, strategy_criterion_id, strategy_version_id,
+      outcome, score_contribution, explanation, evidence_json
+    )
+    select new_evaluation.id, parent_criterion.strategy_criterion_id,
+      parent_criterion.strategy_version_id, parent_criterion.outcome,
+      parent_criterion.score_contribution, parent_criterion.explanation,
+      parent_criterion.evidence_json
+    from app.sourcing_run_results as carried_result
+    join app.candidate_evaluations as parent_evaluation
+      on parent_evaluation.sourcing_run_result_id = carried_result.carried_from_result_id
+      and parent_evaluation.evaluation_kind = 'checklist'
+    join app.candidate_evaluations as new_evaluation
+      on new_evaluation.sourcing_run_result_id = carried_result.id
+    join app.criterion_evaluations as parent_criterion
+      on parent_criterion.candidate_evaluation_id = parent_evaluation.id
+    where carried_result.sourcing_run_id = new_run_id;
+$new$;
+begin
+  definition := pg_catalog.pg_get_functiondef(
+    'private.request_sourcing_run_unchecked(uuid,uuid,uuid,uuid,bigint,integer,jsonb,text,uuid,integer,bigint,uuid,date)'::pg_catalog.regprocedure);
+  patched := pg_catalog.replace(definition, old_chunk, new_chunk);
+  if patched = definition then
+    raise exception 'request_sourcing_run_unchecked continuation carry chunk did not match';
+  end if;
+  execute patched;
+end
+$patch$;
+
+
+-- ---------------------------------------------------------------------------
+-- 18. Coverage requires the judged evaluation. For a checklist version with
+--     any judgement criterion, an eligible row is complete only with a
+--     checklist evaluation that was either judged (an evaluate-sourcing-run
+--     AI run in the same lineage, plus a criterion_evaluations row for every
+--     helper criterion) or is the "not fully scored" form (no AI run,
+--     evidence v3 judgement.state unavailable). A version with no judgement
+--     criteria keeps the existing checklist arm; the legacy arms are
+--     unchanged. Coverage also counts awaiting_judgement rows, as missing.
+-- ---------------------------------------------------------------------------
+
+create or replace function private.sourcing_run_result_evaluation_complete(p_result_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select coalesce((
+    select rr.eligibility='eligible' and pg_catalog.count(ce.id)=1
+      and pg_catalog.bool_and(
+        ce.role_id=rr.role_id and ce.person_id=rr.person_id
+        and ce.profile_snapshot_id=rr.profile_snapshot_id
+        and ce.strategy_version_id=rr.strategy_version_id
+        and ((judgement.judgement_count=0 and rr.band is null and (
+          (rr.match_score is not null and ce.evaluation_kind='deterministic'
+            and ce.score=rr.match_score and ce.tier=case
+              when ce.score>=80 then 1 when ce.score>=50 then 2 else 3 end)
+          or (rr.match_score is null and ce.evaluation_kind='not_ranked'
+            and ce.score is null and ce.tier is null)))
+        or (rr.band in ('match','near_miss') and ce.evaluation_kind='checklist'
+          and ce.score is not distinct from rr.match_score
+          and ce.tier=case rr.band when 'match' then 1 else 2 end
+          and (helper.criterion_count=0
+            or (ce.ai_run_id is null
+              and ce.checklist_evidence_json->>'schemaVersion'='3'
+              and ce.checklist_evidence_json->'judgement'->>'state'='unavailable')
+            or (ce.ai_run_id is not null
+              and exists(select 1 from app.ai_runs ai
+                join app.job_runs job on job.id::text=ai.input_manifest_json->>'jobId'
+                  and job.job_type='evaluate-sourcing-run-v1'
+                  and job.subject_type='sourcing_run'
+                join app.sourcing_runs job_run on job_run.id=job.subject_id
+                join app.sourcing_runs this_run on this_run.id=rr.sourcing_run_id
+                where ai.id=ce.ai_run_id and ai.capability='sourcing_profile_judgement'
+                  and coalesce(job_run.lineage_root_run_id,job_run.id)
+                    =coalesce(this_run.lineage_root_run_id,this_run.id))
+              and (select pg_catalog.count(*) from app.criterion_evaluations criterion
+                where criterion.candidate_evaluation_id=ce.id)=helper.criterion_count
+              and not exists(select 1
+                from private.sourcing_version_judgement_criteria(rr.strategy_version_id) needed
+                join app.strategy_criteria sc
+                  on sc.strategy_version_id=rr.strategy_version_id
+                  and sc.criterion_key=needed.criterion_key
+                where not exists(select 1 from app.criterion_evaluations criterion
+                  where criterion.candidate_evaluation_id=ce.id
+                    and criterion.strategy_criterion_id=sc.id)))))
+        or (judgement.judgement_count>0 and ce.evaluation_kind='judgement'
+          and exists(select 1 from app.ai_runs ai
+            join app.job_runs job on job.id::text=ai.input_manifest_json->>'jobId'
+              and job.job_type='evaluate-sourcing-run-v1'
+              and job.subject_type='sourcing_run'
+              and job.subject_id=rr.sourcing_run_id
+            where ai.id=ce.ai_run_id and ai.capability='sourcing_profile_judgement')
+          and exists(select 1 from app.ai_run_sources src
+            join app.person_profile_snapshots ps
+              on ps.id=rr.profile_snapshot_id and ps.person_id=rr.person_id
+            where src.ai_run_id=ce.ai_run_id
+              and src.source_type='person_profile_snapshot'
+              and src.source_id=rr.profile_snapshot_id
+              and src.source_label=rr.id::text
+              and src.content_checksum=ps.content_checksum)
+          and (select pg_catalog.count(*) from app.strategy_criteria sc
+            where sc.strategy_version_id=rr.strategy_version_id
+              and sc.criterion_key like 'judgement|%')=judgement.judgement_count
+          and (select pg_catalog.count(*) from app.criterion_evaluations criterion
+            where criterion.candidate_evaluation_id=ce.id)=judgement.judgement_count
+          and not exists(select 1 from app.strategy_criteria sc
+            where sc.strategy_version_id=rr.strategy_version_id
+              and sc.criterion_key like 'judgement|%'
+              and not exists(select 1 from app.criterion_evaluations criterion
+                where criterion.candidate_evaluation_id=ce.id
+                  and criterion.strategy_criterion_id=sc.id)))))
+    from app.sourcing_run_results rr
+    join app.strategy_versions sv on sv.id=rr.strategy_version_id
+    cross join lateral (select pg_catalog.count(*) judgement_count
+      from pg_catalog.jsonb_array_elements(
+        coalesce(sv.filters_json->'ranking','[]'::jsonb)) ranking(value)
+      where ranking.value->>'kind'='judgement') judgement
+    cross join lateral (select pg_catalog.count(*) criterion_count
+      from private.sourcing_version_judgement_criteria(rr.strategy_version_id)) helper
+    left join app.candidate_evaluations ce on ce.sourcing_run_result_id=rr.id
+    where rr.id=p_result_id
+    group by rr.id,rr.eligibility,rr.role_id,rr.person_id,rr.sourcing_run_id,
+      rr.profile_snapshot_id,rr.strategy_version_id,rr.match_score,
+      rr.band,judgement.judgement_count,helper.criterion_count
+  ),false);
+$function$;
+
+comment on function private.sourcing_run_result_evaluation_complete(uuid) is
+  'F7/F13/S1 (PRO-257/263/300). Whether an eligible result carries exactly its complete, run-pinned evaluation. S6 (PRO-305): a checklist result of a version with judgement criteria is complete only with a judged evaluation (same-lineage evaluate-sourcing-run AI run, one criterion_evaluations row per judgement criterion) or the "not fully scored" form.';
+
+create or replace function private.sourcing_run_evaluation_coverage(p_run_id uuid)
+returns table (eligible_count integer, scored_count integer, missing_count integer, inconsistent_evidence boolean)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  with checked as (
+    select rr.id,
+      private.sourcing_run_result_evaluation_complete(rr.id) complete,
+      (select pg_catalog.count(*) from app.candidate_evaluations ce
+        where ce.sourcing_run_result_id=rr.id) evaluation_count
+    from app.sourcing_run_results rr
+    where rr.sourcing_run_id=p_run_id
+      and rr.eligibility in ('eligible','awaiting_judgement')
+  )
+  select pg_catalog.count(*)::integer,
+    pg_catalog.count(*) filter(where complete)::integer,
+    pg_catalog.count(*) filter(where not complete)::integer,
+    coalesce(pg_catalog.bool_or(evaluation_count>1
+      or (evaluation_count=1 and not complete)),false)
+  from checked;
+$function$;
+
+comment on function private.sourcing_run_evaluation_coverage(uuid) is
+  'F13 (PRO-263). Run-wide evaluation coverage. S6 (PRO-305): an awaiting_judgement row counts as eligible and missing, so a checklist run stuck in evaluating is visible to the repair door.';
 
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)

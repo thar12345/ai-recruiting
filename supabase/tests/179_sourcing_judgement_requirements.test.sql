@@ -5,7 +5,7 @@
 -- and that awaiting rows cannot be reviewed.
 begin;
 
-select plan(47);
+select plan(66);
 
 select ok(
   exists (
@@ -162,7 +162,7 @@ from private.request_sourcing_run(
   '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
   '00000000-0000-4000-8000-000000017904', '00000000-0000-4000-8000-000000017908',
   0, 100, null, 'r-judgement-fixture', pg_catalog.gen_random_uuid(),
-  50, 30000
+  50, 3500
 ) \gset request_
 
 select is(:'request_outcome'::text, 'created', 'the judgement-bearing checklist strategy admits a run request');
@@ -277,7 +277,7 @@ select isnt(
 select outcome
 from private.settle_sourcing_run_page(
   :'request_job_id'::uuid, :'claim_claim_token'::uuid, :'claim_page_id'::uuid,
-  'persisted', 6, 1500, null, 'provider_exhausted', 6, null,
+  'persisted', 100, 1500, 'cursor-1', 'more_available', 500, null,
   '[{"id":"employer-acme","passedCount":5},{"id":"payments-infra","passedCount":0}]'::jsonb
 ) \gset settle_page_
 
@@ -456,26 +456,31 @@ from pg_catalog.jsonb_array_elements(:'batch_criteria_json'::jsonb) criterion(va
 where criterion.value ->> 'role' = 'preference'
 \gset pref_
 
+select criterion.value ->> 'strategyCriterionId' as requirement_criterion_id
+from pg_catalog.jsonb_array_elements(:'batch_criteria_json'::jsonb) criterion(value)
+where criterion.value ->> 'role' = 'requirement'
+\gset pref_
+
 select outcome, scored_count
 from private.settle_sourcing_judgement_batch(
   :'eval_evaluation_job_id'::uuid, 0, :'batch_ai_run_id'::uuid, :'batch_claim_token'::uuid,
   (
     '[' ||
     pg_catalog.format(
-      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":3,"closeness":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"met","explanation":"Led the payments integrations team for two years."}}]},"score":90,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
-      :'eligible_id', :'pref_preference_criterion_id'
+      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":3,"closeness":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"met","explanation":"Led the payments integrations team for two years."}}]},"score":90,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":0,"explanation":"Requirement met."},{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
+      :'eligible_id', :'pref_requirement_criterion_id', :'pref_preference_criterion_id'
     ) || ',' ||
     pg_catalog.format(
       '{"resultId":"%s","band":"hidden","checklistEvidenceJson":{"schemaVersion":3,"closeness":0,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"fail","closeness":0,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"not","explanation":"No payments-related work in the profile."}}]},"score":null,"tier":null,"assessments":[]}',
       :'willhide_id'
     ) || ',' ||
     pg_catalog.format(
-      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":3,"closeness":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"met","explanation":"Built the payments platform."}}]},"score":85,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
-      :'duplicate_id', :'pref_preference_criterion_id'
+      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":3,"closeness":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"met","explanation":"Built the payments platform."}}]},"score":85,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":0,"explanation":"Requirement met."},{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
+      :'duplicate_id', :'pref_requirement_criterion_id', :'pref_preference_criterion_id'
     ) || ',' ||
     pg_catalog.format(
-      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":3,"closeness":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"met","explanation":"Owned the payments roadmap."}}]},"score":85,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
-      :'suppressed_id', :'pref_preference_criterion_id'
+      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":3,"closeness":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"met","explanation":"Owned the payments roadmap."}}]},"score":85,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":0,"explanation":"Requirement met."},{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
+      :'suppressed_id', :'pref_requirement_criterion_id', :'pref_preference_criterion_id'
     ) ||
     ']'
   )::jsonb,
@@ -520,8 +525,8 @@ select is(
     join app.candidate_evaluations cand on cand.id = ce.candidate_evaluation_id
     where cand.sourcing_run_result_id = :'eligible_id'::uuid
   ),
-  1,
-  'the preference verdict writes exactly one criterion_evaluations row'
+  2,
+  'settle writes a criterion_evaluations row for the requirement and for the preference'
 );
 
 select is(
@@ -647,6 +652,274 @@ select is(
   ),
   0,
   'no row shows a pending scoringState once the run has finalized'
+);
+
+-- ---------------------------------------------------------------------------
+-- Coverage requires the judged evaluation (or the not-fully-scored form).
+-- ---------------------------------------------------------------------------
+
+select eligible_count, scored_count, missing_count, inconsistent_evidence
+from private.sourcing_run_evaluation_coverage(:'claim_run_id'::uuid)
+\gset cov_
+
+select is(
+  :'cov_eligible_count'::text || ':' || :'cov_scored_count'::text || ':'
+    || :'cov_missing_count'::text || ':' || :'cov_inconsistent_evidence'::text,
+  '2:2:0:f',
+  'a judged evaluation and a not-fully-scored evaluation both read complete'
+);
+
+reset role;
+set local session_replication_role = replica;
+set local role provena_migrator;
+update app.candidate_evaluations
+set checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{judgement,state}', '"none"')
+where sourcing_run_result_id = :'exhausted_id'::uuid;
+reset role;
+set local session_replication_role = origin;
+set local role provena_migrator;
+
+select is(
+  private.sourcing_run_result_evaluation_complete(:'exhausted_id'::uuid), false,
+  'a code-only checklist evaluation (no AI run, judgement state none) on a judgement version reads incomplete'
+);
+
+reset role;
+set local session_replication_role = replica;
+set local role provena_migrator;
+update app.candidate_evaluations
+set checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{judgement,state}', '"unavailable"')
+where sourcing_run_result_id = :'exhausted_id'::uuid;
+reset role;
+set local session_replication_role = origin;
+set local role provena_migrator;
+
+create temporary table saved_requirement_criterion as
+select criterion.* from app.criterion_evaluations criterion
+join app.candidate_evaluations cand on cand.id = criterion.candidate_evaluation_id
+where cand.sourcing_run_result_id = :'eligible_id'::uuid
+  and criterion.strategy_criterion_id = :'pref_requirement_criterion_id'::uuid;
+
+reset role;
+set local session_replication_role = replica;
+set local role provena_migrator;
+delete from app.criterion_evaluations criterion
+using app.candidate_evaluations cand
+where cand.id = criterion.candidate_evaluation_id
+  and cand.sourcing_run_result_id = :'eligible_id'::uuid
+  and criterion.strategy_criterion_id = :'pref_requirement_criterion_id'::uuid;
+reset role;
+set local session_replication_role = origin;
+set local role provena_migrator;
+
+select is(
+  private.sourcing_run_result_evaluation_complete(:'eligible_id'::uuid), false,
+  'a judged evaluation missing the requirement criterion row reads incomplete'
+);
+
+reset role;
+set local session_replication_role = replica;
+set local role provena_migrator;
+insert into app.criterion_evaluations select * from saved_requirement_criterion;
+reset role;
+set local session_replication_role = origin;
+set local role provena_migrator;
+
+select is(
+  private.sourcing_run_result_evaluation_complete(:'eligible_id'::uuid), true,
+  'restoring the requirement criterion row makes the judged evaluation complete again'
+);
+
+select is(
+  (select judgement_criteria_count from (
+    select (run_json ->> 'judgementCriteriaCount')::integer as judgement_criteria_count
+    from private.load_sourcing_run_results_filtered_page(
+      '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+      '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid, 1, 25,
+      null, 'all', 'all', 'all')) counted),
+  2,
+  'the results page reports both judgement criteria through the shared helper'
+);
+
+-- A completed checklist run whose rows are complete or not fully scored has
+-- nothing to repair.
+select outcome
+from private.request_sourcing_run_rescore(
+  '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+  '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid,
+  :'eval_evaluation_job_id'::uuid, pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+) \gset repair_done_
+
+select is(:'repair_done_outcome'::text, 'already_complete',
+  'a completed checklist run with not-fully-scored rows answers already_complete');
+
+-- ---------------------------------------------------------------------------
+-- Find N more on a judged run carries ai_run_id and the criterion rows.
+-- ---------------------------------------------------------------------------
+
+select outcome, run_id, job_id
+from private.request_sourcing_run(
+  '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+  '00000000-0000-4000-8000-000000017904', '00000000-0000-4000-8000-000000017908',
+  0, 100, null, 'r-judged-continuation', pg_catalog.gen_random_uuid(),
+  50, 30000, :'claim_run_id'::uuid, current_date
+) \gset jc_
+
+select is(:'jc_outcome'::text, 'created', 'continuing a judged parent run succeeds');
+
+select is(
+  (
+    select pg_catalog.count(*)::integer from app.candidate_evaluations cand
+    join app.sourcing_run_results rr on rr.id = cand.sourcing_run_result_id
+    where rr.sourcing_run_id = :'jc_run_id'::uuid and cand.ai_run_id is not null
+  ),
+  1,
+  'the carried judged evaluation keeps its ai_run_id'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer from app.criterion_evaluations criterion
+    join app.candidate_evaluations cand on cand.id = criterion.candidate_evaluation_id
+    join app.sourcing_run_results rr on rr.id = cand.sourcing_run_result_id
+    where rr.sourcing_run_id = :'jc_run_id'::uuid
+  ),
+  2,
+  'the carried evaluation keeps its requirement and preference criterion rows'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from private.sourcing_run_evaluation_coverage(:'jc_run_id'::uuid)
+    where missing_count = 0 and scored_count = 2
+  ),
+  1,
+  'the carried judged and not-fully-scored evaluations are complete on the child run'
+);
+
+select outcome from private.dead_letter_sourcing_scan(:'jc_job_id'::uuid) \gset jc_dead_
+
+-- ---------------------------------------------------------------------------
+-- A tuning rescore of a judgement version enters evaluating.
+-- ---------------------------------------------------------------------------
+
+select outcome, rescore_run_id, rescore_job_id
+from private.save_sourcing_checklist_tuning(
+  '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+  '00000000-0000-4000-8000-000000017904',
+  (select lock_version from app.strategies where id = '00000000-0000-4000-8000-000000017907'),
+  '00000000-0000-4000-8000-000000017908'::uuid,
+  '{"kind":"checklist","schemaVersion":1,"filters":[],"sort":"stable","ranking":[{"kind":"judgement","text":"Seems ambitious","weight":"high","signal":null,"values":null,"companyIds":null,"min":null,"max":null}],"requirements":[{"id":"employer-acme","label":"Worked at Acme","rule":{"kind":"employer","quantifier":"any","companyIds":[1],"values":["Acme"]},"allowance":{"min":null,"max":null},"origin":"agent"},{"id":"payments-infra","label":"Worked on payments infrastructure","rule":{"kind":"judgement","text":"has worked on payments infrastructure"},"allowance":{"min":null,"max":null},"origin":"agent"}],"definitions":[],"notes":{"assumptions":[],"answers":[]}}'::jsonb,
+  'Payments judgement requirement', 'One judgement preference, high',
+  'Tuning the preference weight.', 'judged-tuning-1', pg_catalog.gen_random_uuid()
+) \gset jt_
+
+select is(:'jt_outcome'::text, 'saved', 'a tuning edit on a judgement version saves and requests a rescore');
+
+select outcome, claim_token from private.claim_sourcing_rescore(:'jt_rescore_job_id'::uuid) \gset jt_claim_
+
+select outcome, persisted_count
+from private.persist_sourcing_rescore_chunk(
+  :'jt_rescore_job_id'::uuid, :'jt_claim_claim_token'::uuid, 0,
+  pg_catalog.jsonb_build_array(
+    pg_catalog.jsonb_build_object('sourcingRunResultId', :'hidden_id'::uuid, 'band', 'hidden',
+      'signalScores', '{"schemaVersion":1,"criteria":[],"judgementPending":1,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}'::jsonb,
+      'checklistEvidence', '{"schemaVersion":3,"closeness":0,"judgement":{"state":"none"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pending_judgement","closeness":null,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null}]}'::jsonb),
+    pg_catalog.jsonb_build_object('sourcingRunResultId', :'eligible_id'::uuid, 'band', 'match', 'matchScore', 60,
+      'signalScores', '{"schemaVersion":1,"criteria":[],"judgementPending":1,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}'::jsonb,
+      'checklistEvidence', '{"schemaVersion":3,"closeness":1,"judgement":{"state":"none"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pending_judgement","closeness":null,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null}]}'::jsonb),
+    pg_catalog.jsonb_build_object('sourcingRunResultId', :'willhide_id'::uuid, 'band', 'hidden',
+      'signalScores', '{"schemaVersion":1,"criteria":[],"judgementPending":1,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}'::jsonb,
+      'checklistEvidence', '{"schemaVersion":3,"closeness":0,"judgement":{"state":"none"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pending_judgement","closeness":null,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null}]}'::jsonb),
+    pg_catalog.jsonb_build_object('sourcingRunResultId', :'duplicate_id'::uuid, 'band', 'hidden',
+      'signalScores', '{"schemaVersion":1,"criteria":[],"judgementPending":1,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}'::jsonb,
+      'checklistEvidence', '{"schemaVersion":3,"closeness":0,"judgement":{"state":"none"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pending_judgement","closeness":null,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null}]}'::jsonb),
+    pg_catalog.jsonb_build_object('sourcingRunResultId', :'suppressed_id'::uuid, 'band', 'hidden',
+      'signalScores', '{"schemaVersion":1,"criteria":[],"judgementPending":1,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}'::jsonb,
+      'checklistEvidence', '{"schemaVersion":3,"closeness":0,"judgement":{"state":"none"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pending_judgement","closeness":null,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null}]}'::jsonb),
+    pg_catalog.jsonb_build_object('sourcingRunResultId', :'exhausted_id'::uuid, 'band', 'match', 'matchScore', 60,
+      'signalScores', '{"schemaVersion":1,"criteria":[],"judgementPending":1,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}'::jsonb,
+      'checklistEvidence', '{"schemaVersion":3,"closeness":1,"judgement":{"state":"none"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pending_judgement","closeness":null,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null}]}'::jsonb)
+  ),
+  '[{"id":"employer-acme","passedCount":6}]'::jsonb
+) \gset jt_persist_
+
+select is(
+  (
+    select pg_catalog.count(*)::integer from app.sourcing_run_results
+    where sourcing_run_id = :'jt_rescore_run_id'::uuid and eligibility = 'awaiting_judgement'
+  ),
+  2,
+  'the rescore stages its code survivors awaiting judgement again'
+);
+
+select outcome from private.complete_sourcing_rescore(
+  :'jt_rescore_job_id'::uuid, :'jt_claim_claim_token'::uuid
+) \gset jt_done_
+
+select is(
+  :'jt_done_outcome'::text || ':' || (
+    select status::text from app.sourcing_runs where id = :'jt_rescore_run_id'::uuid),
+  'evaluating:evaluating',
+  'completing the rescore of a judgement version enters evaluating'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from app.job_runs
+    where job_type = 'evaluate-sourcing-run-v1' and idempotency_key = :'jt_rescore_run_id'::text),
+  1,
+  'the rescore run gets one evaluation job'
+);
+
+-- ---------------------------------------------------------------------------
+-- A checklist run stuck in evaluating is visible to coverage and repairable.
+-- ---------------------------------------------------------------------------
+
+select id as stuck_job_id from app.job_runs
+where job_type = 'evaluate-sourcing-run-v1' and idempotency_key = :'jt_rescore_run_id'::text
+\gset jt_
+
+select is(
+  (select missing_count from private.sourcing_run_evaluation_coverage(:'jt_rescore_run_id'::uuid)),
+  2,
+  'awaiting_judgement rows count as eligible and missing in coverage'
+);
+
+select outcome from private.request_sourcing_run_rescore(
+  '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+  '00000000-0000-4000-8000-000000017904', :'jt_rescore_run_id'::uuid,
+  :'jt_stuck_job_id'::uuid, pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+) \gset stuck_fresh_
+
+select is(:'stuck_fresh_outcome'::text, 'run_active', 'a recently active evaluation job is not re-enqueued');
+
+update app.job_runs
+set created_at = pg_catalog.clock_timestamp() - interval '1 hour',
+  heartbeat_at = pg_catalog.clock_timestamp() - interval '1 hour'
+where id = :'jt_stuck_job_id'::uuid;
+
+select outcome, job_id from private.request_sourcing_run_rescore(
+  '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+  '00000000-0000-4000-8000-000000017904', :'jt_rescore_run_id'::uuid,
+  :'jt_stuck_job_id'::uuid, pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+) \gset stuck_repair_
+
+select is(:'stuck_repair_outcome'::text, 'created', 'a stuck evaluating checklist run re-enqueues an evaluation job');
+
+select is(
+  (select attempt_number::text || ':' || status::text from app.job_runs where id = :'stuck_repair_job_id'::uuid),
+  '2:pending',
+  'the successor evaluation job is attempt 2 and pending'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from app.candidate_evaluations ce
+    join app.sourcing_run_results rr on rr.id = ce.sourcing_run_result_id
+    where rr.sourcing_run_id = :'jt_rescore_run_id'::uuid and rr.band is not null
+      and ce.evaluation_kind <> 'checklist'),
+  0,
+  'the deterministic backfill never writes to a banded checklist row'
 );
 
 select * from finish();
