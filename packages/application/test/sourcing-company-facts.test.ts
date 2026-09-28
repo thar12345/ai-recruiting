@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { SourcingChecklistSpec } from "@provena/contracts";
 
@@ -434,6 +434,7 @@ describe("ensureCompanyFacts", () => {
     expect(result.facts.get(1)?.growthPctTwelveMonthToday).toBe(10);
     expect(result.companyCreditsUsedMilli).toBe(2 * 30);
     expect(provider.searchCalls).toBe(1);
+    expect(result.budgetExhausted).toBe(false);
   });
 
   it("a second run over the same employers makes zero provider calls", async () => {
@@ -555,5 +556,189 @@ describe("ensureCompanyFacts", () => {
     expect(result.snapshotCalls).toBe(0);
     expect(result.timedOut).toBe(false);
     expect(provider.searchCalls).toBe(0);
+  });
+
+  describe("with a credit budget (S7)", () => {
+    function snapshot(providerCompanyId: number): CompanySnapshotWrite {
+      return {
+        acquisitionStatus: null,
+        growthPctTwelveMonthToday: 10,
+        ipoOn: null,
+        providerCompanyId,
+        totalInvestmentUsd: null,
+        yearFounded: 2018,
+      };
+    }
+
+    it("trims a snapshot batch to the worst-case price the budget affords, then stops", async () => {
+      const store = fakeStore();
+      const provider = fakeProvider([1, 2, 3, 4].map(snapshot));
+
+      const result = await ensureCompanyFacts({
+        // 90 milli affords exactly three snapshots at the 30-milli worst case.
+        budgetMilli: 90,
+        claimToken: "token",
+        clock: fakeClock(0),
+        companyIds: [1, 2, 3, 4],
+        deadline: new Date(60_000),
+        jobId: "job",
+        planHistory: () => [],
+        provider,
+        runId: "run",
+        snapshotBatchSize: 2,
+        store,
+      });
+
+      expect(provider.searchCalls).toBe(2);
+      expect([...result.facts.keys()].sort()).toEqual([1, 2, 3]);
+      expect(result.companyCreditsUsedMilli).toBe(90);
+      expect(result.budgetExhausted).toBe(true);
+    });
+
+    it("makes no provider call and reports exhaustion when not even one company fits", async () => {
+      const store = fakeStore();
+      const provider = fakeProvider([snapshot(1)]);
+
+      const result = await ensureCompanyFacts({
+        budgetMilli: 29,
+        claimToken: "token",
+        clock: fakeClock(0),
+        companyIds: [1],
+        deadline: new Date(60_000),
+        jobId: "job",
+        planHistory: () => [1],
+        provider,
+        runId: "run",
+        store,
+      });
+
+      expect(provider.searchCalls).toBe(0);
+      expect(provider.enrichCalls).toBe(0);
+      expect(result.companyCreditsUsedMilli).toBe(0);
+      expect(result.facts.size).toBe(0);
+      expect(result.budgetExhausted).toBe(true);
+    });
+
+    it("charges a batch whose spend the provider never reported at its worst case", async () => {
+      const store = fakeStore();
+      const searchByIds = vi.fn(async (companyIds: readonly number[]) => ({
+        creditsUsedMilli: null,
+        results: companyIds.map(snapshot),
+      }));
+      const provider: CompanyFactsProviderPort = {
+        enrich: vi.fn(),
+        searchByIds,
+      };
+
+      const result = await ensureCompanyFacts({
+        budgetMilli: 60,
+        claimToken: "token",
+        clock: fakeClock(0),
+        companyIds: [1, 2, 3],
+        deadline: new Date(60_000),
+        jobId: "job",
+        planHistory: () => [],
+        provider,
+        runId: "run",
+        snapshotBatchSize: 2,
+        store,
+      });
+
+      // The first batch of two is charged 60 milli although the provider
+      // reported nothing, so the third company cannot be afforded.
+      expect(searchByIds).toHaveBeenCalledTimes(1);
+      expect(result.facts.has(3)).toBe(false);
+      expect(result.budgetExhausted).toBe(true);
+    });
+
+    it("lets later batches through when reported spend stays under the worst case", async () => {
+      const store = fakeStore();
+      const searchByIds = vi.fn(async (companyIds: readonly number[]) => ({
+        creditsUsedMilli: 0,
+        results: companyIds.map(snapshot),
+      }));
+      const provider: CompanyFactsProviderPort = {
+        enrich: vi.fn(),
+        searchByIds,
+      };
+
+      const result = await ensureCompanyFacts({
+        budgetMilli: 60,
+        claimToken: "token",
+        clock: fakeClock(0),
+        companyIds: [1, 2, 3, 4],
+        deadline: new Date(60_000),
+        jobId: "job",
+        planHistory: () => [],
+        provider,
+        runId: "run",
+        snapshotBatchSize: 2,
+        store,
+      });
+
+      expect(searchByIds).toHaveBeenCalledTimes(2);
+      expect(result.facts.size).toBe(4);
+      expect(result.budgetExhausted).toBe(false);
+    });
+
+    it("trims history to what the remaining budget affords before reserving any", async () => {
+      const store = fakeStore();
+      const reserveHistory = vi.spyOn(store, "reserveHistory");
+      const provider = fakeProvider(
+        [snapshot(1)],
+        [1, 2, 3].map((id) => ({
+          history: [{ headcount: 100, observedOn: "2024-01-01" }],
+          providerCompanyId: id,
+          rounds: [],
+        })),
+      );
+
+      const result = await ensureCompanyFacts({
+        // 30 for the one snapshot, 4,000 for two histories at 2,000 each.
+        budgetMilli: 4_030,
+        claimToken: "token",
+        clock: fakeClock(0),
+        companyIds: [1],
+        deadline: new Date(60_000),
+        jobId: "job",
+        planHistory: () => [1, 2, 3],
+        provider,
+        runId: "run",
+        store,
+      });
+
+      expect(reserveHistory).toHaveBeenCalledTimes(1);
+      expect(reserveHistory.mock.calls[0]![0].companyIds).toEqual([1, 2]);
+      expect(provider.enrichCalls).toBe(1);
+      expect(result.companyCreditsUsedMilli).toBe(30 + 4_000);
+      expect(result.budgetExhausted).toBe(true);
+    });
+
+    it("never spends more than the budget across both phases", async () => {
+      const provider = fakeProvider(
+        [1, 2, 3].map(snapshot),
+        [1, 2, 3].map((id) => ({
+          history: [{ headcount: 100, observedOn: "2024-01-01" }],
+          providerCompanyId: id,
+          rounds: [],
+        })),
+      );
+
+      for (const budgetMilli of [0, 30, 90, 2_090, 5_000, 6_090, 100_000]) {
+        const result = await ensureCompanyFacts({
+          budgetMilli,
+          claimToken: "token",
+          clock: fakeClock(0),
+          companyIds: [1, 2, 3],
+          deadline: new Date(60_000),
+          jobId: "job",
+          planHistory: () => [1, 2, 3],
+          provider,
+          runId: "run",
+          store: fakeStore(),
+        });
+        expect(result.companyCreditsUsedMilli).toBeLessThanOrEqual(budgetMilli);
+      }
+    });
   });
 });

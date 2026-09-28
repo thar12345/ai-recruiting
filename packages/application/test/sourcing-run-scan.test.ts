@@ -64,6 +64,7 @@ const pageClaim = Object.freeze({
   pageId: ids.page,
   pageOrdinal: 3,
   pageSize: 100,
+  remainingCreditMilli: 30_000 as number,
   roleId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
   runId: ids.run,
   specJson: validSpec,
@@ -625,6 +626,137 @@ describe("runSourcingScanPage", () => {
         growthMeasured: "today",
         growthPctPerYear: 25,
       });
+    });
+
+    function persistedPagePort(claim: typeof companyFactsPageClaim) {
+      return fakePort({
+        claimSourcingScanPage: vi.fn().mockResolvedValue(claim),
+        markSourcingScanPageDispatched: vi
+          .fn()
+          .mockResolvedValue({ outcome: "dispatched" }),
+        persistSourcingRunChunk: vi.fn().mockResolvedValue({
+          identityConflictCount: 0,
+          outcome: "persisted",
+          persistedCount: 1,
+          runDuplicateCount: 0,
+        }),
+        recordCompanyCreditsUsed: vi.fn().mockResolvedValue(true),
+        settleSourcingScanPage: vi.fn().mockResolvedValue({
+          hiddenCount: 0,
+          matchCount: 0,
+          nearMissCount: 1,
+          outcome: "persisted",
+          scannedCount: 1,
+        }),
+      });
+    }
+
+    it("budgets company facts with the headroom left after this page's own search, never spending past it", async () => {
+      const companyFacts = fakeCompanyFacts();
+      // Nothing is fetched, so nothing is cached for the employer.
+      companyFacts.store.loadCompanyFacts.mockResolvedValue(new Map());
+      // 1,000 of search spend leaves 0 of the 1,000 headroom the claim
+      // reported: one snapshot (worst case 30 milli) does not fit.
+      const port = persistedPagePort({
+        ...companyFactsPageClaim,
+        remainingCreditMilli: 1_000,
+      });
+      const search = fakeSearch({
+        cursorState: "more_available",
+        dispatched: true,
+        metadata: { creditsUsedMilli: 1_000 },
+        nextCursor: "next-cursor",
+        outcome: "accepted",
+        profiles: [acceptedProfile],
+        totalCount: 250,
+      });
+
+      const result = await runSourcingScanPage(
+        port,
+        search,
+        ids.job,
+        3,
+        clock,
+        undefined,
+        companyFacts,
+      );
+
+      expect(result).toEqual({ outcome: "continue" });
+      expect(companyFacts.provider.searchByIds).not.toHaveBeenCalled();
+      expect(port.recordCompanyCreditsUsed).not.toHaveBeenCalled();
+      // The unfetched employer stays unverified rather than failing the
+      // page: the row is still evaluated and persisted, as a Near-miss.
+      const chunkCall = vi.mocked(port.persistSourcingRunChunk).mock
+        .calls[0]![0];
+      expect(chunkCall.rows[0]!.band).toBe("near_miss");
+      expect(
+        chunkCall.rows[0]!.checklistEvidence!.requirements[0]!.status,
+      ).toBe("unverified");
+    });
+
+    it("prices an unreported search at page size times 30 milli before budgeting company facts", async () => {
+      const companyFacts = fakeCompanyFacts();
+      // The provider never reported the 100-row search's cost, so 3,000
+      // milli come off the 3,020 headroom: only 20 milli remain, below one
+      // snapshot's 30 milli worst case.
+      const port = persistedPagePort({
+        ...companyFactsPageClaim,
+        remainingCreditMilli: 3_020,
+      });
+      const search = fakeSearch({
+        cursorState: "more_available",
+        dispatched: true,
+        metadata: { creditsUsedMilli: null },
+        nextCursor: "next-cursor",
+        outcome: "accepted",
+        profiles: [acceptedProfile],
+        totalCount: 250,
+      });
+
+      await runSourcingScanPage(
+        port,
+        search,
+        ids.job,
+        3,
+        clock,
+        undefined,
+        companyFacts,
+      );
+
+      expect(companyFacts.provider.searchByIds).not.toHaveBeenCalled();
+      expect(port.recordCompanyCreditsUsed).not.toHaveBeenCalled();
+    });
+
+    it("still fetches when the remaining headroom covers the worst case", async () => {
+      const companyFacts = fakeCompanyFacts();
+      const port = persistedPagePort({
+        ...companyFactsPageClaim,
+        remainingCreditMilli: 1_030,
+      });
+      const search = fakeSearch({
+        cursorState: "more_available",
+        dispatched: true,
+        metadata: { creditsUsedMilli: 1_000 },
+        nextCursor: "next-cursor",
+        outcome: "accepted",
+        profiles: [acceptedProfile],
+        totalCount: 250,
+      });
+
+      await runSourcingScanPage(
+        port,
+        search,
+        ids.job,
+        3,
+        clock,
+        undefined,
+        companyFacts,
+      );
+
+      expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+      expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith(
+        expect.objectContaining({ companyCreditsUsedMilli: 30 }),
+      );
     });
 
     it("makes zero company-facts calls for a spec with no definition or employer_growth preference", async () => {

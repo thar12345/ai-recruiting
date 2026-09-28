@@ -100,6 +100,11 @@ export type SourcingRunScanCompanyFactsPorts = Readonly<{
  * search call and persistence. */
 const companyFactsDeadlineMilliseconds = 120_000;
 
+/** What a page's people search is assumed to cost when the provider never
+ * reported it: 0.03 credits per result, the same conservative price the
+ * claim's `credit_cap` stop puts on an unreported page. */
+const unreportedSearchMilliPerResult = 30;
+
 /**
  * Whether this spec's requirements or ranking need the company-facts cache
  * at all -- a scan with neither an `employer_definition` requirement nor an
@@ -158,6 +163,12 @@ export type ClaimSourcingScanPagePortResult =
       /** S5a (PRO-303): the run's pinned compile date. Null for a run from
        * before this migration -- `runSourcingScanPage` falls back to today. */
       poolAsOfDate: string | null;
+      /** S7 (PRO-306): the run's credit-cap headroom, in milli-credits,
+       * before this page's own people search -- cap minus people-search
+       * spend, company-facts spend and the price of every persisted page
+       * whose cost was never reported. `runSourcingScanPage` subtracts this
+       * page's search cost from it to budget company-facts spend. */
+      remainingCreditMilli: number;
     }>;
 
 export type MarkSourcingScanPageDispatchedPortResult = Readonly<{
@@ -499,6 +510,16 @@ export async function runSourcingScanPage(
   // caller that wired no company-facts ports (the legacy `execute-sourcing-
   // run-v1` path never does), makes zero company-facts calls.
   let companyFactsView: ReadonlyMap<number, CompanyFactsView> | undefined;
+  // S7 (PRO-306): company-facts spend may never carry the run past its
+  // credit cap. The claim reports the headroom before this page's search;
+  // this page's own search cost comes off it, whatever the provider said or
+  // failed to say.
+  const companyFactsBudgetMilli = Math.max(
+    0,
+    claim.remainingCreditMilli -
+      (searchOutcome.metadata.creditsUsedMilli ??
+        claim.pageSize * unreportedSearchMilliPerResult),
+  );
   if (
     companyFacts !== undefined &&
     sourcingChecklistSpecNeedsCompanyFacts(parsedSpec)
@@ -509,6 +530,7 @@ export async function runSourcingScanPage(
       value: asOfDateUtc,
     });
     const ensured = await ensureCompanyFacts({
+      budgetMilli: companyFactsBudgetMilli,
       claimToken: claim.claimToken,
       clock: companyFacts.clock,
       companyIds,

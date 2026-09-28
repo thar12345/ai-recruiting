@@ -720,6 +720,7 @@ describe("claimSourcingScanPage", () => {
         runId: ids.run,
         specJson: { kind: "checklist" },
         poolAsOfDate: null,
+        remainingCreditMilli: 27000,
         stopReason: null,
       },
     ]);
@@ -729,7 +730,37 @@ describe("claimSourcingScanPage", () => {
     expect(result.pageId).toBe(pageId);
     expect(result.pageOrdinal).toBe(1);
     expect(result.cursorIn).toBeNull();
+    expect(result.remainingCreditMilli).toBe(27000);
   });
+
+  it.each([null, -1, 1.5, "27000"])(
+    "refuses a page claim whose remaining budget is %s",
+    async (remainingCreditMilli) => {
+      const { port } = repository([
+        {
+          claimToken: ids.claim,
+          companyId: ids.company,
+          cursorIn: null,
+          jobId: ids.job,
+          leaseExpiresAt: new Date("2026-09-26T00:03:00.000Z"),
+          nextEligibleAt: null,
+          outcome: "page",
+          pageId,
+          pageOrdinal: 1,
+          pageSize: 100,
+          roleId: ids.role,
+          runId: ids.run,
+          specJson: { kind: "checklist" },
+          poolAsOfDate: null,
+          remainingCreditMilli,
+          stopReason: null,
+        },
+      ]);
+      await expect(port.claimSourcingScanPage(ids.job, 1)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    },
+  );
 
   it("maps a waiting row without exposing a page", async () => {
     const { port } = repository([
@@ -748,6 +779,7 @@ describe("claimSourcingScanPage", () => {
         runId: ids.run,
         specJson: null,
         poolAsOfDate: null,
+        remainingCreditMilli: null,
         stopReason: null,
       },
     ]);
@@ -775,6 +807,7 @@ describe("claimSourcingScanPage", () => {
         runId: ids.run,
         specJson: null,
         poolAsOfDate: null,
+        remainingCreditMilli: null,
         stopReason: "target_reached",
       },
     ]);
@@ -805,6 +838,7 @@ describe("claimSourcingScanPage", () => {
         runId: null,
         specJson: null,
         poolAsOfDate: null,
+        remainingCreditMilli: null,
         stopReason: null,
       },
     ]);

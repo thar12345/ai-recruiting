@@ -974,6 +974,7 @@ const scanClaimKeys = [
   "stopReason",
   "nextEligibleAt",
   "poolAsOfDate",
+  "remainingCreditMilli",
 ] as const;
 
 const poolAsOfDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
@@ -1062,7 +1063,10 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
     !isRecord(row.specJson) ||
     (row.poolAsOfDate !== null &&
       (typeof row.poolAsOfDate !== "string" ||
-        !poolAsOfDatePattern.test(row.poolAsOfDate)))
+        !poolAsOfDatePattern.test(row.poolAsOfDate))) ||
+    typeof row.remainingCreditMilli !== "number" ||
+    !Number.isSafeInteger(row.remainingCreditMilli) ||
+    row.remainingCreditMilli < 0
   ) {
     throw new Error("Invalid sourcing scan page claim result.");
   }
@@ -1076,6 +1080,7 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
     pageOrdinal: row.pageOrdinal,
     pageSize: row.pageSize,
     poolAsOfDate: row.poolAsOfDate as string | null,
+    remainingCreditMilli: row.remainingCreditMilli,
     roleId,
     runId,
     specJson: row.specJson,
@@ -1196,6 +1201,7 @@ function mapChecklistRescoreClaim(
     outcome: "claimed" as const,
     parentRunId,
     poolAsOfDate: row.poolAsOfDate as string | null,
+    remainingCreditMilli: row.remainingCreditMilli,
     roleId,
     runId,
     specJson: row.specJson,
@@ -1711,7 +1717,8 @@ export function createSourcingRunRepository(
             spec_json as "specJson", claim_token as "claimToken",
             lease_expires_at as "leaseExpiresAt", stop_reason as "stopReason",
             next_eligible_at as "nextEligibleAt",
-            pool_as_of_date::pg_catalog.text as "poolAsOfDate"
+            pool_as_of_date::pg_catalog.text as "poolAsOfDate",
+            remaining_credit_milli as "remainingCreditMilli"
           from private.claim_sourcing_run_page(
             ${canonicalJobId}::pg_catalog.uuid,
             ${pageOrdinal}::pg_catalog.int4

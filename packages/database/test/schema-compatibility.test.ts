@@ -114,10 +114,16 @@ describe("schema compatibility", () => {
     // head raise to the combined head; the two prompt-only migrations that
     // follow (20260930010000, 20260930020000) carry the head further with no
     // additional schema shape change.
-    expect(MAX_SCHEMA_REVISION).toBe("20260930020000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260930020000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260930020000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260930020000");
+    //
+    // S7 (PRO-306, 20261001000000) drops and recreates
+    // `claim_sourcing_run_page` again (a new `remaining_credit_milli` output
+    // column the worker's scan adapter requires exactly), so the worker floor
+    // and the head raise to it; both runtime floors follow the head, as every
+    // sourcing revision has.
+    expect(MAX_SCHEMA_REVISION).toBe("20261001000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261001000000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261001000000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261001000000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

@@ -505,6 +505,16 @@ export type CompanyFactsClockPort = Readonly<{
 }>;
 
 export type EnsureCompanyFactsOptions = Readonly<{
+  /**
+   * S7 (PRO-306): the most this call may spend, in milli-credits. Each
+   * provider batch is admitted only at its worst-case price
+   * (`snapshotWorstCaseMilliPerCompany` / `historyWorstCaseMilliPerCompany`),
+   * trimmed to what is still affordable, and the phase stops when not even
+   * one company fits -- the unfetched companies stay unverified, which the
+   * evaluator bands honestly as Near-miss or Hidden. Omitted means
+   * unbounded, the pre-S7 behaviour.
+   */
+  budgetMilli?: number;
   claimToken: string;
   clock: CompanyFactsClockPort;
   companyIds: readonly number[];
@@ -525,12 +535,20 @@ export type EnsureCompanyFactsOptions = Readonly<{
 }>;
 
 export type EnsureCompanyFactsResult = Readonly<{
+  /** True when the budget trimmed or skipped at least one company that
+   * would otherwise have been fetched. */
+  budgetExhausted: boolean;
   companyCreditsUsedMilli: number;
   facts: ReadonlyMap<number, CompanyFactsView>;
   historyCalls: number;
   snapshotCalls: number;
   timedOut: boolean;
 }>;
+
+/** Worst-case milli-credits one company can cost: a by-id snapshot is 0.03
+ * credits (plan §12), a headcount and funding history 2 credits. */
+export const snapshotWorstCaseMilliPerCompany = 30;
+export const historyWorstCaseMilliPerCompany = 2_000;
 
 const defaultSnapshotBatchSize = 15;
 const defaultHistoryBatchSize = 10;
@@ -563,19 +581,51 @@ async function runAdmittedBatches(
   clock: CompanyFactsClockPort,
   deadline: Date,
   dispatch: (batch: readonly number[]) => Promise<number | null>,
+  budget?: Readonly<{ perCompanyMilli: number; remainingMilli: number }>,
 ): Promise<
-  Readonly<{ calls: number; creditsUsedMilli: number; timedOut: boolean }>
+  Readonly<{
+    budgetExhausted: boolean;
+    /** What the budget was charged: the provider's reported spend, or the
+     * worst case for a batch whose spend it never reported. */
+    chargedMilli: number;
+    calls: number;
+    creditsUsedMilli: number;
+    timedOut: boolean;
+  }>
 > {
   let calls = 0;
   let creditsUsedMilli = 0;
-  for (const batch of batches) {
+  let chargedMilli = 0;
+  let budgetExhausted = false;
+  const result = (timedOut: boolean) => ({
+    budgetExhausted,
+    calls,
+    chargedMilli,
+    creditsUsedMilli,
+    timedOut,
+  });
+  for (const fullBatch of batches) {
     if (clock.now().getTime() >= deadline.getTime()) {
-      return { calls, creditsUsedMilli, timedOut: true };
+      return result(true);
+    }
+    let batch = fullBatch;
+    if (budget !== undefined) {
+      const affordable = Math.floor(
+        Math.max(0, budget.remainingMilli - chargedMilli) /
+          budget.perCompanyMilli,
+      );
+      if (affordable <= 0) {
+        return { ...result(false), budgetExhausted: true };
+      }
+      if (batch.length > affordable) {
+        batch = batch.slice(0, affordable);
+        budgetExhausted = true;
+      }
     }
     let admitted = false;
     while (!admitted) {
       if (clock.now().getTime() >= deadline.getTime()) {
-        return { calls, creditsUsedMilli, timedOut: true };
+        return result(true);
       }
       const admission = await store.admit(endpoint);
       if (admission.outcome === "admitted") {
@@ -586,7 +636,7 @@ async function runAdmittedBatches(
         admission.outcome === "credits_exhausted" ||
         admission.outcome === "not_entitled"
       ) {
-        return { calls, creditsUsedMilli, timedOut: false };
+        return result(false);
       }
       const waitMs = Math.min(
         maximumAdmitWaitMilliseconds,
@@ -600,8 +650,11 @@ async function runAdmittedBatches(
     const spentMilli = await dispatch(batch);
     calls += 1;
     if (spentMilli !== null) creditsUsedMilli += spentMilli;
+    if (budget !== undefined) {
+      chargedMilli += spentMilli ?? batch.length * budget.perCompanyMilli;
+    }
   }
-  return { calls, creditsUsedMilli, timedOut: false };
+  return result(false);
 }
 
 /**
@@ -618,6 +671,7 @@ export async function ensureCompanyFacts(
   options: EnsureCompanyFactsOptions,
 ): Promise<EnsureCompanyFactsResult> {
   const {
+    budgetMilli,
     claimToken,
     clock,
     companyIds,
@@ -635,6 +689,8 @@ export async function ensureCompanyFacts(
   let snapshotCalls = 0;
   let historyCalls = 0;
   let companyCreditsUsedMilli = 0;
+  let budgetExhausted = false;
+  let budgetChargedMilli = 0;
   let timedOut = false;
 
   if (companyIds.length > 0) {
@@ -675,9 +731,17 @@ export async function ensureCompanyFacts(
           }
           return response.creditsUsedMilli;
         },
+        budgetMilli === undefined
+          ? undefined
+          : {
+              perCompanyMilli: snapshotWorstCaseMilliPerCompany,
+              remainingMilli: budgetMilli,
+            },
       );
       snapshotCalls = phase1.calls;
       companyCreditsUsedMilli += phase1.creditsUsedMilli;
+      budgetChargedMilli += phase1.chargedMilli;
+      budgetExhausted = phase1.budgetExhausted;
       timedOut = phase1.timedOut;
     }
   }
@@ -685,7 +749,19 @@ export async function ensureCompanyFacts(
   let facts = await store.loadCompanyFacts(companyIds);
 
   if (!timedOut && clock.now().getTime() < deadline.getTime()) {
-    const needed = planHistory(facts).slice(0, historyPageCap);
+    const planned = planHistory(facts).slice(0, historyPageCap);
+    // History is the expensive phase, and reserving stamps the run's own
+    // 100-company history budget, so trim what is affordable *before*
+    // reserving rather than reserve companies that will never be fetched.
+    const historyAffordable =
+      budgetMilli === undefined
+        ? planned.length
+        : Math.floor(
+            Math.max(0, budgetMilli - budgetChargedMilli) /
+              historyWorstCaseMilliPerCompany,
+          );
+    const needed = planned.slice(0, historyAffordable);
+    if (needed.length < planned.length) budgetExhausted = true;
     if (needed.length > 0) {
       const reservations = await store.reserveHistory({
         claimToken,
@@ -720,9 +796,16 @@ export async function ensureCompanyFacts(
             }
             return response.creditsUsedMilli;
           },
+          budgetMilli === undefined
+            ? undefined
+            : {
+                perCompanyMilli: historyWorstCaseMilliPerCompany,
+                remainingMilli: budgetMilli - budgetChargedMilli,
+              },
         );
         historyCalls = phase2.calls;
         companyCreditsUsedMilli += phase2.creditsUsedMilli;
+        budgetExhausted = budgetExhausted || phase2.budgetExhausted;
         timedOut = timedOut || phase2.timedOut;
       }
       facts = await store.loadCompanyFacts(companyIds);
@@ -730,6 +813,7 @@ export async function ensureCompanyFacts(
   }
 
   return Object.freeze({
+    budgetExhausted,
     companyCreditsUsedMilli,
     facts,
     historyCalls,

@@ -6,7 +6,7 @@
 -- stop reasons (page cap, credit cap).
 begin;
 
-select plan(49);
+select plan(54);
 
 select ok(
   exists (
@@ -246,7 +246,8 @@ select is(
 -- ---------------------------------------------------------------------------
 
 select outcome, job_id, run_id, role_id, company_id, page_id, page_ordinal,
-  page_size, coalesce(cursor_in, '<null>') as cursor_in_display, claim_token
+  page_size, coalesce(cursor_in, '<null>') as cursor_in_display, claim_token,
+  remaining_credit_milli
 from private.claim_sourcing_run_page(:'request_job_id'::uuid, 1)
 \gset page1_
 
@@ -255,6 +256,11 @@ select is(
     || :'page1_page_size'::text || ':' || :'page1_cursor_in_display'::text,
   'page:1:100:<null>',
   'the first page claim returns ordinal 1, page size 100 and no cursor'
+);
+
+select is(
+  :'page1_remaining_credit_milli'::integer, 30000,
+  'S7: the first page claim returns the whole credit cap as its remaining budget'
 );
 
 select is(
@@ -296,7 +302,7 @@ select is(
 
 -- Re-claiming the same ordinal while still claimed rotates the token and
 -- returns the same page (resume: a crash between claim and dispatch).
-select outcome, page_id, claim_token
+select outcome, page_id, claim_token, remaining_credit_milli
 from private.claim_sourcing_run_page(:'request_job_id'::uuid, 1)
 \gset page1_resume_
 
@@ -309,6 +315,11 @@ select is(
 select isnt(
   :'page1_resume_claim_token'::text, :'page1_claim_token'::text,
   'resuming a claimed page rotates the job claim token'
+);
+
+select is(
+  :'page1_resume_remaining_credit_milli'::integer, 30000,
+  'S7: resuming a claimed page returns the same remaining budget'
 );
 
 -- ---------------------------------------------------------------------------
@@ -724,6 +735,87 @@ select is(
   (:'company_credit_workspace_latest_run_json'::jsonb ->> 'companyCreditsUsedMilli'),
   '60000',
   'load_sourcing_workspace exposes the run''s accumulated company-facts credit spend'
+);
+
+-- ---------------------------------------------------------------------------
+-- S7 (PRO-306): a page claim returns the credit-cap headroom before that
+-- page's own people search, net of people-search spend, company-facts spend
+-- and the conservative price of every persisted page whose cost the provider
+-- never reported -- the same arithmetic the credit_cap stop uses -- so the
+-- worker can budget company-facts spend without overshooting the cap.
+-- ---------------------------------------------------------------------------
+
+select outcome, run_id, job_id
+from private.request_sourcing_run(
+  '00000000-0000-4000-8000-000000017602', '00000000-0000-4000-8000-000000017601',
+  '00000000-0000-4000-8000-000000017604', '00000000-0000-4000-8000-000000017608',
+  0, 100, null, 'r-scan-remaining-budget', pg_catalog.gen_random_uuid(),
+  200, 40000
+) \gset budget_request_
+
+update app.sourcing_runs
+set status = 'running'::app.run_status, started_at = pg_catalog.transaction_timestamp(),
+  credits_used_milli = 3000, company_credits_used_milli = 5000
+where id = :'budget_request_run_id'::uuid;
+
+update app.job_runs
+set status = 'processing'::app.work_status,
+  started_at = pg_catalog.transaction_timestamp(),
+  claim_token = pg_catalog.gen_random_uuid(),
+  lease_expires_at = pg_catalog.transaction_timestamp() + interval '180 seconds'
+where id = :'budget_request_job_id'::uuid;
+
+insert into app.sourcing_run_pages (
+  sourcing_run_id, page_ordinal, status, settled_at, returned_count,
+  credits_used_milli, company_credits_used_milli, cursor_out, cursor_state
+) values
+  (:'budget_request_run_id'::uuid, 1, 'persisted',
+   pg_catalog.transaction_timestamp(), 100, 3000, 5000, 'cursor-1', 'more_available'),
+  (:'budget_request_run_id'::uuid, 2, 'persisted',
+   pg_catalog.transaction_timestamp(), 100, null, 0, 'cursor-2', 'more_available');
+
+update app.crust_token_rate_gate
+set next_allowed_at = '-infinity', cooldown_until = null
+where singleton;
+
+select outcome, remaining_credit_milli
+from private.claim_sourcing_run_page(:'budget_request_job_id'::uuid, 3)
+\gset budget_claim_
+
+select is(
+  :'budget_claim_outcome'::text || ':' || :'budget_claim_remaining_credit_milli'::text,
+  'page:29000',
+  'S7: the remaining budget is the 40000 cap less 3000 people-search, 5000 company-facts and one unreported page priced at 3000'
+);
+
+update app.sourcing_runs
+set company_credits_used_milli = 36500
+where id = :'budget_request_run_id'::uuid;
+
+-- The claimed third page is still resumable; re-claiming it after the
+-- company-facts spend grew reads the smaller headroom, clamped at zero.
+select outcome, remaining_credit_milli
+from private.claim_sourcing_run_page(:'budget_request_job_id'::uuid, 3)
+\gset budget_resume_
+
+select is(
+  :'budget_resume_outcome'::text || ':' || :'budget_resume_remaining_credit_milli'::text,
+  'page:0',
+  'S7: a resumed page claim reads the current headroom, clamped at zero rather than negative'
+);
+
+update app.job_runs
+set lease_expires_at = pg_catalog.transaction_timestamp() - interval '1 second'
+where id = :'budget_request_job_id'::uuid;
+
+select outcome
+from private.dead_letter_sourcing_scan(
+  :'budget_request_job_id'::uuid, 'provider_rate_limited'
+) \gset budget_dead_letter_
+
+select is(
+  :'budget_dead_letter_outcome'::text, 'dead_lettered',
+  'S7: the budget scenario''s run is dead-lettered to free the Role for the next scenario'
 );
 
 -- ---------------------------------------------------------------------------
