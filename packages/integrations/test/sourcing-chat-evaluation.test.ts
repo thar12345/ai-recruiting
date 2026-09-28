@@ -6,6 +6,11 @@ import {
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
+  type CompanyFactsAdmitOutcome,
+  type CompanyFactsProviderPort,
+  type CompanyFactsReserveOutcome,
+  type CompanyFactsView,
+  type CompanySnapshotWrite,
   type CompleteSourcingChatTurnCommand,
   type SourcingChatTurnClaim,
   type SourcingChatTurnPort,
@@ -17,6 +22,7 @@ import {
   type SourcingPeoplePreviewOutcome,
   type SourcingPeoplePreviewPort,
   type SourcingResolvePort,
+  type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -217,6 +223,50 @@ const fixtureSchema = z.strictObject({
                 z.strictObject({ urls: z.array(z.string().min(1)) }),
               ),
             }),
+            // S4 (PRO-304): one `estimate_checklist` round -- a single,
+            // bounded paid people sample plus (only when the spec needs it) a
+            // trimmed company-facts fetch, replayed through the real
+            // `estimateOneCall`/`runSourcingChecklistEstimate` pipeline over
+            // fake preview/company-facts ports the test itself builds so the
+            // real checklist evaluator produces this exact recorded result --
+            // unlike every tool above, `results[0]` is never a canned port
+            // answer, since the port never speaks in these terms.
+            z.strictObject({
+              tool: z.literal("estimate_checklist"),
+              calls: z.array(z.strictObject({ spec: z.unknown() })),
+              results: z.array(
+                z.strictObject({
+                  sampleSize: z.number().int().min(0),
+                  matchCount: z.number().int().min(0),
+                  nearMissCount: z.number().int().min(0),
+                  totalCount: z.number().int().min(0).nullable(),
+                  totalCountRelation: z.string().min(1).nullable(),
+                  scannedCount: z.number().int().min(0),
+                  peopleCreditsMilli: z.number().int().min(0),
+                  companyCreditsMilli: z.number().int().min(0),
+                  companyFacts: z.strictObject({
+                    cached: z.number().int().min(0),
+                    fetched: z.number().int().min(0),
+                    needed: z.number().int().min(0),
+                    unfetched: z.number().int().min(0),
+                  }),
+                  requirementPassCounts: z.array(
+                    z.strictObject({
+                      id: z.string().min(1),
+                      passedCount: z.number().int().min(0),
+                    }),
+                  ),
+                  projection: z
+                    .strictObject({
+                      creditsMilli: z.number().int().min(0),
+                      exceedsPageCap: z.boolean(),
+                      pages: z.number().int().min(1),
+                      requestedMatchCount: z.number().int().min(1),
+                    })
+                    .nullable(),
+                }),
+              ),
+            }),
           ]),
         )
         .optional(),
@@ -224,6 +274,27 @@ const fixtureSchema = z.strictObject({
         assumptions: z.array(z.string()),
         reply: z.string().min(1),
         spec: z.unknown().nullable(),
+        // S4 (PRO-304): up to three clarifying questions a null-spec turn
+        // asks instead of guessing. Omitted (not merely `null`) on every
+        // case authored before S4, since `senderFor` already defaults a
+        // missing `questions` to `null` before this fixture's own value (if
+        // any) overrides it.
+        questions: z
+          .array(
+            z.strictObject({
+              id: z.string().min(1),
+              prompt: z.string().min(1),
+              options: z.array(
+                z.strictObject({
+                  id: z.string().min(1),
+                  label: z.string().min(1),
+                }),
+              ),
+              defaultOptionId: z.string().min(1),
+            }),
+          )
+          .max(3)
+          .optional(),
       }),
     }),
   ),
@@ -360,6 +431,10 @@ type WebSearchRound = Extract<
   NonNullable<EvaluationCase["recordedToolRounds"]>[number],
   { tool: "web_search" }
 >;
+type EstimateRound = Extract<
+  NonNullable<EvaluationCase["recordedToolRounds"]>[number],
+  { tool: "estimate_checklist" }
+>;
 type FunctionToolRound = Exclude<
   NonNullable<EvaluationCase["recordedToolRounds"]>[number],
   WebSearchRound
@@ -391,6 +466,14 @@ function functionCallItemsFor(round: FunctionToolRound, roundNumber: number) {
   if (round.tool === "explore_values") {
     return round.calls.map((call, index) => ({
       arguments: JSON.stringify({ field: call.field, query: call.query }),
+      call_id: `eval-round-${roundNumber}-call-${index}`,
+      name: round.tool,
+      type: "function_call" as const,
+    }));
+  }
+  if (round.tool === "estimate_checklist") {
+    return round.calls.map((call, index) => ({
+      arguments: JSON.stringify({ spec: call.spec }),
       call_id: `eval-round-${roundNumber}-call-${index}`,
       name: round.tool,
       type: "function_call" as const,
@@ -552,23 +635,237 @@ function previewPortFor(testCase: EvaluationCase): SourcingPeoplePreviewPort {
     (round): round is PreviewRound => round.tool === "preview_people",
   );
   const queue = rounds.flatMap((round) => round.results);
-  if (queue.length === 0) return unavailableSourcingPeoplePreview;
-  let index = 0;
+  if (queue.length > 0) {
+    let index = 0;
+    return Object.freeze({
+      provider: "crust" as const,
+      previewPeople: async (): Promise<SourcingPeoplePreviewOutcome> => {
+        const result = queue[index]!;
+        index += 1;
+        return Object.freeze({
+          creditsUsedMilli: null,
+          dispatched: true as const,
+          outcome: "accepted" as const,
+          profiles: Object.freeze(result.profiles),
+          remarks: Object.freeze(result.remarks),
+          totalCount: result.matchCount,
+          totalCountRelation: result.matchCountRelation,
+        });
+      },
+    });
+  }
+  // S4 (PRO-304): `estimate_checklist` samples through this exact same port
+  // (there is no separate "estimate" port), so a case recording only an
+  // estimate round -- never an explicit `preview_people` tool call -- still
+  // needs a working preview answer for the real
+  // `runSourcingChecklistEstimate` pipeline to sample and evaluate. Unlike
+  // the queue above, the fixture's own `estimate_checklist` round carries no
+  // raw profiles (only the aggregate result its real evaluator run must
+  // reproduce), so this fixed synthetic sample is test-authored, not
+  // recorded.
+  const hasEstimateRound = (testCase.recordedToolRounds ?? []).some(
+    (round): round is EstimateRound => round.tool === "estimate_checklist",
+  );
+  if (!hasEstimateRound) return unavailableSourcingPeoplePreview;
   return Object.freeze({
     provider: "crust" as const,
-    previewPeople: async (): Promise<SourcingPeoplePreviewOutcome> => {
-      const result = queue[index]!;
-      index += 1;
-      return Object.freeze({
+    previewPeople: async (): Promise<SourcingPeoplePreviewOutcome> =>
+      Object.freeze({
         creditsUsedMilli: null,
         dispatched: true as const,
         outcome: "accepted" as const,
-        profiles: Object.freeze(result.profiles),
-        remarks: Object.freeze(result.remarks),
-        totalCount: result.matchCount,
-        totalCountRelation: result.matchCountRelation,
-      });
+        profiles: estimateSampleProfiles,
+        remarks: Object.freeze([]),
+        totalCount: estimateSampleProfiles.length,
+        totalCountRelation: null,
+      }),
+  });
+}
+
+/**
+ * S4 (PRO-304): the fixed synthetic 100-person-sample stand-in for
+ * `estimate_checklist`'s own `preview_people`-style dispatch. Every profile
+ * shares one current employer (`estimateSampleCompanyId`) so the fake
+ * company-facts provider below needs only one distinct id; each carries a
+ * different tenure at that employer so the real checklist evaluator
+ * (`evaluateSourcingChecklist`) produces two Match rows, one Near-miss row
+ * (three months past a 48-month cap widened by the rule's own default
+ * twelve-month allowance to 60, comfortably above the 0.5 near-miss floor)
+ * and one Hidden row (thirty-two months past that same cap, comfortably at
+ * zero closeness) against a `company_tenure_months` requirement, while a
+ * `growthPctTwelveMonthToday` of 25 clears every profile's
+ * `employer_definition` floor of 20.
+ */
+const estimateSampleCompanyId = 8_100_001;
+
+function estimateSampleProfile(
+  index: number,
+  startDateIso: string,
+): Readonly<Record<string, unknown>> {
+  return Object.freeze({
+    basic_profile: Object.freeze({
+      current_title: "Software Engineer",
+      headline: "Software Engineer @ Estimate Sample Co",
+      location: "San Francisco, CA",
+      name: `Synthetic Estimate Sample ${index}`,
+    }),
+    crustdata_person_id: `crust-synthetic-eval-estimate-${index}`,
+    education: Object.freeze({ schools: Object.freeze([]) }),
+    experience: Object.freeze({
+      employment_details: Object.freeze({
+        current: Object.freeze([
+          Object.freeze({
+            crustdata_company_id: estimateSampleCompanyId,
+            name: "Estimate Sample Co",
+            start_date: startDateIso,
+            title: "Software Engineer",
+          }),
+        ]),
+        past: Object.freeze([]),
+      }),
+    }),
+    professional_network: Object.freeze({ profile_picture_permalink: null }),
+    social_handles: Object.freeze({
+      professional_network_identifier: Object.freeze({
+        profile_url: `https://www.linkedin.com/in/synthetic-estimate-sample-${index}`,
+      }),
+    }),
+  });
+}
+
+const estimateSampleProfiles = Object.freeze([
+  estimateSampleProfile(1, "2025-01-15T00:00:00Z"), // ~20mo: Match
+  estimateSampleProfile(2, "2025-11-15T00:00:00Z"), // ~10mo: Match
+  estimateSampleProfile(3, "2022-06-15T00:00:00Z"), // ~51mo: Near-miss
+  estimateSampleProfile(4, "2020-01-15T00:00:00Z"), // ~80mo: Hidden
+]);
+
+/**
+ * S4 (PRO-304): the in-memory `CompanyFactsStorePort` surface
+ * `estimate_checklist` needs -- history is never reserved or recorded (the
+ * estimate only ever prices a snapshot), and every id this test asks for
+ * starts unreserved, so `reserveSnapshots` always answers `reserve` and the
+ * one fake provider call below always fires exactly once per distinct id.
+ */
+class InMemoryCompanyFactsStore {
+  private readonly facts = new Map<number, CompanyFactsView>();
+
+  async admitCompanyFactFetch(): Promise<CompanyFactsAdmitOutcome> {
+    return Object.freeze({ outcome: "admitted" as const });
+  }
+
+  async loadCompanyFacts(
+    companyIds: readonly number[],
+  ): Promise<ReadonlyMap<number, CompanyFactsView>> {
+    const result = new Map<number, CompanyFactsView>();
+    for (const id of companyIds) {
+      const existing = this.facts.get(id);
+      if (existing !== undefined) result.set(id, existing);
+    }
+    return result;
+  }
+
+  async recordHistory(): Promise<void> {
+    throw new Error("The estimate never records company history.");
+  }
+
+  async recordSnapshots(params: {
+    snapshots: readonly CompanySnapshotWrite[];
+  }): Promise<void> {
+    for (const snapshot of params.snapshots) {
+      this.facts.set(
+        snapshot.providerCompanyId,
+        Object.freeze({
+          acquisitionStatus: snapshot.acquisitionStatus,
+          growthPctTwelveMonthToday: snapshot.growthPctTwelveMonthToday,
+          history: Object.freeze([]),
+          historyStatus: "none" as const,
+          ipoOn: snapshot.ipoOn,
+          providerCompanyId: snapshot.providerCompanyId,
+          snapshotObservedAt: clock.now().toISOString(),
+          totalInvestmentUsd: snapshot.totalInvestmentUsd,
+          yearFounded: snapshot.yearFounded,
+        }),
+      );
+    }
+  }
+
+  async reserveHistory(): Promise<
+    ReadonlyMap<number, CompanyFactsReserveOutcome>
+  > {
+    throw new Error("The estimate never reserves company history.");
+  }
+
+  async reserveSnapshots(params: {
+    companyIds: readonly number[];
+  }): Promise<ReadonlyMap<number, CompanyFactsReserveOutcome>> {
+    const result = new Map<number, CompanyFactsReserveOutcome>();
+    for (const id of params.companyIds) {
+      result.set(id, this.facts.has(id) ? "fresh" : "reserve");
+    }
+    return result;
+  }
+}
+
+/** S4 (PRO-304): `null` (the executor's own "not offered" sentinel for this
+ * bundle) for every case but an `estimate_checklist` one, following
+ * `previewPortFor`'s own "no recorded rounds" convention. */
+function estimateCompanyFactsPortsFor(
+  testCase: EvaluationCase,
+): SourcingRunScanCompanyFactsPorts | null {
+  const hasEstimateRound = (testCase.recordedToolRounds ?? []).some(
+    (round): round is EstimateRound => round.tool === "estimate_checklist",
+  );
+  if (!hasEstimateRound) return null;
+  const store = new InMemoryCompanyFactsStore();
+  const provider: CompanyFactsProviderPort = Object.freeze({
+    enrich: async (): Promise<never> => {
+      throw new Error("The estimate must never request company history.");
     },
+    searchByIds: async (companyIds: readonly number[]) =>
+      Object.freeze({
+        creditsUsedMilli: companyIds.length * 30,
+        results: Object.freeze(
+          companyIds.map((id) =>
+            Object.freeze({
+              acquisitionStatus: null,
+              growthPctTwelveMonthToday: 25,
+              ipoOn: null,
+              providerCompanyId: id,
+              totalInvestmentUsd: 30_000_000,
+              yearFounded: 2015,
+            }),
+          ),
+        ),
+      }),
+  });
+  return Object.freeze({
+    clock: Object.freeze({ now: clock.now, sleep: async () => undefined }),
+    provider,
+    store: Object.freeze({
+      // These three are never called for this test's specs (no history is
+      // ever reserved or recorded, and admission always succeeds), so the
+      // class above declares them with no parameters at all rather than
+      // named-but-unused ones.
+      admitCompanyFactFetch: () => store.admitCompanyFactFetch(),
+      recordHistory: () => store.recordHistory(),
+      reserveHistory: () => store.reserveHistory(),
+      loadCompanyFacts: (
+        ...arguments_: Parameters<
+          SourcingRunScanCompanyFactsPorts["store"]["loadCompanyFacts"]
+        >
+      ) => store.loadCompanyFacts(...arguments_),
+      recordSnapshots: (
+        ...arguments_: Parameters<
+          SourcingRunScanCompanyFactsPorts["store"]["recordSnapshots"]
+        >
+      ) => store.recordSnapshots(...arguments_),
+      reserveSnapshots: (
+        ...arguments_: Parameters<
+          SourcingRunScanCompanyFactsPorts["store"]["reserveSnapshots"]
+        >
+      ) => store.reserveSnapshots(...arguments_),
+    }),
   });
 }
 
@@ -664,7 +961,7 @@ async function runCase(testCase: EvaluationCase) {
     port,
     agent,
     {
-      companyFacts: null,
+      companyFacts: estimateCompanyFactsPortsFor(testCase),
       explore: explorePortFor(testCase),
       findCompanies: findCompaniesPortFor(testCase),
       preview: previewPortFor(testCase),
@@ -713,7 +1010,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(recorded.recording.cases).toHaveLength(fixture.cases.length);
   });
 
-  it("covers exactly the reviewed thirty-two cases", () => {
+  it("covers exactly the reviewed thirty-six cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -747,6 +1044,10 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       "sdr_high_growth_or_named_employer",
       "well_funded_definition_no_growth_floor",
       "measure_growth_now_followup",
+      "sf_startup_tenure_questions",
+      "growth_window_assumed_not_asked",
+      "sf_startup_answered_with_estimate",
+      "title_family_explored",
     ]);
   });
 
@@ -896,7 +1197,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       port,
       agent,
       {
-        companyFacts: null,
+        companyFacts: estimateCompanyFactsPortsFor(testCase),
         explore: explorePortFor(testCase),
         findCompanies: findCompaniesPortFor(testCase),
         preview: previewPortFor(testCase),
@@ -1665,6 +1966,120 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(spec.requirements).toEqual(
       (testCase.currentSpec as { requirements: readonly unknown[] })
         .requirements,
+    );
+  });
+
+  it("S4 (PRO-304): a genuinely ambiguous first turn asks three questions instead of guessing", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "sf_startup_tenure_questions",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("unchanged");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    expect(command.spec).toBeNull();
+    expect(command.questions).toHaveLength(3);
+    const questionIds = command.questions!.map((question) => question.id);
+    expect(questionIds).toEqual(["sf-radius", "growth-window", "tenure-cap"]);
+    for (const question of command.questions!) {
+      expect(
+        question.options.some(
+          (option) => option.id === question.defaultOptionId,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("S4 (PRO-304): an answer the recruiter could not know is assumed rather than added as a fourth question", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "growth_window_assumed_not_asked",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("unchanged");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    expect(command.spec).toBeNull();
+    expect(command.questions).toHaveLength(2);
+    expect(command.assumptions).toContain(
+      "Measured \"fast-growing\" as of today's growth rather than growth only while each person worked there, since a recruiter's message has no way to specify that per-employee historical window.",
+    );
+    expect(
+      command.questions!.some((question) => question.id === "growth-window"),
+    ).toBe(false);
+  });
+
+  it("S4 (PRO-304): answering the bundle estimates and persists a checklist with a derived tenure filter", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "sf_startup_answered_with_estimate",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    expect(command.estimate).not.toBeNull();
+    expect(command.estimate?.matchCount).toBe(2);
+    expect(command.estimate?.nearMissCount).toBe(1);
+    expect(command.estimate?.companyFacts).toEqual({
+      cached: 0,
+      fetched: 1,
+      needed: 1,
+      unfetched: 0,
+    });
+    const spec = command.spec as {
+      filters: readonly {
+        field: string;
+        max: number | null;
+        min: number | null;
+        origin?: string;
+        derived?: { fromRequirementIds: readonly string[] } | null;
+      }[];
+      requirements: readonly { id: string; origin?: string }[];
+    };
+    // The model itself never authors a `derived` filter (its own Structured
+    // Outputs schema has no such property) -- this one is
+    // `deriveSafeNarrowing`'s own recompute from the `company_tenure_months`
+    // requirement's max (48) widened by that rule's default twelve-month
+    // allowance to 60, never sent as a company-tenure minimum.
+    const derived = spec.filters.find(
+      (filter) => filter.field === "current_role_tenure_months",
+    );
+    expect(derived?.max).toBe(60);
+    expect(derived?.min).toBeNull();
+    expect(derived?.derived?.fromRequirementIds).toEqual(["not-too-long"]);
+    const locationFilter = spec.filters.find(
+      (filter) => filter.field === "person_city",
+    );
+    expect(locationFilter?.origin).toBe("chosen");
+    const tenureRequirement = spec.requirements.find(
+      (requirement) => requirement.id === "not-too-long",
+    );
+    expect(tenureRequirement?.origin).toBe("chosen");
+  });
+
+  it("S4 (PRO-304): explore_values on current_title widens a title family before it is filtered on", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "title_family_explored",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      filters: { field: string; values: readonly string[] }[];
+    };
+    expect(spec.filters).toContainEqual(
+      expect.objectContaining({
+        field: "current_title",
+        values: [
+          "Platform Engineer",
+          "Infrastructure Engineer",
+          "Site Reliability Engineer",
+        ],
+      }),
     );
   });
 });

@@ -2688,6 +2688,345 @@
           "sort": "stable"
         }
       }
+    },
+    {
+      "id": "sf_startup_tenure_questions",
+      "roleTitle": "Software Engineer",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "software engineers in SF who have worked at Robinhood, Palantir or other high-growth startups, vested some equity but not stuck too long",
+      "recordedOutput": {
+        "assumptions": [],
+        "reply": "A few quick questions before I set this up.",
+        "spec": null,
+        "questions": [
+          {
+            "id": "sf-radius",
+            "prompt": "Should \"SF\" cover the wider Bay Area, or just San Francisco city?",
+            "options": [
+              { "id": "bay-area", "label": "Bay Area (wider)" },
+              { "id": "sf-city", "label": "San Francisco city only" }
+            ],
+            "defaultOptionId": "bay-area"
+          },
+          {
+            "id": "growth-window",
+            "prompt": "Should \"high-growth\" be measured by each company's growth while that person worked there, or by the company's growth today?",
+            "options": [
+              { "id": "while-there", "label": "While they worked there" },
+              { "id": "today", "label": "Today" }
+            ],
+            "defaultOptionId": "while-there"
+          },
+          {
+            "id": "tenure-cap",
+            "prompt": "How long counts as \"stuck too long\" in one role?",
+            "options": [
+              { "id": "3-years", "label": "3 years" },
+              { "id": "4-years", "label": "4 years" },
+              { "id": "5-years", "label": "5 years" }
+            ],
+            "defaultOptionId": "4-years"
+          }
+        ]
+      }
+    },
+    {
+      "id": "growth_window_assumed_not_asked",
+      "roleTitle": "Software Engineer",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "engineers in the Bay Area who've worked at fast-growing startups, ideally not job hopping",
+      "recordedOutput": {
+        "assumptions": [
+          "Measured \"fast-growing\" as of today's growth rather than growth only while each person worked there, since a recruiter's message has no way to specify that per-employee historical window."
+        ],
+        "reply": "Two quick questions before I set this up.",
+        "spec": null,
+        "questions": [
+          {
+            "id": "location-scope",
+            "prompt": "Bay Area broadly, or a narrower area?",
+            "options": [
+              { "id": "bay-area", "label": "Bay Area (wider)" },
+              { "id": "sf-only", "label": "San Francisco only" }
+            ],
+            "defaultOptionId": "bay-area"
+          },
+          {
+            "id": "tenure-cap",
+            "prompt": "How long counts as \"job hopping\" here?",
+            "options": [
+              { "id": "2-years", "label": "2 years" },
+              { "id": "3-years", "label": "3 years" }
+            ],
+            "defaultOptionId": "2-years"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sf_startup_answered_with_estimate",
+      "roleTitle": "Software Engineer",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [
+        {
+          "memberMessage": "software engineers in SF who have worked at Robinhood, Palantir or other high-growth startups, vested some equity but not stuck too long",
+          "agentReply": "A few quick questions before I set this up."
+        }
+      ],
+      "newMessage": "San Francisco city is fine, measure growth as of today, and let's say no more than 4 years in a role.",
+      "recordedToolRounds": [
+        {
+          "tool": "estimate_checklist",
+          "calls": [
+            {
+              "spec": {
+                "kind": "checklist",
+                "schemaVersion": 1,
+                "filters": [
+                  {
+                    "companyIds": null,
+                    "field": "current_title",
+                    "max": null,
+                    "min": null,
+                    "mode": "include",
+                    "radiusKm": null,
+                    "values": ["Software Engineer", "Senior Software Engineer"],
+                    "origin": "agent"
+                  },
+                  {
+                    "companyIds": null,
+                    "field": "person_city",
+                    "max": null,
+                    "min": null,
+                    "mode": "include",
+                    "radiusKm": null,
+                    "values": ["San Francisco"],
+                    "origin": "chosen"
+                  }
+                ],
+                "ranking": [],
+                "requirements": [
+                  {
+                    "id": "high-growth-employer",
+                    "label": "Worked at a high-growth startup",
+                    "rule": {
+                      "kind": "employer_definition",
+                      "quantifier": "any",
+                      "definitionId": "high-growth"
+                    },
+                    "allowance": { "min": null, "max": null },
+                    "origin": "chosen"
+                  },
+                  {
+                    "id": "not-too-long",
+                    "label": "Has not stayed too long at their current company",
+                    "rule": {
+                      "kind": "company_tenure_months",
+                      "min": null,
+                      "max": 48
+                    },
+                    "allowance": { "min": null, "max": null },
+                    "origin": "chosen"
+                  }
+                ],
+                "definitions": [
+                  {
+                    "id": "high-growth",
+                    "name": "High-growth",
+                    "kind": "company_class",
+                    "predicate": {
+                      "notAcquired": true,
+                      "notPublic": true,
+                      "foundedAfter": null,
+                      "minTotalRaisedUsd": 20000000,
+                      "minHeadcountGrowthPctPerYear": 20,
+                      "measured": "today"
+                    }
+                  }
+                ],
+                "notes": {
+                  "assumptions": [],
+                  "answers": [
+                    "SF radius: San Francisco city only.",
+                    "Growth window: measured today.",
+                    "Tenure cap: 4 years."
+                  ]
+                },
+                "sort": "stable"
+              }
+            }
+          ],
+          "results": [
+            {
+              "sampleSize": 4,
+              "matchCount": 2,
+              "nearMissCount": 1,
+              "totalCount": 4,
+              "totalCountRelation": null,
+              "scannedCount": 4,
+              "peopleCreditsMilli": 3000,
+              "companyCreditsMilli": 30,
+              "companyFacts": {
+                "cached": 0,
+                "fetched": 1,
+                "needed": 1,
+                "unfetched": 0
+              },
+              "requirementPassCounts": [
+                { "id": "high-growth-employer", "passedCount": 4 },
+                { "id": "not-too-long", "passedCount": 2 }
+              ],
+              "projection": {
+                "creditsMilli": 3030,
+                "exceedsPageCap": false,
+                "pages": 1,
+                "requestedMatchCount": 50
+              }
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [],
+        "reply": "Got it -- San Francisco city, high-growth measured as of today, and roughly a 4-year tenure cap. A sample search found about half would match.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "companyIds": null,
+              "field": "current_title",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "radiusKm": null,
+              "values": ["Software Engineer", "Senior Software Engineer"],
+              "origin": "agent"
+            },
+            {
+              "companyIds": null,
+              "field": "person_city",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "radiusKm": null,
+              "values": ["San Francisco"],
+              "origin": "chosen"
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "high-growth-employer",
+              "label": "Worked at a high-growth startup",
+              "rule": {
+                "kind": "employer_definition",
+                "quantifier": "any",
+                "definitionId": "high-growth"
+              },
+              "allowance": { "min": null, "max": null },
+              "origin": "chosen"
+            },
+            {
+              "id": "not-too-long",
+              "label": "Has not stayed too long at their current company",
+              "rule": {
+                "kind": "company_tenure_months",
+                "min": null,
+                "max": 48
+              },
+              "allowance": { "min": null, "max": null },
+              "origin": "chosen"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "high-growth",
+              "name": "High-growth",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": true,
+                "notPublic": true,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 20000000,
+                "minHeadcountGrowthPctPerYear": 20,
+                "measured": "today"
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": [],
+            "answers": [
+              "SF radius: San Francisco city only.",
+              "Growth window: measured today.",
+              "Tenure cap: 4 years."
+            ]
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "title_family_explored",
+      "roleTitle": "Founding Account Executive",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "find platform engineers, whatever this dataset actually calls them",
+      "recordedToolRounds": [
+        {
+          "tool": "explore_values",
+          "calls": [{ "field": "current_title", "query": "platform" }],
+          "results": [
+            {
+              "values": [
+                "Platform Engineer",
+                "Senior Platform Engineer",
+                "Infrastructure Engineer",
+                "Site Reliability Engineer"
+              ]
+            }
+          ]
+        }
+      ],
+      "recordedOutput": {
+        "assumptions": [
+          "Widened \"platform engineers\" to the dataset's own related title family: Platform Engineer, Infrastructure Engineer and Site Reliability Engineer."
+        ],
+        "reply": "I widened this to the dataset's own platform-adjacent titles: Platform Engineer, Infrastructure Engineer and Site Reliability Engineer.",
+        "spec": {
+          "filters": [
+            {
+              "field": "current_title",
+              "mode": "include",
+              "values": [
+                "Platform Engineer",
+                "Infrastructure Engineer",
+                "Site Reliability Engineer"
+              ],
+              "companyIds": null,
+              "min": null,
+              "max": null,
+              "radiusKm": null
+            }
+          ],
+          "ranking": [],
+          "sort": "stable"
+        }
+      }
     }
   ]
 }
