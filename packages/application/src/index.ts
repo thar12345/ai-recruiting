@@ -1895,6 +1895,16 @@ export {
   type SourcingRunScanPort,
 } from "./sourcing-run-scan.ts";
 export {
+  runSourcingChecklistRescoreBatch,
+  type ClaimSourcingChecklistRescorePortResult,
+  type CompleteSourcingChecklistRescorePortResult,
+  type PersistSourcingChecklistRescoreChunkPortResult,
+  type RunSourcingChecklistRescoreBatchOutcome,
+  type SourcingChecklistRescoreBatchRow,
+  type SourcingChecklistRescoreChunkRow,
+  type SourcingChecklistRescorePort,
+} from "./sourcing-checklist-rescore.ts";
+export {
   unavailableSourcingRunSearch,
   type SourcingRunSearchCallContext,
   type SourcingRunSearchErrorCode,
