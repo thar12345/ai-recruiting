@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { MinusIcon, PencilIcon, XIcon } from "lucide-react";
 
@@ -503,7 +503,9 @@ function AllowanceEditor({
     data.set("allowanceMin", min === null ? "" : String(min));
     data.set("allowanceMax", isPoints || max === null ? "" : String(max));
     // The `useActionState` wrapper below sets a fresh idempotencyKey itself.
-    formAction(data);
+    // A dispatch outside a <form action> must run in a transition, or
+    // useActionState never reports isPending and React warns in development.
+    startTransition(() => formAction(data));
   };
 
   return (
@@ -708,7 +710,9 @@ function WeightEditor({
     data.set("lockVersion", lockVersion ?? "");
     data.set("criterionKey", criterion.key);
     data.set("weight", weight);
-    formAction(data);
+    // A dispatch outside a <form action> must run in a transition, or
+    // useActionState never reports isPending and React warns in development.
+    startTransition(() => formAction(data));
   };
 
   return (
