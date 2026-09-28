@@ -1497,6 +1497,188 @@ export async function finishSourcingScanRun(
   );
 }
 
+/**
+ * S5a (PRO-303). Claims the Role's newest pending rescore job, evaluates
+ * every batch of its parent run's carried rows against the pinned spec
+ * through the real `evaluateSourcingChecklist` -- exactly what
+ * `runSourcingChecklistRescoreBatch` (the real application use case) does --
+ * and completes it through the same worker-only claim/load/persist/complete
+ * doors `rescore-sourcing-run-v1` would call. There is no worker in the
+ * Playwright lane, so this stands in for it the way `settleSourcingScanPage`
+ * stands in for `execute-sourcing-scan-v1`. Zero provider or company-facts
+ * calls are made, matching the real worker's own zero-cost guarantee.
+ */
+export async function settleSourcingRescore(roleId: string): Promise<
+  Readonly<{
+    hiddenCount: number;
+    matchCount: number;
+    nearMissCount: number;
+    notRecheckedCount: number;
+    runId: string;
+  }>
+> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_rescore_settle",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const { jobId } = await withOwnerClient(
+          "provena_e2e_sourcing_rescore_lookup",
+          (owner) => newestSourcingRunJob(owner, roleId),
+        );
+        const claimed = await worker.query<{
+          batchCount: number | null;
+          claimToken: string | null;
+          outcome: string;
+          poolAsOfDate: string | null;
+          specJson: unknown;
+        }>(
+          `select outcome, claim_token as "claimToken", batch_count as "batchCount",
+           spec_json as "specJson", pool_as_of_date as "poolAsOfDate"
+         from private.claim_sourcing_rescore($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (
+          claim === undefined ||
+          claim.outcome !== "claimed" ||
+          claim.claimToken === null ||
+          claim.batchCount === null
+        ) {
+          fail(new Error(`Sourcing rescore claim refused: ${claim?.outcome}`));
+        }
+        const claimToken = claim.claimToken;
+        const spec = sourcingSearchSpecSchema.parse(claim.specJson);
+        if (!isSourcingChecklistSpec(spec)) {
+          fail(new Error("A rescore's pinned spec must be a checklist spec."));
+        }
+        const asOfDateUtc =
+          claim.poolAsOfDate ?? new Date().toISOString().slice(0, 10);
+
+        for (
+          let batchIndex = 0;
+          batchIndex < claim.batchCount;
+          batchIndex += 1
+        ) {
+          const loaded = await worker.query<{
+            personId: string;
+            profileJson: unknown;
+            providerRank: number | null;
+            redacted: boolean;
+            resultId: string;
+          }>(
+            `select sourcing_run_result_id as "resultId", person_id as "personId",
+             provider_rank as "providerRank", profile_json as "profileJson", redacted
+           from private.load_sourcing_rescore_batch($1::uuid, $2::uuid, $3::integer)`,
+            [jobId, claimToken, batchIndex],
+          );
+          const toEvaluate = loaded.rows.filter((row) => !row.redacted);
+          const redactedRows = loaded.rows.filter((row) => row.redacted);
+          const evaluated =
+            toEvaluate.length === 0
+              ? []
+              : evaluateSourcingChecklist(
+                  spec,
+                  toEvaluate.map((row) => ({
+                    profileJson: row.profileJson as Record<string, unknown>,
+                    providerRank: row.providerRank ?? 0,
+                  })),
+                  { asOfDateUtc },
+                );
+          const evaluatedChunkRows = toEvaluate.map((row, index) => {
+            const score = evaluated[index];
+            if (score === undefined) {
+              fail(
+                new Error("Sourcing rescore fixture evaluator dropped a row."),
+              );
+            }
+            return {
+              band: score.band,
+              checklistEvidence: score.checklistEvidence,
+              matchScore: score.matchScore,
+              signalScores: score.signalScores,
+              sourcingRunResultId: row.resultId,
+            };
+          });
+          const redactedChunkRows = redactedRows.map((row) => ({
+            band: null,
+            checklistEvidence: null,
+            matchScore: null,
+            signalScores: null,
+            sourcingRunResultId: row.resultId,
+          }));
+          const requirementPassCounts = requirementPassCountsForPage(
+            spec.requirements.map((requirement) => requirement.id),
+            evaluated,
+          );
+          const persisted = await worker.query<{ outcome: string }>(
+            `select outcome
+           from private.persist_sourcing_rescore_chunk(
+             $1::uuid, $2::uuid, $3::integer, $4::jsonb, $5::jsonb
+           )`,
+            [
+              jobId,
+              claimToken,
+              batchIndex,
+              JSON.stringify([...evaluatedChunkRows, ...redactedChunkRows]),
+              JSON.stringify(requirementPassCounts),
+            ],
+          );
+          if (persisted.rows[0]?.outcome !== "persisted") {
+            fail(
+              new Error(
+                `Sourcing rescore chunk refused: ${persisted.rows[0]?.outcome}`,
+              ),
+            );
+          }
+        }
+
+        const completed = await worker.query<{
+          hiddenCount: number | null;
+          matchCount: number | null;
+          nearMissCount: number | null;
+          notRecheckedCount: number | null;
+          outcome: string;
+          runId: string | null;
+        }>(
+          `select outcome, run_id as "runId", match_count as "matchCount",
+           near_miss_count as "nearMissCount", hidden_count as "hiddenCount",
+           not_rechecked_count as "notRecheckedCount"
+         from private.complete_sourcing_rescore($1::uuid, $2::uuid)`,
+          [jobId, claimToken],
+        );
+        const result = completed.rows[0];
+        if (
+          result?.outcome !== "completed" ||
+          result.runId === null ||
+          result.matchCount === null ||
+          result.nearMissCount === null ||
+          result.hiddenCount === null ||
+          result.notRecheckedCount === null
+        ) {
+          fail(
+            new Error(
+              `Sourcing rescore completion refused: ${result?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          hiddenCount: result.hiddenCount,
+          matchCount: result.matchCount,
+          nearMissCount: result.nearMissCount,
+          notRecheckedCount: result.notRecheckedCount,
+          runId: result.runId,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
 /** Settle the exact pending evaluation job through the real provider-free worker. */
 export async function settleSourcingRunEvaluation(
   roleId: string,

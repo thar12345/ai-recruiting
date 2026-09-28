@@ -1421,7 +1421,7 @@ describe("findMoreSourcingMatchesAction", () => {
 
   it("refuses continuation-unavailable for a legacy (non-checklist) version", async () => {
     mocks.loadSourcingWorkspace.mockResolvedValue(
-      loadedWorkspace({ latestRun: checklistLatestRun() }),
+      Object.freeze({ ...loadedWorkspace(), latestRun: checklistLatestRun() }),
     );
     const result = await findMoreSourcingMatchesAction(
       idleSourcingRunActionState,
