@@ -918,6 +918,27 @@ tool ports and a fake sender.
    file for a later authorized attempt, following the AI account canary's own
    continuation precedent.
 
+## Runbook: rolling back AI-judged Sourcing requirements
+
+S6 (PRO-305) is additive: function replacements, the `awaiting_judgement`
+eligibility, a nullable `code_checklist_evidence_json` column, a widened
+evaluation check and two prompt activations. Existing evaluations are
+immutable and legacy runs keep F13's branch unchanged. Roll back with a
+forward migration that retires `sourcing_profile_judgement` v2 and
+`sourcing_chat_turn` v12 and re-activates v1 and v11, plus a code revert;
+never edit or drop applied migrations.
+
+1. Before the revert, find runs still holding `awaiting_judgement` rows
+   (`app.sourcing_run_results.eligibility = 'awaiting_judgement'`, run
+   `evaluating`). An older build cannot resolve them.
+2. Let the evaluation worker finish them, or exhaust their batches, so
+   `finalize_sourcing_run_evaluation` admits each on its provisional code
+   band as "not fully scored" and completes the run. Do not update rows by
+   hand.
+3. Confirm no run is `evaluating` and no row is `awaiting_judgement`, then
+   deploy the forward migration and revert. Saved judged and not-fully-scored
+   evaluations stay readable.
+
 ## Runbook: unintended or unsettled domain order
 
 `provision-role-sending-v1` places paid, irreversible Instantly orders: a Google done-for-you domain with its mailboxes on `provena/role-sending.setup.requested.v1`, and one extra mailbox on `provena/role-sending.mailbox.requested.v1`. Each order is one provider effect (`instantly_dfy_order` or `instantly_extra_accounts_order`) keyed on the outbox event, so a redispatch replays the completed effect rather than ordering again; the function itself is the only thing that can place a new one.

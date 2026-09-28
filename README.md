@@ -1536,6 +1536,22 @@ S3-2's definition-edit action; `approve/reject/skip_reviewed_candidate`'s
 with a link back to Sourcing. See `AGENTS.md`'s own Sourcing section for the
 full detail.
 
+A checklist requirement or preference can now be AI-judged, and only for
+survivors (S6, PRO-305: backend and Sourcing tab UI). The checklist contract
+gains a `judgement` predicate that is only ever a requirement's whole rule;
+code-checked survivors of such a version are staged as `awaiting_judgement`
+with no Candidacy, the run completes to `evaluating`, and the existing
+`evaluate-sourcing-run-v1` worker (judge prompt v2, chat prompt v12, both
+`gpt-6-sol` at `medium` effort) resolves each verdict in code into the normal
+Match/Near-miss/Hidden bands. Only a final Match or Near-miss opens a
+Candidacy; a person the judge hides never has one; a person the judge could
+not resolve is admitted on the code band as "not fully scored". A provisional
+Match counts toward a scan's N, so the final count can be lower. The Sourcing
+tab labels these criteria "AI-judged", shows each verdict as text with the
+judge's sentence, and says how many survivors are still being checked. All
+checked tests use fakes; no live judge or agent call has run. See `AGENTS.md`'s
+own Sourcing section for the full detail.
+
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
 live in `apps/web/src/components/ui`, and product screens live by feature under

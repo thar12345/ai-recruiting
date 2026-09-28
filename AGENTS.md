@@ -1779,7 +1779,8 @@ Person, opens a Candidacy or sends anything outside the Member's own screen
 and the model's next round.
 
 A completed run's plain-English _judgement_ ranking criteria are scored too
-now (F13, PRO-263), the pass F7 counted as `judgementPending` and the
+now (F13, PRO-263; a checklist run resolves its judgement criteria through
+the S6 path below instead), the pass F7 counted as `judgementPending` and the
 Sourcing tab labelled "Scored in a later pass". Strategy approval leaves a
 new Role Draft; a separate guarded Activate Role command checks the current
 Brain/strategy pointers and a valid IANA time zone the Member chose on the
@@ -1864,7 +1865,7 @@ beside the legacy shape F1-F13 built: a recall-safe pool `filters` array
 drawn only from `sourcingChecklistPoolFieldKeys` (title, location,
 seniority, function, profile freshness -- never a company, which the
 closed predicate set below owns instead), a `ranking` array barred from a
-`judgement` criterion in S1, and up to twelve `requirements`, each one
+`judgement` criterion in S1 (lifted by S6, below), and up to twelve `requirements`, each one
 `{id, label, rule, allowance, origin}` nesting an `employer` /
 `role_tenure_months` / `company_tenure_months` / `promotion_count` /
 `title_held` / `school` / `years_of_experience` predicate (or an
@@ -2440,6 +2441,78 @@ match … 0 credits" with no provider or company-facts call. `settleSourcing
 ScanPage` gained an optional trailing `cursorOut` parameter (default `null`,
 every earlier caller unchanged) because `findMore.available` needs a real,
 non-null provider cursor token and not only a `more_available` state.
+
+AI-judged checklist requirements and preferences on survivors are live too
+(S6, PRO-305: S6a backend, S6b Sourcing tab UI). `packages/contracts/src/sourcing-checklist.ts`
+gained a `judgement` predicate `{kind, text}` (1-300 characters) that is only
+ever a requirement's whole rule -- never nested in an `and`/`or`/`not` group
+(D15) -- with a fixed `{min:null,max:null}` allowance (unit `"none"`), a
+`pending_judgement` requirement status, checklist evidence v3 (each requirement
+gains `judgement: {verdict, explanation} | null`, the top level
+`judgement.state` of `complete | unavailable | none`; readers accept v1-v3 and
+upgrade at one boundary), judgement ranking criteria (S1's ban lifted), and
+`sourcingChecklistJudgementCriteria`, the one TypeScript list of a version's
+judgement criteria mirroring `private.sourcing_version_judgement_criteria`
+(at most twelve across requirements and preferences; a requirement criterion
+is stored as `requirement|<text>`, effect `hard_exclude`, weight 0). The
+evaluator marks a judgement leaf `pending_judgement` and treats it as a pass
+for the provisional band. A code survivor of a version with any judgement
+criterion is staged as the new eligibility `awaiting_judgement` -- no
+Candidacy, no evaluation, its code evidence in
+`app.sourcing_run_results.code_checklist_evidence_json` -- while duplicate,
+suppressed and code-Hidden rows resolve at persistence and are never judged
+(D14). A run with awaiting rows completes to `evaluating` (paged scan and
+rescore alike) with one `evaluate-sourcing-run-v1` job and outbox row;
+`begin_sourcing_judgement_batch` cohorts only awaiting rows and now carries the
+prompt's `reasoning_effort`, each criterion's `requirement | preference` role
+and the rows' code evidence. `runSourcingJudgementBatch`'s checklist branch
+resolves each verdict in pure code (met 1, partly 0.5, not 0,
+not_enough_evidence unverified) through the existing band rules and F13's
+blend for preferences; `settle_sourcing_judgement_batch` then admits a final
+Match or Near-miss (Candidacy opened after re-running duplicate and
+suppression, one `checklist` evaluation with `ai_run_id` set plus
+`criterion_evaluations`) and files a judged-Hidden row as `filtered` with no
+Candidacy. Rows from exhausted batches or a fatal provider failure are
+admitted by `finalize_sourcing_run_evaluation` on their provisional code band
+as "not fully scored" (`ai_run_id` null, evidence `judgement.state =
+"unavailable"`), after which finalize re-ranks band-aware, recounts and
+completes the run: a checklist run is never failed as
+`sourcing_scoring_incomplete`, `request_sourcing_run_rescore` refuses one, and
+"not fully scored" is terminal for that version until a later rescore judges
+again (a tuning rescore of a judgement version re-judges its survivors and
+spends tokens; carrying verdicts across identical text is a follow-up). A code
+Match awaiting judgement counts toward a scan's requested N as a provisional
+Match (D16), so the final count can be lower and Find N more tops up. Prompts
+`sourcing_profile_judgement` v2 and `sourcing_chat_turn` v12 retire v1/v11
+through the reviewed retire-then-activate shape (`gpt-6-sol`, effort
+`medium`; the judge's output schema is unchanged and the chat `schema_version`
+stays 5); v12 routes a condition to a judgement requirement only when no
+catalog field, derived fact or company fact answers it. Three provisional,
+hand-authored corpus cases cover the routing and the nested-`or` refusal.
+The Sourcing tab (S6b): the Checklist card labels a judgement requirement or
+preference "AI-judged", says it is checked only for people who pass everything
+else, and gives a judgement requirement no allowance stepper (an allowance
+edit against one is refused `invalid_request`); the results Why chip reads
+`{label} · {verdict}` with the verdict as words (Met, Partly met, Not met, Not
+enough evidence) and the judge's one-sentence explanation visible beneath it,
+never colour or a tooltip alone; an awaiting row is read-only with a
+"Scoring…" chip, status and a provisional score and no Candidacy or review
+action; an unresolved requirement on a not-fully-scored row reads "Not
+judged" beside the shared "Not fully scored" marker; Retry scoring is hidden
+for checklist runs; and while evaluating, the Run card and results summary
+name how many survivors the AI is still checking and that counts are
+provisional (`pendingJudgementCount`, read through `load_sourcing_workspace`
+and the results page). A "N matches after AI checks (M before)" line is not
+built: the provisional count is not persisted once finalize recounts, and
+adding it needs a new stored field. The provider-free browser proof
+(`apps/web/e2e/sourcing-checklist.spec.ts`, S6 cases) drives the real worker
+with `FakeSourcingProfileJudge` through `settleSourcingRunEvaluation`, whose
+options choose a failing scenario or per-batch-ref verdicts. Every checked
+test uses fakes: no live agent turn has drafted a judgement requirement, no
+live judge call has run, and its cost, latency and quality are unmeasured
+(S7, PRO-306). Rollback is a forward migration re-activating judge v1 and chat
+v11 plus a code revert; rows still `awaiting_judgement` must be finalized
+first (see the Operations runbook).
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

@@ -1227,7 +1227,11 @@ Per-criterion breakdown of a version: `id`, `strategy_version_id`,
 `(strategy_version_id, ordinal)`. F13's `begin_sourcing_run_evaluation`
 materializes exactly one row per **judgement** ranking criterion in a run's
 pinned `filters_json.ranking` (`effect = 'positive'`, `criterion_key =
-'judgement|<text>'`); a **signal** criterion is never written here and stays
+'judgement|<text>'`) and, since S6 (PRO-305), one per checklist requirement
+whose rule is `judgement` (`criterion_key = 'requirement|<text>'`, `effect =
+'hard_exclude'`, weight 0, an ordinal offset clear of the ranking ordinals);
+`private.sourcing_version_judgement_criteria` is the one internal set behind
+every `judgement_count`; a **signal** criterion is never written here and stays
 evidence-only in `sourcing_run_results.signal_scores_json`. `effect =
 'penalty'` is a baseline vocabulary member no shipped writer produces: F13's
 blend has no penalty concept (ADR 0009).
@@ -1253,7 +1257,11 @@ members from the deleted A4/A5 engine with no writer before this rebuild;
 the first writer of `evaluating`, moving a run there instead of completing it
 outright when its pinned version carries a judgement ranking criterion and at
 least one eligible row. `finalize_sourcing_run_evaluation` is what then moves
-an `evaluating` run to `completed`.
+an `evaluating` run to `completed`. S6 (PRO-305) makes a checklist run
+reach `evaluating` the same way: the paged 6-arg `complete_sourcing_run` and
+`complete_sourcing_rescore` move a run there, appending the evaluation job and
+outbox row in the same transaction, whenever it holds any `awaiting_judgement`
+row; with none they complete exactly as before.
 
 S2 (PRO-301) adds nine nullable scan columns, all null for a legacy row:
 `requested_match_count` (25/50/100/200), `page_size` (fixed 100 for a paged
@@ -1337,10 +1345,20 @@ accumulated in the worker.
 One row per person a run returned: `sourcing_run_id`, `role_id`,
 `strategy_version_id`, `person_id`, nullable `candidacy_id`,
 `profile_snapshot_id`, nullable `provider_rank`, `is_net_new`, `eligibility`
-(`eligible | suppressed | recent_contact | duplicate | error | filtered`),
+(`eligible | suppressed | recent_contact | duplicate | error | filtered |
+awaiting_judgement`),
 `review_disposition` (`pending | approved | rejected | skipped |
 not_reviewable`), and F7's `match_score` (0-100), `match_rank` (dense,
 `(sourcing_run_id, match_rank)` unique when not null), `signal_scores_json`.
+S6 (PRO-305) adds the eligibility `awaiting_judgement` and a nullable
+`code_checklist_evidence_json`: a code survivor of a checklist version with any
+judgement criterion is staged with `band` `match | near_miss`, `match_rank > 0`,
+`review_disposition = 'not_reviewable'`, no `candidacy_id` and its v3 code
+evidence (`sourcing_run_results_awaiting_check`), so it is neither `eligible`
+nor reviewable. `settle_sourcing_judgement_batch` later admits it (Candidacy
+opened, `eligible`) or files it `filtered`; a checklist run's `evaluating`
+status therefore means judging in progress, and `finalize_sourcing_run_evaluation`
+admits any leftover awaiting row on its provisional band.
 `eligibility = 'eligible'` if and only if `candidacy_id is not null`.
 `persist_sourcing_run_chunk` is idempotent per `(sourcing_run_id,
 provider_rank)` (unique) and resolves eligibility as an existing Candidacy,
@@ -1439,7 +1457,13 @@ never one of these rows. S1 (PRO-300) adds nullable `checklist_evidence_json`
 `checklist_near_miss` -- in the same statement `persist_sourcing_run_chunk`
 opens a freshly scored Match or Near-miss Candidacy, mirroring the judgement
 pass's own Candidacy projection update; a Hidden row gets no evaluation at
-all.
+all. S6 (PRO-305) widens the `checklist` arm of `candidate_evaluations_kind_check`:
+evidence `schemaVersion` may be 1-3, `ai_run_id` is non-null only for v3 evidence
+with `judgement.state = 'complete'` (a judged row, written by
+`settle_sourcing_judgement_batch` with `criterion_evaluations`), and the "not
+fully scored" fallback is `ai_run_id` null with `judgement.state =
+'unavailable'`; a version with no judgement criterion still writes the
+immediate `ai_run_id`-null, `state = 'none'` row.
 
 #### `criterion_evaluations`
 
@@ -1451,7 +1475,9 @@ UQ `(candidate_evaluation_id, strategy_criterion_id)`. F13
 from `matched | missed | unknown | not_applicable` to add `partial`, for a
 judgement verdict of "partly" (`met`/`partly`/`not`/`not_enough_evidence`
 fulfilling `1`/`0.5`/`0`/`0`); `not_applicable` remains reserved and unused by
-F13's writer. `evidence_json` is currently always `{"schemaVersion": 1}` --
+F13's writer. S6 writes one row per judgement criterion (requirement or
+preference) of a judged checklist evaluation: `met -> matched`, `partly ->
+partial`, `not -> missed`, `not_enough_evidence -> unknown`. `evidence_json` is currently always `{"schemaVersion": 1}` --
 F13 stores no structured per-criterion evidence beyond `explanation`'s text.
 
 **Backup classification.** All nine tables above are classified `exported` in
