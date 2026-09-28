@@ -25,6 +25,8 @@ import {
   sourcingChatWebSourcesSchema,
   sourcingChecklistDefaultAllowance,
   sourcingRunFailureCodes,
+  sourcingRunFindMoreUnavailableReasons,
+  sourcingRunLineageKinds,
   sourcingRunStatuses,
   sourcingScanStopReasons,
   sourcingSearchCriterionKey,
@@ -39,9 +41,12 @@ import {
   type SourcingChecklistRule,
   type SourcingChecklistSpec,
   type SourcingRunFailureCode,
+  type SourcingRunFindMoreUnavailableReason,
+  type SourcingRunLineageKind,
   type SourcingRunRequirementPassCount,
   type SourcingRunStatus,
   type SourcingScanStopReason,
+  type SourcingSearchCriterionWeight,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 
@@ -122,6 +127,34 @@ export type SourcingRunSummarySnapshot = Readonly<{
   pageCount: number;
   strategyVersionId: string;
   requirementPassCounts: readonly SourcingRunRequirementPassCount[];
+  /** S5a (PRO-303). `null` for a run with no parent -- its own lineage root. */
+  lineageKind: SourcingRunLineageKind | null;
+  parentRunId: string | null;
+  /** The UTC date this run's (or, for a continuation/rescore, its lineage's)
+   * pool was compiled for. */
+  lineageScanPoolAsOfDate: string | null;
+  /** The exact version this run's pool was compiled against -- what a Find
+   * N more action must recompile at, not necessarily the Role's current
+   * version. */
+  lineageScanVersionId: string;
+  /** Lineage-wide totals counted from every run in the lineage's own result
+   * bands, independent of which run is newest. */
+  resultMatchCount: number;
+  resultNearMissCount: number;
+  /** Rescore-only: how many of the lineage's carried rows this rescore did,
+   * and did not, re-evaluate (a redacted snapshot is carried, not
+   * rechecked). Null for a scan or continuation run. */
+  recheckedCount: number | null;
+  notRecheckedCount: number | null;
+  findMore: SourcingRunFindMoreSnapshot;
+}>;
+
+/** A best-effort hint for the Find N more action's own enablement; the
+ * request door's own checks are authoritative, in particular for
+ * `pool_changed`, which this can only ever call `pool_changed_possible`. */
+export type SourcingRunFindMoreSnapshot = Readonly<{
+  available: boolean;
+  reason: SourcingRunFindMoreUnavailableReason | "none";
 }>;
 
 export type SourcingWorkspaceSnapshot = Readonly<{
@@ -188,6 +221,15 @@ export type SourcingWorkspacePortLatestRun = Readonly<{
     id: string;
     passedCount: number;
   }>[];
+  lineageKind: string | null;
+  parentRunId: string | null;
+  lineageScanPoolAsOfDate: string | null;
+  lineageScanVersionId: string;
+  resultMatchCount: number;
+  resultNearMissCount: number;
+  recheckedCount: number | null;
+  notRecheckedCount: number | null;
+  findMore: Readonly<{ available: boolean; reason: string }>;
 }>;
 
 /** What the database handed back for the approval pointer, before parsing. */
@@ -310,11 +352,39 @@ export type SetSourcingStrategyApprovalPortResult = Readonly<{
   strategyId: string | null;
 }>;
 
+/** S5a (PRO-303). Same operands as `SaveSourcingStrategyEditPortCommand`
+ * (the door reuses `save_sourcing_strategy_edit` internally), widened with
+ * the rescore it may trigger. */
+export type SaveSourcingChecklistTuningPortCommand =
+  SaveSourcingStrategyEditPortCommand;
+
+export type SaveSourcingChecklistTuningPortResult = Readonly<{
+  lockVersion: bigint | null;
+  outcome:
+    | "actor_forbidden"
+    | "conflict"
+    | "invalid_request"
+    | "replayed"
+    | "role_brain_not_approved"
+    | "role_locked"
+    | "role_not_found"
+    | "run_active"
+    | "saved";
+  rescoreJobId: string | null;
+  rescoreRunId: string | null;
+  strategyId: string | null;
+  versionId: string | null;
+  versionNumber: number | null;
+}>;
+
 export interface SourcingWorkspacePort {
   readonly loadSourcingWorkspace: (
     actor: SourcingWorkspaceActor,
     roleId: string,
   ) => Promise<LoadSourcingWorkspacePortResult>;
+  readonly saveSourcingChecklistTuning: (
+    command: SaveSourcingChecklistTuningPortCommand,
+  ) => Promise<SaveSourcingChecklistTuningPortResult>;
   readonly saveSourcingStrategyEdit: (
     command: SaveSourcingStrategyEditPortCommand,
   ) => Promise<SaveSourcingStrategyEditPortResult>;
@@ -357,6 +427,20 @@ export type SourcingWorkspaceFilterNotFound = Readonly<{
  * current version -- another save already removed or replaced it. */
 export type SourcingWorkspaceDefinitionNotFound = Readonly<{
   code: "sourcing_workspace_definition_not_found";
+  kind: "not_found";
+}>;
+
+/** S5a (PRO-303): the requirement an allowance edit named no longer exists
+ * on the current version. */
+export type SourcingWorkspaceRequirementNotFound = Readonly<{
+  code: "sourcing_workspace_requirement_not_found";
+  kind: "not_found";
+}>;
+
+/** S5a (PRO-303): the ranking criterion a weight edit named no longer exists
+ * on the current version. */
+export type SourcingWorkspaceCriterionNotFound = Readonly<{
+  code: "sourcing_workspace_criterion_not_found";
   kind: "not_found";
 }>;
 
@@ -420,6 +504,16 @@ const workspaceDefinitionNotFound = Object.freeze({
   kind: "not_found",
 } as const satisfies SourcingWorkspaceDefinitionNotFound);
 
+const workspaceRequirementNotFound = Object.freeze({
+  code: "sourcing_workspace_requirement_not_found",
+  kind: "not_found",
+} as const satisfies SourcingWorkspaceRequirementNotFound);
+
+const workspaceCriterionNotFound = Object.freeze({
+  code: "sourcing_workspace_criterion_not_found",
+  kind: "not_found",
+} as const satisfies SourcingWorkspaceCriterionNotFound);
+
 function readSource(value: string): SourcingStrategyVersionSource {
   if (!(sourcingStrategyVersionSources as readonly string[]).includes(value)) {
     throw new Error(`Unknown sourcing strategy version source: ${value}`);
@@ -469,6 +563,28 @@ function readScanStopReason(
   return value as SourcingScanStopReason;
 }
 
+function readLineageKind(value: string | null): SourcingRunLineageKind | null {
+  if (value === null) return null;
+  if (!(sourcingRunLineageKinds as readonly string[]).includes(value)) {
+    throw new Error(`Unknown sourcing run lineage kind: ${value}`);
+  }
+  return value as SourcingRunLineageKind;
+}
+
+function readFindMoreReason(
+  value: string,
+): SourcingRunFindMoreUnavailableReason | "none" {
+  if (
+    value !== "none" &&
+    !(sourcingRunFindMoreUnavailableReasons as readonly string[]).includes(
+      value,
+    )
+  ) {
+    throw new Error(`Unknown sourcing run find-more reason: ${value}`);
+  }
+  return value as SourcingRunFindMoreUnavailableReason | "none";
+}
+
 function toLatestRunSnapshot(
   latestRun: SourcingWorkspacePortLatestRun | null,
 ): SourcingRunSummarySnapshot | null {
@@ -482,15 +598,27 @@ function toLatestRunSnapshot(
     creditsKnown: latestRun.creditsKnown,
     creditsUsedMilli: latestRun.creditsUsedMilli,
     failureCode: readRunFailureCode(latestRun.failureCode),
+    findMore: Object.freeze({
+      available: latestRun.findMore.available,
+      reason: readFindMoreReason(latestRun.findMore.reason),
+    }),
     hiddenCount: latestRun.hiddenCount,
     id: latestRun.id,
+    lineageKind: readLineageKind(latestRun.lineageKind),
+    lineageScanPoolAsOfDate: latestRun.lineageScanPoolAsOfDate,
+    lineageScanVersionId: latestRun.lineageScanVersionId,
     matchCount: latestRun.matchCount,
     nearMissCount: latestRun.nearMissCount,
     netNewCount: latestRun.netNewCount,
+    notRecheckedCount: latestRun.notRecheckedCount,
     pageCount: latestRun.pageCount,
+    parentRunId: latestRun.parentRunId,
     poolTotalCount: latestRun.poolTotalCount,
+    recheckedCount: latestRun.recheckedCount,
     requestedMatchCount: latestRun.requestedMatchCount,
     requirementPassCounts: latestRun.requirementPassCounts,
+    resultMatchCount: latestRun.resultMatchCount,
+    resultNearMissCount: latestRun.resultNearMissCount,
     returnedCount: latestRun.returnedCount,
     runNumber: latestRun.runNumber,
     scannedCount: latestRun.scannedCount,
@@ -1263,22 +1391,104 @@ export function replaceSourcingChecklistDefinition(
   });
 }
 
-export type EditSourcingChecklistDefinitionCommand = SourcingWorkspaceActor &
+/**
+ * S5a (PRO-303). Set one requirement's `allowance` in pure code, leaving its
+ * `rule` and every other requirement untouched. The 0-120 bound and the rule
+ * that an `employer_definition` requirement's `allowance.max` must be null
+ * are both already enforced by `sourcingSearchSpecSchema` itself (the same
+ * schema `saveSourcingChecklistTuning` parses the result through), so this
+ * sets exactly what it is asked to set rather than re-deriving or clamping a
+ * default -- `sourcingChecklistDefaultAllowance` names what `null` on either
+ * side means, not a value this function ever substitutes.
+ */
+export function setSourcingChecklistAllowance(
+  spec: SourcingChecklistSpec,
+  requirementId: string,
+  next: Readonly<{ max: number | null; min: number | null }>,
+):
+  | Readonly<{ error?: undefined; ok: true; spec: SourcingChecklistSpec }>
+  | Readonly<{ ok: false }> {
+  const index = spec.requirements.findIndex(
+    (requirement) => requirement.id === requirementId,
+  );
+  if (index === -1) return Object.freeze({ ok: false });
+  const requirements = spec.requirements.map((requirement, position) =>
+    position === index
+      ? { ...requirement, allowance: { max: next.max, min: next.min } }
+      : requirement,
+  );
+  return Object.freeze({ ok: true, spec: { ...spec, requirements } });
+}
+
+/**
+ * S5a (PRO-303). Set one ranking criterion's `weight` in pure code, leaving
+ * every other criterion and the requirements untouched. `criterionKey` is
+ * `sourcingSearchCriterionKey`'s own `signal|<name>`/`judgement|<text>`
+ * identity -- the same one `removeSourcingSearchChip`'s `preference|<key>`
+ * chip prefix already keys a preference row by.
+ */
+export function setSourcingPreferenceWeight(
+  spec: SourcingChecklistSpec,
+  criterionKey: string,
+  weight: SourcingSearchCriterionWeight,
+):
+  | Readonly<{ error?: undefined; ok: true; spec: SourcingChecklistSpec }>
+  | Readonly<{ ok: false }> {
+  const index = spec.ranking.findIndex(
+    (criterion) => sourcingSearchCriterionKey(criterion) === criterionKey,
+  );
+  if (index === -1) return Object.freeze({ ok: false });
+  const ranking = spec.ranking.map((criterion, position) =>
+    position === index ? { ...criterion, weight } : criterion,
+  );
+  return Object.freeze({ ok: true, spec: { ...spec, ranking } });
+}
+
+/**
+ * S5a (PRO-303). The one tuning edit a save applies: an allowance, a
+ * preference weight or a definition -- the CPL-facing edits
+ * `save_sourcing_checklist_tuning` may trigger a rescore for. Each member
+ * carries exactly what its own pure edit function (`setSourcingChecklistAllowance`,
+ * `setSourcingPreferenceWeight`, `replaceSourcingChecklistDefinition`) needs.
+ */
+export type SourcingChecklistTuningEdit =
+  | Readonly<{
+      kind: "allowance";
+      max: number | null;
+      min: number | null;
+      requirementId: string;
+    }>
+  | Readonly<{
+      kind: "definition";
+      definitionId: string;
+      name: string;
+      predicate: SourcingChecklistDefinition["predicate"];
+    }>
+  | Readonly<{
+      kind: "preference_weight";
+      criterionKey: string;
+      weight: SourcingSearchCriterionWeight;
+    }>;
+
+export type SaveSourcingChecklistTuningCommand = SourcingWorkspaceActor &
   Readonly<{
     correlationId: string;
-    definitionId: string;
+    edit: SourcingChecklistTuningEdit;
     expectedCurrentVersionId: string | null;
     expectedLockVersion: bigint | null;
     idempotencyKey: string;
-    name: string;
-    predicate: SourcingChecklistDefinition["predicate"];
     roleId: string;
   }>;
 
-export type EditSourcingChecklistDefinitionResult =
+export type SaveSourcingChecklistTuningResult =
   | Readonly<{
       lockVersion: bigint;
       ok: true;
+      /** Set only when the Role's newest completed run belonged to a
+       * checklist lineage, so this save also requested a rescore in the
+       * same transaction. */
+      rescoreJobId: string | null;
+      rescoreRunId: string | null;
       strategyId: string;
       versionId: string;
       versionNumber: number;
@@ -1286,24 +1496,106 @@ export type EditSourcingChecklistDefinitionResult =
   | Readonly<{
       error:
         | SourcingWorkspaceConflict
+        | SourcingWorkspaceCriterionNotFound
         | SourcingWorkspaceDefinitionNotFound
         | SourcingWorkspaceForbidden
         | SourcingWorkspaceInvalidSpec
+        | SourcingWorkspaceRequirementNotFound
         | SourcingWorkspaceRoleBrainNotApproved
         | SourcingWorkspaceRoleLocked
-        | SourcingWorkspaceRoleNotFound;
+        | SourcingWorkspaceRoleNotFound
+        | SourcingWorkspaceRunActive;
       ok: false;
     }>;
 
+function applySourcingChecklistTuningEdit(
+  spec: SourcingChecklistSpec,
+  edit: SourcingChecklistTuningEdit,
+):
+  | Readonly<{ changeReason: string; ok: true; spec: SourcingChecklistSpec }>
+  | Readonly<{
+      error:
+        | SourcingWorkspaceCriterionNotFound
+        | SourcingWorkspaceDefinitionNotFound
+        | SourcingWorkspaceRequirementNotFound;
+      ok: false;
+    }> {
+  switch (edit.kind) {
+    case "allowance": {
+      const applied = setSourcingChecklistAllowance(spec, edit.requirementId, {
+        max: edit.max,
+        min: edit.min,
+      });
+      if (!applied.ok) {
+        return Object.freeze({ error: workspaceRequirementNotFound, ok: false });
+      }
+      const requirement = spec.requirements.find(
+        (candidate) => candidate.id === edit.requirementId,
+      );
+      return Object.freeze({
+        changeReason: `Adjusted allowance: ${requirement?.label ?? edit.requirementId}`,
+        ok: true,
+        spec: applied.spec,
+      });
+    }
+    case "definition": {
+      const applied = replaceSourcingChecklistDefinition(
+        spec,
+        edit.definitionId,
+        { name: edit.name, predicate: edit.predicate },
+      );
+      if (!applied.ok) {
+        return Object.freeze({ error: workspaceDefinitionNotFound, ok: false });
+      }
+      return Object.freeze({
+        changeReason: `Edited definition: ${edit.name}`,
+        ok: true,
+        spec: applied.spec,
+      });
+    }
+    case "preference_weight": {
+      const applied = setSourcingPreferenceWeight(
+        spec,
+        edit.criterionKey,
+        edit.weight,
+      );
+      if (!applied.ok) {
+        return Object.freeze({ error: workspaceCriterionNotFound, ok: false });
+      }
+      const criterion = spec.ranking.find(
+        (candidate) =>
+          sourcingSearchCriterionKey(candidate) === edit.criterionKey,
+      );
+      const criterionName =
+        criterion === undefined
+          ? edit.criterionKey
+          : (criterion.kind === "signal" ? criterion.signal : criterion.text);
+      return Object.freeze({
+        changeReason: `Set weight: ${criterionName}`,
+        ok: true,
+        spec: applied.spec,
+      });
+    }
+  }
+}
+
 /**
- * Edit a stored company-fact definition and save the result as a new
- * immutable version, mirroring `removeSourcingStrategyFilter`'s own
- * read-check-mutate-validate-save shape (S3-2, PRO-302).
+ * S5a (PRO-303). The one CPL-facing tuning save: load, compare-and-swap
+ * against what is actually current, apply exactly one of the three edit
+ * kinds in pure code, re-derive safe narrowing, validate and render, then
+ * call the door -- which reuses `save_sourcing_strategy_edit`'s own
+ * compare-and-swap and version-append and, when the Role's newest completed
+ * run belongs to a checklist lineage, requests a rescore in the same
+ * transaction. Refuses `run_active` before writing anything (owner decision
+ * 4): unlike a plain filter or definition edit before S5a, no version is
+ * saved while a search is in flight, because a tuning edit's whole point is
+ * the rescore it triggers, and that rescore must read a run that cannot
+ * still be writing rows.
  */
-export async function editSourcingChecklistDefinition(
+export async function saveSourcingChecklistTuning(
   port: SourcingWorkspacePort,
-  command: EditSourcingChecklistDefinitionCommand,
-): Promise<EditSourcingChecklistDefinitionResult> {
+  command: SaveSourcingChecklistTuningCommand,
+): Promise<SaveSourcingChecklistTuningResult> {
   const loaded = await loadSourcingWorkspace(
     port,
     {
@@ -1325,31 +1617,30 @@ export async function editSourcingChecklistDefinition(
     return Object.freeze({ error: workspaceConflict, ok: false });
   }
 
-  const replaced = replaceSourcingChecklistDefinition(
+  const applied = applySourcingChecklistTuningEdit(
     snapshot.currentVersion.spec,
-    command.definitionId,
-    { name: command.name, predicate: command.predicate },
+    command.edit,
   );
-  if (!replaced.ok) {
-    return Object.freeze({ error: workspaceDefinitionNotFound, ok: false });
+  if (!applied.ok) {
+    return Object.freeze({ error: applied.error, ok: false });
   }
 
-  const parsedReplacement = sourcingSearchSpecSchema.safeParse(replaced.spec);
-  if (!parsedReplacement.success) {
+  const parsedEdit = sourcingSearchSpecSchema.safeParse(applied.spec);
+  if (!parsedEdit.success) {
     return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }
   const parsed = sourcingSearchSpecSchema.safeParse(
-    withFreshSafeNarrowing(parsedReplacement.data),
+    withFreshSafeNarrowing(parsedEdit.data),
   );
   if (!parsed.success) {
     return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }
 
   const texts = renderSourcingStrategyText(parsed.data);
-  const result = await port.saveSourcingStrategyEdit({
+  const result = await port.saveSourcingChecklistTuning({
     actorAuthUserId: command.actorAuthUserId,
     actorMemberId: command.actorMemberId,
-    changeReason: `Edited definition: ${command.name}`,
+    changeReason: applied.changeReason,
     correlationId: command.correlationId,
     criteriaDisplayText: texts.criteriaDisplayText,
     expectedCurrentVersionId: command.expectedCurrentVersionId,
@@ -1374,6 +1665,8 @@ export async function editSourcingChecklistDefinition(
       return Object.freeze({
         lockVersion: result.lockVersion,
         ok: true,
+        rescoreJobId: result.rescoreJobId,
+        rescoreRunId: result.rescoreRunId,
         strategyId: result.strategyId,
         versionId: result.versionId,
         versionNumber: result.versionNumber,
@@ -1393,7 +1686,89 @@ export async function editSourcingChecklistDefinition(
       return Object.freeze({ error: workspaceConflict, ok: false });
     case "invalid_request":
       return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+    case "run_active":
+      return Object.freeze({ error: workspaceRunActive, ok: false });
   }
+}
+
+export type EditSourcingChecklistDefinitionCommand = SourcingWorkspaceActor &
+  Readonly<{
+    correlationId: string;
+    definitionId: string;
+    expectedCurrentVersionId: string | null;
+    expectedLockVersion: bigint | null;
+    idempotencyKey: string;
+    name: string;
+    predicate: SourcingChecklistDefinition["predicate"];
+    roleId: string;
+  }>;
+
+export type EditSourcingChecklistDefinitionResult =
+  | Readonly<{
+      lockVersion: bigint;
+      ok: true;
+      strategyId: string;
+      versionId: string;
+      versionNumber: number;
+    }>
+  | Readonly<{
+      error:
+        | SourcingWorkspaceConflict
+        // `SourcingWorkspaceCriterionNotFound`/`SourcingWorkspaceRequirementNotFound`
+        // are unreachable through a `kind: "definition"` edit -- carried only
+        // so this narrower result type-checks as a plain projection of
+        // `SaveSourcingChecklistTuningResult`'s own error union rather than
+        // an unsafe cast.
+        | SourcingWorkspaceCriterionNotFound
+        | SourcingWorkspaceDefinitionNotFound
+        | SourcingWorkspaceForbidden
+        | SourcingWorkspaceInvalidSpec
+        | SourcingWorkspaceRequirementNotFound
+        | SourcingWorkspaceRoleBrainNotApproved
+        | SourcingWorkspaceRoleLocked
+        | SourcingWorkspaceRoleNotFound
+        | SourcingWorkspaceRunActive;
+      ok: false;
+    }>;
+
+/**
+ * Edit a stored company-fact definition and save the result as a new
+ * immutable version. S5a (PRO-303) reroutes this through
+ * `saveSourcingChecklistTuning`, so a definition edit is now refused
+ * `run_active` exactly like an allowance or weight edit, and may itself
+ * trigger a rescore -- dropped from this narrower result, since no caller of
+ * this specific action surfaces it (S5b's UI calls `saveSourcingChecklistTuning`
+ * directly for the cards that need it).
+ */
+export async function editSourcingChecklistDefinition(
+  port: SourcingWorkspacePort,
+  command: EditSourcingChecklistDefinitionCommand,
+): Promise<EditSourcingChecklistDefinitionResult> {
+  const result = await saveSourcingChecklistTuning(port, {
+    actorAuthUserId: command.actorAuthUserId,
+    actorMemberId: command.actorMemberId,
+    correlationId: command.correlationId,
+    edit: Object.freeze({
+      definitionId: command.definitionId,
+      kind: "definition" as const,
+      name: command.name,
+      predicate: command.predicate,
+    }),
+    expectedCurrentVersionId: command.expectedCurrentVersionId,
+    expectedLockVersion: command.expectedLockVersion,
+    idempotencyKey: command.idempotencyKey,
+    roleId: command.roleId,
+  });
+  if (result.ok) {
+    return Object.freeze({
+      lockVersion: result.lockVersion,
+      ok: true,
+      strategyId: result.strategyId,
+      versionId: result.versionId,
+      versionNumber: result.versionNumber,
+    });
+  }
+  return Object.freeze({ error: result.error, ok: false });
 }
 
 export type SetSourcingStrategyApprovalCommand = SourcingWorkspaceActor &
