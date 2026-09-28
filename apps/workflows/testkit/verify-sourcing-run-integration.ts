@@ -379,7 +379,8 @@ async function requestAndDispatchChecklist(
     actorMemberId: input.memberId,
     batchSize: 100,
     correlationId: randomUUID(),
-    creditCapMilli: overrides.creditCapMilli ?? sourcingRunDefaultCreditCapMilli,
+    creditCapMilli:
+      overrides.creditCapMilli ?? sourcingRunDefaultCreditCapMilli,
     idempotencyKey: randomUUID(),
     parentRunId: overrides.parentRunId ?? null,
     poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
@@ -1903,10 +1904,9 @@ async function exerciseContinuation(
   const parentRun = await owner.query<{
     status: string;
     stop_reason: string | null;
-  }>(
-    `select status, stop_reason from app.sourcing_runs where id = $1::uuid`,
-    [parentRequested.run.runId],
-  );
+  }>(`select status, stop_reason from app.sourcing_runs where id = $1::uuid`, [
+    parentRequested.run.runId,
+  ]);
   if (
     parentRun.rows[0]?.status !== "completed" ||
     parentRun.rows[0].stop_reason !== "credit_cap"

@@ -1933,7 +1933,9 @@ export function createSourcingRunRepository(
         `;
         const parsed = exactRows(rows, ["leaseExpiresAt", "outcome"]);
         if (parsed === null || parsed.length !== 1) {
-          throw new Error("Invalid sourcing checklist rescore dead-letter result.");
+          throw new Error(
+            "Invalid sourcing checklist rescore dead-letter result.",
+          );
         }
         const row = parsed[0]!;
         if (row.outcome === "busy") {

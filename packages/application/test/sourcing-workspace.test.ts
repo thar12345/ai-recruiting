@@ -295,8 +295,7 @@ describe("loadSourcingWorkspace", () => {
                   hiddenCount: null,
                   lineageKind: null,
                   lineageScanPoolAsOfDate: null,
-                  lineageScanVersionId:
-                    "66666666-6666-4666-8666-666666666666",
+                  lineageScanVersionId: "66666666-6666-4666-8666-666666666666",
                   matchCount: null,
                   nearMissCount: null,
                   notRecheckedCount: null,
@@ -1049,38 +1048,38 @@ describe("setSourcingStrategyApproval", () => {
 });
 
 const checklistSpecWithAllowanceAndPreference = parseChecklistFixture({
-    definitions: [],
-    filters: specWithTwoTitles.filters,
-    kind: "checklist",
-    notes: { answers: [], assumptions: [] },
-    ranking: [
-      {
-        companyIds: null,
-        kind: "signal",
+  definitions: [],
+  filters: specWithTwoTitles.filters,
+  kind: "checklist",
+  notes: { answers: [], assumptions: [] },
+  ranking: [
+    {
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "tenure_stability",
+      text: null,
+      values: null,
+      weight: "high",
+    },
+  ],
+  requirements: [
+    {
+      allowance: { max: 12, min: 3 },
+      id: "role-tenure",
+      label: "At least a year in role",
+      origin: "member",
+      rule: {
+        kind: "role_tenure_months",
         max: null,
-        min: null,
-        signal: "tenure_stability",
-        text: null,
-        values: null,
-        weight: "high",
+        min: 12,
       },
-    ],
-    requirements: [
-      {
-        allowance: { max: 12, min: 3 },
-        id: "role-tenure",
-        label: "At least a year in role",
-        origin: "member",
-        rule: {
-          kind: "role_tenure_months",
-          max: null,
-          min: 12,
-        },
-      },
-    ],
-    schemaVersion: 1,
-    sort: "stable",
-  });
+    },
+  ],
+  schemaVersion: 1,
+  sort: "stable",
+});
 
 describe("setSourcingChecklistAllowance", () => {
   it("sets the named requirement's allowance, leaving its rule and every other requirement untouched", () => {
@@ -1327,38 +1326,43 @@ describe("saveSourcingChecklistTuning", () => {
 });
 
 describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklistTuning)", () => {
-  const checklistWithDefinition: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
-    definitions: [
-      {
-        id: "hg",
-        kind: "company_class",
-        name: "High growth",
-        predicate: {
-          foundedAfter: null,
-          measured: "today",
-          minHeadcountGrowthPctPerYear: 10,
-          minTotalRaisedUsd: 0,
-          notAcquired: false,
-          notPublic: false,
+  const checklistWithDefinition: SourcingSearchSpec =
+    sourcingSearchSpecSchema.parse({
+      definitions: [
+        {
+          id: "hg",
+          kind: "company_class",
+          name: "High growth",
+          predicate: {
+            foundedAfter: null,
+            measured: "today",
+            minHeadcountGrowthPctPerYear: 10,
+            minTotalRaisedUsd: 0,
+            notAcquired: false,
+            notPublic: false,
+          },
         },
-      },
-    ],
-    filters: specWithTwoTitles.filters,
-    kind: "checklist",
-    notes: { answers: [], assumptions: [] },
-    ranking: [],
-    requirements: [
-      {
-        allowance: { max: null, min: 10 },
-        id: "high-growth",
-        label: "Worked at a high-growth company",
-        origin: "member",
-        rule: { definitionId: "hg", kind: "employer_definition", quantifier: "any" },
-      },
-    ],
-    schemaVersion: 1,
-    sort: "stable",
-  });
+      ],
+      filters: specWithTwoTitles.filters,
+      kind: "checklist",
+      notes: { answers: [], assumptions: [] },
+      ranking: [],
+      requirements: [
+        {
+          allowance: { max: null, min: 10 },
+          id: "high-growth",
+          label: "Worked at a high-growth company",
+          origin: "member",
+          rule: {
+            definitionId: "hg",
+            kind: "employer_definition",
+            quantifier: "any",
+          },
+        },
+      ],
+      schemaVersion: 1,
+      sort: "stable",
+    });
 
   it("still edits a definition and returns the narrower result shape", async () => {
     const save = vi

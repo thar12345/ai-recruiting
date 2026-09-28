@@ -180,9 +180,7 @@ describe("createRescoreSourcingRun", () => {
     "passes a claim-settled outcome %s straight through without scoring a batch",
     async (outcome) => {
       const db = database({
-        claimSourcingChecklistRescore: vi
-          .fn()
-          .mockResolvedValue({ outcome }),
+        claimSourcingChecklistRescore: vi.fn().mockResolvedValue({ outcome }),
       });
       const { result, error } = await workflow(db).execute({
         events: [event()],
@@ -241,9 +239,7 @@ describe("deadLetterSourcingChecklistRescore", () => {
     const db = database();
     const result = await deadLetterSourcingChecklistRescore(db, event().data);
     expect(result).toEqual({ outcome: "dead_lettered" });
-    expect(db.deadLetterSourcingChecklistRescore).toHaveBeenCalledWith(
-      ids.job,
-    );
+    expect(db.deadLetterSourcingChecklistRescore).toHaveBeenCalledWith(ids.job);
   });
 
   it("reads an unparseable event as not_found without calling the database", async () => {

@@ -173,15 +173,16 @@ export type SourcingScanRequestedEnvelope = z.infer<
  * re-checks stay off this envelope and are reloaded by the worker's own
  * claim/load doors.
  */
-export const sourcingRunRescoreRequestedEnvelopeSchema = outboxEventEnvelopeSchema
-  .extend({
-    candidacyId: z.null(),
-    causationId: z.null(),
-    companyId: z.uuid(),
-    outboxEventId: z.uuid(),
-    roleId: z.uuid(),
-  })
-  .strict();
+export const sourcingRunRescoreRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
 
 export type SourcingRunRescoreRequestedEnvelope = z.infer<
   typeof sourcingRunRescoreRequestedEnvelopeSchema

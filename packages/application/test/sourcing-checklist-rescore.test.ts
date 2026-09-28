@@ -5,7 +5,10 @@ import {
   type SourcingChecklistRescoreBatchRow,
   type SourcingChecklistRescorePort,
 } from "../src/sourcing-checklist-rescore.ts";
-import type { CompanyFactsStorePort, CompanyFactsView } from "../src/sourcing-company-facts.ts";
+import type {
+  CompanyFactsStorePort,
+  CompanyFactsView,
+} from "../src/sourcing-company-facts.ts";
 
 const ids = Object.freeze({
   claim: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -93,7 +96,10 @@ function matchingProfile(title: string) {
         companyId: 1,
         employerName: "Ramp",
         endDate: null,
-        startDate: Object.freeze({ precision: "day" as const, value: "2022-01-01" }),
+        startDate: Object.freeze({
+          precision: "day" as const,
+          value: "2022-01-01",
+        }),
         title,
       }),
     ]),
@@ -156,7 +162,9 @@ describe("runSourcingChecklistRescoreBatch", () => {
 
   it("throws for a spec that does not parse as a checklist spec", async () => {
     const port = fakePort({
-      loadSourcingChecklistRescoreBatch: vi.fn().mockResolvedValue([batchRow()]),
+      loadSourcingChecklistRescoreBatch: vi
+        .fn()
+        .mockResolvedValue([batchRow()]),
     });
     await expect(
       runSourcingChecklistRescoreBatch(
@@ -268,7 +276,9 @@ describe("runSourcingChecklistRescoreBatch", () => {
 
   it("maps a stale persist outcome through without inventing counts", async () => {
     const port = fakePort({
-      loadSourcingChecklistRescoreBatch: vi.fn().mockResolvedValue([batchRow()]),
+      loadSourcingChecklistRescoreBatch: vi
+        .fn()
+        .mockResolvedValue([batchRow()]),
       persistSourcingChecklistRescoreChunk: vi.fn().mockResolvedValue({
         notRecheckedCount: null,
         outcome: "stale",
@@ -402,10 +412,12 @@ describe("runSourcingChecklistRescoreBatch", () => {
 
     const call = persistSourcingChecklistRescoreChunk.mock.calls[0]![0];
     const byId = new Map<string, { band: string | null }>(
-      call.rows.map((row: { band: string | null; sourcingRunResultId: string }) => [
-        row.sourcingRunResultId,
-        row,
-      ]),
+      call.rows.map(
+        (row: { band: string | null; sourcingRunResultId: string }) => [
+          row.sourcingRunResultId,
+          row,
+        ],
+      ),
     );
     expect(byId.get(ids.result1)!.band).toBe("match");
     expect(byId.get(ids.result2)!.band).toBe("hidden");

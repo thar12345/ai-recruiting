@@ -1527,7 +1527,10 @@ function applySourcingChecklistTuningEdit(
         min: edit.min,
       });
       if (!applied.ok) {
-        return Object.freeze({ error: workspaceRequirementNotFound, ok: false });
+        return Object.freeze({
+          error: workspaceRequirementNotFound,
+          ok: false,
+        });
       }
       const requirement = spec.requirements.find(
         (candidate) => candidate.id === edit.requirementId,
@@ -1569,7 +1572,9 @@ function applySourcingChecklistTuningEdit(
       const criterionName =
         criterion === undefined
           ? edit.criterionKey
-          : (criterion.kind === "signal" ? criterion.signal : criterion.text);
+          : criterion.kind === "signal"
+            ? criterion.signal
+            : criterion.text;
       return Object.freeze({
         changeReason: `Set weight: ${criterionName}`,
         ok: true,

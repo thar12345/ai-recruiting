@@ -120,7 +120,11 @@ export interface SourcingChecklistRescorePort {
     | Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>
   >;
   readonly loadSourcingChecklistRescoreBatch: (
-    command: Readonly<{ batchIndex: number; claimToken: string; jobId: string }>,
+    command: Readonly<{
+      batchIndex: number;
+      claimToken: string;
+      jobId: string;
+    }>,
   ) => Promise<readonly SourcingChecklistRescoreBatchRow[]>;
   readonly persistSourcingChecklistRescoreChunk: (
     command: Readonly<{
@@ -162,9 +166,7 @@ export async function runSourcingChecklistRescoreBatch(
     SourcingChecklistRescorePort,
     "loadSourcingChecklistRescoreBatch" | "persistSourcingChecklistRescoreChunk"
   >,
-  companyFacts:
-    | Pick<CompanyFactsStorePort, "loadCompanyFacts">
-    | undefined,
+  companyFacts: Pick<CompanyFactsStorePort, "loadCompanyFacts"> | undefined,
   jobId: string,
   claimToken: string,
   specJson: unknown,
@@ -227,7 +229,9 @@ export async function runSourcingChecklistRescoreBatch(
     toEvaluate.map((row, index) => {
       const score = evaluated[index];
       if (score === undefined) {
-        throw new Error("Sourcing checklist rescore batch evaluator dropped a row.");
+        throw new Error(
+          "Sourcing checklist rescore batch evaluator dropped a row.",
+        );
       }
       return Object.freeze({
         band: score.band,
@@ -270,7 +274,9 @@ export async function runSourcingChecklistRescoreBatch(
     !Number.isInteger(result.persistedCount) ||
     !Number.isInteger(result.notRecheckedCount)
   ) {
-    throw new Error("Sourcing checklist rescore batch persist result is invalid.");
+    throw new Error(
+      "Sourcing checklist rescore batch persist result is invalid.",
+    );
   }
   return Object.freeze({
     notRecheckedCount: result.notRecheckedCount,

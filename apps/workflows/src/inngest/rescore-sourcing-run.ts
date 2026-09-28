@@ -22,7 +22,8 @@ export async function deadLetterSourcingChecklistRescore(
   | Readonly<{ outcome: "busy"; retryAt: string }>
   | Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>
 > {
-  const original = sourcingRunRescoreRequestedEnvelopeSchema.safeParse(eventData);
+  const original =
+    sourcingRunRescoreRequestedEnvelopeSchema.safeParse(eventData);
   if (!original.success) {
     return Object.freeze({ outcome: "not_found" as const });
   }
@@ -86,8 +87,13 @@ export function createRescoreSourcingRun(
         return settleSourcingChecklistRescoreFailure(
           (attempt) => {
             const suffix = attempt === 0 ? "" : `-after-lease-${attempt}`;
-            return step.run(`dead-letter-sourcing-checklist-rescore${suffix}`, () =>
-              deadLetterSourcingChecklistRescore(database, event.data.event.data),
+            return step.run(
+              `dead-letter-sourcing-checklist-rescore${suffix}`,
+              () =>
+                deadLetterSourcingChecklistRescore(
+                  database,
+                  event.data.event.data,
+                ),
             );
           },
           (date, attempt) =>
