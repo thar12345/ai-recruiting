@@ -221,6 +221,18 @@ test("archiving a Role withdraws its pending Slack card", async ({
   test.setTimeout(180_000);
   const fixture = await createTriageFixture(syntheticSession.ids.memberId);
   const submissionId = await deliveredSubmission(page, fixture);
+  const thread = fixture.threads.interested;
+  // Reopen the submitted thread before archive so its decision row remains
+  // visible, as in the HG-4 browser finding.
+  await recordFollowUpReply(
+    thread.conversationId,
+    "Synthetic candidate follows up before the Role is archived.",
+  );
+  await expect
+    .poll(
+      async () => (await readTriageThread(thread.conversationId)).triageState,
+    )
+    .toBe("unread");
   await archiveJourneyRole(fixture.roleId);
   expect((await readJourneyState(submissionId)).submissionStatus).toBe(
     "withdrawn",
@@ -230,11 +242,36 @@ test("archiving a Role withdraws its pending Slack card", async ({
     cardUpdated: true,
     updateCalls: 1,
   });
-  await page.goto(
-    `/triage?thread=${fixture.threads.interested.conversationId}`,
-  );
+  await page.goto(`/triage?thread=${thread.conversationId}`);
   await expect(page.locator("[data-submission-delivery]")).toHaveAttribute(
     "data-submission-delivery",
+    "withdrawn",
+  );
+  const decisions = page.getByRole("group", {
+    exact: true,
+    name: triageCopy.actions.region,
+  });
+  for (const name of [
+    triageCopy.actions.submit,
+    triageCopy.actions.decline,
+    triageCopy.actions.reply,
+    triageCopy.actions.not_interested,
+  ]) {
+    await expect(
+      decisions.getByRole("button", { exact: true, name }),
+    ).toHaveAttribute("aria-disabled", "true");
+  }
+  await expect(
+    decisions.getByText(triageCopy.actions.reason.owner_inactive),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: triageCopy.thread.overflow.label }),
+  ).toHaveCount(0);
+  await page.reload();
+  await expect(
+    decisions.getByRole("button", { name: triageCopy.actions.submit }),
+  ).toHaveAttribute("aria-disabled", "true");
+  expect((await readJourneyState(submissionId)).submissionStatus).toBe(
     "withdrawn",
   );
 });
