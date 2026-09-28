@@ -422,6 +422,7 @@ describe("loadSourcingRunResultsPage", () => {
         matchCount: 0,
         nearMissCount: 0,
         hiddenCount: 0,
+        pendingJudgementCount: 0,
       },
     };
     const port = fakePort({

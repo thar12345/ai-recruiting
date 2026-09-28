@@ -253,13 +253,17 @@ export const sourcingRunRowQuarantineReasons = [
 export type SourcingRunRowQuarantineReason =
   (typeof sourcingRunRowQuarantineReasons)[number];
 
-/** A run result row's eligibility, as `persist_sourcing_run_chunk` records it. */
+/** A run result row's eligibility, as `persist_sourcing_run_chunk` records it.
+ * S6 (PRO-305): `awaiting_judgement` is a checklist survivor of a version
+ * with any judgement criterion, staged with no Candidacy until the judge
+ * worker resolves it -- never a legacy row's own eligibility. */
 export const sourcingRunResultEligibilities = [
   "eligible",
   "suppressed",
   "recent_contact",
   "duplicate",
   "error",
+  "awaiting_judgement",
 ] as const;
 
 export type SourcingRunResultEligibility =

@@ -77,6 +77,10 @@ function eligibilityText(
   runStatus: string,
   fullyScored: boolean,
 ): string {
+  // S6 (PRO-305): a checklist survivor of a judgement-bearing version reads
+  // "Scoring…" while awaiting its verdict, the same copy an eligible row
+  // shows mid-evaluation.
+  if (eligibility === "awaiting_judgement") return t("results.status.scoring");
   if (eligibility === "eligible" && runStatus === "evaluating") {
     if (fullyScored) return t("results.status.scoredRunIncomplete");
     return t("results.status.scoring");

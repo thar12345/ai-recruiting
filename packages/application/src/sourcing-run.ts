@@ -580,6 +580,15 @@ export type SourcingRunResultRow = Readonly<{
    * `matchScore` scaled by the evidence's own closeness. Null exactly when
    * `matchScore` is null. */
   displayedScore: number | null;
+  /** S6 (PRO-305): "pending" while this row's own eligibility is
+   * awaiting_judgement (the run is still evaluating this row), null
+   * otherwise. */
+  scoringState: "pending" | null;
+  /** S6 (PRO-305): true for a fully-scored checklist row whose evaluation is
+   * the finalize-time "not fully scored" fallback (ai_run_id null,
+   * checklistEvidence.judgement.state "unavailable") rather than a judged
+   * one. Always false for a legacy row or a row not yet fully scored. */
+  notFullyScored: boolean;
 }>;
 
 export type SourcingRunResultsPageRunSummary = Readonly<{
@@ -609,6 +618,11 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
   matchCount: number;
   nearMissCount: number;
   hiddenCount: number;
+  /** S6 (PRO-305, D16): how many of this run's rows are still
+   * awaiting_judgement -- the provisional Match/Near-miss count can still
+   * drop once judging resolves them. Always 0 for a "legacy" run or a run
+   * with no judgement criteria. */
+  pendingJudgementCount: number;
 }>;
 
 export type SourcingResultsPagination = Readonly<{

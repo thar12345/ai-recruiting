@@ -436,6 +436,7 @@ const eligibilities: ReadonlySet<string> = new Set([
   "recent_contact",
   "duplicate",
   "error",
+  "awaiting_judgement",
 ]);
 
 /**
@@ -505,6 +506,8 @@ const resultRowKeys = [
   "band",
   "checklistEvidence",
   "displayedScore",
+  "scoringState",
+  "notFullyScored",
 ] as const;
 
 const checklistBands: ReadonlySet<string> = new Set(["match", "near_miss"]);
@@ -513,6 +516,13 @@ const checklistRequirementStatuses: ReadonlySet<string> = new Set([
   "near",
   "fail",
   "unverified",
+  "pending_judgement",
+]);
+
+const checklistJudgementStates: ReadonlySet<string> = new Set([
+  "complete",
+  "unavailable",
+  "none",
 ]);
 
 /**
@@ -522,15 +532,19 @@ const checklistRequirementStatuses: ReadonlySet<string> = new Set([
  * schema once, in the application layer, before persistence.
  *
  * S3 (PRO-302): accepts a historical v1 row (schemaVersion 1, no
- * growthPctPerYear/growthMeasured/definitionId) or a current v2 row, and
- * upgrades a v1 row to the v2 shape (the three new fields null) at this one
- * read boundary -- `SourcingChecklistEvidence` denotes v2 everywhere else in
- * this codebase, so every other reader sees v2 only.
+ * growthPctPerYear/growthMeasured/definitionId) or a v2 row.
+ * S6 (PRO-305): accepts the current v3 row (adds a per-requirement
+ * `judgement` and a top-level `judgement.state`), and upgrades a v1 or v2
+ * row to v3 (every requirement's `judgement` null, top-level state "none")
+ * at this one read boundary -- `SourcingChecklistEvidence` denotes v3
+ * everywhere else in this codebase, so every other reader sees v3 only.
  */
 function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   if (
     !isRecord(value) ||
-    (value.schemaVersion !== 1 && value.schemaVersion !== 2) ||
+    (value.schemaVersion !== 1 &&
+      value.schemaVersion !== 2 &&
+      value.schemaVersion !== 3) ||
     typeof value.closeness !== "number" ||
     value.closeness < 0 ||
     value.closeness > 1 ||
@@ -546,13 +560,20 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
         (requirement.closeness !== null &&
           (typeof requirement.closeness !== "number" ||
             requirement.closeness < 0 ||
-            requirement.closeness > 1))
+            requirement.closeness > 1)) ||
+        (value.schemaVersion === 3 &&
+          requirement.judgement !== null &&
+          !isRecord(requirement.judgement))
       );
-    })
+    }) ||
+    (value.schemaVersion === 3 &&
+      (!isRecord(value.judgement) ||
+        typeof value.judgement.state !== "string" ||
+        !checklistJudgementStates.has(value.judgement.state)))
   ) {
     throw new Error("Invalid checklist evidence.");
   }
-  if (value.schemaVersion === 2) {
+  if (value.schemaVersion === 3) {
     return value as unknown as SourcingChecklistEvidence;
   }
   const requirements = (value.requirements as readonly unknown[]).map(
@@ -561,19 +582,24 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
       const evidence = record.evidence as Record<string, unknown>;
       return {
         ...record,
-        evidence: {
-          ...evidence,
-          definitionId: null,
-          growthMeasured: null,
-          growthPctPerYear: null,
-        },
+        evidence:
+          value.schemaVersion === 1
+            ? {
+                ...evidence,
+                definitionId: null,
+                growthMeasured: null,
+                growthPctPerYear: null,
+              }
+            : evidence,
+        judgement: null,
       };
     },
   );
   return {
     ...value,
+    judgement: { state: "none" },
     requirements,
-    schemaVersion: 2,
+    schemaVersion: 3,
   } as unknown as SourcingChecklistEvidence;
 }
 
@@ -587,7 +613,12 @@ function readResultRow(value: unknown): SourcingRunResultRow {
     (value.matchRank as number) < 1 ||
     typeof value.eligibility !== "string" ||
     !eligibilities.has(value.eligibility) ||
-    typeof value.fullyScored !== "boolean"
+    typeof value.fullyScored !== "boolean" ||
+    (value.scoringState !== null && value.scoringState !== "pending") ||
+    (value.scoringState === "pending") !==
+      (value.eligibility === "awaiting_judgement") ||
+    typeof value.notFullyScored !== "boolean" ||
+    (value.notFullyScored && !value.fullyScored)
   ) {
     throw new Error("Invalid sourcing result row.");
   }
@@ -656,12 +687,18 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   }
   // S1 (PRO-300): band and checklistEvidence carry or clear together -- the
   // filtered page never returns a Hidden (`band = 'hidden'`) row at all, so
-  // only "match"/"near_miss"/null ever reach here.
+  // only "match"/"near_miss"/null ever reach here. S6 (PRO-305): an
+  // awaiting_judgement row carries a provisional band with no evidence yet
+  // (no evaluation exists until it settles), so that pairing is exempt.
   const band = value.band;
+  const awaitingJudgement = value.eligibility === "awaiting_judgement";
   if (
     (band !== null &&
       (typeof band !== "string" || !checklistBands.has(band))) ||
-    (band === null) !== (value.checklistEvidence === null) ||
+    (!awaitingJudgement &&
+      (band === null) !== (value.checklistEvidence === null)) ||
+    (awaitingJudgement &&
+      (band === null || value.checklistEvidence !== null)) ||
     (value.displayedScore !== null &&
       (typeof value.displayedScore !== "number" ||
         !Number.isFinite(value.displayedScore))) ||
@@ -693,6 +730,8 @@ function readResultRow(value: unknown): SourcingRunResultRow {
         ? null
         : readChecklistEvidence(value.checklistEvidence),
     displayedScore: value.displayedScore as number | null,
+    scoringState: value.scoringState as "pending" | null,
+    notFullyScored: value.notFullyScored,
   });
 }
 
@@ -715,6 +754,7 @@ const runSummaryKeys = [
   "matchCount",
   "nearMissCount",
   "hiddenCount",
+  "pendingJudgementCount",
 ] as const;
 const paginationKeys = [
   "page",
@@ -786,13 +826,16 @@ function mapResultsPage(
     !Number.isSafeInteger(run.matchCount) ||
     !Number.isSafeInteger(run.nearMissCount) ||
     !Number.isSafeInteger(run.hiddenCount) ||
+    !Number.isSafeInteger(run.pendingJudgementCount) ||
     (run.matchCount as number) < 0 ||
     (run.nearMissCount as number) < 0 ||
     (run.hiddenCount as number) < 0 ||
+    (run.pendingJudgementCount as number) < 0 ||
     (run.kind === "legacy" &&
       ((run.matchCount as number) !== 0 ||
         (run.nearMissCount as number) !== 0 ||
-        (run.hiddenCount as number) !== 0)) ||
+        (run.hiddenCount as number) !== 0 ||
+        (run.pendingJudgementCount as number) !== 0)) ||
     (run.runNumber as number) < 1 ||
     (run.batchSize as number) < 1 ||
     (run.returnedCount as number) < 0 ||
@@ -902,6 +945,7 @@ function mapResultsPage(
       matchCount: run.matchCount as number,
       nearMissCount: run.nearMissCount as number,
       hiddenCount: run.hiddenCount as number,
+      pendingJudgementCount: run.pendingJudgementCount as number,
     }),
   });
 }

@@ -25,26 +25,32 @@ import {
  * the previous prompt" comparison to v10: assumptions/reply/the legacy
  * branch are still byte-identical, and `questions` plus the checklist
  * branch's own `origin` requirement are the only new envelope surface.
+ *
+ * S6 (PRO-305) repoints this to prompt v12, whose only schema change from
+ * v11 is the checklist branch's own `checklistRankingCriterion` and
+ * `checklistRulePredicate` defs (the judgement predicate/preference) --
+ * `assumptions`, `reply`, `questions` and the legacy branch stay
+ * byte-identical.
  */
 
 const migrationUrl = new URL(
-  "../../supabase/migrations/20260928010000_sourcing_chat_prompt_v11.sql",
+  "../../supabase/migrations/20260930020000_sourcing_chat_prompt_v12.sql",
   import.meta.url,
 );
 
 async function readEmbeddedSchema(): Promise<unknown> {
   const text = await readFile(migrationUrl, "utf8");
-  const match = /new_schema jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(
+  const match = /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(
     text,
   );
   assert.ok(
     match,
-    "prompt v11 migration must embed a $schema$-delimited schema",
+    "prompt v12 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v11's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v12's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -68,7 +74,7 @@ test("prompt v11's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v11's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v12's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -79,45 +85,55 @@ test("prompt v11's embedded questions property matches sourcingChatQuestionsJson
   );
 });
 
-test("prompt v11's legacy branch and envelope shape are unchanged from v10", async () => {
-  const v10text = await readFile(
+// S6 (PRO-305): v12's only schema change from v11 is the checklist branch's
+// own checklistRankingCriterion/checklistRulePredicate defs (the judgement
+// predicate/preference) -- assumptions, reply, questions and the legacy
+// branch stay byte-identical, so this compares against v11 rather than v10.
+test("prompt v12's legacy branch and envelope shape are unchanged from v11", async () => {
+  const v11text = await readFile(
     new URL(
-      "../../supabase/migrations/20260927130000_sourcing_chat_prompt_v10.sql",
+      "../../supabase/migrations/20260928010000_sourcing_chat_prompt_v11.sql",
       import.meta.url,
     ),
     "utf8",
   );
-  const v10Match =
-    /new_schema jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(v10text);
+  const v11Match =
+    /new_schema jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(v11text);
   assert.ok(
-    v10Match,
-    "prompt v10 migration must embed a $schema$-delimited schema",
+    v11Match,
+    "prompt v11 migration must embed a $schema$-delimited schema",
   );
-  const v10Schema = JSON.parse(v10Match[1]!) as {
+  const v11Schema = JSON.parse(v11Match[1]!) as {
     readonly properties: {
       readonly assumptions: unknown;
+      readonly questions: unknown;
       readonly reply: unknown;
       readonly spec: { readonly anyOf: readonly unknown[] };
     };
   };
 
   const embedded = await readEmbeddedSchema();
-  const v11Schema = embedded as {
+  const v12Schema = embedded as {
     readonly properties: {
       readonly assumptions: unknown;
+      readonly questions: unknown;
       readonly reply: unknown;
       readonly spec: { readonly anyOf: readonly unknown[] };
     };
   };
 
   assert.deepEqual(
+    v12Schema.properties.assumptions,
     v11Schema.properties.assumptions,
-    v10Schema.properties.assumptions,
   );
-  assert.deepEqual(v11Schema.properties.reply, v10Schema.properties.reply);
+  assert.deepEqual(v12Schema.properties.reply, v11Schema.properties.reply);
   assert.deepEqual(
-    v11Schema.properties.spec.anyOf[0],
-    v10Schema.properties.spec.anyOf[0],
+    v12Schema.properties.questions,
+    v11Schema.properties.questions,
   );
-  assert.deepEqual(v11Schema.properties.spec.anyOf[2], { type: "null" });
+  assert.deepEqual(
+    v12Schema.properties.spec.anyOf[0],
+    v11Schema.properties.spec.anyOf[0],
+  );
+  assert.deepEqual(v12Schema.properties.spec.anyOf[2], { type: "null" });
 });

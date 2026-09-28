@@ -103,10 +103,21 @@ describe("schema compatibility", () => {
     // calls. All three doors are called by both runtimes (the web action
     // requests a run and reads the workspace; the worker claims scan pages),
     // so both floors and the checked head raise to the combined head.
-    expect(MAX_SCHEMA_REVISION).toBe("20260929000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260929000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260929000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260929000000");
+    //
+    // S6 (PRO-305, 20260930000000) drops and recreates `begin_sourcing_judgement_batch`
+    // (reasoning_effort, run_kind, each criterion's role/requirementId, each
+    // row's codeChecklistEvidence/provisionalBand/provisionalMatchScore) and
+    // widens `load_sourcing_run_results_filtered_page` (scoringState,
+    // notFullyScored) and `load_sourcing_workspace` (pendingJudgementCount)
+    // -- the worker's evaluation batch loop and the web results/workspace
+    // reads always call the widened forms, so both floors and the checked
+    // head raise to the combined head; the two prompt-only migrations that
+    // follow (20260930010000, 20260930020000) carry the head further with no
+    // additional schema shape change.
+    expect(MAX_SCHEMA_REVISION).toBe("20260930020000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260930020000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260930020000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260930020000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

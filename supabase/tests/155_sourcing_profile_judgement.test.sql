@@ -2,7 +2,7 @@
 -- run-pinned, complete coverage is required, and attempts settle atomically.
 begin;
 
-select plan(39);
+select plan(40);
 
 select ok(
   exists (
@@ -34,6 +34,10 @@ select ok(
 -- The seeded prompt
 -- ---------------------------------------------------------------------------
 
+-- S6 (PRO-305) retires v1 and activates v2 (openai/gpt-6-sol, reasoning
+-- effort medium) through the same reviewed retire-then-activate shape the
+-- chat prompt uses; capability alone now selects two rows, so this filters
+-- for the exact currently-active one.
 select is(
   (
     select prompt_row.provider || ':' || prompt_row.model_default
@@ -42,9 +46,21 @@ select is(
       || ':' || (prompt_row.retired_at is null)::text
     from app.ai_prompt_versions as prompt_row
     where prompt_row.capability = 'sourcing_profile_judgement'
+      and prompt_row.retired_at is null
   ),
-  'openai:gpt-5.6-luna:1:true:true',
-  'sourcing_profile_judgement v1 is seeded, active openai/gpt-5.6-luna'
+  'openai:gpt-6-sol:2:true:true',
+  'sourcing_profile_judgement v2 is seeded, active openai/gpt-6-sol'
+);
+
+select is(
+  (
+    select prompt_row.retired_at is not null
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_profile_judgement'
+      and prompt_row.version_number = 1
+  ),
+  true,
+  'sourcing_profile_judgement v1 is retired'
 );
 
 select is(

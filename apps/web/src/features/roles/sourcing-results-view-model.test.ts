@@ -162,6 +162,8 @@ describe("toSourcingResultsView", () => {
           band: null,
           checklistEvidence: null,
           displayedScore: 79.9999,
+          scoringState: null,
+          notFullyScored: false,
           signalScores: {
             criteria: [],
             facts: {
@@ -196,6 +198,7 @@ describe("toSourcingResultsView", () => {
         matchCount: 0,
         nearMissCount: 0,
         hiddenCount: 0,
+        pendingJudgementCount: 0,
       },
     });
     expect(view).toMatchObject({

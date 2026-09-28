@@ -62,6 +62,7 @@ const settlement: SettleSourcingJudgementBatchCommand = {
           strategyCriterionId: ids.result,
         },
       ],
+      kind: "legacy",
       rankingReason: "Relevant experience.",
       resultId: ids.result,
       score: 100,
@@ -79,19 +80,30 @@ describe("sourcing evaluation repository", () => {
         attemptNumber: 2,
         claimToken: ids.claim,
         criteriaJson: [
-          { strategyCriterionId: ids.result, text: "Relevant", weight: "high" },
+          {
+            requirementId: null,
+            role: "preference",
+            strategyCriterionId: ids.result,
+            text: "Relevant",
+            weight: "high",
+          },
         ],
         model: "gpt-5.6-luna",
         outcome: "claimed",
         outputSchemaJson: {},
         promptTemplate: "Stored prompt",
+        reasoningEffort: "medium",
         rowsJson: [
           {
+            codeChecklistEvidence: null,
             profileJson: {},
+            provisionalBand: null,
+            provisionalMatchScore: null,
             resultId: ids.result,
             signalScoresJson: signalScores,
           },
         ],
+        runKind: "legacy",
       },
     ]);
 
@@ -105,7 +117,98 @@ describe("sourcing evaluation repository", () => {
       attemptNumber: 2,
       claimToken: ids.claim,
       outcome: "claimed",
+      reasoningEffort: "medium",
       rows: [{ resultId: ids.result }],
+      runKind: "legacy",
+    });
+    expect(execute.mock.calls[0]?.[0].join("")).toContain(
+      "private.begin_sourcing_judgement_batch",
+    );
+  });
+
+  // S6 (PRO-305): a checklist run's claimed batch carries each criterion's
+  // role/requirementId and each row's staged code evidence and provisional
+  // band/score.
+  it("maps a claimed checklist batch with role, requirementId and staged row evidence", async () => {
+    const codeEvidence = {
+      schemaVersion: 3,
+      closeness: 1,
+      judgement: { state: "none" },
+      requirements: [
+        {
+          id: "payments-infra",
+          status: "pending_judgement",
+          closeness: null,
+          evidence: {
+            definitionId: null,
+            employer: null,
+            growthMeasured: null,
+            growthPctPerYear: null,
+            months: null,
+            promotions: null,
+            truncated: null,
+          },
+          judgement: null,
+        },
+      ],
+    };
+    const { port, execute } = repository([
+      {
+        aiRunId: ids.aiRun,
+        attemptNumber: 1,
+        claimToken: ids.claim,
+        criteriaJson: [
+          {
+            requirementId: "payments-infra",
+            role: "requirement",
+            strategyCriterionId: ids.result,
+            text: "has worked on payments infrastructure",
+            weight: "low",
+          },
+        ],
+        model: "gpt-6-sol",
+        outcome: "claimed",
+        outputSchemaJson: {},
+        promptTemplate: "Stored prompt",
+        reasoningEffort: "medium",
+        rowsJson: [
+          {
+            codeChecklistEvidence: codeEvidence,
+            profileJson: {},
+            provisionalBand: "match",
+            provisionalMatchScore: 80,
+            resultId: ids.result,
+            signalScoresJson: signalScores,
+          },
+        ],
+        runKind: "checklist",
+      },
+    ]);
+
+    const result = await port.beginSourcingJudgementBatch({
+      batchIndex: 0,
+      jobId: ids.job,
+    });
+
+    expect(result).toMatchObject({
+      criteria: [
+        {
+          requirementId: "payments-infra",
+          role: "requirement",
+          strategyCriterionId: ids.result,
+        },
+      ],
+      outcome: "claimed",
+      reasoningEffort: "medium",
+      rows: [
+        {
+          codeChecklistEvidence: codeEvidence,
+          provisionalBand: "match",
+          provisionalMatchScore: 80,
+          resultId: ids.result,
+        },
+      ],
+      runKind: "checklist",
     });
     expect(execute.mock.calls[0]?.[0].join("")).toContain(
       "private.begin_sourcing_judgement_batch",
@@ -135,6 +238,63 @@ describe("sourcing evaluation repository", () => {
       120,
       0,
     ]);
+  });
+
+  // S6 (PRO-305): a checklist settlement's row carries band/checklistEvidenceJson
+  // instead of rankingReason/thresholdsVersion, forwarded to the same SQL
+  // door opaquely (it branches on the pinned version's own kind).
+  it("passes a checklist row's band and evidence through settlement", async () => {
+    const checklistSettlement: SettleSourcingJudgementBatchCommand = {
+      ...settlement,
+      errorCode: null,
+      retryable: false,
+      rows: [
+        {
+          assessments: [],
+          band: "match",
+          checklistEvidenceJson: {
+            schemaVersion: 3,
+            closeness: 1,
+            judgement: { state: "complete" },
+            requirements: [
+              {
+                id: "payments-infra",
+                status: "pass",
+                closeness: 1,
+                evidence: {
+                  definitionId: null,
+                  employer: null,
+                  growthMeasured: null,
+                  growthPctPerYear: null,
+                  months: null,
+                  promotions: null,
+                  truncated: null,
+                },
+                judgement: {
+                  explanation: "Led the payments integrations team.",
+                  verdict: "met",
+                },
+              },
+            ],
+          },
+          kind: "checklist",
+          resultId: ids.result,
+          score: 80,
+          tier: 1,
+        },
+      ],
+    };
+    const { port, execute } = repository([
+      { outcome: "settled", scoredCount: 1 },
+    ]);
+
+    const result = await port.settleSourcingJudgementBatch(
+      checklistSettlement,
+    );
+
+    expect(result).toEqual({ outcome: "settled", scoredCount: 1 });
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values[4]).toEqual(JSON.stringify(checklistSettlement.rows));
   });
 
   it("rejects an invalid claim token before a database call", async () => {
