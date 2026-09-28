@@ -4,10 +4,12 @@ import {
   maximumSourcingSearchCompanyIds,
   sourcingSearchCriterionSchema,
   sourcingSearchFilterSchema,
+  sourcingSearchFilterShape,
   sourcingSearchLegacySpecSchema,
   sourcingSearchSorts,
   validateSourcingFilterSet,
   validateSourcingRankingSet,
+  validateSourcingSearchFilterFields,
   wireLiteralSchema,
   type SourcingSearchCriterion,
   type SourcingSearchFilter,
@@ -68,25 +70,109 @@ export const sourcingChecklistPoolFieldKeys = Object.freeze([
   "any_function",
 ] as const satisfies readonly SourcingFieldKey[]);
 
+/**
+ * S4 (PRO-304): the one derived-only pool key `deriveSafeNarrowing`
+ * (`@provena/application`) may write. A widened bound on the person's
+ * *current* role start date is the sole safe way code can narrow the
+ * recall-safe pool from a tenure requirement -- it can only ever admit more
+ * of the pool than the requirement alone would pass, never fewer, because
+ * every bound is widened by the requirement's own allowance before it is
+ * ever sent (see that module's own doc comment for the proof). No other
+ * field may carry a `derived` filter.
+ */
+export const sourcingChecklistDerivedPoolFieldKeys = Object.freeze([
+  "current_role_tenure_months",
+] as const satisfies readonly SourcingFieldKey[]);
+
+/** `member` is reserved for a human edit; the model-facing JSON schema below
+ * narrows to `agent|assumed|chosen` only. Hoisted above `checklistFiltersSchema`
+ * because a filter's own optional `origin` (S4, PRO-304) needs it before the
+ * requirement envelope that otherwise first introduced it. */
+export const sourcingChecklistOrigins = Object.freeze([
+  "agent",
+  "assumed",
+  "chosen",
+  "member",
+] as const);
+export type SourcingChecklistRequirementOrigin =
+  (typeof sourcingChecklistOrigins)[number];
+
+/** Hoisted above `checklistFiltersSchema` below because a derived filter's
+ * `fromRequirementIds` (S4, PRO-304) and `employer_definition`'s own
+ * `definitionId` (S3, PRO-302) both need it before the requirement envelope
+ * that otherwise first introduces it. */
+const requirementIdSchema = z
+  .string()
+  .min(1)
+  .max(maximumRequirementIdLength)
+  .regex(
+    /^[a-z0-9]+(-[a-z0-9]+)*$/,
+    "A requirement id must be a stable, lowercase, hyphenated slug.",
+  );
+
+const maximumDerivedFromRequirementIds = 12;
+
+/**
+ * S4 (PRO-304): what `deriveSafeNarrowing` stamps on the one filter it
+ * writes, naming the requirement(s) whose bounds it merged. Never authored
+ * by the model -- `sourcingChecklistSpecJsonSchema`'s `checklistFilter` `$def`
+ * has no `derived` property at all, so the Structured Outputs contract cannot
+ * produce one; `runSourcingChatTurn` also strips any `derived` a model or a
+ * stale base spec carried before recomputing it fresh.
+ */
+export const sourcingChecklistDerivedSchema = z
+  .object({
+    fromRequirementIds: z
+      .array(requirementIdSchema)
+      .min(1)
+      .max(maximumDerivedFromRequirementIds),
+  })
+  .strict();
+export type SourcingChecklistDerived = z.infer<
+  typeof sourcingChecklistDerivedSchema
+>;
+
+/**
+ * S4 (PRO-304): `sourcingSearchFilterSchema` extended with an optional
+ * `origin` (`sourcingChecklistOrigins`, above) and an optional,
+ * nullable `derived`. Both are optional so every S1-S3 stored version, which
+ * carries neither, still parses byte-for-byte. A non-derived filter must use
+ * `sourcingChecklistPoolFieldKeys`; a derived filter may use only
+ * `sourcingChecklistDerivedPoolFieldKeys`.
+ */
+export const sourcingChecklistFilterSchema = z
+  .object({
+    ...sourcingSearchFilterShape,
+    derived: sourcingChecklistDerivedSchema.nullable().optional(),
+    origin: z.enum(sourcingChecklistOrigins).optional(),
+  })
+  .strict()
+  .superRefine((filter, context) => {
+    validateSourcingSearchFilterFields(filter, context);
+    const isDerived = filter.derived !== null && filter.derived !== undefined;
+    const allowedKeys = isDerived
+      ? sourcingChecklistDerivedPoolFieldKeys
+      : sourcingChecklistPoolFieldKeys;
+    if (!(allowedKeys as readonly string[]).includes(filter.field)) {
+      context.addIssue({
+        code: "custom",
+        message: isDerived
+          ? `Field "${filter.field}" is not a derived-only checklist pool field.`
+          : `Field "${filter.field}" is not a recall-safe checklist pool field; a company is never a pool condition.`,
+        path: ["field"],
+      });
+    }
+  });
+export type SourcingChecklistFilter = z.infer<
+  typeof sourcingChecklistFilterSchema
+>;
+
 const checklistFiltersSchema = z
-  .array(sourcingSearchFilterSchema)
+  .array(sourcingChecklistFilterSchema)
   .min(1, "A checklist search pool needs at least one filter.")
   .max(maximumChecklistFilters)
   .superRefine((filters, context) => {
     validateSourcingFilterSet(filters, context);
-    filters.forEach((filter, index) => {
-      if (
-        !(sourcingChecklistPoolFieldKeys as readonly string[]).includes(
-          filter.field,
-        )
-      ) {
-        context.addIssue({
-          code: "custom",
-          message: `Field "${filter.field}" is not a recall-safe checklist pool field; a company is never a pool condition.`,
-          path: [index, "field"],
-        });
-      }
-    });
   });
 
 const checklistRankingSchema = z
@@ -147,18 +233,6 @@ export const sourcingChecklistGroupOperators = Object.freeze([
 ] as const);
 export type SourcingChecklistGroupOperator =
   (typeof sourcingChecklistGroupOperators)[number];
-
-/** Hoisted above the predicate schemas below because `employer_definition`
- * (S3, PRO-302) needs it for its own `definitionId` field, before the
- * requirement envelope that otherwise first introduced it. */
-const requirementIdSchema = z
-  .string()
-  .min(1)
-  .max(maximumRequirementIdLength)
-  .regex(
-    /^[a-z0-9]+(-[a-z0-9]+)*$/,
-    "A requirement id must be a stable, lowercase, hyphenated slug.",
-  );
 
 export interface SourcingChecklistGroupRule {
   kind: "group";
@@ -359,15 +433,6 @@ export const sourcingChecklistRuleSchema: z.ZodType<SourcingChecklistRule> =
   z.lazy(() =>
     z.union([sourcingChecklistGroupRuleSchema, predicateRuleSchema]),
   );
-
-const sourcingChecklistOrigins = Object.freeze([
-  "agent",
-  "assumed",
-  "chosen",
-  "member",
-] as const);
-export type SourcingChecklistRequirementOrigin =
-  (typeof sourcingChecklistOrigins)[number];
 
 const allowanceSchema = z
   .object({
@@ -604,6 +669,22 @@ export const sourcingChecklistSpecSchema = z
         });
       }
     });
+
+    // S4 (PRO-304): a derived filter's `fromRequirementIds` must each name an
+    // existing requirement -- only visible here, where both `filters` and
+    // `requirements` are in scope together.
+    spec.filters.forEach((filter, index) => {
+      if (filter.derived === null || filter.derived === undefined) return;
+      filter.derived.fromRequirementIds.forEach((requirementId) => {
+        if (!seenIds.has(requirementId)) {
+          context.addIssue({
+            code: "custom",
+            message: `Derived filter references unknown requirement "${requirementId}".`,
+            path: ["filters", index, "derived", "fromRequirementIds"],
+          });
+        }
+      });
+    });
   });
 
 export type SourcingChecklistSpec = z.infer<typeof sourcingChecklistSpecSchema>;
@@ -795,6 +876,12 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
         max: { type: ["integer", "null"] },
         min: { type: ["integer", "null"] },
         mode: { enum: ["include", "exclude"], type: "string" },
+        // S4 (PRO-304): the model may only ever claim `agent`, `assumed` or
+        // `chosen` for a pool filter it authors -- `member` is reserved for a
+        // human edit, and `derived` is never in this model-facing schema at
+        // all: the model cannot write a derived filter, only
+        // `deriveSafeNarrowing` (`@provena/application`) can.
+        origin: { enum: ["agent", "assumed", "chosen"], type: "string" },
         radiusKm: { type: ["number", "null"] },
         values: {
           items: { maxLength: 200, minLength: 1, type: "string" },
@@ -805,6 +892,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
       required: [
         "field",
         "mode",
+        "origin",
         "values",
         "companyIds",
         "min",

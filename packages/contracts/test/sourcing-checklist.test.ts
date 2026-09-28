@@ -264,6 +264,105 @@ describe("sourcingChecklistSpecSchema", () => {
   });
 });
 
+describe("S4 (PRO-304): derived pool filters", () => {
+  function withDerivedFilter(
+    overrides: Partial<Record<string, unknown>> = {},
+  ) {
+    const spec = sdrChecklistSpec();
+    spec.filters = [
+      ...spec.filters,
+      {
+        companyIds: null,
+        derived: { fromRequirementIds: ["role-tenure"] },
+        field: "current_role_tenure_months",
+        max: 36,
+        min: 9,
+        mode: "include",
+        radiusKm: null,
+        values: null,
+        ...overrides,
+      } as unknown as (typeof spec.filters)[number],
+    ];
+    return spec;
+  }
+
+  it("accepts a derived current_role_tenure_months filter naming a real requirement", () => {
+    expect(
+      sourcingChecklistSpecSchema.safeParse(withDerivedFilter()).success,
+    ).toBe(true);
+  });
+
+  it("still parses a stored S1-S3 version carrying neither origin nor derived", () => {
+    // sdrChecklistSpec()'s own filters carry neither field -- this is the
+    // byte-for-byte backward-compatibility case S4's optional fields exist for.
+    expect(sourcingChecklistSpecSchema.safeParse(sdrChecklistSpec()).success).toBe(
+      true,
+    );
+  });
+
+  it("refuses a derived filter on any field but current_role_tenure_months", () => {
+    const spec = sdrChecklistSpec();
+    spec.filters = [
+      ...spec.filters,
+      {
+        companyIds: null,
+        derived: { fromRequirementIds: ["role-tenure"] },
+        field: "years_of_experience",
+        max: 10,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: null,
+      } as unknown as (typeof spec.filters)[number],
+    ];
+    expect(sourcingChecklistSpecSchema.safeParse(spec).success).toBe(false);
+  });
+
+  it("refuses current_role_tenure_months as a non-derived (Member-authored) pool filter", () => {
+    const spec = sdrChecklistSpec();
+    spec.filters = [
+      ...spec.filters,
+      {
+        companyIds: null,
+        field: "current_role_tenure_months",
+        max: 36,
+        min: 9,
+        mode: "include",
+        radiusKm: null,
+        values: null,
+      } as unknown as (typeof spec.filters)[number],
+    ];
+    expect(sourcingChecklistSpecSchema.safeParse(spec).success).toBe(false);
+  });
+
+  it("refuses a derived filter whose fromRequirementIds names no existing requirement", () => {
+    expect(
+      sourcingChecklistSpecSchema.safeParse(
+        withDerivedFilter({
+          derived: { fromRequirementIds: ["not-a-real-requirement"] },
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("refuses an empty fromRequirementIds array", () => {
+    expect(
+      sourcingChecklistSpecSchema.safeParse(
+        withDerivedFilter({ derived: { fromRequirementIds: [] } }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("accepts a filter carrying an explicit origin", () => {
+    const spec = sdrChecklistSpec();
+    spec.filters = [
+      { ...spec.filters[0]!, origin: "agent" } as unknown as (typeof spec.filters)[number],
+      spec.filters[1]!,
+    ];
+    expect(sourcingChecklistSpecSchema.safeParse(spec).success).toBe(true);
+  });
+});
+
 describe("legacy specs", () => {
   it("still parse through the public union with no kind", () => {
     const legacy = {
@@ -389,6 +488,22 @@ describe("Zod and JSON Schema agreement (checklist)", () => {
         .slice()
         .sort(),
     ).toEqual([...sourcingChecklistPoolFieldKeys].sort());
+  });
+
+  // S4 (PRO-304): the model-facing filter schema requires an `origin`
+  // restricted to `agent`/`assumed`/`chosen` (`member` is reserved for a
+  // human edit) and never declares `derived` at all -- only
+  // `deriveSafeNarrowing` (`@provena/application`) may write that field.
+  it("requires an origin restricted to agent, assumed, chosen -- never derived", () => {
+    const filterDef = sourcingChecklistSpecJsonSchema.$defs.checklistFilter;
+    expect(filterDef.required).toContain("origin");
+    expect(filterDef.properties.origin.enum).toEqual([
+      "agent",
+      "assumed",
+      "chosen",
+    ]);
+    expect(Object.keys(filterDef.properties)).not.toContain("derived");
+    expect(JSON.stringify(filterDef)).not.toContain("derived");
   });
 
   it("matches the sort vocabulary", () => {

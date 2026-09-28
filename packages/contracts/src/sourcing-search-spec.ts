@@ -115,30 +115,41 @@ export const maximumSourcingSearchCompanyIds = maximumCompanyIds;
 const sourcingFilterFieldSchema = z.enum(sourcingFieldKeys);
 
 /**
- * One `(field, mode)` filter. Every property the catalog row's `valueType`
- * does not use must be `null`, enforced below rather than by a discriminated
- * union, because the wire `field` value is what selects the shape and it must
- * still validate against the catalog rather than trusting a `kind` the model
- * also wrote.
+ * The plain object shape behind `sourcingSearchFilterSchema`, exported so
+ * `sourcing-checklist.ts` can build its own strict object carrying the same
+ * seven fields plus S4's (PRO-304) optional `origin`/`derived` -- a
+ * `z.object` built from `.strict().superRefine(...)` output has no `.extend`,
+ * so the shape and its validation (`validateSourcingSearchFilterFields`
+ * below) are exported separately rather than duplicated.
  */
-export const sourcingSearchFilterSchema = z
-  .object({
-    companyIds: z
-      .array(z.number().int().min(1))
-      .max(maximumCompanyIds)
-      .nullable(),
-    field: sourcingFilterFieldSchema,
-    max: z.number().int().nullable(),
-    min: z.number().int().nullable(),
-    mode: z.enum(sourcingFilterModes),
-    radiusKm: z.number().finite().nullable(),
-    values: z.array(wireLiteralSchema).max(maximumFilterValues).nullable(),
-  })
-  .strict()
-  .superRefine((filter, context) => {
-    const row = sourcingFieldCatalogRow(filter.field as SourcingFieldKey);
+export const sourcingSearchFilterShape = {
+  companyIds: z.array(z.number().int().min(1)).max(maximumCompanyIds).nullable(),
+  field: sourcingFilterFieldSchema,
+  max: z.number().int().nullable(),
+  min: z.number().int().nullable(),
+  mode: z.enum(sourcingFilterModes),
+  radiusKm: z.number().finite().nullable(),
+  values: z.array(wireLiteralSchema).max(maximumFilterValues).nullable(),
+} as const;
 
-    if (!(row.modes as readonly (typeof filter.mode)[]).includes(filter.mode)) {
+/** The exact validation `sourcingSearchFilterSchema` runs, exported so a
+ * caller extending the shape above (`sourcingChecklistFilterSchema`) can
+ * reuse it verbatim rather than re-implementing the per-`valueType` rules. */
+export function validateSourcingSearchFilterFields(
+  filter: Readonly<{
+    companyIds: readonly number[] | null;
+    field: string;
+    max: number | null;
+    min: number | null;
+    mode: (typeof sourcingFilterModes)[number];
+    radiusKm: number | null;
+    values: readonly string[] | null;
+  }>,
+  context: z.RefinementCtx,
+): void {
+  const row = sourcingFieldCatalogRow(filter.field as SourcingFieldKey);
+
+  if (!(row.modes as readonly (typeof filter.mode)[]).includes(filter.mode)) {
       context.addIssue({
         code: "custom",
         message: `Field "${filter.field}" does not allow mode "${filter.mode}".`,
@@ -333,7 +344,12 @@ export const sourcingSearchFilterSchema = z
         break;
       }
     }
-  });
+}
+
+export const sourcingSearchFilterSchema = z
+  .object(sourcingSearchFilterShape)
+  .strict()
+  .superRefine(validateSourcingSearchFilterFields);
 
 export type SourcingSearchFilter = z.infer<typeof sourcingSearchFilterSchema>;
 
@@ -638,19 +654,136 @@ const maximumAssumptionLength = 300;
 const maximumReplyLength = 4_000;
 
 /**
+ * S4 (PRO-304): one bundled clarifying question the agent asks instead of
+ * guessing, with a sensible default the Member may keep. `id` is a short slug
+ * scoped to this one turn's envelope (never persisted as a cross-turn
+ * identifier beyond the question turn itself); `defaultOptionId` must name one
+ * of `options`' own ids, checked below rather than left to the reader.
+ */
+const maximumQuestionIdLength = 32;
+const maximumQuestionPromptLength = 200;
+const maximumQuestionOptionLabelLength = 80;
+const minimumQuestionOptions = 2;
+const maximumQuestionOptions = 4;
+const maximumQuestionsPerTurn = 3;
+
+const questionIdSchema = z
+  .string()
+  .min(1)
+  .max(maximumQuestionIdLength)
+  .regex(
+    /^[a-z0-9]+(-[a-z0-9]+)*$/,
+    "A question id must be a stable, lowercase, hyphenated slug.",
+  );
+
+const questionOptionSchema = z
+  .object({
+    id: questionIdSchema,
+    label: z.string().trim().min(1).max(maximumQuestionOptionLabelLength),
+  })
+  .strict();
+
+export const sourcingChatQuestionSchema = z
+  .object({
+    defaultOptionId: questionIdSchema,
+    id: questionIdSchema,
+    options: z
+      .array(questionOptionSchema)
+      .min(minimumQuestionOptions)
+      .max(maximumQuestionOptions),
+    prompt: z.string().trim().min(1).max(maximumQuestionPromptLength),
+  })
+  .strict()
+  .superRefine((question, context) => {
+    const optionIds = question.options.map((option) => option.id);
+    if (new Set(optionIds).size !== optionIds.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Question option ids must be unique.",
+        path: ["options"],
+      });
+    }
+    if (!optionIds.includes(question.defaultOptionId)) {
+      context.addIssue({
+        code: "custom",
+        message: '"defaultOptionId" must name one of the question\'s options.',
+        path: ["defaultOptionId"],
+      });
+    }
+  });
+
+export type SourcingChatQuestion = z.infer<typeof sourcingChatQuestionSchema>;
+
+export const sourcingChatQuestionsSchema = z
+  .array(sourcingChatQuestionSchema)
+  .min(1)
+  .max(maximumQuestionsPerTurn)
+  .superRefine((questions, context) => {
+    const ids = questions.map((question) => question.id);
+    if (new Set(ids).size !== ids.length) {
+      context.addIssue({ code: "custom", message: "Question ids must be unique." });
+    }
+  });
+
+/** A Member's answer to one bundled question: which option they chose. The
+ * server resolves `questionId`/`optionId` back to the stored question's own
+ * prompt and label text -- this schema carries identifiers only, never
+ * display text a browser could spoof. */
+export const sourcingChatAnswerSchema = z
+  .object({
+    optionId: questionIdSchema,
+    questionId: questionIdSchema,
+  })
+  .strict();
+
+export type SourcingChatAnswer = z.infer<typeof sourcingChatAnswerSchema>;
+
+export const sourcingChatAnswersSchema = z
+  .array(sourcingChatAnswerSchema)
+  .min(1)
+  .max(maximumQuestionsPerTurn);
+
+/** A Member's answer once the server has resolved `questionId`/`optionId`
+ * back to the stored question's own prompt and label text: the shape
+ * `private.request_sourcing_chat_turn`'s 8-arg overload writes to
+ * `answers_json`, and the shape `recent_turns_json` and the workspace loader
+ * hand back for display. */
+export const sourcingChatResolvedAnswerSchema = z
+  .object({
+    label: z.string().min(1),
+    optionId: questionIdSchema,
+    prompt: z.string().min(1),
+    questionId: questionIdSchema,
+  })
+  .strict();
+
+export type SourcingChatResolvedAnswer = z.infer<
+  typeof sourcingChatResolvedAnswerSchema
+>;
+
+export const sourcingChatResolvedAnswersSchema = z
+  .array(sourcingChatResolvedAnswerSchema)
+  .min(1)
+  .max(maximumQuestionsPerTurn);
+
+/**
  * The sourcing chat agent's whole answer envelope: a reply, its stated
- * assumptions, and a spec or `null` for a first-turn clarifying question. This
- * is the shape an OpenAI adapter validates the raw JSON envelope against --
- * `spec` is deliberately left `unknown` here rather than parsed against
+ * assumptions, a spec or `null` for a first-turn clarifying question, and (S4,
+ * PRO-304) a bundle of up to three questions or `null`. This is the shape an
+ * OpenAI adapter validates the raw JSON envelope against -- `spec` is
+ * deliberately left `unknown` here rather than parsed against
  * `sourcingSearchSpecSchema`, because a null spec is a valid answer this
  * schema alone must accept, and the closed spec shape is
- * `runSourcingChatTurn`'s concern once `spec` is non-null.
+ * `runSourcingChatTurn`'s concern once `spec` is non-null. Structured Outputs
+ * requires every key present, so a turn with no questions still sends
+ * `questions: null` rather than omitting the key.
  */
 export const sourcingChatTurnOutputSchema = z
   .object({
     assumptions: z
       .array(z.string().trim().min(1).max(maximumAssumptionLength))
       .max(maximumAssumptionCount),
+    questions: sourcingChatQuestionsSchema.nullable(),
     reply: z.string().trim().min(1).max(maximumReplyLength),
     spec: z.unknown().nullable(),
   })
@@ -659,6 +792,66 @@ export const sourcingChatTurnOutputSchema = z
 export type SourcingChatTurnOutput = z.infer<
   typeof sourcingChatTurnOutputSchema
 >;
+
+/**
+ * Hand-written strict JSON Schema for the envelope's `questions` property,
+ * following `sourcingChecklistSpecJsonSchema`'s own conventions
+ * (`additionalProperties: false` everywhere, every property required,
+ * nullable expressed as a two-member `type` array). Prompt v11's migration
+ * embeds this exact shape at `properties.questions`; a drift test
+ * (`scripts/database/sourcing-chat-prompt-schema-drift.test.ts`) proves the
+ * two never fall out of step, mirroring how the checklist branch is proven
+ * against `sourcingChecklistSpecJsonSchema`.
+ */
+export const sourcingChatQuestionsJsonSchema = Object.freeze({
+  items: {
+    additionalProperties: false,
+    properties: {
+      defaultOptionId: {
+        maxLength: maximumQuestionIdLength,
+        minLength: 1,
+        type: "string",
+      },
+      id: { maxLength: maximumQuestionIdLength, minLength: 1, type: "string" },
+      options: {
+        items: {
+          additionalProperties: false,
+          properties: {
+            id: {
+              maxLength: maximumQuestionIdLength,
+              minLength: 1,
+              type: "string",
+            },
+            label: {
+              maxLength: maximumQuestionOptionLabelLength,
+              minLength: 1,
+              type: "string",
+            },
+          },
+          required: ["id", "label"],
+          type: "object",
+        },
+        maxItems: maximumQuestionOptions,
+        minItems: minimumQuestionOptions,
+        type: "array",
+      },
+      prompt: {
+        maxLength: maximumQuestionPromptLength,
+        minLength: 1,
+        type: "string",
+      },
+    },
+    required: ["id", "prompt", "options", "defaultOptionId"],
+    type: "object",
+  },
+  maxItems: maximumQuestionsPerTurn,
+  minItems: 1,
+  // Nullable at this level (not via an envelope-level anyOf) -- the same
+  // `type: ["array", "null"]` convention `sourcingChecklistSpecJsonSchema`'s
+  // own optional arrays already use, since a plain nullable array needs no
+  // `anyOf` the way `spec`'s legacy/checklist/null three-way union does.
+  type: ["array", "null"],
+} as const);
 
 /**
  * Hand-written strict JSON Schema for OpenAI Structured Outputs, following

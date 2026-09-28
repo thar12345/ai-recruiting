@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  sourcingChatAnswerSchema,
+  sourcingChatAnswersSchema,
+  sourcingChatQuestionSchema,
+  sourcingChatQuestionsSchema,
   sourcingChatTurnOutputSchema,
   sourcingFieldKeys,
   sourcingFilterModes,
@@ -662,6 +666,7 @@ describe("sourcing chat turn output schema", () => {
   it("accepts a reply, assumptions and a spec", () => {
     const parsed = sourcingChatTurnOutputSchema.safeParse({
       assumptions: ['Read "senior" as the Senior seniority level.'],
+      questions: null,
       reply: "I set up a search for senior engineers in New York.",
       spec: baseSpec(),
     });
@@ -671,6 +676,7 @@ describe("sourcing chat turn output schema", () => {
   it("accepts a null spec for a first-turn clarifying question", () => {
     const parsed = sourcingChatTurnOutputSchema.safeParse({
       assumptions: [],
+      questions: null,
       reply: "Should this include contractors, or full-time only?",
       spec: null,
     });
@@ -682,6 +688,7 @@ describe("sourcing chat turn output schema", () => {
     // this envelope only proves the top-level shape the agent must return.
     const parsed = sourcingChatTurnOutputSchema.safeParse({
       assumptions: [],
+      questions: null,
       reply: "ok",
       spec: { not: "a valid spec" },
     });
@@ -710,6 +717,215 @@ describe("sourcing chat turn output schema", () => {
         spec: null,
         toolCalls: [],
       }).success,
+    ).toBe(false);
+  });
+
+  // S4 (PRO-304).
+  it("requires the questions key, even when there are none", () => {
+    expect(
+      sourcingChatTurnOutputSchema.safeParse({
+        assumptions: [],
+        reply: "ok",
+        spec: null,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts a bundle of up to three questions", () => {
+    const question = (id: string) => ({
+      defaultOptionId: `${id}-yes`,
+      id,
+      options: [
+        { id: `${id}-yes`, label: "Yes" },
+        { id: `${id}-no`, label: "No" },
+      ],
+      prompt: "Should this include contractors?",
+    });
+    const parsed = sourcingChatTurnOutputSchema.safeParse({
+      assumptions: [],
+      questions: [question("contractors"), question("remote"), question("visa")],
+      reply: "A couple of quick questions before I search.",
+      spec: null,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("refuses more than three questions", () => {
+    const question = (id: string) => ({
+      defaultOptionId: `${id}-yes`,
+      id,
+      options: [
+        { id: `${id}-yes`, label: "Yes" },
+        { id: `${id}-no`, label: "No" },
+      ],
+      prompt: "?",
+    });
+    const parsed = sourcingChatTurnOutputSchema.safeParse({
+      assumptions: [],
+      questions: [
+        question("a"),
+        question("b"),
+        question("c"),
+        question("d"),
+      ],
+      reply: "ok",
+      spec: null,
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it("refuses questions with a non-null spec", () => {
+    // The envelope schema itself allows this combination -- `runSourcingChatTurn`
+    // is what refuses it terminally as `questions_with_spec` -- so this only
+    // proves the envelope's own shape still parses; a dedicated application
+    // test proves the refusal.
+    const question = {
+      defaultOptionId: "q-yes",
+      id: "q",
+      options: [
+        { id: "q-yes", label: "Yes" },
+        { id: "q-no", label: "No" },
+      ],
+      prompt: "?",
+    };
+    const parsed = sourcingChatTurnOutputSchema.safeParse({
+      assumptions: [],
+      questions: [question],
+      reply: "ok",
+      spec: baseSpec(),
+    });
+    expect(parsed.success).toBe(true);
+  });
+});
+
+describe("sourcingChatQuestionSchema", () => {
+  function question(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      defaultOptionId: "yes",
+      id: "remote-ok",
+      options: [
+        { id: "yes", label: "Yes, remote is fine" },
+        { id: "no", label: "No, on-site only" },
+      ],
+      prompt: "Should remote candidates count?",
+      ...overrides,
+    };
+  }
+
+  it("accepts a well-formed question with two to four options", () => {
+    expect(sourcingChatQuestionSchema.safeParse(question()).success).toBe(true);
+    expect(
+      sourcingChatQuestionSchema.safeParse(
+        question({
+          options: [
+            { id: "a", label: "A" },
+            { id: "b", label: "B" },
+            { id: "c", label: "C" },
+            { id: "d", label: "D" },
+          ],
+          defaultOptionId: "a",
+        }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("refuses a single option", () => {
+    expect(
+      sourcingChatQuestionSchema.safeParse(
+        question({ options: [{ id: "yes", label: "Yes" }] }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("refuses five options", () => {
+    expect(
+      sourcingChatQuestionSchema.safeParse(
+        question({
+          options: Array.from({ length: 5 }, (_, index) => ({
+            id: `o${index}`,
+            label: `Option ${index}`,
+          })),
+          defaultOptionId: "o0",
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("refuses duplicate option ids", () => {
+    expect(
+      sourcingChatQuestionSchema.safeParse(
+        question({
+          options: [
+            { id: "yes", label: "Yes" },
+            { id: "yes", label: "Also yes" },
+          ],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("refuses a defaultOptionId that names no option", () => {
+    expect(
+      sourcingChatQuestionSchema.safeParse(
+        question({ defaultOptionId: "not-an-option" }),
+      ).success,
+    ).toBe(false);
+  });
+});
+
+describe("sourcingChatQuestionsSchema", () => {
+  it("refuses duplicate question ids across the bundle", () => {
+    const question = {
+      defaultOptionId: "yes",
+      id: "dup",
+      options: [
+        { id: "yes", label: "Yes" },
+        { id: "no", label: "No" },
+      ],
+      prompt: "?",
+    };
+    expect(
+      sourcingChatQuestionsSchema.safeParse([question, question]).success,
+    ).toBe(false);
+  });
+});
+
+describe("sourcingChatAnswerSchema / sourcingChatAnswersSchema", () => {
+  it("accepts a questionId/optionId pair", () => {
+    expect(
+      sourcingChatAnswerSchema.safeParse({
+        optionId: "yes",
+        questionId: "remote-ok",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses an answer with extra keys", () => {
+    expect(
+      sourcingChatAnswerSchema.safeParse({
+        label: "Yes",
+        optionId: "yes",
+        questionId: "remote-ok",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("bounds the answers array at three", () => {
+    const answer = (index: number) => ({
+      optionId: "yes",
+      questionId: `q${index}`,
+    });
+    expect(
+      sourcingChatAnswersSchema.safeParse([answer(0), answer(1), answer(2)])
+        .success,
+    ).toBe(true);
+    expect(
+      sourcingChatAnswersSchema.safeParse([
+        answer(0),
+        answer(1),
+        answer(2),
+        answer(3),
+      ]).success,
     ).toBe(false);
   });
 });
