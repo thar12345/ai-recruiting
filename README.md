@@ -1495,10 +1495,13 @@ checklist scan's rough size and cost before a Member commits to it (S4,
 PRO-304). The checked backend -- widened `sourcing_chat_turns` columns, the
 8-arg request door that resolves a Member's answers against the Role's exact
 newest question turn, the `estimate_checklist` tool, and
-`deriveSafeNarrowing`'s allowance-widened pool bound -- is in place; the
-Sourcing tab UI that lets a Member actually answer a bundle or see an
-estimate (S4b) is not yet built. See `AGENTS.md`'s own Sourcing section for
-the full detail.
+`deriveSafeNarrowing`'s allowance-widened pool bound -- is in place, and the
+Sourcing tab UI (S4b) over it is too: a radio-group question bundle inside the
+chat's `AgentBubble`, an estimate line in chat and re-projected on the Run
+card, origin badges and a "Safe narrowing" badge with computed month text on
+checklist pool chips, and a credit-cap confirmation dialog Run opens before a
+re-projection that would exceed the fixed 30-credit cap. See `AGENTS.md`'s own
+Sourcing section for the full detail.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

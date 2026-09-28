@@ -2149,7 +2149,8 @@ aren't available right now" for a genuinely valid, fully-scored Match row.
 The chat agent can bundle up to three clarifying questions and estimate a
 checklist scan's rough size and cost before a Member commits to it too (S4,
 PRO-304: S4a's checked backend below; the Sourcing tab UI that lets a Member
-actually answer a bundle or see an estimate is S4b, not yet built). Migration
+actually answer a bundle or see an estimate is S4b, below the backend
+paragraphs). Migration
 `20260928000000` widens `app.sourcing_chat_turns` with `questions_json`,
 `answers_json` and `estimate_json`; `questions_json` and `estimate_json` are
 mutually exclusive with a non-null saved spec (a bundle only ever accompanies
@@ -2220,6 +2221,47 @@ checklist spec whose stored derived filter no longer matches what
 `deriveSafeNarrowing` would produce for its current requirements, and the
 workspace human-edit save paths re-derive it on every edit so a stale bound
 is never persisted by hand either.
+
+S4b (PRO-304) is the Sourcing tab UI over that backend: a Member can actually
+answer a bundle, see an estimate, and confirm past the credit cap. Inside
+`AgentBubble`, a turn's own `questions` render as one `fieldset`/`legend`
+radio group per question (the new `apps/web/src/components/ui/radio-group.tsx`
+base-nova primitive over `@base-ui/react/radio-group`), the default
+preselected; the bundle is interactive only on the Role's newest turn, while
+no turn is active and the Role and Brain allow sending, and posts
+`answerSourcingChatQuestionsAction` -- a new, strict form action wired to
+`requestSourcingChatTurn`'s answering overload -- rather than a plain message.
+Once answered, the bundle reads the chosen labels from the very next turn's
+own resolved `answers` rather than re-deriving anything, and a bundle no
+longer the Role's newest turn (a later message superseded it unanswered)
+disables its own controls and says so. A turn's kept `estimate` renders as one
+line -- "~18,500 in pool · 24% of a 100-person sample pass · about 13 credits
+for 50 matches", a zero-match sample reading as an honest empty state instead
+of a misleading 0%, plus a partial company-fact-coverage note -- and the same
+figures, re-projected through `projectSourcingChecklistScan` for whatever
+"Matches to find" count is actually selected, appear on the Run card. A
+checklist chip now carries its origin (`assumed`/`chosen`/`member`, mirroring
+the existing requirement badges) and, for `deriveSafeNarrowing`'s own
+`current_role_tenure_months` chip, a "Safe narrowing" badge with plain-English
+text computed from its stored months and today's date ("Current role started
+after Sep 2021") instead of a raw range, and no remove control -- the pool
+badges and the safe-narrowing text are the same `SourcingSearchChip`/
+`SourcingChipView` fields `sourcing-search-compiler.ts` and
+`sourcing-view-model.ts` widened for this slice. Run itself re-projects the
+selected count from `view.latestEstimate` before submitting: when that
+projection would exceed the run's fixed 30-credit cap, it opens a shadcn
+`Dialog` confirmation instead of submitting, and only the confirmed form posts
+the new `acknowledgeCreditCap` field `runSourcingSearchAction` requires
+whenever its own server-side re-projection agrees the cap would be exceeded --
+the cap itself never moves, and an estimate that cannot be projected (none
+yet, or a zero-match sample) never blocks Run. Component tests
+(`sourcing-chat.test.tsx`, `sourcing-checklist.test.tsx`,
+`sourcing-controls.test.tsx`) and `apps/web/e2e/sourcing-chat.spec.ts`,
+`sourcing-checklist.spec.ts` and `sourcing-scan.spec.ts` cover the bundle
+(keyboard-operable, defaults preselected, a real answered turn's settled
+`origin: chosen` and Safe-narrowing rows), the estimate line in chat and on
+the Run card, and the credit-cap confirmation opening, confirming and
+cancelling, at phone width and in dark mode.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
