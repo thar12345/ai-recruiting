@@ -4,8 +4,10 @@
 -- baseline shell tables carry exactly their baseline columns, plus F6's
 -- three additive columns on `sourcing_runs` (20260918222914), F7's three on
 -- `sourcing_run_results` (20260919120000), PRO-296's evaluation_kind on
--- `candidate_evaluations` (20260923073824), and S2 (PRO-301)'s nine
--- additive scan columns on `sourcing_runs` (20260926120000).
+-- `candidate_evaluations` (20260923073824), S2 (PRO-301)'s nine
+-- additive scan columns on `sourcing_runs` (20260926120000), and S5a
+-- (PRO-303)'s six lineage columns on `sourcing_runs` plus one on
+-- `sourcing_run_results` (20260929000000).
 begin;
 
 select no_plan();
@@ -239,6 +241,12 @@ values
   ('sourcing_runs', 33, 'credit_cap_milli'),
   ('sourcing_runs', 34, 'stop_reason'),
   ('sourcing_runs', 35, 'company_credits_used_milli'),
+  ('sourcing_runs', 36, 'parent_run_id'),
+  ('sourcing_runs', 37, 'lineage_kind'),
+  ('sourcing_runs', 38, 'lineage_root_run_id'),
+  ('sourcing_runs', 39, 'pool_as_of_date'),
+  ('sourcing_runs', 40, 'carried_result_count'),
+  ('sourcing_runs', 41, 'carried_requirement_pass_counts_json'),
   ('sourcing_run_results', 1, 'id'),
   ('sourcing_run_results', 2, 'sourcing_run_id'),
   ('sourcing_run_results', 3, 'role_id'),
@@ -258,6 +266,7 @@ values
   ('sourcing_run_results', 17, 'match_rank'),
   ('sourcing_run_results', 18, 'signal_scores_json'),
   ('sourcing_run_results', 19, 'band'),
+  ('sourcing_run_results', 20, 'carried_from_result_id'),
   ('candidate_evaluations', 1, 'id'),
   ('candidate_evaluations', 2, 'sourcing_run_result_id'),
   ('candidate_evaluations', 3, 'role_id'),

@@ -430,8 +430,25 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260928010000`. The worker and web runtime
-minimums, and the database compatibility floor, are all `20260928010000`,
+The combined checked head is `20260929000000`. The worker and web runtime
+minimums, and the database compatibility floor, are all `20260929000000`,
+because the S5a (PRO-303) lineage revision drops and recreates
+`claim_sourcing_run_page` (a new trailing `pool_as_of_date` output column;
+`RETURNS TABLE` shape changes cannot use `CREATE OR REPLACE`) and
+`load_sourcing_workspace` (`latest_run_json` gains lineage keys --
+`lineageKind`, `parentRunId`, `lineageScanPoolAsOfDate`,
+`lineageScanVersionId`, `resultMatchCount`, `resultNearMissCount`,
+`recheckedCount`, `notRecheckedCount`, `findMore` -- inside its existing
+JSONB payload, which needed no shape change and so stayed a plain
+`CREATE OR REPLACE`) -- the worker and web repository adapters' own
+`hasExactKeys`-style checks refuse a row shaped for the wrong build, so an
+older build reading either result fails readiness rather than silently
+misreading it. `request_sourcing_run` gains a 13-arg overload
+(`parentRunId`/`poolAsOfDateUtc`) the web adapter calls unconditionally, and
+`complete_sourcing_run`'s existing 6-arg door, `load_unfinished_candidate_
+review_runs` and `approve/reject/skip_reviewed_candidate` are patched in
+place (carried-row sync, lineage-tip filtering, `run_superseded`) without a
+shape change. Before that, the combined checked head was `20260928010000`,
 because the S4 (PRO-304) questions/estimate revision (`20260928000000`) drops
 and recreates `claim_sourcing_chat_turn` (new `answersJson`/
 `baseVersionEstimated` columns) and `load_sourcing_workspace` (each turn gains

@@ -594,6 +594,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_rescore_batches",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_pages",
       "disposition": "exported"
     },
