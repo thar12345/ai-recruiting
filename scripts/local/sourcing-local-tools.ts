@@ -336,6 +336,29 @@ export async function createLocalSourcingChatFindCompanies(
   });
 }
 
+/**
+ * The wire request one scan page sends. The provider's page cursor is
+ * forwarded exactly as `apps/workflows/src/lib/sourcing-run-search.ts` does --
+ * only when non-null, so page one omits it. A local scan that dropped it
+ * would re-fetch page one on every page and spend real credits on the same
+ * ranks. Pure and exported for `sourcing-local-tools.test.ts`: the composed
+ * port's dynamic Crust import trips `server-only` under `tsx --test`.
+ */
+export function sourcingRunSearchWireRequest(
+  request: SourcingRunSearchRequest,
+  projection: readonly string[],
+): CrustAnySearchRequest {
+  return {
+    fields: [...projection],
+    filters: request.compiled.filters,
+    limit: request.limit,
+    sorts: request.compiled.sorts,
+    ...(request.cursor === null || request.cursor === undefined
+      ? {}
+      : { cursor: request.cursor }),
+  } as unknown as CrustAnySearchRequest;
+}
+
 /** F6 (PRO-256). Mirrors `apps/workflows/src/lib/sourcing-run-search.ts`. */
 export async function createLocalSourcingRunSearch(
   apiKey: string | undefined,
@@ -352,12 +375,10 @@ export async function createLocalSourcingRunSearch(
       request: SourcingRunSearchRequest,
       context: SourcingRunSearchCallContext,
     ): Promise<SourcingRunSearchOutcome> => {
-      const wireRequest = {
-        fields: [...crustProfessionalSearchProjectionV1],
-        filters: request.compiled.filters,
-        limit: request.limit,
-        sorts: request.compiled.sorts,
-      } as unknown as CrustAnySearchRequest;
+      const wireRequest = sourcingRunSearchWireRequest(
+        request,
+        crustProfessionalSearchProjectionV1,
+      );
       const outcome = await port.search(wireRequest, context);
       const metadata = Object.freeze({
         creditsUsedMilli: outcome.metadata.creditsUsedMilli,

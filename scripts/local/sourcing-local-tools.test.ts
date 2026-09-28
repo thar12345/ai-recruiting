@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { toModelCompany } from "./sourcing-local-tools.js";
+import {
+  sourcingRunSearchWireRequest,
+  toModelCompany,
+} from "./sourcing-local-tools.js";
 
 /**
  * PRO-299 (P0b). `toModelCompany` mirrors
@@ -57,4 +60,31 @@ test("toModelCompany drops a nameless observation too", () => {
     toModelCompany({ ...cleanObservation(), companyName: null }),
     null,
   );
+});
+
+const compiledSearch = Object.freeze({
+  filters: Object.freeze({ field: "current_title" }),
+  sorts: Object.freeze([{ direction: "asc", field: "id" }]),
+}) as unknown as Parameters<typeof sourcingRunSearchWireRequest>[0]["compiled"];
+
+test("sourcingRunSearchWireRequest forwards the provider's page cursor, as the workflows adapter does", () => {
+  const wire = sourcingRunSearchWireRequest(
+    { compiled: compiledSearch, cursor: "opaque-page-two-cursor", limit: 100 },
+    ["crustdata_person_id"],
+  ) as unknown as Record<string, unknown>;
+  assert.equal(wire["cursor"], "opaque-page-two-cursor");
+  assert.equal(wire["limit"], 100);
+  assert.deepEqual(wire["fields"], ["crustdata_person_id"]);
+});
+
+test("sourcingRunSearchWireRequest omits the cursor on page one, whether null or absent", () => {
+  for (const request of [
+    { compiled: compiledSearch, cursor: null, limit: 100 },
+    { compiled: compiledSearch, limit: 100 },
+  ]) {
+    const wire = sourcingRunSearchWireRequest(request, [
+      "crustdata_person_id",
+    ]) as unknown as Record<string, unknown>;
+    assert.equal("cursor" in wire, false);
+  }
 });
