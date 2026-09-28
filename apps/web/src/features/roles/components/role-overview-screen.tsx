@@ -356,7 +356,6 @@ function RolePropertiesCard({
                         <Input
                           id={`role-property-${property.id}`}
                           type={property.inputType}
-                          defaultValue={property.editValue ?? property.value}
                           {...(setup !== undefined &&
                           property.id === "scheduling-link"
                             ? {
@@ -364,7 +363,10 @@ function RolePropertiesCard({
                                 onChange: (event) =>
                                   setSchedulingDraft(event.target.value),
                               }
-                            : {})}
+                            : {
+                                defaultValue:
+                                  property.editValue ?? property.value,
+                              })}
                           autoFocus
                         />
                       </Field>
