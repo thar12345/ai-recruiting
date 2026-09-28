@@ -1,6 +1,7 @@
 import type { CompleteSourcingChatTurnCommand } from "@provena/application";
 import { isSourcingChecklistSpec } from "@provena/contracts";
 
+import { percentile } from "./statistics.js";
 import {
   openAiModelPrice,
   openAiUsageUsd,
@@ -195,18 +196,7 @@ export function evalTurnUsd(
 // Summaries
 // ---------------------------------------------------------------------------
 
-/** The nearest-rank percentile of a sample, or null for an empty one. Nearest
- * rank rather than an interpolation because a latency sample of a few dozen
- * turns has no meaningful value between two observations. */
-export function percentile(
-  values: readonly number[],
-  fraction: number,
-): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((left, right) => left - right);
-  const rank = Math.max(1, Math.ceil(fraction * sorted.length));
-  return sorted[Math.min(sorted.length, rank) - 1] ?? null;
-}
+export { percentile };
 
 export interface EvalRunCaseResult {
   readonly caseId: string;
