@@ -8,7 +8,7 @@
 -- skip, the tuning save and its rescore doors, and grants.
 begin;
 
-select plan(66);
+select plan(67);
 
 select ok(
   exists (
@@ -845,7 +845,7 @@ from private.persist_sourcing_rescore_chunk(
     ),
     pg_catalog.jsonb_build_object(
       'sourcingRunResultId', '00000000-0000-4000-8000-00000001c003',
-      'band', 'match', 'matchScore', 70,
+      'band', 'match', 'matchScore', null,
       'signalScores', '{"schemaVersion":1,"criteria":[],"judgementPending":0,"facts":{"tenure":{"averageMonths":null,"currentMonths":null,"employers":0},"trajectory":{"label":"unknown","promotions":0,"spanMonths":null}}}'::jsonb,
       'checklistEvidence', pg_catalog.jsonb_build_object('schemaVersion', 1, 'closeness', 1, 'requirements', '[]'::jsonb)
     ),
@@ -902,6 +902,18 @@ select is(
   ),
   'eligible:pending:true',
   'a formerly Hidden person who now matches opens a fresh, pending Candidacy'
+);
+
+select is(
+  (
+    select (rr.match_score is null)::text || ':' || (ce.score is null)::text || ':' || ce.tier::text
+    from app.sourcing_run_results rr
+    join app.candidate_evaluations ce on ce.sourcing_run_result_id = rr.id
+    where rr.sourcing_run_id = :'tuning_rescore_run_id'::uuid
+      and rr.carried_from_result_id = '00000000-0000-4000-8000-00000001c003'::uuid
+  ),
+  'true:true:1',
+  'a Match with no ranking score (a checklist without preferences) persists with a null checklist score'
 );
 
 -- Person 4 (was approved and Match, now Hidden): the Candidacy is untouched.

@@ -2763,8 +2763,10 @@ begin
       or signal_scores_value is null
       or checklist_evidence_value is null
       or pg_catalog.jsonb_typeof(checklist_evidence_value) <> 'object'
-      or (band_value in ('match', 'near_miss') and match_score_value is null)
     then
+      -- A null matchScore is legitimate: a checklist version with
+      -- requirements but no ranking criteria bands rows without a score, and
+      -- candidate_evaluations_kind_check allows a null checklist score.
       raise exception using errcode = '22023',
         message = 'Sourcing rescore chunk row is missing a required field.';
     end if;
