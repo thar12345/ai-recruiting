@@ -602,6 +602,9 @@ function RequirementRow({
 }) {
   const allowanceText = describeAllowance(t, requirement);
   const ruleText = describeChecklistRule(t, requirement.rule, definitionNames);
+  // S6 (PRO-305): a judgement requirement is read by the AI judge, never a
+  // number a Member can widen -- its allowance is fixed, so no stepper.
+  const isJudged = requirement.rule.kind === "judgement";
   const ruleLine =
     allowanceText === null
       ? ruleText
@@ -621,24 +624,34 @@ function RequirementRow({
       <div className="min-w-0 flex-1 space-y-1 type-body">
         <p className="flex flex-wrap items-center gap-2 font-medium">
           {requirement.label}
+          {isJudged ? (
+            <Badge variant="info">{t("checklist.aiJudged")}</Badge>
+          ) : null}
           {originBadge === null ? null : (
             <Badge variant="outline">{originBadge}</Badge>
           )}
         </p>
         <p className="type-caption text-muted-foreground">{ruleLine}</p>
+        {isJudged ? (
+          <p className="type-caption text-muted-foreground">
+            {t("checklist.judgementSurvivorsNote")}
+          </p>
+        ) : null}
         {passedCount === null ? null : (
           <p className="type-caption text-muted-foreground">
             {t("checklist.requirementPassedCount", { passedCount })}
           </p>
         )}
-        <AllowanceEditor
-          canEdit={canRemove}
-          currentVersionId={currentVersionId}
-          lockVersion={lockVersion}
-          requirement={requirement}
-          roleId={roleId}
-          t={t}
-        />
+        {isJudged ? null : (
+          <AllowanceEditor
+            canEdit={canRemove}
+            currentVersionId={currentVersionId}
+            lockVersion={lockVersion}
+            requirement={requirement}
+            roleId={roleId}
+            t={t}
+          />
+        )}
       </div>
       {canRemove ? (
         <RemoveButton
@@ -783,7 +796,15 @@ function PreferenceRow({
       : (criterion.text ?? "");
   return (
     <li className="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5">
-      <span className="min-w-0 flex-1 type-body">{label}</span>
+      <span className="min-w-0 flex-1 type-body">
+        {label}
+        {criterion.kind === "judgement" ? (
+          <>
+            {" "}
+            <Badge variant="info">{t("checklist.aiJudged")}</Badge>
+          </>
+        ) : null}
+      </span>
       <WeightEditor
         canEdit={canRemove}
         criterion={criterion}

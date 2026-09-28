@@ -68,6 +68,8 @@ const row = Object.freeze({
   band: null,
   checklistEvidence: null,
   displayedScore: 83.2,
+  scoringState: null,
+  notFullyScored: false,
   ...signalScores,
 });
 const run = Object.freeze({
@@ -89,6 +91,7 @@ const run = Object.freeze({
   matchCount: 0,
   nearMissCount: 0,
   hiddenCount: 0,
+  pendingJudgementCount: 0,
 });
 function data(
   overrides: Partial<
@@ -645,6 +648,184 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
       `/roles/${roleId}/sourcing?run=${runId}&resultsBand=near_miss`,
       { scroll: false },
     );
+  });
+
+  describe("judgement-bearing checklist runs (S6, PRO-305)", () => {
+    const judgedEvidence = (
+      state: "complete" | "unavailable",
+      judgement: {
+        explanation: string;
+        verdict: "met" | "not" | "not_enough_evidence" | "partly";
+      } | null,
+      status: "near" | "pass" | "pending_judgement" | "unverified",
+    ) => ({
+      schemaVersion: 3 as const,
+      closeness: 1,
+      judgement: { state },
+      requirements: [
+        {
+          id: "payments-infra",
+          status,
+          closeness: null,
+          evidence: {
+            definitionId: null,
+            employer: null,
+            growthMeasured: null,
+            growthPctPerYear: null,
+            months: null,
+            promotions: null,
+            truncated: null,
+          },
+          judgement,
+        },
+      ],
+    });
+    const labels = Object.freeze({
+      "payments-infra": "Has worked on payments infrastructure",
+    });
+    const judgedRun = Object.freeze({
+      ...checklistRun,
+      judgementCriteriaCount: 1,
+    });
+
+    it("shows a judged chip with the verdict as text and the judge's sentence visible", () => {
+      render(
+        data(
+          {
+            rows: [
+              {
+                ...checklistRow,
+                checklistEvidence: judgedEvidence(
+                  "complete",
+                  {
+                    explanation: "Built the card-issuing ledger at Ramp.",
+                    verdict: "met",
+                  },
+                  "pass",
+                ),
+              },
+            ],
+            run: judgedRun,
+          },
+          labels,
+        ),
+      );
+      expect(
+        screen.getByText("Has worked on payments infrastructure · Met"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Built the card-issuing ledger at Ramp."),
+      ).toBeInTheDocument();
+    });
+
+    it.each([
+      ["partly", "near", "Partly met"],
+      ["not_enough_evidence", "unverified", "Not enough evidence"],
+    ] as const)("names a %s verdict in words", (verdict, status, words) => {
+      render(
+        data(
+          {
+            rows: [
+              {
+                ...checklistRow,
+                checklistEvidence: judgedEvidence(
+                  "complete",
+                  { explanation: "Profile is thin here.", verdict },
+                  status,
+                ),
+              },
+            ],
+            run: judgedRun,
+          },
+          labels,
+        ),
+      );
+      expect(
+        screen.getByText(`Has worked on payments infrastructure · ${words}`),
+      ).toBeInTheDocument();
+    });
+
+    it("reads an unresolved judgement requirement on a not-fully-scored row as Not judged, with the shared marker", () => {
+      render(
+        data(
+          {
+            rows: [
+              {
+                ...checklistRow,
+                notFullyScored: true,
+                checklistEvidence: judgedEvidence(
+                  "unavailable",
+                  null,
+                  "pending_judgement",
+                ),
+              },
+            ],
+            run: judgedRun,
+          },
+          labels,
+        ),
+      );
+      expect(
+        screen.getByText("Has worked on payments infrastructure · Not judged"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Not fully scored")).toBeInTheDocument();
+    });
+
+    it("shows an awaiting row read-only with Scoring… and a provisional score, and no review link", () => {
+      render(
+        data(
+          {
+            rows: [
+              {
+                ...checklistRow,
+                candidacyId: null,
+                checklistEvidence: null,
+                displayedScore: 71.5,
+                eligibility: "awaiting_judgement" as const,
+                fullyScored: false,
+                scoringState: "pending" as const,
+              },
+            ],
+            run: {
+              ...judgedRun,
+              pendingJudgementCount: 1,
+              status: "evaluating",
+            },
+          },
+          labels,
+        ),
+      );
+      // Why chip, status cell and summary note all read Scoring….
+      expect(screen.getAllByText("Scoring…").length).toBeGreaterThanOrEqual(2);
+      expect(
+        screen.getByText("71.5 · provisional, AI check pending"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /1 still being checked by AI, so these counts are provisional/u,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /review/iu })).toBeNull();
+    });
+
+    it("hides Retry scoring for a checklist run that failed scoring", () => {
+      render(
+        data(
+          {
+            rows: [checklistRow],
+            run: {
+              ...judgedRun,
+              failureCode: "sourcing_scoring_incomplete",
+              status: "failed",
+            },
+          },
+          labels,
+        ),
+      );
+      expect(
+        screen.queryByRole("button", { name: "Retry scoring" }),
+      ).toBeNull();
+    });
   });
 
   it("renders a legacy run's table exactly as before, with no band tabs", () => {

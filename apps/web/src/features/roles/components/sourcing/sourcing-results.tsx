@@ -37,7 +37,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-import type { SourcingChecklistRequirementStatus } from "@provena/contracts";
+import type {
+  SourcingChecklistRequirementStatus,
+  SourcingProfileJudgementVerdict,
+} from "@provena/contracts";
 
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type {
@@ -129,11 +132,30 @@ function matchOrScoreColumnKey(
 }
 
 function checklistScoreText(t: Translate, row: SourcingResultsRowView): string {
+  // S6 (PRO-305): a survivor awaiting the AI judge shows its code-only score
+  // as provisional; the judge can still lower it or hide the row.
+  if (row.eligibility === "awaiting_judgement") {
+    return row.displayedScore === null
+      ? t("results.match.provisionalNotRanked")
+      : t("results.match.provisionalChecklist", {
+          score: scoreText(row.displayedScore),
+        });
+  }
   if (row.eligibility !== "eligible") return t("results.match.notJudged");
   return row.displayedScore === null
     ? t("results.match.notRanked")
     : t("results.match.score", { score: scoreText(row.displayedScore) });
 }
+
+/** S6 (PRO-305): the judge's four verdicts as plain words, keyed like
+ * `whyStatusKey` rather than a template-literal `t()` call the locale-catalog
+ * lint rule cannot verify. */
+const whyVerdictKey = {
+  met: "results.why.verdict.met",
+  not: "results.why.verdict.not",
+  not_enough_evidence: "results.why.verdict.notEnoughEvidence",
+  partly: "results.why.verdict.partly",
+} as const satisfies Record<SourcingProfileJudgementVerdict, string>;
 
 const whyBadgeVariant = {
   fail: "destructive",
@@ -174,12 +196,42 @@ function WhyChips({
   row: SourcingResultsRowView;
   t: Translate;
 }>) {
-  if (row.checklistEvidence === null) return null;
+  // S6 (PRO-305): a survivor awaiting the AI judge carries no stored
+  // evidence yet -- one "Scoring…" chip stands in for the whole row.
+  if (row.checklistEvidence === null) {
+    return row.scoringState === "pending" ? (
+      <ul className="flex flex-wrap gap-1.5">
+        <li>
+          <Badge variant="outline">{t("results.why.pending")}</Badge>
+        </li>
+      </ul>
+    ) : null;
+  }
   return (
     <ul className="flex flex-wrap gap-1.5">
       {row.checklistEvidence.requirements.map((item) => {
         const label = requirementLabels[item.id] ?? item.id;
-        const status = t(whyStatusKey[item.status]);
+        // S6 (PRO-305): a judged requirement names the judge's verdict, and
+        // its one-sentence explanation stays visible beneath the chip. A
+        // judgement requirement the judge never resolved reads "Not judged"
+        // on a not-fully-scored row and "Scoring…" otherwise.
+        if (item.judgement !== null) {
+          const verdict = t(whyVerdictKey[item.judgement.verdict]);
+          return (
+            <li className="max-w-full space-y-0.5" key={item.id}>
+              <Badge variant={whyBadgeVariant[item.status]}>
+                {t("results.why.chip", { label, status: verdict })}
+              </Badge>
+              <p className="type-caption text-muted-foreground">
+                {item.judgement.explanation}
+              </p>
+            </li>
+          );
+        }
+        const status =
+          item.status === "pending_judgement" && row.notFullyScored
+            ? t("results.why.notJudged")
+            : t(whyStatusKey[item.status]);
         // S3 (PRO-302): a requirement an `employer_definition` branch decided
         // carries a growth figure and whether it was measured while the
         // person was there or against today's snapshot.
@@ -669,7 +721,13 @@ function ResultsTable({
               returnedCount: view.run.returnedCount,
               runNumber: view.run.runNumber,
             })}
-        {view.run.status === "evaluating" ? t("results.scoringNote") : null}
+        {view.run.status === "evaluating"
+          ? view.run.pendingJudgementCount > 0
+            ? t("results.scoringNoteJudgement", {
+                pendingCount: view.run.pendingJudgementCount,
+              })
+            : t("results.scoringNote")
+          : null}
       </p>
       {isChecklist ? (
         <ResultsBandTabs
@@ -823,6 +881,11 @@ function ResultsTable({
                     {isChecklist
                       ? checklistScoreText(t, row)
                       : matchText(t, row)}
+                    {isChecklist && row.notFullyScored ? (
+                      <span className="block type-caption text-muted-foreground">
+                        {t("results.tier.notFullyScored")}
+                      </span>
+                    ) : null}
                   </TableCell>
                   {isChecklist ? (
                     <TableCell
@@ -1071,7 +1134,8 @@ export function SourcingResults({
               })}
             </p>
           ) : null}
-          {data.view.run.status === "failed" &&
+          {data.view.run.kind !== "checklist" &&
+          data.view.run.status === "failed" &&
           data.view.run.failureCode === "sourcing_scoring_incomplete" ? (
             <div className="space-y-3 border-t px-4 pt-4">
               <Alert variant="destructive">

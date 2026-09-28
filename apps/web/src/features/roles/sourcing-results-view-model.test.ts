@@ -205,8 +205,16 @@ describe("toSourcingResultsView", () => {
       outcome: "loaded",
       pagination: { page: 2, rangeStart: 26 },
       companyOptions: [{ value: "name:ramp" }],
-      rows: [{ evaluatedScore: 79.9999, evaluationKind: "judgement", tier: 2 }],
-      run: { eligibleCount: 124 },
+      rows: [
+        {
+          evaluatedScore: 79.9999,
+          evaluationKind: "judgement",
+          notFullyScored: false,
+          scoringState: null,
+          tier: 2,
+        },
+      ],
+      run: { eligibleCount: 124, pendingJudgementCount: 0 },
     });
   });
 });

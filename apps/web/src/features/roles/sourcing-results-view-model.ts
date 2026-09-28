@@ -72,6 +72,12 @@ export type SourcingResultsRowView = Readonly<{
    * `matchScore` scaled by the evidence's own closeness for a Near-miss row,
    * `matchScore` otherwise. Null exactly when `matchScore` is null. */
   displayedScore: number | null;
+  /** S6 (PRO-305): "pending" while the row is a code survivor still
+   * awaiting the AI judge (no Candidacy yet), null otherwise. */
+  scoringState: "pending" | null;
+  /** S6 (PRO-305): true when the judge never resolved this row and it was
+   * admitted on its provisional code band. */
+  notFullyScored: boolean;
 }>;
 
 export type SourcingResultsRunView = Readonly<{
@@ -94,6 +100,9 @@ export type SourcingResultsRunView = Readonly<{
   matchCount: number;
   nearMissCount: number;
   hiddenCount: number;
+  /** S6 (PRO-305, D16): rows still awaiting the AI judge; the run's band
+   * counts include them as provisional until this reaches zero. */
+  pendingJudgementCount: number;
 }>;
 
 export type SourcingResultsPaginationView = Readonly<{
@@ -149,6 +158,8 @@ export function toSourcingResultsView(
           band: row.band,
           checklistEvidence: row.checklistEvidence,
           displayedScore: row.displayedScore,
+          scoringState: row.scoringState,
+          notFullyScored: row.notFullyScored,
         }),
       ),
     ),
@@ -171,6 +182,7 @@ export function toSourcingResultsView(
       matchCount: result.run.matchCount,
       nearMissCount: result.run.nearMissCount,
       hiddenCount: result.run.hiddenCount,
+      pendingJudgementCount: result.run.pendingJudgementCount,
     }),
   });
 }

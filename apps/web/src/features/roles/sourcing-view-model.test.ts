@@ -391,6 +391,7 @@ describe("toSourcingWorkspaceView run", () => {
       notRecheckedCount: null,
       pageCount: 0,
       parentRunId: null,
+      pendingJudgementCount: 0,
       poolTotalCount: null,
       recheckedCount: null,
       requestedMatchCount: null,

@@ -151,6 +151,110 @@ describe("SourcingChecklist", () => {
     expect(screen.getByText("Promoted into current role")).toBeInTheDocument();
   });
 
+  describe("judgement criteria (S6, PRO-305)", () => {
+    const judgedView: SourcingWorkspaceView = Object.freeze({
+      ...view,
+      checklistRequirements: Object.freeze([
+        ...view.checklistRequirements,
+        Object.freeze({
+          id: "payments-infra",
+          label: "Has worked on payments infrastructure",
+          origin: "agent" as const,
+          rule: Object.freeze({
+            kind: "judgement" as const,
+            text: "has worked on payments infrastructure",
+          }),
+          allowanceMinMonths: null,
+          allowanceMaxMonths: null,
+          allowanceUnit: "none" as const,
+        }),
+      ]),
+      ranking: Object.freeze([
+        ...view.ranking,
+        Object.freeze({
+          companyIds: null,
+          key: "judgement|mentors other engineers",
+          kind: "judgement" as const,
+          max: null,
+          min: null,
+          needsDetails: false,
+          signal: null,
+          text: "mentors other engineers",
+          values: null,
+          weight: "low" as const,
+        }),
+      ]),
+    });
+
+    it("labels a judgement requirement AI-judged with no allowance stepper", () => {
+      renderWithIntl(<SourcingChecklist archived={false} view={judgedView} />);
+      const row = screen
+        .getByText("Has worked on payments infrastructure")
+        .closest("li");
+      expect(row).not.toBeNull();
+      const scoped = within(row as HTMLElement);
+      expect(scoped.getByText("AI-judged")).toBeInTheDocument();
+      expect(
+        scoped.getByText(
+          "judged from the profile: has worked on payments infrastructure",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        scoped.getByText(
+          "Checked by AI only for people who pass everything else.",
+        ),
+      ).toBeInTheDocument();
+      // No allowance editor at all for a judgement requirement.
+      expect(scoped.queryByLabelText("Min (mo)")).toBeNull();
+      expect(
+        scoped.queryByRole("button", { name: /Save allowance/u }),
+      ).toBeNull();
+      // Removal still works through the shared chip form.
+      expect(
+        scoped.getByRole("button", {
+          name: "Remove requirement: Has worked on payments infrastructure",
+        }),
+      ).toHaveAttribute("value", "requirement|payments-infra");
+    });
+
+    it("keeps the allowance stepper on a code requirement beside a judgement one", () => {
+      renderWithIntl(<SourcingChecklist archived={false} view={judgedView} />);
+      const codeRow = screen
+        .getByText("12-24 months in current role")
+        .closest("li") as HTMLElement;
+      expect(
+        within(codeRow).getByRole("button", { name: /Save allowance/u }),
+      ).toBeInTheDocument();
+      expect(within(codeRow).queryByText("AI-judged")).toBeNull();
+    });
+
+    it("labels a judgement preference AI-judged and keeps its weight control", () => {
+      renderWithIntl(<SourcingChecklist archived={false} view={judgedView} />);
+      const row = screen.getByText("mentors other engineers").closest("li");
+      expect(row).not.toBeNull();
+      const scoped = within(row as HTMLElement);
+      expect(scoped.getByText("AI-judged")).toBeInTheDocument();
+      expect(
+        scoped.getByRole("button", {
+          name: "Save weight: mentors other engineers",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        scoped.getByRole("button", {
+          name: "Remove preference: mentors other engineers",
+        }),
+      ).toHaveAttribute(
+        "value",
+        "preference|judgement|mentors other engineers",
+      );
+      // A signal preference beside it carries no such label.
+      const signalRow = screen
+        .getByText("Promoted into current role")
+        .closest("li") as HTMLElement;
+      expect(within(signalRow).queryByText("AI-judged")).toBeNull();
+    });
+  });
+
   it("names each requirement's origin, but only for assumed/chosen", () => {
     renderWithIntl(<SourcingChecklist archived={false} view={view} />);
     expect(screen.getByText("Assumed")).toBeInTheDocument();
@@ -395,6 +499,7 @@ describe("SourcingChecklist", () => {
             creditsUsedMilli: 1500,
             failureCode: null,
             hiddenCount: 1,
+            pendingJudgementCount: 0,
             id: "44444444-4444-4444-8444-444444444444",
             matchCount: 3,
             nearMissCount: 1,
@@ -448,6 +553,7 @@ describe("SourcingChecklist", () => {
             creditsUsedMilli: 1500,
             failureCode: null,
             hiddenCount: 1,
+            pendingJudgementCount: 0,
             id: "44444444-4444-4444-8444-444444444444",
             matchCount: 3,
             nearMissCount: 1,

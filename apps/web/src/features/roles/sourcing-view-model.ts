@@ -221,6 +221,9 @@ export type SourcingRunSummaryView = Readonly<{
   matchCount: number | null;
   nearMissCount: number | null;
   hiddenCount: number | null;
+  /** S6 (PRO-305, D16): code survivors still awaiting the AI judge; the
+   * provisional match counts can still drop while this is above zero. */
+  pendingJudgementCount: number;
   poolTotalCount: number | null;
   creditsUsedMilli: number | null;
   companyCreditsUsedMilli: number;
@@ -446,6 +449,7 @@ function toRunSummaryView(
     notRecheckedCount: run.notRecheckedCount,
     pageCount: run.pageCount,
     parentRunId: run.parentRunId,
+    pendingJudgementCount: run.pendingJudgementCount,
     poolTotalCount: run.poolTotalCount,
     recheckedCount: run.recheckedCount,
     requestedMatchCount: run.requestedMatchCount,

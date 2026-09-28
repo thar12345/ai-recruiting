@@ -253,6 +253,19 @@ function stopReasonText(
 }
 
 /**
+ * S6 (PRO-305, D16). While the evaluation worker is judging, a checklist
+ * scan or rescore that still has code survivors awaiting the AI judge says
+ * so: the match counts already shown include those survivors as provisional
+ * matches and can drop once the verdicts land. Without any awaiting row this
+ * is the same "Scoring candidates…" line every other evaluation reads.
+ */
+function scoringText(t: Translate, run: SourcingRunSummaryView): string {
+  return run.pendingJudgementCount > 0
+    ? t("run.scoringJudgement", { pendingCount: run.pendingJudgementCount })
+    : t("run.scoring");
+}
+
+/**
  * S5a (PRO-303). A rescore's own status line: it never scans a provider page
  * (`requestedMatchCount`, `poolTotalCount` and `stopReason` are all null by
  * the door's own shape check), so it reads its `recheckedCount`/
@@ -265,10 +278,11 @@ function rescoreStatusText(t: Translate, run: SourcingRunSummaryView): string {
       return t("run.rescoreQueued");
     case "running":
     case "partially_completed":
-    case "evaluating":
       return t("run.rescoreRunning", {
         recheckedCount: run.recheckedCount ?? 0,
       });
+    case "evaluating":
+      return scoringText(t, run);
     case "completed":
       return t("run.rescoreCompleted", {
         hasNotRechecked:
@@ -325,7 +339,7 @@ function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
         scannedCount: run.scannedCount ?? 0,
       });
     case "evaluating":
-      return t("run.scoring");
+      return scoringText(t, run);
     case "completed":
       if (!isPaged) {
         return t("run.completed", {

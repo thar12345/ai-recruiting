@@ -586,6 +586,7 @@ describe("SourcingControls Run", () => {
             creditsKnown: false,
             creditsUsedMilli: null,
             hiddenCount: null,
+            pendingJudgementCount: 0,
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
@@ -638,6 +639,7 @@ describe("SourcingControls Run", () => {
             creditsKnown: false,
             creditsUsedMilli: null,
             hiddenCount: null,
+            pendingJudgementCount: 0,
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
@@ -691,6 +693,7 @@ describe("SourcingControls Run", () => {
             creditsKnown: false,
             creditsUsedMilli: null,
             hiddenCount: null,
+            pendingJudgementCount: 0,
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
@@ -744,6 +747,7 @@ describe("SourcingControls Run", () => {
             creditsKnown: false,
             creditsUsedMilli: null,
             hiddenCount: null,
+            pendingJudgementCount: 0,
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
@@ -798,6 +802,7 @@ describe("SourcingControls Run", () => {
             creditsKnown: false,
             creditsUsedMilli: null,
             hiddenCount: null,
+            pendingJudgementCount: 0,
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
@@ -867,6 +872,7 @@ describe("SourcingControls Run", () => {
             creditsUsedMilli: 1500,
             failureCode: null,
             hiddenCount: 1,
+            pendingJudgementCount: 0,
             id: "44444444-4444-4444-8444-444444444444",
             matchCount: 3,
             nearMissCount: 1,
@@ -921,6 +927,7 @@ describe("SourcingControls Run", () => {
             creditsUsedMilli: 4500,
             failureCode: null,
             hiddenCount: 2,
+            pendingJudgementCount: 0,
             id: "44444444-4444-4444-8444-444444444444",
             matchCount: 50,
             nearMissCount: 10,
@@ -976,6 +983,7 @@ describe("SourcingControls Run", () => {
             creditsUsedMilli: 4500,
             failureCode: null,
             hiddenCount: 2,
+            pendingJudgementCount: 0,
             id: "44444444-4444-4444-8444-444444444444",
             matchCount: 50,
             nearMissCount: 10,
@@ -1031,6 +1039,7 @@ describe("SourcingControls Run", () => {
             creditsUsedMilli: null,
             failureCode: null,
             hiddenCount: 0,
+            pendingJudgementCount: 0,
             id: "44444444-4444-4444-8444-444444444444",
             matchCount: 5,
             nearMissCount: 0,
@@ -1218,6 +1227,7 @@ function checklistCompletedLatestRun(
     failureCode: null,
     findMore: Object.freeze({ available: true, reason: "none" as const }),
     hiddenCount: 1,
+    pendingJudgementCount: 0,
     id: "44444444-4444-4444-8444-444444444444",
     lineageKind: null,
     lineageScanPoolAsOfDate: "2026-09-20",
@@ -1360,5 +1370,72 @@ describe("SourcingControls Find N more (S5a, PRO-303)", () => {
         "Found 150 more people scanned · 80 matches and 12 near-misses in all · stopped: reached the requested match count",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("SourcingControls judgement scoring (S6, PRO-305)", () => {
+  it("reads plain scoring for an evaluating checklist run with nothing awaiting the judge", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            pendingJudgementCount: 0,
+            status: "evaluating" as const,
+          }),
+        }}
+      />,
+    );
+    expect(screen.getByText("Scoring candidates…")).toBeInTheDocument();
+  });
+
+  it("names how many survivors the AI is still checking and that counts are provisional", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            pendingJudgementCount: 12,
+            status: "evaluating" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scoring candidates… 12 still being checked by AI. Match counts are provisional and can drop.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("reads scoring, not re-checking, for a rescore that reached the judge", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            lineageKind: "rescore" as const,
+            pendingJudgementCount: 3,
+            recheckedCount: 40,
+            status: "evaluating" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scoring candidates… 3 still being checked by AI. Match counts are provisional and can drop.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Re-checking/u)).toBeNull();
   });
 });

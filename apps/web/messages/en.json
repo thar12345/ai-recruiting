@@ -854,9 +854,11 @@
             "titleHeldCurrent": "currently holds the title {values}",
             "titleHeldAny": "has held the title {values}",
             "school": "attended {values}",
-            "judgement": "AI-judged: {text}",
+            "judgement": "judged from the profile: {text}",
             "withAllowance": "{rule} ({allowance})"
           },
+          "aiJudged": "AI-judged",
+          "judgementSurvivorsNote": "Checked by AI only for people who pass everything else.",
           "requirementPassedCount": "{passedCount, number} scanned so far passed",
           "definitions": {
             "title": "Definitions",
@@ -981,6 +983,7 @@
           "queued": "Queued…",
           "running": "Running…",
           "scoring": "Scoring candidates…",
+          "scoringJudgement": "Scoring candidates… {pendingCount, number} still being checked by AI. Match counts are provisional and can drop.",
           "completed": "Found {netNewCount, number} new out of {returnedCount, number} returned.",
           "cancelled": "This search was cancelled.",
           "failed": {
@@ -1085,6 +1088,7 @@
           "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
           "summaryChecklist": "Run {runNumber, number} · {matchCount, number} matches · {nearMissCount, number} near misses · {hiddenCount, number} hidden",
           "scoringNote": " · Scoring candidates…",
+          "scoringNoteJudgement": " · Scoring candidates… {pendingCount, number} still being checked by AI, so these counts are provisional",
           "scoredCount": "{scored, number} of {eligible, number} candidates fully scored",
           "band": {
             "tabsLabel": "Result bands",
@@ -1127,6 +1131,13 @@
             "notMet": "Not met",
             "unverified": "Unverified",
             "pending": "Scoring…",
+            "notJudged": "Not judged",
+            "verdict": {
+              "met": "Met",
+              "partly": "Partly met",
+              "not": "Not met",
+              "notEnoughEvidence": "Not enough evidence"
+            },
             "growthWhileThere": "+{percent, number}%/yr while there",
             "growthToday": "+{percent, number}%/yr measured today"
           },
@@ -1135,6 +1146,7 @@
             "notRanked": "Not ranked",
             "notJudged": "Not judged",
             "provisionalScore": "{score} · signal-only, scoring incomplete",
+            "provisionalChecklist": "{score} · provisional, AI check pending",
             "provisionalNotRanked": "Not ranked · scoring incomplete"
           },
           "tier": {
