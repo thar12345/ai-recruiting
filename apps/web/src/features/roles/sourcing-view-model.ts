@@ -1,6 +1,7 @@
 import {
   describeSourcingSearchChips,
   type SourcingChatTurnSnapshot,
+  type SourcingRunFindMoreSnapshot,
   type SourcingRunSummarySnapshot,
   type SourcingSearchChip,
   type SourcingSearchChipFormat,
@@ -234,6 +235,26 @@ export type SourcingRunSummaryView = Readonly<{
     id: string;
     passedCount: number;
   }>[];
+  /** S5a (PRO-303). `null` for a run with no parent -- its own lineage root. */
+  lineageKind: SourcingRunSummarySnapshot["lineageKind"];
+  parentRunId: string | null;
+  /** The UTC date this run's (or, for a continuation/rescore, its lineage's)
+   * pool was compiled for. */
+  lineageScanPoolAsOfDate: string | null;
+  /** The exact version this run's pool was compiled against. */
+  lineageScanVersionId: string;
+  /** Lineage-wide totals counted from this run's own result bands, which
+   * already include every carried row. */
+  resultMatchCount: number;
+  resultNearMissCount: number;
+  /** Rescore-only: how many of the lineage's carried rows this rescore did,
+   * and did not, re-evaluate. Null for a scan or continuation run. */
+  recheckedCount: number | null;
+  notRecheckedCount: number | null;
+  /** A best-effort hint for the Find N more control's own enablement; the
+   * request door's own checks are authoritative, in particular for
+   * `pool_changed`. */
+  findMore: SourcingRunFindMoreSnapshot;
 }>;
 
 /** F9 (PRO-259). One sample profile in a kept preview -- display-only,
@@ -412,15 +433,24 @@ function toRunSummaryView(
     creditsKnown: run.creditsKnown,
     creditsUsedMilli: run.creditsUsedMilli,
     failureCode: run.failureCode,
+    findMore: run.findMore,
     hiddenCount: run.hiddenCount,
     id: run.id,
+    lineageKind: run.lineageKind,
+    lineageScanPoolAsOfDate: run.lineageScanPoolAsOfDate,
+    lineageScanVersionId: run.lineageScanVersionId,
     matchCount: run.matchCount,
     nearMissCount: run.nearMissCount,
     netNewCount: run.netNewCount,
+    notRecheckedCount: run.notRecheckedCount,
     pageCount: run.pageCount,
+    parentRunId: run.parentRunId,
     poolTotalCount: run.poolTotalCount,
+    recheckedCount: run.recheckedCount,
     requestedMatchCount: run.requestedMatchCount,
     requirementPassCounts: run.requirementPassCounts,
+    resultMatchCount: run.resultMatchCount,
+    resultNearMissCount: run.resultNearMissCount,
     returnedCount: run.returnedCount,
     runNumber: run.runNumber,
     scannedCount: run.scannedCount,

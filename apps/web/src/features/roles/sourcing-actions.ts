@@ -7,14 +7,15 @@ import { randomUUID } from "node:crypto";
 import {
   compileSourcingSearch,
   activateRoleForSourcing,
-  editSourcingChecklistDefinition,
   loadSourcingWorkspace,
   projectSourcingChecklistScan,
   removeSourcingStrategyFilter,
   requestSourcingChatTurn,
   requestSourcingRun,
   requestSourcingRunRescore,
+  saveSourcingChecklistTuning,
   setSourcingStrategyApproval,
+  type SourcingChecklistTuningEdit,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import {
@@ -24,6 +25,7 @@ import {
   sourcingRunBatchSizeSchema,
   sourcingRunDefaultCreditCapMilli,
   sourcingRunRequestedMatchCountSchema,
+  sourcingSearchCriterionWeights,
   type SourcingChatAnswer,
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
@@ -37,6 +39,7 @@ import type {
   SourcingApprovalActionState,
   SourcingChatActionState,
   SourcingChatAnswerActionState,
+  SourcingChecklistTuningActionState,
   SourcingRunActionState,
   SourcingRescoreActionState,
 } from "@/features/roles/sourcing-action-state";
@@ -280,25 +283,78 @@ export async function removeSourcingStrategyFilterAction(
 
 const maximumDefinitionNameLength = 80;
 const maximumHeadcountGrowthPctPerYear = 500;
+const maximumAllowanceMonths = 120;
 const definitionIdSchema = z
   .string()
   .min(1)
   .max(64)
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/u);
+/** Requirement ids share the same stable, lowercase, hyphenated slug shape
+ * `sourcingChecklistRequirementSchema` enforces. */
+const requirementIdSchema = definitionIdSchema;
 
-const saveDefinitionInputSchema = z
-  .object({
-    currentVersionId: z.union([z.literal(""), z.uuid()]),
+const tuningCommonSchema = z.object({
+  currentVersionId: z.union([z.literal(""), z.uuid()]),
+  idempotencyKey: z.uuid(),
+  lockVersion: z.union([
+    z.literal(""),
+    z
+      .string()
+      .regex(/^(?:0|[1-9][0-9]{0,18})$/u)
+      .refine((value) => BigInt(value) <= maximumPostgresBigint),
+  ]),
+  roleId: z.uuid(),
+});
+
+const allowanceMonthsFieldSchema = z.union([
+  z.literal(""),
+  z
+    .string()
+    .regex(/^[0-9]{1,3}$/u)
+    .refine((value) => Number(value) <= maximumAllowanceMonths),
+]);
+
+const tuningAllowanceSchema = tuningCommonSchema
+  .extend({
+    allowanceMax: allowanceMonthsFieldSchema,
+    allowanceMin: allowanceMonthsFieldSchema,
+    kind: z.literal("allowance"),
+    requirementId: requirementIdSchema,
+  })
+  .strict();
+const tuningAllowanceKeys = new Set([
+  "allowanceMax",
+  "allowanceMin",
+  "currentVersionId",
+  "idempotencyKey",
+  "kind",
+  "lockVersion",
+  "requirementId",
+  "roleId",
+]);
+
+const tuningWeightSchema = tuningCommonSchema
+  .extend({
+    criterionKey: z.string().min(1).max(maximumChipKeyLength),
+    kind: z.literal("weight"),
+    weight: z.enum(sourcingSearchCriterionWeights),
+  })
+  .strict();
+const tuningWeightKeys = new Set([
+  "criterionKey",
+  "currentVersionId",
+  "idempotencyKey",
+  "kind",
+  "lockVersion",
+  "roleId",
+  "weight",
+]);
+
+const tuningDefinitionSchema = tuningCommonSchema
+  .extend({
     definitionId: definitionIdSchema,
     foundedAfter: z.union([z.literal(""), z.string().regex(/^[0-9]{4}$/u)]),
-    idempotencyKey: z.uuid(),
-    lockVersion: z.union([
-      z.literal(""),
-      z
-        .string()
-        .regex(/^(?:0|[1-9][0-9]{0,18})$/u)
-        .refine((value) => BigInt(value) <= maximumPostgresBigint),
-    ]),
+    kind: z.literal("definition"),
     measured: z.enum(["while_there", "today"]),
     minHeadcountGrowthPctPerYear: z
       .string()
@@ -308,70 +364,124 @@ const saveDefinitionInputSchema = z
     name: z.string().trim().min(1).max(maximumDefinitionNameLength),
     notAcquired: z.enum(["false", "true"]),
     notPublic: z.enum(["false", "true"]),
-    roleId: z.uuid(),
   })
   .strict();
+const tuningDefinitionKeys = new Set([
+  "currentVersionId",
+  "definitionId",
+  "foundedAfter",
+  "idempotencyKey",
+  "kind",
+  "lockVersion",
+  "measured",
+  "minHeadcountGrowthPctPerYear",
+  "minTotalRaisedUsdMillions",
+  "name",
+  "notAcquired",
+  "notPublic",
+  "roleId",
+]);
 
 /**
- * Edit a company-fact definition's structured predicate fields (S3-2,
- * PRO-302): the browser posts the whole form, never a partial patch, and
- * `editSourcingChecklistDefinition` re-reads the workspace, replaces the one
- * definition in pure code and re-validates before saving a new version.
+ * S5a (PRO-303). Saves one checklist tuning edit -- a requirement's
+ * allowance, a preference's weight, or a company-fact definition's predicate
+ * (folding S3-2's own `saveSourcingDefinitionAction` in, since all three now
+ * share the one `saveSourcingChecklistTuning` use case and its `run_active`
+ * refusal). The browser posts the whole edit as a strict, `kind`-discriminated
+ * form, never a partial patch: `saveSourcingChecklistTuning` re-reads the
+ * workspace, applies exactly the named edit in pure code, re-derives safe
+ * narrowing and re-validates before saving a new version. When the Role's
+ * newest completed run belongs to a checklist lineage, the same database
+ * transaction also requests a zero-cost rescore -- this action does not
+ * itself wake the outbox for that rescore, because
+ * `request_sourcing_checklist_rescore` returns no outbox event id to wake
+ * with; the generic periodic dispatcher still drains it on its own cadence.
  */
-export async function saveSourcingDefinitionAction(
-  _previousState: SourcingActionState,
+function tuningState(
+  value: Exclude<SourcingChecklistTuningActionState, { status: "idle" }>,
+): SourcingChecklistTuningActionState {
+  return Object.freeze(value);
+}
+
+export async function saveSourcingChecklistTuningAction(
+  _previousState: SourcingChecklistTuningActionState,
   formData: FormData,
-): Promise<SourcingActionState> {
+): Promise<SourcingChecklistTuningActionState> {
   const actor = await requireActiveMember();
-  const input = saveDefinitionInputSchema.safeParse(
-    exactFormData(
-      formData,
-      new Set([
-        "currentVersionId",
-        "definitionId",
-        "foundedAfter",
-        "idempotencyKey",
-        "lockVersion",
-        "measured",
-        "minHeadcountGrowthPctPerYear",
-        "minTotalRaisedUsdMillions",
-        "name",
-        "notAcquired",
-        "notPublic",
-        "roleId",
-      ]),
-    ),
-  );
+  const kind = formData.get("kind");
+  const schema =
+    kind === "allowance"
+      ? tuningAllowanceSchema
+      : kind === "weight"
+        ? tuningWeightSchema
+        : kind === "definition"
+          ? tuningDefinitionSchema
+          : null;
+  const keys =
+    kind === "allowance"
+      ? tuningAllowanceKeys
+      : kind === "weight"
+        ? tuningWeightKeys
+        : kind === "definition"
+          ? tuningDefinitionKeys
+          : null;
+  if (schema === null || keys === null) {
+    return tuningState({ code: "invalid-request", status: "error" });
+  }
+  const input = schema.safeParse(exactFormData(formData, keys));
   if (!input.success) {
-    return state({ code: "invalid-request", status: "error" });
+    return tuningState({ code: "invalid-request", status: "error" });
   }
   const data = input.data;
 
+  const edit: SourcingChecklistTuningEdit =
+    data.kind === "allowance"
+      ? {
+          kind: "allowance" as const,
+          max: data.allowanceMax === "" ? null : Number(data.allowanceMax),
+          min: data.allowanceMin === "" ? null : Number(data.allowanceMin),
+          requirementId: data.requirementId,
+        }
+      : data.kind === "weight"
+        ? {
+            criterionKey: data.criterionKey,
+            kind: "preference_weight" as const,
+            weight: data.weight,
+          }
+        : {
+            definitionId: data.definitionId,
+            kind: "definition" as const,
+            name: data.name,
+            predicate: {
+              foundedAfter:
+                data.foundedAfter === "" ? null : Number(data.foundedAfter),
+              measured: data.measured,
+              minHeadcountGrowthPctPerYear: Number(
+                data.minHeadcountGrowthPctPerYear,
+              ),
+              minTotalRaisedUsd:
+                Number(data.minTotalRaisedUsdMillions) * 1_000_000,
+              notAcquired: data.notAcquired === "true",
+              notPublic: data.notPublic === "true",
+            },
+          };
+
   const result = await executeSourcingCommand((database) =>
-    editSourcingChecklistDefinition(database, {
+    saveSourcingChecklistTuning(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       correlationId: randomUUID(),
-      definitionId: data.definitionId,
+      edit,
       expectedCurrentVersionId:
         data.currentVersionId === "" ? null : data.currentVersionId,
       expectedLockVersion:
         data.lockVersion === "" ? null : BigInt(data.lockVersion),
       idempotencyKey: data.idempotencyKey,
-      name: data.name,
-      predicate: {
-        foundedAfter:
-          data.foundedAfter === "" ? null : Number(data.foundedAfter),
-        measured: data.measured,
-        minHeadcountGrowthPctPerYear: Number(data.minHeadcountGrowthPctPerYear),
-        minTotalRaisedUsd: Number(data.minTotalRaisedUsdMillions) * 1_000_000,
-        notAcquired: data.notAcquired === "true",
-        notPublic: data.notPublic === "true",
-      },
       roleId: data.roleId,
     }),
   );
-  if (result === null) return state({ code: "unavailable", status: "error" });
+  if (result === null)
+    return tuningState({ code: "unavailable", status: "error" });
 
   if (!result.ok) {
     if (result.error.code === "sourcing_workspace_forbidden") {
@@ -381,31 +491,31 @@ export async function saveSourcingDefinitionAction(
       case "sourcing_workspace_conflict":
         revalidatePath(`/roles/${data.roleId}/sourcing`);
         refresh();
-        return state({ code: "conflict", status: "error" });
+        return tuningState({ code: "conflict", status: "error" });
       case "sourcing_workspace_role_locked":
-        return state({ code: "role-locked", status: "error" });
+        return tuningState({ code: "role-locked", status: "error" });
       case "sourcing_workspace_role_brain_not_approved":
-        return state({ code: "role-brain-not-approved", status: "error" });
+        return tuningState({
+          code: "role-brain-not-approved",
+          status: "error",
+        });
       case "sourcing_workspace_role_not_found":
       case "sourcing_workspace_definition_not_found":
-      // S5a (PRO-303): unreachable through this action's own `kind:
-      // "definition"` edit -- carried only because this door's result type
-      // is a plain projection of `SaveSourcingChecklistTuningResult`'s
-      // wider error union, which an allowance or weight edit could produce.
       case "sourcing_workspace_requirement_not_found":
       case "sourcing_workspace_criterion_not_found":
-        return state({ code: "not-found", status: "error" });
+        return tuningState({ code: "not-found", status: "error" });
       case "sourcing_workspace_invalid_spec":
-        return state({ code: "invalid-request", status: "error" });
+        return tuningState({ code: "invalid-request", status: "error" });
       case "sourcing_workspace_run_active":
-        return state({ code: "run-active", status: "error" });
+        return tuningState({ code: "run-active", status: "error" });
     }
   }
 
   revalidatePath(`/roles/${data.roleId}/sourcing`);
   refresh();
-  return state({
+  return tuningState({
     lockVersion: result.lockVersion.toString(),
+    rescoreTriggered: result.rescoreRunId !== null,
     status: "success",
     versionId: result.versionId,
     versionNumber: result.versionNumber,
@@ -939,6 +1049,203 @@ export async function runSourcingSearchAction(
 
   // A replay's request already had its outbox row dispatched or is already
   // due its own periodic sweep; there is nothing fresh to wake.
+  if (result.run.outboxEventId !== null) {
+    scheduleCommittedOutboxWake({
+      correlationId,
+      outboxEventId: result.run.outboxEventId,
+    });
+  }
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return runState({ status: "queued" });
+}
+
+const findMoreInputSchema = z
+  .object({
+    acknowledgeCreditCap: z.literal("1").optional(),
+    idempotencyKey: z.uuid(),
+    requestedMatchCount: z.coerce
+      .number()
+      .pipe(sourcingRunRequestedMatchCountSchema),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+/**
+ * S5a (PRO-303). Continues the Role's newest completed checklist run's own
+ * stored provider cursor into a child run ("Find N more"). Like `run
+ * SourcingSearchAction`, the browser posts identifiers and the chosen match
+ * count only: this re-reads the workspace fresh, compiles the current spec
+ * at the lineage's own pinned `lineageScanPoolAsOfDate` (never today's date,
+ * unlike a fresh root run -- a continuation's cursor describes that exact
+ * query), and applies the same credit-cap acknowledgement rule Run does. The
+ * request door itself is the authority on whether the parent still qualifies
+ * (its newest-run, cursor and stopped-paged-ancestor checks) and on whether
+ * the compiled query still matches the lineage's own paged query byte for
+ * byte (`pool_changed`); this action's own guard below only covers the
+ * simpler case of there being no completed run to continue at all.
+ */
+export async function findMoreSourcingMatchesAction(
+  _previousState: SourcingRunActionState,
+  formData: FormData,
+): Promise<SourcingRunActionState> {
+  const actor = await requireActiveMember();
+  const input = findMoreInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set([
+        "acknowledgeCreditCap",
+        "idempotencyKey",
+        "requestedMatchCount",
+        "roleId",
+      ]),
+    ) ??
+      exactFormData(
+        formData,
+        new Set(["idempotencyKey", "requestedMatchCount", "roleId"]),
+      ),
+  );
+  if (!input.success) {
+    return runState({ code: "invalid-request", status: "error" });
+  }
+
+  const correlationId = randomUUID();
+  const session = {
+    actorAuthUserId: actor.authUserId,
+    actorMemberId: actor.id,
+  };
+
+  const result = await executeSourcingCommand(async (database) => {
+    const workspace = await loadSourcingWorkspace(
+      database,
+      session,
+      input.data.roleId,
+    );
+    if (!workspace.ok) return workspace;
+    const currentVersion = workspace.snapshot.currentVersion;
+    const latestRun = workspace.snapshot.latestRun;
+    if (
+      currentVersion === null ||
+      latestRun === null ||
+      !isSourcingChecklistSpec(currentVersion.spec)
+    ) {
+      return Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_run_continuation_unavailable" as const,
+          kind: "conflict" as const,
+        }),
+        ok: false as const,
+      });
+    }
+
+    // The continuation inherits the lineage's own pinned compile date
+    // (never today's), so its cursor keeps describing the same query; the
+    // request door overrides whatever is posted here with the parent's own
+    // stored date regardless, but a real date is still required to pass its
+    // shape checks.
+    const poolAsOfDateUtc =
+      latestRun.lineageScanPoolAsOfDate ??
+      new Date().toISOString().slice(0, 10);
+    const compiled = compileSourcingSearch(currentVersion.spec, {
+      asOfDateUtc: poolAsOfDateUtc,
+    });
+    if (!compiled.ok) {
+      return Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_run_spec_invalid" as const,
+          kind: "validation" as const,
+        }),
+        ok: false as const,
+      });
+    }
+
+    // S4 (PRO-304)'s own credit-cap acknowledgement rule, reused here: an
+    // estimate that cannot be projected (none yet, or a zero-match sample)
+    // never blocks Find N more.
+    if (workspace.snapshot.latestEstimate !== null) {
+      const estimate = workspace.snapshot.latestEstimate;
+      const matchesPer100 =
+        estimate.sampleSize > 0
+          ? (estimate.matchCount * 100) / estimate.sampleSize
+          : 0;
+      const projection = projectSourcingChecklistScan({
+        companyCreditsPerPageMilli: estimate.companyCreditsMilli,
+        matchesPer100,
+        pageCreditsMilli: sourcingChatEstimatePeoplePagePriceMilli,
+        requestedMatchCount: input.data.requestedMatchCount,
+      });
+      if (
+        projection !== null &&
+        projection.creditsMilli > sourcingRunDefaultCreditCapMilli &&
+        input.data.acknowledgeCreditCap !== "1"
+      ) {
+        return Object.freeze({
+          error: Object.freeze({
+            code: "sourcing_run_credit_cap_acknowledgement_required" as const,
+            kind: "conflict" as const,
+          }),
+          ok: false as const,
+        });
+      }
+    }
+
+    return requestSourcingRun(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      batchSize: 100,
+      correlationId,
+      creditCapMilli: sourcingRunDefaultCreditCapMilli,
+      idempotencyKey: input.data.idempotencyKey,
+      parentRunId: latestRun.id,
+      poolAsOfDateUtc,
+      providerQuery: compiled.value,
+      requestedMatchCount: input.data.requestedMatchCount,
+      roleId: input.data.roleId,
+      versionId: workspace.snapshot.currentVersionId!,
+      versionLockVersion: workspace.snapshot.lockVersion,
+    });
+  });
+  if (result === null)
+    return runState({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (
+      result.error.code === "sourcing_workspace_forbidden" ||
+      result.error.code === "sourcing_run_forbidden"
+    ) {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_run_conflict":
+        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+        refresh();
+        return runState({ code: "conflict", status: "error" });
+      case "sourcing_run_not_approved":
+      case "sourcing_strategy_not_approved":
+        return runState({ code: "strategy-not-approved", status: "error" });
+      case "sourcing_run_role_not_found":
+      case "sourcing_workspace_role_not_found":
+        return runState({ code: "not-found", status: "error" });
+      case "sourcing_run_spec_invalid":
+        return runState({ code: "invalid-request", status: "error" });
+      case "sourcing_run_credit_cap_acknowledgement_required":
+        return runState({
+          code: "credit-cap-acknowledgement-required",
+          status: "error",
+        });
+      case "role_brain_not_approved":
+        return runState({ code: "role-brain-not-approved", status: "error" });
+      case "role_locked":
+        return runState({ code: "role-locked", status: "error" });
+      case "run_active":
+        return runState({ code: "run-active", status: "error" });
+      case "sourcing_run_continuation_unavailable":
+        return runState({ code: "continuation-unavailable", status: "error" });
+      case "sourcing_run_pool_changed":
+        return runState({ code: "pool-changed", status: "error" });
+    }
+  }
+
   if (result.run.outboxEventId !== null) {
     scheduleCommittedOutboxWake({
       correlationId,
