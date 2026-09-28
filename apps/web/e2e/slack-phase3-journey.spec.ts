@@ -29,7 +29,7 @@ test.skip(
 
 const companyCopy = english.Product.Company.slack;
 const triageCopy = english.Product.Triage;
-const schedulingUrl = "https://cal.example/intro";
+const schedulingUrl = "https://cal.com/provena-qa/intro";
 
 async function deliveredSubmission(page: Page, fixture: TriageFixture) {
   driveSlackJourney(fixture, "probe");
@@ -189,7 +189,7 @@ test("approved Slack card leads to one edited intro, then a plain reply to the c
 test("missing scheduling link leaves an empty intro until the Role gains one", async ({
   page,
   syntheticSession,
-}) => {
+}, testInfo) => {
   test.setTimeout(180_000);
   const fixture = await createTriageFixture(syntheticSession.ids.memberId);
   const thread = fixture.threads.interested;
@@ -205,13 +205,27 @@ test("missing scheduling link leaves an empty intro until the Role gains one", a
   await expect(
     composer.getByRole("textbox", { name: triageCopy.reply.bodyLabel }),
   ).toHaveValue("");
-  await setJourneySchedulingLink(fixture.roleId, schedulingUrl);
-  await page.reload();
+  await page
+    .getByRole("link", { name: triageCopy.intro.addSchedulingLink })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/roles/${fixture.roleId}$`, "u"));
+  await page.getByRole("button", { name: "Edit Scheduling link" }).click();
+  await page
+    .getByRole("textbox", { name: "Scheduling link value" })
+    .fill(schedulingUrl);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Open Scheduling link" }),
+  ).toBeVisible();
+  await page.goto(`/triage?thread=${thread.conversationId}`);
   await expect(
     introComposer(page, thread.candidateName).getByRole("textbox", {
       name: triageCopy.reply.bodyLabel,
     }),
   ).toHaveValue(new RegExp(schedulingUrl, "u"));
+  await introComposer(page, thread.candidateName).screenshot({
+    path: testInfo.outputPath("scheduling-link-prefilled.png"),
+  });
 });
 
 test("archiving a Role withdraws its pending Slack card", async ({

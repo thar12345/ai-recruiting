@@ -600,6 +600,7 @@ function databaseHandle(
     listRelevant: vi.fn().mockResolvedValue([]),
     loadRoleSourcingActivation: vi.fn(),
     activateRoleForSourcing: vi.fn(),
+    updateRoleSchedulingUrl: vi.fn(),
   } satisfies Database;
 }
 

@@ -1,6 +1,6 @@
 begin;
 
-select plan(27);
+select plan(36);
 
 select ok(
   exists (
@@ -719,6 +719,68 @@ select is(
   'invalid_request',
   'a null Company search bound fails closed'
 );
+
+select ok(
+  pg_catalog.has_function_privilege('provena_web',
+    'private.update_role_scheduling_url(uuid,uuid,uuid,text,text,uuid)', 'EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_worker',
+    'private.update_role_scheduling_url(uuid,uuid,uuid,text,text,uuid)', 'EXECUTE'),
+  'only the web runtime can update a Role scheduling link'
+);
+
+select is((select outcome from private.update_role_scheduling_url(
+  '00000000-0000-4000-8000-000000001212',
+  '00000000-0000-4000-8000-000000001202',
+  '00000000-0000-4000-8000-000000001231', null,
+  'https://cal.com/ari/interview', '00000000-0000-4000-8000-000000001261'
+)), 'actor_forbidden', 'a revoked Member cannot edit a scheduling link');
+
+select is((select outcome from private.update_role_scheduling_url(
+  '00000000-0000-4000-8000-000000001211',
+  '00000000-0000-4000-8000-000000001203',
+  '00000000-0000-4000-8000-000000001231', null,
+  'https://cal.com/ari/interview', '00000000-0000-4000-8000-000000001262'
+)), 'actor_forbidden', 'a mismatched Auth pairing cannot edit a scheduling link');
+
+select is((select outcome from private.update_role_scheduling_url(
+  '00000000-0000-4000-8000-000000001211',
+  '00000000-0000-4000-8000-000000001201',
+  '00000000-0000-4000-8000-000000001231', null,
+  'https://cal.com.evil.example/interview', '00000000-0000-4000-8000-000000001263'
+)), 'invalid_request', 'the database rejects a lookalike scheduling host');
+
+select is((select outcome from private.update_role_scheduling_url(
+  '00000000-0000-4000-8000-000000001211',
+  '00000000-0000-4000-8000-000000001201',
+  '00000000-0000-4000-8000-000000001234', null,
+  'https://cal.com/ari/interview', '00000000-0000-4000-8000-000000001264'
+)), 'not_found', 'an archived Role cannot gain a scheduling link');
+
+select is((select outcome from private.update_role_scheduling_url(
+  '00000000-0000-4000-8000-000000001211',
+  '00000000-0000-4000-8000-000000001201',
+  '00000000-0000-4000-8000-000000001231', null,
+  'https://cal.com/ari/interview', '00000000-0000-4000-8000-000000001265'
+)), 'updated', 'an active Member adds a valid scheduling link');
+
+select is((select outcome from private.update_role_scheduling_url(
+  '00000000-0000-4000-8000-000000001211',
+  '00000000-0000-4000-8000-000000001201',
+  '00000000-0000-4000-8000-000000001231', null,
+  'https://cal.com/ari/other', '00000000-0000-4000-8000-000000001266'
+)), 'conflict', 'a stale expected link cannot overwrite the current one');
+
+set local role postgres;
+
+select is((select scheduling_url from app.roles where id =
+  '00000000-0000-4000-8000-000000001231'),
+  'https://cal.com/ari/interview', 'the Role stores the link for later intro reads');
+
+select ok(exists(select 1 from app.audit_events where
+  action = 'role.scheduling_url_updated' and resource_id =
+  '00000000-0000-4000-8000-000000001231' and
+  after_json::text !~ 'cal[.]com'),
+  'the scheduling edit has an attributed audit without copying the URL');
 
 select * from finish();
 

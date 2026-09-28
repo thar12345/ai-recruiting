@@ -699,6 +699,7 @@ export {
 } from "./role-brain.ts";
 export {
   loadRoleIdentity,
+  updateRoleSchedulingUrl,
   loadRolesDashboard,
   searchActiveRoleCompanies,
   type LoadRoleActivityPortResult,

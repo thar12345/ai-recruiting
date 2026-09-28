@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useId, useState } from "react";
+import { Fragment, useId, useState, useTransition } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -94,6 +94,7 @@ import {
   type RoleWorkspaceState,
 } from "@/features/roles/overview-fixtures";
 import { cn } from "@/lib/utils";
+import { updateRoleSchedulingUrlAction } from "@/features/roles/role-scheduling-actions";
 
 export type {
   RoleBrainStatus,
@@ -154,18 +155,43 @@ function RolePropertiesCard({
   detailsAvailable,
   model,
   initialEditingPropertyId,
+  roleId,
   setup,
 }: {
   companyName: string;
   detailsAvailable: boolean;
   model: RoleOverviewModel;
   initialEditingPropertyId?: RolePropertyId | undefined;
+  roleId?: string | undefined;
   setup?: PersistedRoleSetup | undefined;
 }) {
   const t = useTranslations("Product.Role");
   const fixture = roleOverviewFixture.role;
   const [editingPropertyId, setEditingPropertyId] =
     useState<RolePropertyId | null>(initialEditingPropertyId ?? null);
+  const [schedulingDraft, setSchedulingDraft] = useState(
+    setup?.schedulingUrl ?? "",
+  );
+  const [schedulingError, setSchedulingError] = useState<string | null>(null);
+  const [schedulingPending, startSchedulingTransition] = useTransition();
+  function saveSchedulingLink() {
+    if (roleId === undefined || setup === undefined) return;
+    const form = new FormData();
+    form.set("roleId", roleId);
+    form.set("expectedSchedulingUrl", setup.schedulingUrl ?? "");
+    form.set("schedulingUrl", schedulingDraft);
+    setSchedulingError(null);
+    startSchedulingTransition(async () => {
+      const result = await updateRoleSchedulingUrlAction(form);
+      if (result.status === "updated") {
+        setEditingPropertyId(null);
+      } else {
+        setSchedulingError(
+          t(`overview.properties.schedulingErrors.${result.status}`),
+        );
+      }
+    });
+  }
   const description =
     setup !== undefined
       ? t("overview.properties.persistedDescription")
@@ -221,7 +247,8 @@ function RolePropertiesCard({
             label: t("overview.properties.fields.schedulingLink"),
             value: setup.schedulingUrl ?? t("overview.properties.notProvided"),
             inputType: "url",
-            editable: false,
+            editable:
+              roleId !== undefined && model.lifecycleStatus !== "archived",
             ...(setup.schedulingUrl === null
               ? {}
               : { href: setup.schedulingUrl }),
@@ -330,15 +357,33 @@ function RolePropertiesCard({
                           id={`role-property-${property.id}`}
                           type={property.inputType}
                           defaultValue={property.editValue ?? property.value}
+                          {...(setup !== undefined &&
+                          property.id === "scheduling-link"
+                            ? {
+                                value: schedulingDraft,
+                                onChange: (event) =>
+                                  setSchedulingDraft(event.target.value),
+                              }
+                            : {})}
                           autoFocus
                         />
                       </Field>
+                      {setup !== undefined &&
+                      property.id === "scheduling-link" &&
+                      schedulingError !== null ? (
+                        <p role="alert" className="text-destructive">
+                          {schedulingError}
+                        </p>
+                      ) : null}
                       <div className="flex justify-end gap-2">
                         <Button
                           type="button"
                           variant="outline"
                           size="xs"
-                          onClick={() => setEditingPropertyId(null)}
+                          onClick={() => {
+                            setSchedulingError(null);
+                            setEditingPropertyId(null);
+                          }}
                         >
                           <XIcon data-icon="inline-start" aria-hidden="true" />
                           {t("overview.properties.cancelEdit")}
@@ -346,7 +391,15 @@ function RolePropertiesCard({
                         <Button
                           type="button"
                           size="xs"
-                          onClick={() => setEditingPropertyId(null)}
+                          disabled={schedulingPending}
+                          onClick={() => {
+                            if (
+                              setup !== undefined &&
+                              property.id === "scheduling-link"
+                            )
+                              saveSchedulingLink();
+                            else setEditingPropertyId(null);
+                          }}
                         >
                           <SaveIcon
                             data-icon="inline-start"
@@ -392,7 +445,16 @@ function RolePropertiesCard({
                           aria-label={t("overview.properties.editProperty", {
                             label: property.label,
                           })}
-                          onClick={() => setEditingPropertyId(property.id)}
+                          onClick={() => {
+                            if (
+                              setup !== undefined &&
+                              property.id === "scheduling-link"
+                            ) {
+                              setSchedulingDraft(setup.schedulingUrl ?? "");
+                              setSchedulingError(null);
+                            }
+                            setEditingPropertyId(property.id);
+                          }}
                         >
                           <PencilIcon
                             data-icon="inline-start"
@@ -1452,6 +1514,7 @@ export function RoleOverviewScreen({
               detailsAvailable={detailsAvailable}
               model={resolvedModel}
               setup={setup}
+              roleId={roleId}
               initialEditingPropertyId={initialEditingPropertyId}
             />
             {roleId !== undefined &&

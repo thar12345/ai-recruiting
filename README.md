@@ -1001,7 +1001,9 @@ The activity column reads Sending's protected `private.load_role_contact_counts`
 projection and fails independently from the rest of the dashboard. The live
 Overview reads persisted intake setup facts rather than treating fixture values
 as stored truth: hiring manager, successfully parsed or pasted JD, scheduling
-link, Slack-channel presence, and weekly target. Its publish checklist contains
+link, Slack-channel presence, and weekly target. An active Member can add or
+correct the stored scheduling link on the Role overview after intake, and Triage
+uses the new value for an unsent introduction. Its publish checklist contains
 only JD, Slack channel, and warmed mailbox; JD and Slack use those persisted
 facts while warmed-mailbox readiness remains unavailable pending B-A1-READ.
 Brain approval is a separate live gate. The

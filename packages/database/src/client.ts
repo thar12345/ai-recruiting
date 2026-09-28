@@ -3596,6 +3596,14 @@ export function createDatabase(
       }
       return roleDashboard.loadRoleIdentity(...arguments_);
     },
+    updateRoleSchedulingUrl: async (
+      ...arguments_: Parameters<RoleDashboardPort["updateRoleSchedulingUrl"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleDashboard.updateRoleSchedulingUrl(...arguments_);
+    },
     startCompanyBrainGeneration: async (
       ...arguments_: Parameters<
         CompanyBrainRecoveryPort["startCompanyBrainGeneration"]

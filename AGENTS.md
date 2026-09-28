@@ -828,6 +828,10 @@ explicitly unavailable without failing the base dashboard. A live Role overview
 shows persisted identity and the persisted
 intake setup facts: hiring manager, successfully parsed or pasted job
 description, scheduling link, Slack-channel presence, and weekly target. Its
+stored scheduling link can be added or corrected after intake by an active Member
+through `private.update_role_scheduling_url`; the protected command validates
+the booking URL, compares the last observed value, and records a redacted audit.
+Other stored setup facts remain read-only on this screen. Its
 publish checklist is exactly JD, Slack channel, and warmed mailbox; JD and Slack
 read those setup facts while warmed-mailbox readiness remains unavailable until
 B-A1-READ. The remaining Role panels are still fixture-backed until their vertical

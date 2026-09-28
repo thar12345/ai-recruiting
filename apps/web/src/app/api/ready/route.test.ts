@@ -576,6 +576,7 @@ function databaseHandle(
     loadUnfinishedCandidateReviewRuns: vi.fn(),
     loadRoleSourcingActivation: vi.fn(),
     activateRoleForSourcing: vi.fn(),
+    updateRoleSchedulingUrl: vi.fn(),
   } satisfies Database;
 }
 
