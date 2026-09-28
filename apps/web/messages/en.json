@@ -3328,6 +3328,7 @@
           "moved": "Moved to {label}.",
           "disabled": {
             "awaiting_content": "Waiting for the message content",
+            "owner_inactive": "This Role or Company is inactive.",
             "conflict": "Changed by {name} just now, reload to continue",
             "conflictUnnamed": "Changed just now, reload to continue",
             "unknown_state": "Labels are off until this thread's state is known."
@@ -3445,6 +3446,7 @@
         "caption": "Labels are guesses. Buttons are decisions.",
         "reason": {
           "not_available_yet": "Not available yet.",
+          "owner_inactive": "Decisions are off: this Role or Company is inactive.",
           "conflict": "Changed by {name} just now. Reload to continue.",
           "conflictUnnamed": "Changed just now. Reload to continue.",
           "unknown_state": "Decisions are off until this thread's state is known.",

@@ -1582,6 +1582,26 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
     ).not.toHaveAttribute("aria-disabled");
   });
 
+  it("names an inactive owner and turns every decision and the label off", () => {
+    renderPane(
+      ready(thread({}, { availability: { ...phaseTwo, submission: false } })),
+    );
+    for (const name of ["Submit", "Decline", "Reply", "Not interested"]) {
+      expect(
+        within(decisions()).getByRole("button", { name }),
+      ).toHaveAccessibleDescription(
+        "Decisions are off: this Role or Company is inactive.",
+      );
+    }
+    expect(
+      screen.getByRole("combobox", { name: "Label" }),
+    ).toHaveAccessibleDescription("This Role or Company is inactive.");
+    expect(
+      screen.queryByRole("button", { name: "More thread actions" }),
+    ).toBeNull();
+    expect(submitActions.loadSubmitNoteDraftStateAction).not.toHaveBeenCalled();
+  });
+
   it("closes with the reason and shows every recorded reason (TS35)", async () => {
     renderPane(
       ready(
@@ -2599,6 +2619,26 @@ describe("approved client intro in Triage (OS24–OS27)", () => {
     expect(screen.getByText("Send the intro below.")).toBeVisible();
     expect(screen.queryByRole("group", { name: "Decisions" })).toBeNull();
     expect(replyActions.requestReplyDraftAction).not.toHaveBeenCalled();
+  });
+
+  it("does not offer an intro when the submission's Company becomes inactive", () => {
+    renderPane(
+      data(
+        introThread(
+          {},
+          {
+            availability: {
+              closingDetails: true,
+              replySend: true,
+              submission: false,
+              unmatchedLinking: true,
+            },
+          },
+        ),
+      ),
+    );
+    expect(composer()).toBeNull();
+    expect(screen.queryByText("Send the intro below.")).toBeNull();
   });
 
   it("opens an empty intro when the Role has no scheduling link", () => {

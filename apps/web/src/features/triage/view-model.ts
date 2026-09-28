@@ -687,9 +687,15 @@ function replySendBanner(thread: TriageThreadView): TriageBanner | null {
  */
 export type TriageKeptReply = Readonly<{ sendId: string; text: string }>;
 
+/** Only the current protected read can fill closing facts while turning Submit off. */
+export function isTriageOwnerInactive(thread: TriageThreadView): boolean {
+  return thread.availability.closingDetails && !thread.availability.submission;
+}
+
 function toKeptReply(thread: TriageThreadView): TriageKeptReply | null {
   const send = thread.actionRow.latestReplySend;
   if (
+    isTriageOwnerInactive(thread) ||
     !thread.availability.replySend ||
     send === null ||
     !send.onThisThread ||
@@ -805,7 +811,11 @@ function isClassifyAgainOffered(
   thread: TriageThreadView,
   conflict: TriageThreadConflict | null,
 ): boolean {
-  return conflict === null && canClassifyAgain(thread.facts);
+  return (
+    conflict === null &&
+    !isTriageOwnerInactive(thread) &&
+    canClassifyAgain(thread.facts)
+  );
 }
 
 export function toTriageBanners(
@@ -855,6 +865,8 @@ export type TriageActionDisabledReason =
    * read marks unavailable.
    */
   | Readonly<{ kind: "not_available_yet" }>
+  /** Protected decisions refuse an inactive Role or Company. */
+  | Readonly<{ kind: "owner_inactive" }>
   /** §F Submit: a submission for this candidacy is already with the client. */
   | Readonly<{ kind: "submission_in_flight" }>
   /** A confirmed intro ends the client approval path for this candidacy. */
@@ -970,6 +982,7 @@ export type TriageLabelControl =
       kind: "disabled";
       reason:
         | Readonly<{ kind: "awaiting_content" }>
+        | Readonly<{ kind: "owner_inactive" }>
         | Readonly<{ kind: "unknown_state" }>
         | Readonly<{ changedByDisplayName: string | null; kind: "conflict" }>;
     }>;
@@ -1075,6 +1088,9 @@ function sendButton(
   kind: "reply" | "intro",
 ): TriageActionButton {
   const { actionRow } = thread;
+  if (isTriageOwnerInactive(thread)) {
+    return disabled({ kind: "owner_inactive" });
+  }
   if (kind === "intro") {
     if (!actionRow.introSendEligible) return notAvailableYet;
   } else if (!thread.availability.replySend) {
@@ -1180,6 +1196,11 @@ function toFooter(
     });
   }
   if (conflictReason !== null) return allDisabled(conflictReason);
+  // Current reads fill closing details. The guarded read turns only Submit
+  // off when the owner is inactive; legacy phase-one reads fill neither.
+  if (isTriageOwnerInactive(thread)) {
+    return allDisabled({ kind: "owner_inactive" });
+  }
   return actionRow({
     decline: availability.closingDetails ? enabled : notAvailableYet,
     not_interested: !availability.closingDetails
@@ -1225,6 +1246,13 @@ function toLabelControl(
         changedByDisplayName: conflict.changedByDisplayName,
         kind: "conflict",
       }),
+    });
+  }
+  if (isTriageOwnerInactive(thread)) {
+    return Object.freeze({
+      current,
+      kind: "disabled",
+      reason: Object.freeze({ kind: "owner_inactive" }),
     });
   }
   if (!thread.facts.latestInboundContentAvailable) {

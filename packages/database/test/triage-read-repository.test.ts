@@ -1048,8 +1048,14 @@ describe("loadTriageThread", () => {
       thread({ availability: { ...base.availability, closingDetails: false } }),
     ],
     [
-      "a submission fact while unavailable",
-      thread({ availability: { ...base.availability, submission: false } }),
+      "a submission fact from an unfilled legacy group",
+      thread({
+        availability: {
+          ...base.availability,
+          closingDetails: false,
+          submission: false,
+        },
+      }),
     ],
     [
       "reply-send facts while reply sending is unavailable",
@@ -1346,6 +1352,39 @@ describe("loadRoleSubmissionsAwaitingDelivery", () => {
 });
 
 describe("additive Triage client-state wrapper", () => {
+  it("retains recorded submission facts when an inactive owner turns actions off", async () => {
+    const inactive = thread({
+      availability: { ...thread().availability, submission: false },
+    });
+    const execute = vi.fn().mockResolvedValue([
+      {
+        result: {
+          schemaVersion: 2,
+          outcome: "loaded",
+          triage: threadDocument(inactive),
+          clientState: null,
+        },
+      },
+    ]);
+    const port = createSlackClientReadRepository(
+      execute,
+      () => new Error(safeDatabaseError),
+    );
+    await expect(
+      port.loadTriageThreadWithClientState({
+        ...actor,
+        conversationId: ids.conversation,
+      }),
+    ).resolves.toMatchObject({
+      triage: {
+        thread: {
+          actionRow: { submissionInFlight: false },
+          availability: { closingDetails: true, submission: false },
+        },
+      },
+    });
+  });
+
   it("reads the existing v1 document without loosening its strict thread shape", async () => {
     const document = threadDocument();
     const execute = vi.fn().mockResolvedValue([

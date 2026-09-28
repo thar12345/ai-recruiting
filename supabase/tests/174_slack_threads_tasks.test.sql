@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(120);
+select plan(124);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -665,8 +665,29 @@ savepoint failed_intro_archive_probe;
 update app.roles set status='archived',archived_at=now() where id=pg_temp.s(1,'role_id');
 select is((select status::text from app.roles where id=pg_temp.s(1,'role_id')),
   'archived','Role archive is allowed after a definite intro failure');
+set local role provena_web;
+select is(private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{triage,thread,availability,submission}',
+  'false','archived Role no longer advertises Submit in the protected Triage read');
+set local role provena_migrator;
 rollback to savepoint failed_intro_archive_probe;
 set local role provena_web;
+select is(private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{triage,thread,availability,submission}',
+  'true','active Role keeps Submit available after the archive probe rolls back');
+set local role provena_migrator;
+savepoint inactive_company_probe;
+update app.companies set status='archived',archived_at=now() where id=pg_temp.tid(20);
+set local role provena_web;
+select is(private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{triage,thread,availability,submission}',
+  'false','inactive Company also removes the protected Triage action offer');
+set local role provena_migrator;
+rollback to savepoint inactive_company_probe;
+set local role provena_web;
+select is(private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{triage,thread,availability,submission}',
+  'true','active Company restores Triage availability after the archive probe rolls back');
 select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,actionRow,latestReplySend,bodyText}',
   'Looking forward to it, Synthetic','a failed intro retains its body for an edited retry');
 insert into tr select 'intro-retry',to_jsonb(r) from private.request_triage_reply_send(

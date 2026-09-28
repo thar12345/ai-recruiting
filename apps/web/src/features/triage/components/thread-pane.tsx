@@ -26,6 +26,7 @@ import {
 import { triageSearchParamNames } from "../triage-search-params";
 import {
   introSendButton,
+  isTriageOwnerInactive,
   triageCandidateFirstName,
   toTriageThreadView,
   type TriageDecisionDialogName,
@@ -208,12 +209,14 @@ function ReadyThread({
             : { clientState: latest.clientState }),
         });
   const { thread } = model;
+  const ownerInactive = isTriageOwnerInactive(thread);
   const { conversationId, triageLockVersion, triageState } = thread;
   const effectiveClientDecision =
     model.clientState?.correction?.decision ??
     model.clientState?.decision?.decision ??
     null;
   const introPending =
+    !ownerInactive &&
     effectiveClientDecision === "approve" &&
     thread.introSentAt === null &&
     thread.actionRow.introSendEligible &&
@@ -259,7 +262,8 @@ function ReadyThread({
           });
   const recognised = model.recognition.kind === "recognised";
   const unmatched = thread.status === "unmatched";
-  const tagOffered = recognised && !unmatched && conflict === null;
+  const tagOffered =
+    recognised && !unmatched && conflict === null && !ownerInactive;
 
   useEffect(
     () =>

@@ -485,6 +485,21 @@ describe("§E banners", () => {
       },
     ]);
     expect(view.classifyAgainOffered).toBe(true);
+    const inactive = toTriageThreadView(
+      {
+        ...failed,
+        availability: { ...phaseTwo, submission: false },
+        classification: {
+          ...failed.classification,
+          errorCode: "provider_timeout",
+        },
+      },
+      generatedAt,
+    );
+    expect(inactive.classifyAgainOffered).toBe(false);
+    expect(inactive.banners).toMatchObject([
+      { kind: "classification_failed", tryAgainOffered: false },
+    ]);
     const conflicted = toTriageThreadView(
       {
         ...failed,
@@ -883,6 +898,24 @@ describe("§F action row, §C label control and §K footer", () => {
         decline: on,
         submit: { enabled: false, reason: { kind: "submission_in_flight" } },
       },
+    });
+
+    const inactiveOwner = toTriageThreadView(
+      thread({}, { availability: { ...phaseTwo, submission: false } }),
+      generatedAt,
+    );
+    const ownerOff = { enabled: false, reason: { kind: "owner_inactive" } };
+    expect(inactiveOwner.footer).toMatchObject({
+      buttons: {
+        decline: ownerOff,
+        not_interested: ownerOff,
+        reply: ownerOff,
+        submit: ownerOff,
+      },
+    });
+    expect(inactiveOwner.labelControl).toMatchObject({
+      kind: "disabled",
+      reason: { kind: "owner_inactive" },
     });
 
     const introduced = toTriageThreadView(

@@ -1,5 +1,9 @@
 # Slack integration progress
 
+## 2026-09-28 — inactive-owner Triage correction in draft
+
+Chrome UI on the existing isolated HG-3/HG-4 rig confirmed the synthetic pass/correction/edit/delete, fake intro and archived-card withdrawal. The archived Role still offered Triage actions that protected commands refuse. A separate reviewed worktree based on #609 now uses the exact Role/Company owner guard in the protected read and disables decisions, label, tagging, classifier retry, reply resend and intro composer without losing recorded submission facts. Disposable 257-migration replay and affected pgTAP suites passed (269 assertions); focused web 169/169 and database 137/137 passed. The migration raises the runtime floor and needs a coordinated web/worker rollout. Full pinned Node 24 check passed (2,956 web/757 workflows tests, both builds); draft PR and exact-head CI are pending. No merge, hosted activation, or real email occurred.
+
 ## 2026-09-24 04:45 UTC — HG-2 builder run passed; rig reset
 
 - Thar Test pressed Approve intro on the first synthetic card. Slack

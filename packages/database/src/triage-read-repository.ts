@@ -741,7 +741,10 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
         closingText !== null ||
         stopUnconfirmedOpen !== null)) ||
     (closingDetailsAvailable && stopUnconfirmedOpen === null) ||
+    // A current read may turn the Submit action off for an inactive owner
+    // while retaining the already-recorded submission and closing facts.
     (!submissionAvailable &&
+      !closingDetailsAvailable &&
       (submissionId !== null ||
         submissionNote !== null ||
         submissionInFlight !== null)) ||

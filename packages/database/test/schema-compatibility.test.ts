@@ -70,12 +70,13 @@ describe("schema compatibility", () => {
     // raises both runtime minimums to 20260923160000. The Toronto sending
     // window was merged first; the appended reconciliation advances its
     // recorded floor to the intro migration's 20260923140000. A later
-    // post-intro Submit guard requires the web runtime to wait for the new
-    // migration, while the unchanged worker remains compatible.
-    expect(MAX_SCHEMA_REVISION).toBe("20260926010000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260923220000");
+    // inactive-owner Triage read requires the new web and worker binaries to
+    // accompany the raised recorded runtime floor; worker-specific input
+    // contracts still begin at the older revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20260928010000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260928010000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923160000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923220000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260928010000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
