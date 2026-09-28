@@ -161,7 +161,7 @@ async function priorEvidence(evidencePath: string): Promise<boolean> {
   }
 }
 
-function trackedCodeMatches(commit: string): boolean {
+export function trackedCodeMatches(commit: string): boolean {
   try {
     execFileSync(
       "git",

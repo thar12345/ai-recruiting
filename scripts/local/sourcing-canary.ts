@@ -4,7 +4,6 @@ import { pathToFileURL } from "node:url";
 import {
   collectEmployerCompanyIds,
   evaluateSourcingChecklist,
-  runSourcingChatTurn,
   runSourcingJudgementBatchWithRetries,
   runSourcingRun,
   setSourcingChecklistAllowance,
@@ -12,18 +11,12 @@ import {
   type CompanyFactsProviderPort,
   type CompleteSourcingChatTurnCommand,
   type SettleSourcingJudgementBatchCommand,
-  type SourcingChatAgentPort,
   type SourcingChatRecentTurn,
   type SourcingChatTurnClaim,
-  type SourcingChatTurnPort,
   type SourcingChatTurnSourceLine,
-  type SourcingExploreValuesPort,
-  type SourcingFindCompaniesPort,
   type SourcingJudgementBatchCriterion,
   type SourcingJudgementBatchRow,
-  type SourcingPeoplePreviewPort,
   type SourcingProfileJudgePort,
-  type SourcingResolvePort,
   type SourcingRunEvaluationPort,
   type SourcingRunPort,
   type SourcingRunScoredRow,
@@ -32,7 +25,6 @@ import {
 import {
   forEachSourcingChecklistPredicate,
   isSourcingChecklistSpec,
-  sourcingChatEstimateSampleSize,
   sourcingChecklistJudgementCriteria,
   sourcingSearchSpecSchema,
   type SourcingChatQuestion,
@@ -52,9 +44,6 @@ import {
   emptySourcingCanaryObservations,
   runSourcingCanary,
   sourcingCanaryCases,
-  sourcingCanaryEstimateSampleWorstCaseCredits,
-  sourcingCanaryFindCompaniesWorstCaseCredits,
-  sourcingCanaryPreviewPeopleWorstCaseCredits,
   sourcingCanaryRunSearchWorstCaseCredits,
   sourcingCanaryScanCreditCap,
   sourcingChatTurnSchemaVersion,
@@ -74,6 +63,14 @@ import {
   type InMemoryScanRow,
 } from "./sourcing-canary-scan.js";
 import {
+  mergeExecutions,
+  runInstrumentedTurn,
+  unreachable,
+  type SourcingChatWireExchange,
+  type SourcingTurnProviders,
+  type TurnExecution,
+} from "./sourcing-turn-harness.js";
+import {
   collectSourcingCanaryPreflight,
   localSourcingCanaryEvidencePath,
   sourcingCanaryPromptPins,
@@ -87,7 +84,6 @@ import {
   type InMemoryCompanyFactsStore,
   type LocalCompanyFacts,
 } from "./sourcing-local-company-facts.js";
-import type { LocalSourcingChatTools } from "./sourcing-local-tools.js";
 
 /**
  * F14 (PRO-264). Mirrors A15 (`ai-account-canary.ts`): real provider
@@ -120,12 +116,7 @@ import type { LocalSourcingChatTools } from "./sourcing-local-tools.js";
  * state, answered bundles, scans, rescores, judgement) is tested end to end
  * against fakes with no provider call.
  */
-export interface SourcingCanaryProviders {
-  readonly chatAgent: (
-    apiKey: string,
-    onRound: (milliseconds: number) => void,
-  ) => Promise<SourcingChatAgentPort>;
-  readonly chatTools: (apiKey: string) => Promise<LocalSourcingChatTools>;
+export interface SourcingCanaryProviders extends SourcingTurnProviders {
   readonly companyFactsClock: CompanyFactsClockPort;
   readonly companyFactsProvider: (
     apiKey: string,
@@ -137,18 +128,23 @@ export interface SourcingCanaryProviders {
   readonly runSearch: (apiKey: string) => Promise<SourcingRunSearchPort>;
 }
 
-/** Times each round trip to the model without ever touching its content. */
-function timedSender<Body, Options, Response>(
+/** Times each round trip to the model, and hands a caller that asked for it
+ * the raw exchange. The canary never asks; the eval recorder does, to read
+ * its tool rounds back out. */
+export function timedSender<Body, Options, Response>(
   sender: {
     create: (body: Body, options: Options) => Promise<Response>;
   },
   onRound: (milliseconds: number) => void,
+  onWire?: (exchange: SourcingChatWireExchange) => void,
 ): { create: (body: Body, options: Options) => Promise<Response> } {
   return {
     create: async (body, options) => {
       const before = Date.now();
       try {
-        return await sender.create(body, options);
+        const response = await sender.create(body, options);
+        onWire?.({ request: body, response });
+        return response;
       } finally {
         onRound(Date.now() - before);
       }
@@ -157,13 +153,13 @@ function timedSender<Body, Options, Response>(
 }
 
 export const systemSourcingCanaryProviders: SourcingCanaryProviders = {
-  chatAgent: async (apiKey, onRound) => {
+  chatAgent: async (apiKey, onRound, onWire) => {
     const {
       createOpenAISourcingChatAgentFromSender,
       createOpenAISourcingChatSender,
     } = await import("@provena/integrations/sourcing-chat/openai");
     return createOpenAISourcingChatAgentFromSender(
-      timedSender(createOpenAISourcingChatSender(apiKey), onRound),
+      timedSender(createOpenAISourcingChatSender(apiKey), onRound, onWire),
     );
   },
   chatTools: async (apiKey) => {
@@ -187,179 +183,6 @@ export const systemSourcingCanaryProviders: SourcingCanaryProviders = {
       await import("./sourcing-local-tools.js");
     return createLocalSourcingRunSearch(apiKey);
   },
-};
-
-// ---------------------------------------------------------------------------
-// Instrumentation: wraps the real ports so the evidence can carry per-tool
-// timing and counts without ever touching the message, spec, or profile
-// content flowing through them.
-// ---------------------------------------------------------------------------
-
-type ToolName =
-  | "estimate_checklist"
-  | "explore_values"
-  | "find_companies"
-  | "preview_people"
-  | "resolve";
-
-interface Instrumentation {
-  readonly perToolMs: number[];
-  readonly toolCounts: Record<string, number>;
-}
-
-function newInstrumentation(): Instrumentation {
-  return { perToolMs: [], toolCounts: {} };
-}
-
-function recordTool(
-  instrumentation: Instrumentation,
-  name: ToolName,
-  ms: number,
-): void {
-  instrumentation.perToolMs.push(ms);
-  instrumentation.toolCounts[name] =
-    (instrumentation.toolCounts[name] ?? 0) + 1;
-}
-
-function instrumentedResolve(
-  inner: SourcingResolvePort,
-  instrumentation: Instrumentation,
-): SourcingResolvePort {
-  return Object.freeze({
-    resolveCompanies: async (
-      names: Parameters<SourcingResolvePort["resolveCompanies"]>[0],
-      context: Parameters<SourcingResolvePort["resolveCompanies"]>[1],
-    ) => {
-      const before = Date.now();
-      const outcome = await inner.resolveCompanies(names, context);
-      recordTool(instrumentation, "resolve", Date.now() - before);
-      return outcome;
-    },
-    suggestValues: async (
-      kind: Parameters<SourcingResolvePort["suggestValues"]>[0],
-      query: Parameters<SourcingResolvePort["suggestValues"]>[1],
-      context: Parameters<SourcingResolvePort["suggestValues"]>[2],
-    ) => {
-      const before = Date.now();
-      const outcome = await inner.suggestValues(kind, query, context);
-      recordTool(instrumentation, "resolve", Date.now() - before);
-      return outcome;
-    },
-  });
-}
-
-function instrumentedExplore(
-  inner: SourcingExploreValuesPort,
-  instrumentation: Instrumentation,
-): SourcingExploreValuesPort {
-  return Object.freeze({
-    exploreValues: async (
-      request: Parameters<SourcingExploreValuesPort["exploreValues"]>[0],
-      context: Parameters<SourcingExploreValuesPort["exploreValues"]>[1],
-    ) => {
-      const before = Date.now();
-      const outcome = await inner.exploreValues(request, context);
-      recordTool(instrumentation, "explore_values", Date.now() - before);
-      return outcome;
-    },
-  });
-}
-
-/**
- * Gates the paid dispatch immediately in front of the real Crust call: both
- * `preview_people` and `find_companies` admit through the product's shared
- * "search" endpoint, which carries no sub-tool identity of its own, so a
- * credit-aware admission check at that seam could only ever reserve the
- * costlier of the two for every call. Gating at the port instead lets each
- * tool's own documented worst case apply, keeping the reservation this
- * canary actually enforces equal to `sourcingCanaryReservation`'s own
- * arithmetic. The product's real rate gate is untouched by this; this ledger
- * is this canary's own additional, conservative safety net.
- */
-function creditGatedPreview(
-  inner: SourcingPeoplePreviewPort,
-  ledger: ReturnType<typeof createSourcingCanaryCreditLedger>,
-  instrumentation: Instrumentation,
-  onCreditsMilli: (creditsMilli: number) => void,
-): SourcingPeoplePreviewPort {
-  return Object.freeze({
-    provider: inner.provider,
-    previewPeople: async (
-      request: Parameters<SourcingPeoplePreviewPort["previewPeople"]>[0],
-      context: Parameters<SourcingPeoplePreviewPort["previewPeople"]>[1],
-    ) => {
-      // `estimate_checklist` samples through this same port with its own
-      // fixed 100-person page, which `preview_people` (at most ten) never
-      // asks for: the request size is the one durable signal that tells the
-      // two apart, and each gets its own documented worst case.
-      const isEstimate = request.limit >= sourcingChatEstimateSampleSize;
-      const worstCaseCredits = isEstimate
-        ? sourcingCanaryEstimateSampleWorstCaseCredits
-        : sourcingCanaryPreviewPeopleWorstCaseCredits;
-      if (!ledger.reserveSearchCall(worstCaseCredits)) {
-        return Object.freeze({
-          creditsUsedMilli: null,
-          dispatched: false as const,
-          errorCode: "provider_rate_limited" as const,
-          outcome: "failed" as const,
-        });
-      }
-      const before = Date.now();
-      const outcome = await inner.previewPeople(request, context);
-      recordTool(
-        instrumentation,
-        isEstimate ? "estimate_checklist" : "preview_people",
-        Date.now() - before,
-      );
-      if (outcome.dispatched && outcome.creditsUsedMilli !== null) {
-        onCreditsMilli(outcome.creditsUsedMilli);
-      }
-      return outcome;
-    },
-  });
-}
-
-function creditGatedFindCompanies(
-  inner: SourcingFindCompaniesPort,
-  ledger: ReturnType<typeof createSourcingCanaryCreditLedger>,
-  instrumentation: Instrumentation,
-  onCreditsMilli: (creditsMilli: number) => void,
-): SourcingFindCompaniesPort {
-  return Object.freeze({
-    provider: inner.provider,
-    findCompanies: async (
-      request: Parameters<SourcingFindCompaniesPort["findCompanies"]>[0],
-      context: Parameters<SourcingFindCompaniesPort["findCompanies"]>[1],
-    ) => {
-      if (
-        !ledger.reserveSearchCall(sourcingCanaryFindCompaniesWorstCaseCredits)
-      ) {
-        return Object.freeze({
-          creditsUsedMilli: null,
-          dispatched: false as const,
-          errorCode: "provider_rate_limited" as const,
-          outcome: "failed" as const,
-        });
-      }
-      const before = Date.now();
-      const outcome = await inner.findCompanies(request, context);
-      recordTool(instrumentation, "find_companies", Date.now() - before);
-      if (outcome.dispatched && outcome.creditsUsedMilli !== null) {
-        onCreditsMilli(outcome.creditsUsedMilli);
-      }
-      return outcome;
-    },
-  });
-}
-
-// ---------------------------------------------------------------------------
-// The in-memory `SourcingChatTurnPort`. One instance per case: a canary run
-// never reuses a claim across cases, exactly like `ai-account-canary.ts`'s
-// own per-case in-memory database objects.
-// ---------------------------------------------------------------------------
-
-const unreachable = async (): Promise<never> => {
-  throw new Error("Unused sourcing canary operation.");
 };
 
 type TurnFixture = Readonly<{
@@ -416,90 +239,9 @@ const firstTurn: TurnConversation = Object.freeze({
   recentTurns: Object.freeze([]),
 });
 
-function createCanaryChatTurnPort(
-  claim: SourcingChatTurnClaim,
-  jobId: string,
-): SourcingChatTurnPort & {
-  readonly completion: () => CompleteSourcingChatTurnCommand | undefined;
-  readonly failure: () => Readonly<{ errorCode: string }> | undefined;
-} {
-  let completion: CompleteSourcingChatTurnCommand | undefined;
-  let failure: Readonly<{ errorCode: string }> | undefined;
-  return {
-    admitSourcingChatLookup: async () =>
-      Object.freeze({ outcome: "admitted" as const }),
-    claimSourcingChatTurn: async (requestedJobId: string) =>
-      requestedJobId === jobId
-        ? Object.freeze({ claim, outcome: "claimed" as const })
-        : Object.freeze({ outcome: "not_found" as const }),
-    completeSourcingChatTurn: async (command) => {
-      completion = command;
-      return Object.freeze({
-        outcome: "completed" as const,
-        resultVersionId: command.spec === null ? null : randomUUID(),
-        strategyId: null,
-        turnId: claim.turnId,
-        versionNumber: command.spec === null ? null : 1,
-      });
-    },
-    completion: () => completion,
-    deadLetterSourcingChatTurn: unreachable,
-    failSourcingChatTurn: async (command) => {
-      failure = Object.freeze({ errorCode: command.errorCode });
-      return Object.freeze({ outcome: "failed" as const });
-    },
-    failure: () => failure,
-    recordSourcingChatTurnProgress: async () =>
-      Object.freeze({ outcome: "recorded" as const }),
-    requestSourcingChatTurn: unreachable,
-  };
-}
-
-/** F12 (PRO-262). A `web_search` round is invisible to any of the four
- * function-tool ports; the only durable signal a canary can read back is the
- * completed turn's own persisted `webSources`. */
-function toolCountsWithWebSearch(
-  instrumentation: Instrumentation,
-  webSourceCount: number,
-): Readonly<Record<string, number>> {
-  return Object.freeze({
-    ...instrumentation.toolCounts,
-    ...(webSourceCount > 0 ? { web_search: 1 } : {}),
-  });
-}
-
-function safeErrorCategory(code: string): string {
-  if (/credit|quota/u.test(code)) return "credits";
-  if (/rate/u.test(code)) return "rate_limit";
-  if (/timeout/u.test(code)) return "timeout";
-  if (/refus/u.test(code)) return "refusal";
-  if (/invalid/u.test(code)) return "invalid_output";
-  if (/config|credential/u.test(code)) return "configuration";
-  return "provider_failure";
-}
-
-interface TurnExecution {
-  /** The last turn's completed command, or undefined when it never
-   * completed. */
-  readonly completion: CompleteSourcingChatTurnCommand | undefined;
-  readonly crustCreditsUsedMilli: number;
-  readonly errorCategory: string | null;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly perRoundModelMs: readonly number[];
-  readonly perToolMs: readonly number[];
-  readonly toolCallCount: number;
-  readonly toolCounts: Readonly<Record<string, number>>;
-  /** False when a turn ended without a usage figure to report. */
-  readonly usageReported: boolean;
-}
-
 /**
- * One real sourcing chat turn: the real OpenAI adapter and Crust tool ports
- * driven through `runSourcingChatTurn` against the in-memory turn port.
- * `companyFacts` is offered only to the checklist cases, which is what
- * switches `estimate_checklist` on; the F4-F13 cases pass null and keep the
- * tool set they were reviewed with.
+ * One real sourcing chat turn for a canary case: the case's claim, run
+ * through the shared instrumented turn.
  */
 async function executeTurn(
   context: SourcingCanaryContext,
@@ -509,102 +251,13 @@ async function executeTurn(
   companyFacts: LocalCompanyFacts | null,
   conversation: TurnConversation,
 ): Promise<TurnExecution> {
-  const jobId = randomUUID();
-  const claim = turnClaim(fixture, context.turnPrompt, jobId, conversation);
-  const port = createCanaryChatTurnPort(claim, jobId);
-  const instrumentation = newInstrumentation();
-  let crustCreditsUsedMilli = 0;
-  // The estimate's company-facts spend reaches Crust through the company
-  // provider, not a tool port, so this turn's share is the bundle's own
-  // reported spend before and after (a chain's second turn shares the bundle).
-  const companyCreditsBefore =
-    companyFacts?.counters.reportedCreditsMilli() ?? 0;
-  const rawTools = await providers.chatTools(context.crustApiKey);
-  const tools = Object.freeze({
-    // S4 (PRO-304): `estimate_checklist` is offered only with a company-facts
-    // bundle, exactly as an unconfigured deployable leaves it off.
-    companyFacts: companyFacts === null ? null : companyFacts.ports,
-    explore: instrumentedExplore(rawTools.explore, instrumentation),
-    findCompanies: creditGatedFindCompanies(
-      rawTools.findCompanies,
-      ledger,
-      instrumentation,
-      (milli) => (crustCreditsUsedMilli += milli),
-    ),
-    preview: creditGatedPreview(
-      rawTools.preview,
-      ledger,
-      instrumentation,
-      (milli) => (crustCreditsUsedMilli += milli),
-    ),
-    resolve: instrumentedResolve(rawTools.resolve, instrumentation),
-  });
-
-  const perRoundModelMs: number[] = [];
-  const agent = await providers.chatAgent(context.openAiApiKey, (ms) =>
-    perRoundModelMs.push(ms),
-  );
-
-  const clock = { now: () => new Date() };
-  let result;
-  try {
-    result = await runSourcingChatTurn(port, agent, tools, jobId, clock);
-  } catch {
-    result = undefined;
-  }
-
-  crustCreditsUsedMilli +=
-    (companyFacts?.counters.reportedCreditsMilli() ?? 0) - companyCreditsBefore;
-
-  const completion = port.completion();
-  const failure = port.failure();
-  const errorCategory =
-    result?.outcome === "completed" || result?.outcome === "unchanged"
-      ? null
-      : safeErrorCategory(failure?.errorCode ?? "provider_failure");
-
-  return Object.freeze({
-    completion,
-    crustCreditsUsedMilli,
-    errorCategory,
-    inputTokens: completion?.inputTokenCount ?? 0,
-    outputTokens: completion?.outputTokenCount ?? 0,
-    perRoundModelMs: Object.freeze(perRoundModelMs),
-    perToolMs: Object.freeze(instrumentation.perToolMs),
-    toolCallCount: result?.toolCallCount ?? 0,
-    toolCounts: toolCountsWithWebSearch(
-      instrumentation,
-      completion?.webSources.length ?? 0,
-    ),
-    usageReported: completion !== undefined,
-  });
-}
-
-/** Two consecutive turns of one case, reported as one: spend and usage add,
- * the first error wins, and the completion is the later turn's. */
-function mergeExecutions(
-  first: TurnExecution,
-  second: TurnExecution,
-): TurnExecution {
-  const toolCounts: Record<string, number> = { ...first.toolCounts };
-  for (const [name, count] of Object.entries(second.toolCounts)) {
-    toolCounts[name] = (toolCounts[name] ?? 0) + count;
-  }
-  return Object.freeze({
-    completion: second.completion,
-    crustCreditsUsedMilli:
-      first.crustCreditsUsedMilli + second.crustCreditsUsedMilli,
-    errorCategory: first.errorCategory ?? second.errorCategory,
-    inputTokens: first.inputTokens + second.inputTokens,
-    outputTokens: first.outputTokens + second.outputTokens,
-    perRoundModelMs: Object.freeze([
-      ...first.perRoundModelMs,
-      ...second.perRoundModelMs,
-    ]),
-    perToolMs: Object.freeze([...first.perToolMs, ...second.perToolMs]),
-    toolCallCount: first.toolCallCount + second.toolCallCount,
-    toolCounts: Object.freeze(toolCounts),
-    usageReported: first.usageReported && second.usageReported,
+  return runInstrumentedTurn({
+    claim: turnClaim(fixture, context.turnPrompt, randomUUID(), conversation),
+    companyFacts,
+    crustApiKey: context.crustApiKey,
+    ledger,
+    openAiApiKey: context.openAiApiKey,
+    providers,
   });
 }
 

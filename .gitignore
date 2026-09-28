@@ -20,6 +20,7 @@ playwright/.auth/
 /.provena-local-members.json
 /.provena-local-members.json.*.tmp
 /.provena-a5-canaries/
+/.provena-local-sourcing-eval/
 /.spike/
 
 # Tooling
