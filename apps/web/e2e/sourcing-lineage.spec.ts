@@ -37,11 +37,8 @@ const lineageChecklistSpec = Object.freeze({
       values: Object.freeze(["Account Executive"]),
     }),
   ]),
-  // At least one ranking criterion is required so a Match/Near-miss row
-  // always carries a non-null `matchScore` -- `persist_sourcing_rescore_chunk`
-  // (S5a) refuses a null one, unlike the ordinary results reader S1 already
-  // fixed to tolerate a no-preference checklist spec (PRO-303 follow-up
-  // flagged separately).
+  // One ranking criterion gives each Match/Near-miss row a score, so the
+  // weight Select and the Score column have something to show.
   ranking: Object.freeze([
     Object.freeze({
       companyIds: null,
