@@ -15,7 +15,13 @@
  */
 
 import {
+  isSourcingChecklistSpec,
+  sourcingChatQuestionsSchema,
   sourcingSearchSpecSchema,
+  type SourcingChatAnswer,
+  type SourcingChatQuestion,
+  type SourcingChatResolvedAnswer,
+  type SourcingChatTurnEstimate,
   type SourcingChatTurnPreview,
   type SourcingChatWebSource,
   type SourcingSearchSpec,
@@ -51,12 +57,19 @@ import {
   unavailableSourcingResolve,
   type SourcingResolvePort,
 } from "./sourcing-resolve-port.ts";
+import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
+import type { SourcingRunScanCompanyFactsPorts } from "./sourcing-run-scan.ts";
 import { renderSourcingStrategyText } from "./sourcing-workspace.ts";
 
 /** The four tool ports a turn may exercise. Any or all may be the
  * unavailable sentinel; `runSourcingChatTurn` offers the agent no tool loop
  * at all only when every one is. */
 export type SourcingChatTurnTools = Readonly<{
+  /** S4 (PRO-304). Null exactly when company-facts ports are unconfigured --
+   * `estimate_checklist` is offered only when this and `preview` are both
+   * available, following `SourcingChatToolExecutor`'s own `| null`
+   * convention for this bundle of ports. */
+  companyFacts: SourcingRunScanCompanyFactsPorts | null;
   explore: SourcingExploreValuesPort;
   findCompanies: SourcingFindCompaniesPort;
   preview: SourcingPeoplePreviewPort;
@@ -121,6 +134,12 @@ export const sourcingChatTurnFailureReasons = [
   "spec_company_ungrounded",
   "spec_regrounded_invalid",
   "spec_compile_failed",
+  // S4 (PRO-304): a non-empty `questions` bundle with a non-null `spec` is
+  // refused terminally, never silently dropped; `questions_invalid` is the
+  // bundle's own schema failure (bounds, unique ids, a `defaultOptionId`
+  // naming no option).
+  "questions_with_spec",
+  "questions_invalid",
 ] as const;
 
 export type SourcingChatTurnFailureReason =
@@ -223,6 +242,7 @@ export const sourcingChatTurnProgressLabels = [
   "looking_up",
   "exploring_values",
   "finding_companies",
+  "estimating",
   "previewing_people",
 ] as const;
 
@@ -231,10 +251,20 @@ export type SourcingChatTurnProgressLabel =
 
 export type RequestSourcingChatTurnCommand = SourcingChatTurnActor &
   Readonly<{
+    /** S4 (PRO-304). Present together with `questionTurnId` only when this
+     * message answers that turn's own question bundle; the server resolves
+     * each answer to its stored prompt/label and composes `member_message`
+     * from them when `message` is blank, so the browser cannot spoof either. */
+    answers?: readonly SourcingChatAnswer[] | null;
     correlationId: string;
     idempotencyKey: string;
-    /** What the Member typed, reloaded in the claim rather than carried in the event. */
+    /** What the Member typed, reloaded in the claim rather than carried in
+     * the event. May be blank only when `questionTurnId`/`answers` are set. */
     message: string;
+    /** S4 (PRO-304). The Role's own newest turn, whose question bundle
+     * `answers` responds to -- refused as `question_turn_stale` unless it is
+     * exactly that turn. Null (the default) for an ordinary message. */
+    questionTurnId?: string | null;
     roleId: string;
   }>;
 
@@ -255,9 +285,11 @@ export type RequestSourcingChatTurnPortResult =
   | Readonly<{
       outcome:
         | "actor_forbidden"
+        | "answers_invalid"
         | "idempotency_conflict"
         | "invalid_request"
         | "prompt_unavailable"
+        | "question_turn_stale"
         | "role_brain_not_approved"
         | "role_locked"
         | "role_not_found"
@@ -275,14 +307,25 @@ export type SourcingChatTurnSourceLine = Readonly<{
 /** One earlier succeeded turn on the same Role, oldest first. */
 export type SourcingChatRecentTurn = Readonly<{
   agentReply: string;
+  /** S4 (PRO-304). This turn's own answers to an earlier bundle, or null. */
+  answers: readonly SourcingChatResolvedAnswer[] | null;
   memberMessage: string;
+  /** S4 (PRO-304). The bundle this turn itself asked, or null. */
+  questions: readonly SourcingChatQuestion[] | null;
 }>;
 
 export type SourcingChatTurnClaim = Readonly<{
   aiRunId: string;
+  /** S4 (PRO-304). This turn's own answers to an earlier bundle (set at
+   * request time), or null for an ordinary message. */
+  answers: readonly SourcingChatResolvedAnswer[] | null;
   /** Null for the Role's first turn, when no strategy root exists yet. */
   baseSpec: unknown;
   baseVersionId: string | null;
+  /** S4 (PRO-304). Whether the exact base version this turn now stands on
+   * has already been estimated by an earlier turn -- gates the
+   * `estimate_checklist` tool's "unchanged base" refusal. */
+  baseVersionEstimated: boolean;
   claimToken: string;
   companyId: string;
   companyName: string;
@@ -328,6 +371,14 @@ export type CompleteSourcingChatTurnCommand = Readonly<{
    * call's compiled filters still equal the final saved spec's own -- see
    * `sourcingCompiledFiltersEqual` -- and never together with a null `spec`. */
   preview: SourcingChatTurnPreview | null;
+  /** S4 (PRO-304). Non-null only when the last successful `estimate_checklist`
+   * call's compiled filters still equal the final saved spec's own, mirroring
+   * `preview`'s own rule -- and never together with a null `spec`. */
+  estimate: SourcingChatTurnEstimate | null;
+  /** S4 (PRO-304). A bundle of up to three questions this turn's agent asked
+   * instead of guessing, or null -- requires a null `spec`, never together
+   * with `estimate`. */
+  questions: readonly SourcingChatQuestion[] | null;
   /** Null for a first-turn clarifying question that changes nothing. */
   spec: SourcingSearchSpec | null;
   /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
@@ -384,6 +435,7 @@ export type RecordSourcingChatTurnProgressCommand = Readonly<{
   progressLabel: Extract<
     SourcingChatTurnProgressLabel,
     | "drafting_filters"
+    | "estimating"
     | "exploring_values"
     | "finding_companies"
     | "looking_up"
@@ -459,6 +511,13 @@ export type SourcingChatTurnSnapshot = Readonly<{
   /** F9 (PRO-259). Non-null only when the last successful `preview_people`
    * call's compiled filters still equalled the final saved spec's own. */
   preview: SourcingChatTurnPreview | null;
+  /** S4 (PRO-304). This turn's own answers to an earlier bundle, or null. */
+  answers: readonly SourcingChatResolvedAnswer[] | null;
+  /** S4 (PRO-304). Non-null only when the last successful `estimate_checklist`
+   * call's compiled filters still equalled the final saved spec's own. */
+  estimate: SourcingChatTurnEstimate | null;
+  /** S4 (PRO-304). The bundle this turn itself asked, or null. */
+  questions: readonly SourcingChatQuestion[] | null;
   resultVersionId: string | null;
   status: SourcingChatTurnStatus;
   /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
@@ -471,8 +530,10 @@ export type RequestSourcingChatTurnResult =
   | Readonly<{
       error: Readonly<{
         code:
+          | "sourcing_chat_turn_answers_invalid"
           | "sourcing_chat_turn_conflict"
           | "sourcing_chat_turn_forbidden"
+          | "sourcing_chat_turn_question_stale"
           | "sourcing_chat_turn_role_not_found"
           | "sourcing_chat_turn_unavailable"
           | "role_brain_not_approved"
@@ -491,6 +552,10 @@ const requestErrors = {
     code: "sourcing_chat_turn_forbidden",
     kind: "forbidden",
   },
+  answers_invalid: {
+    code: "sourcing_chat_turn_answers_invalid",
+    kind: "conflict",
+  },
   idempotency_conflict: {
     code: "sourcing_chat_turn_conflict",
     kind: "conflict",
@@ -499,6 +564,10 @@ const requestErrors = {
   prompt_unavailable: {
     code: "sourcing_chat_turn_unavailable",
     kind: "unavailable",
+  },
+  question_turn_stale: {
+    code: "sourcing_chat_turn_question_stale",
+    kind: "conflict",
   },
   role_brain_not_approved: {
     code: "role_brain_not_approved",
@@ -523,10 +592,20 @@ function validRequest(command: RequestSourcingChatTurnCommand): boolean {
     command.idempotencyKey,
     command.roleId,
   ];
+  const questionTurnId = command.questionTurnId ?? null;
+  const answers = command.answers ?? null;
+  if (
+    (questionTurnId === null) !== (answers === null) ||
+    (questionTurnId !== null && !uuidPattern.test(questionTurnId)) ||
+    (answers !== null && (answers.length < 1 || answers.length > 3))
+  ) {
+    return false;
+  }
+  const messageRequired = questionTurnId === null;
   return (
     identifiers.every((value) => uuidPattern.test(value)) &&
-    command.message.trim().length > 0 &&
-    command.message.length <= maximumMessageLength
+    command.message.length <= maximumMessageLength &&
+    (!messageRequired || command.message.trim().length > 0)
   );
 }
 
@@ -576,6 +655,10 @@ export type SourcingChatAgentOutcome =
       inputTokenCount: number;
       outcome: "drafted";
       outputTokenCount: number;
+      /** S4 (PRO-304). The model's raw `questions` value, validated by
+       * `runSourcingChatTurn` against `sourcingChatQuestionsSchema` once
+       * `spec` is confirmed null -- never trusted at this layer. */
+      questions: unknown;
       reply: string;
       /** Null for a first-turn clarifying question that changes nothing. */
       spec: unknown;
@@ -595,6 +678,9 @@ export type SourcingChatAgentOutcome =
  * fake needs no HTTP layer and F4's real one reads nothing itself.
  */
 export type SourcingChatAgentRequest = Readonly<{
+  /** S4 (PRO-304). This turn's own answers to an earlier bundle, or null for
+   * an ordinary message. */
+  answers: readonly SourcingChatResolvedAnswer[] | null;
   baseSpec: unknown;
   companyName: string;
   memberMessage: string;
@@ -762,8 +848,10 @@ export async function runSourcingChatTurn(
       ? null
       : createSourcingChatToolExecutor({
           baseSpec: basePreviousSpec,
+          baseVersionEstimated: claim.baseVersionEstimated,
           claim: { claimToken: claim.claimToken, jobId: claim.jobId },
           clock,
+          companyFacts: tools.companyFacts,
           explore: tools.explore,
           findCompanies: tools.findCompanies,
           port,
@@ -803,6 +891,7 @@ export async function runSourcingChatTurn(
   let answered: SourcingChatAgentOutcome;
   try {
     answered = await agent.respond({
+      answers: claim.answers,
       baseSpec: claim.baseSpec,
       companyName: claim.companyName,
       memberMessage: claim.memberMessage,
@@ -865,6 +954,41 @@ export async function runSourcingChatTurn(
     );
   }
 
+  // S4 (PRO-304): a question bundle is only ever valid on a null-spec turn --
+  // checked before either completion branch below, since a non-null spec
+  // carrying non-empty questions is refused regardless of which branch would
+  // otherwise run.
+  const rawEnvelopeOutput = Object.freeze({
+    assumptions: answered.assumptions,
+    questions: answered.questions,
+    reply: answered.reply,
+    spec: answered.spec,
+  });
+  let validatedQuestions: readonly SourcingChatQuestion[] | null = null;
+  if (answered.questions !== null && answered.questions !== undefined) {
+    if (answered.spec !== null) {
+      return terminalFailure(
+        "sourcing_chat_output_invalid",
+        { reason: "questions_with_spec" },
+        rawEnvelopeOutput,
+      );
+    }
+    const parsedQuestions = sourcingChatQuestionsSchema.safeParse(
+      answered.questions,
+    );
+    if (!parsedQuestions.success) {
+      return terminalFailure(
+        "sourcing_chat_output_invalid",
+        {
+          issues: zodIssuesToFailureIssues(parsedQuestions.error.issues),
+          reason: "questions_invalid",
+        },
+        rawEnvelopeOutput,
+      );
+    }
+    validatedQuestions = parsedQuestions.data;
+  }
+
   // A first-turn clarifying question is a valid, non-failing answer: nothing
   // was decided, so nothing changes and no version is appended.
   if (answered.spec === null) {
@@ -875,16 +999,19 @@ export async function runSourcingChatTurn(
       claimToken: claim.claimToken,
       costMinor: answered.costMinor,
       criteriaDisplayText: null,
+      estimate: null,
       filtersDisplayText: null,
       inputTokenCount: answered.inputTokenCount,
       jobId,
       output: Object.freeze({
         assumptions: answered.assumptions,
+        questions: validatedQuestions,
         reply: answered.reply,
         spec: null,
       }),
       outputTokenCount: answered.outputTokenCount,
       preview: null,
+      questions: validatedQuestions,
       spec: null,
       webSources: executor?.webSources() ?? [],
     });
@@ -959,7 +1086,16 @@ export async function runSourcingChatTurn(
       rejectedOutput,
     );
   }
-  const groundedSpec = regrounded.data;
+  // S4 (PRO-304): the model never authors safe narrowing itself -- its own
+  // structured-output schema has no `derived` property at all -- so this
+  // recomputes the checklist's one `current_role_tenure_months` pool filter
+  // fresh from whatever `role_tenure_months`/`company_tenure_months`
+  // requirements the grounded spec now carries, before the spec is ever
+  // compiled or persisted. A legacy spec has no requirements to derive from
+  // and passes through unchanged.
+  const groundedSpec = isSourcingChecklistSpec(regrounded.data)
+    ? deriveSafeNarrowing(regrounded.data)
+    : regrounded.data;
 
   // A version that cannot run is never persisted: any compile error,
   // including an all-excluded or otherwise empty filter set, is the same
@@ -992,6 +1128,21 @@ export async function runSourcingChatTurn(
       ? lastPreview.preview
       : null;
 
+  // S4 (PRO-304): the last successful estimate is kept only when its own
+  // compiled filters still equal the final saved spec's, mirroring
+  // `preview`'s own rule exactly -- an estimate for a checklist the Member's
+  // own answer then changed again is stale evidence, not a claim about the
+  // saved spec.
+  const lastEstimate = executor?.lastEstimate() ?? null;
+  const estimate =
+    lastEstimate !== null &&
+    sourcingCompiledFiltersEqual(
+      lastEstimate.compiledFilters,
+      compiled.value.filters,
+    )
+      ? lastEstimate.estimate
+      : null;
+
   const diff = diffSourcingSearchSpecs(basePreviousSpec, groundedSpec);
 
   const texts = renderSourcingStrategyText(groundedSpec);
@@ -1022,10 +1173,25 @@ export async function runSourcingChatTurn(
       spec: answered.spec,
     }),
     outputTokenCount: answered.outputTokenCount,
+    estimate,
     preview,
+    questions: null,
     spec: groundedSpec,
     webSources: executor?.webSources() ?? [],
   });
 
   return completedRunResult(completed, jobId, claim.turnId, toolCallCount());
 }
+
+/**
+ * S4 (PRO-304). Re-exported so `@provena/database`'s repository can type its
+ * own claim/recent-turn mapping without a direct `@provena/contracts`
+ * dependency, following this package's existing single-source-of-truth
+ * boundary for every other port type in this file.
+ */
+export type {
+  SourcingChatAnswer,
+  SourcingChatQuestion,
+  SourcingChatResolvedAnswer,
+  SourcingChatTurnEstimate,
+};

@@ -270,8 +270,10 @@ function executor(options?: {
 }) {
   return createSourcingChatToolExecutor({
     baseSpec: options?.baseSpec ?? null,
+    baseVersionEstimated: false,
     claim,
     clock,
+    companyFacts: null,
     explore: exploringPort(options?.explore),
     findCompanies: findCompaniesPort(options?.findCompanies),
     port: admittingPort(options?.port),
@@ -298,8 +300,10 @@ describe("tool definitions", () => {
   it("offers no tools when every port is the unavailable sentinel", () => {
     const tools = createSourcingChatToolExecutor({
       baseSpec: null,
+      baseVersionEstimated: false,
       claim,
       clock,
+      companyFacts: null,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       port: admittingPort(),
@@ -312,8 +316,10 @@ describe("tool definitions", () => {
   it("offers only preview_people when only that port is configured", () => {
     const tools = createSourcingChatToolExecutor({
       baseSpec: null,
+      baseVersionEstimated: false,
       claim,
       clock,
+      companyFacts: null,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       port: admittingPort(),
@@ -328,8 +334,10 @@ describe("tool definitions", () => {
   it("offers only explore_values when only that port is configured", () => {
     const tools = createSourcingChatToolExecutor({
       baseSpec: null,
+      baseVersionEstimated: false,
       claim,
       clock,
+      companyFacts: null,
       explore: exploringPort(),
       findCompanies: unavailableSourcingFindCompanies,
       port: admittingPort(),
@@ -1458,8 +1466,10 @@ describe("hostedWebSearch and recordHostedRound (F12, PRO-262)", () => {
 
     const withoutResolve = createSourcingChatToolExecutor({
       baseSpec: null,
+      baseVersionEstimated: false,
       claim,
       clock,
+      companyFacts: null,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       port: admittingPort(),
