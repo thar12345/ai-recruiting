@@ -63,6 +63,8 @@ export {
   type SourcingRunEvaluationRequestedEnvelope,
   sourcingRunRequestedEnvelopeSchema,
   type SourcingRunRequestedEnvelope,
+  sourcingRunRescoreRequestedEnvelopeSchema,
+  type SourcingRunRescoreRequestedEnvelope,
   sourcingScanRequestedEnvelopeSchema,
   type SourcingScanRequestedEnvelope,
   messageDraftGenerateRequestedEnvelopeSchema,

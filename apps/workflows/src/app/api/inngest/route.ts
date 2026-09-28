@@ -46,6 +46,7 @@ import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
 import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
+import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
@@ -419,6 +420,7 @@ function createHandlers(config: WorkflowsConfig) {
           sourcingCompanyFacts,
         ),
         createEvaluateSourcingRun(client, database, sourcingProfileJudge),
+        createRescoreSourcingRun(client, database, sourcingCompanyFacts),
         createAcceptReply(
           client,
           database,

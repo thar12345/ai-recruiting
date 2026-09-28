@@ -72,6 +72,7 @@ function database(): SourcingRunScanPort {
       pageSize: 100,
       roleId: ids.role,
       runId: ids.run,
+      poolAsOfDate: null,
       specJson: spec,
     }),
     completeSourcingRun: vi.fn().mockResolvedValue({
@@ -147,6 +148,7 @@ describe("execute-sourcing-scan-v1", () => {
         pageSize: 100,
         roleId: ids.role,
         runId: ids.run,
+        poolAsOfDate: null,
         specJson: spec,
       })
       .mockResolvedValueOnce({
@@ -190,6 +192,7 @@ describe("execute-sourcing-scan-v1", () => {
         pageSize: 100,
         roleId: ids.role,
         runId: ids.run,
+        poolAsOfDate: null,
         specJson: spec,
       })
       .mockResolvedValueOnce({
@@ -203,6 +206,7 @@ describe("execute-sourcing-scan-v1", () => {
         pageSize: 100,
         roleId: ids.role,
         runId: ids.run,
+        poolAsOfDate: null,
         specJson: spec,
       })
       .mockResolvedValueOnce({

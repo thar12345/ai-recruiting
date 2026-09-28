@@ -4,6 +4,7 @@ import {
   loadSourcingWorkspace,
   loadSourcingRunResultsPage,
   requestSourcingRun,
+  saveSourcingChecklistTuning,
   unavailableSourcingProfileJudge,
   type CompanyFactsProviderPort,
   type CompanyHistoryWrite,
@@ -19,7 +20,10 @@ import {
   sourcingRunFakeAcceptedProfiles,
 } from "@provena/testkit";
 import { unavailableSourcingRunSearch } from "@provena/application";
-import { sourcingRunDefaultCreditCapMilli } from "@provena/contracts";
+import {
+  sourcingRunDefaultCreditCapMilli,
+  type SourcingRunRequestedMatchCount,
+} from "@provena/contracts";
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { Client } from "pg";
@@ -39,6 +43,7 @@ import { createOutboxDispatcher } from "../src/inngest/outbox-dispatcher.js";
 import { createExecuteSourcingRun } from "../src/inngest/execute-sourcing-run.js";
 import { createExecuteSourcingScan } from "../src/inngest/execute-sourcing-scan.js";
 import { createEvaluateSourcingRun } from "../src/inngest/evaluate-sourcing-run.js";
+import { createRescoreSourcingRun } from "../src/inngest/rescore-sourcing-run.js";
 
 const failureMessage = "The local sourcing run integration check failed.";
 
@@ -282,6 +287,28 @@ async function runEvaluationWorkerOnce(
   });
 }
 
+/** S5a (PRO-303). `companyFactsStore` (rescore's own zero-provider-call
+ * company-facts cache read) is undefined for every scenario here, matching
+ * production: a spec with no `employer_definition` requirement or
+ * `employer_growth` preference makes no company-facts call even when the
+ * port is wired in. */
+async function runRescoreWorkerOnce(
+  worker: Database,
+  envelope: unknown,
+  companyFactsStore?: Parameters<typeof createRescoreSourcingRun>[2],
+) {
+  const workerFunction = createRescoreSourcingRun(
+    new Inngest({ id: "local-sourcing-checklist-rescore-worker", isDev: true }),
+    worker,
+    companyFactsStore,
+  );
+  return new InngestTestEngine({ function: workerFunction }).execute({
+    events: [
+      { data: envelope, name: "provena/sourcing-run.rescore.requested.v1" },
+    ],
+  });
+}
+
 async function requestAndDispatch(
   web: Database,
   worker: Database,
@@ -294,6 +321,7 @@ async function requestAndDispatch(
     batchSize: 300,
     correlationId: randomUUID(),
     idempotencyKey: randomUUID(),
+    poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
     providerQuery: { filters: {}, sorts: [] },
     roleId: input.roleId,
     versionId,
@@ -339,18 +367,26 @@ async function requestAndDispatchChecklist(
   web: Database,
   worker: Database,
   input: RunFixture,
+  overrides: Readonly<{
+    creditCapMilli?: number;
+    parentRunId?: string | null;
+    requestedMatchCount?: SourcingRunRequestedMatchCount;
+    versionId?: string;
+  }> = {},
 ): Promise<Readonly<{ envelope: unknown; run: RequestedSourcingRun }>> {
   const requested = await requestSourcingRun(web, {
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     batchSize: 100,
     correlationId: randomUUID(),
-    creditCapMilli: sourcingRunDefaultCreditCapMilli,
+    creditCapMilli: overrides.creditCapMilli ?? sourcingRunDefaultCreditCapMilli,
     idempotencyKey: randomUUID(),
+    parentRunId: overrides.parentRunId ?? null,
+    poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
     providerQuery: { filters: {}, sorts: [] },
-    requestedMatchCount: 50,
+    requestedMatchCount: overrides.requestedMatchCount ?? 50,
     roleId: input.roleId,
-    versionId: input.strategyVersionId,
+    versionId: overrides.versionId ?? input.strategyVersionId,
     versionLockVersion: null,
   });
   if (!requested.ok || requested.run.wasReplayed) fail();
@@ -838,6 +874,7 @@ async function insertJudgementRoleFixture(
 async function insertChecklistRoleFixture(
   owner: Client,
   input: RunFixture,
+  spec: unknown = checklistSpec,
 ): Promise<RunFixture> {
   const roleId = randomUUID();
   const roleBrainId = randomUUID();
@@ -900,7 +937,7 @@ async function insertChecklistRoleFixture(
         strategyVersionId,
         strategyId,
         roleBrainVersionId,
-        JSON.stringify(checklistSpec),
+        JSON.stringify(spec),
         input.memberId,
       ],
     );
@@ -1816,6 +1853,335 @@ async function insertCompanyFactsRoleFixture(
 }
 
 /**
+ * S5a (PRO-303). A checklist scan that stops on one of the three
+ * continuation-eligible reasons (here, `credit_cap`) while its cursor still
+ * reports `more_available` can be continued: the child run carries the
+ * parent's own rows forward (same `candidacy_id`, a fresh
+ * `carried_from_result_id`) before resuming the provider from the inherited
+ * cursor, and a person the provider returns again in the child's own page
+ * is skipped by the existing same-run duplicate rule rather than duplicated.
+ */
+async function exerciseContinuation(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  const role = await insertChecklistRoleFixture(owner, input);
+
+  // `requestedMatchCount` must be a member of the closed 25/50/100/200 set,
+  // far more than this scenario's one or two matching profiles could ever
+  // reach -- a tight `creditCapMilli` (a page's own conservative estimate,
+  // page_size x 30 = 3,000 milli-credits at the default page_size 100) is
+  // what actually stops the parent after page one instead, with the fake
+  // page's own reported cursor still `more_available`.
+  await resetCrustTokenRateGate(owner);
+  const parentRequested = await requestAndDispatchChecklist(web, worker, role, {
+    creditCapMilli: 3000,
+    requestedMatchCount: 25,
+  });
+  const search = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "paged" as const,
+      pages: Object.freeze([
+        Object.freeze({
+          creditsUsedMilli: 1500,
+          nextCursor: "continuation-cursor",
+          profiles: Object.freeze([sourcingRunFakeAcceptedProfiles[0]]),
+          totalCount: null,
+        }),
+      ]),
+    }),
+  );
+  const parentSearched = await runScanWorkerOnce(
+    worker,
+    search,
+    parentRequested.envelope,
+  );
+  if (parentSearched.error !== undefined) fail();
+
+  const parentRun = await owner.query<{
+    status: string;
+    stop_reason: string | null;
+  }>(
+    `select status, stop_reason from app.sourcing_runs where id = $1::uuid`,
+    [parentRequested.run.runId],
+  );
+  if (
+    parentRun.rows[0]?.status !== "completed" ||
+    parentRun.rows[0].stop_reason !== "credit_cap"
+  ) {
+    fail();
+  }
+
+  const parentResults = await owner.query<{
+    candidacy_id: string | null;
+    id: string;
+  }>(
+    `select id, candidacy_id from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid order by provider_rank asc limit 1`,
+    [parentRequested.run.runId],
+  );
+  const parentResultRow = parentResults.rows[0];
+  if (parentResultRow === undefined || parentResultRow.candidacy_id === null) {
+    fail();
+  }
+
+  await resetCrustTokenRateGate(owner);
+  const continuationRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    role,
+    { parentRunId: parentRequested.run.runId, requestedMatchCount: 25 },
+  );
+  search.setScenario(
+    Object.freeze({
+      kind: "paged" as const,
+      pages: Object.freeze([
+        Object.freeze({
+          creditsUsedMilli: 1500,
+          nextCursor: null,
+          // Jane Doe again (must be skipped, not duplicated) plus one
+          // genuinely new, eligible (Near-miss) person -- Sam Rivera bands
+          // Hidden against this spec (wrong employer) and so opens no
+          // Candidacy, which would not prove a fresh row was actually added.
+          profiles: Object.freeze([
+            sourcingRunFakeAcceptedProfiles[0],
+            checklistThirdProfile,
+          ]),
+          totalCount: null,
+        }),
+      ]),
+    }),
+  );
+  const continuationSearched = await runScanWorkerOnce(
+    worker,
+    search,
+    continuationRequested.envelope,
+  );
+  if (continuationSearched.error !== undefined) fail();
+
+  // The continuation's own first (and, here, only) request must carry the
+  // parent's own stored cursor, not start over.
+  const continuationFirstRequest = search.requests.at(-1);
+  if (continuationFirstRequest?.cursor !== "continuation-cursor") fail();
+
+  const continuationRun = await owner.query<{
+    lineage_kind: string | null;
+    parent_run_id: string | null;
+    status: string;
+  }>(
+    `select status, lineage_kind, parent_run_id from app.sourcing_runs
+     where id = $1::uuid`,
+    [continuationRequested.run.runId],
+  );
+  if (
+    continuationRun.rows[0]?.status !== "completed" ||
+    continuationRun.rows[0].lineage_kind !== "continuation" ||
+    continuationRun.rows[0].parent_run_id !== parentRequested.run.runId
+  ) {
+    fail();
+  }
+
+  const continuationResults = await owner.query<{
+    candidacy_id: string | null;
+    carried_from_result_id: string | null;
+    person_id: string;
+  }>(
+    `select person_id, candidacy_id, carried_from_result_id
+     from app.sourcing_run_results where sourcing_run_id = $1::uuid`,
+    [continuationRequested.run.runId],
+  );
+  // Exactly the carried Jane row plus the one freshly scanned Sam row --
+  // Jane's own repeated appearance on the continuation's own page must not
+  // create a second row.
+  if (continuationResults.rows.length !== 2) fail();
+  const carriedRow = continuationResults.rows.find(
+    (row) => row.carried_from_result_id !== null,
+  );
+  if (
+    carriedRow?.carried_from_result_id !== parentResultRow.id ||
+    carriedRow.candidacy_id !== parentResultRow.candidacy_id
+  ) {
+    fail();
+  }
+  const freshRow = continuationResults.rows.find(
+    (row) => row.carried_from_result_id === null,
+  );
+  if (freshRow === undefined || freshRow.candidacy_id === null) fail();
+}
+
+/**
+ * S5a (PRO-303). A tuning edit through the real `saveSourcingChecklistTuning`
+ * use case requests a rescore of the Role's newest completed checklist run:
+ * the worker re-checks every carried row from its stored profile snapshot
+ * and the S3 company-facts cache, at zero provider cost, preserving an
+ * existing decision and re-admitting a person the loosened requirement now
+ * passes.
+ */
+async function exerciseChecklistRescore(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  // Jane's current Ramp stint started 2022-01-01 (the shared fixture,
+  // `sourcingRunFakeAcceptedProfiles[0]`); her tenure only grows from here,
+  // so a threshold set six months past her tenure right now stays a stable,
+  // comfortably-failing bar for years -- no calendar-drift risk the way a
+  // borderline threshold would carry.
+  const janeStart = new Date("2022-01-01T00:00:00.000Z");
+  const now = new Date(today);
+  const janeTenureMonths =
+    (now.getUTCFullYear() - janeStart.getUTCFullYear()) * 12 +
+    (now.getUTCMonth() - janeStart.getUTCMonth());
+  const tenureRequirementMin = janeTenureMonths + 6;
+
+  const rescoreSpec = Object.freeze({
+    ...checklistSpec,
+    requirements: Object.freeze([
+      Object.freeze({
+        allowance: Object.freeze({ max: null, min: 1 }),
+        id: "role-tenure",
+        label: "Long current-role tenure",
+        origin: "member" as const,
+        rule: Object.freeze({
+          kind: "role_tenure_months" as const,
+          max: null,
+          min: tenureRequirementMin,
+        }),
+      }),
+    ]),
+  });
+
+  const role = await insertChecklistRoleFixture(owner, input, rescoreSpec);
+
+  await resetCrustTokenRateGate(owner);
+  const requested = await requestAndDispatchChecklist(web, worker, role, {
+    requestedMatchCount: 25,
+  });
+  const search = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "accepted" as const,
+      profiles: Object.freeze([sourcingRunFakeAcceptedProfiles[0]]),
+    }),
+    1500,
+  );
+  const searched = await runScanWorkerOnce(worker, search, requested.envelope);
+  if (searched.error !== undefined) fail();
+
+  const settled = await owner.query<{ band: string | null; status: string }>(
+    `select run_row.status,
+       (select band from app.sourcing_run_results result_row
+         where result_row.sourcing_run_id = run_row.id
+         order by result_row.provider_rank asc limit 1) as band
+     from app.sourcing_runs run_row where run_row.id = $1::uuid`,
+    [requested.run.runId],
+  );
+  if (
+    settled.rows[0]?.status !== "completed" ||
+    settled.rows[0].band !== "hidden"
+  ) {
+    fail();
+  }
+
+  const parentResult = await owner.query<{
+    candidacy_id: string | null;
+    id: string;
+  }>(
+    `select id, candidacy_id from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid order by provider_rank asc limit 1`,
+    [requested.run.runId],
+  );
+  const parentResultRow = parentResult.rows[0];
+  if (parentResultRow === undefined) fail();
+
+  // A Hidden row opens no Candidacy, so there is no decision to mark on it
+  // yet; the plan's own "preserved decisions" claim is proven on a Match/
+  // Near-miss row instead -- there is none here to decide on before the
+  // tuning edit, so this scenario proves re-admission, and
+  // `exerciseChecklist`'s own review-command coverage already proves a
+  // decision's own persistence, which this slice never touches.
+
+  const workspace = await loadSourcingWorkspace(
+    web,
+    { actorAuthUserId: role.authUserId, actorMemberId: role.memberId },
+    role.roleId,
+  );
+  if (!workspace.ok || workspace.snapshot.currentVersion === null) fail();
+  const currentVersion = workspace.snapshot.currentVersion;
+
+  const tuned = await saveSourcingChecklistTuning(web, {
+    actorAuthUserId: role.authUserId,
+    actorMemberId: role.memberId,
+    correlationId: randomUUID(),
+    edit: Object.freeze({
+      kind: "allowance" as const,
+      max: null,
+      min: 20,
+      requirementId: "role-tenure",
+    }),
+    expectedCurrentVersionId: currentVersion.id,
+    expectedLockVersion: workspace.snapshot.lockVersion,
+    idempotencyKey: randomUUID(),
+    roleId: role.roleId,
+  });
+  if (!tuned.ok || tuned.rescoreRunId === null || tuned.rescoreJobId === null) {
+    fail();
+  }
+
+  const publisher = new RecordingEventPublisher();
+  const dispatched = await scanGenericDispatcher(worker, publisher);
+  if (dispatched.error !== undefined) fail();
+  const publication = publisher.published.find(
+    (event) =>
+      isRecord(event.envelope) &&
+      event.envelope.recordId === tuned.rescoreJobId,
+  );
+  if (publication === undefined) fail();
+
+  const rescored = await runRescoreWorkerOnce(worker, publication.envelope);
+  if (rescored.error !== undefined) fail();
+
+  // Zero provider calls: the whole point of a rescore.
+  if (search.requests.length !== 1) fail();
+
+  const rescoreRun = await owner.query<{
+    credits_used_milli: string | null;
+    status: string;
+  }>(
+    `select status, credits_used_milli from app.sourcing_runs where id = $1::uuid`,
+    [tuned.rescoreRunId],
+  );
+  if (
+    rescoreRun.rows[0]?.status !== "completed" ||
+    Number(rescoreRun.rows[0].credits_used_milli ?? 0) !== 0
+  ) {
+    fail();
+  }
+
+  const rescoreResult = await owner.query<{
+    band: string | null;
+    candidacy_id: string | null;
+    carried_from_result_id: string | null;
+  }>(
+    `select band, candidacy_id, carried_from_result_id
+     from app.sourcing_run_results where sourcing_run_id = $1::uuid`,
+    [tuned.rescoreRunId],
+  );
+  const rescoreRow = rescoreResult.rows[0];
+  if (
+    rescoreResult.rows.length !== 1 ||
+    rescoreRow?.carried_from_result_id !== parentResultRow.id ||
+    rescoreRow.band !== "near_miss" ||
+    rescoreRow.candidacy_id === null
+  ) {
+    fail();
+  }
+}
+
+/**
  * Proves S3's real wiring end to end: `execute-sourcing-scan-v1` fetches and
  * caches company facts through the real `app.company_facts`/
  * `app.company_headcount_history` doors against an injected fake provider,
@@ -2204,6 +2570,10 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await exerciseJudgement(owner, web, worker, input);
     stage = "exercise";
     await exerciseChecklist(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseContinuation(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseChecklistRescore(owner, web, worker, input);
     stage = "exercise";
     await exerciseCompanyFacts(owner, web, worker, input);
   } catch (caught) {
