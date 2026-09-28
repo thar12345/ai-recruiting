@@ -3088,6 +3088,7 @@ model sourcing_run_results {
   signal_scores_json                                                                                                                                 Json
   band                                                                                                                                               String?
   carried_from_result_id                                                                                                                             String?                  @db.Uuid
+  code_checklist_evidence_json                                                                                                                       Json?
   candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                                              candidate_evaluations[]  @relation("candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results")
   candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations[]  @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results")
   review_actions                                                                                                                                     review_actions[]

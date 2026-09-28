@@ -923,3 +923,24 @@ describe("deadLetterSourcingScan", () => {
     expect(call[2]).toBe("provider_rate_limited");
   });
 });
+
+describe("completeSourcingChecklistRescore", () => {
+  it("maps an evaluating outcome for a rescore that still awaits the AI judge", async () => {
+    const { port } = repository([
+      {
+        hiddenCount: 0,
+        matchCount: 2,
+        nearMissCount: 1,
+        notRecheckedCount: 0,
+        outcome: "evaluating",
+        runId: ids.run,
+      },
+    ]);
+    expect(
+      await port.completeSourcingChecklistRescore({
+        claimToken: ids.claim,
+        jobId: ids.job,
+      }),
+    ).toMatchObject({ outcome: "evaluating", runId: ids.run });
+  });
+});

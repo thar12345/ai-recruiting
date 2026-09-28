@@ -118,6 +118,8 @@ export type SourcingRunSummarySnapshot = Readonly<{
   matchCount: number | null;
   nearMissCount: number | null;
   hiddenCount: number | null;
+  /** S6 (PRO-305): code survivors still awaiting the AI judge. */
+  pendingJudgementCount: number;
   poolTotalCount: number | null;
   creditsUsedMilli: number | null;
   companyCreditsUsedMilli: number;
@@ -209,6 +211,8 @@ export type SourcingWorkspacePortLatestRun = Readonly<{
   matchCount: number | null;
   nearMissCount: number | null;
   hiddenCount: number | null;
+  /** S6 (PRO-305): code survivors still awaiting the AI judge. */
+  pendingJudgementCount: number;
   poolTotalCount: number | null;
   creditsUsedMilli: number | null;
   companyCreditsUsedMilli: number;
@@ -604,6 +608,7 @@ function toLatestRunSnapshot(
     }),
     hiddenCount: latestRun.hiddenCount,
     id: latestRun.id,
+    pendingJudgementCount: latestRun.pendingJudgementCount,
     lineageKind: readLineageKind(latestRun.lineageKind),
     lineageScanPoolAsOfDate: latestRun.lineageScanPoolAsOfDate,
     lineageScanVersionId: latestRun.lineageScanVersionId,

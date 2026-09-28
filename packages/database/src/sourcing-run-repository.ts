@@ -1297,6 +1297,7 @@ const checklistRescoreCompleteOutcomes: ReadonlySet<string> = new Set([
   "replayed",
   "stale",
   "completed",
+  "evaluating",
 ]);
 
 function mapChecklistRescoreComplete(

@@ -1697,7 +1697,6 @@ const checklistJudgementSpec = Object.freeze({
  * `awaiting_judgement`, so no evaluation job or batch is ever created. */
 const checklistNoSurvivorsSpec = Object.freeze({
   ...checklistJudgementSpec,
-  filters: Object.freeze([]),
   requirements: Object.freeze([
     Object.freeze({
       id: "impossible-title",
@@ -1714,10 +1713,28 @@ const checklistNoSurvivorsSpec = Object.freeze({
   ]),
 });
 
+// Sam Rivera carries no employment history the title requirement can read,
+// so the code requirement hides her before any judge call: only the other
+// three profiles are code survivors and reach the batch, as refs p1..p3.
+const checklistFourthProfile = Object.freeze({
+  ...checklistThirdProfile,
+  basic_profile: Object.freeze({
+    ...checklistThirdProfile.basic_profile,
+    name: "Dana Fox",
+  }),
+  crustdata_person_id: "crust-fake-4",
+  social_handles: Object.freeze({
+    professional_network_identifier: Object.freeze({
+      profile_url: "https://www.linkedin.com/in/dana-fox-fake",
+    }),
+  }),
+});
+
 const checklistJudgementProfiles = Object.freeze([
   sourcingRunFakeAcceptedProfiles[0]!, // Jane Doe, provider rank 1 -> ref p1
-  sourcingRunFakeAcceptedProfiles[1]!, // Sam Rivera, provider rank 2 -> ref p2
-  checklistThirdProfile, // Alex Chen, provider rank 3 -> ref p3
+  sourcingRunFakeAcceptedProfiles[1]!, // Sam Rivera, provider rank 2, code-hidden
+  checklistThirdProfile, // Alex Chen, provider rank 3 -> ref p2
+  checklistFourthProfile, // Dana Fox, provider rank 4 -> ref p3
 ]);
 
 async function exerciseChecklistJudgement(
@@ -1799,12 +1816,14 @@ async function exerciseChecklistJudgement(
     bandsByProviderRank.get(1)?.band !== "hidden" ||
     bandsByProviderRank.get(1)?.eligibility !== "filtered" ||
     bandsByProviderRank.get(1)?.candidacy_id !== null ||
-    bandsByProviderRank.get(2)?.band !== "match" ||
-    bandsByProviderRank.get(2)?.eligibility !== "eligible" ||
-    bandsByProviderRank.get(2)?.candidacy_id === null ||
-    bandsByProviderRank.get(3)?.band !== "near_miss" ||
+    bandsByProviderRank.get(2)?.band !== "hidden" ||
+    bandsByProviderRank.get(2)?.candidacy_id !== null ||
+    bandsByProviderRank.get(3)?.band !== "match" ||
     bandsByProviderRank.get(3)?.eligibility !== "eligible" ||
-    bandsByProviderRank.get(3)?.candidacy_id === null
+    bandsByProviderRank.get(3)?.candidacy_id === null ||
+    bandsByProviderRank.get(4)?.band !== "near_miss" ||
+    bandsByProviderRank.get(4)?.eligibility !== "eligible" ||
+    bandsByProviderRank.get(4)?.candidacy_id === null
   ) {
     fail();
   }
@@ -1876,7 +1895,7 @@ async function exerciseChecklistJudgement(
        ce.checklist_evidence_json -> 'judgement' ->> 'state' as judgement_state
      from app.sourcing_run_results rr
      left join app.candidate_evaluations ce on ce.sourcing_run_result_id = rr.id
-     where rr.sourcing_run_id = $1::uuid`,
+     where rr.sourcing_run_id = $1::uuid and rr.eligibility = 'eligible'`,
     [failedRequested.run.runId],
   );
   if (
@@ -2026,7 +2045,7 @@ async function exerciseChecklistJudgement(
     rescoreRunId,
   );
   // Deliberately the inverse of `bandsJudge`'s verdicts above (Jane now
-  // "met", Sam now "not") -- if the rescore merely replayed the original
+  // "met", Alex now "not", Dana now "met") -- if the rescore merely replayed the original
   // run's evaluation instead of spending a fresh judge call, these bands
   // would come back unchanged.
   const rescoreJudge = new FakeSourcingProfileJudge("succeeded", (ref) =>
@@ -2061,7 +2080,8 @@ async function exerciseChecklistJudgement(
   if (
     rescoreByProviderRank.get(1)?.band !== "match" ||
     rescoreByProviderRank.get(2)?.band !== "hidden" ||
-    rescoreByProviderRank.get(3)?.band !== "match"
+    rescoreByProviderRank.get(3)?.band !== "hidden" ||
+    rescoreByProviderRank.get(4)?.band !== "match"
   ) {
     fail();
   }
@@ -2816,7 +2836,7 @@ async function exerciseCompanyFacts(
     firstResult.rows[0]?.checklist_evidence_json.requirements[0];
   if (
     firstResult.rows[0]?.band !== "match" ||
-    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 2 ||
+    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 3 ||
     firstRequirement?.status !== "pass" ||
     firstRequirement.evidence.definitionId !== "high-growth" ||
     firstRequirement.evidence.growthMeasured !== "while_there" ||

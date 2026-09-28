@@ -80,6 +80,7 @@ const latestRunKeys = Object.freeze([
   "matchCount",
   "nearMissCount",
   "hiddenCount",
+  "pendingJudgementCount",
   "poolTotalCount",
   "creditsUsedMilli",
   "companyCreditsUsedMilli",
@@ -448,6 +449,11 @@ function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
     ),
     pageCount: readInteger(value.pageCount, 0, maximumCount),
     parentRunId: readNullableUuid(value.parentRunId),
+    pendingJudgementCount: readInteger(
+      value.pendingJudgementCount,
+      0,
+      maximumCount,
+    ),
     poolTotalCount: readNullableInteger(value.poolTotalCount, 0, maximumCount),
     recheckedCount: readNullableInteger(value.recheckedCount, 0, maximumCount),
     requestedMatchCount: readNullableInteger(

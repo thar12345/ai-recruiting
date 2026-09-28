@@ -7,7 +7,8 @@
 -- `candidate_evaluations` (20260923073824), S2 (PRO-301)'s nine
 -- additive scan columns on `sourcing_runs` (20260926120000), and S5a
 -- (PRO-303)'s six lineage columns on `sourcing_runs` plus one on
--- `sourcing_run_results` (20260929000000).
+-- `sourcing_run_results` (20260929000000), and S6 (PRO-305)'s staged
+-- code_checklist_evidence_json on `sourcing_run_results` (20260930000000).
 begin;
 
 select no_plan();
@@ -267,6 +268,7 @@ values
   ('sourcing_run_results', 18, 'signal_scores_json'),
   ('sourcing_run_results', 19, 'band'),
   ('sourcing_run_results', 20, 'carried_from_result_id'),
+  ('sourcing_run_results', 21, 'code_checklist_evidence_json'),
   ('candidate_evaluations', 1, 'id'),
   ('candidate_evaluations', 2, 'sourcing_run_result_id'),
   ('candidate_evaluations', 3, 'role_id'),
