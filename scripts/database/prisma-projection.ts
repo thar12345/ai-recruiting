@@ -26,6 +26,16 @@ const inferredManyRelationCorrections = Object.freeze([
   ],
   ["roles", "campaigns", "campaigns"],
   ["roles", "sourcing_runs", "sourcing_runs"],
+  // parent_run_id carries a single-column partial unique index (at most one
+  // non-terminal continuation/rescore child per parent); Prisma infers a 1:1
+  // inverse from that column alone, but a parent can still have superseded or
+  // dead-lettered historical children. Keep the checked Client's many-side
+  // shape, matching the review_actions correction below for the same reason.
+  [
+    "sourcing_runs",
+    "other_sourcing_runs_sourcing_runs_parent_run_idTosourcing_runs",
+    "sourcing_runs",
+  ],
   [
     "candidate_state_events",
     "candidacies_candidacies_current_state_event_id_idTocandidate_state_events",

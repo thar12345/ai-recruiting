@@ -2984,16 +2984,16 @@ model sourcing_run_pages {
 /// parent rows. Worker-only, fenced by the calling rescore-sourcing-run-v1
 /// job's own claim_token -- no per-batch token of its own.
 model sourcing_rescore_batches {
-  id                            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sourcing_run_id               String        @db.Uuid
-  batch_index                   Int
-  status                        String        @default("claimed")
-  row_count                     Int?
-  not_rechecked_count           Int?
-  requirement_pass_counts_json  Json?
-  claimed_at                    DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at                    DateTime?     @db.Timestamptz(6)
-  sourcing_runs                 sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
+  id                           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_id              String        @db.Uuid
+  batch_index                  Int
+  status                       String        @default("claimed")
+  row_count                    Int?
+  not_rechecked_count          Int?
+  requirement_pass_counts_json Json?
+  claimed_at                   DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                   DateTime?     @db.Timestamptz(6)
+  sourcing_runs                sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
 
   @@unique([sourcing_run_id, batch_index], map: "sourcing_rescore_batches_run_batch_key")
   @@index([sourcing_run_id, batch_index], map: "sourcing_rescore_batches_run_idx")
@@ -3092,12 +3092,12 @@ model sourcing_run_results {
   candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations[]  @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results")
   review_actions                                                                                                                                     review_actions[]
   candidacies                                                                                                                                        candidacies?             @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_run_results_candidacy_id_fkey")
+  sourcing_run_results_sourcing_run_results_carried_from_result_idTosourcing_run_results                                                             sourcing_run_results?    @relation("sourcing_run_results_carried_from_result_idTosourcing_run_results", fields: [carried_from_result_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "sourcing_run_results_carried_from_result_id_fkey")
+  other_sourcing_run_results_sourcing_run_results_carried_from_result_idTosourcing_run_results                                                       sourcing_run_results[]   @relation("sourcing_run_results_carried_from_result_idTosourcing_run_results")
   contact_safety_checks                                                                                                                              contact_safety_checks?   @relation(fields: [contact_safety_check_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_run_results_contact_safety_check_id_fkey")
   people                                                                                                                                             people                   @relation(fields: [person_id], references: [id], onUpdate: NoAction)
   person_profile_snapshots                                                                                                                           person_profile_snapshots @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sourcing_run_results_profile_snapshot_id_fkey")
   sourcing_runs                                                                                                                                      sourcing_runs            @relation(fields: [sourcing_run_id, role_id, strategy_version_id], references: [id, role_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_run_results_sourcing_run_id_fkey")
-  sourcing_run_results_sourcing_run_results_carried_from_result_idTosourcing_run_results                                                             sourcing_run_results?    @relation("sourcing_run_results_carried_from_result_idTosourcing_run_results", fields: [carried_from_result_id], references: [id], onUpdate: NoAction, map: "sourcing_run_results_carried_from_result_id_fkey")
-  other_sourcing_run_results_sourcing_run_results_carried_from_result_idTosourcing_run_results                                                       sourcing_run_results[]   @relation("sourcing_run_results_carried_from_result_idTosourcing_run_results")
 
   @@unique([id, candidacy_id], map: "sourcing_run_results_id_candidacy_key")
   @@unique([id, role_id, person_id, profile_snapshot_id, strategy_version_id], map: "sourcing_run_results_id_provenance_key")
@@ -3169,7 +3169,7 @@ model sourcing_runs {
   credit_cap_milli                                                                               BigInt?
   stop_reason                                                                                    String?
   company_credits_used_milli                                                                     BigInt                         @default(0)
-  parent_run_id                                                                                  String?                        @db.Uuid
+  parent_run_id                                                                                  String?                        @unique(map: "sourcing_runs_one_child_per_parent_idx", where: raw("((parent_run_id IS NOT NULL) AND (status = ANY (ARRAY['queued'::app.run_status, 'running'::app.run_status, 'completed'::app.run_status])))")) @db.Uuid
   lineage_kind                                                                                   String?
   lineage_root_run_id                                                                            String?                        @db.Uuid
   pool_as_of_date                                                                                DateTime?                      @db.Date
@@ -3184,6 +3184,10 @@ model sourcing_runs {
   company_brain_versions                                                                         company_brain_versions?        @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_feedback_reviews_sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews strategy_feedback_reviews?     @relation("sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews", fields: [strategy_feedback_review_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_runs_feedback_review_id_fkey")
   job_runs                                                                                       job_runs                       @relation(fields: [job_run_id], references: [id], onUpdate: NoAction)
+  sourcing_runs_sourcing_runs_lineage_root_run_idTosourcing_runs                                 sourcing_runs?                 @relation("sourcing_runs_lineage_root_run_idTosourcing_runs", fields: [lineage_root_run_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "sourcing_runs_lineage_root_run_id_fkey")
+  other_sourcing_runs_sourcing_runs_lineage_root_run_idTosourcing_runs                           sourcing_runs[]                @relation("sourcing_runs_lineage_root_run_idTosourcing_runs")
+  sourcing_runs_sourcing_runs_parent_run_idTosourcing_runs                                       sourcing_runs?                 @relation("sourcing_runs_parent_run_idTosourcing_runs", fields: [parent_run_id, role_id], references: [id, role_id], onDelete: NoAction, onUpdate: NoAction, map: "sourcing_runs_parent_run_id_fkey")
+  other_sourcing_runs_sourcing_runs_parent_run_idTosourcing_runs                                 sourcing_runs[]                @relation("sourcing_runs_parent_run_idTosourcing_runs")
   members                                                                                        members                        @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction)
   role_brain_versions                                                                            role_brain_versions            @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction)
   roles                                                                                          roles                          @relation(fields: [role_id], references: [id], onUpdate: NoAction)
@@ -3191,18 +3195,13 @@ model sourcing_runs {
   strategy_versions                                                                              strategy_versions              @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction)
   strategy_expansion_proposals                                                                   strategy_expansion_proposals[]
   strategy_feedback_reviews_strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs       strategy_feedback_reviews[]    @relation("strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs")
-  sourcing_runs_sourcing_runs_parent_run_idTosourcing_runs                                       sourcing_runs?                 @relation("sourcing_runs_parent_run_idTosourcing_runs", fields: [parent_run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "sourcing_runs_parent_run_id_fkey")
-  other_sourcing_runs_sourcing_runs_parent_run_idTosourcing_runs                                 sourcing_runs[]                @relation("sourcing_runs_parent_run_idTosourcing_runs")
-  sourcing_runs_sourcing_runs_lineage_root_run_idTosourcing_runs                                 sourcing_runs?                 @relation("sourcing_runs_lineage_root_run_idTosourcing_runs", fields: [lineage_root_run_id], references: [id], onUpdate: NoAction, map: "sourcing_runs_lineage_root_run_id_fkey")
-  other_sourcing_runs_sourcing_runs_lineage_root_run_idTosourcing_runs                           sourcing_runs[]                @relation("sourcing_runs_lineage_root_run_idTosourcing_runs")
 
   @@unique([id, role_id], map: "sourcing_runs_id_role_key")
   @@unique([id, role_id, strategy_version_id], map: "sourcing_runs_id_role_strategy_key")
   @@unique([role_id, run_number], map: "sourcing_runs_role_run_number_key")
   @@index([role_id, run_number(sort: Desc)], map: "sourcing_runs_role_run_number_idx")
   @@index([status, created_at], map: "sourcing_runs_status_created_idx")
-  @@index([parent_run_id], map: "sourcing_runs_one_child_per_parent_idx", where: raw("(status = ANY (ARRAY['queued'::app.run_status, 'running'::app.run_status, 'completed'::app.run_status]))"))
-  @@index([lineage_root_run_id], map: "sourcing_runs_lineage_root_idx")
+  @@index([lineage_root_run_id], map: "sourcing_runs_lineage_root_idx", where: raw("(lineage_root_run_id IS NOT NULL)"))
   @@schema("app")
 }
 
