@@ -1552,6 +1552,32 @@ judge's sentence, and says how many survivors are still being checked. All
 checked tests use fakes; no live judge or agent call has run. See `AGENTS.md`'s
 own Sourcing section for the full detail.
 
+A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
+only the next page's claim compared the cap, so one page's company lookups
+could overshoot it. `private.claim_sourcing_run_page` returns the headroom the
+cap still leaves after the same arithmetic its `credit_cap` stop uses, and
+`ensureCompanyFacts` reserves each provider batch's worst case against that
+headroom, trimming the batch or stopping. A company left unfetched stays
+unverified, so a person who depends on it bands Near-miss or Hidden rather
+than on an invented fact. ADR
+[0010](docs/adr/0010-checklist-sourcing-engine.md) records the checklist
+engine's lasting decisions.
+
+S7 also extends the local, provider-spending tooling, none of which has been
+run. `pnpm local:sourcing:canary` previews a fifteen-case cohort (the original
+eight plus the SF-engineers and NYC-SDRs reference flows: a question bundle, a
+checklist draft with an estimate, a real paged scan, a rescore from the cache
+and a judgement pass) with a 150-credit and US$15 reservation, and its
+`execute` mode is still unexecuted. `pnpm local:ai:sourcing-chat:record` can
+re-record the evaluation fixture from live turns, or run another model and
+effort into a gitignored scratch directory, and
+`pnpm local:ai:sourcing-chat:compare` scores those runs for a
+`gpt-6-luna` / `gpt-6-sol` / `gpt-6-astra` comparison. The fixture is still
+`provisional_hand_authored`, no comparison has been made and no live agent or
+judge call has run, so `gpt-6-sol` at `medium` effort is a default rather than
+a measured choice. `pnpm local:sourcing:latency` now reports the 95th
+percentile, splits by strategy kind and times the Sourcing tab's reads.
+
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
 live in `apps/web/src/components/ui`, and product screens live by feature under

@@ -1841,21 +1841,70 @@ the saved profiles and strategy without another Crust search. Review and
 Publish gate on the exact approval-origin run's complete evaluations;
 existing review decisions and published memberships are never rewritten.
 
-`pnpm local:sourcing:canary` (F14, PRO-264) exists as a guarded, owner-
-confirmed local script: `preview` mode prints the closed eight-case cohort,
-its pinned per-case token/tool-call/Crust-credit bounds and the two
-independent budget reservations with no network, database or credential
-access, and its `execute` mode -- refused without the exact current commit
-and a two-part operator/project confirmation -- would drive the real OpenAI
-sourcing chat and profile-judgement adapters and the real Crust tool
-adapters end to end against in-memory ports, writing metadata-only evidence
-to `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`. As of this change `execute`
-has never been run: there is no live-provider evidence for reasoning-item
-replay under `store: false` across a multi-round tool loop, the
-`web_search` item shape, or F4-F13's measured latency, cost and quality,
-and none of that is claimed here. `scripts/local/sourcing-local-tools.ts`
-is the one local (outside `apps/workflows`) composition of the four
-Sourcing chat tool ports the canary and the eval recorder both depend on.
+`pnpm local:sourcing:canary` (F14, PRO-264; extended by S7, PRO-306) exists as
+a guarded, owner-confirmed local script: `preview` mode prints the closed
+fifteen-case cohort, its pinned per-case token/tool-call/Crust-credit bounds
+and the two independent budget reservations (a 150-credit Crust cap and a
+US$15 OpenAI cap; the worst case previews at 147.15 credits and US$11.48) with
+no network, database or credential access, and its `execute` mode -- refused
+without the exact current commit and a two-part operator/project confirmation
+-- would drive the real OpenAI sourcing chat and profile-judgement adapters
+and the real Crust tool adapters end to end against in-memory ports, writing
+metadata-only evidence to `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`. The
+cohort is the original eight F4-F13 cases (their tool set unchanged, the
+judgement case now priced for `gpt-6-sol` at the prompt row's `medium`
+effort) plus seven that drive the plan's two reference requests through the
+checklist engine with the full production tool set, including
+`estimate_checklist`: an SF-engineers questions turn, its answered turn, a real
+paged scan, and a rescore from the cache only; then an NYC-SDRs turn, its scan
+(acceptance: at least twenty matches inside the 30-credit run cap) and a
+judgement pass over the survivors. A case may name `dependsOn` another and
+receives its state in memory; cases still run in order and stop on the first
+failure. Answers to a question bundle come from a deterministic keyword policy,
+and the evidence records only how many questions were asked and how many took
+the default. The canary composes the same code as production -- the turn claim
+sends `schemaVersion` 5, `runSourcingScanPage` and `ensureCompanyFacts` run
+unchanged over an in-memory scan port that reproduces the SQL claim order,
+and the judge takes the prompt row's reasoning effort -- and prices each case
+from the model of the prompt row it dispatches, at the dated per-million-token
+rates in `scripts/local/openai-model-prices.ts` (`gpt-6-sol` $2/$10,
+`gpt-6-luna` $0.10/$0.50, `gpt-6-astra` $10/$50). Its evidence carries counts,
+tokens, credits, latencies, stop reasons and band and tier histograms only,
+never a name, company, spec or message. As of this change `execute` has never
+been run: there is no live-provider evidence for reasoning-item replay under
+`store: false` across a multi-round tool loop, the `web_search` item shape, a
+live checklist draft, a live paged scan or judge call, or F4-F13's measured
+latency, cost and quality, and none of that is claimed here.
+`scripts/local/sourcing-local-tools.ts` is the one local (outside
+`apps/workflows`) composition of the Sourcing chat tool ports the canary and
+the eval recorder both depend on, and `sourcing-local-company-facts.ts` is the
+local company-facts bundle (the real Crust adapters behind an in-memory store
+and a credit ledger). The local run search now forwards the provider page
+cursor exactly as `apps/workflows/src/lib/sourcing-run-search.ts` does; before
+S7 every page after the first would have re-fetched page one.
+
+`pnpm local:ai:sourcing-chat:record` can now re-record the evaluation fixture
+from live turns (S7): `preview` lists the thirty-four cases it would record and
+the five it keeps verbatim (the adversarial refusal cases and the
+pipe-named-company case, marked `source: "adversarial_hand_authored"`), and a
+live run needs the exact commit, refuses a dirty tree, captures each real tool
+round in the shape the test's fake ports replay, offers `estimate_checklist`,
+aborts before a turn that could pass its 40-credit or per-model USD cap, and
+writes the fixture only when every case completed. The fixture's
+`recording.status` is still `provisional_hand_authored`, because no live
+recording has been made; the evaluation test accepts a future `recorded`
+status, asserts each live case semantically (it completes through
+`runSourcingChatTurn` and meets its data-only `expect` kind and tools) and keeps
+exact assertions for the adversarial cases. `--model`, `--effort` and `--out`
+run the same cases on another model and write only to the gitignored
+`.provena-local-sourcing-eval/`; `pnpm local:ai:sourcing-chat:compare` scores
+those files for the `gpt-6-luna` / `gpt-6-sol` / `gpt-6-astra` comparison at
+the dated prices. None of those runs has been made, so the shipped
+`gpt-6-sol` at `medium` remains a default, not a measured choice.
+`scripts/local/sourcing-latency-report.ts` now reports the 95th percentile
+beside the median, splits job types by strategy kind, includes the scan and
+rescore jobs, and times the workspace and results-page reads against the newest
+completed checklist run.
 
 A checklist version with code-checked requirements and Match / Near-miss
 bands is live end to end now too (S1, PRO-300: S1a backend, S1b UI).
@@ -2127,6 +2176,26 @@ the people/company split beside the total credits spent. Both doors are
 `create or replace function` on an unchanged signature; the schema floor still
 moves, because the web repository adapter's `hasExactKeys` check refuses any
 row carrying `load_sourcing_workspace`'s new key under an older build.
+
+Company-facts spend on a scan page is now bounded to what the run's cap leaves
+(S7, PRO-306; migration `20261001000000`). The earlier comparison only stopped
+the next page: `ensureCompanyFacts` had no budget of its own, so one page could
+reserve up to twenty-five history companies at about two credits each and its
+snapshots, limited only by the 120-second deadline. `claim_sourcing_run_page`
+now also returns `remaining_credit_milli`, computed by the same helper
+(`private.sourcing_scan_credit_projection`) the `credit_cap` stop uses: the cap
+less people, company and unsettled-page credits, priced at the larger of the
+reported page cost and `page_size x 30`. `runSourcingScanPage` subtracts this
+page's own people-search cost (or that same conservative estimate when none was
+reported) and passes the result as `budgetMilli`; before each provider batch
+`ensureCompanyFacts` reserves the batch's worst case (thirty milli-credits per
+snapshot id, two thousand per history id), trims the batch to fit, stops when
+nothing fits and returns `budgetExhausted`. A company left unfetched stays
+unverified, so the person who depends on it bands Near-miss or Hidden instead of
+on an invented fact. The chat estimate keeps its own twelve-credit ceiling. The
+claim's return type changed, so the migration drops and recreates it, and the
+schema floor moves with it. `supabase/tests/176_sourcing_scan_pages.test.sql`,
+`sourcing-company-facts.test.ts` and `sourcing-run-scan.test.ts` are the proof.
 
 `apps/web/e2e/sourcing-checklist.spec.ts` gained the browser proof of the
 Definitions section itself: a seeded `employer_definition` requirement and its
@@ -2509,8 +2578,9 @@ adding it needs a new stored field. The provider-free browser proof
 with `FakeSourcingProfileJudge` through `settleSourcingRunEvaluation`, whose
 options choose a failing scenario or per-batch-ref verdicts. Every checked
 test uses fakes: no live agent turn has drafted a judgement requirement, no
-live judge call has run, and its cost, latency and quality are unmeasured
-(S7, PRO-306). Rollback is a forward migration re-activating judge v1 and chat
+live judge call has run, and its cost, latency and quality are unmeasured; S7
+(PRO-306) adds the canary cohort, fixture recorder and model comparison
+described above for the owner to run, and none has been. Rollback is a forward migration re-activating judge v1 and chat
 v11 plus a code revert; rows still `awaiting_judgement` must be finalized
 first (see the Operations runbook).
 
