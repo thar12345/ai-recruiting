@@ -3741,6 +3741,8 @@
         "reload": "Reload",
         "withdrawTitle": "Withdraw {candidate}'s card?",
         "withdrawDescription": "The card in Slack will show as withdrawn and lose its buttons. The thread stays. You can submit {candidate} again later.",
+        "withdrawBeforePostingTitle": "Withdraw {candidate}'s submission?",
+        "withdrawBeforePostingDescription": "This stops delivery. If a card is already in flight, Provena will mark it withdrawn. Your email thread stays in Provena, and you can submit {candidate} again later.",
         "conflict": "This submission changed. Reload its current state before trying again.",
         "retryUnhealthy": "Could not retry: {reason}. Fix the channel first.",
         "reasons": {
