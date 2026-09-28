@@ -53,9 +53,10 @@ export type SourcingCanaryPromptRow = Readonly<{
   model: string;
   outputSchema: unknown;
   promptTemplate: string;
-  /** S1 (PRO-300): the sourcing chat turn prompt row's own stored reasoning
-   * effort; null for a capability (like `sourcing_profile_judgement`) whose
-   * prompt row predates the column. */
+  /** The prompt row's own stored reasoning effort (S1, PRO-300): `medium`
+   * for the active chat v12 and judge v2 rows. Null only for a row that
+   * predates the column; the adapters then fall back to `low`, so a canary
+   * must forward exactly this value to send production's request. */
   reasoningEffort: "high" | "low" | "medium" | "minimal" | null;
   schemaHash: string;
   templateHash: string;
@@ -68,6 +69,7 @@ export type SourcingCanaryPromptPin = Readonly<{
   capability: SourcingCanaryPromptCapability;
   id: string;
   model: string;
+  reasoningEffort: SourcingCanaryPromptRow["reasoningEffort"];
   schemaHash: string;
   templateHash: string;
   version: number;
@@ -91,6 +93,7 @@ export function sourcingCanaryPromptPins(
       capability: row.capability,
       id: row.id,
       model: row.model,
+      reasoningEffort: row.reasoningEffort,
       schemaHash: row.schemaHash,
       templateHash: row.templateHash,
       version: row.version,
@@ -107,11 +110,15 @@ export const localSourcingCanaryEvidencePath = path.join(
 const sourcingCanaryJobTypes = Object.freeze([
   "respond-sourcing-chat-v1",
   "execute-sourcing-run-v1",
+  "execute-sourcing-scan-v1",
+  "rescore-sourcing-run-v1",
   "evaluate-sourcing-run-v1",
 ] as const);
 const sourcingCanaryEventTypes = Object.freeze([
   "provena/sourcing-chat.turn.requested.v1",
   "provena/sourcing-run.requested.v1",
+  "provena/sourcing-scan.requested.v1",
+  "provena/sourcing-run.rescore.requested.v1",
   "provena/sourcing-run.evaluation.requested.v1",
 ] as const);
 
@@ -179,6 +186,7 @@ export async function collectSourcingCanaryPreflight(
     commitMatches: false,
     crustCredentialVerified: false,
     openAiCredentialVerified: false,
+    pinnedModels: [],
     priorExecution: false,
     promptsVerified: false,
     targetVerified: false,
@@ -294,6 +302,7 @@ export async function collectSourcingCanaryPreflight(
       ...(context === undefined ? {} : { context }),
       crustCredentialVerified: crustApiKey !== undefined,
       openAiCredentialVerified: openAiApiKey !== undefined,
+      pinnedModels: rows.map((row) => row.model),
       priorExecution: priorExecutionFound,
       promptsVerified,
       targetVerified,

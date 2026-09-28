@@ -2,9 +2,14 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 import {
+  collectEmployerCompanyIds,
+  evaluateSourcingChecklist,
   runSourcingChatTurn,
   runSourcingJudgementBatchWithRetries,
   runSourcingRun,
+  setSourcingChecklistAllowance,
+  type CompanyFactsClockPort,
+  type CompanyFactsProviderPort,
   type CompleteSourcingChatTurnCommand,
   type SettleSourcingJudgementBatchCommand,
   type SourcingChatAgentPort,
@@ -22,20 +27,52 @@ import {
   type SourcingRunEvaluationPort,
   type SourcingRunPort,
   type SourcingRunScoredRow,
+  type SourcingRunSearchPort,
 } from "@provena/application";
+import {
+  forEachSourcingChecklistPredicate,
+  isSourcingChecklistSpec,
+  sourcingChatEstimateSampleSize,
+  sourcingChecklistJudgementCriteria,
+  sourcingSearchSpecSchema,
+  type SourcingChatQuestion,
+  type SourcingChatResolvedAnswer,
+  type SourcingChecklistEvidence,
+  type SourcingChecklistSpec,
+  type SourcingSignalScores,
+} from "@provena/contracts";
 
 import { writeCanaryEvidenceFile } from "./ai-account-canary.js";
 import {
+  answerSourcingChatQuestions,
+  composeAnsweredMessage,
+} from "./sourcing-canary-answers.js";
+import {
   createSourcingCanaryCreditLedger,
+  emptySourcingCanaryObservations,
   runSourcingCanary,
   sourcingCanaryCases,
+  sourcingCanaryEstimateSampleWorstCaseCredits,
   sourcingCanaryFindCompaniesWorstCaseCredits,
   sourcingCanaryPreviewPeopleWorstCaseCredits,
+  sourcingCanaryRunSearchWorstCaseCredits,
+  sourcingCanaryScanCreditCap,
+  sourcingChatTurnSchemaVersion,
   type SourcingCanaryCaseId,
+  type SourcingCanaryCasePlan,
+  type SourcingCanaryCreditLedger,
   type SourcingCanaryDependencies,
   type SourcingCanaryInvocation,
+  type SourcingCanaryObservations,
   type SourcingCanaryReport,
 } from "./sourcing-canary-core.js";
+import {
+  createInMemoryRescore,
+  createInMemoryScanRun,
+  runInMemoryRescore,
+  runInMemoryScan,
+  type InMemoryScanRow,
+} from "./sourcing-canary-scan.js";
 import {
   collectSourcingCanaryPreflight,
   localSourcingCanaryEvidencePath,
@@ -43,6 +80,14 @@ import {
   type SourcingCanaryContext,
   type SourcingCanaryPromptRow,
 } from "./sourcing-canary-system.js";
+import {
+  composeLocalCompanyFacts,
+  createLocalCompanyFactsProvider,
+  systemCompanyFactsClock,
+  type InMemoryCompanyFactsStore,
+  type LocalCompanyFacts,
+} from "./sourcing-local-company-facts.js";
+import type { LocalSourcingChatTools } from "./sourcing-local-tools.js";
 
 /**
  * F14 (PRO-264). Mirrors A15 (`ai-account-canary.ts`): real provider
@@ -65,6 +110,85 @@ import {
  * plain `tsx --test` for its own tests.
  */
 
+/**
+ * The provider-facing constructors every case reaches its providers through.
+ * `systemProviders` builds the real OpenAI and Crust adapters, each behind a
+ * dynamic `import()` -- `@provena/integrations/*` begins with
+ * `import "server-only"`, which throws unconditionally outside
+ * `--conditions=react-server`, and this module must stay loadable under plain
+ * `tsx --test`. The seam exists so the canary's own case logic (dependent
+ * state, answered bundles, scans, rescores, judgement) is tested end to end
+ * against fakes with no provider call.
+ */
+export interface SourcingCanaryProviders {
+  readonly chatAgent: (
+    apiKey: string,
+    onRound: (milliseconds: number) => void,
+  ) => Promise<SourcingChatAgentPort>;
+  readonly chatTools: (apiKey: string) => Promise<LocalSourcingChatTools>;
+  readonly companyFactsClock: CompanyFactsClockPort;
+  readonly companyFactsProvider: (
+    apiKey: string,
+  ) => Promise<CompanyFactsProviderPort>;
+  readonly profileJudge: (
+    apiKey: string,
+    onRound: (milliseconds: number) => void,
+  ) => Promise<SourcingProfileJudgePort>;
+  readonly runSearch: (apiKey: string) => Promise<SourcingRunSearchPort>;
+}
+
+/** Times each round trip to the model without ever touching its content. */
+function timedSender<Body, Options, Response>(
+  sender: {
+    create: (body: Body, options: Options) => Promise<Response>;
+  },
+  onRound: (milliseconds: number) => void,
+): { create: (body: Body, options: Options) => Promise<Response> } {
+  return {
+    create: async (body, options) => {
+      const before = Date.now();
+      try {
+        return await sender.create(body, options);
+      } finally {
+        onRound(Date.now() - before);
+      }
+    },
+  };
+}
+
+export const systemSourcingCanaryProviders: SourcingCanaryProviders = {
+  chatAgent: async (apiKey, onRound) => {
+    const {
+      createOpenAISourcingChatAgentFromSender,
+      createOpenAISourcingChatSender,
+    } = await import("@provena/integrations/sourcing-chat/openai");
+    return createOpenAISourcingChatAgentFromSender(
+      timedSender(createOpenAISourcingChatSender(apiKey), onRound),
+    );
+  },
+  chatTools: async (apiKey) => {
+    const { createLocalSourcingChatTools } =
+      await import("./sourcing-local-tools.js");
+    return createLocalSourcingChatTools(apiKey);
+  },
+  companyFactsClock: systemCompanyFactsClock,
+  companyFactsProvider: (apiKey) => createLocalCompanyFactsProvider(apiKey),
+  profileJudge: async (apiKey, onRound) => {
+    const {
+      createOpenAISourcingProfileJudgeFromSender,
+      createOpenAISourcingProfileJudgeSender,
+    } = await import("@provena/integrations/sourcing-judgement/openai");
+    return createOpenAISourcingProfileJudgeFromSender(
+      timedSender(createOpenAISourcingProfileJudgeSender(apiKey), onRound),
+    );
+  },
+  runSearch: async (apiKey) => {
+    const { createLocalSourcingRunSearch } =
+      await import("./sourcing-local-tools.js");
+    return createLocalSourcingRunSearch(apiKey);
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Instrumentation: wraps the real ports so the evidence can carry per-tool
 // timing and counts without ever touching the message, spec, or profile
@@ -72,7 +196,11 @@ import {
 // ---------------------------------------------------------------------------
 
 type ToolName =
-  "explore_values" | "find_companies" | "preview_people" | "resolve";
+  | "estimate_checklist"
+  | "explore_values"
+  | "find_companies"
+  | "preview_people"
+  | "resolve";
 
 interface Instrumentation {
   readonly perToolMs: number[];
@@ -160,9 +288,15 @@ function creditGatedPreview(
       request: Parameters<SourcingPeoplePreviewPort["previewPeople"]>[0],
       context: Parameters<SourcingPeoplePreviewPort["previewPeople"]>[1],
     ) => {
-      if (
-        !ledger.reserveSearchCall(sourcingCanaryPreviewPeopleWorstCaseCredits)
-      ) {
+      // `estimate_checklist` samples through this same port with its own
+      // fixed 100-person page, which `preview_people` (at most ten) never
+      // asks for: the request size is the one durable signal that tells the
+      // two apart, and each gets its own documented worst case.
+      const isEstimate = request.limit >= sourcingChatEstimateSampleSize;
+      const worstCaseCredits = isEstimate
+        ? sourcingCanaryEstimateSampleWorstCaseCredits
+        : sourcingCanaryPreviewPeopleWorstCaseCredits;
+      if (!ledger.reserveSearchCall(worstCaseCredits)) {
         return Object.freeze({
           creditsUsedMilli: null,
           dispatched: false as const,
@@ -172,7 +306,11 @@ function creditGatedPreview(
       }
       const before = Date.now();
       const outcome = await inner.previewPeople(request, context);
-      recordTool(instrumentation, "preview_people", Date.now() - before);
+      recordTool(
+        instrumentation,
+        isEstimate ? "estimate_checklist" : "preview_people",
+        Date.now() - before,
+      );
       if (outcome.dispatched && outcome.creditsUsedMilli !== null) {
         onCreditsMilli(outcome.creditsUsedMilli);
       }
@@ -235,10 +373,11 @@ function turnClaim(
   fixture: TurnFixture,
   prompt: SourcingCanaryPromptRow,
   jobId: string,
+  conversation: TurnConversation,
 ): SourcingChatTurnClaim {
   return Object.freeze({
     aiRunId: randomUUID(),
-    answers: null,
+    answers: conversation.answers,
     baseSpec: null,
     baseVersionEstimated: false,
     baseVersionId: null,
@@ -246,21 +385,36 @@ function turnClaim(
     companyId: randomUUID(),
     companyName: fixture.companyName,
     jobId,
-    memberMessage: fixture.message,
+    memberMessage: conversation.message ?? fixture.message,
     model: prompt.model,
     outputSchema: prompt.outputSchema,
     promptTemplate: prompt.promptTemplate,
     promptVersionId: prompt.id,
     reasoningEffort: prompt.reasoningEffort,
-    recentTurns: Object.freeze([]) as readonly SourcingChatRecentTurn[],
+    recentTurns: conversation.recentTurns,
     roleId: randomUUID(),
     roleTitle: fixture.roleTitle,
-    schemaVersion: 2,
+    schemaVersion: sourcingChatTurnSchemaVersion,
     sources: fixture.roleBrainItems,
     strategyId: null,
     turnId: randomUUID(),
   });
 }
+
+/** What precedes a turn: earlier turns of the same Role and, for an answered
+ * bundle, this turn's own resolved answers and the message the request door
+ * composes from them. */
+type TurnConversation = Readonly<{
+  answers: readonly SourcingChatResolvedAnswer[] | null;
+  message: string | null;
+  recentTurns: readonly SourcingChatRecentTurn[];
+}>;
+
+const firstTurn: TurnConversation = Object.freeze({
+  answers: null,
+  message: null,
+  recentTurns: Object.freeze([]),
+});
 
 function createCanaryChatTurnPort(
   claim: SourcingChatTurnClaim,
@@ -324,32 +478,52 @@ function safeErrorCategory(code: string): string {
   return "provider_failure";
 }
 
-async function invokeTurnCase(
+interface TurnExecution {
+  /** The last turn's completed command, or undefined when it never
+   * completed. */
+  readonly completion: CompleteSourcingChatTurnCommand | undefined;
+  readonly crustCreditsUsedMilli: number;
+  readonly errorCategory: string | null;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly perRoundModelMs: readonly number[];
+  readonly perToolMs: readonly number[];
+  readonly toolCallCount: number;
+  readonly toolCounts: Readonly<Record<string, number>>;
+  /** False when a turn ended without a usage figure to report. */
+  readonly usageReported: boolean;
+}
+
+/**
+ * One real sourcing chat turn: the real OpenAI adapter and Crust tool ports
+ * driven through `runSourcingChatTurn` against the in-memory turn port.
+ * `companyFacts` is offered only to the checklist cases, which is what
+ * switches `estimate_checklist` on; the F4-F13 cases pass null and keep the
+ * tool set they were reviewed with.
+ */
+async function executeTurn(
   context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
   fixture: TurnFixture,
-): Promise<SourcingCanaryInvocation> {
+  ledger: SourcingCanaryCreditLedger,
+  companyFacts: LocalCompanyFacts | null,
+  conversation: TurnConversation,
+): Promise<TurnExecution> {
   const jobId = randomUUID();
-  const claim = turnClaim(fixture, context.turnPrompt, jobId);
+  const claim = turnClaim(fixture, context.turnPrompt, jobId, conversation);
   const port = createCanaryChatTurnPort(claim, jobId);
-  const ledger = createSourcingCanaryCreditLedger(
-    3 * sourcingCanaryPreviewPeopleWorstCaseCredits +
-      sourcingCanaryFindCompaniesWorstCaseCredits,
-  );
   const instrumentation = newInstrumentation();
   let crustCreditsUsedMilli = 0;
-  // Dynamic for the same reason as the OpenAI sender below:
-  // `sourcing-local-tools.ts`'s own Crust adapter factories are themselves
-  // async and dynamically import `@provena/integrations/crust`, whose
-  // adapters begin with `import "server-only"`.
-  const { createLocalSourcingChatTools } =
-    await import("./sourcing-local-tools.js");
-  const rawTools = await createLocalSourcingChatTools(context.crustApiKey);
+  // The estimate's company-facts spend reaches Crust through the company
+  // provider, not a tool port, so this turn's share is the bundle's own
+  // reported spend before and after (a chain's second turn shares the bundle).
+  const companyCreditsBefore =
+    companyFacts?.counters.reportedCreditsMilli() ?? 0;
+  const rawTools = await providers.chatTools(context.crustApiKey);
   const tools = Object.freeze({
-    // S4 (PRO-304): this canary exercises F4-F13's tool set only; company
-    // facts (the estimate_checklist tool's own port bundle) are out of its
-    // scope, so the tool stays unoffered here exactly as an unconfigured
-    // deployable would leave it.
-    companyFacts: null,
+    // S4 (PRO-304): `estimate_checklist` is offered only with a company-facts
+    // bundle, exactly as an unconfigured deployable leaves it off.
+    companyFacts: companyFacts === null ? null : companyFacts.ports,
     explore: instrumentedExplore(rawTools.explore, instrumentation),
     findCompanies: creditGatedFindCompanies(
       rawTools.findCompanies,
@@ -367,26 +541,9 @@ async function invokeTurnCase(
   });
 
   const perRoundModelMs: number[] = [];
-  // Dynamic, deferred to this call: `openai-sourcing-chat.ts` begins with
-  // `import "server-only"`, which throws unconditionally unless resolved
-  // under `--conditions=react-server` (only `execute` mode ever reaches
-  // here; `preview` mode and this canary's own tests never do), mirroring
-  // `ai-account-canary.ts`'s own dynamic `import("@provena/integrations/role-brain/openai")`.
-  const {
-    createOpenAISourcingChatAgentFromSender,
-    createOpenAISourcingChatSender,
-  } = await import("@provena/integrations/sourcing-chat/openai");
-  const sender = createOpenAISourcingChatSender(context.openAiApiKey);
-  const agent: SourcingChatAgentPort = createOpenAISourcingChatAgentFromSender({
-    create: async (body, options) => {
-      const before = Date.now();
-      try {
-        return await sender.create(body, options);
-      } finally {
-        perRoundModelMs.push(Date.now() - before);
-      }
-    },
-  });
+  const agent = await providers.chatAgent(context.openAiApiKey, (ms) =>
+    perRoundModelMs.push(ms),
+  );
 
   const clock = { now: () => new Date() };
   let result;
@@ -396,6 +553,9 @@ async function invokeTurnCase(
     result = undefined;
   }
 
+  crustCreditsUsedMilli +=
+    (companyFacts?.counters.reportedCreditsMilli() ?? 0) - companyCreditsBefore;
+
   const completion = port.completion();
   const failure = port.failure();
   const errorCategory =
@@ -403,25 +563,103 @@ async function invokeTurnCase(
       ? null
       : safeErrorCategory(failure?.errorCode ?? "provider_failure");
 
-  const webSourceCount = completion?.webSources.length ?? 0;
   return Object.freeze({
-    crustCreditsUsed: crustCreditsUsedMilli / 1000,
+    completion,
+    crustCreditsUsedMilli,
     errorCategory,
-    matchCount: null,
+    inputTokens: completion?.inputTokenCount ?? 0,
+    outputTokens: completion?.outputTokenCount ?? 0,
     perRoundModelMs: Object.freeze(perRoundModelMs),
     perToolMs: Object.freeze(instrumentation.perToolMs),
-    schemaAccepted: errorCategory === null,
-    semanticAccepted: errorCategory === null,
+    toolCallCount: result?.toolCallCount ?? 0,
+    toolCounts: toolCountsWithWebSearch(
+      instrumentation,
+      completion?.webSources.length ?? 0,
+    ),
+    usageReported: completion !== undefined,
+  });
+}
+
+/** Two consecutive turns of one case, reported as one: spend and usage add,
+ * the first error wins, and the completion is the later turn's. */
+function mergeExecutions(
+  first: TurnExecution,
+  second: TurnExecution,
+): TurnExecution {
+  const toolCounts: Record<string, number> = { ...first.toolCounts };
+  for (const [name, count] of Object.entries(second.toolCounts)) {
+    toolCounts[name] = (toolCounts[name] ?? 0) + count;
+  }
+  return Object.freeze({
+    completion: second.completion,
+    crustCreditsUsedMilli:
+      first.crustCreditsUsedMilli + second.crustCreditsUsedMilli,
+    errorCategory: first.errorCategory ?? second.errorCategory,
+    inputTokens: first.inputTokens + second.inputTokens,
+    outputTokens: first.outputTokens + second.outputTokens,
+    perRoundModelMs: Object.freeze([
+      ...first.perRoundModelMs,
+      ...second.perRoundModelMs,
+    ]),
+    perToolMs: Object.freeze([...first.perToolMs, ...second.perToolMs]),
+    toolCallCount: first.toolCallCount + second.toolCallCount,
+    toolCounts: Object.freeze(toolCounts),
+    usageReported: first.usageReported && second.usageReported,
+  });
+}
+
+function turnInvocation(
+  context: SourcingCanaryContext,
+  execution: TurnExecution,
+  observations: SourcingCanaryObservations = emptySourcingCanaryObservations(),
+): SourcingCanaryInvocation {
+  return Object.freeze({
+    crustCreditsUsed: execution.crustCreditsUsedMilli / 1000,
+    errorCategory: execution.errorCategory,
+    matchCount: null,
+    model: context.turnPrompt.model,
+    observations,
+    perRoundModelMs: execution.perRoundModelMs,
+    perToolMs: execution.perToolMs,
+    schemaAccepted: execution.errorCategory === null,
+    semanticAccepted: execution.errorCategory === null,
     tierHistogram: null,
-    toolCounts: toolCountsWithWebSearch(instrumentation, webSourceCount),
+    toolCounts: execution.toolCounts,
     usage: Object.freeze({
-      inputTokens: completion?.inputTokenCount ?? 0,
-      outputTokens: completion?.outputTokenCount ?? 0,
-      status:
-        completion !== undefined ? ("reported" as const) : ("unknown" as const),
-      toolCalls: result?.toolCallCount ?? 0,
+      inputTokens: execution.inputTokens,
+      outputTokens: execution.outputTokens,
+      status: execution.usageReported
+        ? ("reported" as const)
+        : ("unknown" as const),
+      toolCalls: execution.toolCallCount,
     }),
   });
+}
+
+function planOf(caseId: SourcingCanaryCaseId): SourcingCanaryCasePlan {
+  const plan = sourcingCanaryCases.find((item) => item.id === caseId);
+  if (plan === undefined) throw new Error(`Unknown sourcing canary case.`);
+  return plan;
+}
+
+async function invokeTurnCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  fixture: TurnFixture,
+  caseId: SourcingCanaryCaseId,
+): Promise<SourcingCanaryInvocation> {
+  const ledger = createSourcingCanaryCreditLedger(
+    planOf(caseId).crustCreditLimit,
+  );
+  const execution = await executeTurn(
+    context,
+    providers,
+    fixture,
+    ledger,
+    null,
+    firstTurn,
+  );
+  return turnInvocation(context, execution);
 }
 
 // ---------------------------------------------------------------------------
@@ -517,18 +755,32 @@ function createCanaryRunPort(
   };
 }
 
+/** One row an offline judgement batch holds. A checklist row also carries
+ * what the code evaluation staged for it (`provisional`): the evidence, band
+ * and score the judge worker's `begin_sourcing_judgement_batch` would read
+ * back from `code_checklist_evidence_json`. */
+export interface CanaryEvaluationEntry {
+  readonly id: string;
+  readonly provisional?: Readonly<{
+    band: "hidden" | "match" | "near_miss";
+    evidence: SourcingChecklistEvidence;
+    matchScore: number | null;
+    signalScores: SourcingSignalScores;
+  }>;
+  readonly row: SourcingRunScoredRow;
+}
+
 export function createCanaryRunEvaluationPort(
   jobId: string,
   runId: string,
   criteria: readonly SourcingJudgementBatchCriterion[],
-  batches: readonly (readonly Readonly<{
-    id: string;
-    row: SourcingRunScoredRow;
-  }>[])[],
+  batches: readonly (readonly CanaryEvaluationEntry[])[],
   prompt: SourcingCanaryPromptRow,
+  options: Readonly<{ runKind?: "checklist" | "legacy" }> = {},
 ): SourcingRunEvaluationPort & {
   readonly settlements: () => readonly SettleSourcingJudgementBatchCommand[];
 } {
+  const runKind = options.runKind ?? "legacy";
   const settlements: SettleSourcingJudgementBatchCommand[] = [];
   const scored = new Set<string>();
   const attempts = new Map<number, number>();
@@ -565,12 +817,13 @@ export function createCanaryRunEvaluationPort(
       claims.set(command.batchIndex, { aiRunId, claimToken });
       const rows: SourcingJudgementBatchRow[] = unresolved.map((entry) =>
         Object.freeze({
-          codeChecklistEvidence: null,
+          codeChecklistEvidence: entry.provisional?.evidence ?? null,
           profileJson: entry.row.profileJson,
-          provisionalBand: null,
-          provisionalMatchScore: null,
+          provisionalBand: entry.provisional?.band ?? null,
+          provisionalMatchScore: entry.provisional?.matchScore ?? null,
           resultId: entry.id,
-          signalScoresJson: entry.row.signalScores,
+          signalScoresJson:
+            entry.provisional?.signalScores ?? entry.row.signalScores,
         }),
       );
       return Object.freeze({
@@ -582,9 +835,9 @@ export function createCanaryRunEvaluationPort(
         outcome: "claimed" as const,
         outputSchemaJson: prompt.outputSchema,
         promptTemplate: prompt.promptTemplate,
-        reasoningEffort: null,
+        reasoningEffort: prompt.reasoningEffort,
         rows: Object.freeze(rows),
-        runKind: "legacy" as const,
+        runKind,
       });
     },
     beginSourcingRunEvaluation: unreachable,
@@ -678,13 +931,11 @@ export function createCanaryRunEvaluationPort(
 
 async function invokeRunCase(
   context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
 ): Promise<SourcingCanaryInvocation> {
   const jobId = randomUUID();
   const runId = randomUUID();
-  // Dynamic for the same reason `invokeTurnCase`'s own Crust tool import is.
-  const { createLocalSourcingRunSearch } =
-    await import("./sourcing-local-tools.js");
-  const search = await createLocalSourcingRunSearch(context.crustApiKey);
+  const search = await providers.runSearch(context.crustApiKey);
   const port = createCanaryRunPort(jobId, runId);
   const clock = { now: () => new Date() };
 
@@ -694,6 +945,8 @@ async function invokeRunCase(
       crustCreditsUsed: (port.creditsUsedMilli() ?? 0) / 1000,
       errorCategory: "provider_failure",
       matchCount: null,
+      model: null,
+      observations: emptySourcingCanaryObservations(),
       perRoundModelMs: Object.freeze([]),
       perToolMs: Object.freeze([]),
       schemaAccepted: false,
@@ -740,25 +993,9 @@ async function invokeRunCase(
   );
 
   const perRoundModelMs: number[] = [];
-  // Dynamic for the same reason `invokeTurnCase`'s own chat-adapter import
-  // is: `openai-sourcing-profile-judge.ts` also begins with
-  // `import "server-only"`.
-  const {
-    createOpenAISourcingProfileJudgeFromSender,
-    createOpenAISourcingProfileJudgeSender,
-  } = await import("@provena/integrations/sourcing-judgement/openai");
-  const sender = createOpenAISourcingProfileJudgeSender(context.openAiApiKey);
-  const judge: SourcingProfileJudgePort =
-    createOpenAISourcingProfileJudgeFromSender({
-      create: async (body, options) => {
-        const before = Date.now();
-        try {
-          return await sender.create(body, options);
-        } finally {
-          perRoundModelMs.push(Date.now() - before);
-        }
-      },
-    });
+  const judge = await providers.profileJudge(context.openAiApiKey, (ms) =>
+    perRoundModelMs.push(ms),
+  );
 
   await Promise.all(
     batches.map((_batch, batchIndex) =>
@@ -797,6 +1034,8 @@ async function invokeRunCase(
     crustCreditsUsed: (port.creditsUsedMilli() ?? 0) / 1000,
     errorCategory,
     matchCount: scoredCount,
+    model: context.profileJudgementPrompt.model,
+    observations: emptySourcingCanaryObservations(),
     perRoundModelMs: Object.freeze(perRoundModelMs),
     perToolMs: Object.freeze([]),
     schemaAccepted: errorCategory === null && scoredCount === rows.length,
@@ -813,9 +1052,638 @@ async function invokeRunCase(
 }
 
 // ---------------------------------------------------------------------------
-// The eight-case cohort's own fixture content, lifted from
-// `packages/integrations/test/fixtures/sourcing-chat-evaluation.json`'s
-// reviewed cases so this canary's synthetic inputs are not invented fresh.
+// The checklist cases (S7). Their turns offer the full production tool set,
+// and the cases of one reference request share in-memory state: the question
+// bundle, the spec the answered turn saved, the company-facts cache and the
+// scan's persisted rows. A chain is never shared across the two requests.
+// ---------------------------------------------------------------------------
+
+type ChainName = "nyc" | "sf";
+
+interface ChainState {
+  /** The company-facts cache, shared so a scan reuses what a turn's estimate
+   * already fetched, exactly as the product's PostgreSQL cache is. */
+  store: InMemoryCompanyFactsStore | undefined;
+  bundle:
+    | Readonly<{
+        agentReply: string;
+        message: string;
+        questions: readonly SourcingChatQuestion[];
+      }>
+    | undefined;
+  scan:
+    | Readonly<{ asOfDateUtc: string; rows: readonly InMemoryScanRow[] }>
+    | undefined;
+  spec: SourcingChecklistSpec | undefined;
+}
+
+function newChain(): ChainState {
+  return {
+    bundle: undefined,
+    scan: undefined,
+    spec: undefined,
+    store: undefined,
+  };
+}
+
+/** A case that would read state an earlier case never produced. Nothing is
+ * dispatched; the run stops on it. */
+function missingStateInvocation(): SourcingCanaryInvocation {
+  return Object.freeze({
+    crustCreditsUsed: 0,
+    errorCategory: "dependency_missing",
+    matchCount: null,
+    model: null,
+    observations: emptySourcingCanaryObservations(),
+    perRoundModelMs: Object.freeze([]),
+    perToolMs: Object.freeze([]),
+    schemaAccepted: false,
+    semanticAccepted: false,
+    tierHistogram: null,
+    toolCounts: Object.freeze({}),
+    usage: Object.freeze({
+      inputTokens: 0,
+      outputTokens: 0,
+      status: "unknown" as const,
+      toolCalls: 0,
+    }),
+  });
+}
+
+function specKindOf(
+  completion: CompleteSourcingChatTurnCommand | undefined,
+): SourcingCanaryObservations["specKind"] {
+  if (completion === undefined) return null;
+  if (completion.spec === null) return "none";
+  return isSourcingChecklistSpec(completion.spec) ? "checklist" : "legacy";
+}
+
+/** Whether a requirement's rule tree applies a company-class definition --
+ * what "or other high-growth startups" becomes. */
+function hasDefinitionRequirement(spec: SourcingChecklistSpec): boolean {
+  let found = false;
+  for (const requirement of spec.requirements) {
+    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+      if (predicate.kind === "employer_definition") found = true;
+    });
+  }
+  return found;
+}
+
+function savedChecklistSpec(
+  completion: CompleteSourcingChatTurnCommand | undefined,
+): SourcingChecklistSpec | undefined {
+  const spec = completion?.spec;
+  return spec !== null && spec !== undefined && isSourcingChecklistSpec(spec)
+    ? spec
+    : undefined;
+}
+
+async function checklistTurnFacts(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  chain: ChainState,
+  ledger: SourcingCanaryCreditLedger,
+): Promise<LocalCompanyFacts> {
+  const facts = composeLocalCompanyFacts(
+    await providers.companyFactsProvider(context.crustApiKey),
+    ledger,
+    providers.companyFactsClock,
+    chain.store,
+  );
+  chain.store = facts.store;
+  return facts;
+}
+
+async function invokeQuestionsTurnCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  chain: ChainState,
+  fixture: TurnFixture,
+  caseId: SourcingCanaryCaseId,
+): Promise<SourcingCanaryInvocation> {
+  const ledger = createSourcingCanaryCreditLedger(
+    planOf(caseId).crustCreditLimit,
+  );
+  const facts = await checklistTurnFacts(context, providers, chain, ledger);
+  const execution = await executeTurn(
+    context,
+    providers,
+    fixture,
+    ledger,
+    facts,
+    firstTurn,
+  );
+  const completion = execution.completion;
+  const questions = completion?.questions ?? null;
+  if (completion !== undefined && completion.spec === null && questions) {
+    chain.bundle = Object.freeze({
+      agentReply: completion.agentReply,
+      message: fixture.message,
+      questions,
+    });
+  }
+  return turnInvocation(context, execution, {
+    ...emptySourcingCanaryObservations(),
+    questionCount: questions?.length ?? null,
+    specKind: specKindOf(completion),
+  });
+}
+
+/** The follow-up turn that answers a question bundle: the deterministic
+ * policy chooses each answer, the request door's composed message is
+ * reproduced, and the first turn sits in `recentTurns` exactly as the claim
+ * would carry it. */
+function answeredConversation(
+  bundle: NonNullable<ChainState["bundle"]>,
+): Readonly<{
+  conversation: TurnConversation;
+  defaultedCount: number;
+}> {
+  const { answers, defaultedCount } = answerSourcingChatQuestions(
+    bundle.questions,
+  );
+  return Object.freeze({
+    conversation: Object.freeze({
+      answers,
+      message: composeAnsweredMessage(answers),
+      recentTurns: Object.freeze([
+        Object.freeze({
+          agentReply: bundle.agentReply,
+          answers: null,
+          memberMessage: bundle.message,
+          questions: bundle.questions,
+        }),
+      ]),
+    }),
+    defaultedCount,
+  });
+}
+
+async function invokeAnsweredTurnCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  chain: ChainState,
+  fixture: TurnFixture,
+  caseId: SourcingCanaryCaseId,
+): Promise<SourcingCanaryInvocation> {
+  if (chain.bundle === undefined) return missingStateInvocation();
+  const { conversation, defaultedCount } = answeredConversation(chain.bundle);
+  const ledger = createSourcingCanaryCreditLedger(
+    planOf(caseId).crustCreditLimit,
+  );
+  const facts = await checklistTurnFacts(context, providers, chain, ledger);
+  const execution = await executeTurn(
+    context,
+    providers,
+    fixture,
+    ledger,
+    facts,
+    conversation,
+  );
+  const spec = savedChecklistSpec(execution.completion);
+  chain.spec = spec;
+  return turnInvocation(context, execution, {
+    ...emptySourcingCanaryObservations(),
+    defaultedQuestionCount: defaultedCount,
+    definitionRequirement:
+      spec === undefined ? null : hasDefinitionRequirement(spec),
+    questionCount: chain.bundle.questions.length,
+    specKind: specKindOf(execution.completion),
+  });
+}
+
+/** The NYC request: one turn, and when the agent answers with a bundle
+ * instead of a spec, one answered follow-up under the same policy. */
+async function invokeNycTurnCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  chain: ChainState,
+  fixture: TurnFixture,
+  caseId: SourcingCanaryCaseId,
+): Promise<SourcingCanaryInvocation> {
+  const ledger = createSourcingCanaryCreditLedger(
+    planOf(caseId).crustCreditLimit,
+  );
+  const facts = await checklistTurnFacts(context, providers, chain, ledger);
+  let execution = await executeTurn(
+    context,
+    providers,
+    fixture,
+    ledger,
+    facts,
+    firstTurn,
+  );
+  let questionCount = 0;
+  let defaultedCount = 0;
+  const firstCompletion = execution.completion;
+  if (
+    execution.errorCategory === null &&
+    firstCompletion !== undefined &&
+    firstCompletion.spec === null &&
+    firstCompletion.questions !== null
+  ) {
+    const bundle = Object.freeze({
+      agentReply: firstCompletion.agentReply,
+      message: fixture.message,
+      questions: firstCompletion.questions,
+    });
+    questionCount = bundle.questions.length;
+    const answered = answeredConversation(bundle);
+    defaultedCount = answered.defaultedCount;
+    execution = mergeExecutions(
+      execution,
+      await executeTurn(
+        context,
+        providers,
+        fixture,
+        ledger,
+        facts,
+        answered.conversation,
+      ),
+    );
+  }
+  const spec = savedChecklistSpec(execution.completion);
+  chain.spec = spec;
+  return turnInvocation(context, execution, {
+    ...emptySourcingCanaryObservations(),
+    defaultedQuestionCount: questionCount === 0 ? null : defaultedCount,
+    definitionRequirement:
+      spec === undefined ? null : hasDefinitionRequirement(spec),
+    questionCount: questionCount === 0 ? null : questionCount,
+    specKind: specKindOf(execution.completion),
+  });
+}
+
+/** Reserves each page's worst case before the paid call and returns the
+ * unused part once the provider reports the actual cost, so a scan's many
+ * pages are held to the cap they would actually spend rather than ten times
+ * a worst case. */
+function ledgerGatedRunSearch(
+  inner: SourcingRunSearchPort,
+  ledger: SourcingCanaryCreditLedger,
+): SourcingRunSearchPort {
+  return Object.freeze({
+    provider: inner.provider,
+    search: async (
+      request: Parameters<SourcingRunSearchPort["search"]>[0],
+      context: Parameters<SourcingRunSearchPort["search"]>[1],
+    ) => {
+      if (!ledger.reserveSearchCall(sourcingCanaryRunSearchWorstCaseCredits)) {
+        return Object.freeze({
+          dispatched: false,
+          errorCode: "provider_rate_limited" as const,
+          metadata: Object.freeze({ creditsUsedMilli: null }),
+          outcome: "failed" as const,
+        });
+      }
+      const outcome = await inner.search(request, context);
+      ledger.settleSearchCall(
+        sourcingCanaryRunSearchWorstCaseCredits,
+        outcome.metadata.creditsUsedMilli === null
+          ? null
+          : outcome.metadata.creditsUsedMilli / 1000,
+      );
+      return outcome;
+    },
+  });
+}
+
+const scanRequestedMatchCount = 25;
+const scanPageSize = 100;
+
+function todayUtc(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function invokeScanCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  chain: ChainState,
+  caseId: SourcingCanaryCaseId,
+): Promise<SourcingCanaryInvocation> {
+  const spec = chain.spec;
+  if (spec === undefined) return missingStateInvocation();
+  const ledger = createSourcingCanaryCreditLedger(
+    planOf(caseId).crustCreditLimit,
+  );
+  const search = ledgerGatedRunSearch(
+    await providers.runSearch(context.crustApiKey),
+    ledger,
+  );
+  const facts = await checklistTurnFacts(context, providers, chain, ledger);
+  const jobId = randomUUID();
+  const asOfDateUtc = todayUtc();
+  const run = createInMemoryScanRun({
+    creditCapMilli: sourcingCanaryScanCreditCap * 1000,
+    jobId,
+    pageSize: scanPageSize,
+    poolAsOfDate: asOfDateUtc,
+    requestedMatchCount: scanRequestedMatchCount,
+    runId: randomUUID(),
+    specJson: spec,
+  });
+  const clock = {
+    now: () => new Date(),
+    sleepUntil: async (instant: Date) => {
+      const wait = Math.max(0, instant.getTime() - Date.now());
+      await new Promise<void>((resolve) => setTimeout(resolve, wait));
+    },
+  };
+  const outcome = await runInMemoryScan(run, search, facts.ports, clock, jobId);
+  const snapshot = run.snapshot();
+  chain.scan = Object.freeze({ asOfDateUtc, rows: run.persistedRows() });
+  const completed = outcome.outcome === "completed";
+  return Object.freeze({
+    crustCreditsUsed:
+      (snapshot.peopleCreditsUsedMilli + snapshot.companyCreditsUsedMilli) /
+      1000,
+    errorCategory: completed ? null : "provider_failure",
+    matchCount: snapshot.matchCount,
+    model: null,
+    observations: Object.freeze({
+      ...emptySourcingCanaryObservations(),
+      bandHistogram: Object.freeze({
+        hidden: snapshot.hiddenCount,
+        match: snapshot.matchCount,
+        near_miss: snapshot.nearMissCount,
+      }),
+      companyCreditsUsed: snapshot.companyCreditsUsedMilli / 1000,
+      hiddenCount: snapshot.hiddenCount,
+      nearMissCount: snapshot.nearMissCount,
+      pageCount: snapshot.pageCount,
+      scannedCount: snapshot.scannedCount,
+      stopReason: completed ? outcome.stopReason : "failed",
+    }),
+    perRoundModelMs: Object.freeze([]),
+    perToolMs: Object.freeze([]),
+    schemaAccepted: completed,
+    semanticAccepted: completed,
+    tierHistogram: null,
+    toolCounts: Object.freeze({}),
+    usage: Object.freeze({
+      inputTokens: 0,
+      outputTokens: 0,
+      status: "reported" as const,
+      toolCalls: 0,
+    }),
+  });
+}
+
+/** Widens the first tenure requirement's allowance, the edit a recruiter
+ * makes when a near-miss is close enough to count. A spec with no tenure
+ * requirement is rescored unchanged: the zero-cost re-check is the point,
+ * not the edit. */
+function widenedForRescore(spec: SourcingChecklistSpec): SourcingChecklistSpec {
+  const target = spec.requirements.find(
+    (requirement) =>
+      requirement.rule.kind === "role_tenure_months" ||
+      requirement.rule.kind === "company_tenure_months" ||
+      requirement.rule.kind === "years_of_experience",
+  );
+  if (target === undefined) return spec;
+  const edited = setSourcingChecklistAllowance(spec, target.id, {
+    max: 24,
+    min: 12,
+  });
+  return edited.ok ? edited.spec : spec;
+}
+
+async function invokeRescoreCase(
+  chain: ChainState,
+): Promise<SourcingCanaryInvocation> {
+  const { scan, spec, store } = chain;
+  if (spec === undefined || scan === undefined || store === undefined) {
+    return missingStateInvocation();
+  }
+  // No provider is composed for a rescore at all. The one counter below is a
+  // guard that would read non-zero only if something reached for the network
+  // through the global `fetch` while it ran.
+  let providerCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((...arguments_: Parameters<typeof fetch>) => {
+    providerCalls += 1;
+    return originalFetch(...arguments_);
+  }) as typeof fetch;
+  const jobId = randomUUID();
+  const claimToken = randomUUID();
+  const rescore = createInMemoryRescore(scan.rows, claimToken);
+  let persisted = false;
+  try {
+    persisted = await runInMemoryRescore(
+      rescore,
+      { loadCompanyFacts: store.loadCompanyFacts },
+      jobId,
+      claimToken,
+      widenedForRescore(spec),
+      scan.asOfDateUtc,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  const bands = rescore.rescoredBands();
+  const errorCategory = persisted ? null : "provider_failure";
+  return Object.freeze({
+    crustCreditsUsed: 0,
+    errorCategory,
+    matchCount: bands["match"] ?? 0,
+    model: null,
+    observations: Object.freeze({
+      ...emptySourcingCanaryObservations(),
+      bandHistogram: bands,
+      hiddenCount: bands["hidden"] ?? 0,
+      nearMissCount: bands["near_miss"] ?? 0,
+      providerCalls,
+      scannedCount: scan.rows.length,
+    }),
+    perRoundModelMs: Object.freeze([]),
+    perToolMs: Object.freeze([]),
+    schemaAccepted: persisted,
+    semanticAccepted: persisted,
+    tierHistogram: null,
+    toolCounts: Object.freeze({}),
+    usage: Object.freeze({
+      inputTokens: 0,
+      outputTokens: 0,
+      status: "reported" as const,
+      toolCalls: 0,
+    }),
+  });
+}
+
+/** A hand-written judgement requirement, standing for the fuzzy condition no
+ * catalog field or company fact answers. Synthetic: it is asked of real scan
+ * survivors but names nobody. */
+const nycJudgementRequirementText =
+  "Has carried a quota in an outbound sales development role.";
+const nycJudgementRequirementLabel = "Carried a sales development quota";
+const nycJudgementRequirementId = "carried-a-quota";
+// Four batches of twenty-five: the token and attempt bounds the case is
+// reserved for.
+const judgementBatchRowCount = 25;
+const judgementMaximumSurvivors = 4 * judgementBatchRowCount;
+
+async function invokeNycJudgementCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  chain: ChainState,
+): Promise<SourcingCanaryInvocation> {
+  const { scan, spec, store } = chain;
+  if (spec === undefined || scan === undefined || store === undefined) {
+    return missingStateInvocation();
+  }
+  const judgementSpec = sourcingSearchSpecSchema.parse({
+    ...spec,
+    requirements: [
+      ...spec.requirements,
+      {
+        allowance: { max: null, min: null },
+        id: nycJudgementRequirementId,
+        label: nycJudgementRequirementLabel,
+        origin: "member",
+        rule: { kind: "judgement", text: nycJudgementRequirementText },
+      },
+    ],
+  });
+  if (!isSourcingChecklistSpec(judgementSpec)) {
+    return missingStateInvocation();
+  }
+
+  // Stage the code survivors exactly as the scan worker does for a version
+  // with a judgement criterion: everything the code checks did not hide is
+  // held for the judge, with the evidence the code produced.
+  const companyFacts = await store.loadCompanyFacts(
+    collectEmployerCompanyIds(scan.rows.map((entry) => entry.row)),
+  );
+  const evaluated = evaluateSourcingChecklist(
+    judgementSpec,
+    scan.rows.map((entry) => ({
+      profileJson: entry.row.profileJson,
+      providerRank: entry.row.providerRank,
+    })),
+    { asOfDateUtc: scan.asOfDateUtc, companyFacts },
+  );
+  const survivors: CanaryEvaluationEntry[] = [];
+  scan.rows.forEach((entry, index) => {
+    const result = evaluated[index];
+    if (result === undefined || result.band === "hidden") return;
+    survivors.push(
+      Object.freeze({
+        id: entry.id,
+        provisional: Object.freeze({
+          band: result.band,
+          evidence: result.checklistEvidence,
+          matchScore: result.matchScore,
+          signalScores: result.signalScores,
+        }),
+        row: entry.row,
+      }),
+    );
+  });
+  const judged = survivors.slice(0, judgementMaximumSurvivors);
+  const batches: (readonly CanaryEvaluationEntry[])[] = [];
+  for (let index = 0; index < judged.length; index += judgementBatchRowCount) {
+    batches.push(judged.slice(index, index + judgementBatchRowCount));
+  }
+
+  const criteria: SourcingJudgementBatchCriterion[] =
+    sourcingChecklistJudgementCriteria(judgementSpec).map((criterion) =>
+      Object.freeze({
+        requirementId:
+          criterion.role === "requirement" ? nycJudgementRequirementId : null,
+        role: criterion.role,
+        strategyCriterionId: randomUUID(),
+        text: criterion.text,
+        weight: criterion.weight ?? ("high" as const),
+      }),
+    );
+  const jobId = randomUUID();
+  const evaluationPort = createCanaryRunEvaluationPort(
+    jobId,
+    randomUUID(),
+    criteria,
+    batches,
+    context.profileJudgementPrompt,
+    { runKind: "checklist" },
+  );
+
+  const perRoundModelMs: number[] = [];
+  const judge = await providers.profileJudge(context.openAiApiKey, (ms) =>
+    perRoundModelMs.push(ms),
+  );
+
+  await Promise.all(
+    batches.map((_batch, batchIndex) =>
+      runSourcingJudgementBatchWithRetries(
+        evaluationPort,
+        judge,
+        jobId,
+        batchIndex,
+      ),
+    ),
+  );
+
+  const finalization =
+    await evaluationPort.finalizeSourcingRunEvaluation(jobId);
+  const bandHistogram: Record<string, number> = {};
+  const tierHistogram: Record<string, number> = {};
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let scoredCount = 0;
+  for (const settlement of evaluationPort.settlements()) {
+    inputTokens += settlement.inputTokenCount;
+    outputTokens += settlement.outputTokenCount;
+    for (const row of settlement.rows) {
+      scoredCount += 1;
+      if (row.kind === "checklist") {
+        bandHistogram[row.band] = (bandHistogram[row.band] ?? 0) + 1;
+        const tierKey = row.tier === null ? "hidden" : String(row.tier);
+        tierHistogram[tierKey] = (tierHistogram[tierKey] ?? 0) + 1;
+      }
+    }
+  }
+
+  const allJudged =
+    judged.length > 0 &&
+    judged.length === survivors.length &&
+    finalization.outcome === "completed" &&
+    finalization.scoredCount === judged.length;
+  const errorCategory =
+    finalization.outcome === "completed" ||
+    finalization.outcome === "failed" ||
+    judged.length === 0
+      ? null
+      : "provider_failure";
+  return Object.freeze({
+    crustCreditsUsed: 0,
+    errorCategory,
+    matchCount: scoredCount,
+    model: context.profileJudgementPrompt.model,
+    observations: Object.freeze({
+      ...emptySourcingCanaryObservations(),
+      bandHistogram: Object.freeze(bandHistogram),
+      scannedCount: scan.rows.length,
+    }),
+    perRoundModelMs: Object.freeze(perRoundModelMs),
+    perToolMs: Object.freeze([]),
+    schemaAccepted: allJudged,
+    semanticAccepted: allJudged,
+    tierHistogram: Object.freeze(tierHistogram),
+    toolCounts: Object.freeze({}),
+    usage: Object.freeze({
+      inputTokens,
+      outputTokens,
+      status: "reported" as const,
+      toolCalls: 0,
+    }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The cohort's own fixture content: the seven F4-F13 turn cases are lifted
+// from `packages/integrations/test/fixtures/sourcing-chat-evaluation.json`'s
+// reviewed cases so this canary's synthetic inputs are not invented fresh; the
+// two reference requests are the plan's own section 10 wording, verbatim.
 // ---------------------------------------------------------------------------
 
 const foundingAeMustHave: SourcingChatTurnSourceLine = Object.freeze({
@@ -825,10 +1693,16 @@ const foundingAeMustHave: SourcingChatTurnSourceLine = Object.freeze({
   text: "Founding sales experience closing enterprise deals.",
 });
 
-const turnFixtures: Record<
-  Exclude<SourcingCanaryCaseId, "run_100_with_judgement">,
-  TurnFixture
-> = {
+type LegacyTurnCaseId =
+  | "simple_turn"
+  | "vague_explore_values"
+  | "vague_find_companies"
+  | "vague_preview_people"
+  | "vague_resolve"
+  | "vague_web_search"
+  | "zero_result_repair";
+
+const turnFixtures: Record<LegacyTurnCaseId, TurnFixture> = {
   simple_turn: Object.freeze({
     companyName: "Warp",
     message: "senior engineers in NY",
@@ -873,12 +1747,87 @@ const turnFixtures: Record<
   }),
 };
 
-function createInvoker(
+const softwareEngineerBrainLine: SourcingChatTurnSourceLine = Object.freeze({
+  kind: "role_brain" as const,
+  ordinal: 0,
+  section: "must_have",
+  text: "Shipped production software at a product company.",
+});
+
+const sdrBrainLine: SourcingChatTurnSourceLine = Object.freeze({
+  kind: "role_brain" as const,
+  ordinal: 0,
+  section: "must_have",
+  text: "Outbound prospecting experience.",
+});
+
+/** Plan section 10.2, verbatim. */
+const sfEngineersFixture: TurnFixture = Object.freeze({
+  companyName: "Warp",
+  message:
+    "find me software engineers in SF who have worked at robinhood, palantir, or other high growth startups. They should have vested some equity at their current company but not stuck at the same company for too long.",
+  roleBrainItems: Object.freeze([softwareEngineerBrainLine]),
+  roleTitle: "Software Engineer",
+});
+
+/** Plan section 10.1, verbatim. */
+const nycSdrFixture: TurnFixture = Object.freeze({
+  companyName: "Warp",
+  message:
+    "SDRs who have worked at Ramp or other high growth startups based in NYC that have been at their current role for 1-2 years and have been promoted once.",
+  roleBrainItems: Object.freeze([sdrBrainLine]),
+  roleTitle: "Sales Development Representative",
+});
+
+export function createInvoker(
   context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders = systemSourcingCanaryProviders,
 ): (caseId: SourcingCanaryCaseId) => Promise<SourcingCanaryInvocation> {
+  // The in-memory state the dependent cases share, one chain per reference
+  // request. It lives only as long as this invoker, i.e. one execute run.
+  const chains: Record<ChainName, ChainState> = {
+    nyc: newChain(),
+    sf: newChain(),
+  };
   return async (caseId) => {
-    if (caseId === "run_100_with_judgement") return invokeRunCase(context);
-    return invokeTurnCase(context, turnFixtures[caseId]);
+    switch (caseId) {
+      case "run_100_with_judgement":
+        return invokeRunCase(context, providers);
+      case "sf_engineers_questions_turn":
+        return invokeQuestionsTurnCase(
+          context,
+          providers,
+          chains.sf,
+          sfEngineersFixture,
+          caseId,
+        );
+      case "sf_engineers_answered_turn":
+        return invokeAnsweredTurnCase(
+          context,
+          providers,
+          chains.sf,
+          sfEngineersFixture,
+          caseId,
+        );
+      case "sf_engineers_scan":
+        return invokeScanCase(context, providers, chains.sf, caseId);
+      case "sf_engineers_rescore":
+        return invokeRescoreCase(chains.sf);
+      case "nyc_sdr_turn":
+        return invokeNycTurnCase(
+          context,
+          providers,
+          chains.nyc,
+          nycSdrFixture,
+          caseId,
+        );
+      case "nyc_sdr_scan":
+        return invokeScanCase(context, providers, chains.nyc, caseId);
+      case "nyc_sdr_judgement":
+        return invokeNycJudgementCase(context, providers, chains.nyc);
+      default:
+        return invokeTurnCase(context, providers, turnFixtures[caseId], caseId);
+    }
   };
 }
 
@@ -887,9 +1836,18 @@ function createInvoker(
 export function sourcingCanarySyntheticInputs(): readonly string[] {
   return Object.freeze([
     foundingAeMustHave.text,
+    softwareEngineerBrainLine.text,
+    sdrBrainLine.text,
+    nycJudgementRequirementText,
+    nycJudgementRequirementLabel,
+    nycJudgementRequirementId,
     ...runCaseSpec.filters.flatMap((filter) => [...filter.values]),
     ...runCaseSpec.ranking.map((criterion) => criterion.text),
-    ...Object.values(turnFixtures).flatMap((fixture) => [
+    ...[
+      ...Object.values(turnFixtures),
+      sfEngineersFixture,
+      nycSdrFixture,
+    ].flatMap((fixture) => [
       fixture.companyName,
       fixture.message,
       fixture.roleTitle,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 
 import type { SourcingRunScoredRow } from "@provena/application";
+import type { SourcingSignalScores } from "@provena/contracts";
 
 import {
   sourcingCanaryCases,
@@ -9,6 +10,7 @@ import {
   type SourcingCanaryDependencies,
   type SourcingCanaryPreflight,
 } from "./sourcing-canary-core.js";
+import { passingInvocationFor } from "./sourcing-canary-test-support.js";
 import {
   createCanaryRunEvaluationPort,
   evidenceContents,
@@ -19,10 +21,10 @@ import {
 const judgementPrompt = {
   capability: "sourcing_profile_judgement" as const,
   id: "00000000-0000-4000-8000-000000000105",
-  model: "gpt-5.6-luna",
+  model: "gpt-6-sol",
   outputSchema: {},
   promptTemplate: "Stored synthetic prompt",
-  reasoningEffort: null,
+  reasoningEffort: "medium" as const,
   schemaHash: "schema-hash",
   templateHash: "template-hash",
   version: 1,
@@ -217,6 +219,101 @@ it("the offline judgement port fences stale claims and caps paid attempts at thr
   assert.equal(port.settlements().length, 3);
 });
 
+it("the offline judgement port claims a checklist run with the prompt row's own effort and each row's staged code evidence", async () => {
+  const jobId = "00000000-0000-4000-8000-000000000103";
+  const evidence = {
+    schemaVersion: 3 as const,
+    closeness: 1,
+    judgement: { state: "none" as const },
+    requirements: [],
+  };
+  const signalScores = {
+    schemaVersion: 1 as const,
+    criteria: [],
+    judgementPending: 0,
+    facts: {
+      tenure: { averageMonths: null, currentMonths: null, employers: 0 },
+      trajectory: { label: "unknown", promotions: 0, spanMonths: null },
+    },
+  } as unknown as SourcingSignalScores;
+  const port = createCanaryRunEvaluationPort(
+    jobId,
+    "00000000-0000-4000-8000-000000000104",
+    [
+      {
+        requirementId: "carried-a-quota",
+        role: "requirement",
+        strategyCriterionId: "00000000-0000-4000-8000-000000000106",
+        text: "Synthetic requirement",
+        weight: "high",
+      },
+    ],
+    [
+      [
+        {
+          id: "00000000-0000-4000-8000-000000000101",
+          provisional: {
+            band: "near_miss",
+            evidence,
+            matchScore: 61.5,
+            signalScores,
+          },
+          row: {
+            profileJson: { fullName: "Synthetic Person" },
+            signalScores: { schemaVersion: 1 },
+          } as unknown as SourcingRunScoredRow,
+        },
+      ],
+    ],
+    judgementPrompt,
+    { runKind: "checklist" },
+  );
+  const claim = await port.beginSourcingJudgementBatch({
+    batchIndex: 0,
+    jobId,
+  });
+  assert.equal(claim.outcome, "claimed");
+  if (claim.outcome !== "claimed") return;
+  assert.equal(claim.runKind, "checklist");
+  assert.equal(
+    claim.reasoningEffort,
+    "medium",
+    "the judge must send the prompt row's own effort, not fall back to low",
+  );
+  assert.equal(claim.model, "gpt-6-sol");
+  assert.equal(claim.rows[0]?.provisionalBand, "near_miss");
+  assert.equal(claim.rows[0]?.provisionalMatchScore, 61.5);
+  assert.deepEqual(claim.rows[0]?.codeChecklistEvidence, evidence);
+  assert.equal(claim.rows[0]?.signalScoresJson, signalScores);
+});
+
+it("a legacy judgement claim keeps a null staged evidence and the prompt row's effort", async () => {
+  const { port } = canaryEvaluationFixture();
+  const claim = await port.beginSourcingJudgementBatch({
+    batchIndex: 0,
+    jobId: "00000000-0000-4000-8000-000000000103",
+  });
+  assert.equal(claim.outcome, "claimed");
+  if (claim.outcome !== "claimed") return;
+  assert.equal(claim.runKind, "legacy");
+  assert.equal(claim.reasoningEffort, "medium");
+  assert.equal(claim.rows[0]?.codeChecklistEvidence, null);
+  assert.equal(claim.rows[0]?.provisionalBand, null);
+});
+
+it("the synthetic inputs include both reference requests and the judgement condition verbatim", () => {
+  const inputs = sourcingCanarySyntheticInputs();
+  assert(
+    inputs.some((input) =>
+      input.startsWith("find me software engineers in SF"),
+    ),
+  );
+  assert(
+    inputs.some((input) => input.startsWith("SDRs who have worked at Ramp")),
+  );
+  assert(inputs.some((input) => /carried a quota/iu.test(input)));
+});
+
 const commit = "c".repeat(40);
 const authorizedArguments = [
   "execute",
@@ -236,6 +333,7 @@ function readyPreflight(
     context: Object.freeze({}),
     crustCredentialVerified: true,
     openAiCredentialVerified: true,
+    pinnedModels: ["gpt-6-sol"],
     priorExecution: false,
     promptsVerified: true,
     targetVerified: true,
@@ -243,33 +341,9 @@ function readyPreflight(
   };
 }
 
-/** Satisfies `runSourcingCanary`'s own semantic check for `caseId`: a case
- * with a non-null `expectedTool` must show at least one call under that
- * exact tool name, or `toolExpectationMet` fails it. */
-function passingInvocation(caseId: SourcingCanaryCaseId) {
-  const plan = sourcingCanaryCases.find((candidate) => candidate.id === caseId);
-  const expectedTool = plan?.expectedTool ?? null;
-  return Object.freeze({
-    crustCreditsUsed: 0,
-    errorCategory: null,
-    matchCount: null,
-    perRoundModelMs: Object.freeze([100]),
-    perToolMs: Object.freeze([]),
-    schemaAccepted: true,
-    semanticAccepted: true,
-    tierHistogram: null,
-    toolCounts:
-      expectedTool === null
-        ? Object.freeze({})
-        : Object.freeze({ [expectedTool]: 1 }),
-    usage: Object.freeze({
-      inputTokens: 10,
-      outputTokens: 5,
-      status: "reported" as const,
-      toolCalls: expectedTool === null ? 0 : 1,
-    }),
-  });
-}
+/** Satisfies `runSourcingCanary`'s own semantic check for `caseId`: its
+ * expected tool, its acceptance criteria and its pinned bounds. */
+const passingInvocation = passingInvocationFor;
 
 it("rejects an unrecognized mode without touching preflight", async (context) => {
   context.mock.method(console, "error", () => undefined);
@@ -340,7 +414,7 @@ it("preview never calls preflight or the invoker, even with dependencies wired f
   assert.equal(invokerCalls, 0);
 });
 
-it("drives every case in the fixed eight-case order and passes when each one does", async (context) => {
+it("drives every case in the fixed fifteen-case order and passes when each one does", async (context) => {
   context.mock.method(console, "log", () => undefined);
   const caseIds: SourcingCanaryCaseId[] = [];
   const dependencies: SourcingCanaryDependencies = {
