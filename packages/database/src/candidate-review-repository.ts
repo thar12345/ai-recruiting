@@ -298,6 +298,9 @@ const decisionRefusals = new Set([
   "role_inactive",
   "role_brain_not_approved",
   "run_not_finished",
+  // S5a (PRO-303): approve/reject/skip_reviewed_candidate refuse this once
+  // the run has a completed child in its lineage.
+  "run_superseded",
   "evidence_conflict",
   "state_conflict",
   "ineligible",

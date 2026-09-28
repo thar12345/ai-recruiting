@@ -264,6 +264,11 @@ export type ApproveReviewedCandidateOutcome =
         | "role_inactive"
         | "role_brain_not_approved"
         | "run_not_finished"
+        /** S5a (PRO-303): the named run has a completed child in its
+         * lineage, so a stale review tab cannot decide on a superseded
+         * row -- the lineage tip carries every decision this run's own
+         * carried rows already had. */
+        | "run_superseded"
         | "evidence_conflict"
         | "state_conflict"
         | "ineligible"
