@@ -39,6 +39,7 @@ const requestCommand: RequestSourcingRunCommand = Object.freeze({
   batchSize: 300,
   correlationId: ids.correlation,
   idempotencyKey: ids.idempotency,
+  poolAsOfDateUtc: "2026-09-28",
   providerQuery: { filters: {} },
   roleId: ids.role,
   versionId: ids.version,
@@ -712,6 +713,7 @@ describe("claimSourcingScanPage", () => {
         roleId: ids.role,
         runId: ids.run,
         specJson: { kind: "checklist" },
+        poolAsOfDate: null,
         stopReason: null,
       },
     ]);
@@ -739,6 +741,7 @@ describe("claimSourcingScanPage", () => {
         roleId: null,
         runId: ids.run,
         specJson: null,
+        poolAsOfDate: null,
         stopReason: null,
       },
     ]);
@@ -765,6 +768,7 @@ describe("claimSourcingScanPage", () => {
         roleId: null,
         runId: ids.run,
         specJson: null,
+        poolAsOfDate: null,
         stopReason: "target_reached",
       },
     ]);
@@ -794,6 +798,7 @@ describe("claimSourcingScanPage", () => {
         roleId: null,
         runId: null,
         specJson: null,
+        poolAsOfDate: null,
         stopReason: null,
       },
     ]);

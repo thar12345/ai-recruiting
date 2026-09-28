@@ -44,6 +44,7 @@ import type {
   SourcingWorkspacePort,
   RoleSourcingActivationPort,
   SourcingChatTurnPort,
+  SourcingChecklistRescorePort,
   SourcingRunPort,
   SourcingRunScanPort,
   SourcingRunEvaluationPort,
@@ -334,6 +335,7 @@ export interface Database
     SourcingWorkspacePort,
     RoleSourcingActivationPort,
     SourcingChatTurnPort,
+    SourcingChecklistRescorePort,
     SourcingRunPort,
     SourcingRunScanPort,
     CompanyFactsMaintenanceStore,
@@ -3145,6 +3147,16 @@ export function createDatabase(
       }
       return sourcingWorkspace.saveSourcingStrategyEdit(...arguments_);
     },
+    saveSourcingChecklistTuning: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["saveSourcingChecklistTuning"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.saveSourcingChecklistTuning(...arguments_);
+    },
     setSourcingStrategyApproval: async (
       ...arguments_: Parameters<
         SourcingWorkspacePort["setSourcingStrategyApproval"]
@@ -3354,6 +3366,56 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.deadLetterSourcingScan(...arguments_);
+    },
+    claimSourcingChecklistRescore: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["claimSourcingChecklistRescore"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.claimSourcingChecklistRescore(...arguments_);
+    },
+    loadSourcingChecklistRescoreBatch: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["loadSourcingChecklistRescoreBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.loadSourcingChecklistRescoreBatch(...arguments_);
+    },
+    persistSourcingChecklistRescoreChunk: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["persistSourcingChecklistRescoreChunk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.persistSourcingChecklistRescoreChunk(...arguments_);
+    },
+    completeSourcingChecklistRescore: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["completeSourcingChecklistRescore"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.completeSourcingChecklistRescore(...arguments_);
+    },
+    deadLetterSourcingChecklistRescore: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["deadLetterSourcingChecklistRescore"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.deadLetterSourcingChecklistRescore(...arguments_);
     },
     loadCompanyFacts: async (
       ...arguments_: Parameters<

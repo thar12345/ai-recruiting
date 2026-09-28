@@ -95,10 +95,18 @@ describe("schema compatibility", () => {
     // to the prompt row alone, but every S4 door's schema_version literal
     // moved 4 -> 5 in the same part-1 migration, so both runtime floors and
     // the checked head all raise to the combined head.
-    expect(MAX_SCHEMA_REVISION).toBe("20260928010000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260928010000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260928010000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260928010000");
+    //
+    // S5a (PRO-303) drops and recreates `claim_sourcing_run_page` (a new
+    // `pool_as_of_date` output column) and `load_sourcing_workspace` (the
+    // lineage/find-more projection), and adds the checked 13-arg
+    // `request_sourcing_run` overload the web repository adapter now always
+    // calls. All three doors are called by both runtimes (the web action
+    // requests a run and reads the workspace; the worker claims scan pages),
+    // so both floors and the checked head raise to the combined head.
+    expect(MAX_SCHEMA_REVISION).toBe("20260929000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260929000000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260929000000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260929000000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
