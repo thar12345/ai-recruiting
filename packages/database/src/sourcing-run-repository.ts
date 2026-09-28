@@ -1666,7 +1666,7 @@ export function createSourcingRunRepository(
             spec_json as "specJson", claim_token as "claimToken",
             lease_expires_at as "leaseExpiresAt", stop_reason as "stopReason",
             next_eligible_at as "nextEligibleAt",
-            pool_as_of_date as "poolAsOfDate"
+            pool_as_of_date::pg_catalog.text as "poolAsOfDate"
           from private.claim_sourcing_run_page(
             ${canonicalJobId}::pg_catalog.uuid,
             ${pageOrdinal}::pg_catalog.int4
@@ -1798,7 +1798,7 @@ export function createSourcingRunRepository(
           select outcome, claim_token as "claimToken", run_id as "runId",
             parent_run_id as "parentRunId", role_id as "roleId",
             company_id as "companyId", spec_json as "specJson",
-            batch_count as "batchCount", pool_as_of_date as "poolAsOfDate"
+            batch_count as "batchCount", pool_as_of_date::pg_catalog.text as "poolAsOfDate"
           from private.claim_sourcing_rescore(${canonicalJobId}::pg_catalog.uuid)
         `;
         return mapChecklistRescoreClaim(rows);
