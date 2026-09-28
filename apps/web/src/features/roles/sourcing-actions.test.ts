@@ -49,6 +49,7 @@ vi.mock("@/server/a2-outbox-wake", () => ({
 
 import {
   activateRoleForSourcingAction,
+  answerSourcingChatQuestionsAction,
   removeSourcingStrategyFilterAction,
   runSourcingSearchAction,
   requestSourcingRunRescoreAction,
@@ -60,6 +61,7 @@ import {
   idleSourcingActionState,
   idleSourcingApprovalActionState,
   idleSourcingChatActionState,
+  idleSourcingChatAnswerActionState,
   idleSourcingRunActionState,
   idleSourcingRescoreActionState,
 } from "./sourcing-action-state";
@@ -537,6 +539,137 @@ describe("sendSourcingMessageAction", () => {
   });
 });
 
+const questionTurnId = "00000000-0000-4000-8000-000000000706";
+
+function answerQuestionsForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    answers: JSON.stringify([{ optionId: "5-plus", questionId: "team-size" }]),
+    idempotencyKey,
+    questionTurnId,
+    roleId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+describe("answerSourcingChatQuestionsAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("resolves the answers and requests the next turn", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      aiRunId,
+      companyId: "00000000-0000-4000-8000-000000000705",
+      jobId,
+      outboxEventId,
+      outcome: "created",
+      roleId,
+      strategyId: null,
+      turnId,
+      wasReplayed: false,
+    });
+
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm(),
+    );
+
+    expect(result).toEqual({ status: "sent" });
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        answers: [{ optionId: "5-plus", questionId: "team-size" }],
+        idempotencyKey,
+        message: "",
+        questionTurnId,
+        roleId,
+      }),
+    );
+    expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
+      expect.objectContaining({ outboxEventId }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports answers-invalid on malformed JSON", async () => {
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm({ answers: "not json" }),
+    );
+    expect(result).toEqual({ code: "answers-invalid", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports answers-invalid on a shape the schema refuses", async () => {
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm({ answers: JSON.stringify([{ optionId: "x" }]) }),
+    );
+    expect(result).toEqual({ code: "answers-invalid", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports invalid-request on an unexpected extra field", async () => {
+    const form = answerQuestionsForm();
+    form.set("extra", "value");
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.requestSourcingChatTurn.mockRejectedValue(new Error("boom"));
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm(),
+    );
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+    await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm(),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it.each([
+    ["turn_in_flight", "turn-in-flight"],
+    ["idempotency_conflict", "turn-in-flight"],
+    ["invalid_request", "turn-in-flight"],
+    ["role_brain_not_approved", "role-brain-not-approved"],
+    ["role_locked", "role-locked"],
+    ["role_not_found", "not-found"],
+    ["prompt_unavailable", "unavailable"],
+    ["question_turn_stale", "question-turn-stale"],
+    ["answers_invalid", "answers-invalid"],
+  ] as const)("maps the request outcome %s to %s", async (outcome, code) => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({ outcome });
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm(),
+    );
+    expect(result).toEqual({ code, status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+});
+
 function approveForm(
   overrides: Readonly<Record<string, string>> = {},
 ): FormData {
@@ -698,6 +831,96 @@ function createdRun(
   };
 }
 
+// S4 (PRO-304). A minimal but real checklist spec: `compileSourcingSearch`
+// (never mocked in this file) must accept it so `runSourcingSearchAction`'s
+// own credit-cap re-projection exercises the real compiler and the real
+// `projectSourcingChecklistScan`, not a stand-in.
+const checklistSpec = Object.freeze({
+  definitions: Object.freeze([]),
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  kind: "checklist",
+  notes: Object.freeze({
+    answers: Object.freeze([]),
+    assumptions: Object.freeze([]),
+  }),
+  ranking: Object.freeze([]),
+  requirements: Object.freeze([
+    Object.freeze({
+      allowance: Object.freeze({ max: null, min: null }),
+      id: "worked-at-ramp",
+      label: "Worked at Ramp",
+      origin: "agent",
+      rule: Object.freeze({
+        companyIds: Object.freeze([1]),
+        kind: "employer",
+        quantifier: "any",
+        values: Object.freeze(["Ramp"]),
+      }),
+    }),
+  ]),
+  schemaVersion: 1,
+  sort: "stable",
+});
+
+function estimateFixture(
+  overrides: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  return {
+    companyCreditsMilli: 0,
+    companyFacts: Object.freeze({
+      cached: 0,
+      fetched: 0,
+      needed: 0,
+      unfetched: 0,
+    }),
+    matchCount: 50,
+    nearMissCount: 0,
+    peopleCreditsMilli: 3000,
+    projection: null,
+    requirementPassCounts: Object.freeze([]),
+    sampleSize: 100,
+    scannedCount: 100,
+    totalCount: 18_500,
+    totalCountRelation: null,
+    ...overrides,
+  };
+}
+
+function checklistWorkspace(overrides: Readonly<Record<string, unknown>> = {}) {
+  return Object.freeze({
+    ...loadedWorkspace(),
+    currentVersion: Object.freeze({
+      ...loadedWorkspace().currentVersion,
+      spec: checklistSpec,
+    }),
+    ...overrides,
+  });
+}
+
+function checklistRunForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    idempotencyKey,
+    requestedMatchCount: "200",
+    roleId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
 describe("runSourcingSearchAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -830,6 +1053,96 @@ describe("runSourcingSearchAction", () => {
       `/roles/${roleId}/sourcing`,
     );
     expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  // S4 (PRO-304). The credit-cap re-projection is checklist-only and reads
+  // `workspace.snapshot.latestEstimate`, never a posted figure.
+  describe("the checklist credit-cap acknowledgement", () => {
+    it("requests the run directly when the re-projection stays under the cap", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({ matchCount: 50, sampleSize: 100 }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "25" }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({ requestedMatchCount: 25 }),
+      );
+    });
+
+    it("proceeds without an estimate to project a cap from at all", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({ latestEstimate: null }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm(),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalled();
+    });
+
+    it("refuses credit-cap-acknowledgement-required when the re-projection exceeds the cap and nothing acknowledged it", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          // matchesPer100 = 2 -> 200 requested matches project 100 pages,
+          // capped at the S2 page cap of 10: 10 * (3,000 + 100) = 31,000
+          // milli-credits, over the 30,000 default cap.
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 100,
+            matchCount: 2,
+            sampleSize: 100,
+          }),
+        }),
+      );
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "200" }),
+      );
+
+      expect(result).toEqual({
+        code: "credit-cap-acknowledgement-required",
+        status: "error",
+      });
+      expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
+    });
+
+    it("proceeds once the acknowledgement is posted", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 100,
+            matchCount: 2,
+            sampleSize: 100,
+          }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({
+          acknowledgeCreditCap: "1",
+          requestedMatchCount: "200",
+        }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({ requestedMatchCount: 200 }),
+      );
+    });
   });
 });
 

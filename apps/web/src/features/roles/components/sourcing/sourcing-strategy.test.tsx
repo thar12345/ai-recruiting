@@ -36,6 +36,7 @@ const view: SourcingWorkspaceView = Object.freeze({
     Object.freeze({
       chips: Object.freeze([
         Object.freeze({
+          derived: false,
           displayGroup: "currentTitle" as const,
           field: "current_title" as const,
           format: "value" as const,
@@ -43,6 +44,7 @@ const view: SourcingWorkspaceView = Object.freeze({
           max: null,
           min: null,
           mode: "include" as const,
+          origin: null,
           radiusKm: null,
           value: "Founding Account Executive",
         }),
@@ -52,6 +54,7 @@ const view: SourcingWorkspaceView = Object.freeze({
   ]),
   hasActiveTurn: false,
   hasStrategy: true,
+  latestEstimate: null,
   latestRun: null,
   lockVersion: "1",
   ranking: Object.freeze([]),

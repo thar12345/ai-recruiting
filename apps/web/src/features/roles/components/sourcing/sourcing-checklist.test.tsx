@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { SourcingActionState } from "@/features/roles/sourcing-action-state";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
@@ -75,6 +75,7 @@ const view: SourcingWorkspaceView = Object.freeze({
     Object.freeze({
       chips: Object.freeze([
         Object.freeze({
+          derived: false,
           displayGroup: "currentTitle" as const,
           field: "current_title" as const,
           format: "value" as const,
@@ -82,6 +83,7 @@ const view: SourcingWorkspaceView = Object.freeze({
           max: null,
           min: null,
           mode: "include" as const,
+          origin: null,
           radiusKm: null,
           value: "Account Executive",
         }),
@@ -91,6 +93,7 @@ const view: SourcingWorkspaceView = Object.freeze({
   ]),
   hasActiveTurn: false,
   hasStrategy: true,
+  latestEstimate: null,
   latestRun: null,
   lockVersion: "1",
   ranking: Object.freeze([
@@ -144,6 +147,160 @@ describe("SourcingChecklist", () => {
     expect(screen.getByText("Assumed")).toBeInTheDocument();
     // "agent" (the default, unflagged origin) shows no badge at all.
     expect(screen.queryByText("You chose")).toBeNull();
+  });
+
+  it("names an assumed pool chip's own origin (S4, PRO-304)", () => {
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          filterGroups: Object.freeze([
+            Object.freeze({
+              chips: Object.freeze([
+                Object.freeze({
+                  derived: false,
+                  displayGroup: "currentTitle" as const,
+                  field: "current_title" as const,
+                  format: "value" as const,
+                  key: "current_title|include|Account Executive",
+                  max: null,
+                  min: null,
+                  mode: "include" as const,
+                  origin: "assumed" as const,
+                  radiusKm: null,
+                  value: "Account Executive",
+                }),
+              ]),
+              group: "currentTitle" as const,
+            }),
+          ]),
+        }}
+      />,
+    );
+    expect(screen.getByText("Account Executive")).toBeInTheDocument();
+    // The base `view` fixture's own "assumed" requirement already renders
+    // one "Assumed" badge; this asserts the pool chip renders a second.
+    expect(screen.getAllByText("Assumed")).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: "Remove Account Executive" }),
+    ).toBeInTheDocument();
+  });
+
+  it("names a chosen pool chip's own origin (S4, PRO-304)", () => {
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          filterGroups: Object.freeze([
+            Object.freeze({
+              chips: Object.freeze([
+                Object.freeze({
+                  derived: false,
+                  displayGroup: "currentTitle" as const,
+                  field: "current_title" as const,
+                  format: "value" as const,
+                  key: "current_title|include|Account Executive",
+                  max: null,
+                  min: null,
+                  mode: "include" as const,
+                  origin: "chosen" as const,
+                  radiusKm: null,
+                  value: "Account Executive",
+                }),
+              ]),
+              group: "currentTitle" as const,
+            }),
+          ]),
+        }}
+      />,
+    );
+    expect(screen.getByText("You chose")).toBeInTheDocument();
+  });
+
+  it("shows a derived pool chip's Safe narrowing badge, computed text, and no remove control (S4, PRO-304)", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-27T00:00:00.000Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          filterGroups: Object.freeze([
+            Object.freeze({
+              chips: Object.freeze([
+                Object.freeze({
+                  derived: true,
+                  displayGroup: "experience" as const,
+                  field: "current_role_tenure_months" as const,
+                  format: "months" as const,
+                  key: "current_role_tenure_months|include|",
+                  max: 60,
+                  min: null,
+                  mode: "include" as const,
+                  origin: null,
+                  radiusKm: null,
+                  value: null,
+                }),
+              ]),
+              group: "experience" as const,
+            }),
+          ]),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Current role started after Sep 2021"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Safe narrowing")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "Remove Current role started after Sep 2021",
+      }),
+    ).toBeNull();
+  });
+
+  it("shows a min-only derived pool chip's before-date text (S4, PRO-304)", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-27T00:00:00.000Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          filterGroups: Object.freeze([
+            Object.freeze({
+              chips: Object.freeze([
+                Object.freeze({
+                  derived: true,
+                  displayGroup: "experience" as const,
+                  field: "current_role_tenure_months" as const,
+                  format: "months" as const,
+                  key: "current_role_tenure_months|include|",
+                  max: null,
+                  min: 6,
+                  mode: "include" as const,
+                  origin: null,
+                  radiusKm: null,
+                  value: null,
+                }),
+              ]),
+              group: "experience" as const,
+            }),
+          ]),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Current role started before Mar 2026"),
+    ).toBeInTheDocument();
   });
 
   it("posts a requirement chip key when its remove button is pressed", async () => {

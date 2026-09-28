@@ -68,6 +68,7 @@ const baseView: SourcingWorkspaceView = Object.freeze({
   hasActiveTurn: false,
   hasStrategy: true,
   isChecklist: false,
+  latestEstimate: null,
   latestRun: null,
   lockVersion: "1",
   ranking: Object.freeze([]),
@@ -946,5 +947,138 @@ describe("SourcingControls Run", () => {
         "Scanned 100 · 5 matches, 0 near misses · credits unknown · stopped: the provider's pool was exhausted",
       ),
     ).toBeInTheDocument();
+  });
+
+  // S4 (PRO-304). matchCount 2 / sampleSize 100 -> a 2% rate; projected for
+  // the default 50 "Matches to find": pages = ceil(50 / 2) = 25, capped at
+  // the S2 page cap of 10 -> creditsMilli = 10 * (3,000 + 100) = 31,000
+  // (31 credits), over the fixed 30-credit cap.
+  const overCapEstimate = Object.freeze({
+    companyCreditsMilli: 100,
+    companyFacts: Object.freeze({
+      cached: 0,
+      fetched: 0,
+      needed: 0,
+      unfetched: 0,
+    }),
+    matchCount: 2,
+    nearMissCount: 1,
+    peopleCreditsMilli: 3000,
+    projection: null,
+    requirementPassCounts: Object.freeze([]),
+    sampleSize: 100,
+    scannedCount: 100,
+    totalCount: 18_500,
+    totalCountRelation: null,
+  });
+
+  // matchCount 50 / sampleSize 100 -> a 50% rate; projected for 50 matches:
+  // pages = ceil(50 / 50) = 1 -> creditsMilli = 1 * 3,000, comfortably under
+  // the cap.
+  const underCapEstimate = Object.freeze({
+    ...overCapEstimate,
+    companyCreditsMilli: 0,
+    matchCount: 50,
+    nearMissCount: 20,
+  });
+
+  it("shows the Run card's own estimate line, re-projected for the selected count", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestEstimate: underCapEstimate,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "~18,500 in pool · 50% of a 100-person sample passed · about 3 credits for 50 matches",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the credit-cap confirmation instead of submitting when the projection exceeds the cap", async () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestEstimate: overCapEstimate,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(runSourcingSearchAction).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("This search may hit the credit cap"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Based on the last estimate, finding 50 matches would use about 31 credits — more than the 30-credit cap. The search will likely stop early once it reaches the cap.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run anyway" }));
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
+    const [, formData] = runSourcingSearchAction.mock.calls[0]!;
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("requestedMatchCount")).toBe("50");
+    expect(formData.get("acknowledgeCreditCap")).toBe("1");
+  });
+
+  it("closes the credit-cap confirmation and returns focus on Cancel", async () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestEstimate: overCapEstimate,
+        }}
+      />,
+    );
+    const runButton = screen.getByRole("button", { name: "Run" });
+    fireEvent.click(runButton);
+    expect(
+      screen.getByText("This search may hit the credit cap"),
+    ).toBeInTheDocument();
+
+    // The dialog's icon close button also carries the "Cancel" accessible
+    // name (`closeLabel`); the visible text button is the footer's own.
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0]!);
+    expect(
+      screen.queryByText("This search may hit the credit cap"),
+    ).not.toBeInTheDocument();
+    expect(runSourcingSearchAction).not.toHaveBeenCalled();
+    await waitFor(() => expect(runButton).toHaveFocus());
+  });
+
+  it("submits directly, without the confirmation, when the projection stays under the cap", async () => {
+    runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestEstimate: underCapEstimate,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(
+      screen.queryByText("This search may hit the credit cap"),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
+    const [, formData] = runSourcingSearchAction.mock.calls[0]!;
+    expect(formData.get("acknowledgeCreditCap")).toBeNull();
   });
 });

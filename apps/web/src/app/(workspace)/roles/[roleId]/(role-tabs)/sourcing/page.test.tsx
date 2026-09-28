@@ -49,6 +49,7 @@ const readySourcing = {
     hasActiveTurn: false,
     hasStrategy: false,
     isChecklist: false,
+    latestEstimate: null,
     latestRun: null,
     lockVersion: null,
     ranking: [],
