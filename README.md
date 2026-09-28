@@ -1503,9 +1503,9 @@ checklist pool chips, and a credit-cap confirmation dialog Run opens before a
 re-projection that would exceed the fixed 30-credit cap. See `AGENTS.md`'s own
 Sourcing section for the full detail.
 
-A completed checklist scan's backend can now be continued for more matches or
-re-checked at no cost after a rule edit (S5a, PRO-303: backend only, no
-Sourcing tab UI yet). Both share one lineage on `app.sourcing_runs`
+A completed checklist scan can now be continued for more matches or
+re-checked at no cost after a rule edit (S5a/S5b, PRO-303), backend and
+Sourcing tab UI both live. Both share one lineage on `app.sourcing_runs`
 (`parent_run_id`, `lineage_kind`, `lineage_root_run_id`, `pool_as_of_date`,
 carried counts) and a `carried_from_result_id` column on
 `app.sourcing_run_results`; `source` stays `crust_search` throughout, so no
@@ -1523,7 +1523,18 @@ checklist lineage, requests a rescore in the same transaction; the new
 `rescore-sourcing-run-v1` worker (`retries: 3`, database-only) re-checks the
 lineage's own carried rows from their stored profile snapshots and the S3
 company-facts cache through the existing `evaluateSourcingChecklist`, never
-the provider. See `AGENTS.md`'s own Sourcing section for the full detail.
+the provider. The Run card's own form gained a sibling "Find N more" form --
+the same match-count selector and credit-cap dialog Run itself uses -- shown
+once the newest checklist run has completed, plus lineage-aware status lines
+for a rescore ("Re-checked N people: M still match · 0 credits") and a
+completed continuation ("Found N more people scanned · M matches … in all").
+The Checklist card's inline allowance stepper (a new `number-field.tsx`
+base-nova primitive) and preference weight `Select` post through one
+`kind`-discriminated `saveSourcingChecklistTuningAction`, which also folds in
+S3-2's definition-edit action; `approve/reject/skip_reviewed_candidate`'s
+`run_superseded` refusal is now named distinctly on the review screen too,
+with a link back to Sourcing. See `AGENTS.md`'s own Sourcing section for the
+full detail.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

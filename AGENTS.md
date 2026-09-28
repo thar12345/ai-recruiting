@@ -2306,7 +2306,12 @@ child's own evaluation. `private.load_unfinished_candidate_review_runs` lists
 only lineage tips (a run with no completed child), so a lineage appears once
 per Role, and `approve/reject/skip_reviewed_candidate` all refuse
 `run_superseded` once their run has a completed child, so a stale tab cannot
-decide on a superseded row.
+decide on a superseded row. S5b (PRO-303) carries that refusal through the web
+layer too -- `CandidateReviewPort`'s outcome union, the database repository's
+own refusal allow-list, and the three review Server Actions all widened to
+name it distinctly ("This run has newer results") with a link back to
+Sourcing, where the superseded run no longer appears on the unfinished-review
+list.
 
 A tuning edit -- an allowance, a preference weight or a company-fact
 definition -- can request a zero-cost rescore of the Role's newest completed
@@ -2379,8 +2384,62 @@ runs one `rescore-batch-${i}` step per batch, then `complete-rescore`;
 `retries: 3` is safe because every step is database-only, and `onFailure`
 dead-letters through the same busy-wait-the-lease pattern
 `execute-sourcing-scan-v1` already established. Nothing here calls a
-provider, and the Sourcing tab does not yet render Find N more or a tuning
-save's own rescore progress -- both are S5b.
+provider.
+
+The Sourcing tab now renders both (S5b, PRO-303). The Run card's own form
+gained a sibling "Find N more" form -- the same 25/50/100/200 selector and
+credit-cap `Dialog` Run's own uses, posting the new `findMoreSourcingMatches
+Action` -- shown once the Role's newest checklist run has completed: enabled
+when its own `findMore.available` reads true, or naming the reason
+(`not_completed | pool_exhausted | no_cursor | not_approved |
+pool_changed_possible`) otherwise. That action re-reads the workspace,
+compiles the current spec at the lineage's own pinned
+`lineageScanPoolAsOfDate` (never today's date, unlike a fresh root run) and
+applies the same credit-cap acknowledgement `runSourcingSearchAction` does;
+`SourcingRunActionState` widened with `continuation-unavailable`/
+`pool-changed` so both actions share one error vocabulary, even though only
+Find N more can actually reach the two new codes. The Run card's own status
+line now branches on `latestRun.lineageKind`: a `rescore` (never paged) reads
+its own copy -- "Re-checking… N people checked so far", then "Re-checked N
+people: M still match, K near-misses · 0 credits" plus a not-re-checked note
+when that count is above zero -- and a completed `continuation` names what it
+actually added ("Found N more people scanned · M matches and K near-misses in
+all · stopped: …") using its own `scannedCount` (new pages only, since carried
+rows never touch `sourcing_run_pages`) beside the lineage-wide `matchCount`/
+`nearMissCount` a continuation's own row count already carries.
+
+The Checklist card's `saveSourcingChecklistTuningAction` folds S3-2's
+`saveSourcingDefinitionAction` in: one strict, `kind`-discriminated Server
+Action (`allowance | weight | definition`) posts to
+`saveSourcingChecklistTuning`, and a new `SourcingChecklistTuningActionState`
+names whether the save also triggered a rescore ("Version N saved" versus
+"Version N saved · re-checking scanned people"). Each numeric requirement
+gets an inline allowance stepper -- the new `apps/web/src/components/ui/
+number-field.tsx` base-nova primitive over `@base-ui/react/number-field`,
+following `radio-group.tsx`'s own precedent -- editing both `min`/`max` for a
+"months" unit requirement or `min` alone (growth-tolerance points) for a
+definition-referencing one, since the schema refuses a non-null `max` there.
+Each preference gets an inline weight `Select`. Both editors render a plain
+`<div>`, not a nested `<form>`: they sit inside the Requirements/Preferences
+sections' own pre-existing chip-removal `<form>`s, and HTML forbids nesting
+one `<form>` inside another -- their Save button calls the `useActionState`
+dispatch directly with a hand-built `FormData` instead. `DefinitionRow` now
+posts through the same tuning action, in its own section below both forms
+exactly as it already did.
+
+`apps/web/e2e/sourcing-lineage.spec.ts` is the browser proof: settling a
+parent scan's page at the fixed 100-row page size with a real (non-null)
+provider cursor token, then pressing the real Find N more button and
+settling the child's own page, shows the combined Match count and the
+continuation's own status line, and the parent's earlier Approve decision
+never re-enters the lineage tip's own review queue; a real allowance-stepper
+edit re-checks the run's own people through the real worker-only claim/load/
+persist/complete rescore doors (`settleSourcingRescore` in
+`sourcing-fixture.ts`, mirroring `settleSourcingScanPage`) and shows "still
+match … 0 credits" with no provider or company-facts call. `settleSourcing
+ScanPage` gained an optional trailing `cursorOut` parameter (default `null`,
+every earlier caller unchanged) because `findMore.available` needs a real,
+non-null provider cursor token and not only a `more_available` state.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
