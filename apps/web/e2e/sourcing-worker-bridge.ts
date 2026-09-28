@@ -139,11 +139,25 @@ export function runSourcingWorkerBridge(
   });
 }
 
+/**
+ * S6 (PRO-305). How the fake judge answers the evaluation job: "failed" is a
+ * permanent refusal (every row falls back to its provisional code band as
+ * "not fully scored"); `verdicts` overrides the default split (`p1` "not",
+ * every other batch ref "met") per batch ref, for every criterion.
+ */
+export type SourcingEvaluationOptions = Readonly<{
+  judgement?: "failed" | "succeeded";
+  verdicts?: Readonly<
+    Record<string, "met" | "not" | "not_enough_evidence" | "partly">
+  >;
+}>;
+
 /** Dispatch the exact UI-created successor evaluation job; no search port is built. */
 export function runSourcingScoringRepairBridge(
   roleId: string,
   runId: string,
   evaluationJobId: string,
+  options: SourcingEvaluationOptions = {},
 ): Promise<SourcingScoringRepairSettlement> {
   return new Promise((resolve, reject) => {
     const fixturePath = path.resolve(
@@ -203,6 +217,13 @@ export function runSourcingScoringRepairBridge(
         ),
       );
     });
-    child.send({ evaluationJobId, kind: "repair", roleId, runId });
+    child.send({
+      evaluationJobId,
+      judgement: options.judgement ?? "succeeded",
+      kind: "repair",
+      roleId,
+      runId,
+      verdicts: options.verdicts ?? null,
+    });
   });
 }

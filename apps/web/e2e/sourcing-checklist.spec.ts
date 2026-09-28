@@ -7,10 +7,13 @@ import { test } from "./authenticated-test";
 import {
   createSourcingFixture,
   readCandidacyExistsByFullName,
+  readSourcingResultEligibilityByFullName,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
+  settleSourcingRunEvaluation,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
+import type { SourcingEvaluationOptions } from "./sourcing-worker-bridge";
 
 const sourcing = englishMessages.Product.Role.sourcing;
 
@@ -925,6 +928,412 @@ test.describe("origin and safe-narrowing pool chips in dark mode (S4, PRO-304)",
     await expectNoAccessibilityViolations({
       attachmentName:
         "sourcing-checklist-origin-narrowing-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+/**
+ * S6 (PRO-305). "Tenure 12-24 months in the current role" (code) plus
+ * "has worked on payments infrastructure" as an AI-judged requirement and
+ * "mentors other engineers" as an AI-judged preference. Every fixture row
+ * below passes the code requirement, so each survivor is staged
+ * `awaiting_judgement` -- no Candidacy -- until the real evaluation worker,
+ * driven by the fake judge, resolves it.
+ */
+const judgementSpec = Object.freeze({
+  ...checklistSpec,
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "judgement" as const,
+      max: null,
+      min: null,
+      signal: null,
+      text: "mentors other engineers",
+      values: null,
+      weight: "low" as const,
+    }),
+  ]),
+  requirements: Object.freeze([
+    checklistSpec.requirements[0]!,
+    Object.freeze({
+      id: "payments-infra",
+      label: "Has worked on payments infrastructure",
+      rule: Object.freeze({
+        kind: "judgement" as const,
+        text: "has worked on payments infrastructure",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
+function judgedRow(
+  fullName: string,
+  providerRank: number,
+  tenureMonths = 18,
+): SourcingRunResultFixtureRow {
+  return Object.freeze({
+    currentCompanyName: "Ramp",
+    currentTitle: "Account Executive",
+    fullName,
+    linkedinUrl: `https://www.linkedin.com/in/${fullName
+      .toLowerCase()
+      .replaceAll(" ", "-")}`,
+    providerRank,
+    employment: Object.freeze({
+      current: Object.freeze([
+        Object.freeze({
+          employerName: "Ramp",
+          title: "Account Executive",
+          startDate: monthsAgo(tenureMonths),
+        }),
+      ]),
+    }),
+  });
+}
+
+// The judge sees only code survivors, in provider-rank order (refs p1..p4).
+// Riley is p1: the fake judge's default "not" hides them once judged.
+const rileyRejected = judgedRow("Riley Rejected", 1);
+const morganMatch = judgedRow("Morgan Judged", 2);
+const patPartly = judgedRow("Pat Partly", 3);
+const noraNoEvidence = judgedRow("Nora Noevidence", 4);
+// One month in role fails the code requirement outright: never judged.
+const harperCodeHidden = judgedRow("Harper Codehidden", 5, 1);
+
+const judgedRows = Object.freeze([
+  rileyRejected,
+  morganMatch,
+  patPartly,
+  noraNoEvidence,
+  harperCodeHidden,
+]);
+
+const judgedVerdicts: NonNullable<SourcingEvaluationOptions["verdicts"]> =
+  Object.freeze({
+    p1: "not",
+    p2: "met",
+    p3: "partly",
+    p4: "not_enough_evidence",
+  });
+
+const paymentsLabel = "Has worked on payments infrastructure";
+
+async function seedApprovedJudgementRole(
+  page: Page,
+  roleId: string,
+  memberId: string,
+): Promise<void> {
+  await seedSourcingStrategy(
+    roleId,
+    memberId,
+    judgementSpec,
+    "Current title includes Account Executive",
+    "Requirements: 12-24 months in current role; has worked on payments infrastructure (AI-judged); Preferences: mentors other engineers (AI-judged)",
+  );
+  await page.goto(`/roles/${roleId}/sourcing`);
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+}
+
+async function runAndStageJudgementRole(
+  page: Page,
+  roleId: string,
+  memberId: string,
+): Promise<void> {
+  await seedApprovedJudgementRole(page, roleId, memberId);
+  await requestRun(page);
+  await settleQueuedSourcingRun(roleId, judgedRows);
+}
+
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const hasHorizontalOverflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  );
+  expect(hasHorizontalOverflow).toBe(false);
+}
+
+test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
+  test("labels a judgement requirement and preference AI-judged and gives the requirement no allowance stepper", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      judgementSpec,
+      "Current title includes Account Executive",
+      "Requirements: 12-24 months in current role; has worked on payments infrastructure (AI-judged)",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    const requirementRow = page
+      .getByRole("listitem")
+      .filter({ hasText: paymentsLabel });
+    await expect(requirementRow).toBeVisible();
+    await expect(
+      requirementRow.getByText(sourcing.checklist.aiJudged, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      requirementRow.getByText(sourcing.checklist.judgementSurvivorsNote),
+    ).toBeVisible();
+    await expect(
+      requirementRow.getByRole("button", { name: /Save allowance/u }),
+    ).toHaveCount(0);
+
+    // The code requirement beside it keeps its allowance stepper.
+    await expect(
+      page
+        .getByRole("listitem")
+        .filter({ hasText: "12-24 months in current role" })
+        .getByRole("button", { name: /Save allowance/u }),
+    ).toBeVisible();
+
+    const preferenceRow = page
+      .getByRole("listitem")
+      .filter({ hasText: "mentors other engineers" });
+    await expect(
+      preferenceRow.getByText(sourcing.checklist.aiJudged, { exact: true }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-card-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("stages survivors as Scoring with no Candidacy until the judge runs, then bands them by verdict", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
+    await page.reload();
+
+    // Before evaluation: the Run card says how many survivors the AI is
+    // still checking, and every survivor row reads Scoring... provisionally.
+    await expect(
+      page.getByText(
+        "Scoring candidates… 4 still being checked by AI. Match counts are provisional and can drop.",
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Matches (4)" })).toBeVisible();
+    await expect(
+      page.getByText("Riley Rejected", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.results.why.pending, { exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.results.status.scoring, { exact: true }).first(),
+    ).toBeVisible();
+    // A code-hidden person was never a survivor, and no awaiting row has a
+    // Candidacy yet.
+    await expect(page.getByText("Harper Codehidden")).toHaveCount(0);
+    for (const person of [
+      "Riley Rejected",
+      "Morgan Judged",
+      "Pat Partly",
+      "Nora Noevidence",
+    ]) {
+      expect(
+        await readSourcingResultEligibilityByFullName(fixture.roleId, person),
+      ).toBe("awaiting_judgement");
+      expect(await readCandidacyExistsByFullName(fixture.roleId, person)).toBe(
+        false,
+      );
+    }
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-scoring-axe-results",
+      page,
+      testInfo,
+    });
+
+    await settleSourcingRunEvaluation(fixture.roleId, {
+      verdicts: judgedVerdicts,
+    });
+    await page.reload();
+
+    // After evaluation: one Match, two Near misses; the judged-hidden and
+    // code-hidden people are gone.
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: "Near misses (2)" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Morgan Judged", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Riley Rejected")).toHaveCount(0);
+    await expect(page.getByText("Harper Codehidden")).toHaveCount(0);
+    await expect(
+      page.getByText(`${paymentsLabel} · Met`, { exact: true }),
+    ).toBeVisible();
+    // The judge's own sentence stays visible as plain text, not a tooltip.
+    await expect(
+      page.getByText(/^Synthetic explanation for p2, criterion \d+\.$/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.results.why.pending, { exact: true }),
+    ).toHaveCount(0);
+
+    await page.getByRole("tab", { name: "Near misses (2)" }).click();
+    await expect(page.getByText("Pat Partly", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Nora Noevidence", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(`${paymentsLabel} · Partly met`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(`${paymentsLabel} · Not enough evidence`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-judged-axe-results",
+      page,
+      testInfo,
+    });
+
+    // The judged-hidden person never opened a Candidacy; the judged Match
+    // and Near-misses did, once their verdicts landed.
+    expect(
+      await readSourcingResultEligibilityByFullName(
+        fixture.roleId,
+        "Riley Rejected",
+      ),
+    ).toBe("filtered");
+    expect(
+      await readCandidacyExistsByFullName(fixture.roleId, "Riley Rejected"),
+    ).toBe(false);
+    expect(
+      await readCandidacyExistsByFullName(fixture.roleId, "Harper Codehidden"),
+    ).toBe(false);
+    for (const person of ["Morgan Judged", "Pat Partly", "Nora Noevidence"]) {
+      expect(await readCandidacyExistsByFullName(fixture.roleId, person)).toBe(
+        true,
+      );
+    }
+  });
+
+  test("admits survivors on their code band as not fully scored when the judge fails", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
+    await settleSourcingRunEvaluation(fixture.roleId, { judgement: "failed" });
+    await page.reload();
+
+    // Every survivor is admitted on its provisional code band -- including
+    // the person the judge would have hidden -- flagged as not fully scored,
+    // and no Retry scoring control is offered for a checklist run.
+    await expect(page.getByRole("tab", { name: "Matches (4)" })).toBeVisible();
+    await expect(
+      page.getByText("Riley Rejected", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(`${paymentsLabel} · Not judged`, { exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByText(sourcing.results.tier.notFullyScored, { exact: true })
+        .first(),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.results.incomplete.retry }),
+    ).toHaveCount(0);
+    expect(
+      await readCandidacyExistsByFullName(fixture.roleId, "Riley Rejected"),
+    ).toBe(true);
+  });
+});
+
+test.describe("AI-judged results at phone width (S6, PRO-305)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("renders the judged card and verdict chips without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
+    await settleSourcingRunEvaluation(fixture.roleId, {
+      verdicts: judgedVerdicts,
+    });
+    await page.reload();
+
+    await expect(
+      page.getByText(`${paymentsLabel} · Met`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.checklist.aiJudged, { exact: true }).first(),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("renders the provisional Scoring state without horizontal overflow", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
+    await page.reload();
+
+    await expect(
+      page.getByText(sourcing.results.why.pending, { exact: true }).first(),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+});
+
+test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
+  test("renders judged chips, the sentence and the Scoring state without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+    await expect(
+      page.getByText(sourcing.results.why.pending, { exact: true }).first(),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-scoring-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+
+    await settleSourcingRunEvaluation(fixture.roleId, {
+      verdicts: judgedVerdicts,
+    });
+    await page.reload();
+    await expect(
+      page.getByText(`${paymentsLabel} · Met`, { exact: true }),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-judged-dark-mode-axe-results",
       page,
       testInfo,
     });

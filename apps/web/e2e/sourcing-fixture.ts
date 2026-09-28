@@ -18,7 +18,10 @@ import { z } from "zod";
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createStoredRoleFixture } from "./roles-dashboard-fixture";
-import { runSourcingScoringRepairBridge } from "./sourcing-worker-bridge";
+import {
+  runSourcingScoringRepairBridge,
+  type SourcingEvaluationOptions,
+} from "./sourcing-worker-bridge";
 
 /**
  * PRO-252 (F2). A Role with an approved Role Brain and a stored sourcing
@@ -862,6 +865,34 @@ export async function readCandidacyExistsByFullName(
   );
 }
 
+/**
+ * S6 (PRO-305). The eligibility a person's newest result row on the Role's
+ * newest run carries -- proves a survivor is staged `awaiting_judgement`
+ * before the judge runs and `filtered` (with no Candidacy) once it hides
+ * them. `null` when the person has no result row at all.
+ */
+export async function readSourcingResultEligibilityByFullName(
+  roleId: string,
+  fullName: string,
+): Promise<string | null> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_result_eligibility_lookup",
+    async (owner) => {
+      const result = await owner.query<{ eligibility: string }>(
+        `select rr.eligibility
+         from app.sourcing_run_results rr
+         join app.sourcing_runs sr on sr.id = rr.sourcing_run_id
+         join app.people p on p.id = rr.person_id
+         where sr.role_id = $1::uuid and p.full_name = $2::text
+         order by sr.run_number desc
+         limit 1`,
+        [roleId, fullName],
+      );
+      return result.rows[0]?.eligibility ?? null;
+    },
+  );
+}
+
 /** F7 (PRO-257): one job-history entry in the normalizer's persisted shape
  * (`packages/application/src/sourcing-run-normalizer.ts`) -- dates are
  * already `PartialCalendarDate`, since this fixture builds `profileJson`
@@ -1691,6 +1722,7 @@ export async function settleSourcingRescore(roleId: string): Promise<
 /** Settle the exact pending evaluation job through the real provider-free worker. */
 export async function settleSourcingRunEvaluation(
   roleId: string,
+  options: SourcingEvaluationOptions = {},
 ): Promise<Readonly<{ runId: string }>> {
   const { jobId, runId } = await withOwnerClient(
     "provena_e2e_sourcing_run_evaluation_lookup",
@@ -1715,7 +1747,7 @@ export async function settleSourcingRunEvaluation(
       return row;
     },
   );
-  await runSourcingScoringRepairBridge(roleId, runId, jobId);
+  await runSourcingScoringRepairBridge(roleId, runId, jobId, options);
   return { runId };
 }
 
