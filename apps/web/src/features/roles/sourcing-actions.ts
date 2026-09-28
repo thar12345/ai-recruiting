@@ -9,6 +9,7 @@ import {
   activateRoleForSourcing,
   editSourcingChecklistDefinition,
   loadSourcingWorkspace,
+  projectSourcingChecklistScan,
   removeSourcingStrategyFilter,
   requestSourcingChatTurn,
   requestSourcingRun,
@@ -18,9 +19,12 @@ import {
 import { loadWebServerConfig } from "@provena/config/web-server";
 import {
   isSourcingChecklistSpec,
+  sourcingChatAnswersSchema,
+  sourcingChatEstimatePeoplePagePriceMilli,
   sourcingRunBatchSizeSchema,
   sourcingRunDefaultCreditCapMilli,
   sourcingRunRequestedMatchCountSchema,
+  type SourcingChatAnswer,
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { refresh, revalidatePath } from "next/cache";
@@ -32,6 +36,7 @@ import type {
   SourcingActivationActionState,
   SourcingApprovalActionState,
   SourcingChatActionState,
+  SourcingChatAnswerActionState,
   SourcingRunActionState,
   SourcingRescoreActionState,
 } from "@/features/roles/sourcing-action-state";
@@ -584,8 +589,125 @@ export async function sendSourcingMessageAction(
   return chatState({ status: "sent" });
 }
 
+const maximumAnswersJsonLength = 2_000;
+
+const answerQuestionsInputSchema = z
+  .object({
+    /** JSON-encoded `SourcingChatAnswer[]`, re-validated against
+     * `sourcingChatAnswersSchema` below rather than trusted from this shape
+     * alone -- the browser posts a bounded string, never a typed field, so
+     * `exactFormData` can keep treating every action's fields as plain form
+     * values. */
+    answers: z.string().min(1).max(maximumAnswersJsonLength),
+    idempotencyKey: z.uuid(),
+    questionTurnId: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+function chatAnswerState(
+  value: Exclude<SourcingChatAnswerActionState, { status: "idle" }>,
+): SourcingChatAnswerActionState {
+  return Object.freeze(value);
+}
+
+/**
+ * Answer a bundled clarifying question the agent asked instead of guessing.
+ *
+ * The browser posts the exact question turn it is answering and its chosen
+ * option ids only, JSON-encoded and re-validated here against
+ * `sourcingChatAnswersSchema`: `private.request_sourcing_chat_turn`'s
+ * answering overload is the one place that resolves an option id back to its
+ * stored prompt and label text, so a stale or malformed answer set is refused
+ * rather than trusted from the browser's own render of the bundle.
+ */
+export async function answerSourcingChatQuestionsAction(
+  _previousState: SourcingChatAnswerActionState,
+  formData: FormData,
+): Promise<SourcingChatAnswerActionState> {
+  const actor = await requireActiveMember();
+  const input = answerQuestionsInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set(["answers", "idempotencyKey", "questionTurnId", "roleId"]),
+    ),
+  );
+  if (!input.success) {
+    return chatAnswerState({ code: "invalid-request", status: "error" });
+  }
+
+  let parsedAnswers: readonly SourcingChatAnswer[];
+  try {
+    const decoded = sourcingChatAnswersSchema.safeParse(
+      JSON.parse(input.data.answers),
+    );
+    if (!decoded.success) {
+      return chatAnswerState({ code: "answers-invalid", status: "error" });
+    }
+    parsedAnswers = decoded.data;
+  } catch {
+    return chatAnswerState({ code: "answers-invalid", status: "error" });
+  }
+
+  const correlationId = randomUUID();
+  const result = await executeSourcingCommand((database) =>
+    requestSourcingChatTurn(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      answers: parsedAnswers,
+      correlationId,
+      idempotencyKey: input.data.idempotencyKey,
+      message: "",
+      questionTurnId: input.data.questionTurnId,
+      roleId: input.data.roleId,
+    }),
+  );
+  if (result === null)
+    return chatAnswerState({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.code === "sourcing_chat_turn_forbidden") {
+      return redirect("/not-authorized");
+    }
+    switch (result.error.code) {
+      case "sourcing_chat_turn_conflict":
+        return chatAnswerState({ code: "turn-in-flight", status: "error" });
+      case "role_brain_not_approved":
+        return chatAnswerState({
+          code: "role-brain-not-approved",
+          status: "error",
+        });
+      case "role_locked":
+        return chatAnswerState({ code: "role-locked", status: "error" });
+      case "sourcing_chat_turn_role_not_found":
+        return chatAnswerState({ code: "not-found", status: "error" });
+      case "sourcing_chat_turn_unavailable":
+        return chatAnswerState({ code: "unavailable", status: "error" });
+      case "sourcing_chat_turn_question_stale":
+        return chatAnswerState({
+          code: "question-turn-stale",
+          status: "error",
+        });
+      case "sourcing_chat_turn_answers_invalid":
+        return chatAnswerState({ code: "answers-invalid", status: "error" });
+    }
+  }
+
+  scheduleCommittedOutboxWake({
+    correlationId,
+    outboxEventId: result.turn.outboxEventId,
+  });
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return chatAnswerState({ status: "sent" });
+}
+
 const runInputSchema = z
   .object({
+    /** S4 (PRO-304). Present only when the CPL confirmed the Run dialog's
+     * "will likely stop at the cap" acknowledgement; the server, not the
+     * browser, decides whether that acknowledgement was actually required. */
+    acknowledgeCreditCap: z.literal("1").optional(),
     batchSize: z.coerce.number().pipe(sourcingRunBatchSizeSchema).optional(),
     idempotencyKey: z.uuid(),
     requestedMatchCount: z.coerce
@@ -602,6 +724,13 @@ function runState(
   return Object.freeze(value);
 }
 
+const runBatchSizeKeys = ["batchSize", "idempotencyKey", "roleId"] as const;
+const runMatchCountKeys = [
+  "idempotencyKey",
+  "requestedMatchCount",
+  "roleId",
+] as const;
+
 /**
  * Request one bounded sourcing search.
  *
@@ -613,6 +742,13 @@ function runState(
  * the pinned spec again at claim time and is the actual authority; this
  * compile exists only so the durable request row carries the query it asked
  * for.
+ *
+ * S4 (PRO-304). For a checklist version, the server re-projects the chosen
+ * "Matches to find" count from the workspace's own `latestEstimate` -- never
+ * a posted figure -- and refuses `credit-cap-acknowledgement-required` when
+ * that projection exceeds the run's fixed credit cap and the request carries
+ * no acknowledgement. The Run confirmation dialog exists to supply exactly
+ * that acknowledgement; the cap itself never moves.
  */
 export async function runSourcingSearchAction(
   _previousState: SourcingRunActionState,
@@ -622,12 +758,14 @@ export async function runSourcingSearchAction(
   const input = runInputSchema.safeParse(
     exactFormData(
       formData,
-      new Set(["batchSize", "idempotencyKey", "roleId"]),
+      new Set([...runBatchSizeKeys, "acknowledgeCreditCap"]),
     ) ??
+      exactFormData(formData, new Set(runBatchSizeKeys)) ??
       exactFormData(
         formData,
-        new Set(["idempotencyKey", "requestedMatchCount", "roleId"]),
-      ),
+        new Set([...runMatchCountKeys, "acknowledgeCreditCap"]),
+      ) ??
+      exactFormData(formData, new Set(runMatchCountKeys)),
   );
   if (!input.success) {
     return runState({ code: "invalid-request", status: "error" });
@@ -697,6 +835,37 @@ export async function runSourcingSearchAction(
       });
     }
 
+    // S4 (PRO-304). Only a checklist version's own scan has a credit cap to
+    // acknowledge; a legacy batch-size run is unaffected. An estimate that
+    // found zero matches projects nothing (`projectSourcingChecklistScan`
+    // returns null for a zero rate), so there is nothing to acknowledge.
+    if (isChecklist && workspace.snapshot.latestEstimate !== null) {
+      const estimate = workspace.snapshot.latestEstimate;
+      const matchesPer100 =
+        estimate.sampleSize > 0
+          ? (estimate.matchCount * 100) / estimate.sampleSize
+          : 0;
+      const projection = projectSourcingChecklistScan({
+        companyCreditsPerPageMilli: estimate.companyCreditsMilli,
+        matchesPer100,
+        pageCreditsMilli: sourcingChatEstimatePeoplePagePriceMilli,
+        requestedMatchCount: input.data.requestedMatchCount!,
+      });
+      if (
+        projection !== null &&
+        projection.creditsMilli > sourcingRunDefaultCreditCapMilli &&
+        input.data.acknowledgeCreditCap !== "1"
+      ) {
+        return Object.freeze({
+          error: Object.freeze({
+            code: "sourcing_run_credit_cap_acknowledgement_required" as const,
+            kind: "conflict" as const,
+          }),
+          ok: false as const,
+        });
+      }
+    }
+
     return requestSourcingRun(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
@@ -736,6 +905,11 @@ export async function runSourcingSearchAction(
         return runState({ code: "not-found", status: "error" });
       case "sourcing_run_spec_invalid":
         return runState({ code: "invalid-request", status: "error" });
+      case "sourcing_run_credit_cap_acknowledgement_required":
+        return runState({
+          code: "credit-cap-acknowledgement-required",
+          status: "error",
+        });
       case "role_brain_not_approved":
         return runState({ code: "role-brain-not-approved", status: "error" });
       case "role_locked":

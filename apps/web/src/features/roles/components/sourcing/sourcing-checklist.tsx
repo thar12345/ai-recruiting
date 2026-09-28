@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { MinusIcon, PencilIcon, XIcon } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -43,6 +43,7 @@ import { cn } from "@/lib/utils";
 // against the whole message tree instead of `Product.Role.sourcing`, the same
 // reason `sourcing-strategy.tsx` pins it.
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
+type Format = ReturnType<typeof useFormatter>;
 
 /**
  * Renders a search-pool chip's label from plain field/value data through
@@ -92,24 +93,71 @@ function chipLabel(t: Translate, chip: SourcingChipView): string {
   }
 }
 
+/**
+ * S4 (PRO-304). A derived `current_role_tenure_months` chip's own text,
+ * computed from its stored month bounds and today's date rather than shown
+ * as a raw month range: "Current role started after Sep 2021" (a `max`
+ * bound narrows how long ago the role could have started -- a *larger*
+ * `max` moves the "after" date earlier, admitting more of the pool, which is
+ * exactly `deriveSafeNarrowing`'s own widening direction) and/or "...before
+ * {date}" for a `min` bound. Day-of-month is normalized to the 1st before
+ * subtracting so the result never overflows into the wrong month.
+ */
+function describeSafeNarrowingChipText(
+  t: Translate,
+  format: Format,
+  chip: SourcingChipView,
+): string {
+  const monthsAgo = (months: number): Date => {
+    const date = new Date();
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() - months);
+    return date;
+  };
+  const after =
+    chip.max === null
+      ? null
+      : format.dateTime(monthsAgo(chip.max), "monthYear");
+  const before =
+    chip.min === null
+      ? null
+      : format.dateTime(monthsAgo(chip.min), "monthYear");
+  if (after !== null && before !== null) {
+    return t("checklist.narrowing.between", { after, before });
+  }
+  if (after !== null) return t("checklist.narrowing.after", { date: after });
+  return t("checklist.narrowing.before", { date: before ?? "" });
+}
+
 function FilterChip({
   canRemove,
   chip,
+  format,
   isPending,
   t,
 }: {
   canRemove: boolean;
   chip: SourcingChipView;
+  format: Format;
   isPending: boolean;
   t: Translate;
 }) {
   const excluded = chip.mode === "exclude";
-  const label = chipLabel(t, chip);
+  const label = chip.derived
+    ? describeSafeNarrowingChipText(t, format, chip)
+    : chipLabel(t, chip);
+  const badgeText = chip.derived
+    ? t("checklist.origin.safeNarrowing")
+    : chip.origin === "assumed"
+      ? t("checklist.origin.assumed")
+      : chip.origin === "chosen" || chip.origin === "member"
+        ? t("checklist.origin.chosen")
+        : null;
 
   return (
     <li
       className={cn(
-        "inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg border pr-1 pl-2.5 type-control font-semibold",
+        "inline-flex h-auto min-h-8 max-w-full items-center gap-1.5 rounded-lg border py-1 pr-1 pl-2.5 type-control font-semibold",
         excluded
           ? "border-dashed border-destructive/40 bg-destructive/5 text-destructive"
           : "border-primary/30 bg-primary/10 text-foreground",
@@ -130,7 +178,12 @@ function FilterChip({
           label
         )}
       </span>
-      {canRemove ? (
+      {badgeText === null ? null : (
+        <Badge className="shrink-0" variant="outline">
+          {badgeText}
+        </Badge>
+      )}
+      {canRemove && !chip.derived ? (
         <Button
           type="submit"
           name="chipKey"
@@ -718,6 +771,7 @@ export function SourcingChecklist({
   view: SourcingWorkspaceView;
 }) {
   const t = useTranslations("Product.Role.sourcing");
+  const format = useFormatter();
   const [state, formAction, isPending] = useActionState(
     (previousState: SourcingActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
@@ -795,6 +849,7 @@ export function SourcingChecklist({
                           key={chip.key}
                           chip={chip}
                           canRemove={canRemove}
+                          format={format}
                           isPending={isPending}
                           t={t}
                         />

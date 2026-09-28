@@ -623,6 +623,7 @@
             "lookingUpGeneric": "Looking something up…",
             "exploringValues": "Checking what the data calls this…",
             "findingCompanies": "Finding companies that fit…",
+            "estimating": "Estimating pool size and cost…",
             "previewingPeople": "Checking who matches…"
           },
           "preview": {
@@ -631,6 +632,21 @@
             "matchCountAtLeast": "At least {count} people match.",
             "noCurrentRole": "Not available",
             "linkedinLink": "LinkedIn profile for {name}"
+          },
+          "estimate": {
+            "pool": "~{count, number} in pool",
+            "poolAtLeast": "at least {count, number} in pool",
+            "matchRate": "{pct, number}% of a {sampleSize, number}-person sample pass",
+            "noMatches": "no matches in a {sampleSize, number}-person sample",
+            "projection": "about {credits, number} credits for {matches, number} matches",
+            "companyCoveragePartial": "Company data available for {fetched, number} of {needed, number} companies"
+          },
+          "questions": {
+            "formLabel": "Answer the sourcing agent's questions",
+            "submit": "Answer",
+            "submitting": "Answering…",
+            "yourAnswer": "You answered: {label}",
+            "superseded": "A newer message was sent, so this question can no longer be answered."
           },
           "webSources": {
             "label": "Sources",
@@ -656,6 +672,16 @@
             "roleLocked": "This Role is archived, so chat is unavailable.",
             "turnInFlight": "A message is already being answered.",
             "unavailable": "The message could not be sent. Try again."
+          },
+          "answerError": {
+            "invalidRequest": "That answer couldn't be sent.",
+            "notFound": "This Role could no longer be found.",
+            "questionTurnStale": "This question is no longer current. Send a new message instead.",
+            "answersInvalid": "That answer couldn't be understood.",
+            "roleBrainNotApproved": "The Role Brain must be approved before you can chat.",
+            "roleLocked": "This Role is archived, so chat is unavailable.",
+            "turnInFlight": "A message is already being answered.",
+            "unavailable": "The answer could not be sent. Try again."
           }
         },
         "strategy": {
@@ -784,7 +810,13 @@
           "preferencesEmpty": "No preferences yet.",
           "origin": {
             "assumed": "Assumed",
-            "chosen": "You chose"
+            "chosen": "You chose",
+            "safeNarrowing": "Safe narrowing"
+          },
+          "narrowing": {
+            "after": "Current role started after {date}",
+            "before": "Current role started before {date}",
+            "between": "Current role started after {after} and before {before}"
           },
           "removeRequirement": "Remove requirement: {label}",
           "removingRequirement": "Removing {label}…",
@@ -956,6 +988,7 @@
           "queuedFeedback": "Search queued.",
           "error": {
             "conflict": "Someone else changed this strategy. The card below is up to date.",
+            "creditCapAcknowledgementRequired": "Confirm the credit cap warning before running.",
             "invalidRequest": "That request could not be understood.",
             "notFound": "This Role could no longer be found.",
             "roleBrainNotApproved": "The Role Brain must be approved before running a search.",
@@ -965,6 +998,21 @@
             "unavailable": "The search could not be requested. Try again."
           },
           "matchesToFindLabel": "Matches to find",
+          "estimate": {
+            "pool": "~{count, number} in pool",
+            "poolAtLeast": "at least {count, number} in pool",
+            "matchRate": "{pct, number}% of a {sampleSize, number}-person sample passed",
+            "noMatches": "no matches in the last {sampleSize, number}-person sample",
+            "projection": "about {credits, number} credits for {matches, number} matches",
+            "companyCoveragePartial": "Company data available for {fetched, number} of {needed, number} companies"
+          },
+          "creditCapDialog": {
+            "title": "This search may hit the credit cap",
+            "description": "Based on the last estimate, finding {matches, number} matches would use about {credits, number} credits — more than the {cap, number}-credit cap. The search will likely stop early once it reaches the cap.",
+            "cancel": "Cancel",
+            "confirm": "Run anyway",
+            "confirmPending": "Running…"
+          },
           "scanRunning": "Scanning… scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches",
           "scanCompleted": "Scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches, {nearMissCount, number} near misses · {creditsKnown, select, true {{creditsDisplay} credits{hasCompanyCredits, select, true { ({peopleCreditsDisplay} people + {companyCreditsDisplay} company)} other {}}} other {credits unknown}} · stopped: {stopReasonText}",
           "scanFailedPrefix": "Scanned {scannedCount, number} before the search failed. ",

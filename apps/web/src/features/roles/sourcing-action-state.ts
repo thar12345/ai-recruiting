@@ -78,12 +78,41 @@ export const idleSourcingChatActionState = Object.freeze({
 } as const satisfies SourcingChatActionState);
 
 /**
+ * S4 (PRO-304). What answering a bundled clarifying question tells the
+ * Member who answered it. `question-turn-stale` and `answers-invalid` are the
+ * two refusals unique to `private.request_sourcing_chat_turn`'s answering
+ * overload; every other code mirrors `sendSourcingMessageAction`'s own.
+ */
+export type SourcingChatAnswerActionErrorCode =
+  | "answers-invalid"
+  | "invalid-request"
+  | "not-found"
+  | "question-turn-stale"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "turn-in-flight"
+  | "unavailable";
+
+export type SourcingChatAnswerActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingChatAnswerActionErrorCode; status: "error" }>
+  | Readonly<{ status: "sent" }>;
+
+export const idleSourcingChatAnswerActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingChatAnswerActionState);
+
+/**
  * What requesting a search tells the Member who requested it. `queued`
  * carries nothing but confirmation: the route revalidates and the Run card's
  * own poller picks up the persisted run, mirroring the chat action's `sent`.
  */
 export type SourcingRunActionErrorCode =
   | "conflict"
+  /** S4 (PRO-304). The server's own re-projection of the chosen "Matches to
+   * find" count exceeds the run's credit cap and the request carried no
+   * acknowledgement -- the Run confirmation dialog exists to supply one. */
+  | "credit-cap-acknowledgement-required"
   | "invalid-request"
   | "not-found"
   | "role-brain-not-approved"

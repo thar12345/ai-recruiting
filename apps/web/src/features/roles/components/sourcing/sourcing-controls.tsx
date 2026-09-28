@@ -16,6 +16,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -24,8 +33,11 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 
+import { projectSourcingChecklistScan } from "@provena/application";
 import {
+  sourcingChatEstimatePeoplePagePriceMilli,
   sourcingRunBatchSizes,
+  sourcingRunDefaultCreditCapMilli,
   sourcingRunRequestedMatchCounts,
   type SourcingRunBatchSize,
   type SourcingRunRequestedMatchCount,
@@ -46,6 +58,7 @@ import {
 } from "@/features/roles/sourcing-action-state";
 import type {
   SourcingApprovalBlockedReason,
+  SourcingChatEstimateProjectionView,
   SourcingRunBlockedReason,
   SourcingRunSummaryView,
   SourcingUndoBlockedReason,
@@ -148,6 +161,7 @@ function ApprovalFeedback({
 
 const runErrorKeys = {
   conflict: "conflict",
+  "credit-cap-acknowledgement-required": "creditCapAcknowledgementRequired",
   "invalid-request": "invalidRequest",
   "not-found": "notFound",
   "role-brain-not-approved": "roleBrainNotApproved",
@@ -498,6 +512,69 @@ function runReadyLineText(
 }
 
 /**
+ * S4 (PRO-304). Re-projects the Run card's own estimate for whatever
+ * "Matches to find" count the CPL currently has selected, through the same
+ * pure `projectSourcingChecklistScan` the estimate itself was computed with.
+ * Null when there is no estimate yet, or its sample found zero matches -- a
+ * rate of zero cannot project a page count.
+ */
+function estimateProjectionForCount(
+  estimate: SourcingWorkspaceView["latestEstimate"],
+  requestedMatchCount: number,
+): SourcingChatEstimateProjectionView | null {
+  if (estimate === null) return null;
+  const matchesPer100 =
+    estimate.sampleSize > 0
+      ? (estimate.matchCount * 100) / estimate.sampleSize
+      : 0;
+  return projectSourcingChecklistScan({
+    companyCreditsPerPageMilli: estimate.companyCreditsMilli,
+    matchesPer100,
+    pageCreditsMilli: sourcingChatEstimatePeoplePagePriceMilli,
+    requestedMatchCount,
+  });
+}
+
+/**
+ * "~18,500 in pool · 24% of a 100-person sample passed · about 13 credits for
+ * 50 matches" -- mirrors `sourcing-chat.tsx`'s own estimate line, but its
+ * `projection` is this card's own re-projection for the currently selected
+ * "Matches to find" count rather than the estimate's stored default of 50.
+ */
+function runEstimateText(
+  t: Translate,
+  estimate: NonNullable<SourcingWorkspaceView["latestEstimate"]>,
+  projection: SourcingChatEstimateProjectionView | null,
+): string {
+  const pct =
+    estimate.sampleSize > 0
+      ? Math.round((estimate.matchCount / estimate.sampleSize) * 100)
+      : 0;
+  const parts: string[] = [];
+  if (estimate.totalCount !== null) {
+    parts.push(
+      estimate.totalCountRelation === null
+        ? t("run.estimate.pool", { count: estimate.totalCount })
+        : t("run.estimate.poolAtLeast", { count: estimate.totalCount }),
+    );
+  }
+  parts.push(
+    estimate.matchCount === 0
+      ? t("run.estimate.noMatches", { sampleSize: estimate.sampleSize })
+      : t("run.estimate.matchRate", { pct, sampleSize: estimate.sampleSize }),
+  );
+  if (projection !== null) {
+    parts.push(
+      t("run.estimate.projection", {
+        credits: Math.round(projection.creditsMilli / 1000),
+        matches: projection.requestedMatchCount,
+      }),
+    );
+  }
+  return parts.join(" · ");
+}
+
+/**
  * Approve the current strategy version, or undo an existing approval -- one
  * form, one button whose label and hidden `approved` field invert depending
  * on `view.approval`. A second form below requests one bounded sourcing
@@ -505,6 +582,14 @@ function runReadyLineText(
  * for the same reasons `request_sourcing_run` itself would refuse, and polls
  * the route while `view.runActive` is true so a queued or running search
  * settles without a manual reload.
+ *
+ * S4 (PRO-304). Before submitting, Run re-projects the current estimate for
+ * the selected "Matches to find" count; when that projection exceeds the
+ * fixed credit cap, it opens a confirmation dialog instead of submitting
+ * directly. The dialog's own form duplicates the card's hidden fields plus an
+ * `acknowledgeCreditCap` flag the server itself requires whenever its own
+ * re-projection agrees the cap would be exceeded -- the cap stays at 30
+ * credits regardless of what the CPL confirms.
  */
 export function SourcingControls({
   activation,
@@ -539,10 +624,20 @@ export function SourcingControls({
     },
     idleSourcingRunActionState,
   );
+  // S4 (PRO-304). The credit-cap confirmation: Run opens this instead of
+  // submitting directly whenever the re-projected estimate exceeds the cap.
+  const [creditCapDialogOpen, setCreditCapDialogOpen] = useState(false);
+  const runButtonRef = useRef<HTMLButtonElement>(null);
   const roleActive =
     activation.status === "ready" &&
     activation.view.roleStatus === "active" &&
     activation.view.readiness === "active";
+  const runProjection = view.isChecklist
+    ? estimateProjectionForCount(view.latestEstimate, requestedMatchCount)
+    : null;
+  const runExceedsCreditCap =
+    runProjection !== null &&
+    runProjection.creditsMilli > sourcingRunDefaultCreditCapMilli;
 
   // The request action refreshes the route once it queues the run, but the
   // worker settles it later. Keep polling while it is active and the tab is
@@ -699,6 +794,24 @@ export function SourcingControls({
                   ? runReadyLineText(t, archived, view.runBlockedReason)
                   : runStatusText(t, view.latestRun)}
             </p>
+            {view.isChecklist && view.latestEstimate !== null ? (
+              <p className="type-caption text-muted-foreground">
+                {runEstimateText(t, view.latestEstimate, runProjection)}
+              </p>
+            ) : null}
+            {view.isChecklist &&
+            view.latestEstimate !== null &&
+            view.latestEstimate.companyFacts.needed > 0 &&
+            view.latestEstimate.companyFacts.unfetched > 0 ? (
+              <p className="type-caption text-muted-foreground">
+                {t("run.estimate.companyCoveragePartial", {
+                  fetched:
+                    view.latestEstimate.companyFacts.cached +
+                    view.latestEstimate.companyFacts.fetched,
+                  needed: view.latestEstimate.companyFacts.needed,
+                })}
+              </p>
+            ) : null}
           </div>
           <div className="flex items-center gap-2">
             {view.isChecklist ? (
@@ -761,6 +874,17 @@ export function SourcingControls({
                 !roleActive ||
                 view.runBlockedReason !== null
               }
+              onClick={(event) => {
+                // S4 (PRO-304). The projection this click checks is the same
+                // one just rendered above; opening the dialog instead of
+                // submitting keeps the acknowledgement an explicit,
+                // reviewable confirmation rather than a silent retry.
+                if (runExceedsCreditCap) {
+                  event.preventDefault();
+                  setCreditCapDialogOpen(true);
+                }
+              }}
+              ref={runButtonRef}
               type="submit"
             >
               <PlayIcon aria-hidden="true" data-icon="inline-start" />
@@ -771,6 +895,71 @@ export function SourcingControls({
       </form>
 
       <RunRequestFeedback id={runFeedbackId} state={runState} t={t} />
+
+      <Dialog onOpenChange={setCreditCapDialogOpen} open={creditCapDialogOpen}>
+        <DialogContent
+          closeDisabled={isRunPending}
+          closeLabel={t("run.creditCapDialog.cancel")}
+          finalFocus={runButtonRef}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("run.creditCapDialog.title")}</DialogTitle>
+            <DialogDescription>
+              {runProjection === null
+                ? null
+                : t("run.creditCapDialog.description", {
+                    cap: Math.round(sourcingRunDefaultCreditCapMilli / 1000),
+                    credits: Math.round(runProjection.creditsMilli / 1000),
+                    matches: runProjection.requestedMatchCount,
+                  })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button
+                  disabled={isRunPending}
+                  type="button"
+                  variant="outline"
+                />
+              }
+            >
+              {t("run.creditCapDialog.cancel")}
+            </DialogClose>
+            {/*
+              A separate form, mirroring `RetickReviewDialog`'s own footer:
+              this dialog is rendered outside the card's `<form>` through a
+              portal, so it cannot submit that form by containment and posts
+              an identical copy of its hidden fields plus the acknowledgement
+              instead.
+            */}
+            <form
+              action={(formData) => {
+                setCreditCapDialogOpen(false);
+                runFormAction(formData);
+              }}
+              className="contents"
+            >
+              <input name="roleId" type="hidden" value={view.roleId} />
+              {view.isChecklist ? (
+                <input
+                  name="requestedMatchCount"
+                  type="hidden"
+                  value={requestedMatchCount}
+                />
+              ) : (
+                <input name="batchSize" type="hidden" value={batchSize} />
+              )}
+              <input name="acknowledgeCreditCap" type="hidden" value="1" />
+              <Button disabled={isRunPending} type="submit">
+                {isRunPending
+                  ? t("run.creditCapDialog.confirmPending")
+                  : t("run.creditCapDialog.confirm")}
+              </Button>
+            </form>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

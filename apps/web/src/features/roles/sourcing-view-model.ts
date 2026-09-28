@@ -14,6 +14,9 @@ import {
   sourcingChecklistDefaultAllowance,
   sourcingFilterDisplayGroups,
   sourcingSearchCriterionKey,
+  type SourcingChatQuestion,
+  type SourcingChatResolvedAnswer,
+  type SourcingChatTurnEstimate,
   type SourcingChecklistCompanyClassPredicate,
   type SourcingChecklistRequirementOrigin,
   type SourcingChecklistRule,
@@ -35,12 +38,19 @@ import {
 
 export type SourcingChipView = Readonly<{
   displayGroup: SourcingFilterDisplayGroup;
+  /** S4 (PRO-304). True only for `deriveSafeNarrowing`'s own
+   * `current_role_tenure_months` chip; it has no remove control and renders
+   * a "Safe narrowing" badge instead of an origin one. */
+  derived: boolean;
   field: SourcingFieldKey;
   format: SourcingSearchChipFormat;
   key: string;
   max: number | null;
   min: number | null;
   mode: SourcingFilterMode;
+  /** S4 (PRO-304). Null for a legacy spec's chip, or a checklist chip that
+   * carries no stamped origin. */
+  origin: SourcingChecklistRequirementOrigin | null;
   radiusKm: number | null;
   value: string | null;
 }>;
@@ -249,12 +259,84 @@ export type SourcingChatWebSourceView = Readonly<{
   url: string;
 }>;
 
+/** S4 (PRO-304). One option of a bundled clarifying question. */
+export type SourcingChatQuestionOptionView = Readonly<{
+  id: string;
+  label: string;
+}>;
+
+/** S4 (PRO-304). One bundled clarifying question this turn's agent asked
+ * instead of guessing. */
+export type SourcingChatQuestionView = Readonly<{
+  defaultOptionId: string;
+  id: string;
+  options: readonly SourcingChatQuestionOptionView[];
+  prompt: string;
+}>;
+
+/** S4 (PRO-304). A Member's resolved answer to one bundled question, once
+ * the server has looked up its stored prompt and chosen label text. */
+export type SourcingChatAnswerView = Readonly<{
+  label: string;
+  optionId: string;
+  prompt: string;
+  questionId: string;
+}>;
+
+/** S4 (PRO-304). How much of an `employer_definition`/`employer_growth`
+ * estimate's company-facts need this estimate actually fetched, trimmed to
+ * its fixed credit ceiling. */
+export type SourcingChatEstimateCompanyFactsView = Readonly<{
+  cached: number;
+  fetched: number;
+  needed: number;
+  unfetched: number;
+}>;
+
+/** S4 (PRO-304). The estimate's own projection of a full scan's page count
+ * and credit spend for a requested match count, from the sample's own rate.
+ * Null exactly when the sample found zero matches. */
+export type SourcingChatEstimateProjectionView = Readonly<{
+  creditsMilli: number;
+  exceedsPageCap: boolean;
+  pages: number;
+  requestedMatchCount: number;
+}>;
+
+/** S4 (PRO-304). One `estimate_checklist` sample's result: an honest
+ * Match/Near-miss rate and pool size from a paid 100-person sample, before
+ * anyone spends credits on a full scan. */
+export type SourcingChatEstimateView = Readonly<{
+  companyCreditsMilli: number;
+  companyFacts: SourcingChatEstimateCompanyFactsView;
+  matchCount: number;
+  nearMissCount: number;
+  peopleCreditsMilli: number;
+  projection: SourcingChatEstimateProjectionView | null;
+  requirementPassCounts: readonly Readonly<{
+    id: string;
+    passedCount: number;
+  }>[];
+  sampleSize: number;
+  scannedCount: number;
+  totalCount: number | null;
+  totalCountRelation: string | null;
+}>;
+
 /** One message and, once answered, the agent's reply. */
 export type SourcingChatTurnView = Readonly<{
   agentReply: string | null;
+  /** S4 (PRO-304). This turn's own resolved answers to an earlier bundle, or
+   * null for an ordinary message or a first message that asked its own
+   * bundle. */
+  answers: readonly SourcingChatAnswerView[] | null;
   /** At most eight; empty until the agent has answered. */
   assumptions: readonly string[];
   createdAt: string;
+  /** S4 (PRO-304). Non-null only when this turn's last successful
+   * `estimate_checklist` call's compiled filters still matched the final
+   * saved spec's own. */
+  estimate: SourcingChatEstimateView | null;
   errorCode: string | null;
   id: string;
   /** Pending or processing: the composer stays closed until this settles. */
@@ -266,6 +348,9 @@ export type SourcingChatTurnView = Readonly<{
   /** The looking_up label's bounded query-name detail; null otherwise. */
   progressDetail: string | null;
   progressLabel: string;
+  /** S4 (PRO-304). The bundle this turn itself asked instead of guessing, or
+   * null. */
+  questions: readonly SourcingChatQuestionView[] | null;
   status: SourcingChatTurnSnapshot["status"];
   /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
    * consulted; empty when no search ran. */
@@ -292,6 +377,11 @@ export type SourcingWorkspaceView = Readonly<{
   isChecklist: boolean;
   /** True while any turn is pending or processing: the composer stays closed. */
   hasActiveTurn: boolean;
+  /** S4 (PRO-304). The newest estimate a turn on the current version produced
+   * or reused; null until any turn on the current version has estimated. The
+   * Run card re-projects it for whatever "Matches to find" count the CPL
+   * actually chooses through `projectSourcingChecklistScan`. */
+  latestEstimate: SourcingChatEstimateView | null;
   /** Null until a `crust_search` run has ever been requested for this Role. */
   latestRun: SourcingRunSummaryView | null;
   /** Decimal string: a bigint cannot cross the server/client boundary. */
@@ -343,12 +433,14 @@ function toRunSummaryView(
 function toChipView(chip: SourcingSearchChip): SourcingChipView {
   return Object.freeze({
     displayGroup: chip.displayGroup,
+    derived: chip.derived,
     field: chip.field,
     format: chip.format,
     key: chip.key,
     max: chip.max,
     min: chip.min,
     mode: chip.mode,
+    origin: chip.origin,
     radiusKm: chip.radiusKm,
     value: chip.value,
   });
@@ -393,14 +485,89 @@ function toPreviewView(
   });
 }
 
+/** S4 (PRO-304). Mirrors `toPreviewView`'s null-through shape. */
+function toEstimateView(
+  estimate: SourcingChatTurnEstimate | null,
+): SourcingChatEstimateView | null {
+  if (estimate === null) return null;
+  return Object.freeze({
+    companyCreditsMilli: estimate.companyCreditsMilli,
+    companyFacts: Object.freeze({
+      cached: estimate.companyFacts.cached,
+      fetched: estimate.companyFacts.fetched,
+      needed: estimate.companyFacts.needed,
+      unfetched: estimate.companyFacts.unfetched,
+    }),
+    matchCount: estimate.matchCount,
+    nearMissCount: estimate.nearMissCount,
+    peopleCreditsMilli: estimate.peopleCreditsMilli,
+    projection:
+      estimate.projection === null
+        ? null
+        : Object.freeze({
+            creditsMilli: estimate.projection.creditsMilli,
+            exceedsPageCap: estimate.projection.exceedsPageCap,
+            pages: estimate.projection.pages,
+            requestedMatchCount: estimate.projection.requestedMatchCount,
+          }),
+    requirementPassCounts: Object.freeze(
+      estimate.requirementPassCounts.map((entry) =>
+        Object.freeze({ ...entry }),
+      ),
+    ),
+    sampleSize: estimate.sampleSize,
+    scannedCount: estimate.scannedCount,
+    totalCount: estimate.totalCount,
+    totalCountRelation: estimate.totalCountRelation,
+  });
+}
+
+function toQuestionsView(
+  questions: readonly SourcingChatQuestion[] | null,
+): readonly SourcingChatQuestionView[] | null {
+  if (questions === null) return null;
+  return Object.freeze(
+    questions.map((question) =>
+      Object.freeze({
+        defaultOptionId: question.defaultOptionId,
+        id: question.id,
+        options: Object.freeze(
+          question.options.map((option) =>
+            Object.freeze({ id: option.id, label: option.label }),
+          ),
+        ),
+        prompt: question.prompt,
+      }),
+    ),
+  );
+}
+
+function toAnswersView(
+  answers: readonly SourcingChatResolvedAnswer[] | null,
+): readonly SourcingChatAnswerView[] | null {
+  if (answers === null) return null;
+  return Object.freeze(
+    answers.map((answer) =>
+      Object.freeze({
+        label: answer.label,
+        optionId: answer.optionId,
+        prompt: answer.prompt,
+        questionId: answer.questionId,
+      }),
+    ),
+  );
+}
+
 function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
   const isActive = (activeTurnStatuses as readonly string[]).includes(
     turn.status,
   );
   return Object.freeze({
     agentReply: turn.agentReply,
+    answers: toAnswersView(turn.answers),
     assumptions: turn.assumptions,
     createdAt: turn.createdAt.toISOString(),
+    estimate: toEstimateView(turn.estimate),
     errorCode: turn.errorCode,
     id: turn.id,
     isActive,
@@ -408,6 +575,7 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
     preview: toPreviewView(turn.preview),
     progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
+    questions: toQuestionsView(turn.questions),
     status: turn.status,
     webSources: Object.freeze(
       turn.webSources.map((source) =>
@@ -479,6 +647,7 @@ export function toSourcingWorkspaceView(
     hasActiveTurn: turns.some((turn) => turn.isActive),
     hasStrategy: snapshot.currentVersion !== null,
     isChecklist,
+    latestEstimate: toEstimateView(snapshot.latestEstimate),
     latestRun: toRunSummaryView(snapshot.latestRun),
     lockVersion: snapshot.lockVersion?.toString() ?? null,
     ranking: Object.freeze(
