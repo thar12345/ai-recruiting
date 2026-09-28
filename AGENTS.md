@@ -2293,7 +2293,7 @@ request is refused `pool_changed` -- both refusals, plus
 successful continuation writes the child with the parent's inherited
 `pool_as_of_date` and a copy of its cursor, then bulk-carries every parent
 result row (band, scores, evidence, `carried_from_result_id` set,
-provisional `match_rank` offset by +2,000,000) and each row's `checklist`
+provisional `match_rank` offset by +2,000,000 and `provider_rank` by +1,000,000) and each row's `checklist`
 evaluation before the existing `execute-sourcing-scan-v1` worker resumes from
 the cursor with a fresh page/credit budget; `claim_sourcing_run_page` now
 returns `pool_as_of_date` so the worker compiles at the lineage's own date

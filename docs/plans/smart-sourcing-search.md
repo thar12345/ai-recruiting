@@ -607,7 +607,7 @@ itself (the Sourcing tab rendering a bundle and posting an answer) is a separate
    `crust_search` run in a checklist lineage, stopped `target_reached`/`credit_cap`/`page_cap` with a
    `more_available` cursor, and the current approved version still equals the parent's; the child
    bulk-carries every parent row and evaluation forward (same `candidacy_id`, a fresh
-   `carried_from_result_id`, `match_rank` offset by +2,000,000) before resuming
+   `carried_from_result_id`, `match_rank` offset by +2,000,000, `provider_rank` by +1,000,000) before resuming
    `execute-sourcing-scan-v1` from the inherited cursor and pool date. A byte-different provider query
    refuses `pool_changed` rather than silently searching a different pool under the same lineage. The
    Sourcing tab has no Find N more control yet.

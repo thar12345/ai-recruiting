@@ -1376,9 +1376,12 @@ another result row, unique with `sourcing_run_id` so carrying a parent row
 forward into a continuation or a rescore is idempotent -- a replayed carry or
 chunk cannot create a second copy of the same parent row in the child run. A
 continuation's carry-forward bulk-copies every parent row's band, scores and
-evidence with a provisional `match_rank` offset by +2,000,000 so it never
-collides with the child's own freshly scanned pages before the whole run is
-re-ranked at completion; a rescore's `persist_sourcing_rescore_chunk` writes
+evidence with a provisional `match_rank` offset by +2,000,000 and a
+`provider_rank` offset by +1,000,000, so neither collides with the child's own
+freshly scanned pages (which rank at most 10 x 100) before the whole run is
+re-ranked at completion -- an unshifted `provider_rank` would make
+`persist_sourcing_run_chunk`'s per-rank idempotency skip the child's first
+freshly scanned people; a rescore's `persist_sourcing_rescore_chunk` writes
 one new row per parent row instead, banding it fresh from the parent's stored
 profile snapshot rather than copying the parent's own scores.
 

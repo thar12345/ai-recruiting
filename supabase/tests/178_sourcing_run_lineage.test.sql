@@ -8,7 +8,7 @@
 -- skip, the tuning save and its rescore doors, and grants.
 begin;
 
-select plan(65);
+select plan(66);
 
 select ok(
   exists (
@@ -321,6 +321,17 @@ select is(
   ),
   1,
   'the continuation carries the root''s one row forward with its band and eligibility'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer from app.sourcing_run_results
+    where sourcing_run_id = :'cont_run_id'::uuid
+      and carried_from_result_id is not null
+      and provider_rank <= 1000
+  ),
+  0,
+  'a carried row''s provider rank is offset past every page rank, so the child''s own page 1 is never skipped'
 );
 
 select is(

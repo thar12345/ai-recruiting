@@ -698,7 +698,13 @@ begin
       pg_catalog.gen_random_uuid(), new_run_id, parent_row.role_id,
       parent_row.strategy_version_id, parent_row.person_id,
       parent_row.candidacy_id, parent_row.profile_snapshot_id,
-      parent_row.provider_rank, false, parent_row.eligibility,
+      -- Offset out of the child's own page range: persist_sourcing_run_chunk
+      -- skips any (sourcing_run_id, provider_rank) that already exists, and a
+      -- scan page never ranks past 10 x 100, so an unshifted carried rank
+      -- would silently drop the child's first freshly scanned people.
+      case when parent_row.provider_rank is null then null
+        else parent_row.provider_rank + 1000000 end,
+      false, parent_row.eligibility,
       parent_row.exclusion_reason, parent_row.review_disposition,
       parent_row.contact_safety_check_id, pg_catalog.transaction_timestamp(),
       parent_row.match_score,
