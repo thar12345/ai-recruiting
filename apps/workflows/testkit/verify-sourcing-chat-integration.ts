@@ -183,6 +183,7 @@ async function runWorkerOnce(
     worker,
     agent,
     {
+      companyFacts: tools.companyFacts ?? null,
       explore: tools.explore ?? unavailableSourcingExploreValues,
       findCompanies: tools.findCompanies ?? unavailableSourcingFindCompanies,
       preview: tools.preview ?? unavailableSourcingPeoplePreview,
@@ -202,6 +203,7 @@ const cannedOutcome: SourcingChatAgentOutcome = Object.freeze({
   inputTokenCount: 0,
   outcome: "drafted" as const,
   outputTokenCount: 0,
+  questions: null,
   reply: "I set up a starting search for founding account executives.",
   spec: Object.freeze({
     filters: Object.freeze([
@@ -522,6 +524,7 @@ async function exercise(
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply: `I set up a search for people who worked at ${match.name}.`,
         spec: Object.freeze({
           filters: Object.freeze([
@@ -619,6 +622,7 @@ async function exercise(
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply: "I added Acme Corp.",
         spec: Object.freeze({
           filters: Object.freeze([
@@ -762,6 +766,7 @@ async function exercise(
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply: "I widened the search after the city filter matched nobody.",
         spec: repairedSpec,
       });
@@ -859,6 +864,7 @@ async function exercise(
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply: "I changed it to sales titles instead.",
         spec: finalSpec,
       });
@@ -935,6 +941,7 @@ async function exercise(
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply: "I tested a few variations and settled on this one.",
         spec: repairedSpec,
       });
@@ -1004,6 +1011,7 @@ async function exercise(
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply: `I searched for these exact titles: ${values.join(", ")}.`,
         spec: Object.freeze({
           filters: Object.freeze([
@@ -1150,6 +1158,7 @@ async function exercise(
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply: `I found companies with at least 100% headcount growth: ${companies.map((company) => company.name).join(", ")}.`,
         spec: Object.freeze({
           filters: Object.freeze([
@@ -1318,6 +1327,7 @@ async function exercise(
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply: `I searched the web for the YC W21 batch and resolved ${match.name}.`,
         spec: Object.freeze({
           filters: Object.freeze([

@@ -118,6 +118,7 @@ function workflow(
     db,
     agent,
     {
+      companyFacts: null,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       preview: unavailableSourcingPeoplePreview,

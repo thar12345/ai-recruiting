@@ -188,6 +188,7 @@ async function run(request: Request) {
           inputTokenCount: 0,
           outcome: "drafted" as const,
           outputTokenCount: 0,
+          questions: null,
           reply: "I added a synthetic engineering title filter.",
           spec: Object.freeze({
             filters: Object.freeze([
@@ -208,6 +209,7 @@ async function run(request: Request) {
       },
     });
     const responder = createRespondSourcingChat(client, worker, agent, {
+      companyFacts: null,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       preview: unavailableSourcingPeoplePreview,

@@ -405,6 +405,7 @@ function createHandlers(config: WorkflowsConfig) {
           campaignBodySanitizer,
         ),
         createRespondSourcingChat(client, database, sourcingChatAgent, {
+          companyFacts: sourcingCompanyFacts,
           explore: sourcingChatExplore,
           findCompanies: sourcingChatFindCompanies,
           preview: sourcingChatPreview,
