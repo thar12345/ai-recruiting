@@ -810,6 +810,35 @@ export async function readNewestSourcingRunIdentity(
 }
 
 /**
+ * S4 (PRO-304). The Role's newest chat turn's own job id -- used to settle a
+ * turn the real browser action itself created (answering a bundled
+ * question), mirroring `readNewestSourcingRunIdentity`'s identical purpose
+ * for a Run request the browser posted.
+ */
+export async function readNewestSourcingChatTurnJob(
+  roleId: string,
+): Promise<Readonly<{ jobId: string; turnId: string }>> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_chat_turn_identity",
+    async (owner) => {
+      const found = await owner.query<{ jobId: string; turnId: string }>(
+        `select job_run_id as "jobId", id as "turnId"
+         from app.sourcing_chat_turns
+         where role_id = $1::uuid
+         order by created_at desc
+         limit 1`,
+        [roleId],
+      );
+      const row = found.rows[0];
+      if (row === undefined) {
+        fail(new Error(`No sourcing chat turn exists yet for Role ${roleId}`));
+      }
+      return Object.freeze(row);
+    },
+  );
+}
+
+/**
  * S1 (PRO-300). Whether a Candidacy exists for this Role and full name --
  * `sourcing-checklist.spec.ts` uses this to prove a Hidden row never opens
  * one, the way `persist_sourcing_run_chunk`'s own filtered branch intends.
@@ -1692,6 +1721,13 @@ export async function settleSourcingChatTurn(
   assumptions: readonly string[] = [],
   preview: unknown = null,
   webSources: unknown = [],
+  // S4 (PRO-304). `questions` requires a null `spec` (a bundled clarifying
+  // question); `estimate` requires a non-null `spec` (an `estimate_checklist`
+  // sample kept beside the saved version) -- mirroring
+  // `private.complete_sourcing_chat_turn`'s own 16-arg door, which this now
+  // calls directly rather than its 14-arg rolling-compatibility wrapper.
+  questions: unknown = null,
+  estimate: unknown = null,
 ): Promise<void> {
   return withWorkerClient(
     "provena_e2e_sourcing_chat_turn_settle",
@@ -1715,7 +1751,8 @@ export async function settleSourcingChatTurn(
         const completed = await worker.query<{ outcome: string }>(
           `select outcome from private.complete_sourcing_chat_turn(
            $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
-           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb, $10::jsonb
+           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb, $10::jsonb,
+           $11::jsonb, $12::jsonb
          )`,
           [
             jobId,
@@ -1728,6 +1765,8 @@ export async function settleSourcingChatTurn(
             JSON.stringify(assumptions),
             preview === null ? null : JSON.stringify(preview),
             JSON.stringify(webSources),
+            questions === null ? null : JSON.stringify(questions),
+            estimate === null ? null : JSON.stringify(estimate),
           ],
         );
         if (

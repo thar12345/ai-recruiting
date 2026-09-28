@@ -6,7 +6,9 @@ import { test } from "./authenticated-test";
 import {
   createSourcingFixture,
   finishSourcingScanRun,
+  seedSourcingChatTurn,
   seedSourcingStrategy,
+  settleSourcingChatTurn,
   settleSourcingScanPage,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
@@ -147,6 +149,77 @@ async function requestRun(page: Page): Promise<void> {
   expect((await actionResponse).ok()).toBe(true);
 }
 
+// S4 (PRO-304). matchCount 50 / sampleSize 100 -> a 50% rate; projected for
+// the default 50 "Matches to find": pages = ceil(50 / 50) = 1, well under
+// the 30-credit cap.
+const underCapEstimate = Object.freeze({
+  companyCreditsMilli: 0,
+  companyFacts: Object.freeze({
+    cached: 0,
+    fetched: 0,
+    needed: 0,
+    unfetched: 0,
+  }),
+  matchCount: 50,
+  nearMissCount: 20,
+  peopleCreditsMilli: 3_000,
+  projection: null,
+  requirementPassCounts: Object.freeze([]),
+  sampleSize: 100,
+  scannedCount: 100,
+  totalCount: 18_500,
+  totalCountRelation: null,
+});
+
+// matchCount 2 / sampleSize 100 -> a 2% rate; projected for 50 matches:
+// pages = ceil(50 / 2) = 25, capped at the S2 page cap of 10 -> creditsMilli
+// = 10 * (3,000 + 100) = 31,000 (31 credits), over the fixed 30-credit cap.
+const overCapEstimate = Object.freeze({
+  ...underCapEstimate,
+  companyCreditsMilli: 100,
+  matchCount: 2,
+  nearMissCount: 1,
+});
+
+/**
+ * S4 (PRO-304). Settles a real chat turn carrying both the checklist spec
+ * and an `estimate_checklist` sample for it, so `load_sourcing_workspace`'s
+ * `latest_estimate_json` finds it against the version this same turn saved --
+ * then approves that version through the real button, exactly like
+ * `seedApprovedChecklistRole`.
+ */
+async function seedApprovedChecklistRoleWithEstimate(
+  page: Page,
+  roleId: string,
+  companyId: string,
+  memberId: string,
+  estimate: unknown,
+): Promise<void> {
+  const turn = await seedSourcingChatTurn(
+    roleId,
+    companyId,
+    memberId,
+    "Find account executives",
+  );
+  await settleSourcingChatTurn(
+    turn.jobId,
+    scanChecklistSpec,
+    "Current title includes Account Executive",
+    "Requirements: Currently an Account Executive; Preferences: tenure stability (high)",
+    "Here's an estimate before we run the full search.",
+    [],
+    null,
+    [],
+    null,
+    estimate,
+  );
+  await page.goto(`/roles/${roleId}/sourcing`);
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+}
+
 test.describe("the Sourcing tab's Run card selector", () => {
   test("shows Matches to find for a checklist version, defaulting to 50", async ({
     page,
@@ -284,6 +357,99 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await expect(
       page.getByText("25 scanned so far passed", { exact: true }),
     ).toBeVisible();
+  });
+});
+
+test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation (S4, PRO-304)", () => {
+  test("shows the Run card's estimate line, re-projected for the selected count", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRoleWithEstimate(
+      page,
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      underCapEstimate,
+    );
+
+    await expect(
+      page.getByText(
+        "~18,500 in pool · 50% of a 100-person sample passed · about 3 credits for 50 matches",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test("opens the credit-cap confirmation instead of submitting, and Run proceeds once confirmed", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRoleWithEstimate(
+      page,
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      overCapEstimate,
+    );
+
+    await page.getByRole("button", { name: sourcing.run.run }).click();
+    await expect(
+      page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Based on the last estimate, finding 50 matches would use about 31 credits — more than the 30-credit cap. The search will likely stop early once it reaches the cap.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    const actionResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page
+      .getByRole("button", { name: sourcing.run.creditCapDialog.confirm })
+      .click();
+    expect((await actionResponse).ok()).toBe(true);
+    await expect(
+      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("Cancel closes the confirmation without submitting and returns focus to Run", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRoleWithEstimate(
+      page,
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      overCapEstimate,
+    );
+
+    const runButton = page.getByRole("button", { name: sourcing.run.run });
+    await runButton.click();
+    await expect(
+      page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: sourcing.run.creditCapDialog.cancel })
+      .first()
+      .click();
+    await expect(
+      page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
+    ).toHaveCount(0);
+    await expect(runButton).toBeFocused();
   });
 });
 

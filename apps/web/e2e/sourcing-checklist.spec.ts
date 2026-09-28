@@ -95,6 +95,80 @@ function monthsAgo(months: number): Readonly<{
   return { precision: "day", value: date.toISOString().slice(0, 10) };
 }
 
+/**
+ * S4 (PRO-304). The safe-narrowing chip's own "Mon YYYY" text, computed
+ * against the real clock the test runs under -- mirroring
+ * `describeSafeNarrowingChipText`'s exact month math (day normalized to the
+ * 1st before subtracting, so the result never overflows into the wrong
+ * month) rather than a fixed acceptance-example date.
+ */
+function monthsAgoMonthYear(months: number): string {
+  const date = new Date();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() - months);
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    year: "numeric",
+  }).format(date);
+}
+
+/**
+ * S4 (PRO-304). A pool chip the agent stamped `origin: "chosen"` on, plus a
+ * `deriveSafeNarrowing`-shaped `current_role_tenure_months` chip widened from
+ * the `recent-promotion` requirement's own 48-month max by the default
+ * 12-month allowance -- exactly the "S4 SF example" golden vector's shape,
+ * hand-authored here since this settles the spec directly rather than
+ * through a chat turn.
+ */
+const originAndNarrowingSpec = Object.freeze({
+  kind: "checklist" as const,
+  schemaVersion: 1 as const,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      origin: "chosen" as const,
+      radiusKm: null,
+      values: Object.freeze(["Account Executive"]),
+    }),
+    Object.freeze({
+      companyIds: null,
+      derived: Object.freeze({
+        fromRequirementIds: Object.freeze(["recent-promotion"]),
+      }),
+      field: "current_role_tenure_months",
+      max: 60,
+      min: null,
+      mode: "include" as const,
+      radiusKm: null,
+      values: null,
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable" as const,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "recent-promotion",
+      label: "Promoted into current role within the last 4 years",
+      rule: Object.freeze({
+        kind: "role_tenure_months" as const,
+        min: null,
+        max: 48,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
 const matchRow: SourcingRunResultFixtureRow = Object.freeze({
   currentCompanyName: "Ramp",
   currentTitle: "Account Executive",
@@ -474,6 +548,40 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
       await readCandidacyExistsByFullName(fixture.roleId, "Nia Nearmiss"),
     ).toBe(true);
   });
+
+  test("names a chosen pool chip's origin and a derived chip's Safe narrowing badge with no remove control (S4, PRO-304)", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      originAndNarrowingSpec,
+      "Current title includes Account Executive; current role tenure at most 60 months",
+      "Requirements: promoted into current role within the last 4 years",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    await expect(
+      page.getByText("Account Executive", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
+    ).toBeVisible();
+
+    const narrowingText = `Current role started after ${monthsAgoMonthYear(60)}`;
+    const narrowingChip = page.getByText(narrowingText, { exact: true });
+    await expect(narrowingChip).toBeVisible();
+    await expect(
+      page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
+    ).toBeVisible();
+    // A derived chip carries no remove control at all.
+    await expect(
+      page.getByRole("button", { name: `Remove ${narrowingText}` }),
+    ).toHaveCount(0);
+  });
 });
 
 test.describe("the Checklist card's company-fact Definitions section (S3, PRO-302)", () => {
@@ -739,6 +847,77 @@ test.describe("the checklist card in dark mode", () => {
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-checklist-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("origin and safe-narrowing pool chips at phone width (S4, PRO-304)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("renders the chosen-origin and Safe narrowing badges without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      originAndNarrowingSpec,
+      "Current title includes Account Executive; current role tenure at most 60 months",
+      "Requirements: promoted into current role within the last 4 years",
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    await expect(
+      page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
+    ).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-checklist-origin-narrowing-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("origin and safe-narrowing pool chips in dark mode (S4, PRO-304)", () => {
+  test("renders the chosen-origin and Safe narrowing badges without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      originAndNarrowingSpec,
+      "Current title includes Account Executive; current role tenure at most 60 months",
+      "Requirements: promoted into current role within the last 4 years",
+    );
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    await expect(
+      page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName:
+        "sourcing-checklist-origin-narrowing-dark-mode-axe-results",
       page,
       testInfo,
     });
