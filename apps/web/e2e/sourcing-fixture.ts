@@ -1548,12 +1548,19 @@ export async function finishSourcingScanRun(
  * stands in for `execute-sourcing-scan-v1`. Zero provider or company-facts
  * calls are made, matching the real worker's own zero-cost guarantee.
  */
+/**
+ * Settles the newest rescore through the real worker-only doors. A rescore of a
+ * judgement-bearing version stages its survivors for the AI pass, so the
+ * database answers `evaluating` instead of `completed`; both are a settled
+ * rescore, and the caller settles the evaluation next.
+ */
 export async function settleSourcingRescore(roleId: string): Promise<
   Readonly<{
     hiddenCount: number;
     matchCount: number;
     nearMissCount: number;
     notRecheckedCount: number;
+    outcome: "completed" | "evaluating";
     runId: string;
   }>
 > {
@@ -1690,7 +1697,8 @@ export async function settleSourcingRescore(roleId: string): Promise<
         );
         const result = completed.rows[0];
         if (
-          result?.outcome !== "completed" ||
+          (result?.outcome !== "completed" &&
+            result?.outcome !== "evaluating") ||
           result.runId === null ||
           result.matchCount === null ||
           result.nearMissCount === null ||
@@ -1709,6 +1717,7 @@ export async function settleSourcingRescore(roleId: string): Promise<
           matchCount: result.matchCount,
           nearMissCount: result.nearMissCount,
           notRecheckedCount: result.notRecheckedCount,
+          outcome: result.outcome,
           runId: result.runId,
         });
       } catch (error) {

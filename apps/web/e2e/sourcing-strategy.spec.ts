@@ -11,6 +11,7 @@ import {
   seedSourcingStrategy,
   settleQueuedSourcingRun,
   settleSourcingChatTurn,
+  settleSourcingRescore,
   settleSourcingRunEvaluation,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
@@ -51,6 +52,86 @@ const concurrentSpec = Object.freeze({
   ranking: Object.freeze([]),
   sort: "stable",
 });
+
+// PRO-306 (S7). A checklist version with a code requirement, an AI-judged
+// requirement and an AI-judged preference: the one shape that puts a settled
+// scan, a rescore and a judged run on the same page.
+const judgedChecklistSpec = Object.freeze({
+  kind: "checklist" as const,
+  schemaVersion: 1 as const,
+  filters: twoTitlesSpec.filters,
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "judgement" as const,
+      max: null,
+      min: null,
+      signal: null,
+      text: "mentors other engineers",
+      values: null,
+      weight: "low" as const,
+    }),
+  ]),
+  sort: "stable" as const,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "tenure-in-role",
+      label: "12-24 months in current role",
+      rule: Object.freeze({
+        kind: "role_tenure_months" as const,
+        min: 12,
+        max: 24,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+    Object.freeze({
+      id: "payments-infra",
+      label: "Has worked on payments infrastructure",
+      rule: Object.freeze({
+        kind: "judgement" as const,
+        text: "has worked on payments infrastructure",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
+function checklistFixtureRow(
+  fullName: string,
+  providerRank: number,
+  tenureMonths: number,
+): SourcingRunResultFixtureRow {
+  const startedAt = new Date();
+  startedAt.setUTCMonth(startedAt.getUTCMonth() - tenureMonths);
+  return Object.freeze({
+    currentCompanyName: "Ramp",
+    currentTitle: "Account Executive",
+    employment: Object.freeze({
+      current: Object.freeze([
+        Object.freeze({
+          employerName: "Ramp",
+          startDate: Object.freeze({
+            precision: "day" as const,
+            value: startedAt.toISOString().slice(0, 10),
+          }),
+          title: "Account Executive",
+        }),
+      ]),
+    }),
+    fullName,
+    linkedinUrl: `https://www.linkedin.com/in/${fullName
+      .toLowerCase()
+      .replaceAll(" ", "-")}`,
+    providerRank,
+  });
+}
 
 // PRO-264 (F14). A signal criterion plus one judgement criterion, the same
 // shape `sourcing-run.spec.ts`'s F7/F13 `rankedSpec` uses, so a settled run
@@ -510,6 +591,113 @@ test.describe("the Sourcing tab's stored strategy", () => {
       const isLinkPrefetch =
         headers["next-router-prefetch"] !== undefined ||
         headers["next-router-segment-prefetch"] !== undefined;
+      if (
+        (resourceType === "fetch" || resourceType === "xhr") &&
+        !isLinkPrefetch
+      ) {
+        backgroundRequests.push(
+          `${request.method()} ${new URL(request.url()).pathname}`,
+        );
+      }
+    });
+    await page.clock.runFor(60_000);
+    expect(refreshes).toBe(0);
+    expect(backgroundRequests).toEqual([]);
+  });
+  test("issues no background requests while idle with a settled checklist scan, a rescore and a judged run on the page", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      judgedChecklistSpec,
+      "Current title includes Founding Account Executive, Account Executive",
+      "Requirements: 12-24 months in current role; has worked on payments infrastructure (AI-judged); Preferences: mentors other engineers (AI-judged)",
+    );
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await expect(
+      page.getByRole("button", { name: sourcing.approval.undo }),
+    ).toBeVisible();
+    const runRequested = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.run }).click();
+    expect((await runRequested).ok()).toBe(true);
+
+    // The judge sees the three code survivors in provider-rank order (p1..p3);
+    // the fourth person fails the code requirement and is never judged.
+    await settleQueuedSourcingRun(fixture.roleId, [
+      checklistFixtureRow("Judged Match Maya", 1, 18),
+      checklistFixtureRow("Judged Partly Pat", 2, 18),
+      checklistFixtureRow("Judged Rejected Riley", 3, 18),
+      checklistFixtureRow("Code Hidden Harper", 4, 1),
+    ]);
+    const verdicts = Object.freeze({ p1: "met", p2: "partly", p3: "not" });
+    await settleSourcingRunEvaluation(fixture.roleId, { verdicts });
+
+    // A tuning edit through the real allowance stepper requests a rescore of
+    // that judged run; the rescore's own survivors are judged again.
+    await page.reload();
+    const requirementRow = page
+      .getByRole("listitem")
+      .filter({ hasText: "12-24 months in current role" });
+    await requirementRow
+      .getByRole("button", { name: "Increase" })
+      .first()
+      .click();
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await requirementRow
+      .getByRole("button", {
+        name: "Save allowance: 12-24 months in current role",
+      })
+      .click();
+    expect((await saved).ok()).toBe(true);
+    await settleSourcingRescore(fixture.roleId);
+    await settleSourcingRunEvaluation(fixture.roleId, { verdicts });
+
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: "Near misses (1)" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Judged Match Maya", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.run.scoring, { exact: true }),
+    ).toHaveCount(0);
+
+    // The same two oracles as the case above: the shared RSC classifier and a
+    // count of every non-prefetch fetch/XHR the page would otherwise poll with.
+    let refreshes = 0;
+    const backgroundRequests: string[] = [];
+    page.on("request", (request) => {
+      const described = describeOutreachRscRequest(
+        {
+          headers: request.headers(),
+          method: request.method(),
+          url: request.url(),
+        },
+        `/roles/${fixture.roleId}/sourcing`,
+      );
+      if (described?.kind === "refresh") {
+        refreshes += 1;
+      }
+      const headers = request.headers();
+      const isLinkPrefetch =
+        headers["next-router-prefetch"] !== undefined ||
+        headers["next-router-segment-prefetch"] !== undefined;
+      const resourceType = request.resourceType();
       if (
         (resourceType === "fetch" || resourceType === "xhr") &&
         !isLinkPrefetch
