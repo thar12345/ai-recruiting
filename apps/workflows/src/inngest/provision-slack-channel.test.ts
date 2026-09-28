@@ -237,6 +237,24 @@ describe("provision Slack channel", () => {
     assertNoPersonalData("provision result", result.result);
   });
 
+  it("accepts an Enterprise W-prefixed internal member before inviting the client", async () => {
+    const slack = createFakeSlackPort();
+    const members = ["U0THARTEST1", "W0HAYKTEST1", "U0SHIVAMTEST1"];
+
+    const result = await run(provisioner(slack, members));
+
+    expect(result.result).toMatchObject({ outcome: "created" });
+    expect(
+      slack.calls.filter(({ method }) => method === "inviteMembers"),
+    ).toEqual(
+      members.map((userId) => ({
+        input: { channelId: "C0FAKE0001", userIds: [userId] },
+        method: "inviteMembers",
+      })),
+    );
+    expect(slack.calls.at(-1)?.method).toBe("inviteSharedByEmail");
+  });
+
   it("refuses an unconfigured core team before creating a client channel", async () => {
     const slack = createFakeSlackPort();
 

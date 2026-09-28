@@ -299,6 +299,12 @@ describe("workflows environment", () => {
       "U0SHIVAMTEST1",
     ]);
     expect(Object.isFrozen(config.slackCoreMemberUserIds)).toBe(true);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,W0HAYKTEST1,U0SHIVAMTEST1",
+      }).slackCoreMemberUserIds,
+    ).toEqual(["U0THARTEST1", "W0HAYKTEST1", "U0SHIVAMTEST1"]);
     for (const value of [
       "U0THARTEST1,U0HAYKTEST1",
       "U0THARTEST1,U0THARTEST1,U0SHIVAMTEST1",

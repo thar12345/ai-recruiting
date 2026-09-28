@@ -595,7 +595,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     parsed.SLACK_CORE_MEMBER_USER_IDS !== undefined &&
     (slackCoreMemberUserIds.length !== 3 ||
       new Set(slackCoreMemberUserIds).size !== 3 ||
-      slackCoreMemberUserIds.some((id) => !/^U[A-Z0-9]{8,}$/u.test(id)))
+      slackCoreMemberUserIds.some((id) => !/^[UW][A-Z0-9]{8,}$/u.test(id)))
   ) {
     issues.push(
       configIssue(

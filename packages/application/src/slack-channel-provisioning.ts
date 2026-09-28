@@ -539,7 +539,7 @@ export async function provisionSlackChannel(
   if (
     command.coreMemberUserIds.length !== 3 ||
     new Set(command.coreMemberUserIds).size !== 3 ||
-    command.coreMemberUserIds.some((id) => !/^U[A-Z0-9]{8,}$/u.test(id))
+    command.coreMemberUserIds.some((id) => !/^[UW][A-Z0-9]{8,}$/u.test(id))
   ) {
     return settleFailed("core_members_not_configured");
   }
