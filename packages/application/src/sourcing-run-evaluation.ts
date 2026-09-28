@@ -201,7 +201,10 @@ export type SourcingJudgementCandidateRowCommand = Readonly<{
  * carries only its preference-role verdicts (a requirement-role verdict has
  * no `strategy_criteria` weight to blend and lives entirely inside
  * `checklistEvidenceJson` instead), mirroring `criterion_evaluations`'
- * existing judgement-only scope. */
+ * existing judgement-only scope. A judgement requirement's "not" verdict can
+ * still flip a provisional Match/Near-miss to Hidden, so `band` may be
+ * "hidden" here too, with `tier` null -- the row is settled `filtered` and
+ * carries no assessments in that case. */
 export type SourcingJudgementChecklistRowCommand = Readonly<{
   assessments: readonly SourcingJudgementRowAssessment[];
   band: SourcingChecklistBand;
@@ -209,7 +212,7 @@ export type SourcingJudgementChecklistRowCommand = Readonly<{
   kind: "checklist";
   resultId: string;
   score: number | null;
-  tier: 1 | 2;
+  tier: 1 | 2 | null;
 }>;
 
 export type SourcingJudgementSettleRowCommand =
@@ -399,7 +402,7 @@ export async function runSourcingJudgementBatch(
             kind: "checklist" as const,
             resultId,
             score: resolution.matchScore,
-            tier: resolution.tier!,
+            tier: resolution.tier,
           }),
         );
         continue;

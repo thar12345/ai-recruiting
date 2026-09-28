@@ -124,9 +124,13 @@ export function resolveSourcingChecklistJudgement(
 
   const { band, closeness } = computeBand(results);
 
-  const preferenceAssessments = input.assessments.filter(
-    (assessment) => assessment.role === "preference",
-  );
+  // A hidden row is never admitted (no Candidacy, no evaluation), so its
+  // preferences are never blended or reported -- resolveSourcingChecklistJudgement's
+  // caller must not write criterion_evaluations for one.
+  const preferenceAssessments =
+    band === "hidden"
+      ? []
+      : input.assessments.filter((assessment) => assessment.role === "preference");
   const scorableSignalCount = input.signalScores.criteria.filter(
     (criterion) => criterion.status !== "not_scorable",
   ).length;
@@ -142,7 +146,8 @@ export function resolveSourcingChecklistJudgement(
     }),
   );
   const blend = blendSourcingJudgement(input.signalScores, blendInputs);
-  const matchScore = hasScorableCriterion ? blend.score : null;
+  const matchScore =
+    band === "hidden" ? null : hasScorableCriterion ? blend.score : null;
 
   const checklistEvidence: SourcingChecklistEvidence = {
     closeness,
