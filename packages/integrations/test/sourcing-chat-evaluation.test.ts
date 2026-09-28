@@ -1010,7 +1010,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
     expect(recorded.recording.cases).toHaveLength(fixture.cases.length);
   });
 
-  it("covers exactly the reviewed thirty-six cases", () => {
+  it("covers exactly the reviewed thirty-nine cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -1041,6 +1041,9 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       "checklist_employer_requirement_resolved",
       "checklist_employer_requirement_ungrounded",
       "checklist_duplicate_requirement_ids",
+      "checklist_payments_infra_judgement",
+      "checklist_tenure_is_a_field_not_judgement",
+      "checklist_judgement_nested_in_group_refused",
       "sdr_high_growth_or_named_employer",
       "well_funded_definition_no_growth_floor",
       "measure_growth_now_followup",
@@ -1869,6 +1872,69 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
   it("checklist: two requirements sharing one id are refused by the same schema a human edit writes through", async () => {
     const testCase = fixture.cases.find(
       ({ id }) => id === "checklist_duplicate_requirement_ids",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).not.toBe("completed");
+    expect(port.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(port.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "sourcing_chat_output_invalid" }),
+    );
+  });
+
+  // S6 (PRO-305): "...has worked on payments infrastructure" is persisted as
+  // a requirement whose rule is judgement -- no catalog field, derived fact
+  // or company fact can check it.
+  it("checklist: a condition no catalog field can check persists as a judgement requirement", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "checklist_payments_infra_judgement",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      requirements: readonly {
+        rule: { kind: string; text?: string | null };
+      }[];
+    };
+    expect(spec.requirements).toHaveLength(1);
+    expect(spec.requirements[0]?.rule).toMatchObject({
+      kind: "judgement",
+      text: "has worked on payments infrastructure",
+    });
+  });
+
+  // S6 (PRO-305): "at least two years in their current role" is a derivable
+  // duration the checklist already checks in code -- it must never become a
+  // judgement requirement just because the wording sounds open-ended.
+  it("checklist: a tenure condition is a code field, never a judgement requirement", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "checklist_tenure_is_a_field_not_judgement",
+    )!;
+    const { port, result } = await runCase(testCase);
+
+    expect(result.outcome).toBe("completed");
+    expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
+    const command = completedCommand(port);
+    const spec = command.spec as {
+      requirements: readonly { rule: { kind: string } }[];
+    };
+    expect(spec.requirements).toHaveLength(1);
+    expect(spec.requirements[0]?.rule.kind).toBe("role_tenure_months");
+    expect(
+      spec.requirements.some(
+        (requirement) => requirement.rule.kind === "judgement",
+      ),
+    ).toBe(false);
+  });
+
+  // D15: a judgement predicate may only ever be a requirement's whole rule,
+  // never nested inside an and/or/not group.
+  it("checklist: a judgement predicate nested inside a group is refused", async () => {
+    const testCase = fixture.cases.find(
+      ({ id }) => id === "checklist_judgement_nested_in_group_refused",
     )!;
     const { port, result } = await runCase(testCase);
 
