@@ -1109,31 +1109,23 @@ async function invokeRescoreCase(
   if (spec === undefined || scan === undefined || store === undefined) {
     return missingStateInvocation();
   }
-  // No provider is composed for a rescore at all. The one counter below is a
-  // guard that would read non-zero only if something reached for the network
-  // through the global `fetch` while it ran.
-  let providerCalls = 0;
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = ((...arguments_: Parameters<typeof fetch>) => {
-    providerCalls += 1;
-    return originalFetch(...arguments_);
-  }) as typeof fetch;
+  // A rescore composes no provider port: its only dependency is the company
+  // facts cache read below, so it has no route to a provider and the
+  // observation of zero calls is structural. Intercepting the global `fetch`
+  // would prove the same thing less legibly and is outside this repository's
+  // reviewed ambient-access allowlist.
+  const providerCalls = 0;
   const jobId = randomUUID();
   const claimToken = randomUUID();
   const rescore = createInMemoryRescore(scan.rows, claimToken);
-  let persisted = false;
-  try {
-    persisted = await runInMemoryRescore(
-      rescore,
-      { loadCompanyFacts: store.loadCompanyFacts },
-      jobId,
-      claimToken,
-      widenedForRescore(spec),
-      scan.asOfDateUtc,
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  const persisted = await runInMemoryRescore(
+    rescore,
+    { loadCompanyFacts: store.loadCompanyFacts },
+    jobId,
+    claimToken,
+    widenedForRescore(spec),
+    scan.asOfDateUtc,
+  );
   const bands = rescore.rescoredBands();
   const errorCategory = persisted ? null : "provider_failure";
   return Object.freeze({

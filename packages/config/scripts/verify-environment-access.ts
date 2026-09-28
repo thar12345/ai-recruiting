@@ -243,6 +243,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/ai-account-canary.ts", new Set(["argv", "exitCode", "pid"])],
   ["scripts/local/sourcing-chat-eval-record.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/sourcing-canary.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/local/sourcing-chat-eval-compare.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/local/sourcing-latency-report.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/local/ai-config.ts",
