@@ -32,6 +32,7 @@ function requestCommand(
     roleId: "55555555-5555-4555-8555-555555555555",
     versionId: "66666666-6666-4666-8666-666666666666",
     versionLockVersion: 1n,
+    poolAsOfDateUtc: "2026-09-28",
     ...overrides,
   };
 }

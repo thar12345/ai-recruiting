@@ -372,6 +372,74 @@ describe("runSourcingScanPage", () => {
     );
   });
 
+  // S5a (PRO-303): a continuation's claim pins pool_as_of_date -- the scan
+  // worker must compile at that inherited date, not the clock's "today",
+  // which would silently re-derive a different (and possibly narrower or
+  // wider) date-dependent pool filter than the parent's own paged query.
+  it("compiles at the claim's pinned poolAsOfDate rather than the clock's today", async () => {
+    const pinnedSpec = Object.freeze({
+      ...validSpec,
+      filters: [
+        {
+          companyIds: null,
+          field: "profile_updated_within" as const,
+          max: 12,
+          min: null,
+          mode: "include" as const,
+          radiusKm: null,
+          values: null,
+        },
+      ],
+    });
+    const pinnedClaim = Object.freeze({
+      ...pageClaim,
+      poolAsOfDate: "2020-01-15",
+      specJson: pinnedSpec,
+    });
+    const port = fakePort({
+      claimSourcingScanPage: vi.fn().mockResolvedValue(pinnedClaim),
+      markSourcingScanPageDispatched: vi
+        .fn()
+        .mockResolvedValue({ outcome: "dispatched" }),
+      persistSourcingRunChunk: vi.fn().mockResolvedValue({
+        identityConflictCount: 0,
+        outcome: "persisted",
+        persistedCount: 0,
+        runDuplicateCount: 0,
+      }),
+      settleSourcingScanPage: vi.fn().mockResolvedValue({
+        hiddenCount: 0,
+        matchCount: 0,
+        nearMissCount: 0,
+        outcome: "persisted",
+        scannedCount: 0,
+      }),
+    });
+    const search = fakeSearch({
+      cursorState: "provider_exhausted",
+      dispatched: true,
+      metadata: { creditsUsedMilli: 0 },
+      nextCursor: null,
+      outcome: "accepted",
+      profiles: [],
+      totalCount: 0,
+    });
+    // A "now" far from the pinned date: if the worker ever fell back to it,
+    // the assertion below would see a wildly different computed date.
+    const farFutureClock = {
+      now: () => new Date("2030-06-01T00:00:00.000Z"),
+    };
+
+    await runSourcingScanPage(port, search, ids.job, 3, farFutureClock);
+
+    const searchCall = vi.mocked(search.search).mock.calls[0]![0];
+    // 12 months before 2020-01-15 is 2019-01-15 -- the pinned date's own
+    // arithmetic, never the far-future clock's.
+    expect(JSON.stringify(searchCall)).toContain("2019-01-15");
+    expect(JSON.stringify(searchCall)).not.toContain("2029-");
+    expect(JSON.stringify(searchCall)).not.toContain("2030-");
+  });
+
   // S3 (PRO-302): `runSourcingScanPage` wires `ensureCompanyFacts` into the
   // page loop for a spec with an `employer_definition` requirement, threads
   // the loaded facts into the evaluator and records spent company credits

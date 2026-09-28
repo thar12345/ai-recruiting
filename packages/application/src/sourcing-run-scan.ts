@@ -155,6 +155,9 @@ export type ClaimSourcingScanPagePortResult =
       roleId: string;
       runId: string;
       specJson: unknown;
+      /** S5a (PRO-303): the run's pinned compile date. Null for a run from
+       * before this migration -- `runSourcingScanPage` falls back to today. */
+      poolAsOfDate: string | null;
     }>;
 
 export type MarkSourcingScanPageDispatchedPortResult = Readonly<{
@@ -355,8 +358,13 @@ export async function runSourcingScanPage(
     return Object.freeze({ outcome: claim.outcome });
   }
   const now = clock.now();
+  // S5a (PRO-303): an explicit override wins (tests, mainly); otherwise a
+  // continuation compiles at its inherited pool_as_of_date rather than
+  // today's, and a pre-S5a run (null) falls back to today exactly as before.
   const asOfDateUtc =
-    compileOptions?.asOfDateUtc ?? now.toISOString().slice(0, 10);
+    compileOptions?.asOfDateUtc ??
+    claim.poolAsOfDate ??
+    now.toISOString().slice(0, 10);
   const compiled = compileSourcingSearch(claim.specJson, { asOfDateUtc });
 
   if (!compiled.ok) {

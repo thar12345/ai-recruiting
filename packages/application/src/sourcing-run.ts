@@ -77,6 +77,14 @@ export type RequestSourcingRunCommand = SourcingRunActor &
      * request keeps `batchSize`'s single-call path exactly as F6 built it. */
     requestedMatchCount?: SourcingRunRequestedMatchCount | null;
     creditCapMilli?: number | null;
+    /** S5a (PRO-303): the run this one continues ("Find N more"). Null/
+     * omitted requests a fresh lineage root. */
+    parentRunId?: string | null;
+    /** S5a (PRO-303): the UTC date (YYYY-MM-DD) the pool is compiled for.
+     * Always supplied by the caller -- today's date for a fresh root, or the
+     * parent's own `lineageScanPoolAsOfDate` for a continuation, which the
+     * door inherits regardless of what is posted here. */
+    poolAsOfDateUtc: string;
   }>;
 
 export type RequestedSourcingRun = Readonly<{
@@ -101,7 +109,15 @@ export type RequestSourcingRunPortResult =
         | "role_brain_not_approved"
         | "role_locked"
         | "role_not_found"
-        | "run_active";
+        | "run_active"
+        /** S5a (PRO-303): the named parent is not the Role's own newest
+         * completed crust_search run, has no more_available cursor, its
+         * lineage's newest paged run did not stop target_reached/credit_cap/
+         * page_cap, or the current version no longer matches its pinned one. */
+        | "continuation_unavailable"
+        /** S5a (PRO-303): the compiled provider query is byte-different from
+         * the parent lineage's own paged query. */
+        | "pool_changed";
     }>;
 
 export type RequestSourcingRunResult =
@@ -117,7 +133,9 @@ export type RequestSourcingRunResult =
           | "sourcing_strategy_not_approved"
           | "role_brain_not_approved"
           | "role_locked"
-          | "run_active";
+          | "run_active"
+          | "sourcing_run_continuation_unavailable"
+          | "sourcing_run_pool_changed";
         kind: "conflict" | "forbidden" | "not_found" | "validation";
       }>;
       ok: false;
@@ -705,10 +723,20 @@ const requestErrors = {
     kind: "not_found" as const,
   },
   run_active: { code: "run_active" as const, kind: "conflict" as const },
+  continuation_unavailable: {
+    code: "sourcing_run_continuation_unavailable" as const,
+    kind: "conflict" as const,
+  },
+  pool_changed: {
+    code: "sourcing_run_pool_changed" as const,
+    kind: "conflict" as const,
+  },
 } as const;
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
 
 function validRequest(command: RequestSourcingRunCommand): boolean {
   const identifiers = [
@@ -721,6 +749,7 @@ function validRequest(command: RequestSourcingRunCommand): boolean {
   ];
   const requestedMatchCount = command.requestedMatchCount ?? null;
   const creditCapMilli = command.creditCapMilli ?? null;
+  const parentRunId = command.parentRunId ?? null;
   return (
     identifiers.every((value) => uuidPattern.test(value)) &&
     sourcingRunBatchSizeSchema.safeParse(command.batchSize).success &&
@@ -730,7 +759,9 @@ function validRequest(command: RequestSourcingRunCommand): boolean {
     (creditCapMilli === null ||
       (Number.isSafeInteger(creditCapMilli) &&
         creditCapMilli >= 1_000 &&
-        creditCapMilli <= 1_000_000))
+        creditCapMilli <= 1_000_000)) &&
+    (parentRunId === null || uuidPattern.test(parentRunId)) &&
+    isoDatePattern.test(command.poolAsOfDateUtc)
   );
 }
 
