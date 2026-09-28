@@ -887,6 +887,20 @@
               "minRaised": "raised >= ${millions, number}M",
               "growth": "headcount growth >= {percent, number}%/yr, measured {measured}"
             }
+          },
+          "allowanceEditor": {
+            "minLabel": "Min (mo)",
+            "maxLabel": "Max (mo)",
+            "pointsLabel": "Tolerance (pts)",
+            "save": "Save",
+            "saving": "Saving…",
+            "saveLabel": "Save allowance: {label}"
+          },
+          "weightEditor": {
+            "label": "Weight",
+            "save": "Save",
+            "saving": "Saving…",
+            "saveLabel": "Save weight: {label}"
           }
         },
         "approval": {
@@ -995,7 +1009,9 @@
             "roleLocked": "Activate this Role before running a search.",
             "runActive": "A search is already running for this Role.",
             "strategyNotApproved": "Approve the strategy before running a search.",
-            "unavailable": "The search could not be requested. Try again."
+            "unavailable": "The search could not be requested. Try again.",
+            "continuationUnavailable": "This search can no longer be continued. Run a new search instead.",
+            "poolChanged": "The strategy has changed since this search ran. Run a new search to use the current pool."
           },
           "matchesToFindLabel": "Matches to find",
           "estimate": {
@@ -1022,6 +1038,21 @@
             "creditCap": "the credit cap was reached",
             "pageCap": "the page cap was reached",
             "failed": "a page failed"
+          },
+          "rescoreQueued": "Re-check queued…",
+          "rescoreRunning": "Re-checking… {recheckedCount, number} people checked so far",
+          "rescoreCompleted": "Re-checked {recheckedCount, number} people: {matchCount, number} still match, {nearMissCount, number} near-misses · 0 credits{hasNotRechecked, select, true { · {notRecheckedCount, number} not re-checked (redacted)} other {}}",
+          "continuationCompleted": "Found {scannedCount, number} more people scanned · {matchCount, number} matches and {nearMissCount, number} near-misses in all · stopped: {stopReasonText}",
+          "findMore": {
+            "title": "Find more matches",
+            "action": "Find more",
+            "unavailable": {
+              "notCompleted": "A search is still in progress.",
+              "poolExhausted": "The provider's pool for this search has been exhausted.",
+              "noCursor": "This search cannot be continued from where it left off.",
+              "notApproved": "Approve the current strategy before finding more matches.",
+              "poolChangedPossible": "The strategy has changed since this search ran. Run a new search to use the current pool."
+            }
           }
         },
         "results": {
@@ -1174,7 +1205,9 @@
           "notFound": "That filter is no longer part of the strategy.",
           "invalidRequest": "That request could not be understood.",
           "unavailable": "The change could not be saved. Try again.",
-          "runActive": "A search is currently running for this Role; edits aren't saved until it finishes."
+          "runActive": "A search is currently running for this Role; edits aren't saved until it finishes.",
+          "tuningSaved": "Version {number, number} saved.",
+          "tuningSavedRescoring": "Version {number, number} saved · re-checking scanned people."
         }
       },
       "review": {
@@ -1203,7 +1236,10 @@
             "ineligible": "This result is not eligible for approval.",
             "candidate_changed": "This candidate is no longer awaiting review.",
             "suppressed": "This person is suppressed for this Company."
-          }
+          },
+          "supersededTitle": "This run has newer results",
+          "supersededDescription": "A newer search has already carried this candidate forward with its decision kept.",
+          "supersededLink": "Go to Sourcing to review the newest run."
         },
         "skip": {
           "action": "Skip for now",
@@ -1485,7 +1521,8 @@
         "forbidden": "Your Member access changed. Reload before continuing.",
         "unavailable": "We could not confirm whether the rejection was recorded. Retry this same request to check without creating a duplicate.",
         "existingApproved": "This candidate was already approved.",
-        "existingRejected": "This candidate was already rejected: {reason}"
+        "existingRejected": "This candidate was already rejected: {reason}",
+        "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept. Go to Sourcing to review the newest run."
       }
     },
     "Companies": {

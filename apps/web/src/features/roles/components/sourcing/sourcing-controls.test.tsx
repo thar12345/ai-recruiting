@@ -24,6 +24,13 @@ const runSourcingSearchAction = vi.fn<
   ) => Promise<SourcingRunActionState>
 >(async () => ({ status: "idle" }));
 
+const findMoreSourcingMatchesAction = vi.fn<
+  (
+    previous: SourcingRunActionState,
+    formData: FormData,
+  ) => Promise<SourcingRunActionState>
+>(async () => ({ status: "idle" }));
+
 const activateRoleForSourcingAction = vi.fn<
   (
     previous: SourcingActivationActionState,
@@ -42,6 +49,10 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
     previous: SourcingRunActionState,
     formData: FormData,
   ) => runSourcingSearchAction(previous, formData),
+  findMoreSourcingMatchesAction: (
+    previous: SourcingRunActionState,
+    formData: FormData,
+  ) => findMoreSourcingMatchesAction(previous, formData),
   setSourcingStrategyApprovalAction: (
     previous: SourcingApprovalActionState,
     formData: FormData,
@@ -578,6 +589,18 @@ describe("SourcingControls Run", () => {
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: null,
             requestedMatchCount: null,
             requirementPassCounts: [],
@@ -618,6 +641,18 @@ describe("SourcingControls Run", () => {
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: null,
             requestedMatchCount: null,
             requirementPassCounts: [],
@@ -659,6 +694,18 @@ describe("SourcingControls Run", () => {
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: null,
             requestedMatchCount: null,
             requirementPassCounts: [],
@@ -700,6 +747,18 @@ describe("SourcingControls Run", () => {
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: null,
             requestedMatchCount: null,
             requirementPassCounts: [],
@@ -742,6 +801,18 @@ describe("SourcingControls Run", () => {
             matchCount: null,
             nearMissCount: null,
             pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: null,
             requestedMatchCount: null,
             requirementPassCounts: [],
@@ -801,6 +872,18 @@ describe("SourcingControls Run", () => {
             nearMissCount: 1,
             netNewCount: 0,
             pageCount: 2,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: 250,
             requestedMatchCount: 50,
             requirementPassCounts: [],
@@ -843,6 +926,18 @@ describe("SourcingControls Run", () => {
             nearMissCount: 10,
             netNewCount: 0,
             pageCount: 3,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: 300,
             requestedMatchCount: 50,
             requirementPassCounts: [],
@@ -886,6 +981,18 @@ describe("SourcingControls Run", () => {
             nearMissCount: 10,
             netNewCount: 0,
             pageCount: 3,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: 300,
             requestedMatchCount: 50,
             requirementPassCounts: [],
@@ -929,6 +1036,18 @@ describe("SourcingControls Run", () => {
             nearMissCount: 0,
             netNewCount: 0,
             pageCount: 1,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: null,
             requestedMatchCount: 50,
             requirementPassCounts: [],
@@ -1080,5 +1199,166 @@ describe("SourcingControls Run", () => {
     await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
     const [, formData] = runSourcingSearchAction.mock.calls[0]!;
     expect(formData.get("acknowledgeCreditCap")).toBeNull();
+  });
+});
+
+// S5a (PRO-303). A completed checklist run's full lineage summary, shaped
+// exactly like `SourcingRunSummaryView`.
+function checklistCompletedLatestRun(
+  overrides: Readonly<Record<string, unknown>> = {},
+) {
+  return Object.freeze({
+    batchSize: 100,
+    completedAt: "2026-09-20T09:10:00.000Z",
+    createdAt: "2026-09-20T09:05:00.000Z",
+    companyCreditsUsedMilli: 0,
+    creditCapMilli: 30000,
+    creditsKnown: true,
+    creditsUsedMilli: 4500,
+    failureCode: null,
+    findMore: Object.freeze({ available: true, reason: "none" as const }),
+    hiddenCount: 1,
+    id: "44444444-4444-4444-8444-444444444444",
+    lineageKind: null,
+    lineageScanPoolAsOfDate: "2026-09-20",
+    lineageScanVersionId: versionId,
+    matchCount: 50,
+    nearMissCount: 5,
+    netNewCount: 0,
+    notRecheckedCount: null,
+    pageCount: 3,
+    parentRunId: null,
+    poolTotalCount: 400,
+    recheckedCount: null,
+    requestedMatchCount: 50,
+    requirementPassCounts: [],
+    resultMatchCount: 50,
+    resultNearMissCount: 5,
+    returnedCount: 300,
+    runNumber: 1,
+    scannedCount: 300,
+    status: "completed" as const,
+    stopReason: "target_reached" as const,
+    strategyVersionId: versionId,
+    ...overrides,
+  });
+}
+
+describe("SourcingControls Find N more (S5a, PRO-303)", () => {
+  it("offers the selector and button once findMore is available", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun(),
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Find more" }),
+    ).toBeInTheDocument();
+  });
+
+  it("posts the roleId and the selected match count when Find more is clicked", async () => {
+    findMoreSourcingMatchesAction.mockResolvedValueOnce({ status: "idle" });
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun(),
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Find more" }));
+    await waitFor(() =>
+      expect(findMoreSourcingMatchesAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = findMoreSourcingMatchesAction.mock.calls[0]!;
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("requestedMatchCount")).toBe("50");
+    expect(formData.get("idempotencyKey")).toEqual(expect.any(String));
+  });
+
+  it("names why Find more is unavailable instead of offering the control", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            findMore: Object.freeze({
+              available: false,
+              reason: "pool_changed_possible" as const,
+            }),
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Find more" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The strategy has changed since this search ran. Run a new search to use the current pool.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the rescore status line for a rescore lineage member", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            lineageKind: "rescore" as const,
+            matchCount: 74,
+            nearMissCount: 10,
+            notRecheckedCount: 3,
+            recheckedCount: 420,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Re-checked 420 people: 74 still match, 10 near-misses · 0 credits · 3 not re-checked (redacted)",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the continuation status line for a completed continuation", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            lineageKind: "continuation" as const,
+            matchCount: 80,
+            nearMissCount: 12,
+            scannedCount: 150,
+            stopReason: "target_reached" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Found 150 more people scanned · 80 matches and 12 near-misses in all · stopped: reached the requested match count",
+      ),
+    ).toBeInTheDocument();
   });
 });

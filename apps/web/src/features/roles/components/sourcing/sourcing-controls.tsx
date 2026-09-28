@@ -45,6 +45,7 @@ import {
 
 import {
   activateRoleForSourcingAction,
+  findMoreSourcingMatchesAction,
   runSourcingSearchAction,
   setSourcingStrategyApprovalAction,
 } from "@/features/roles/sourcing-actions";
@@ -161,9 +162,11 @@ function ApprovalFeedback({
 
 const runErrorKeys = {
   conflict: "conflict",
+  "continuation-unavailable": "continuationUnavailable",
   "credit-cap-acknowledgement-required": "creditCapAcknowledgementRequired",
   "invalid-request": "invalidRequest",
   "not-found": "notFound",
+  "pool-changed": "poolChanged",
   "role-brain-not-approved": "roleBrainNotApproved",
   "role-locked": "roleLocked",
   "run-active": "runActive",
@@ -250,6 +253,41 @@ function stopReasonText(
 }
 
 /**
+ * S5a (PRO-303). A rescore's own status line: it never scans a provider page
+ * (`requestedMatchCount`, `poolTotalCount` and `stopReason` are all null by
+ * the door's own shape check), so it reads its `recheckedCount`/
+ * `notRecheckedCount` and current band totals instead of the paged-scan
+ * copy `runStatusText` otherwise falls back to.
+ */
+function rescoreStatusText(t: Translate, run: SourcingRunSummaryView): string {
+  switch (run.status) {
+    case "queued":
+      return t("run.rescoreQueued");
+    case "running":
+    case "partially_completed":
+    case "evaluating":
+      return t("run.rescoreRunning", {
+        recheckedCount: run.recheckedCount ?? 0,
+      });
+    case "completed":
+      return t("run.rescoreCompleted", {
+        hasNotRechecked:
+          run.notRecheckedCount !== null && run.notRecheckedCount > 0
+            ? "true"
+            : "false",
+        matchCount: run.matchCount ?? 0,
+        nearMissCount: run.nearMissCount ?? 0,
+        notRecheckedCount: run.notRecheckedCount ?? 0,
+        recheckedCount: run.recheckedCount ?? 0,
+      });
+    case "failed":
+      return runFailureText(t, run.failureCode);
+    case "cancelled":
+      return t("run.cancelled");
+  }
+}
+
+/**
  * The Run card's own status line: what the newest run is doing or found,
  * independent of the request-feedback alert above. Returns `null` when there
  * has never been a run for this Role, so the caller falls back to the
@@ -259,8 +297,20 @@ function stopReasonText(
  * non-null -- reports scan progress and, once settled, its stop reason and
  * credit spend (or "unknown" when the provider never reported a cost)
  * instead of the legacy single-request copy.
+ *
+ * S5a (PRO-303): a `rescore` lineage member delegates to `rescoreStatusText`
+ * above -- it is never paged, so the `isPaged` branch below would otherwise
+ * wrongly read it as a legacy single-request run. A `continuation` stays
+ * paged (it always has `requestedMatchCount` and `pageSize`) and keeps the
+ * existing scan copy while running, but a completed one reports what it
+ * actually added rather than repeating the pool/stop-reason framing: a
+ * continuation's own `scannedCount` counts only its newly scanned pages
+ * (carried rows never touch `sourcing_run_pages`), while `matchCount`/
+ * `nearMissCount` are the lineage-wide totals after this continuation, which
+ * already include everything carried forward.
  */
 function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
+  if (run.lineageKind === "rescore") return rescoreStatusText(t, run);
   const isPaged = run.requestedMatchCount !== null;
   switch (run.status) {
     case "queued":
@@ -281,6 +331,14 @@ function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
         return t("run.completed", {
           netNewCount: run.netNewCount,
           returnedCount: run.returnedCount,
+        });
+      }
+      if (run.lineageKind === "continuation") {
+        return t("run.continuationCompleted", {
+          matchCount: run.matchCount ?? 0,
+          nearMissCount: run.nearMissCount ?? 0,
+          scannedCount: run.scannedCount ?? 0,
+          stopReasonText: stopReasonText(t, run.stopReason),
         });
       }
       return t("run.scanCompleted", {
@@ -313,6 +371,23 @@ function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
     case "cancelled":
       return t("run.cancelled");
   }
+}
+
+const findMoreUnavailableKeys = {
+  no_cursor: "noCursor",
+  not_approved: "notApproved",
+  not_completed: "notCompleted",
+  pool_changed_possible: "poolChangedPossible",
+  pool_exhausted: "poolExhausted",
+} as const;
+
+/** S5a (PRO-303). Why Find N more is not offered on the newest completed
+ * checklist run -- `none` (available) never reaches this. */
+function findMoreUnavailableText(
+  t: Translate,
+  reason: Exclude<SourcingRunSummaryView["findMore"]["reason"], "none">,
+): string {
+  return t(`run.findMore.unavailable.${findMoreUnavailableKeys[reason]}`);
 }
 
 const activationReasonKeys = {
@@ -609,6 +684,8 @@ export function SourcingControls({
   const runReasonId = useId();
   const runFeedbackId = useId();
   const batchSizeId = useId();
+  const findMoreFeedbackId = useId();
+  const findMoreSelectId = useId();
   const [state, formAction, isPending] = useActionState(
     setSourcingStrategyApprovalAction,
     idleSourcingApprovalActionState,
@@ -638,6 +715,36 @@ export function SourcingControls({
   const runExceedsCreditCap =
     runProjection !== null &&
     runProjection.creditsMilli > sourcingRunDefaultCreditCapMilli;
+
+  // S5a (PRO-303). Find N more -- a separate form, action state and dialog
+  // from Run's own above, mirroring its match-count selector and credit-cap
+  // confirmation exactly, but posting `findMoreSourcingMatchesAction` against
+  // the Role's own newest completed run instead of starting a fresh one.
+  const [findMoreMatchCount, setFindMoreMatchCount] =
+    useState<SourcingRunRequestedMatchCount>(50);
+  const [findMoreState, findMoreFormAction, isFindMorePending] = useActionState(
+    (previousState: SourcingRunActionState, formData: FormData) => {
+      formData.set("idempotencyKey", crypto.randomUUID());
+      return findMoreSourcingMatchesAction(previousState, formData);
+    },
+    idleSourcingRunActionState,
+  );
+  const [findMoreCreditCapDialogOpen, setFindMoreCreditCapDialogOpen] =
+    useState(false);
+  const findMoreButtonRef = useRef<HTMLButtonElement>(null);
+  const findMoreProjection = view.isChecklist
+    ? estimateProjectionForCount(view.latestEstimate, findMoreMatchCount)
+    : null;
+  const findMoreExceedsCreditCap =
+    findMoreProjection !== null &&
+    findMoreProjection.creditsMilli > sourcingRunDefaultCreditCapMilli;
+  const findMore = view.latestRun?.findMore ?? null;
+  const canFindMore =
+    view.isChecklist &&
+    view.latestRun !== null &&
+    view.latestRun.status === "completed" &&
+    findMore !== null &&
+    findMore.available;
 
   // The request action refreshes the route once it queues the run, but the
   // worker settles it later. Keep polling while it is active and the tab is
@@ -895,6 +1002,142 @@ export function SourcingControls({
       </form>
 
       <RunRequestFeedback id={runFeedbackId} state={runState} t={t} />
+
+      {/* S5a (PRO-303). Find N more: shown once the Role's newest checklist
+          run has completed, offering the selector and button only when its
+          own findMore hint says it is actually available and otherwise
+          naming why not (pool changed, pool exhausted, or approve first),
+          following the Run form's own selector-plus-button-plus-dialog shape
+          exactly. */}
+      {view.isChecklist &&
+      view.latestRun !== null &&
+      view.latestRun.status === "completed" &&
+      findMore !== null ? (
+        <>
+          <Separator />
+          <form action={findMoreFormAction} aria-busy={isFindMorePending}>
+            <input name="roleId" type="hidden" value={view.roleId} />
+            <input
+              name="requestedMatchCount"
+              type="hidden"
+              value={findMoreMatchCount}
+            />
+            <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <h2 className="type-card-title">{t("run.findMore.title")}</h2>
+                <p className="type-caption text-muted-foreground">
+                  {canFindMore || findMore.reason === "none"
+                    ? " "
+                    : findMoreUnavailableText(t, findMore.reason)}
+                </p>
+              </div>
+              {canFindMore ? (
+                <div className="flex items-center gap-2">
+                  <label className="sr-only" htmlFor={findMoreSelectId}>
+                    {t("run.matchesToFindLabel")}
+                  </label>
+                  <Select
+                    disabled={isFindMorePending || view.runActive}
+                    onValueChange={(value) =>
+                      setFindMoreMatchCount(
+                        Number(value) as SourcingRunRequestedMatchCount,
+                      )
+                    }
+                    value={String(findMoreMatchCount)}
+                  >
+                    <SelectTrigger id={findMoreSelectId} size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {sourcingRunRequestedMatchCounts.map((count) => (
+                        <SelectItem key={count} value={String(count)}>
+                          {count}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    disabled={isFindMorePending || view.runActive || archived}
+                    onClick={(event) => {
+                      if (findMoreExceedsCreditCap) {
+                        event.preventDefault();
+                        setFindMoreCreditCapDialogOpen(true);
+                      }
+                    }}
+                    ref={findMoreButtonRef}
+                    type="submit"
+                  >
+                    <PlayIcon aria-hidden="true" data-icon="inline-start" />
+                    {t("run.findMore.action")}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </form>
+          <RunRequestFeedback
+            id={findMoreFeedbackId}
+            state={findMoreState}
+            t={t}
+          />
+        </>
+      ) : null}
+
+      <Dialog
+        onOpenChange={setFindMoreCreditCapDialogOpen}
+        open={findMoreCreditCapDialogOpen}
+      >
+        <DialogContent
+          closeDisabled={isFindMorePending}
+          closeLabel={t("run.creditCapDialog.cancel")}
+          finalFocus={findMoreButtonRef}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("run.creditCapDialog.title")}</DialogTitle>
+            <DialogDescription>
+              {findMoreProjection === null
+                ? null
+                : t("run.creditCapDialog.description", {
+                    cap: Math.round(sourcingRunDefaultCreditCapMilli / 1000),
+                    credits: Math.round(findMoreProjection.creditsMilli / 1000),
+                    matches: findMoreProjection.requestedMatchCount,
+                  })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button
+                  disabled={isFindMorePending}
+                  type="button"
+                  variant="outline"
+                />
+              }
+            >
+              {t("run.creditCapDialog.cancel")}
+            </DialogClose>
+            <form
+              action={(formData) => {
+                setFindMoreCreditCapDialogOpen(false);
+                findMoreFormAction(formData);
+              }}
+              className="contents"
+            >
+              <input name="roleId" type="hidden" value={view.roleId} />
+              <input
+                name="requestedMatchCount"
+                type="hidden"
+                value={findMoreMatchCount}
+              />
+              <input name="acknowledgeCreditCap" type="hidden" value="1" />
+              <Button disabled={isFindMorePending} type="submit">
+                {isFindMorePending
+                  ? t("run.creditCapDialog.confirmPending")
+                  : t("run.creditCapDialog.confirm")}
+              </Button>
+            </form>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog onOpenChange={setCreditCapDialogOpen} open={creditCapDialogOpen}>
         <DialogContent

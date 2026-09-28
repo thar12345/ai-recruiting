@@ -12,6 +12,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  NumberField,
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+} from "@/components/ui/number-field";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -21,12 +28,14 @@ import {
 
 import {
   removeSourcingStrategyFilterAction,
-  saveSourcingDefinitionAction,
+  saveSourcingChecklistTuningAction,
 } from "@/features/roles/sourcing-actions";
 import {
   idleSourcingActionState,
+  idleSourcingChecklistTuningActionState,
   type SourcingActionErrorCode,
   type SourcingActionState,
+  type SourcingChecklistTuningActionState,
 } from "@/features/roles/sourcing-action-state";
 import type {
   SourcingChecklistDefinitionView,
@@ -35,8 +44,14 @@ import type {
   SourcingRankingCriterionView,
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
-import type { SourcingChecklistRule } from "@provena/contracts";
+import {
+  sourcingSearchCriterionWeights,
+  type SourcingChecklistRule,
+  type SourcingSearchCriterionWeight,
+} from "@provena/contracts";
 import { cn } from "@/lib/utils";
+
+const maximumAllowanceMonths = 120;
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -317,6 +332,16 @@ function describeAllowance(
   return t("checklist.allowance.maxOnly", { max: max ?? 0 });
 }
 
+const actionErrorFeedbackKey = {
+  conflict: "actionFeedback.conflict",
+  "invalid-request": "actionFeedback.invalidRequest",
+  "not-found": "actionFeedback.notFound",
+  "role-brain-not-approved": "actionFeedback.roleBrainNotApproved",
+  "role-locked": "actionFeedback.roleLocked",
+  "run-active": "actionFeedback.runActive",
+  unavailable: "actionFeedback.unavailable",
+} as const satisfies Record<SourcingActionErrorCode, string>;
+
 function actionFeedback(
   t: Translate,
   state: SourcingActionState,
@@ -328,17 +353,37 @@ function actionFeedback(
       variant: "success" as const,
     });
   }
-  const key = {
-    conflict: "actionFeedback.conflict",
-    "invalid-request": "actionFeedback.invalidRequest",
-    "not-found": "actionFeedback.notFound",
-    "role-brain-not-approved": "actionFeedback.roleBrainNotApproved",
-    "role-locked": "actionFeedback.roleLocked",
-    "run-active": "actionFeedback.runActive",
-    unavailable: "actionFeedback.unavailable",
-  } as const satisfies Record<SourcingActionErrorCode, string>;
   return Object.freeze({
-    text: t(key[state.code]),
+    text: t(actionErrorFeedbackKey[state.code]),
+    variant: "destructive" as const,
+  });
+}
+
+/**
+ * S5a (PRO-303). Mirrors `actionFeedback`, but a successful tuning save also
+ * names whether it triggered a zero-cost rescore of the Role's newest
+ * completed checklist run ("Version N saved · re-checking scanned people"),
+ * and its own `run-active` error reads as the refusal reason it actually is
+ * -- a tuning save is refused outright while a search is in flight, never
+ * silently retried.
+ */
+function tuningActionFeedback(
+  t: Translate,
+  state: SourcingChecklistTuningActionState,
+): Readonly<{ text: string; variant: "destructive" | "success" }> | null {
+  if (state.status === "idle") return null;
+  if (state.status === "success") {
+    return Object.freeze({
+      text: state.rescoreTriggered
+        ? t("actionFeedback.tuningSavedRescoring", {
+            number: state.versionNumber,
+          })
+        : t("actionFeedback.tuningSaved", { number: state.versionNumber }),
+      variant: "success" as const,
+    });
+  }
+  return Object.freeze({
+    text: t(actionErrorFeedbackKey[state.code]),
     variant: "destructive" as const,
   });
 }
@@ -397,22 +442,157 @@ function requirementPassedCount(
   );
 }
 
+/**
+ * S5a (PRO-303). One requirement's inline allowance stepper: a "months" unit
+ * requirement (every predicate but `employer_definition`) edits both `min`
+ * and `max`; a "points" unit requirement (`employer_definition`'s growth
+ * tolerance) edits `min` only, since `sourcingSearchSpecSchema` refuses a
+ * non-null `allowance.max` on a definition-referencing requirement --
+ * `saveSourcingChecklistTuningAction` always posts an empty `allowanceMax`
+ * for it. Saving posts through `saveSourcingChecklistTuningAction`, which
+ * may itself trigger a zero-cost rescore of the Role's newest completed
+ * checklist run in the same transaction.
+ */
+function AllowanceEditor({
+  canEdit,
+  currentVersionId,
+  lockVersion,
+  requirement,
+  roleId,
+  t,
+}: {
+  canEdit: boolean;
+  currentVersionId: string | null;
+  lockVersion: string | null;
+  requirement: SourcingChecklistRequirementView;
+  roleId: string;
+  t: Translate;
+}) {
+  const [state, formAction, isPending] = useActionState(
+    (previousState: SourcingChecklistTuningActionState, formData: FormData) => {
+      formData.set("idempotencyKey", crypto.randomUUID());
+      return saveSourcingChecklistTuningAction(previousState, formData);
+    },
+    idleSourcingChecklistTuningActionState,
+  );
+  const [min, setMin] = useState<number | null>(requirement.allowanceMinMonths);
+  const [max, setMax] = useState<number | null>(requirement.allowanceMaxMonths);
+  const isPoints = requirement.allowanceUnit === "points";
+  const dirty =
+    min !== requirement.allowanceMinMonths ||
+    (!isPoints && max !== requirement.allowanceMaxMonths);
+  const feedback = tuningActionFeedback(t, state);
+  const minId = `${requirement.id}-allowance-min`;
+  const maxId = `${requirement.id}-allowance-max`;
+
+  if (!canEdit) return null;
+
+  return (
+    <form action={formAction} className="flex flex-wrap items-end gap-3 pt-1.5">
+      <input type="hidden" name="kind" value="allowance" />
+      <input type="hidden" name="roleId" value={roleId} />
+      <input
+        type="hidden"
+        name="currentVersionId"
+        value={currentVersionId ?? ""}
+      />
+      <input type="hidden" name="lockVersion" value={lockVersion ?? ""} />
+      <input type="hidden" name="requirementId" value={requirement.id} />
+      <input
+        type="hidden"
+        name="allowanceMin"
+        value={min === null ? "" : String(min)}
+      />
+      <input
+        type="hidden"
+        name="allowanceMax"
+        value={isPoints || max === null ? "" : String(max)}
+      />
+      <div className="flex flex-col gap-1">
+        <label className="type-caption text-muted-foreground" htmlFor={minId}>
+          {isPoints
+            ? t("checklist.allowanceEditor.pointsLabel")
+            : t("checklist.allowanceEditor.minLabel")}
+        </label>
+        <NumberField
+          id={minId}
+          disabled={isPending}
+          max={maximumAllowanceMonths}
+          min={0}
+          onValueChange={setMin}
+          value={min}
+        >
+          <NumberFieldGroup>
+            <NumberFieldDecrement />
+            <NumberFieldInput />
+            <NumberFieldIncrement />
+          </NumberFieldGroup>
+        </NumberField>
+      </div>
+      {isPoints ? null : (
+        <div className="flex flex-col gap-1">
+          <label className="type-caption text-muted-foreground" htmlFor={maxId}>
+            {t("checklist.allowanceEditor.maxLabel")}
+          </label>
+          <NumberField
+            id={maxId}
+            disabled={isPending}
+            max={maximumAllowanceMonths}
+            min={0}
+            onValueChange={setMax}
+            value={max}
+          >
+            <NumberFieldGroup>
+              <NumberFieldDecrement />
+              <NumberFieldInput />
+              <NumberFieldIncrement />
+            </NumberFieldGroup>
+          </NumberField>
+        </div>
+      )}
+      <Button
+        aria-label={t("checklist.allowanceEditor.saveLabel", {
+          label: requirement.label,
+        })}
+        disabled={isPending || !dirty}
+        size="sm"
+        type="submit"
+      >
+        {isPending
+          ? t("checklist.allowanceEditor.saving")
+          : t("checklist.allowanceEditor.save")}
+      </Button>
+      {feedback === null ? null : (
+        <Alert className="w-full" role="alert" variant={feedback.variant}>
+          <AlertDescription>{feedback.text}</AlertDescription>
+        </Alert>
+      )}
+    </form>
+  );
+}
+
 function RequirementRow({
   canRemove,
+  currentVersionId,
   definitionNames,
   isPending,
+  lockVersion,
   passedCount,
   requirement,
+  roleId,
   t,
 }: {
   canRemove: boolean;
+  currentVersionId: string | null;
   definitionNames: ReadonlyMap<string, string>;
   isPending: boolean;
+  lockVersion: string | null;
   /** S2 (PRO-301): how many of the current run's scanned rows passed this
    * requirement on its own, independent of the other requirements. Null
    * when no run has scanned this exact version yet. */
   passedCount: number | null;
   requirement: SourcingChecklistRequirementView;
+  roleId: string;
   t: Translate;
 }) {
   const allowanceText = describeAllowance(t, requirement);
@@ -446,6 +626,14 @@ function RequirementRow({
             {t("checklist.requirementPassedCount", { passedCount })}
           </p>
         )}
+        <AllowanceEditor
+          canEdit={canRemove}
+          currentVersionId={currentVersionId}
+          lockVersion={lockVersion}
+          requirement={requirement}
+          roleId={roleId}
+          t={t}
+        />
       </div>
       {canRemove ? (
         <RemoveButton
@@ -462,15 +650,119 @@ function RequirementRow({
   );
 }
 
+/**
+ * S5a (PRO-303). One preference's inline weight `Select` plus Save, mirroring
+ * `AllowanceEditor`. Saving posts through `saveSourcingChecklistTuningAction`
+ * with `kind: "weight"`, which may itself trigger a zero-cost rescore.
+ */
+function WeightEditor({
+  canEdit,
+  criterion,
+  currentVersionId,
+  lockVersion,
+  roleId,
+  t,
+}: {
+  canEdit: boolean;
+  criterion: SourcingRankingCriterionView;
+  currentVersionId: string | null;
+  lockVersion: string | null;
+  roleId: string;
+  t: Translate;
+}) {
+  const [state, formAction, isPending] = useActionState(
+    (previousState: SourcingChecklistTuningActionState, formData: FormData) => {
+      formData.set("idempotencyKey", crypto.randomUUID());
+      return saveSourcingChecklistTuningAction(previousState, formData);
+    },
+    idleSourcingChecklistTuningActionState,
+  );
+  const [weight, setWeight] = useState<SourcingSearchCriterionWeight>(
+    criterion.weight,
+  );
+  const dirty = weight !== criterion.weight;
+  const feedback = tuningActionFeedback(t, state);
+  const selectId = `${criterion.key}-weight`;
+  const label =
+    criterion.kind === "signal" && criterion.signal !== null
+      ? t(`strategy.signals.${criterion.signal}`)
+      : (criterion.text ?? "");
+
+  if (!canEdit) {
+    return (
+      <Badge variant={WEIGHT_BADGE_VARIANT[criterion.weight]}>
+        {t(`strategy.weight.${criterion.weight}`)}
+      </Badge>
+    );
+  }
+
+  return (
+    <form action={formAction} className="flex flex-1 flex-wrap items-end gap-2">
+      <input type="hidden" name="kind" value="weight" />
+      <input type="hidden" name="roleId" value={roleId} />
+      <input
+        type="hidden"
+        name="currentVersionId"
+        value={currentVersionId ?? ""}
+      />
+      <input type="hidden" name="lockVersion" value={lockVersion ?? ""} />
+      <input type="hidden" name="criterionKey" value={criterion.key} />
+      <input type="hidden" name="weight" value={weight} />
+      <label className="sr-only" htmlFor={selectId}>
+        {t("checklist.weightEditor.label")}
+      </label>
+      <Select
+        disabled={isPending}
+        onValueChange={(value) =>
+          setWeight(value as SourcingSearchCriterionWeight)
+        }
+        value={weight}
+      >
+        <SelectTrigger id={selectId} size="sm">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {sourcingSearchCriterionWeights.map((option) => (
+            <SelectItem key={option} value={option}>
+              {t(`strategy.weight.${option}`)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Button
+        aria-label={t("checklist.weightEditor.saveLabel", { label })}
+        disabled={isPending || !dirty}
+        size="sm"
+        type="submit"
+      >
+        {isPending
+          ? t("checklist.weightEditor.saving")
+          : t("checklist.weightEditor.save")}
+      </Button>
+      {feedback === null ? null : (
+        <Alert className="w-full" role="alert" variant={feedback.variant}>
+          <AlertDescription>{feedback.text}</AlertDescription>
+        </Alert>
+      )}
+    </form>
+  );
+}
+
 function PreferenceRow({
   canRemove,
   criterion,
+  currentVersionId,
   isPending,
+  lockVersion,
+  roleId,
   t,
 }: {
   canRemove: boolean;
   criterion: SourcingRankingCriterionView;
+  currentVersionId: string | null;
   isPending: boolean;
+  lockVersion: string | null;
+  roleId: string;
   t: Translate;
 }) {
   const label =
@@ -480,9 +772,14 @@ function PreferenceRow({
   return (
     <li className="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5">
       <span className="min-w-0 flex-1 type-body">{label}</span>
-      <Badge variant={WEIGHT_BADGE_VARIANT[criterion.weight]}>
-        {t(`strategy.weight.${criterion.weight}`)}
-      </Badge>
+      <WeightEditor
+        canEdit={canRemove}
+        criterion={criterion}
+        currentVersionId={currentVersionId}
+        lockVersion={lockVersion}
+        roleId={roleId}
+        t={t}
+      />
       {canRemove ? (
         <RemoveButton
           isPending={isPending}
@@ -550,13 +847,13 @@ function DefinitionRow({
 }) {
   const [editing, setEditing] = useState(false);
   const [state, formAction, isPending] = useActionState(
-    (previousState: SourcingActionState, formData: FormData) => {
+    (previousState: SourcingChecklistTuningActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
-      return saveSourcingDefinitionAction(previousState, formData);
+      return saveSourcingChecklistTuningAction(previousState, formData);
     },
-    idleSourcingActionState,
+    idleSourcingChecklistTuningActionState,
   );
-  const feedback = actionFeedback(t, state);
+  const feedback = tuningActionFeedback(t, state);
 
   if (state.status === "success" && editing) setEditing(false);
 
@@ -605,6 +902,7 @@ function DefinitionRow({
   return (
     <li className="rounded-lg border border-border bg-background p-3">
       <form action={formAction} className="flex flex-col gap-3">
+        <input type="hidden" name="kind" value="definition" />
         <input type="hidden" name="roleId" value={roleId} />
         <input
           type="hidden"
@@ -883,10 +1181,13 @@ export function SourcingChecklist({
                 <RequirementRow
                   key={requirement.id}
                   canRemove={canRemove}
+                  currentVersionId={view.currentVersionId}
                   definitionNames={definitionNames}
                   isPending={isPending}
+                  lockVersion={view.lockVersion}
                   passedCount={requirementPassedCount(view, requirement.id)}
                   requirement={requirement}
+                  roleId={view.roleId}
                   t={t}
                 />
               ))}
@@ -967,7 +1268,10 @@ export function SourcingChecklist({
                   key={criterion.key}
                   canRemove={canRemove}
                   criterion={criterion}
+                  currentVersionId={view.currentVersionId}
                   isPending={isPending}
+                  lockVersion={view.lockVersion}
+                  roleId={view.roleId}
                   t={t}
                 />
               ))}

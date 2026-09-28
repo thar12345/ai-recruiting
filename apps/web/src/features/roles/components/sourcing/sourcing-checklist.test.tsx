@@ -1,7 +1,16 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import type { SourcingActionState } from "@/features/roles/sourcing-action-state";
+import type {
+  SourcingActionState,
+  SourcingChecklistTuningActionState,
+} from "@/features/roles/sourcing-action-state";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -12,11 +21,11 @@ const removeSourcingStrategyFilterAction = vi.fn<
   ) => Promise<SourcingActionState>
 >(async () => ({ status: "idle" }));
 
-const saveSourcingDefinitionAction = vi.fn<
+const saveSourcingChecklistTuningAction = vi.fn<
   (
-    previous: SourcingActionState,
+    previous: SourcingChecklistTuningActionState,
     formData: FormData,
-  ) => Promise<SourcingActionState>
+  ) => Promise<SourcingChecklistTuningActionState>
 >(async () => ({ status: "idle" }));
 
 vi.mock("@/features/roles/sourcing-actions", () => ({
@@ -24,10 +33,10 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
     previous: SourcingActionState,
     formData: FormData,
   ) => removeSourcingStrategyFilterAction(previous, formData),
-  saveSourcingDefinitionAction: (
-    previous: SourcingActionState,
+  saveSourcingChecklistTuningAction: (
+    previous: SourcingChecklistTuningActionState,
     formData: FormData,
-  ) => saveSourcingDefinitionAction(previous, formData),
+  ) => saveSourcingChecklistTuningAction(previous, formData),
 }));
 
 import { SourcingChecklist } from "./sourcing-checklist";
@@ -391,6 +400,18 @@ describe("SourcingChecklist", () => {
             nearMissCount: 1,
             netNewCount: 0,
             pageCount: 1,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: 100,
             requestedMatchCount: 50,
             requirementPassCounts: Object.freeze([
@@ -432,6 +453,18 @@ describe("SourcingChecklist", () => {
             nearMissCount: 1,
             netNewCount: 0,
             pageCount: 1,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
             poolTotalCount: 100,
             requestedMatchCount: 50,
             requirementPassCounts: Object.freeze([
@@ -456,8 +489,9 @@ describe("SourcingChecklist", () => {
   // DOM before React discarded it, and a person editing a definition never
   // saw it saved. The alert now renders in the collapsed view too.
   it("shows the saved definition's alert and its new value together once editing collapses", async () => {
-    saveSourcingDefinitionAction.mockResolvedValueOnce({
+    saveSourcingChecklistTuningAction.mockResolvedValueOnce({
       lockVersion: "2",
+      rescoreTriggered: false,
       status: "success",
       versionId: "33333333-3333-4333-8333-333333333333",
       versionNumber: 2,
@@ -505,5 +539,138 @@ describe("SourcingChecklist", () => {
       ).not.toBeInTheDocument();
     });
     expect(screen.getByRole("alert")).toHaveTextContent(/Version 2 saved/u);
+  });
+
+  // S5a (PRO-303): the inline allowance stepper (months unit).
+  it("saves an incremented allowance and names a rescore in the feedback", async () => {
+    saveSourcingChecklistTuningAction.mockResolvedValueOnce({
+      lockVersion: "2",
+      rescoreTriggered: true,
+      status: "success",
+      versionId: "55555555-5555-4555-8555-555555555555",
+      versionNumber: 3,
+    });
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    const row = screen.getByText("12-24 months in current role").closest("li")!;
+    const saveButton = within(row).getByRole("button", {
+      name: "Save allowance: 12-24 months in current role",
+    });
+    expect(saveButton).toBeDisabled();
+
+    fireEvent.click(
+      within(row).getAllByRole("button", { name: "Increase" })[0]!,
+    );
+    expect(saveButton).toBeEnabled();
+    fireEvent.click(saveButton);
+
+    await waitFor(() =>
+      expect(saveSourcingChecklistTuningAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = saveSourcingChecklistTuningAction.mock.calls[0]!;
+    expect(formData.get("kind")).toBe("allowance");
+    expect(formData.get("requirementId")).toBe("tenure-in-role");
+    expect(formData.get("allowanceMin")).toBe("4");
+    expect(formData.get("allowanceMax")).toBe("12");
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("currentVersionId")).toBe(versionId);
+    expect(formData.get("lockVersion")).toBe("1");
+
+    expect(
+      await within(row).findByText(
+        "Version 3 saved · re-checking scanned people.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  // A definition-referencing requirement's allowance is "points" (growth
+  // tolerance), which posts no `allowanceMax` -- the schema refuses a
+  // non-null max on that kind of requirement.
+  it("edits only the min side of a points-unit allowance", async () => {
+    saveSourcingChecklistTuningAction.mockResolvedValueOnce({
+      lockVersion: "2",
+      rescoreTriggered: false,
+      status: "success",
+      versionId: "55555555-5555-4555-8555-555555555555",
+      versionNumber: 3,
+    });
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          checklistRequirements: Object.freeze([
+            Object.freeze({
+              id: "high-growth-employer",
+              label: "Worked at a high-growth company",
+              origin: "agent" as const,
+              rule: Object.freeze({
+                kind: "employer_definition" as const,
+                quantifier: "any" as const,
+                definitionId: "high-growth",
+              }),
+              allowanceMinMonths: 10,
+              allowanceMaxMonths: null,
+              allowanceUnit: "points" as const,
+            }),
+          ]),
+        }}
+      />,
+    );
+    const row = screen
+      .getByText("Worked at a high-growth company")
+      .closest("li")!;
+    expect(within(row).queryByText("Max (mo)")).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Increase" }));
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Save allowance: Worked at a high-growth company",
+      }),
+    );
+    await waitFor(() =>
+      expect(saveSourcingChecklistTuningAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = saveSourcingChecklistTuningAction.mock.calls[0]!;
+    expect(formData.get("allowanceMin")).toBe("11");
+    expect(formData.get("allowanceMax")).toBe("");
+  });
+
+  // S5a (PRO-303): the inline preference weight `Select` plus Save.
+  it("saves a changed preference weight", async () => {
+    saveSourcingChecklistTuningAction.mockResolvedValueOnce({
+      lockVersion: "2",
+      rescoreTriggered: false,
+      status: "success",
+      versionId: "55555555-5555-4555-8555-555555555555",
+      versionNumber: 3,
+    });
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    const row = screen.getByText("Promoted into current role").closest("li")!;
+    const saveButton = within(row).getByRole("button", {
+      name: "Save weight: Promoted into current role",
+    });
+    expect(saveButton).toBeDisabled();
+
+    const trigger = within(row).getByRole("combobox");
+    await act(async () => {
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    });
+    const option = await screen.findByRole("option", { name: "High" });
+    await act(async () => {
+      option.focus();
+      fireEvent.keyDown(option, { key: "Enter" });
+    });
+    expect(saveButton).toBeEnabled();
+    fireEvent.click(saveButton);
+
+    await waitFor(() =>
+      expect(saveSourcingChecklistTuningAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = saveSourcingChecklistTuningAction.mock.calls[0]!;
+    expect(formData.get("kind")).toBe("weight");
+    expect(formData.get("criterionKey")).toBe(
+      "signal|promoted_into_current_role",
+    );
+    expect(formData.get("weight")).toBe("high");
   });
 });
