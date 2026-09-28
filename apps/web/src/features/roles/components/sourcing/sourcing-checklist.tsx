@@ -487,27 +487,27 @@ function AllowanceEditor({
 
   if (!canEdit) return null;
 
+  // HTML forbids nesting a `<form>` inside another -- this row already sits
+  // inside the Requirements section's own chip-removal `<form>`, mirroring
+  // why `DefinitionRow`'s save form lives in its own section below both
+  // requirement/preference forms instead. `formAction` (from `useActionState`)
+  // is called directly with a manually built `FormData` instead of being
+  // wired to a `<form action=...>`, so this stays a plain `<div>`.
+  const save = () => {
+    const data = new FormData();
+    data.set("kind", "allowance");
+    data.set("roleId", roleId);
+    data.set("currentVersionId", currentVersionId ?? "");
+    data.set("lockVersion", lockVersion ?? "");
+    data.set("requirementId", requirement.id);
+    data.set("allowanceMin", min === null ? "" : String(min));
+    data.set("allowanceMax", isPoints || max === null ? "" : String(max));
+    // The `useActionState` wrapper below sets a fresh idempotencyKey itself.
+    formAction(data);
+  };
+
   return (
-    <form action={formAction} className="flex flex-wrap items-end gap-3 pt-1.5">
-      <input type="hidden" name="kind" value="allowance" />
-      <input type="hidden" name="roleId" value={roleId} />
-      <input
-        type="hidden"
-        name="currentVersionId"
-        value={currentVersionId ?? ""}
-      />
-      <input type="hidden" name="lockVersion" value={lockVersion ?? ""} />
-      <input type="hidden" name="requirementId" value={requirement.id} />
-      <input
-        type="hidden"
-        name="allowanceMin"
-        value={min === null ? "" : String(min)}
-      />
-      <input
-        type="hidden"
-        name="allowanceMax"
-        value={isPoints || max === null ? "" : String(max)}
-      />
+    <div className="flex flex-wrap items-end gap-3 pt-1.5">
       <div className="flex flex-col gap-1">
         <label className="type-caption text-muted-foreground" htmlFor={minId}>
           {isPoints
@@ -555,8 +555,9 @@ function AllowanceEditor({
           label: requirement.label,
         })}
         disabled={isPending || !dirty}
+        onClick={save}
         size="sm"
-        type="submit"
+        type="button"
       >
         {isPending
           ? t("checklist.allowanceEditor.saving")
@@ -567,7 +568,7 @@ function AllowanceEditor({
           <AlertDescription>{feedback.text}</AlertDescription>
         </Alert>
       )}
-    </form>
+    </div>
   );
 }
 
@@ -696,18 +697,22 @@ function WeightEditor({
     );
   }
 
+  // HTML forbids nesting a `<form>` inside another -- this row already sits
+  // inside the Preferences section's own chip-removal `<form>`, mirroring
+  // `AllowanceEditor`'s identical fix above.
+  const save = () => {
+    const data = new FormData();
+    data.set("kind", "weight");
+    data.set("roleId", roleId);
+    data.set("currentVersionId", currentVersionId ?? "");
+    data.set("lockVersion", lockVersion ?? "");
+    data.set("criterionKey", criterion.key);
+    data.set("weight", weight);
+    formAction(data);
+  };
+
   return (
-    <form action={formAction} className="flex flex-1 flex-wrap items-end gap-2">
-      <input type="hidden" name="kind" value="weight" />
-      <input type="hidden" name="roleId" value={roleId} />
-      <input
-        type="hidden"
-        name="currentVersionId"
-        value={currentVersionId ?? ""}
-      />
-      <input type="hidden" name="lockVersion" value={lockVersion ?? ""} />
-      <input type="hidden" name="criterionKey" value={criterion.key} />
-      <input type="hidden" name="weight" value={weight} />
+    <div className="flex flex-1 flex-wrap items-end gap-2">
       <label className="sr-only" htmlFor={selectId}>
         {t("checklist.weightEditor.label")}
       </label>
@@ -732,8 +737,9 @@ function WeightEditor({
       <Button
         aria-label={t("checklist.weightEditor.saveLabel", { label })}
         disabled={isPending || !dirty}
+        onClick={save}
         size="sm"
-        type="submit"
+        type="button"
       >
         {isPending
           ? t("checklist.weightEditor.saving")
@@ -744,7 +750,7 @@ function WeightEditor({
           <AlertDescription>{feedback.text}</AlertDescription>
         </Alert>
       )}
-    </form>
+    </div>
   );
 }
 
