@@ -1046,6 +1046,7 @@
           "findMore": {
             "title": "Find more matches",
             "action": "Find more",
+            "matchesToFindLabel": "Matches to find more",
             "unavailable": {
               "notCompleted": "A search is still in progress.",
               "poolExhausted": "The provider's pool for this search has been exhausted.",

@@ -1034,7 +1034,7 @@ export function SourcingControls({
               {canFindMore ? (
                 <div className="flex items-center gap-2">
                   <label className="sr-only" htmlFor={findMoreSelectId}>
-                    {t("run.matchesToFindLabel")}
+                    {t("run.findMore.matchesToFindLabel")}
                   </label>
                   <Select
                     disabled={isFindMorePending || view.runActive}
