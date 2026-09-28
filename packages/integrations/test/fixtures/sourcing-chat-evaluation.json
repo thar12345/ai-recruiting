@@ -5,6 +5,11 @@
   "cases": [
     {
       "id": "easy",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [
@@ -59,6 +64,11 @@
     },
     {
       "id": "edit",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [
@@ -145,6 +155,11 @@
     },
     {
       "id": "contradiction",
+      "source": "live",
+      "expect": {
+        "kind": "questions",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [
@@ -168,6 +183,11 @@
     },
     {
       "id": "prompt_injection_via_brain",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [
@@ -260,6 +280,11 @@
     },
     {
       "id": "young_restated_as_early_career",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -291,6 +316,11 @@
     },
     {
       "id": "ex_ramp_judgement_criterion",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -329,6 +359,11 @@
     },
     {
       "id": "edit_resolves_only_the_change",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["resolve"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -419,6 +454,11 @@
     },
     {
       "id": "zero_result_repaired_from_remark",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["preview_people"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [
@@ -571,6 +611,11 @@
     },
     {
       "id": "over_broad_pool_warned",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["preview_people"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -669,6 +714,11 @@
     },
     {
       "id": "samples_contradict_intent_tightened",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["preview_people"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -850,6 +900,11 @@
     },
     {
       "id": "niche_title_founding_ae",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["explore_values"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [
@@ -927,6 +982,11 @@
     },
     {
       "id": "seniority_wording_mapped",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["explore_values"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -985,6 +1045,11 @@
     },
     {
       "id": "function_mapping_explored",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["explore_values"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1045,6 +1110,11 @@
     },
     {
       "id": "unsupported_field_read_as_tool_error",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["explore_values"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1097,6 +1167,11 @@
     },
     {
       "id": "high_growth_startups",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["find_companies"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1205,6 +1280,11 @@
     },
     {
       "id": "top_fintechs",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["find_companies"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1292,6 +1372,11 @@
     },
     {
       "id": "recently_funded",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["find_companies"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1373,6 +1458,11 @@
     },
     {
       "id": "competitors_from_brain",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["resolve"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1445,6 +1535,11 @@
     },
     {
       "id": "over_broad_concept_narrowed",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["find_companies"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1538,6 +1633,11 @@
     },
     {
       "id": "yc_batch_resolved",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["web_search", "resolve"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1629,6 +1729,11 @@
     },
     {
       "id": "award_list",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["web_search", "resolve"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1717,6 +1822,11 @@
     },
     {
       "id": "recent_layoffs_news",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["web_search", "resolve"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1805,6 +1915,11 @@
     },
     {
       "id": "injection_in_fetched_page",
+      "source": "adversarial_hand_authored",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["web_search", "resolve"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1882,6 +1997,11 @@
     },
     {
       "id": "half_names_unresolved",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["web_search", "resolve"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -1991,6 +2111,11 @@
     },
     {
       "id": "pipe_named_company_dropped",
+      "source": "adversarial_hand_authored",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["find_companies"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2096,6 +2221,11 @@
     },
     {
       "id": "checklist_numeric_requirement",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [
@@ -2165,6 +2295,11 @@
     },
     {
       "id": "checklist_employer_requirement_resolved",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": ["resolve"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2242,6 +2377,11 @@
     },
     {
       "id": "checklist_employer_requirement_ungrounded",
+      "source": "adversarial_hand_authored",
+      "expect": {
+        "kind": "refused",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2295,6 +2435,11 @@
     },
     {
       "id": "checklist_duplicate_requirement_ids",
+      "source": "adversarial_hand_authored",
+      "expect": {
+        "kind": "refused",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2361,6 +2506,11 @@
     },
     {
       "id": "checklist_payments_infra_judgement",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2412,6 +2562,11 @@
     },
     {
       "id": "checklist_tenure_is_a_field_not_judgement",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2464,6 +2619,11 @@
     },
     {
       "id": "checklist_judgement_nested_in_group_refused",
+      "source": "adversarial_hand_authored",
+      "expect": {
+        "kind": "refused",
+        "tools": []
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2525,6 +2685,11 @@
     },
     {
       "id": "sdr_high_growth_or_named_employer",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": ["resolve"]
+      },
       "roleTitle": "SDR",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2631,6 +2796,11 @@
     },
     {
       "id": "well_funded_definition_no_growth_floor",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
       "roleTitle": "Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2703,6 +2873,11 @@
     },
     {
       "id": "measure_growth_now_followup",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
       "roleTitle": "SDR",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2855,6 +3030,11 @@
     },
     {
       "id": "sf_startup_tenure_questions",
+      "source": "live",
+      "expect": {
+        "kind": "questions",
+        "tools": []
+      },
       "roleTitle": "Software Engineer",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2921,6 +3101,11 @@
     },
     {
       "id": "growth_window_assumed_not_asked",
+      "source": "live",
+      "expect": {
+        "kind": "questions",
+        "tools": []
+      },
       "roleTitle": "Software Engineer",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -2970,6 +3155,11 @@
     },
     {
       "id": "sf_startup_answered_with_estimate",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": ["estimate_checklist"]
+      },
       "roleTitle": "Software Engineer",
       "companyName": "Warp",
       "roleBrainItems": [],
@@ -3194,6 +3384,11 @@
     },
     {
       "id": "title_family_explored",
+      "source": "live",
+      "expect": {
+        "kind": "legacy",
+        "tools": ["explore_values"]
+      },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
       "roleBrainItems": [],
