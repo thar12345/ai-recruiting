@@ -469,8 +469,14 @@ export async function createLocalSourcingChatToolExecutor(options: {
   const tools = await createLocalSourcingChatTools(options.apiKey);
   return createSourcingChatToolExecutor({
     baseSpec: options.baseSpec,
+    baseVersionEstimated: false,
     claim: options.claim,
     clock: options.clock,
+    // S4 (PRO-304): the estimate_checklist tool's own company-facts ports
+    // are out of scope for these local F4-F13 recording/canary tools, so it
+    // stays unoffered here exactly as an unconfigured deployable would leave
+    // it.
+    companyFacts: null,
     explore: tools.explore,
     findCompanies: tools.findCompanies,
     port: options.port,

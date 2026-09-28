@@ -123,7 +123,10 @@ const sourcingFilterFieldSchema = z.enum(sourcingFieldKeys);
  * below) are exported separately rather than duplicated.
  */
 export const sourcingSearchFilterShape = {
-  companyIds: z.array(z.number().int().min(1)).max(maximumCompanyIds).nullable(),
+  companyIds: z
+    .array(z.number().int().min(1))
+    .max(maximumCompanyIds)
+    .nullable(),
   field: sourcingFilterFieldSchema,
   max: z.number().int().nullable(),
   min: z.number().int().nullable(),
@@ -150,200 +153,200 @@ export function validateSourcingSearchFilterFields(
   const row = sourcingFieldCatalogRow(filter.field as SourcingFieldKey);
 
   if (!(row.modes as readonly (typeof filter.mode)[]).includes(filter.mode)) {
+    context.addIssue({
+      code: "custom",
+      message: `Field "${filter.field}" does not allow mode "${filter.mode}".`,
+      path: ["mode"],
+    });
+  }
+
+  const requireNull = (
+    key: "companyIds" | "max" | "min" | "radiusKm" | "values",
+  ) => {
+    if (filter[key] !== null) {
       context.addIssue({
         code: "custom",
-        message: `Field "${filter.field}" does not allow mode "${filter.mode}".`,
-        path: ["mode"],
+        message: `Field "${filter.field}" does not use "${key}".`,
+        path: [key],
       });
     }
+  };
+  const uniqueValues = (values: readonly string[]) => {
+    const normalized = values.map((value) => value.normalize("NFC"));
+    if (new Set(normalized).size !== normalized.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Filter values must be unique.",
+        path: ["values"],
+      });
+    }
+  };
 
-    const requireNull = (
-      key: "companyIds" | "max" | "min" | "radiusKm" | "values",
-    ) => {
-      if (filter[key] !== null) {
+  switch (row.valueType) {
+    case "text":
+    case "set":
+    case "enum": {
+      requireNull("companyIds");
+      requireNull("min");
+      requireNull("max");
+      requireNull("radiusKm");
+      if (filter.values === null || filter.values.length === 0) {
         context.addIssue({
           code: "custom",
-          message: `Field "${filter.field}" does not use "${key}".`,
-          path: [key],
+          message: `Field "${filter.field}" requires at least one value.`,
+          path: ["values"],
         });
+        break;
       }
-    };
-    const uniqueValues = (values: readonly string[]) => {
-      const normalized = values.map((value) => value.normalize("NFC"));
-      if (new Set(normalized).size !== normalized.length) {
+      if (row.bounds !== null && filter.values.length > row.bounds.max) {
         context.addIssue({
           code: "custom",
-          message: "Filter values must be unique.",
+          message: `Field "${filter.field}" accepts at most ${row.bounds.max} values.`,
           path: ["values"],
         });
       }
-    };
-
-    switch (row.valueType) {
-      case "text":
-      case "set":
-      case "enum": {
-        requireNull("companyIds");
-        requireNull("min");
-        requireNull("max");
-        requireNull("radiusKm");
-        if (filter.values === null || filter.values.length === 0) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" requires at least one value.`,
-            path: ["values"],
-          });
-          break;
-        }
-        if (row.bounds !== null && filter.values.length > row.bounds.max) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" accepts at most ${row.bounds.max} values.`,
-            path: ["values"],
-          });
-        }
-        uniqueValues(filter.values);
-        if (row.valueType === "enum") {
-          const vocabulary =
-            row.vocabulary === "closed:seniority"
-              ? sourcingSeniorityVocabulary
-              : sourcingFunctionVocabulary;
-          filter.values.forEach((value, index) => {
-            if (!(vocabulary as readonly string[]).includes(value)) {
-              context.addIssue({
-                code: "custom",
-                message: `"${value}" is not a canonical value for "${filter.field}".`,
-                path: ["values", index],
-              });
-            }
-          });
-        }
-        break;
-      }
-      case "range":
-      case "tenure_months":
-      case "recency_months": {
-        requireNull("companyIds");
-        requireNull("radiusKm");
-        requireNull("values");
-        if ("min" in row.operators === false && filter.min !== null) {
-          requireNull("min");
-        }
-        if ("max" in row.operators === false && filter.max !== null) {
-          requireNull("max");
-        }
-        if (filter.min === null && filter.max === null) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" requires "min", "max", or both.`,
-            path: ["min"],
-          });
-          break;
-        }
-        for (const [key, value] of [
-          ["min", filter.min],
-          ["max", filter.max],
-        ] as const) {
-          if (value === null) continue;
-          if (value < row.bounds.min || value > row.bounds.max) {
+      uniqueValues(filter.values);
+      if (row.valueType === "enum") {
+        const vocabulary =
+          row.vocabulary === "closed:seniority"
+            ? sourcingSeniorityVocabulary
+            : sourcingFunctionVocabulary;
+        filter.values.forEach((value, index) => {
+          if (!(vocabulary as readonly string[]).includes(value)) {
             context.addIssue({
               code: "custom",
-              message: `Field "${filter.field}" "${key}" must be between ${row.bounds.min} and ${row.bounds.max}.`,
-              path: [key],
+              message: `"${value}" is not a canonical value for "${filter.field}".`,
+              path: ["values", index],
             });
           }
-        }
-        if (
-          filter.min !== null &&
-          filter.max !== null &&
-          filter.min > filter.max
-        ) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" "min" must not exceed "max".`,
-            path: ["min"],
-          });
-        }
-        break;
+        });
       }
-      case "radius": {
-        requireNull("companyIds");
-        requireNull("min");
-        requireNull("max");
-        if (filter.values === null || filter.values.length !== 1) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" requires exactly one location value.`,
-            path: ["values"],
-          });
-        }
-        if (filter.radiusKm === null) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" requires "radiusKm".`,
-            path: ["radiusKm"],
-          });
-        } else if (
-          filter.radiusKm < row.bounds.min ||
-          filter.radiusKm > row.bounds.max
-        ) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" "radiusKm" must be between ${row.bounds.min} and ${row.bounds.max}.`,
-            path: ["radiusKm"],
-          });
-        }
-        break;
-      }
-      case "flag": {
-        requireNull("companyIds");
-        requireNull("min");
-        requireNull("max");
-        requireNull("radiusKm");
-        requireNull("values");
-        break;
-      }
-      case "company": {
-        requireNull("min");
-        requireNull("max");
-        requireNull("radiusKm");
-        if (
-          filter.companyIds === null ||
-          filter.values === null ||
-          filter.companyIds.length === 0
-        ) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" requires "companyIds" and "values".`,
-            path: ["companyIds"],
-          });
-          break;
-        }
-        if (filter.companyIds.length !== filter.values.length) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" "companyIds" and "values" must be the same length.`,
-            path: ["values"],
-          });
-        }
-        if (filter.companyIds.length > row.bounds.max) {
-          context.addIssue({
-            code: "custom",
-            message: `Field "${filter.field}" accepts at most ${row.bounds.max} companies.`,
-            path: ["companyIds"],
-          });
-        }
-        if (new Set(filter.companyIds).size !== filter.companyIds.length) {
-          context.addIssue({
-            code: "custom",
-            message: "Company ids must be unique.",
-            path: ["companyIds"],
-          });
-        }
-        uniqueValues(filter.values);
-        break;
-      }
+      break;
     }
+    case "range":
+    case "tenure_months":
+    case "recency_months": {
+      requireNull("companyIds");
+      requireNull("radiusKm");
+      requireNull("values");
+      if ("min" in row.operators === false && filter.min !== null) {
+        requireNull("min");
+      }
+      if ("max" in row.operators === false && filter.max !== null) {
+        requireNull("max");
+      }
+      if (filter.min === null && filter.max === null) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${filter.field}" requires "min", "max", or both.`,
+          path: ["min"],
+        });
+        break;
+      }
+      for (const [key, value] of [
+        ["min", filter.min],
+        ["max", filter.max],
+      ] as const) {
+        if (value === null) continue;
+        if (value < row.bounds.min || value > row.bounds.max) {
+          context.addIssue({
+            code: "custom",
+            message: `Field "${filter.field}" "${key}" must be between ${row.bounds.min} and ${row.bounds.max}.`,
+            path: [key],
+          });
+        }
+      }
+      if (
+        filter.min !== null &&
+        filter.max !== null &&
+        filter.min > filter.max
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${filter.field}" "min" must not exceed "max".`,
+          path: ["min"],
+        });
+      }
+      break;
+    }
+    case "radius": {
+      requireNull("companyIds");
+      requireNull("min");
+      requireNull("max");
+      if (filter.values === null || filter.values.length !== 1) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${filter.field}" requires exactly one location value.`,
+          path: ["values"],
+        });
+      }
+      if (filter.radiusKm === null) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${filter.field}" requires "radiusKm".`,
+          path: ["radiusKm"],
+        });
+      } else if (
+        filter.radiusKm < row.bounds.min ||
+        filter.radiusKm > row.bounds.max
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${filter.field}" "radiusKm" must be between ${row.bounds.min} and ${row.bounds.max}.`,
+          path: ["radiusKm"],
+        });
+      }
+      break;
+    }
+    case "flag": {
+      requireNull("companyIds");
+      requireNull("min");
+      requireNull("max");
+      requireNull("radiusKm");
+      requireNull("values");
+      break;
+    }
+    case "company": {
+      requireNull("min");
+      requireNull("max");
+      requireNull("radiusKm");
+      if (
+        filter.companyIds === null ||
+        filter.values === null ||
+        filter.companyIds.length === 0
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${filter.field}" requires "companyIds" and "values".`,
+          path: ["companyIds"],
+        });
+        break;
+      }
+      if (filter.companyIds.length !== filter.values.length) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${filter.field}" "companyIds" and "values" must be the same length.`,
+          path: ["values"],
+        });
+      }
+      if (filter.companyIds.length > row.bounds.max) {
+        context.addIssue({
+          code: "custom",
+          message: `Field "${filter.field}" accepts at most ${row.bounds.max} companies.`,
+          path: ["companyIds"],
+        });
+      }
+      if (new Set(filter.companyIds).size !== filter.companyIds.length) {
+        context.addIssue({
+          code: "custom",
+          message: "Company ids must be unique.",
+          path: ["companyIds"],
+        });
+      }
+      uniqueValues(filter.values);
+      break;
+    }
+  }
 }
 
 export const sourcingSearchFilterSchema = z
@@ -721,7 +724,10 @@ export const sourcingChatQuestionsSchema = z
   .superRefine((questions, context) => {
     const ids = questions.map((question) => question.id);
     if (new Set(ids).size !== ids.length) {
-      context.addIssue({ code: "custom", message: "Question ids must be unique." });
+      context.addIssue({
+        code: "custom",
+        message: "Question ids must be unique.",
+      });
     }
   });
 

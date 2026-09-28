@@ -547,7 +547,8 @@ export const estimateChecklistToolJsonSchema = Object.freeze({
   additionalProperties: false,
   properties: {
     spec: {
-      additionalProperties: sourcingChecklistSpecJsonSchema.additionalProperties,
+      additionalProperties:
+        sourcingChecklistSpecJsonSchema.additionalProperties,
       properties: sourcingChecklistSpecJsonSchema.properties,
       required: sourcingChecklistSpecJsonSchema.required,
       type: sourcingChecklistSpecJsonSchema.type,

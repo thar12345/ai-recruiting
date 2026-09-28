@@ -87,9 +87,8 @@ test("prompt v11's legacy branch and envelope shape are unchanged from v10", asy
     ),
     "utf8",
   );
-  const v10Match = /new_schema jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(
-    v10text,
-  );
+  const v10Match =
+    /new_schema jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(v10text);
   assert.ok(
     v10Match,
     "prompt v10 migration must embed a $schema$-delimited schema",

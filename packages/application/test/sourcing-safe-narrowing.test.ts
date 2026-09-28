@@ -143,13 +143,16 @@ describe("deriveSafeNarrowing -- scoping", () => {
       kind: "group",
       op: "or",
       rules: [
-        { kind: "employer", quantifier: "any", companyIds: [1], values: ["Ramp"] },
+        {
+          kind: "employer",
+          quantifier: "any",
+          companyIds: [1],
+          values: ["Ramp"],
+        },
         { kind: "role_tenure_months", min: 12, max: 24 },
       ],
     };
-    const spec = checklistSpec([
-      requirement({ id: "ramp-or-recent", rule }),
-    ]);
+    const spec = checklistSpec([requirement({ id: "ramp-or-recent", rule })]);
     const derived = deriveSafeNarrowing(spec);
     expect(derivedFilterOf(derived)).toBeUndefined();
   });
@@ -180,7 +183,12 @@ describe("deriveSafeNarrowing -- scoping", () => {
           op: "and",
           rules: [{ kind: "role_tenure_months", min: 12, max: 24 }],
         },
-        { kind: "employer", quantifier: "any", companyIds: [1], values: ["Ramp"] },
+        {
+          kind: "employer",
+          quantifier: "any",
+          companyIds: [1],
+          values: ["Ramp"],
+        },
       ],
     };
     const spec = checklistSpec([requirement({ id: "ramp-and-recent", rule })]);
@@ -265,8 +273,9 @@ describe("deriveSafeNarrowing -- idempotence", () => {
     const once = deriveSafeNarrowing(spec);
     const twice = deriveSafeNarrowing(once);
     expect(twice.filters).toEqual(once.filters);
-    expect(twice.filters.filter((f) => f.field === "current_role_tenure_months"))
-      .toHaveLength(1);
+    expect(
+      twice.filters.filter((f) => f.field === "current_role_tenure_months"),
+    ).toHaveLength(1);
   });
 
   it("drops a stale derived filter with no tenure requirement left", () => {
@@ -311,7 +320,11 @@ describe("deriveSafeNarrowing -- safety under concurrent current positions", () 
           omittedByLimitCount: 0,
           receivedCount: 0,
         },
-        schools: { invalidWithinLimitCount: 0, omittedByLimitCount: 0, receivedCount: 0 },
+        schools: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 0,
+          receivedCount: 0,
+        },
       },
       currentEmployment: [
         {

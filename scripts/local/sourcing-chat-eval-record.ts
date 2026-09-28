@@ -207,6 +207,7 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
         })
       : null;
     const outcome = await agent.respond({
+      answers: null,
       baseSpec: testCase.currentSpec,
       companyName: testCase.companyName,
       memberMessage: testCase.newMessage,
@@ -214,7 +215,11 @@ async function recordLive(fixture: Fixture, expectedCommit: string) {
       outputSchema: prompt.outputSchema,
       promptTemplate: prompt.promptTemplate,
       reasoningEffort: prompt.reasoningEffort,
-      recentTurns: testCase.recentTurns,
+      recentTurns: testCase.recentTurns.map((turn) => ({
+        ...turn,
+        answers: null,
+        questions: null,
+      })),
       roleTitle: testCase.roleTitle,
       schemaVersion: 2,
       sources: [

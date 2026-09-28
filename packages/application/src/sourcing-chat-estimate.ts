@@ -85,7 +85,12 @@ export function projectSourcingChecklistScan(
   const pages = Math.min(rawPages, sourcingChecklistScanPageCap);
   const exceedsPageCap = rawPages > sourcingChecklistScanPageCap;
   const creditsMilli = pages * (pageCreditsMilli + companyCreditsPerPageMilli);
-  return Object.freeze({ creditsMilli, exceedsPageCap, pages, requestedMatchCount });
+  return Object.freeze({
+    creditsMilli,
+    exceedsPageCap,
+    pages,
+    requestedMatchCount,
+  });
 }
 
 /** Default `requestedMatchCount` the stored estimate's own `projection`
@@ -224,7 +229,8 @@ export async function runSourcingChecklistEstimate(
   let fetchedCount = 0;
 
   if (neededIds.length > 0) {
-    const initialFacts = await ports.companyFactsStore.loadCompanyFacts(neededIds);
+    const initialFacts =
+      await ports.companyFactsStore.loadCompanyFacts(neededIds);
     const cachedIds = neededIds.filter(
       (id) => initialFacts.get(id)?.snapshotObservedAt != null,
     );

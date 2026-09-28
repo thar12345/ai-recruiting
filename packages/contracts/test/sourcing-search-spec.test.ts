@@ -743,7 +743,11 @@ describe("sourcing chat turn output schema", () => {
     });
     const parsed = sourcingChatTurnOutputSchema.safeParse({
       assumptions: [],
-      questions: [question("contractors"), question("remote"), question("visa")],
+      questions: [
+        question("contractors"),
+        question("remote"),
+        question("visa"),
+      ],
       reply: "A couple of quick questions before I search.",
       spec: null,
     });
@@ -762,12 +766,7 @@ describe("sourcing chat turn output schema", () => {
     });
     const parsed = sourcingChatTurnOutputSchema.safeParse({
       assumptions: [],
-      questions: [
-        question("a"),
-        question("b"),
-        question("c"),
-        question("d"),
-      ],
+      questions: [question("a"), question("b"), question("c"), question("d")],
       reply: "ok",
       spec: null,
     });

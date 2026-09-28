@@ -1069,7 +1069,10 @@ export function createSourcingChatToolExecutor(config: {
     }
 
     const regrounded = sourcingSearchSpecSchema.safeParse(
-      withGroundedSourcingSpecNames(parsedArguments.data.spec, groundedCompanies),
+      withGroundedSourcingSpecNames(
+        parsedArguments.data.spec,
+        groundedCompanies,
+      ),
     );
     if (!regrounded.success || !isSourcingChecklistSpec(regrounded.data)) {
       return toolResultText({ code: "invalid_spec", status: "spec_invalid" });

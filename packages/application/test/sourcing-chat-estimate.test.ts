@@ -196,7 +196,10 @@ function fakeCompanyFactsProvider(): CompanyFactsProviderPort & {
 }
 
 function fakeClock() {
-  return { now: () => new Date("2026-01-01T00:00:00.000Z"), sleep: async () => undefined };
+  return {
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    sleep: async () => undefined,
+  };
 }
 
 describe("projectSourcingChecklistScan", () => {
@@ -235,9 +238,7 @@ describe("projectSourcingChecklistScan", () => {
     });
     expect(projection?.pages).toBe(sourcingChecklistScanPageCap);
     expect(projection?.exceedsPageCap).toBe(true);
-    expect(projection?.creditsMilli).toBe(
-      sourcingChecklistScanPageCap * 3_000,
-    );
+    expect(projection?.creditsMilli).toBe(sourcingChecklistScanPageCap * 3_000);
   });
 
   it("adds the company-facts per-page estimate into the projected spend", () => {

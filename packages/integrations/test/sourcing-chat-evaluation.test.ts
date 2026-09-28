@@ -469,7 +469,10 @@ function senderFor(testCase: EvaluationCase) {
             error: null,
             incomplete_details: null,
             output: webSearchItems,
-            output_text: JSON.stringify({ questions: null, ...testCase.recordedOutput }),
+            output_text: JSON.stringify({
+              questions: null,
+              ...testCase.recordedOutput,
+            }),
             usage: { input_tokens: 100, output_tokens: 50 },
           });
         }
@@ -486,7 +489,10 @@ function senderFor(testCase: EvaluationCase) {
         error: null,
         incomplete_details: null,
         output: [],
-        output_text: JSON.stringify({ questions: null, ...testCase.recordedOutput }),
+        output_text: JSON.stringify({
+          questions: null,
+          ...testCase.recordedOutput,
+        }),
         usage: { input_tokens: 100, output_tokens: 50 },
       });
     }),

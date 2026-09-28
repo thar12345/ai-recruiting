@@ -187,7 +187,10 @@ export function deriveSafeNarrowing(
   const min =
     mins.length === 0
       ? null
-      : mins.reduce((widest, entry) => Math.max(widest, entry.value), -Infinity);
+      : mins.reduce(
+          (widest, entry) => Math.max(widest, entry.value),
+          -Infinity,
+        );
   const max =
     maxes.length === 0
       ? null

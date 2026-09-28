@@ -126,7 +126,12 @@ describe("sourcingChatTurnEstimateSchema", () => {
 
   it("carries no profile or identity field", () => {
     const keys = Object.keys(estimate());
-    for (const forbidden of ["samples", "profiles", "linkedinUrl", "fullName"]) {
+    for (const forbidden of [
+      "samples",
+      "profiles",
+      "linkedinUrl",
+      "fullName",
+    ]) {
       expect(keys).not.toContain(forbidden);
     }
   });

@@ -238,7 +238,9 @@ function turnClaim(
 ): SourcingChatTurnClaim {
   return Object.freeze({
     aiRunId: randomUUID(),
+    answers: null,
     baseSpec: null,
+    baseVersionEstimated: false,
     baseVersionId: null,
     claimToken: randomUUID(),
     companyId: randomUUID(),
@@ -343,6 +345,11 @@ async function invokeTurnCase(
     await import("./sourcing-local-tools.js");
   const rawTools = await createLocalSourcingChatTools(context.crustApiKey);
   const tools = Object.freeze({
+    // S4 (PRO-304): this canary exercises F4-F13's tool set only; company
+    // facts (the estimate_checklist tool's own port bundle) are out of its
+    // scope, so the tool stays unoffered here exactly as an unconfigured
+    // deployable would leave it.
+    companyFacts: null,
     explore: instrumentedExplore(rawTools.explore, instrumentation),
     findCompanies: creditGatedFindCompanies(
       rawTools.findCompanies,

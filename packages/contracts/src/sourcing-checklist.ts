@@ -3,7 +3,6 @@ import { z } from "zod";
 import {
   maximumSourcingSearchCompanyIds,
   sourcingSearchCriterionSchema,
-  sourcingSearchFilterSchema,
   sourcingSearchFilterShape,
   sourcingSearchLegacySpecSchema,
   sourcingSearchSorts,

@@ -265,9 +265,7 @@ describe("sourcingChecklistSpecSchema", () => {
 });
 
 describe("S4 (PRO-304): derived pool filters", () => {
-  function withDerivedFilter(
-    overrides: Partial<Record<string, unknown>> = {},
-  ) {
+  function withDerivedFilter(overrides: Partial<Record<string, unknown>> = {}) {
     const spec = sdrChecklistSpec();
     spec.filters = [
       ...spec.filters,
@@ -295,9 +293,9 @@ describe("S4 (PRO-304): derived pool filters", () => {
   it("still parses a stored S1-S3 version carrying neither origin nor derived", () => {
     // sdrChecklistSpec()'s own filters carry neither field -- this is the
     // byte-for-byte backward-compatibility case S4's optional fields exist for.
-    expect(sourcingChecklistSpecSchema.safeParse(sdrChecklistSpec()).success).toBe(
-      true,
-    );
+    expect(
+      sourcingChecklistSpecSchema.safeParse(sdrChecklistSpec()).success,
+    ).toBe(true);
   });
 
   it("refuses a derived filter on any field but current_role_tenure_months", () => {
@@ -356,7 +354,10 @@ describe("S4 (PRO-304): derived pool filters", () => {
   it("accepts a filter carrying an explicit origin", () => {
     const spec = sdrChecklistSpec();
     spec.filters = [
-      { ...spec.filters[0]!, origin: "agent" } as unknown as (typeof spec.filters)[number],
+      {
+        ...spec.filters[0]!,
+        origin: "agent",
+      } as unknown as (typeof spec.filters)[number],
       spec.filters[1]!,
     ];
     expect(sourcingChecklistSpecSchema.safeParse(spec).success).toBe(true);
