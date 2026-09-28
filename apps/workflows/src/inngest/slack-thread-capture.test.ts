@@ -189,6 +189,32 @@ describe("Slack thread capture", () => {
       bodyText: "Edited synthetic text",
     });
   });
+  it("settles a decision card root edit without treating it as a missing reply", async () => {
+    const r = slackThreadRig();
+    const context = vi.spyOn(r.store, "loadSlackThreadContext");
+    const payload = callback({
+      type: "message",
+      channel: "C0SYNTHCHANNEL",
+      ts: "1790154100.000001",
+      subtype: "message_changed",
+      message: {
+        ts: threadRootTs,
+        thread_ts: threadRootTs,
+        text: "Synthetic decision card updated",
+        bot_id: "B0PROVENABOT",
+        edited: { ts: "1790154100.000001" },
+      },
+    });
+    expect(
+      await captureSlackInboxMessage(
+        r.ports,
+        payload,
+        delivery(payload, "message:message_changed"),
+      ),
+    ).toEqual({ outcome: "informational", reasonCode: null });
+    expect(context).not.toHaveBeenCalled();
+    expect(r.store.revisions).toHaveLength(0);
+  });
   it("retries an edit to a known card until its original arrives, then dedupes the sweep", async () => {
     const r = slackThreadRig();
     r.store.decision = null;

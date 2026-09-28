@@ -242,6 +242,11 @@ export async function captureSlackInboxMessage(
       event.message?.thread_ts ?? event.previous_message?.thread_ts;
     if (threadTs === undefined)
       return { outcome: "unmatched", reasonCode: "slack_thread_unmatched" };
+    // Decision updates edit the card at the thread root. The card is tracked
+    // by its submission, not as a reply in app.messages, so it has no message
+    // original for the revision ledger to update.
+    if (!deleted && messageTs === threadTs)
+      return { outcome: "informational", reasonCode: null };
     const context = await ports.store.loadSlackThreadContext({
       providerConnectionId: delivery.providerConnectionId,
       channelId: event.channel,
