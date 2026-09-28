@@ -1173,7 +1173,8 @@
           "roleLocked": "This Role is archived, so its strategy cannot be edited.",
           "notFound": "That filter is no longer part of the strategy.",
           "invalidRequest": "That request could not be understood.",
-          "unavailable": "The change could not be saved. Try again."
+          "unavailable": "The change could not be saved. Try again.",
+          "runActive": "A search is currently running for this Role; edits aren't saved until it finishes."
         }
       },
       "review": {

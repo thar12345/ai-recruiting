@@ -12,6 +12,7 @@ export type SourcingActionErrorCode =
   | "not-found"
   | "role-brain-not-approved"
   | "role-locked"
+  | "run-active"
   | "unavailable";
 
 export type SourcingActionState =

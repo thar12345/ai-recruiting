@@ -334,6 +334,7 @@ function actionFeedback(
     "not-found": "actionFeedback.notFound",
     "role-brain-not-approved": "actionFeedback.roleBrainNotApproved",
     "role-locked": "actionFeedback.roleLocked",
+    "run-active": "actionFeedback.runActive",
     unavailable: "actionFeedback.unavailable",
   } as const satisfies Record<SourcingActionErrorCode, string>;
   return Object.freeze({

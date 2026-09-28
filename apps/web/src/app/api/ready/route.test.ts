@@ -588,6 +588,12 @@ function databaseHandle(
     recordHistory: vi.fn(),
     admitCompanyFactFetch: vi.fn(),
     recordCompanyCreditsUsed: vi.fn(),
+    saveSourcingChecklistTuning: vi.fn(),
+    claimSourcingChecklistRescore: vi.fn(),
+    loadSourcingChecklistRescoreBatch: vi.fn(),
+    persistSourcingChecklistRescoreChunk: vi.fn(),
+    completeSourcingChecklistRescore: vi.fn(),
+    deadLetterSourcingChecklistRescore: vi.fn(),
   } satisfies Database;
 }
 

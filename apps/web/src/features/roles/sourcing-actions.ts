@@ -388,9 +388,17 @@ export async function saveSourcingDefinitionAction(
         return state({ code: "role-brain-not-approved", status: "error" });
       case "sourcing_workspace_role_not_found":
       case "sourcing_workspace_definition_not_found":
+      // S5a (PRO-303): unreachable through this action's own `kind:
+      // "definition"` edit -- carried only because this door's result type
+      // is a plain projection of `SaveSourcingChecklistTuningResult`'s
+      // wider error union, which an allowance or weight edit could produce.
+      case "sourcing_workspace_requirement_not_found":
+      case "sourcing_workspace_criterion_not_found":
         return state({ code: "not-found", status: "error" });
       case "sourcing_workspace_invalid_spec":
         return state({ code: "invalid-request", status: "error" });
+      case "sourcing_workspace_run_active":
+        return state({ code: "run-active", status: "error" });
     }
   }
 
@@ -873,6 +881,10 @@ export async function runSourcingSearchAction(
       correlationId,
       creditCapMilli: isChecklist ? sourcingRunDefaultCreditCapMilli : null,
       idempotencyKey: input.data.idempotencyKey,
+      // S5a (PRO-303): a fresh root run always compiles at today's own
+      // UTC date -- only a continuation (never requested by this action)
+      // inherits an older pinned date.
+      poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
       providerQuery: compiled.value,
       requestedMatchCount: isChecklist
         ? (input.data.requestedMatchCount ?? null)
@@ -916,6 +928,12 @@ export async function runSourcingSearchAction(
         return runState({ code: "role-locked", status: "error" });
       case "run_active":
         return runState({ code: "run-active", status: "error" });
+      // S5a (PRO-303): unreachable through this action -- it never posts a
+      // `parentRunId`, so the door's continuation branch never runs. Find N
+      // more's own action (S5b) is what can actually reach these.
+      case "sourcing_run_continuation_unavailable":
+      case "sourcing_run_pool_changed":
+        return runState({ code: "conflict", status: "error" });
     }
   }
 
