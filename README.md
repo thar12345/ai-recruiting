@@ -1036,7 +1036,11 @@ Slack client approval is checked as a local, default-off vertical slice; the
 `SLACK_CLIENT_APPROVAL_ENABLED` gate remains off in every hosted environment.
 The Settings Slack card reads the stored connection and live channels, and the
 Company page can create, invite to, check, and replace a private Slack Connect
-channel. Only the Add-a-person search makes a synchronous Slack read. The gated
+channel. Provisioning requires exactly three configured Provena-side Slack user
+IDs (Thar, Hayk and Shivam) and invites them before the external client, even
+when the Company has no Roles. Missing or invalid configuration refuses channel
+creation; members who later leave are not automatically re-added. Only the
+Add-a-person search makes a synchronous Slack read. The gated
 channel workers create and observe channels, while the signed
 `POST /api/slack/events` route accepts callbacks into a durable inbox. Triage
 drafts client notes from the stored profile and the candidate’s replies. The

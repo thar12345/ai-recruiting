@@ -1928,6 +1928,7 @@ export {
   safeSlackCode,
   slackChannelCreateEffectName,
   slackChannelInviteEmailEffectName,
+  slackChannelInviteCoreMemberEffectName,
   slackChannelInviteUsersEffectName,
   slackProviderUnavailableFailureCode,
   type InviteSlackChannelMemberCommand,

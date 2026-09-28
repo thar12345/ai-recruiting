@@ -1048,7 +1048,12 @@ pending and watches connected health, pausing while hidden or a dialog is open.
 Three workers consume the channel events on the generic outbox lane behind the
 exact-`1`, default-off `SLACK_CLIENT_APPROVAL_ENABLED` gate and `SLACK_BOT_TOKEN`:
 `provision-slack-channel-v1` creates the private channel (adopting one it already
-made by name after a crash) and sends the Slack Connect invitation by email,
+made by name after a crash), invites the three configured Provena-side users
+(Thar, Hayk and Shivam) through durable single-user effects, then sends the
+Slack Connect invitation by email. Missing or malformed core-user configuration
+refuses creation before the provider call, and the full trio is pinned to the
+create effect across retries. This also applies with no Company Roles; a member
+who later leaves is not automatically re-added.
 `invite-slack-channel-member-v1` resends it or invites by user id, and
 `check-slack-channels-v1` probes `auth.test` every five minutes, writes the
 `slack` provider connection and installation rows, and observes each live

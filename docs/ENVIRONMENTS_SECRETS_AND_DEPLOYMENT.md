@@ -158,26 +158,35 @@ The web app holds the Slack bot token only for the interactive replies its signa
 
 ### `apps/workflows` secrets
 
-| Variable                             | Purpose                                                                                       |
-| ------------------------------------ | --------------------------------------------------------------------------------------------- |
-| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL                          |
-| `INNGEST_EVENT_KEY`                  | publish typed events                                                                          |
-| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                                     |
-| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                            |
-| `OPENAI_API_KEY`                     | shared workflows-only Brain, campaign-copy, sourcing chat and sourcing judgement credential   |
-| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery and contact-enrichment credential                     |
-| `CONTACT_ENRICHMENT_ENABLED`         | nonsecret exact-`1`, default-off gate for paid member enrichment                              |
-| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                             |
-| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list                  |
-| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key             |
-| `SLACK_BOT_TOKEN`                    | bot token for every other Slack Web API call; required with `SLACK_CLIENT_APPROVAL_ENABLED=1` |
-| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                              |
-| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                                   |
-| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                         |
-| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes                      |
-| `SENTRY_DSN`                         | workflow error and structured-log destination                                                 |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                       |
-| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                                        |
+| Variable                             | Purpose                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL                                                        |
+| `INNGEST_EVENT_KEY`                  | publish typed events                                                                                                        |
+| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                                                                   |
+| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                                                          |
+| `OPENAI_API_KEY`                     | shared workflows-only Brain, campaign-copy, sourcing chat and sourcing judgement credential                                 |
+| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery and contact-enrichment credential                                                   |
+| `CONTACT_ENRICHMENT_ENABLED`         | nonsecret exact-`1`, default-off gate for paid member enrichment                                                            |
+| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                                                           |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list                                                |
+| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key                                           |
+| `SLACK_BOT_TOKEN`                    | bot token for every other Slack Web API call; required with `SLACK_CLIENT_APPROVAL_ENABLED=1`                               |
+| `SLACK_CORE_MEMBER_USER_IDS`         | workflows-only, comma-separated IDs for Thar, Hayk and Shivam; exactly three distinct IDs required for channel provisioning |
+| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                                                            |
+| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                                                                 |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                                                       |
+| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes                                                    |
+| `SENTRY_DSN`                         | workflow error and structured-log destination                                                                               |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                                                     |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                                                                      |
+
+Before enabling Slack in a hosted environment, confirm each configured ID
+belongs to the installed Provena workspace. Inspect existing client channels
+and add any missing core members with a targeted, channel-specific invite.
+Provisioning adds the trio to new and replacement channels; it does not
+backfill earlier channels or automatically re-add someone who later leaves.
+The connected QA channel needs this one-time check when Hayk's and Shivam's
+exact Slack IDs are known.
 
 Sentry and OTLP export are optional in `local` and `test`; empty local values
 disable export while Pino continues to emit readable logs. In `staging` and
@@ -339,6 +348,7 @@ enter their output or artifacts.
 | `SLACK_CLIENT_APPROVAL_ENABLED`            | environment variable; exact `1` opens the Slack client-approval path on both apps and requires the Slack secrets  |
 | `SLACK_SIGNING_SECRET`                     | optional web runtime Slack request-signing secret; required once the Slack gate is on                             |
 | `SLACK_BOT_TOKEN`                          | optional web and workflow runtime Slack bot token; required once the Slack gate is on                             |
+| `SLACK_CORE_MEMBER_USER_IDS`               | optional workflows-only IDs for the three fixed Provena channel members; provisioning requires all three          |
 | `INTERNAL_SERVICE_TOKEN`                   | shared web/workflow runtime token; generated, at least 32 characters                                              |
 | `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check                                      |
 | `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                                                      |

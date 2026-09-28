@@ -409,7 +409,10 @@ function createHandlers(config: WorkflowsConfig) {
         createPostSubmissionCard(client, slackSubmissions),
         createUpdateSubmissionCard(client, slackSubmissions, slackThreads),
         createSyncSlackThreads(client, slackThreads),
-        createProvisionSlackChannel(client, database, slack),
+        createProvisionSlackChannel(client, database, slack, {
+          now: () => new Date(),
+          coreMemberUserIds: config.slackCoreMemberUserIds ?? [],
+        }),
         createInviteSlackChannelMember(client, database, slack),
         createCheckSlackChannels(client, database, slack),
         createRaisePendingClientChases(

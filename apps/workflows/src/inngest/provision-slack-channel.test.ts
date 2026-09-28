@@ -49,6 +49,11 @@ const requestId = testUuid(0x5102);
 const outboxEventId = testUuid(0x5103);
 const requestedName = "provena-fixture-co";
 const inviteEmail = "hiring.manager@fixture-client.invalid";
+const coreMemberUserIds = [
+  "U0THARTEST1",
+  "U0HAYKTEST1",
+  "U0SHIVAMTEST1",
+] as const;
 const eventName = "provena/slack-channel.provision.requested.v1";
 
 function envelope(recordId: string = requestId) {
@@ -89,12 +94,18 @@ describe("provision Slack channel", () => {
     });
   });
 
-  function provisioner(slack: SlackPort) {
+  function provisioner(
+    slack: SlackPort,
+    members: readonly string[] = coreMemberUserIds,
+  ) {
     return createProvisionSlackChannel(
       new Inngest({ id: "provision-slack-channel-test", isDev: true }),
       database,
       slack,
-      { now: () => clock.now() },
+      {
+        now: () => clock.now(),
+        coreMemberUserIds: members,
+      },
     );
   }
 
@@ -192,6 +203,10 @@ describe("provision Slack channel", () => {
     expect(slack.calls).toEqual([
       { input: { name: requestedName }, method: "findChannelByName" },
       { input: { name: requestedName }, method: "createPrivateChannel" },
+      ...coreMemberUserIds.map((userId) => ({
+        input: { channelId: "C0FAKE0001", userIds: [userId] },
+        method: "inviteMembers",
+      })),
       {
         input: { channelId: "C0FAKE0001", email: inviteEmail },
         method: "inviteSharedByEmail",
@@ -210,10 +225,95 @@ describe("provision Slack channel", () => {
     });
     expect(
       [...database.idempotency.records.values()].map(({ status }) => status),
-    ).toEqual(["completed", "completed"]);
+    ).toEqual([
+      "completed",
+      "completed",
+      "completed",
+      "completed",
+      "completed",
+    ]);
     expect(database.alerts.alerts).toEqual([]);
     assertNoPersonalData("provision logs", logged);
     assertNoPersonalData("provision result", result.result);
+  });
+
+  it("refuses an unconfigured core team before creating a client channel", async () => {
+    const slack = createFakeSlackPort();
+
+    const result = await run(provisioner(slack, []));
+
+    expect(result.result).toMatchObject({
+      failureCode: "core_members_not_configured",
+      outcome: "failed",
+    });
+    expect(slack.calls).toEqual([]);
+    expect(database.channels.size).toBe(0);
+  });
+
+  it("refuses a core-member invite before inviting the client", async () => {
+    const slack = createFakeSlackPort({
+      inviteMembers: { error: "user_not_found", ok: false },
+    });
+
+    const result = await run(provisioner(slack));
+
+    expect(result.result).toMatchObject({
+      failureCode: "user_not_found",
+      outcome: "failed",
+    });
+    expect(slack.calls.map(({ method }) => method)).toEqual([
+      "findChannelByName",
+      "createPrivateChannel",
+      "inviteMembers",
+    ]);
+    expect(database.channels.size).toBe(0);
+  });
+
+  it("treats an already present core member as invited", async () => {
+    const slack = createFakeSlackPort({
+      inviteMembers: { error: "already_in_channel", ok: false },
+    });
+
+    const result = await run(provisioner(slack));
+
+    expect(result.result).toMatchObject({ outcome: "created" });
+    expect(
+      slack.calls.filter(({ method }) => method === "inviteMembers"),
+    ).toHaveLength(3);
+    expect(slack.calls.at(-1)?.method).toBe("inviteSharedByEmail");
+  });
+
+  it("pins the whole core team across a retry and refuses configuration drift", async () => {
+    const fake = createFakeSlackPort();
+    let firstInvite = true;
+    const slack: SlackPort = {
+      ...fake,
+      inviteMembers: (input) => {
+        if (firstInvite) {
+          firstInvite = false;
+          return Promise.resolve(fakeSlackFailures.ratelimited);
+        }
+        return fake.inviteMembers(input);
+      },
+    };
+    const first = await run(provisioner(slack));
+    expect(first.error).toMatchObject({ name: "RetryAfterError" });
+    const callsBeforeRetry = fake.calls.length;
+
+    const changed = await run(
+      provisioner(slack, ["U0THARTEST1", "U0REPLACED1", "U0SHIVAMTEST1"]),
+      provisionEvent,
+      1,
+    );
+
+    expect(changed.result).toMatchObject({
+      failureCode: "fingerprint_conflict",
+      outcome: "failed",
+    });
+    expect(fake.calls.length).toBe(callsBeforeRetry);
+    expect(
+      fake.calls.some(({ method }) => method === "inviteSharedByEmail"),
+    ).toBe(false);
   });
 
   it("adopts a channel of that name the bot can already see instead of creating a second", async () => {
@@ -231,6 +331,9 @@ describe("provision Slack channel", () => {
     });
     expect(slack.calls.slice(before).map(({ method }) => method)).toEqual([
       "findChannelByName",
+      "inviteMembers",
+      "inviteMembers",
+      "inviteMembers",
       "inviteSharedByEmail",
     ]);
     expect([...database.channels.values()][0]?.externalId).toBe("C0FAKE0001");
@@ -366,7 +469,13 @@ describe("provision Slack channel", () => {
     expect(database.requests.get(requestId)?.status).toBe("requested");
     expect(
       [...database.idempotency.records.values()].map(({ status }) => status),
-    ).toEqual(["completed", "completed"]);
+    ).toEqual([
+      "completed",
+      "completed",
+      "completed",
+      "completed",
+      "completed",
+    ]);
   });
 
   it("settles name_taken as failed with that code and no retry", async () => {

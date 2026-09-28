@@ -41,6 +41,7 @@ const retryBackoff = "60s";
 
 export interface ProvisionSlackChannelDependencies {
   readonly now: () => Date;
+  readonly coreMemberUserIds: readonly string[];
 }
 
 export type ProvisionSlackChannelDatabase = OperatorAlertPort &
@@ -62,7 +63,7 @@ export type ProvisionSlackChannelSummary = Readonly<{
 }>;
 
 const productionDependencies: ProvisionSlackChannelDependencies = Object.freeze(
-  { now: () => new Date() },
+  { now: () => new Date(), coreMemberUserIds: [] },
 );
 
 const telemetry = {
@@ -182,6 +183,7 @@ export function createProvisionSlackChannel(
                 try {
                   result = await provisionSlackChannel(ports, {
                     correlationId: envelope.correlationId,
+                    coreMemberUserIds: dependencies.coreMemberUserIds,
                     now: dependencies.now,
                     outboxEventId: envelope.outboxEventId,
                     requestId,
