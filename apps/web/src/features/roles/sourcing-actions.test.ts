@@ -140,6 +140,7 @@ function loadedWorkspace() {
     }),
     currentVersionId: versionId,
     latestApprovedVersionId: null,
+    latestEstimate: null,
     latestRun: null,
     lockVersion: BigInt(1),
     outcome: "loaded",

@@ -563,6 +563,15 @@ export async function sendSourcingMessageAction(
         return chatState({ code: "not-found", status: "error" });
       case "sourcing_chat_turn_unavailable":
         return chatState({ code: "unavailable", status: "error" });
+      // S4 (PRO-304): this action never sends `questionTurnId`/`answers`
+      // yet -- answering a question bundle is S4b's UI -- so these two
+      // refusals cannot actually occur here today. Mapped to the existing
+      // catch-all rather than left unhandled, so a future caller that does
+      // supply them fails closed on a real state instead of falling through
+      // to the `ok: true` branch below.
+      case "sourcing_chat_turn_answers_invalid":
+      case "sourcing_chat_turn_question_stale":
+        return chatState({ code: "invalid-request", status: "error" });
     }
   }
 
