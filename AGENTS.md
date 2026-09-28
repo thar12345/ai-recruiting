@@ -2146,6 +2146,81 @@ version with no ranking criteria to compute one from -- a checklist spec with
 only requirements and no preferences reproduced this and reached "Results
 aren't available right now" for a genuinely valid, fully-scored Match row.
 
+The chat agent can bundle up to three clarifying questions and estimate a
+checklist scan's rough size and cost before a Member commits to it too (S4,
+PRO-304: S4a's checked backend below; the Sourcing tab UI that lets a Member
+actually answer a bundle or see an estimate is S4b, not yet built). Migration
+`20260928000000` widens `app.sourcing_chat_turns` with `questions_json`,
+`answers_json` and `estimate_json`; `questions_json` and `estimate_json` are
+mutually exclusive with a non-null saved spec (a bundle only ever accompanies
+a null-spec clarifying turn, an estimate only ever a saved one), and a turn
+that itself carries `answers_json` from request time can never also present a
+fresh bundle. `private.request_sourcing_chat_turn`'s 8-arg overload
+(`p_question_turn_id`, `p_answers`) resolves a Member's answers against the
+Role's exact newest turn's own question bundle: every question answered
+exactly once with one of its own options, or the request is refused
+`answers_invalid`; naming a turn that is stale (superseded, not `succeeded`,
+or carrying no questions) is refused `question_turn_stale`. A blank
+`p_message` is legal only when answering, and `member_message` is composed
+from the stored prompts and chosen labels rather than trusted from the
+browser; `answers_json` stores the same resolved
+`{questionId, prompt, optionId, label}` shape the claim and
+`recent_turns_json` both carry forward, so a later turn remembers not just
+what it asked but what it was told. `private.claim_sourcing_chat_turn` widens
+with `answers_json` (this turn's own) and `base_version_estimated` -- whether
+the exact base version this turn now stands on has already been estimated by
+an earlier turn, which the estimate tool reads to refuse a redundant spend
+against an unchanged base -- and `schema_version` becomes the literal 5.
+`private.complete_sourcing_chat_turn`'s 16-arg overload persists
+`p_questions`/`p_estimate` alongside the same completion the 14-arg door
+already runs; both rolling-compatibility wrappers still resolve.
+`private.load_sourcing_workspace` gains `latest_estimate_json`: the newest
+estimate whose turn produced the current version, or whose unchanged turn was
+based on it. `private.company_facts_claim_job` also admits a processing
+`respond-sourcing-chat-v1` job, so the estimate tool's company-facts snapshot
+fetches are admitted the same way a checklist scan page's already are; history
+reservation still needs a `sourcing_run_id`, so a chat job can only ever
+reserve a snapshot kind. Prompt v11 retires v10 through the same reviewed
+retire-then-activate shape and teaches the model the bundled-question and
+estimate vocabulary.
+
+The agent's sixth tool, `estimate_checklist(spec)`, is offered only when both
+a company-facts port bundle and the `preview_people` port are configured --
+following F9's own `| null` convention rather than a separate execution flag.
+It grounds and compiles the draft exactly like `preview_people`, admits
+through the same shared account-wide Crust gate, refuses (spending nothing) a
+redundant estimate whose compiled filters deep-equal a base version the claim
+already reports as estimated, and otherwise samples up to one hundred profiles
+through the existing preview adapter and evaluates them against the
+checklist's own Match/Near-miss bands.
+`packages/application/src/sourcing-chat-estimate.ts`'s `runSourcingChecklistEstimate`
+also prices a bounded, most-frequent-employer-first slice of uncached company
+snapshot fetches (an owner decision: trimmed to a twelve-credit ceiling rather
+than pricing every employer the sample touches) so the reply can name a rough
+match count and expected spend before a real scan runs. The executor keeps
+only the most recent successful estimate; `runSourcingChatTurn` persists it
+beside the final spec using the same compiled-filters-still-match rule
+`preview` already follows, and never for a null-spec turn.
+
+A Member-typed narrowing bound on a checklist requirement can silently go
+stale as that requirement's own rule or allowance changes underneath it.
+Owner decision: rather than re-deriving a bound from a person's actual
+profile (which the pool filter runs before any profile is fetched),
+`packages/application/src/sourcing-safe-narrowing.ts`'s `deriveSafeNarrowing`
+widens each `role_tenure_months`/`company_tenure_months` requirement's derived
+`current_role_tenure_months` pool bound by that requirement's own effective
+allowance -- walking only top-level and `and`-group rules, never `or`/`not`,
+and intersecting multiple contributions to the widest safe bound -- so the
+recall-safe pool filter always remains a safe superset of whatever the
+evaluator's own near-miss threshold would still band Match or Near-miss,
+even against a person with concurrent current employment entries.
+`runSourcingChatTurn` applies it to a grounded checklist spec before the spec
+is ever compiled or persisted; `compileSourcingSearch` separately refuses a
+checklist spec whose stored derived filter no longer matches what
+`deriveSafeNarrowing` would produce for its current requirements, and the
+workspace human-edit save paths re-derive it on every edit so a stale bound
+is never persisted by hand either.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.

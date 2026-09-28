@@ -1332,22 +1332,37 @@ a thin wrapper pinned to `p_band = 'all'`.
 #### `sourcing_chat_turns`
 
 New table (F3); columns added by F4 (`assumptions_json`), F8
-(`progress_detail`), F9 (`preview_json`), and F12 (`web_sources_json`). One
-durable chat message and the agent's answer: `role_id`, `company_id`,
-nullable `strategy_id`, `member_message` (1-4000 chars), nullable
-`agent_reply`, `status` (`pending | processing | succeeded | failed |
-dead_lettered`), `progress_label` (`queued | drafting_filters | looking_up |
-exploring_values | finding_companies | previewing_people`), nullable
-`base_version_id`/`result_version_id`, nullable `error_code`, `ai_run_id`
-(UQ), `job_run_id` (UQ), `role_brain_version_id`, nullable
-`company_brain_version_id`, `credits_used_milli`, `tool_call_count`,
-`assumptions_json` (array, at most 8 entries), nullable `progress_detail`
-(required, bounded and sanitized exactly when `progress_label =
-'looking_up'`), nullable `preview_json` (at most 5 samples), `web_sources_json`
-(array, at most 10 entries). A generated `active_role_id` column (`role_id`
-when `status IN (pending, processing)`, else null) backs a unique index
-enforcing one live turn per Role. `base_version_id is null or strategy_id is
-not null` -- a turn against an existing strategy always names its base.
+(`progress_detail`), F9 (`preview_json`), F12 (`web_sources_json`), and S4
+(`questions_json`, `answers_json`, `estimate_json`). One durable chat message
+and the agent's answer: `role_id`, `company_id`, nullable `strategy_id`,
+`member_message` (1-4000 chars), nullable `agent_reply`, `status` (`pending |
+processing | succeeded | failed | dead_lettered`), `progress_label` (`queued |
+drafting_filters | looking_up | exploring_values | finding_companies |
+previewing_people | estimating`), nullable `base_version_id`/`result_version_id`,
+nullable `error_code`, `ai_run_id` (UQ), `job_run_id` (UQ),
+`role_brain_version_id`, nullable `company_brain_version_id`,
+`credits_used_milli`, `tool_call_count`, `assumptions_json` (array, at most 8
+entries), nullable `progress_detail` (required, bounded and sanitized exactly
+when `progress_label = 'looking_up'`), nullable `preview_json` (at most 5
+samples), `web_sources_json` (array, at most 10 entries). A generated
+`active_role_id` column (`role_id` when `status IN (pending, processing)`,
+else null) backs a unique index enforcing one live turn per Role.
+`base_version_id is null or strategy_id is not null` -- a turn against an
+existing strategy always names its base.
+
+S4 (PRO-304) adds `questions_json` (a bundle of one to three questions the
+agent asked instead of guessing) and `answers_json` (this turn's own resolved
+answers to an earlier bundle, `{questionId, prompt, optionId, label}` per
+entry, at most three): both are nullable and mutually exclusive with
+`result_version_id`/a non-null saved spec in the way each was persisted --
+`questions_json` accompanies only a null-spec clarifying turn and
+`estimate_json` only a saved one -- and a turn whose own request already
+carried `answers_json` can never also present a fresh `questions_json` on
+completion. `estimate_json` is the kept `estimate_checklist` tool result
+(sample size, match/near-miss/total counts, credits spent, a bounded
+company-facts summary), non-null only when the last successful call's
+compiled filters still equal the final saved spec, mirroring `preview_json`'s
+own rule. `progress_label` widens with `estimating` for that tool's own round.
 
 #### `candidate_evaluations`
 
@@ -1395,7 +1410,13 @@ and made no backup-classification change of its own.
 `claim_sourcing_chat_turn`, `complete_sourcing_chat_turn`,
 `fail_sourcing_chat_turn`, `dead_letter_sourcing_chat_turn`,
 `record_sourcing_chat_turn_progress`, and `admit_sourcing_chat_lookup` (F3,
-F8); `request_sourcing_run`, `claim_sourcing_run`,
+F8) -- S4 (PRO-304) adds an 8-arg `request_sourcing_chat_turn` overload
+(`p_question_turn_id`, `p_answers`) resolving an answer against the Role's
+exact newest question turn (refusing `question_turn_stale` or
+`answers_invalid`) and a 16-arg `complete_sourcing_chat_turn` overload
+(`p_questions`, `p_estimate`), both with rolling-compatibility wrappers over
+the prior signature, and widens `claim_sourcing_chat_turn` with
+`answers_json`/`base_version_estimated`; `request_sourcing_run`, `claim_sourcing_run`,
 `persist_sourcing_run_chunk`, `complete_sourcing_run`, `fail_sourcing_run`,
 `dead_letter_sourcing_run`, and `settle_sourcing_run_failed` (F6);
 `load_sourcing_workspace` and `load_sourcing_run_results_page` (read doors,
