@@ -1862,6 +1862,30 @@ async function insertCompanyFactsRoleFixture(
  * cursor, and a person the provider returns again in the child's own page
  * is skipped by the existing same-run duplicate rule rather than duplicated.
  */
+/**
+ * A full parent page: `claim_sourcing_run_page` reads a short page as
+ * `pool_exhausted` before it ever checks the credit cap, so the parent only
+ * stops `credit_cap` (with its cursor still `more_available`) when its first
+ * page returns the whole `page_size` of 100. Jane leads; the 99 fillers are
+ * Sam Rivera clones under their own identities, banding Hidden against the
+ * checklist spec and opening no Candidacy.
+ */
+function fullContinuationParentPage(): readonly unknown[] {
+  const [jane, sam] = sourcingRunFakeAcceptedProfiles;
+  if (!isRecord(sam) || !isRecord(sam.social_handles)) fail();
+  const fillers = Array.from({ length: 99 }, (_, index) =>
+    Object.freeze({
+      ...sam,
+      social_handles: Object.freeze({
+        professional_network_identifier: Object.freeze({
+          profile_url: `https://www.linkedin.com/in/continuation-filler-${index + 1}`,
+        }),
+      }),
+    }),
+  );
+  return Object.freeze([jane, ...fillers]);
+}
+
 async function exerciseContinuation(
   owner: Client,
   web: Database,
@@ -1888,7 +1912,7 @@ async function exerciseContinuation(
         Object.freeze({
           creditsUsedMilli: 1500,
           nextCursor: "continuation-cursor",
-          profiles: Object.freeze([sourcingRunFakeAcceptedProfiles[0]]),
+          profiles: fullContinuationParentPage(),
           totalCount: null,
         }),
       ]),
@@ -1992,12 +2016,19 @@ async function exerciseContinuation(
      from app.sourcing_run_results where sourcing_run_id = $1::uuid`,
     [continuationRequested.run.runId],
   );
-  // Exactly the carried Jane row plus the one freshly scanned Sam row --
-  // Jane's own repeated appearance on the continuation's own page must not
-  // create a second row.
-  if (continuationResults.rows.length !== 2) fail();
+  // Every carried parent row (Jane and the 99 Hidden fillers) plus exactly
+  // one freshly scanned row -- Jane's own repeated appearance on the
+  // continuation's own page must not create a second row.
+  if (continuationResults.rows.length !== 101) fail();
+  if (
+    continuationResults.rows.filter(
+      (row) => row.carried_from_result_id === null,
+    ).length !== 1
+  ) {
+    fail();
+  }
   const carriedRow = continuationResults.rows.find(
-    (row) => row.carried_from_result_id !== null,
+    (row) => row.carried_from_result_id === parentResultRow.id,
   );
   if (
     carriedRow?.carried_from_result_id !== parentResultRow.id ||
