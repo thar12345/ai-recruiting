@@ -105,7 +105,7 @@ test("phase 2 records approval, refuses wrong presses, updates the card and show
     slackThread.getByText("Synthetic client edited the question."),
   ).toBeVisible();
   await expect(
-    slackThread.getByText(triageCopy.client.thread.edited),
+    slackThread.getByText(triageCopy.client.thread.edited, { exact: true }),
   ).toBeVisible();
   await expect(
     slackThread.getByText(triageCopy.client.thread.deleted),
