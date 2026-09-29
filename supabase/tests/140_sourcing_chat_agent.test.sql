@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(25);
+select plan(26);
 
 select ok(
   exists (
@@ -125,8 +125,10 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '12:openai:gpt-6-sol',
-  'the active prompt is version 12 on the reviewed provider and model, after S6 retires v11'
+  -- S7 (PRO-306) retires v12 and activates v13, whose only change is the
+  -- output schema OpenAI strict mode accepts.
+  '13:openai:gpt-6-sol',
+  'the active prompt is version 13 on the reviewed provider and model, after S7 retires v12'
 );
 
 select ok(
@@ -139,6 +141,18 @@ select ok(
       and prompt_row.retired_at is not null
   ),
   'the v5 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 12
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v12 prompt is retired rather than deleted'
 );
 
 select ok(

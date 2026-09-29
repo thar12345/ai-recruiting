@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  estimateChecklistToolJsonSchema,
   isSourcingChecklistSpec,
   sourcingChecklistDefaultAllowance,
   sourcingChecklistEvidenceSchema,
@@ -527,6 +528,52 @@ describe("Zod and JSON Schema agreement (checklist)", () => {
   it("is frozen", () => {
     expect(Object.isFrozen(sourcingChecklistSpecJsonSchema)).toBe(true);
   });
+
+  // 2026-09-29 live finding: OpenAI strict Structured Outputs answered
+  // `400 invalid_json_schema` (chat envelope) and `invalid_function_parameters`
+  // (estimate_checklist) to a nullable array written as
+  // `type: ["array", "null"]` inside the recursive rule definition. Every
+  // nullable array here must be `anyOf: [array, null]` instead.
+  it.each([
+    ["sourcingChecklistSpecJsonSchema", sourcingChecklistSpecJsonSchema],
+    ["estimateChecklistToolJsonSchema", estimateChecklistToolJsonSchema],
+  ])(
+    "%s writes no nullable array as a type array (OpenAI strict mode rejects it)",
+    (_name, schema) => {
+      const offenders: string[] = [];
+      let nullableArrays = 0;
+      const walk = (node: unknown, path: string): void => {
+        if (Array.isArray(node)) {
+          node.forEach((entry, index) => walk(entry, `${path}[${index}]`));
+          return;
+        }
+        if (node === null || typeof node !== "object") return;
+        const record = node as Record<string, unknown>;
+        if (Array.isArray(record.type) && record.type.includes("array")) {
+          offenders.push(path);
+        }
+        if (
+          Array.isArray(record.anyOf) &&
+          record.anyOf.some(
+            (branch) => (branch as { type?: unknown } | null)?.type === "array",
+          ) &&
+          record.anyOf.some(
+            (branch) => (branch as { type?: unknown } | null)?.type === "null",
+          )
+        ) {
+          nullableArrays += 1;
+        }
+        for (const [key, value] of Object.entries(record)) {
+          walk(value, `${path}.${key}`);
+        }
+      };
+      walk(schema, "$");
+      expect(offenders).toEqual([]);
+      // Guards the walk itself: filters, ranking criteria and predicates each
+      // carry values and companyIds.
+      expect(nullableArrays).toBeGreaterThanOrEqual(6);
+    },
+  );
 
   it("references only signals this file's own contract exposes", () => {
     const enumValues =

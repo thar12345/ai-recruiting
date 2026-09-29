@@ -1071,10 +1071,41 @@ const ruleJsonSchemaDef = {
 } as const;
 
 /**
+ * A nullable array is written as `anyOf: [array, null]`, never as
+ * `type: ["array", "null"]`: a live 2026-09-29 call showed OpenAI strict
+ * Structured Outputs rejecting the two-member `type` form for these
+ * properties inside the recursive rule definition (`400 invalid_json_schema`
+ * for the chat envelope, `invalid_function_parameters` for the estimate
+ * tool). Both forms accept exactly the same instances.
+ */
+const nullableCompanyIdsJsonSchema = {
+  anyOf: [
+    {
+      items: { type: "integer" },
+      maxItems: maximumSourcingSearchCompanyIds,
+      type: "array",
+    },
+    { type: "null" },
+  ],
+} as const;
+
+const nullableValuesJsonSchema = {
+  anyOf: [
+    {
+      items: { maxLength: 200, minLength: 1, type: "string" },
+      maxItems: 25,
+      type: "array",
+    },
+    { type: "null" },
+  ],
+} as const;
+
+/**
  * Hand-written strict JSON Schema mirroring `sourcingChecklistSpecSchema`,
  * following the legacy `sourcingSearchSpecJsonSchema`'s own conventions
  * (`additionalProperties: false` everywhere, every property required,
- * nullable expressed as a two-member `type` array). OpenAI Structured
+ * a nullable scalar expressed as a two-member `type` array and a nullable
+ * array as `anyOf`, see `nullableValuesJsonSchema`). OpenAI Structured
  * Outputs supports `$ref` recursion for the rule tree.
  */
 export const sourcingChecklistSpecJsonSchema = Object.freeze({
@@ -1082,11 +1113,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
     checklistFilter: {
       additionalProperties: false,
       properties: {
-        companyIds: {
-          items: { type: "integer" },
-          maxItems: maximumSourcingSearchCompanyIds,
-          type: ["array", "null"],
-        },
+        companyIds: nullableCompanyIdsJsonSchema,
         field: {
           enum: [...sourcingChecklistPoolFieldKeys],
           type: "string",
@@ -1101,11 +1128,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
         // `deriveSafeNarrowing` (`@provena/application`) can.
         origin: { enum: ["agent", "assumed", "chosen"], type: "string" },
         radiusKm: { type: ["number", "null"] },
-        values: {
-          items: { maxLength: 200, minLength: 1, type: "string" },
-          maxItems: 25,
-          type: ["array", "null"],
-        },
+        values: nullableValuesJsonSchema,
       },
       required: [
         "field",
@@ -1122,11 +1145,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
     checklistRankingCriterion: {
       additionalProperties: false,
       properties: {
-        companyIds: {
-          items: { type: "integer" },
-          maxItems: maximumSourcingSearchCompanyIds,
-          type: ["array", "null"],
-        },
+        companyIds: nullableCompanyIdsJsonSchema,
         kind: { enum: ["signal", "judgement"], type: "string" },
         max: { type: ["integer", "null"] },
         min: { type: ["integer", "null"] },
@@ -1150,11 +1169,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
           maxLength: maximumJudgementTextLength,
           type: ["string", "null"],
         },
-        values: {
-          items: { maxLength: 200, minLength: 1, type: "string" },
-          maxItems: 25,
-          type: ["array", "null"],
-        },
+        values: nullableValuesJsonSchema,
         weight: { enum: ["high", "medium", "low"], type: "string" },
       },
       required: [
@@ -1215,16 +1230,8 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
           maxLength: maximumRequirementIdLength,
           type: ["string", "null"],
         },
-        companyIds: {
-          items: { type: "integer" },
-          maxItems: maximumSourcingSearchCompanyIds,
-          type: ["array", "null"],
-        },
-        values: {
-          items: { maxLength: 200, minLength: 1, type: "string" },
-          maxItems: 25,
-          type: ["array", "null"],
-        },
+        companyIds: nullableCompanyIdsJsonSchema,
+        values: nullableValuesJsonSchema,
         scope: { enum: ["current", "any", null], type: ["string", "null"] },
         min: { type: ["integer", "null"] },
         max: { type: ["integer", "null"] },

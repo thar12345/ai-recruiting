@@ -120,10 +120,14 @@ describe("schema compatibility", () => {
     // column the worker's scan adapter requires exactly), so the worker floor
     // and the head raise to it; both runtime floors follow the head, as every
     // sourcing revision has.
-    expect(MAX_SCHEMA_REVISION).toBe("20261001000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261001000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261001000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261001000000");
+    //
+    // S7 (PRO-306, 20261001010000) is the prompt-only chat v13 migration: it
+    // carries the head and both floors further with no schema shape change,
+    // exactly as the earlier prompt-only migrations did.
+    expect(MAX_SCHEMA_REVISION).toBe("20261001010000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261001010000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261001010000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261001010000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

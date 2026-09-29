@@ -32,9 +32,10 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  -- S6 (PRO-305) retires v11 and activates v12.
-  '12',
-  'prompt v12 is the sole active sourcing chat turn prompt'
+  -- S6 (PRO-305) retires v11 and activates v12; S7 (PRO-306) retires v12 and
+  -- activates v13.
+  '13',
+  'prompt v13 is the sole active sourcing chat turn prompt'
 );
 
 -- ---------------------------------------------------------------------------
