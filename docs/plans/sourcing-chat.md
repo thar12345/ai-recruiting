@@ -27,8 +27,12 @@ NYC-SDRs reference flows, with the full tool set including `estimate_checklist`)
 re-record the fixture and run other models, and a comparison scorer exists. None of those runs has
 been made either; the first canary attempt failed at its first case on an OpenAI
 strict-schema rejection (fixed by prompt v13), and the second, the canary's `continue` phase,
-completed `simple_turn` and then failed `vague_resolve` as invalid output. Later retries use the
-canary's `attempt` phase.
+completed `simple_turn` and then failed `vague_resolve` as invalid output. The third
+(`attempt 3`) ran the whole cohort and is recorded in `docs/plans/smart-sourcing-search.md`; its
+turn-side findings (an empty search pool, an `invalid_union` that hid the broken rule) led to prompt
+v14 with a non-empty-pool schema, the checklist schema's own issues on a rejection, and one bounded
+repair round in the chat adapter. Later retries use the canary's `attempt` phase, and `rehearse`
+runs a named subset cheaply.
 
 ## Outcome
 

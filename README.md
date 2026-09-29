@@ -1542,7 +1542,8 @@ gains a `judgement` predicate that is only ever a requirement's whole rule;
 code-checked survivors of such a version are staged as `awaiting_judgement`
 with no Candidacy, the run completes to `evaluating`, and the existing
 `evaluate-sourcing-run-v1` worker (judge prompt v2, chat prompt v12 -- superseded
-by v13 with the same template and an OpenAI-acceptable schema -- both `gpt-6-sol`
+by v13 with the same template and an OpenAI-acceptable schema, then by v14, which
+adds one sentence and a non-empty-pool schema -- both `gpt-6-sol`
 at `medium` effort) resolves each verdict in code into the normal
 Match/Near-miss/Hidden bands. Only a final Match or Near-miss opens a
 Candidacy; a person the judge hides never has one; a person the judge could
@@ -1560,9 +1561,18 @@ cap still leaves after the same arithmetic its `credit_cap` stop uses, and
 `ensureCompanyFacts` reserves each provider batch's worst case against that
 headroom, trimming the batch or stopping. A company left unfetched stays
 unverified, so a person who depends on it bands Near-miss or Hidden rather
-than on an invented fact. ADR
+than on an invented fact. A page also looks up company facts only for the rows
+they can still decide (a row already failing person facts, or already passing
+its named-employer sibling, costs nothing), and history may use only the budget
+left after reserving every further page's people search. ADR
 [0010](docs/adr/0010-checklist-sourcing-engine.md) records the checklist
 engine's lasting decisions.
+
+The chat agent also gets one bounded repair round (S7): when its final answer
+fails the application's own checks and at least twenty seconds of the deadline
+remain, the tool-loop adapter makes one more request listing the problems; the
+application still validates the result, and a rejected spec is now reported
+with the checklist schema's own issues.
 
 S7 also extends the local, provider-spending tooling, none of which has
 completed a live run. `pnpm local:sourcing:canary` previews a fifteen-case cohort (the original
@@ -1576,8 +1586,13 @@ then failed `vague_resolve` as invalid output, for a reason its evidence did not
 record; the canary now records the application's closed failure detail, treats
 an invalid-output turn as a finding (skipping only its dependents) instead of a
 halt, and retries through `attempt --confirm-reviewed-s7-attempt <N>
-<predecessor-sha256> <commit> workspace-owner workflows-openai-project`. No
-attempt has completed the cohort. `pnpm local:ai:sourcing-chat:record` can
+<predecessor-sha256> <commit> workspace-owner workflows-openai-project`. The
+third attempt ran the whole cohort (15 cases, about US$0.81 and 32.93 credits):
+judgement worked, but the NYC scan found 3 matches after one page spent 26.93
+credits on company facts, and two turns were rejected (an empty search pool, an
+answer only a zod refinement refused). The fixes above, prompt v14, per-case
+outcome acceptance and a `rehearse --cases <ids> --out <path>` mode for cheap
+iteration are checked but not yet run live. No attempt has completed the cohort. `pnpm local:ai:sourcing-chat:record` can
 re-record the evaluation fixture from live turns, or run another model and
 effort into a gitignored scratch directory, and
 `pnpm local:ai:sourcing-chat:compare` scores those runs for a

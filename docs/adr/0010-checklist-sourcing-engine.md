@@ -138,6 +138,13 @@ live attempt (2026-09-29) failed at the first case, before any model ran, on an 
 strict-schema rejection that prompt v13 fixes. Its second (the `continue` phase) completed
 `simple_turn` and then failed `vague_resolve` as invalid output, for a reason the evidence
 did not record; later retries go through the `attempt` phase, which now records that reason.
+Its third (`attempt 3`) ran the whole cohort for the first time (15 cases, about US$0.81 and
+32.93 Crust credits): judgement worked, but the NYC scan found 3 matches because company facts
+and history were fetched for every row (fixed: only rows a definition can still decide are
+looked up, and history keeps every further page's search funded), and two turns were rejected
+(an empty search pool, fixed by prompt v14 and a schema `minItems`; an answer only a zod
+refinement refused, now met by one bounded repair round). None of these fixes has been run
+live.
 The evaluation fixture is still hand-authored. S7 (PRO-306) adds the tooling that
 produces the evidence and leaves the runs to the owner: a fifteen-case canary cohort
 that drives the plan's two reference requests through a real paged scan, a rescore and a

@@ -1845,7 +1845,8 @@ existing review decisions and published memberships are never rewritten.
 a guarded, owner-confirmed local script: `preview` mode prints the closed
 fifteen-case cohort, its pinned per-case token/tool-call/Crust-credit bounds
 and the two independent budget reservations (a 150-credit Crust cap and a
-US$15 OpenAI cap; the worst case previews at 147.15 credits and US$11.48) with
+US$15 OpenAI cap; the worst case previews at 147.15 credits and US$12.58, the
+per-turn request bound being five plus one repair round) with
 no network, database or credential access, and its `execute` mode -- refused
 without the exact current commit and a two-part operator/project confirmation
 -- would drive the real OpenAI sourcing chat and profile-judgement adapters
@@ -1910,9 +1911,16 @@ that vocabulary. A chat turn refused as `sourcing_chat_output_invalid` is a
 recorded finding rather than a halt, like a wrong tool choice: the cohort
 continues and only the cases that depend on it are recorded `skipped` with
 `skipReason: dependency_failed`, nothing dispatched; every other stop condition
-is unchanged, and the report is `passed` only if every case is accepted and none
-is skipped. `simple_turn` and the two checklist turns now accept the free
-`resolve` and `explore_values` lookups and still reject the paid tools. Every
+is unchanged. Which tool the model chose is recorded per case as
+`toolExpectationMet` and never fails a case or the run, and the report is
+`passed` only if every case ran without an error or a skip, inside its bounds
+and meeting its own outcome acceptance: a completed turn (a saved spec or a
+question bundle), at least twenty NYC matches and at least one SF match each
+within 30 credits, a rescore with no credit and no provider call, and every
+judgement survivor judged. Every turn case records `specKind`, `questionCount`,
+`definitionRequirement` and `repairRoundUsed`, a rejected turn reports the usage
+its responses carried, and the growth-window answer is per request (NYC
+"today", the reference method; SF "while there"). Every
 later retry is one attempt chain, `pnpm local:sourcing:canary -- attempt
 --confirm-reviewed-s7-attempt <N> <predecessor-sha256> <commit>
 workspace-owner workflows-openai-project` for `N` of three or more: it re-runs
@@ -1923,8 +1931,24 @@ with the path and the SHA-256 the operator pinned, which is also that file's
 own one-shot guard), and is blocked unless the predecessor -- the continuation
 file for attempt 3, attempt `N-1`'s file after that -- exists as a regular,
 single-link, non-symlink file within the size cap, hashes to exactly the given
-digest, parses in the expected format and records `failed`. Attempt 3 has not
-been run. There is still no measured live-provider evidence for a complete
+digest, parses in the expected format and records `failed`. Attempt 3
+(2026-09-29, `docs/LOCAL_SOURCING_CANARY_ATTEMPT_3_EVIDENCE.json`, SHA-256
+`23d986f72d827248d0e035f237761e07f4a8956f904e380cf6cafd3a3e022027`) ran the
+whole cohort: 15 cases, about US$0.81 and 32.93 Crust credits. It judged all 100
+profiles of `run_100_with_judgement` and saved and judged the NYC checklist, but
+the NYC scan found 3 matches (it stopped on `credit_cap` after one page, 26.93 of
+29.93 credits on company facts); `vague_resolve` returned an empty search pool
+and `sf_engineers_questions_turn` an answer only a `superRefine` rule refused,
+so both were rejected and the SF scan cases skipped. The responses, none run
+live: company facts only for the rows they can decide and a history budget that
+leaves every further page's search funded (below), prompt v14, the checklist
+schema's own issues named on a rejection, one bounded repair round, and this
+canary's outcome acceptance. `rehearse --cases <ids> --out <path>` (path a
+`.json` file outside `docs/`; the same operator/project words follow) runs the
+named cases and their dependencies under the same caps and ledgers on any
+clean commit, with no one-shot guard, predecessor or reviewed commit, and
+writes a metadata-only scratch report that is never evidence; `.canary-rehearsal/`
+is ignored. Attempt 4 has not been run. There is still no measured live-provider evidence for a complete
 checklist draft, a live paged scan or judge call, `web_search`, or F4-F13's
 latency, cost and quality, and none of that is claimed here.
 `scripts/local/sourcing-local-tools.ts` is the one local (outside
@@ -2248,6 +2272,21 @@ on an invented fact. The chat estimate keeps its own twelve-credit ceiling. The
 claim's return type changed, so the migration drops and recreates it, and the
 schema floor moves with it. `supabase/tests/176_sourcing_scan_pages.test.sql`,
 `sourcing-company-facts.test.ts` and `sourcing-run-scan.test.ts` are the proof.
+Attempt 3 showed the budget was still spent on the wrong rows and the wrong
+phase, so two further rules apply (S7). A page's rows are evaluated first with
+no company facts, and only rows facts can still decide are looked up
+(`selectRowsNeedingCompanyFacts`, `sourcing-company-facts-selection.ts`): some
+requirement containing an `employer_definition` predicate is not already `pass`
+and counting every such requirement as `pass` would leave the row above Hidden;
+with an `employer_growth` ranking, rows not Hidden without facts also get
+snapshots. History is planned from the deciding rows alone, and may use only
+what is left after reserving the people-search price (`pageSize x 30`
+milli-credits) of every further page up to the ten-page cap
+(`companyHistoryReserveMilli`, passed as `historyReserveMilli`); snapshots keep
+the page's whole budget, and unfetched history falls back to today's snapshot
+growth, labelled `today`. `estimate_checklist` prices only the same rows. No
+migration was needed: the reserve is derived from the claim's `pageOrdinal`
+and `pageSize`.
 
 `apps/web/e2e/sourcing-checklist.spec.ts` gained the browser proof of the
 Definitions section itself: a seeded `employer_definition` requirement and its
@@ -2611,7 +2650,23 @@ stays 5); v12 routes a condition to a judgement requirement only when no
 catalog field, derived fact or company fact answers it. Three provisional,
 hand-authored corpus cases cover the routing and the nested-`or` refusal.
 S7's prompt v13 later replaced v12 with the same template and a schema OpenAI
-strict mode accepts (see the canary paragraph above).
+strict mode accepts (see the canary paragraph above), and prompt v14
+(migration `20261001020000`) replaced v13 with v13's template plus one sentence
+-- a checklist pool needs at least one recall-safe condition, and a request that
+implies none is asked about instead -- and a schema whose pool `filters` array
+and nullable `values`/`companyIds` arrays carry `minItems: 1`, because zod
+refuses an empty one. A rejected spec that claims `kind: "checklist"` is now
+reported with the checklist schema's own issues rather than one `invalid_union`.
+`runSourcingChatTurn` also gives the tool-loop adapter a pure envelope validator
+(the same schema, grounding, safe-narrowing and compile checks it applies
+afterwards, returning bounded path, code and message issues); when the final
+answer fails it and at least twenty seconds of the 120-second deadline remain,
+the adapter makes exactly one more request with `tool_choice: "none"`, replaying
+the earlier rounds, adding the rejected answer and the issue list, and summing
+usage. The application still validates the result and rejects a still-invalid
+answer, a failed or unparseable repair falls back to the original answer, the
+tool-free path and every round and budget cap are unchanged, and a content-free
+`repairRoundUsed` flag reaches the run result and the turn telemetry.
 The Sourcing tab (S6b): the Checklist card labels a judgement requirement or
 preference "AI-judged", says it is checked only for people who pass everything
 else, and gives a judgement requirement no allowance stepper (an allowance

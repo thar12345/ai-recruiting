@@ -327,7 +327,7 @@ reference cases) and its two independent reservations. Like
 credential access even when a credential is configured; it prints the cohort,
 the pinned prompt hashes, and the worst-case Crustdata credit and OpenAI USD
 reservation against their fixed 150-credit and US$15 caps (147.15 credits and
-US$11.48 at the dated prices). Routine setup,
+US$12.58 at the dated prices, which include one repair round per chat turn). Routine setup,
 checks, integration tests, browser tests and CI never invoke the paid
 `execute` form.
 
@@ -348,23 +348,31 @@ dated rate. Every paid Crust call is gated by the canary's own
 conservative per-call credit ledger immediately in front of the provider
 port. The cohort stops at the first case that fails on a provider, credential,
 rate or timeout error, fails a scan, rescore or judgement, throws, or returns
-usage or credits beyond its pinned bound. Three kinds of finding about quality
-are recorded and the cohort continues, so one miss cannot cost an authorized
-run its remaining measurements: a case whose expected tool never ran (or, for a
-chat turn expecting no particular tool -- `simple_turn` and the two checklist
-turns -- one that used a paid tool: those turns may use the free `resolve` and
-`explore_values` lookups, which prompts v12 and v13 teach the agent to reach for
-before writing a filter), a missed acceptance number, and a chat turn the
-application refused as `sourcing_chat_output_invalid`. Every turn case also
-records the application's own closed, content-free failure detail beside
-`errorCategory`: `errorCode`, `failureReason`, up to ten `failureIssues` of
-`{code, path}` (a schema field path and a zod or compiler code, never a value)
-and `ungroundedCompanyIdCount` (a count, never the ids). A case that depends on
-a finding is recorded as `skipped` with `skipReason: dependency_failed`: nothing
-is dispatched and its usage is zero. The report is `passed` only when every case
-is accepted and none is skipped.
+usage or credits beyond its pinned bound. A chat turn the application refused as
+`sourcing_chat_output_invalid` is recorded as a finding and the cohort continues,
+so one miss cannot cost an authorized run its remaining measurements. Which tool
+the model chose (a case's expected tool, or for a chat turn expecting none, a
+paid tool where only the free `resolve` and `explore_values` lookups are
+expected) is recorded per case as `toolExpectationMet` and never fails a case
+or the run. Every turn case also records the application's own closed,
+content-free failure detail beside `errorCategory`: `errorCode`,
+`failureReason`, up to ten `failureIssues` of `{code, path}` (a schema field
+path and a zod or compiler code, never a value; for a checklist spec, the
+checklist schema's own rules rather than one `invalid_union`) and
+`ungroundedCompanyIdCount` (a count, never the ids), plus `specKind`,
+`questionCount`, `definitionRequirement` and `repairRoundUsed` (whether the chat
+adapter spent its one bounded repair round). A rejected turn reports the token
+usage its responses carried. A case that depends on a finding is recorded as
+`skipped` with `skipReason: dependency_failed`: nothing is dispatched and its
+usage is zero. The report is `passed` only when every case ran without an error
+or a skip, inside its bounds and meeting its own outcome acceptance: a completed
+turn (a saved spec or a question bundle), at least twenty matches for the NYC
+scan and at least one for the SF scan, each within 30 credits, a rescore with no
+credit and no provider call, and every judgement survivor judged. The answer
+policy settles the growth window per request: NYC "today" (the reference method
+of the plan's section 5.3), SF "while there".
 
-**Two owner-approved live attempts have run; both failed.** The first, on
+**Three owner-approved live attempts have run; all failed.** The first, on
 2026-09-29, stopped at its first case, `simple_turn`, after 1.9 seconds: OpenAI
 strict Structured Outputs rejected the chat prompt's output schema
 (`400 invalid_json_schema`), so it spent zero tokens and zero Crust credits.
@@ -382,18 +390,42 @@ The second attempt (the `continue` phase, 2026-09-29) got past the schema. `simp
 `4a5e4e0e4aa8ef5f7c83b0d2b9609898ce7235379946880be5b61603f1e0fe98`), is
 committed verbatim.
 
-Only two cases have run against a live model, and neither is a measurement of
-the cohort. A new run needs a separate, explicit owner go-ahead reviewing the
+The third attempt (`attempt 3`, 2026-09-29, commit `49c7f43a9`) ran the whole
+cohort for the first time: 15 cases, about US$0.81 (two rejected turns' usage
+was not recorded, so slightly more) and 32.93 Crust credits. Its file,
+`docs/LOCAL_SOURCING_CANARY_ATTEMPT_3_EVIDENCE.json` (SHA-256
+`23d986f72d827248d0e035f237761e07f4a8956f904e380cf6cafd3a3e022027`), is committed
+verbatim. `run_100_with_judgement` judged all 100 profiles in 47 seconds for
+US$0.20 and 3 credits; `nyc_sdr_turn` saved a checklist with an
+employer-definition requirement and `nyc_sdr_judgement` judged its 11
+survivors. The NYC scan, however, found 3 matches instead of 20: it stopped on
+`credit_cap` after one page with 26.93 of 29.93 credits spent on company facts
+(3 match, 8 near-miss, 89 hidden of 100 scanned), because company facts and
+history were fetched for every row, including people already failing person-fact
+requirements. `vague_resolve` returned a checklist with an empty search pool and
+`sf_engineers_questions_turn` an answer only a `superRefine` rule refused (its
+`invalid_union` hid which), so both were rejected and the three dependent SF
+cases were skipped; three tool-choice expectations predate the company-class
+definitions. The changes made in response, none yet run live: company facts
+only for rows a definition can still decide, with history held to the budget
+left after every further page's search; prompt v14 (migration `20261001020000`)
+and a checklist JSON schema requiring a non-empty pool; the checklist schema's
+own issues named on a rejection; one bounded repair round in the chat adapter;
+tool choice recorded as a finding; outcome acceptance; per-case growth answers;
+a per-turn request bound of five plus the repair round; and the `rehearse` mode
+below.
+
+No attempt has yet completed the cohort as a measurement. A new run needs a separate, explicit owner go-ahead reviewing the
 `preview` output's exact reservation figures immediately beforehand -- the same
-H2/H3/H4 review the AI account canary above requires. `execute` (attempt 1) and
-`continue --confirm-reviewed-s7-continuation` (attempt 2) are spent and stay as
-they are. Every later retry is one attempt chain:
+H2/H3/H4 review the AI account canary above requires. `execute` (attempt 1),
+`continue --confirm-reviewed-s7-continuation` (attempt 2) and attempt 3 are
+spent and stay as they are. Every later retry is one attempt chain:
 
 ```sh
 pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
 ```
 
-`N` is three or more. Attempt `N` re-runs the full fifteen-case cohort under the
+`N` is three or more (attempt 3 is spent, so the next is 4). Attempt `N` re-runs the full fifteen-case cohort under the
 same caps and reservation and writes
 `docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json` (format
 `local-sourcing-canary-attempt-v1`, carrying `attempt: N` and
@@ -404,11 +436,27 @@ attempt `N` (from 4) is attempt `N-1`'s file. The operator reviews the
 predecessor's evidence and pins its hash: preflight blocks unless that file is
 present, is a regular single-link non-symlink file within the size cap, hashes
 to exactly the given SHA-256, parses in the expected format (naming attempt
-`N-1` for an attempt file) and records status `failed`. The attempt-3 form is
-`pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 3
-4a5e4e0e4aa8ef5f7c83b0d2b9609898ce7235379946880be5b61603f1e0fe98 <commit>
+`N-1` for an attempt file) and records status `failed`. The attempt-4 form is
+`pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 4
+23d986f72d827248d0e035f237761e07f4a8956f904e380cf6cafd3a3e022027 <commit>
 workspace-owner workflows-openai-project`. A `running` predecessor (a crashed
 attempt) never authorizes the next one.
+
+To iterate before spending an attempt, `rehearse` runs named cases (and
+everything they depend on, in cohort order) under the same caps and ledgers on
+any clean commit, with no one-shot guard and no predecessor, and writes a
+metadata-only report to a scratch file it replaces on every write:
+
+```sh
+pnpm local:sourcing:canary -- rehearse --cases nyc_sdr_scan --out .canary-rehearsal/nyc.json workspace-owner workflows-openai-project
+```
+
+`--out` must be a `.json` file outside `docs/` (checked again on real paths, so
+a symlink cannot reach it); `.canary-rehearsal/` is ignored by Git. A rehearsal
+still needs the target stack, an empty sourcing backlog, the active prompts and
+both credentials, and spends real provider budget: it needs the same explicit
+go-ahead, and its report (`local-sourcing-canary-rehearsal-v1`) is never
+evidence.
 
 Preflight rejects a different commit, tracked source edits, wrong topology,
 running consumers, prompt/hash drift, a non-empty sourcing job/outbox
