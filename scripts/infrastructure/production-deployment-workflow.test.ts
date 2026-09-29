@@ -416,6 +416,38 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
   assert.doesNotMatch(webDeployment, /SLACK_/u);
 });
 
+test("passes the three core Slack members only to gated workflows", () => {
+  for (const [name, nextName] of [
+    [
+      "Preflight production release configuration",
+      "Preflight production Inngest API",
+    ],
+    [
+      "Deploy production workflow candidate",
+      "Check production workflow candidate",
+    ],
+  ] as const) {
+    assert.match(
+      step(name, nextName),
+      /SLACK_CORE_MEMBER_USER_IDS: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars[.]SLACK_CORE_MEMBER_USER_IDS \|\| '' \}\}/u,
+    );
+  }
+  assert.match(
+    step(
+      "Deploy production workflow candidate",
+      "Check production workflow candidate",
+    ),
+    /--env="SLACK_CORE_MEMBER_USER_IDS=\$\{SLACK_CORE_MEMBER_USER_IDS\}"/u,
+  );
+  assert.doesNotMatch(
+    step(
+      "Deploy production web candidate",
+      "Check production web candidate liveness",
+    ),
+    /SLACK_CORE_MEMBER_USER_IDS/u,
+  );
+});
+
 test("migrates once before cutting over workflows and then web", () => {
   const orderedSteps = [
     "Build production web candidate",
@@ -539,6 +571,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "SENTRY_DSN",
     "SLACK_BOT_TOKEN",
     "SLACK_CLIENT_APPROVAL_ENABLED",
+    "SLACK_CORE_MEMBER_USER_IDS",
     "SLACK_SIGNING_SECRET",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",

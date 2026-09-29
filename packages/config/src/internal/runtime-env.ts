@@ -592,7 +592,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
   const slackCoreMemberUserIds =
     parsed.SLACK_CORE_MEMBER_USER_IDS?.split(",").map((id) => id.trim()) ?? [];
   if (
-    parsed.SLACK_CORE_MEMBER_USER_IDS !== undefined &&
+    (parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1" ||
+      parsed.SLACK_CORE_MEMBER_USER_IDS !== undefined) &&
     (slackCoreMemberUserIds.length !== 3 ||
       new Set(slackCoreMemberUserIds).size !== 3 ||
       slackCoreMemberUserIds.some((id) => !/^[UW][A-Z0-9]{8,}$/u.test(id)))

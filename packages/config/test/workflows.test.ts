@@ -229,12 +229,21 @@ describe("workflows environment", () => {
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       SLACK_BOT_TOKEN: "test-only-slack-bot-token",
       SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
+      SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1",
     });
     expect(enabled.slackClientApprovalEnabled).toBe(true);
     expect(enabled.slackBotToken).toBe("test-only-slack-bot-token");
     expect(enabled.slackSigningSecret).toBe("test-only-slack-signing-secret");
     expect(enabled.triageReplySendEnabled).toBe(false);
     expect(enabled.instantlyProviderExecutionEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "1",
+        SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+        SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
+      }),
+    ).toThrow(/SLACK_CORE_MEMBER_USER_IDS/u);
     expect(() =>
       parseWorkflowsEnv({
         ...hostedWorkflowsEnv,
