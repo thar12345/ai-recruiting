@@ -29,6 +29,13 @@ overrides:
   # and the Inngest SDK; no Provena code serves an HTTP request through it.
   "express@5.2.1>qs": "6.16.0"
   "body-parser@2.3.0>qs": "6.16.0"
+  # CI audit floors for transitive URI parsing, WebSocket decompression and IP classification.
+  fast-uri: "3.1.7"
+  ip-address: "10.5.1"
+  "shadcn>undici": "7.29.1"
+  "@dotenvx/dotenvx>undici": "7.29.1"
+  "jsdom>undici": "8.10.2"
+  "openai>undici": "8.10.2"
 
 minimumReleaseAgeExclude:
   - "@next/env@16.3.3"
