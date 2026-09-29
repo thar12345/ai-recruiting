@@ -1395,13 +1395,23 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
 
   for (const testCase of loadFixture().cases) {
     it(`${testCase.id}: replays through runSourcingChatTurn and meets its own expectation`, async () => {
-      const { port, result } = await runCase(testCase);
+      const { port, result, sender } = await runCase(testCase);
       const { kind, tools } = testCase.expect;
 
       // Tools: every expected one was used; the run may use more.
       for (const tool of tools) {
         expect(recordedToolNames(testCase)).toContain(tool);
       }
+
+      // S7 (PRO-306): at most one repair request per turn. A tool-loop turn
+      // whose recorded answer the guard would reject spends it, and the
+      // replay fake answers it with the same recording.
+      const repairRequests = sender.create.mock.calls.filter(
+        ([body]) =>
+          Array.isArray(body.input) &&
+          String(body.input.at(-1)?.content ?? "").includes("Problems:"),
+      );
+      expect(repairRequests.length).toBe(result.repairRoundUsed ? 1 : 0);
 
       if (kind === "refused") {
         expect(result.outcome).not.toBe("completed");
@@ -1413,6 +1423,7 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
         );
         return;
       }
+      expect(result.repairRoundUsed).toBe(false);
 
       expect(port.failSourcingChatTurn).not.toHaveBeenCalled();
       const command = completedCommand(port);
@@ -1439,6 +1450,43 @@ describe("Sourcing chat pre-live evaluation fixtures", () => {
       }
     });
   }
+
+  it("S7: a refused case spends the tool loop's one repair round on the same recording and is still refused", async () => {
+    const repaired: string[] = [];
+    for (const testCase of loadFixture().cases) {
+      if (testCase.expect.kind !== "refused") continue;
+      // The recorded refusal cases carry no tool rounds, so they replay
+      // tool-free; a resolve port that answers nothing gives the same
+      // recording a tool loop, which is where the repair round lives.
+      const port = fakePort(testCase);
+      const sender = senderFor(testCase);
+      const result = await runSourcingChatTurn(
+        port,
+        createOpenAISourcingChatAgentFromSender(sender),
+        {
+          companyFacts: null,
+          explore: unavailableSourcingExploreValues,
+          findCompanies: unavailableSourcingFindCompanies,
+          preview: unavailableSourcingPeoplePreview,
+          resolve: Object.freeze({
+            resolveCompanies: async () =>
+              Object.freeze({ outcome: "answered" as const, results: [] }),
+            suggestValues: async () =>
+              Object.freeze({ outcome: "answered" as const, results: [] }),
+          }),
+        },
+        ids.job,
+        clock,
+      );
+      expect(result.outcome).toBe("failed");
+      expect(port.completeSourcingChatTurn).not.toHaveBeenCalled();
+      expect(result.repairRoundUsed).toBe(true);
+      // The final answer and exactly one repair request.
+      expect(sender.create).toHaveBeenCalledTimes(2);
+      repaired.push(testCase.id);
+    }
+    expect(repaired.length).toBe(3);
+  });
 
   // ---------------------------------------------------------------------
   // Legacy-era cases (F4-F13). Each asserts the structure of its request.

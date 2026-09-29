@@ -253,6 +253,7 @@ describe("running a sourcing chat turn", () => {
       failureReason: null,
       jobId: ids.job,
       outcome: "completed",
+      repairRoundUsed: false,
       resultVersionId: ids.version,
       retryAt: null,
       strategyId: ids.strategy,
@@ -501,11 +502,15 @@ describe("running a sourcing chat turn", () => {
       expect.objectContaining({
         errorCode: "sourcing_chat_output_invalid",
         errorDetail: {
-          // S1 (PRO-300): the spec schema is now a union of the legacy and
-          // checklist shapes, so a spec matching neither reports one
-          // `invalid_union` issue at the root rather than one legacy
-          // object's own flattened issue list.
-          issues: [{ code: "invalid_union", path: "(root)" }],
+          // S7 (PRO-306): a spec that does not claim to be a checklist is
+          // judged by the legacy branch alone, so its own issues are named
+          // rather than one `invalid_union` at the root.
+          issues: [
+            { code: "invalid_type", path: "filters" },
+            { code: "invalid_type", path: "ranking" },
+            { code: "invalid_value", path: "sort" },
+            { code: "unrecognized_keys", path: "(root)" },
+          ],
           reason: "spec_schema_invalid",
         },
         output: {
@@ -620,6 +625,7 @@ describe("running a sourcing chat turn", () => {
       failureReason: null,
       jobId: ids.job,
       outcome: "retryable_failure",
+      repairRoundUsed: false,
       resultVersionId: null,
       retryAt: "2026-09-18T00:03:00.000Z",
       strategyId: null,
@@ -1916,5 +1922,280 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
     expect(respond).toHaveBeenCalledWith(
       expect.objectContaining({ tools: null }),
     );
+  });
+});
+
+describe("precise schema diagnostics and the repair validator (S7, PRO-306)", () => {
+  const noTools = {
+    companyFacts: null,
+    explore: unavailableSourcingExploreValues,
+    findCompanies: unavailableSourcingFindCompanies,
+    preview: unavailableSourcingPeoplePreview,
+    resolve: unavailableSourcingResolve,
+  } as const;
+
+  const checklistSpec = Object.freeze({
+    definitions: Object.freeze([]),
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["SDR"]),
+      }),
+    ]),
+    kind: "checklist",
+    notes: Object.freeze({
+      answers: Object.freeze([]),
+      assumptions: Object.freeze([]),
+    }),
+    ranking: Object.freeze([]),
+    requirements: Object.freeze([
+      Object.freeze({
+        allowance: Object.freeze({ max: null, min: null }),
+        id: "promoted",
+        label: "Promoted at least once",
+        origin: "agent",
+        rule: Object.freeze({ kind: "promotion_count", max: null, min: 1 }),
+      }),
+    ]),
+    schemaVersion: 1,
+    sort: "stable",
+  });
+
+  async function failureDetailFor(spec: unknown) {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      agent(drafted(spec)),
+      noTools,
+      ids.job,
+      clock,
+    );
+    return vi.mocked(database.failSourcingChatTurn).mock.calls[0]![0]
+      .errorDetail;
+  }
+
+  it("names the checklist schema's own issue for an empty search pool instead of invalid_union", async () => {
+    const detail = await failureDetailFor({ ...checklistSpec, filters: [] });
+
+    expect(detail).toEqual({
+      issues: [{ code: "too_small", path: "filters" }],
+      reason: "spec_schema_invalid",
+    });
+  });
+
+  it("names a checklist spec's bad field without the legacy branch's unrelated issues", async () => {
+    const detail = await failureDetailFor({
+      ...checklistSpec,
+      sort: "not_a_real_sort",
+    });
+
+    expect(detail).toEqual({
+      issues: [{ code: "invalid_value", path: "sort" }],
+      reason: "spec_schema_invalid",
+    });
+  });
+
+  it("still judges a spec with no kind by the legacy branch", async () => {
+    const detail = await failureDetailFor({
+      filters: [],
+      ranking: [],
+      sort: "not_a_real_sort",
+    });
+
+    expect(detail).toEqual({
+      issues: [{ code: "invalid_value", path: "sort" }],
+      reason: "spec_schema_invalid",
+    });
+  });
+
+  it("keeps the issue list bounded and content-free", async () => {
+    const detail = await failureDetailFor({
+      ...checklistSpec,
+      filters: [],
+      requirements: Array.from({ length: 30 }, () => ({ nope: "x" })),
+    });
+
+    expect(detail?.issues?.length).toBeLessThanOrEqual(10);
+    expect(JSON.stringify(detail)).not.toContain("nope");
+  });
+
+  describe("the validator handed to the agent", () => {
+    async function validator(
+      overrides: Partial<SourcingChatTurnPort> = {},
+    ): Promise<
+      NonNullable<
+        Parameters<SourcingChatAgentPort["respond"]>[0]["validateEnvelope"]
+      >
+    > {
+      const respond = vi.fn().mockResolvedValue(drafted());
+      await runSourcingChatTurn(
+        port(overrides),
+        Object.freeze({ respond }),
+        noTools,
+        ids.job,
+        clock,
+      );
+      const request = respond.mock.calls[0]![0] as Parameters<
+        SourcingChatAgentPort["respond"]
+      >[0];
+      return request.validateEnvelope!;
+    }
+
+    it("accepts a valid spec, a clarifying question and a valid question bundle", async () => {
+      const validate = await validator();
+
+      expect(validate({ questions: null, spec: checklistSpec })).toBeNull();
+      expect(validate({ questions: null, spec: null })).toBeNull();
+      expect(
+        validate({
+          questions: [
+            {
+              defaultOptionId: "a",
+              id: "growth",
+              options: [
+                { id: "a", label: "Today" },
+                { id: "b", label: "While there" },
+              ],
+              prompt: "Measure growth today or while they were there?",
+            },
+          ],
+          spec: null,
+        }),
+      ).toBeNull();
+    });
+
+    it("reports an empty pool with the schema path, code and our own message", async () => {
+      const validate = await validator();
+
+      const issues = validate({
+        questions: null,
+        spec: { ...checklistSpec, filters: [] },
+      });
+
+      expect(issues).toHaveLength(1);
+      expect(issues![0]).toMatchObject({ code: "too_small", path: "filters" });
+      expect(issues![0]!.message.length).toBeGreaterThan(0);
+      expect(issues![0]!.message.length).toBeLessThanOrEqual(300);
+    });
+
+    it("reports an ungrounded company id", async () => {
+      const validate = await validator();
+
+      const issues = validate({
+        questions: null,
+        spec: {
+          ...checklistSpec,
+          requirements: [
+            {
+              allowance: { max: null, min: null },
+              id: "worked-at-ramp",
+              label: "Worked at Ramp",
+              origin: "agent",
+              rule: {
+                companyIds: [555],
+                kind: "employer",
+                quantifier: "any",
+                values: ["Ramp"],
+              },
+            },
+          ],
+        },
+      });
+
+      expect(issues).toEqual([
+        expect.objectContaining({
+          code: "company_ungrounded",
+          message: expect.stringContaining("555"),
+          path: "companyIds",
+        }),
+      ]);
+    });
+
+    it("reports questions returned together with a spec", async () => {
+      const validate = await validator();
+
+      const issues = validate({
+        questions: [{ id: "x" }],
+        spec: checklistSpec,
+      });
+
+      expect(issues).toEqual([
+        expect.objectContaining({ code: "questions_with_spec" }),
+      ]);
+    });
+
+    it("reports a malformed question bundle", async () => {
+      const validate = await validator();
+
+      const issues = validate({ questions: [{ id: "x" }], spec: null });
+
+      expect(issues?.length).toBeGreaterThan(0);
+      expect(issues![0]!.path).toContain("0");
+    });
+  });
+
+  describe("the repair flag", () => {
+    it("reaches the result of a completed turn", async () => {
+      const result = await runSourcingChatTurn(
+        port(),
+        agent({ ...(drafted() as object), repairRoundUsed: true } as never),
+        noTools,
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("completed");
+      expect(result.repairRoundUsed).toBe(true);
+    });
+
+    it("reaches the result of a turn the still-invalid answer failed", async () => {
+      const result = await runSourcingChatTurn(
+        port(),
+        agent({
+          ...(drafted({ ...checklistSpec, filters: [] }) as object),
+          repairRoundUsed: true,
+        } as never),
+        noTools,
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("failed");
+      expect(result.repairRoundUsed).toBe(true);
+    });
+
+    it("reaches the result of an adapter failure", async () => {
+      const result = await runSourcingChatTurn(
+        port(),
+        agent({
+          errorCode: "sourcing_chat_output_invalid",
+          outcome: "failed",
+          repairRoundUsed: true,
+          retryable: false,
+        }),
+        noTools,
+        ids.job,
+        clock,
+      );
+
+      expect(result.repairRoundUsed).toBe(true);
+    });
+
+    it("defaults to false", async () => {
+      const result = await runSourcingChatTurn(
+        port(),
+        agent(drafted()),
+        noTools,
+        ids.job,
+        clock,
+      );
+
+      expect(result.repairRoundUsed).toBe(false);
+    });
   });
 });

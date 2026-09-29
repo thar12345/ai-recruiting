@@ -144,6 +144,28 @@ export function sourcingChatTurnFailureTelemetry(
     error_code: result.errorCode,
     job_id: result.jobId,
     reason: result.failureReason,
+    repair_rounds: result.repairRoundUsed ? 1 : 0,
+    tool_call_count: result.toolCallCount,
+    turn_id: result.turnId,
+  });
+}
+
+/**
+ * A turn whose adapter spent its one repair round and still finished: the
+ * correlation id, the job/turn, the closed outcome and the tool call count.
+ * Content-free like the failure record -- it never carries the rejected
+ * issues or either answer.
+ */
+export function sourcingChatTurnRepairTelemetry(
+  correlationId: string,
+  result: RunSourcingChatTurnResult,
+  elapsedMs: number,
+): TelemetryRecord {
+  return Object.freeze({
+    correlation_id: correlationId,
+    elapsed_ms: Math.max(0, Math.round(elapsedMs)),
+    job_id: result.jobId,
+    outcome: result.outcome,
     tool_call_count: result.toolCallCount,
     turn_id: result.turnId,
   });

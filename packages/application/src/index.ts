@@ -618,6 +618,7 @@ export {
   sendingSyncObservationTelemetry,
   sendingSyncRunTelemetry,
   sourcingChatTurnFailureTelemetry,
+  sourcingChatTurnRepairTelemetry,
   webhookDeliveryTelemetry,
   type TelemetryRecord,
 } from "./telemetry.ts";
@@ -1767,6 +1768,8 @@ export {
   type SourcingChatTurnErrorCode,
   type SourcingChatTurnFailureCode,
   type SourcingChatTurnFailureDetail,
+  type SourcingChatEnvelopeValidator,
+  type SourcingChatRepairIssue,
   type SourcingChatTurnFailureIssue,
   type SourcingChatTurnFailureReason,
   type SourcingChatTurnPort,

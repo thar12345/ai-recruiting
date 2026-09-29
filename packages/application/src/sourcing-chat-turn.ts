@@ -17,6 +17,8 @@
 import {
   isSourcingChecklistSpec,
   sourcingChatQuestionsSchema,
+  sourcingChecklistSpecSchema,
+  sourcingSearchLegacySpecSchema,
   sourcingSearchSpecSchema,
   type SourcingChatAnswer,
   type SourcingChatQuestion,
@@ -53,6 +55,7 @@ import {
   compileSourcingSearch,
   diffSourcingSearchSpecs,
   sourcingCompiledFiltersEqual,
+  type CompiledSourcingSearch,
 } from "./sourcing-search-compiler.ts";
 import {
   unavailableSourcingResolve,
@@ -187,6 +190,54 @@ export function zodIssuesToFailureIssues(
     issues.slice(0, maximumFailureDetailIssues).map((issue) =>
       Object.freeze({
         code: issue.code,
+        path:
+          issue.path.length === 0
+            ? "(root)"
+            : issue.path.map((segment) => String(segment)).join("."),
+      }),
+    ),
+  );
+}
+
+/**
+ * One problem the agent may be asked to fix in its single repair round: the
+ * schema path and code, plus this repository's own validator message. Never
+ * carries a model value the validator did not itself put in the message, and
+ * is shown only to the model that produced the answer, never stored.
+ */
+export type SourcingChatRepairIssue = Readonly<{
+  code: string;
+  message: string;
+  path: string;
+}>;
+
+/**
+ * A pure check of a parsed final envelope's `spec` and `questions`: the same
+ * schema, grounding, safe-narrowing and compile checks `runSourcingChatTurn`
+ * applies after the agent returns, so the adapter can ask for one repair
+ * before the application would reject the answer. Null means the envelope is
+ * acceptable; the application's own post-validation stays authoritative.
+ */
+export type SourcingChatEnvelopeValidator = (
+  envelope: Readonly<{ questions: unknown; spec: unknown }>,
+) => readonly SourcingChatRepairIssue[] | null;
+
+const maximumRepairIssueMessageLength = 300;
+
+function zodIssuesToRepairIssues(
+  issues: ReadonlyArray<
+    Readonly<{
+      code: string;
+      message: string;
+      path: ReadonlyArray<PropertyKey>;
+    }>
+  >,
+): readonly SourcingChatRepairIssue[] {
+  return Object.freeze(
+    issues.slice(0, maximumFailureDetailIssues).map((issue) =>
+      Object.freeze({
+        code: issue.code,
+        message: issue.message.slice(0, maximumRepairIssueMessageLength),
         path:
           issue.path.length === 0
             ? "(root)"
@@ -661,6 +712,9 @@ export type SourcingChatAgentOutcome =
        * `spec` is confirmed null -- never trusted at this layer. */
       questions: unknown;
       reply: string;
+      /** True when the adapter spent its one bounded repair round on this
+       * answer, whether or not the repair fixed it. Absent means false. */
+      repairRoundUsed?: boolean;
       /** Null for a first-turn clarifying question that changes nothing. */
       spec: unknown;
     }>
@@ -671,6 +725,7 @@ export type SourcingChatAgentOutcome =
        * own beyond `errorCode`. */
       failureDetail?: SourcingChatTurnFailureDetail;
       outcome: "failed";
+      repairRoundUsed?: boolean;
       retryable: boolean;
     }>;
 
@@ -698,6 +753,10 @@ export type SourcingChatAgentRequest = Readonly<{
   /** Null exactly when the resolve port is unavailable -- the tool-free path,
    * byte-identical to F4's request body. */
   tools: SourcingChatToolSet | null;
+  /** S7 (PRO-306). Lets a tool-loop adapter ask the model for one bounded
+   * repair of an answer `runSourcingChatTurn` would reject. Absent or null
+   * means no repair is ever attempted. */
+  validateEnvelope?: SourcingChatEnvelopeValidator | null;
 }>;
 
 export interface SourcingChatAgentPort {
@@ -722,6 +781,9 @@ export type RunSourcingChatTurnResult = Readonly<{
     | "retryable_failure"
     | "stale"
     | "unchanged";
+  /** S7 (PRO-306). Whether the adapter spent its one repair round on this
+   * turn's final answer; a flag, never the issues or the answer. */
+  repairRoundUsed: boolean;
   resultVersionId: string | null;
   retryAt: string | null;
   strategyId: string | null;
@@ -737,6 +799,7 @@ function safeRunResult(
   details: Readonly<{
     errorCode?: SourcingChatTurnFailureCode | null;
     failureReason?: SourcingChatTurnFailureReason | null;
+    repairRoundUsed?: boolean;
     resultVersionId?: string | null;
     retryAt?: string;
     strategyId?: string | null;
@@ -750,6 +813,7 @@ function safeRunResult(
     failureReason: details.failureReason ?? null,
     jobId,
     outcome,
+    repairRoundUsed: details.repairRoundUsed ?? false,
     resultVersionId: details.resultVersionId ?? null,
     retryAt: details.retryAt ?? null,
     strategyId: details.strategyId ?? null,
@@ -764,6 +828,7 @@ function completedRunResult(
   jobId: string,
   turnId: string,
   toolCallCount: number,
+  repairRoundUsed: boolean,
 ): RunSourcingChatTurnResult {
   if (
     completed.outcome === "completed" ||
@@ -774,6 +839,7 @@ function completedRunResult(
       jobId,
       completed.outcome === "replayed" ? "completed" : completed.outcome,
       {
+        repairRoundUsed,
         resultVersionId: completed.resultVersionId ?? null,
         strategyId: completed.strategyId ?? null,
         toolCallCount,
@@ -785,6 +851,7 @@ function completedRunResult(
 
   if (completed.outcome === "stale") {
     return safeRunResult(jobId, "stale", {
+      repairRoundUsed,
       strategyId: completed.strategyId ?? null,
       toolCallCount,
       turnId,
@@ -796,7 +863,7 @@ function completedRunResult(
     completed.outcome === "recoverable" || completed.outcome === "not_found"
       ? "retryable_failure"
       : completed.outcome,
-    { toolCallCount, turnId },
+    { repairRoundUsed, toolCallCount, turnId },
   );
 }
 
@@ -808,6 +875,236 @@ function completedRunResult(
 function parsedBaseSpec(baseSpec: unknown): SourcingSearchSpec | null {
   const parsed = sourcingSearchSpecSchema.safeParse(baseSpec);
   return parsed.success ? parsed.data : null;
+}
+
+type SpecParseResult =
+  | Readonly<{ data: SourcingSearchSpec; ok: true }>
+  | Readonly<{
+      issues: ReadonlyArray<
+        Readonly<{
+          code: string;
+          message: string;
+          path: ReadonlyArray<PropertyKey>;
+        }>
+      >;
+      ok: false;
+    }>;
+
+/**
+ * Parses a spec against the public union, but reports a failure from the
+ * branch the value actually claims to be. A union failure only says
+ * `invalid_union` at the root and hides which rule broke, which is exactly
+ * what a checklist spec's many `superRefine` rules need named: a spec whose
+ * `kind` is `"checklist"` is judged by the checklist schema alone, anything
+ * else by the legacy one.
+ */
+function parseSourcingSpecWithBranchIssues(value: unknown): SpecParseResult {
+  const parsed = sourcingSearchSpecSchema.safeParse(value);
+  if (parsed.success) return Object.freeze({ data: parsed.data, ok: true });
+  const claimsChecklist =
+    typeof value === "object" &&
+    value !== null &&
+    (value as Readonly<{ kind?: unknown }>).kind === "checklist";
+  const branch = (
+    claimsChecklist
+      ? sourcingChecklistSpecSchema
+      : sourcingSearchLegacySpecSchema
+  ).safeParse(value);
+  return Object.freeze({
+    issues: branch.success ? parsed.error.issues : branch.error.issues,
+    ok: false,
+  });
+}
+
+const compileErrorRepairMessages = Object.freeze({
+  empty_filters:
+    "The search pool has no condition that narrows it; a checklist search pool needs at least one recall-safe condition such as a title family or a location. Ask one clarifying question instead of returning an empty pool.",
+  invalid_as_of_date: "The as-of date was not a valid calendar date.",
+  invalid_spec: "The spec could not be compiled into a provider search.",
+});
+
+type AgentSpecCheck =
+  | Readonly<{
+      compiled: CompiledSourcingSearch;
+      groundedSpec: SourcingSearchSpec;
+      ok: true;
+    }>
+  | Readonly<{
+      detail: SourcingChatTurnFailureDetail;
+      ok: false;
+      repairIssues: readonly SourcingChatRepairIssue[];
+    }>;
+
+/**
+ * Every check a non-null agent spec must pass before it is persisted, in the
+ * order the turn applies them: schema (with the branch's own issues), tool
+ * grounding, the re-grounded schema, derived safe narrowing, and compilation.
+ * Pure, so the adapter's repair round and the turn's final validation can not
+ * drift apart.
+ */
+function checkAgentSpec(
+  rawSpec: unknown,
+  context: Readonly<{
+    baseSpec: SourcingSearchSpec | null;
+    clock: Readonly<{ now: () => Date }>;
+    grounded: ReadonlyMap<number, string>;
+  }>,
+): AgentSpecCheck {
+  const { baseSpec, clock, grounded } = context;
+  // The model-facing structured-output schema (strict mode) makes every
+  // field nullable, so a grounded `companyIds` entry with `values: null` is
+  // a legal model answer even though the schema below requires a parallel
+  // `values` array. Fill it from this turn's own resolved names (or an id
+  // carried over from the base spec) before this first parse, rather than
+  // rejecting a spec the grounding checks below would happily accept anyway.
+  const parsed = parseSourcingSpecWithBranchIssues(
+    fillGroundedSourcingSpecCompanyNames(
+      normalizeSourcingChecklistPredicateShape(rawSpec),
+      grounded,
+      baseSpec,
+    ),
+  );
+  if (!parsed.ok) {
+    return Object.freeze({
+      detail: Object.freeze({
+        issues: zodIssuesToFailureIssues(parsed.issues),
+        reason: "spec_schema_invalid" as const,
+      }),
+      ok: false,
+      repairIssues: zodIssuesToRepairIssues(parsed.issues),
+    });
+  }
+
+  const known = new Set([
+    ...knownSourcingSpecCompanyIds(baseSpec),
+    ...grounded.keys(),
+  ]);
+  if (!everySourcingSpecCompanyIdKnown(parsed.data, known)) {
+    const companyIds = ungroundedSourcingSpecCompanyIds(parsed.data, known);
+    return Object.freeze({
+      detail: Object.freeze({
+        companyIds,
+        reason: "spec_company_ungrounded" as const,
+      }),
+      ok: false,
+      repairIssues: Object.freeze([
+        Object.freeze({
+          code: "company_ungrounded",
+          message: `Company ids ${companyIds.slice(0, maximumFailureDetailCompanyIds).join(", ")} were not returned by a lookup in this turn and are not in the current spec. Remove them and describe the company in a judgement criterion, or ask one question.`,
+          path: "companyIds",
+        }),
+      ]),
+    });
+  }
+
+  // Two distinct ids can share one canonical name (the provider answers
+  // several companies called "Ramp" at full confidence), so the rewritten
+  // spec is re-validated rather than trusted to still hold the uniqueness
+  // rules the model's own text satisfied.
+  const regrounded = parseSourcingSpecWithBranchIssues(
+    withGroundedSourcingSpecNames(parsed.data, grounded),
+  );
+  if (!regrounded.ok) {
+    return Object.freeze({
+      detail: Object.freeze({
+        issues: zodIssuesToFailureIssues(regrounded.issues),
+        reason: "spec_regrounded_invalid" as const,
+      }),
+      ok: false,
+      repairIssues: zodIssuesToRepairIssues(regrounded.issues),
+    });
+  }
+  // S4 (PRO-304): the model never authors safe narrowing itself -- its own
+  // structured-output schema has no `derived` property at all -- so this
+  // recomputes the checklist's one `current_role_tenure_months` pool filter
+  // fresh from whatever `role_tenure_months`/`company_tenure_months`
+  // requirements the grounded spec now carries, before the spec is ever
+  // compiled or persisted. A legacy spec has no requirements to derive from
+  // and passes through unchanged.
+  const groundedSpec = isSourcingChecklistSpec(regrounded.data)
+    ? deriveSafeNarrowing(regrounded.data)
+    : regrounded.data;
+
+  // A version that cannot run is never persisted: any compile error,
+  // including an all-excluded or otherwise empty filter set, is the same
+  // terminal output-invalid code a schema violation would be.
+  const compiled = compileSourcingSearch(groundedSpec, {
+    asOfDateUtc: clock.now().toISOString().slice(0, 10),
+  });
+  if (!compiled.ok) {
+    return Object.freeze({
+      detail: Object.freeze({
+        issues: Object.freeze([
+          Object.freeze({
+            code: compiled.error.code,
+            path: compiled.error.path,
+          }),
+        ]),
+        reason: "spec_compile_failed" as const,
+      }),
+      ok: false,
+      repairIssues: Object.freeze([
+        Object.freeze({
+          code: compiled.error.code,
+          message: compileErrorRepairMessages[compiled.error.code],
+          path: compiled.error.path,
+        }),
+      ]),
+    });
+  }
+  return Object.freeze({
+    compiled: compiled.value,
+    groundedSpec,
+    ok: true,
+  });
+}
+
+type QuestionsCheck =
+  | Readonly<{
+      ok: true;
+      questions: readonly SourcingChatQuestion[] | null;
+    }>
+  | Readonly<{
+      detail: SourcingChatTurnFailureDetail;
+      ok: false;
+      repairIssues: readonly SourcingChatRepairIssue[];
+    }>;
+
+/** S4 (PRO-304): a question bundle is only valid on a null-spec turn, and
+ * must satisfy `sourcingChatQuestionsSchema`. */
+function checkAgentQuestions(
+  spec: unknown,
+  questions: unknown,
+): QuestionsCheck {
+  if (questions === null || questions === undefined) {
+    return Object.freeze({ ok: true, questions: null });
+  }
+  if (spec !== null) {
+    return Object.freeze({
+      detail: Object.freeze({ reason: "questions_with_spec" as const }),
+      ok: false,
+      repairIssues: Object.freeze([
+        Object.freeze({
+          code: "questions_with_spec",
+          message:
+            "Return either a spec or a question bundle, never both: set questions to null, or set spec to null.",
+          path: "questions",
+        }),
+      ]),
+    });
+  }
+  const parsed = sourcingChatQuestionsSchema.safeParse(questions);
+  if (!parsed.success) {
+    return Object.freeze({
+      detail: Object.freeze({
+        issues: zodIssuesToFailureIssues(parsed.error.issues),
+        reason: "questions_invalid" as const,
+      }),
+      ok: false,
+      repairIssues: zodIssuesToRepairIssues(parsed.error.issues),
+    });
+  }
+  return Object.freeze({ ok: true, questions: parsed.data });
 }
 
 /**
@@ -861,6 +1158,7 @@ export async function runSourcingChatTurn(
         });
   const toolCallCount = (): number => executor?.toolCallCount() ?? 0;
 
+  let repairRoundUsed = false;
   const terminalFailure = async (
     errorCode: SourcingChatTurnFailureCode,
     errorDetail: SourcingChatTurnFailureDetail,
@@ -883,6 +1181,7 @@ export async function runSourcingChatTurn(
       {
         errorCode,
         failureReason: errorDetail.reason,
+        repairRoundUsed,
         toolCallCount: toolCallCount(),
         turnId: claim.turnId,
       },
@@ -905,6 +1204,20 @@ export async function runSourcingChatTurn(
       schemaVersion: claim.schemaVersion,
       sources: claim.sources,
       tools: executor?.toolSet ?? null,
+      validateEnvelope: (envelope) => {
+        const checkedQuestions = checkAgentQuestions(
+          envelope.spec,
+          envelope.questions,
+        );
+        if (!checkedQuestions.ok) return checkedQuestions.repairIssues;
+        if (envelope.spec === null) return null;
+        const checkedSpec = checkAgentSpec(envelope.spec, {
+          baseSpec: basePreviousSpec,
+          clock,
+          grounded: executor?.groundedCompanies() ?? new Map<number, string>(),
+        });
+        return checkedSpec.ok ? null : checkedSpec.repairIssues;
+      },
     });
   } catch {
     // The adapter is never trusted not to throw, and a thrown error is the
@@ -949,6 +1262,7 @@ export async function runSourcingChatTurn(
       {
         errorCode: answered.errorCode,
         failureReason: answered.failureDetail?.reason ?? null,
+        repairRoundUsed: answered.repairRoundUsed ?? false,
         toolCallCount: toolCallCount(),
         turnId: claim.turnId,
       },
@@ -965,30 +1279,19 @@ export async function runSourcingChatTurn(
     reply: answered.reply,
     spec: answered.spec,
   });
-  let validatedQuestions: readonly SourcingChatQuestion[] | null = null;
-  if (answered.questions !== null && answered.questions !== undefined) {
-    if (answered.spec !== null) {
-      return terminalFailure(
-        "sourcing_chat_output_invalid",
-        { reason: "questions_with_spec" },
-        rawEnvelopeOutput,
-      );
-    }
-    const parsedQuestions = sourcingChatQuestionsSchema.safeParse(
-      answered.questions,
+  repairRoundUsed = answered.repairRoundUsed ?? false;
+  const checkedQuestions = checkAgentQuestions(
+    answered.spec,
+    answered.questions,
+  );
+  if (!checkedQuestions.ok) {
+    return terminalFailure(
+      "sourcing_chat_output_invalid",
+      checkedQuestions.detail,
+      rawEnvelopeOutput,
     );
-    if (!parsedQuestions.success) {
-      return terminalFailure(
-        "sourcing_chat_output_invalid",
-        {
-          issues: zodIssuesToFailureIssues(parsedQuestions.error.issues),
-          reason: "questions_invalid",
-        },
-        rawEnvelopeOutput,
-      );
-    }
-    validatedQuestions = parsedQuestions.data;
   }
+  const validatedQuestions = checkedQuestions.questions;
 
   // A first-turn clarifying question is a valid, non-failing answer: nothing
   // was decided, so nothing changes and no version is appended.
@@ -1016,7 +1319,13 @@ export async function runSourcingChatTurn(
       spec: null,
       webSources: executor?.webSources() ?? [],
     });
-    return completedRunResult(completed, jobId, claim.turnId, toolCallCount());
+    return completedRunResult(
+      completed,
+      jobId,
+      claim.turnId,
+      toolCallCount(),
+      repairRoundUsed,
+    );
   }
 
   // Every failure below happens after the model produced a parseable
@@ -1029,91 +1338,19 @@ export async function runSourcingChatTurn(
     spec: answered.spec,
   });
 
-  const grounded = executor?.groundedCompanies() ?? new Map<number, string>();
-  // The model-facing structured-output schema (strict mode) makes every
-  // field nullable, so a grounded `companyIds` entry with `values: null` is
-  // a legal model answer even though the schema below requires a parallel
-  // `values` array. Fill it from this turn's own resolved names (or an id
-  // carried over from the base spec) before this first parse, rather than
-  // rejecting a spec the grounding checks below would happily accept anyway.
-  const parsed = sourcingSearchSpecSchema.safeParse(
-    fillGroundedSourcingSpecCompanyNames(
-      normalizeSourcingChecklistPredicateShape(answered.spec),
-      grounded,
-      basePreviousSpec,
-    ),
-  );
-  if (!parsed.success) {
-    return terminalFailure(
-      "sourcing_chat_output_invalid",
-      {
-        issues: zodIssuesToFailureIssues(parsed.error.issues),
-        reason: "spec_schema_invalid",
-      },
-      rejectedOutput,
-    );
-  }
-
-  const known = new Set([
-    ...knownSourcingSpecCompanyIds(basePreviousSpec),
-    ...grounded.keys(),
-  ]);
-
-  if (!everySourcingSpecCompanyIdKnown(parsed.data, known)) {
-    return terminalFailure(
-      "sourcing_chat_output_invalid",
-      {
-        companyIds: ungroundedSourcingSpecCompanyIds(parsed.data, known),
-        reason: "spec_company_ungrounded",
-      },
-      rejectedOutput,
-    );
-  }
-
-  // Two distinct ids can share one canonical name (the provider answers
-  // several companies called "Ramp" at full confidence), so the rewritten
-  // spec is re-validated rather than trusted to still hold the uniqueness
-  // rules the model's own text satisfied.
-  const regrounded = sourcingSearchSpecSchema.safeParse(
-    withGroundedSourcingSpecNames(parsed.data, grounded),
-  );
-  if (!regrounded.success) {
-    return terminalFailure(
-      "sourcing_chat_output_invalid",
-      {
-        issues: zodIssuesToFailureIssues(regrounded.error.issues),
-        reason: "spec_regrounded_invalid",
-      },
-      rejectedOutput,
-    );
-  }
-  // S4 (PRO-304): the model never authors safe narrowing itself -- its own
-  // structured-output schema has no `derived` property at all -- so this
-  // recomputes the checklist's one `current_role_tenure_months` pool filter
-  // fresh from whatever `role_tenure_months`/`company_tenure_months`
-  // requirements the grounded spec now carries, before the spec is ever
-  // compiled or persisted. A legacy spec has no requirements to derive from
-  // and passes through unchanged.
-  const groundedSpec = isSourcingChecklistSpec(regrounded.data)
-    ? deriveSafeNarrowing(regrounded.data)
-    : regrounded.data;
-
-  // A version that cannot run is never persisted: any compile error,
-  // including an all-excluded or otherwise empty filter set, is the same
-  // terminal output-invalid code a schema violation would be.
-  const compiled = compileSourcingSearch(groundedSpec, {
-    asOfDateUtc: clock.now().toISOString().slice(0, 10),
+  const checkedSpec = checkAgentSpec(answered.spec, {
+    baseSpec: basePreviousSpec,
+    clock,
+    grounded: executor?.groundedCompanies() ?? new Map<number, string>(),
   });
-  if (!compiled.ok) {
+  if (!checkedSpec.ok) {
     return terminalFailure(
       "sourcing_chat_output_invalid",
-      {
-        issues: [{ code: compiled.error.code, path: compiled.error.path }],
-        reason: "spec_compile_failed",
-      },
+      checkedSpec.detail,
       rejectedOutput,
     );
   }
+  const { compiled, groundedSpec } = checkedSpec;
 
   // F9 (PRO-259): the last successful preview's samples are kept only when
   // that preview's own compiled filters still equal the final saved spec's
@@ -1122,10 +1359,7 @@ export async function runSourcingChatTurn(
   const lastPreview = executor?.lastPreview() ?? null;
   const preview =
     lastPreview !== null &&
-    sourcingCompiledFiltersEqual(
-      lastPreview.compiledFilters,
-      compiled.value.filters,
-    )
+    sourcingCompiledFiltersEqual(lastPreview.compiledFilters, compiled.filters)
       ? lastPreview.preview
       : null;
 
@@ -1137,10 +1371,7 @@ export async function runSourcingChatTurn(
   const lastEstimate = executor?.lastEstimate() ?? null;
   const estimate =
     lastEstimate !== null &&
-    sourcingCompiledFiltersEqual(
-      lastEstimate.compiledFilters,
-      compiled.value.filters,
-    )
+    sourcingCompiledFiltersEqual(lastEstimate.compiledFilters, compiled.filters)
       ? lastEstimate.estimate
       : null;
 
@@ -1181,7 +1412,13 @@ export async function runSourcingChatTurn(
     webSources: executor?.webSources() ?? [],
   });
 
-  return completedRunResult(completed, jobId, claim.turnId, toolCallCount());
+  return completedRunResult(
+    completed,
+    jobId,
+    claim.turnId,
+    toolCallCount(),
+    repairRoundUsed,
+  );
 }
 
 /**
