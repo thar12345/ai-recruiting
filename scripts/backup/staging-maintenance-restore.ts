@@ -21,8 +21,8 @@ import {
 
 export const stagingRestoreImage =
   "public.ecr.aws/supabase/postgres@sha256:86a2e078779e5bdccda1f6f6c5063aa9779a322d1fface5fb408d051909b230f";
-const sourceHead = "20260914020000";
-const sourceFloor = "20260908022000";
+const sourceHead = "20260924060000";
+const sourceFloor = "20260923073824";
 const database = "staging_restore";
 const administrator = "staging_restore_admin";
 const label = "provena.staging-maintenance-restore";

@@ -75,13 +75,13 @@ function fixture(initialFault = "") {
         body: { status: "unavailable", reason: "initializing" },
       };
     },
-    checkedSourceVersions: async () => ["20260914020000"],
+    checkedSourceVersions: async () => ["20260924060000"],
     readSource: async () => ({
-      currentRevision: "20260914020000",
+      currentRevision: "20260924060000",
       minimumRuntimeRevision:
-        fault === "floor" ? "20260920010000" : "20260908022000",
+        fault === "floor" ? "20260920010000" : "20260923073824",
       migrationVersions:
-        fault === "ledger" ? ["unexpected"] : ["20260914020000"],
+        fault === "ledger" ? ["unexpected"] : ["20260924060000"],
     }),
     fetchApi: async (input, init) => {
       const url = new URL(String(input));
@@ -184,11 +184,11 @@ function fixture(initialFault = "") {
         } else
           data = {
             status: "ready",
-            schemaRevision: "20260914020000",
-            minimumRuntimeSchemaRevision: "20260908022000",
+            schemaRevision: "20260924060000",
+            minimumRuntimeSchemaRevision: "20260923073824",
             runtimeMinimumSchemaRevision:
-              runtime === "worker" ? "20260914020000" : "20260913190100",
-            runtimeMaximumSchemaRevision: "20260914020000",
+              runtime === "worker" ? "20260923140000" : "20260924060000",
+            runtimeMaximumSchemaRevision: "20260924060000",
             sendingReleaseEnabled: false,
           };
       } else assert.fail("unexpected hosted destination");

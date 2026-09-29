@@ -2378,15 +2378,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-// S4 (PRO-304) moves the checked head past this bridge's own reviewed
-// target (20260927140000): `isReviewedScopedSendingContractBridge` refuses
-// unconditionally once the head advances past the release it was reviewed
-// for, by design ("this stays a runtime refusal once the head moves past
-// that release, rather than narrowing to a comparison TypeScript can prove
-// impossible and quietly drop"). Every boundary this test once accepted is
-// therefore now refused too; the boundary table itself stays as a historical
-// record of what the retired bridge validated.
-test("scoped staging maintenance now refuses every boundary -- the checked head has moved past its reviewed target", async () => {
+test("scoped staging maintenance accepts only the reviewed September 25 to October 1 transition", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2428,47 +2420,28 @@ test("scoped staging maintenance now refuses every boundary -- the checked head 
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // Every accepted source is a checked migration with the effective floor
-    // after all earlier revisions. An arbitrary intermediate state is refused.
+    // The September 25 source and every forward-recovery boundary carry their
+    // exact effective floor. Earlier sources and invented floors are refused.
     for (const [nextRevision, nextFloor] of [
-      ["20260914020000", "20260908022000"],
-      ["20260915090000", "20260908022000"],
-      ["20260916140000", "20260916140000"],
-      ["20260917042941", "20260917042941"],
-      ["20260918160000", "20260918160000"],
-      ["20260918180000", "20260918180000"],
-      ["20260919120000", "20260918222914"],
-      ["20260919130000", "20260919120000"],
-      ["20260920010000", "20260920010000"],
-      ["20260920110000", "20260920010000"],
-      ["20260920120000", "20260920110000"],
-      ["20260920130000", "20260920120000"],
-      ["20260920140000", "20260920130000"],
-      ["20260920150000", "20260920150000"],
-      ["20260921164625", "20260920150000"],
-      ["20260923010000", "20260920150000"],
-      ["20260923120000", "20260923073824"],
-      ["20260923140000", "20260923073824"],
+      ["20260924060000", "20260923073824"],
+      ["20260925120000", "20260925120000"],
+      ["20260926120000", "20260926120000"],
+      ["20260927120000", "20260927120000"],
+      ["20260927130000", "20260927130000"],
+      ["20260927140000", "20260927140000"],
+      ["20260928000000", "20260928000000"],
+      ["20260928010000", "20260928010000"],
+      ["20260929000000", "20260929000000"],
+      ["20260930000000", "20260930000000"],
+      ["20260930010000", "20260930010000"],
+      ["20260930020000", "20260930020000"],
+      ["20261001000000", "20261001000000"],
+      ["20261001010000", "20261001010000"],
+      ["20261001020000", "20261001020000"],
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.rejects(() =>
-        verifyHostedReleaseCompatibility(config, inventory, false, false, true),
-      );
-    }
-    for (const [nextRevision, nextFloor] of [
-      ["20260921100000", "20260921100000"],
-      ["20260921110000", "20260921110000"],
-      ["20260921140000", "20260921140000"],
-      ["20260921150000", "20260921150000"],
-      ["20260923010001", "20260921150000"],
-      ["20260923020000", "20260923020000"],
-      ["20260923041845", "20260923041845"],
-      ["20260923073824", "20260923073824"],
-    ]) {
-      revision = nextRevision!;
-      floor = nextFloor!;
-      await assert.rejects(() =>
+      await assert.doesNotReject(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
@@ -2477,8 +2450,8 @@ test("scoped staging maintenance now refuses every boundary -- the checked head 
       verifyHostedReleaseCompatibility(config, inventory, false, false, true),
     );
     foundationPresent = true;
-    revision = "20260914020000";
-    floor = "20260908022000";
+    revision = "20260924060000";
+    floor = "20260923073824";
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(
         { ...config, environment: "production" },
@@ -2495,17 +2468,12 @@ test("scoped staging maintenance now refuses every boundary -- the checked head 
       verifyHostedReleaseCompatibility(config, inventory, true, false, true),
     );
     for (const [invalidRevision, invalidFloor] of [
-      ["20260914010000", "20260908022000"],
-      ["20260919120000", "20260919120000"],
-      ["20260918160000", "20260917042941"],
-      ["20260920020000", "20260920010000"],
-      ["20260920130000", "20260920110000"],
-      ["20260920150000", "20260920140000"],
-      ["20260921150000", "20260920150000"],
-      ["20260921164625", "20260921150000"],
-      ["20260923010001", "20260920150000"],
-      ["20260923020000", "20260921150000"],
-      ["20260923073824", "20260923020000"],
+      ["20260914020000", "20260908022000"],
+      ["20260924060000", "20260924060000"],
+      ["20260925120000", "20260923073824"],
+      ["20260927140000", "20260927130000"],
+      ["20260930020000", "20260930010000"],
+      ["20261001020000", "20261001010000"],
     ]) {
       revision = invalidRevision!;
       floor = invalidFloor!;
