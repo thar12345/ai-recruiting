@@ -1275,6 +1275,8 @@ test.describe("the Sourcing tab's Run failure states", () => {
     page,
     syntheticSession,
   }) => {
+    // Eleven persisted failures each reload the page; keep per-assertion waits bounded.
+    test.setTimeout(90_000);
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await seedApprovedRole(page, fixture.roleId, fixture.memberId);
 
