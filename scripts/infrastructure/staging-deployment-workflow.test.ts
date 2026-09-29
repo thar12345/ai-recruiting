@@ -1232,7 +1232,10 @@ test("scoped staging maintenance preserves source checks and requires retired In
   assert.match(bridge, /[.]minimumRuntimeSchemaRevision == "20260923073824"/u);
   assert.match(bridge, /[.]schemaRevision == "20261001020000"/u);
   assert.match(bridge, /[.]minimumRuntimeSchemaRevision == "20261001020000"/u);
-  assert.match(bridge, /githubCommitSha == "cc8dd842e4fc8d9ee955953324df9049cd31bbb0"/u);
+  assert.match(
+    bridge,
+    /githubCommitSha == "cc8dd842e4fc8d9ee955953324df9049cd31bbb0"/u,
+  );
   assert.match(bridge, /[.]sendingReleaseEnabled == false/u);
   assert.match(bridge, /[.]data[.]isArchived == true/u);
   assert.match(bridge, /test "\$\{HISTORICAL_CONTRACT_BRIDGE\}" = "false"/u);
