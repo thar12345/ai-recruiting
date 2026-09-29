@@ -1092,6 +1092,74 @@ describe("sourcing canary invalid-output findings", () => {
   });
 });
 
+describe("sourcing canary attempt phase", () => {
+  const attemptRun = (state: SourcingCanaryPreflight) => {
+    const deps = dependencies(state);
+    return {
+      deps,
+      report: runSourcingCanary(
+        "execute",
+        commit,
+        authorization,
+        deps.value,
+        sourcingCanaryCases,
+        "attempt",
+      ),
+    };
+  };
+
+  it("requires the verified failed predecessor before an attempt", async () => {
+    for (const overrides of [{ predecessorVerified: false }, {}]) {
+      const { deps, report: pending } = attemptRun(ready(overrides));
+      const report = await pending;
+      assert.equal(report.status, "blocked");
+      assert.deepEqual(report.blockers, ["predecessor_evidence_mismatch"]);
+      assert.equal(deps.calls(), 0);
+      assert.deepEqual(deps.records, []);
+    }
+  });
+
+  it("blocks an attempt whose own evidence file already exists", async () => {
+    const { deps, report: pending } = attemptRun(
+      ready({ predecessorVerified: true, priorExecution: true }),
+    );
+    const report = await pending;
+    assert.equal(report.status, "blocked");
+    assert.deepEqual(report.blockers, ["cohort_already_attempted"]);
+    assert.equal(deps.calls(), 0);
+  });
+
+  it("keeps every other preflight blocker for an attempt", async () => {
+    const { deps, report: pending } = attemptRun(
+      ready({
+        backlogCount: 1,
+        predecessorVerified: true,
+        promptsVerified: false,
+      }),
+    );
+    const report = await pending;
+    assert.equal(report.status, "blocked");
+    assert.deepEqual(report.blockers, [
+      "sourcing_backlog_present",
+      "prompt_mismatch",
+    ]);
+    assert.equal(deps.calls(), 0);
+  });
+
+  it("re-runs the whole cohort under the same reservation on an attempt", async () => {
+    const { deps, report: pending } = attemptRun(
+      ready({ predecessorVerified: true }),
+    );
+    const report = await pending;
+    assert.equal(report.status, "passed");
+    assert.deepEqual(
+      deps.caseIds,
+      sourcingCanaryCases.map(({ id }) => id),
+    );
+    assert.deepEqual(report.reservation, sourcingCanaryReservation);
+  });
+});
+
 describe("sourcing canary failure detail", () => {
   it("passes the closed vocabulary through untouched", () => {
     const detail = sanitizeSourcingCanaryFailureDetail({

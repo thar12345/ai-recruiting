@@ -11,8 +11,15 @@ import {
   type SourcingCanaryDependencies,
   type SourcingCanaryPreflight,
 } from "./sourcing-canary-core.js";
-import { passingInvocationFor } from "./sourcing-canary-test-support.js";
-import { localSourcingCanaryPredecessorEvidenceSha256 } from "./sourcing-canary-system.js";
+import {
+  invalidOutputInvocationFor,
+  passingInvocationFor,
+} from "./sourcing-canary-test-support.js";
+import {
+  localSourcingCanaryContinuationEvidenceRepoPath,
+  localSourcingCanaryPredecessorEvidenceSha256,
+  sourcingCanaryAttemptTarget,
+} from "./sourcing-canary-system.js";
 import {
   createCanaryRunEvaluationPort,
   evidenceContents,
@@ -680,6 +687,255 @@ it("continuation evidence and output carry none of the synthetic inputs", async 
       assert(
         !serialized.includes(input),
         "continuation evidence must never carry a synthetic input string",
+      );
+    }
+  }
+});
+
+const predecessorSha256 = "d".repeat(64);
+const attemptArguments = (attempt = "3", sha256 = predecessorSha256) => [
+  "attempt",
+  "--confirm-reviewed-s7-attempt",
+  attempt,
+  sha256,
+  commit,
+  "workspace-owner",
+  "workflows-openai-project",
+];
+
+const refusingDependencies: SourcingCanaryDependencies = {
+  createInvoker: async () => {
+    throw new Error("unreachable");
+  },
+  now: () => new Date(0),
+  preflight: async () => {
+    throw new Error("unreachable");
+  },
+  record: async () => undefined,
+};
+
+it("rejects attempt without its exact confirmation label, number or hash", async (context) => {
+  context.mock.method(console, "error", () => undefined);
+  const bad: readonly (readonly string[])[] = [
+    // The other phases' labels.
+    [
+      "attempt",
+      "--confirm-reviewed-s7-continuation",
+      "3",
+      predecessorSha256,
+      commit,
+      "workspace-owner",
+      "workflows-openai-project",
+    ],
+    ["attempt", "--confirm-reviewed-f14", ...attemptArguments().slice(2)],
+    // The confirmed phases' arity.
+    attemptArguments().slice(0, 6),
+    [...attemptArguments(), "extra"],
+    // The number: below the chain, not an integer, or unreasonable.
+    attemptArguments("2"),
+    attemptArguments("1"),
+    attemptArguments("0"),
+    attemptArguments("03"),
+    attemptArguments("3.5"),
+    attemptArguments("-3"),
+    attemptArguments("100"),
+    attemptArguments("abc"),
+    // The hash: not 64 lowercase hex characters.
+    attemptArguments("3", "d".repeat(63)),
+    attemptArguments("3", "D".repeat(64)),
+    attemptArguments("3", `${"d".repeat(63)}g`),
+    attemptArguments("3", ""),
+  ];
+  for (const arguments_ of bad) {
+    assert.equal(
+      await runSourcingCanaryCli(arguments_, refusingDependencies),
+      2,
+      arguments_.join(" "),
+    );
+  }
+});
+
+it("rejects execute and continue under the attempt confirmation label", async (context) => {
+  context.mock.method(console, "error", () => undefined);
+  for (const mode of ["execute", "continue"]) {
+    assert.equal(
+      await runSourcingCanaryCli(
+        [
+          mode,
+          "--confirm-reviewed-s7-attempt",
+          commit,
+          "workspace-owner",
+          "workflows-openai-project",
+        ],
+        refusingDependencies,
+      ),
+      2,
+    );
+  }
+});
+
+it("attempt drives the full cohort once its failed predecessor is verified", async (context) => {
+  context.mock.method(console, "log", () => undefined);
+  const caseIds: SourcingCanaryCaseId[] = [];
+  const exitCode = await runSourcingCanaryCli(attemptArguments("4"), {
+    createInvoker: async () => async (caseId) => {
+      caseIds.push(caseId);
+      return passingInvocation(caseId);
+    },
+    now: () => new Date(0),
+    preflight: async () => readyPreflight({ predecessorVerified: true }),
+    record: async () => undefined,
+  });
+  assert.equal(exitCode, 0);
+  assert.deepEqual(
+    caseIds,
+    sourcingCanaryCases.map(({ id }) => id),
+  );
+});
+
+it("attempt takes the commit and authorization after its number and hash", async (context) => {
+  const printed: string[] = [];
+  context.mock.method(console, "log", (line: string) => {
+    printed.push(line);
+  });
+  const exitCode = await runSourcingCanaryCli(
+    [
+      "attempt",
+      "--confirm-reviewed-s7-attempt",
+      "3",
+      predecessorSha256,
+      commit,
+      "someone-else",
+      "workflows-openai-project",
+    ],
+    {
+      ...refusingDependencies,
+      preflight: async () => {
+        throw new Error("an unauthorized attempt must not reach preflight");
+      },
+    },
+  );
+  assert.equal(exitCode, 1);
+  assert.match(printed.join("\n"), /authorization_missing/u);
+});
+
+it("attempt blocks without a verified failed predecessor or over its own evidence, dispatching nothing", async (context) => {
+  context.mock.method(console, "log", () => undefined);
+  let invokerCalls = 0;
+  for (const overrides of [
+    { predecessorVerified: false },
+    {},
+    { predecessorVerified: true, priorExecution: true },
+  ]) {
+    const exitCode = await runSourcingCanaryCli(attemptArguments(), {
+      createInvoker: async () => {
+        invokerCalls += 1;
+        return async () => {
+          throw new Error("unreachable");
+        };
+      },
+      now: () => new Date(0),
+      preflight: async () => readyPreflight(overrides),
+      record: async () => {
+        throw new Error("a blocked attempt must record nothing");
+      },
+    });
+    assert.equal(exitCode, 1);
+  }
+  assert.equal(invokerCalls, 0);
+});
+
+it("attempt evidence carries its number, format and the operator-pinned predecessor", () => {
+  const report = {
+    authorization: {
+      operator: "workspace-owner",
+      project: "workflows-openai-project",
+    },
+    blockers: [],
+    cases: [],
+    commit,
+    completedAt: null,
+    reservation: sourcingCanaryReservation,
+    startedAt: null,
+    status: "running" as const,
+  };
+  const third = JSON.parse(
+    evidenceContents(
+      report,
+      undefined,
+      "attempt",
+      sourcingCanaryAttemptTarget(3, predecessorSha256),
+    ),
+  ) as Record<string, unknown>;
+  assert.equal(third["formatVersion"], "local-sourcing-canary-attempt-v1");
+  assert.equal(third["attempt"], 3);
+  assert.deepEqual(third["predecessorEvidence"], {
+    path: localSourcingCanaryContinuationEvidenceRepoPath,
+    sha256: predecessorSha256,
+  });
+  assert.equal(
+    (third["cohort"] as readonly unknown[]).length,
+    sourcingCanaryCases.length,
+  );
+
+  const fifth = JSON.parse(
+    evidenceContents(
+      report,
+      undefined,
+      "attempt",
+      sourcingCanaryAttemptTarget(5, "e".repeat(64)),
+    ),
+  ) as Record<string, unknown>;
+  assert.equal(fifth["attempt"], 5);
+  assert.deepEqual(fifth["predecessorEvidence"], {
+    path: "docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json",
+    sha256: "e".repeat(64),
+  });
+
+  // The other formats carry no attempt number.
+  for (const phase of ["initial", "continuation"] as const) {
+    const other = JSON.parse(
+      evidenceContents(report, undefined, phase),
+    ) as Record<string, unknown>;
+    assert.equal("attempt" in other, false, phase);
+  }
+  assert.throws(() => evidenceContents(report, undefined, "attempt"));
+});
+
+it("attempt evidence and output carry none of the synthetic inputs, even for a failing turn", async (context) => {
+  const printed: string[] = [];
+  context.mock.method(console, "log", (line: string) => {
+    printed.push(line);
+  });
+  const recorded: string[] = [];
+  const exitCode = await runSourcingCanaryCli(attemptArguments(), {
+    createInvoker: async () => async (caseId) =>
+      caseId === "vague_resolve"
+        ? invalidOutputInvocationFor(caseId)
+        : passingInvocation(caseId),
+    now: () => new Date(0),
+    preflight: async () => readyPreflight({ predecessorVerified: true }),
+    record: async (report) => {
+      recorded.push(
+        evidenceContents(
+          report,
+          undefined,
+          "attempt",
+          sourcingCanaryAttemptTarget(3, predecessorSha256),
+        ),
+      );
+    },
+  });
+  // A finding is not a pass, but the cohort ran to the end.
+  assert.equal(exitCode, 1);
+  assert(recorded.length > 0);
+  assert(recorded.at(-1)!.includes("spec_schema_invalid"));
+  const inputs = sourcingCanarySyntheticInputs();
+  for (const serialized of [...recorded, ...printed]) {
+    for (const input of inputs) {
+      assert(
+        !serialized.includes(input),
+        "attempt evidence must never carry a synthetic input string",
       );
     }
   }

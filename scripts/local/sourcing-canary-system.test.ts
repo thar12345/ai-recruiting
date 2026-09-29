@@ -7,10 +7,18 @@ import { after, before, describe, it } from "node:test";
 
 import {
   failedPredecessorEvidenceVerified,
+  firstSourcingCanaryAttemptNumber,
+  localSourcingCanaryAttemptEvidenceRepoPath,
   localSourcingCanaryContinuationEvidencePath,
+  localSourcingCanaryContinuationEvidenceRepoPath,
   localSourcingCanaryEvidencePath,
   localSourcingCanaryPredecessorEvidenceRepoPath,
   localSourcingCanaryPredecessorEvidenceSha256,
+  parseSourcingCanaryAttemptNumber,
+  sourcingCanaryAttemptFormat,
+  sourcingCanaryAttemptTarget,
+  sourcingCanaryContinuationFormat,
+  sourcingCanaryOwnEvidencePath,
 } from "./sourcing-canary-system.js";
 
 function sha256(contents: string | Buffer): string {
@@ -134,6 +142,231 @@ describe("sourcing canary continuation predecessor", () => {
     assert.equal(
       await failedPredecessorEvidenceVerified(link, sha256(contents)),
       false,
+    );
+  });
+});
+
+describe("sourcing canary attempt chain", () => {
+  const pinned = "a".repeat(64);
+
+  it("serves attempt numbers from three up, as plain integers only", () => {
+    assert.equal(firstSourcingCanaryAttemptNumber, 3);
+    assert.equal(parseSourcingCanaryAttemptNumber("3"), 3);
+    assert.equal(parseSourcingCanaryAttemptNumber("4"), 4);
+    assert.equal(parseSourcingCanaryAttemptNumber("99"), 99);
+    for (const value of [
+      "",
+      "0",
+      "1",
+      "2",
+      "03",
+      "3.0",
+      "-3",
+      "+3",
+      "3 ",
+      "0x3",
+      "100",
+      "1e1",
+      "three",
+    ]) {
+      assert.equal(parseSourcingCanaryAttemptNumber(value), null, value);
+    }
+  });
+
+  it("names each attempt's own evidence file", () => {
+    assert.equal(
+      localSourcingCanaryAttemptEvidenceRepoPath(3),
+      "docs/LOCAL_SOURCING_CANARY_ATTEMPT_3_EVIDENCE.json",
+    );
+    assert.equal(
+      path.basename(sourcingCanaryAttemptTarget(7, pinned).evidencePath),
+      "LOCAL_SOURCING_CANARY_ATTEMPT_7_EVIDENCE.json",
+    );
+  });
+
+  it("makes the continuation file the predecessor of attempt 3", () => {
+    const target = sourcingCanaryAttemptTarget(3, pinned);
+    assert.equal(target.attempt, 3);
+    assert.equal(
+      target.predecessorRepoPath,
+      localSourcingCanaryContinuationEvidenceRepoPath,
+    );
+    assert.equal(
+      target.predecessorRepoPath,
+      "docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json",
+    );
+    assert.equal(
+      target.predecessorPath,
+      localSourcingCanaryContinuationEvidencePath,
+    );
+    assert.equal(target.predecessorFormat, sourcingCanaryContinuationFormat);
+    assert.equal(target.predecessorAttempt, null);
+    assert.equal(target.predecessorSha256, pinned);
+  });
+
+  it("makes attempt N-1's own file the predecessor of attempt N from four up", () => {
+    for (const attempt of [4, 5, 12]) {
+      const target = sourcingCanaryAttemptTarget(attempt, pinned);
+      assert.equal(
+        target.predecessorRepoPath,
+        `docs/LOCAL_SOURCING_CANARY_ATTEMPT_${attempt - 1}_EVIDENCE.json`,
+      );
+      assert.equal(target.predecessorFormat, sourcingCanaryAttemptFormat);
+      assert.equal(target.predecessorAttempt, attempt - 1);
+      assert.notEqual(target.predecessorPath, target.evidencePath);
+    }
+  });
+
+  it("guards a phase by its own evidence file", () => {
+    const target = sourcingCanaryAttemptTarget(4, pinned);
+    assert.equal(
+      sourcingCanaryOwnEvidencePath("attempt", target),
+      target.evidencePath,
+    );
+    assert.equal(
+      sourcingCanaryOwnEvidencePath("continuation", undefined),
+      localSourcingCanaryContinuationEvidencePath,
+    );
+    assert.equal(
+      sourcingCanaryOwnEvidencePath("initial", undefined),
+      localSourcingCanaryEvidencePath,
+    );
+    assert.throws(() => sourcingCanaryOwnEvidencePath("attempt", undefined));
+  });
+
+  describe("predecessor verification", () => {
+    let directory: string;
+    before(async () => {
+      directory = await mkdtemp(path.join(tmpdir(), "sourcing-canary-chain-"));
+    });
+    after(async () => {
+      await rm(directory, { force: true, recursive: true });
+    });
+
+    async function evidence(
+      name: string,
+      body: Record<string, unknown>,
+    ): Promise<{ contents: string; file: string }> {
+      const file = path.join(directory, name);
+      const contents = `${JSON.stringify(body, null, 2)}\n`;
+      await writeFile(file, contents);
+      return { contents, file };
+    }
+
+    it("accepts a failed continuation report for attempt 3", async () => {
+      const { contents, file } = await evidence("continuation.json", {
+        formatVersion: sourcingCanaryContinuationFormat,
+        status: "failed",
+      });
+      assert.equal(
+        await failedPredecessorEvidenceVerified(file, sha256(contents), {
+          formatVersion: sourcingCanaryContinuationFormat,
+        }),
+        true,
+      );
+      // The first attempt's own format never satisfies it.
+      assert.equal(
+        await failedPredecessorEvidenceVerified(file, sha256(contents)),
+        false,
+      );
+    });
+
+    it("accepts a failed attempt report only when it names the expected attempt", async () => {
+      const { contents, file } = await evidence("attempt-3.json", {
+        attempt: 3,
+        formatVersion: sourcingCanaryAttemptFormat,
+        status: "failed",
+      });
+      const expected = {
+        attempt: 3,
+        formatVersion: sourcingCanaryAttemptFormat,
+      };
+      assert.equal(
+        await failedPredecessorEvidenceVerified(
+          file,
+          sha256(contents),
+          expected,
+        ),
+        true,
+      );
+      assert.equal(
+        await failedPredecessorEvidenceVerified(file, sha256(contents), {
+          ...expected,
+          attempt: 4,
+        }),
+        false,
+      );
+      assert.equal(
+        await failedPredecessorEvidenceVerified(file, sha256(contents), {
+          formatVersion: sourcingCanaryContinuationFormat,
+        }),
+        false,
+      );
+    });
+
+    for (const status of ["passed", "running", "blocked", "preview"]) {
+      it(`refuses a ${status} attempt predecessor even when its hash matches`, async () => {
+        const { contents, file } = await evidence(`attempt-${status}.json`, {
+          attempt: 3,
+          formatVersion: sourcingCanaryAttemptFormat,
+          status,
+        });
+        assert.equal(
+          await failedPredecessorEvidenceVerified(file, sha256(contents), {
+            attempt: 3,
+            formatVersion: sourcingCanaryAttemptFormat,
+          }),
+          false,
+        );
+      });
+    }
+
+    it("refuses a hash the operator mistyped, a symlink and a missing file", async () => {
+      const { contents, file } = await evidence("attempt-typo.json", {
+        attempt: 3,
+        formatVersion: sourcingCanaryAttemptFormat,
+        status: "failed",
+      });
+      const expected = {
+        attempt: 3,
+        formatVersion: sourcingCanaryAttemptFormat,
+      };
+      assert.equal(
+        await failedPredecessorEvidenceVerified(file, "f".repeat(64), expected),
+        false,
+      );
+      const link = path.join(directory, "attempt-link.json");
+      await symlink(file, link);
+      assert.equal(
+        await failedPredecessorEvidenceVerified(
+          link,
+          sha256(contents),
+          expected,
+        ),
+        false,
+      );
+      assert.equal(
+        await failedPredecessorEvidenceVerified(
+          path.join(directory, "attempt-absent.json"),
+          sha256(contents),
+          expected,
+        ),
+        false,
+      );
+    });
+  });
+
+  it("verifies the committed second-attempt evidence as a failed continuation report", async () => {
+    const contents = await readFile(
+      localSourcingCanaryContinuationEvidencePath,
+    );
+    assert.equal(
+      await failedPredecessorEvidenceVerified(
+        localSourcingCanaryContinuationEvidencePath,
+        sha256(contents),
+        { formatVersion: sourcingCanaryContinuationFormat },
+      ),
+      true,
     );
   });
 });

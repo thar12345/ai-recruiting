@@ -74,11 +74,15 @@ import {
 } from "./sourcing-turn-harness.js";
 import {
   collectSourcingCanaryPreflight,
-  localSourcingCanaryContinuationEvidencePath,
-  localSourcingCanaryEvidencePath,
   localSourcingCanaryPredecessorEvidenceRepoPath,
   localSourcingCanaryPredecessorEvidenceSha256,
+  parseSourcingCanaryAttemptNumber,
+  sourcingCanaryAttemptFormat,
+  sourcingCanaryAttemptTarget,
+  sourcingCanaryContinuationFormat,
+  sourcingCanaryOwnEvidencePath,
   sourcingCanaryPromptPins,
+  type SourcingCanaryAttemptTarget,
   type SourcingCanaryContext,
   type SourcingCanaryPromptRow,
 } from "./sourcing-canary-system.js";
@@ -105,6 +109,13 @@ import {
  * and reservation, writes its own evidence file, and is blocked unless the
  * pinned failed first-attempt evidence is on record and no continuation file
  * exists yet.
+ *
+ * `attempt` is the same shape for every later retry (attempt 3 and up): each
+ * attempt writes `docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`
+ * (`local-sourcing-canary-attempt-v1`, which is also its own one-shot guard)
+ * and is blocked unless the failed evidence of the attempt before it -- the
+ * continuation file for attempt 3, attempt N-1's own file after that -- exists
+ * with exactly the SHA-256 the operator pinned on the command line.
  *
  * `writeCanaryEvidenceFile` and `readLocalAiCanaryCredential` (via
  * `sourcing-canary-system.ts`) are the two pieces this canary reuses from
@@ -1532,20 +1543,37 @@ export function evidenceContents(
   report: SourcingCanaryReport,
   context: SourcingCanaryContext | undefined,
   phase: SourcingCanaryPhase = "initial",
+  attempt?: SourcingCanaryAttemptTarget,
 ): string {
+  if (phase === "attempt" && attempt === undefined) {
+    throw new Error("Attempt evidence needs its attempt target.");
+  }
   return `${JSON.stringify(
     {
       ...report,
+      ...(phase === "attempt" && attempt !== undefined
+        ? { attempt: attempt.attempt }
+        : {}),
       cohort: sourcingCanaryCases,
       formatVersion:
-        phase === "continuation"
-          ? "local-sourcing-canary-continuation-v1"
-          : "local-sourcing-canary-v1",
+        phase === "attempt"
+          ? sourcingCanaryAttemptFormat
+          : phase === "continuation"
+            ? sourcingCanaryContinuationFormat
+            : "local-sourcing-canary-v1",
       ...(phase === "continuation"
         ? {
             predecessorEvidence: {
               path: localSourcingCanaryPredecessorEvidenceRepoPath,
               sha256: localSourcingCanaryPredecessorEvidenceSha256,
+            },
+          }
+        : {}),
+      ...(phase === "attempt" && attempt !== undefined
+        ? {
+            predecessorEvidence: {
+              path: attempt.predecessorRepoPath,
+              sha256: attempt.predecessorSha256,
             },
           }
         : {}),
@@ -1560,6 +1588,7 @@ export function evidenceContents(
 function systemDependencies(
   expectedCommit: string,
   phase: SourcingCanaryPhase,
+  attempt?: SourcingCanaryAttemptTarget,
 ): SourcingCanaryDependencies {
   let approvedContext: SourcingCanaryContext | undefined;
   return Object.freeze({
@@ -1574,20 +1603,22 @@ function systemDependencies(
       const result = await collectSourcingCanaryPreflight(
         expectedCommit,
         phase,
+        attempt,
       );
       approvedContext = result.context;
       return result;
     },
     record: async (report: SourcingCanaryReport, initial: boolean) =>
       writeCanaryEvidenceFile(
-        phase === "continuation"
-          ? localSourcingCanaryContinuationEvidencePath
-          : localSourcingCanaryEvidencePath,
-        evidenceContents(report, approvedContext, phase),
+        sourcingCanaryOwnEvidencePath(phase, attempt),
+        evidenceContents(report, approvedContext, phase, attempt),
         initial,
       ),
   });
 }
+
+const sourcingCanaryUsage =
+  "Usage: pnpm local:sourcing:canary -- preview | execute --confirm-reviewed-f14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-s7-continuation <commit> workspace-owner workflows-openai-project | attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> <commit> workspace-owner workflows-openai-project";
 
 export async function runSourcingCanaryCli(
   arguments_: readonly string[],
@@ -1597,35 +1628,58 @@ export async function runSourcingCanaryCli(
     arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
   // A zero-argument invocation defaults to `preview` (unlike A14/A15's named
   // phases, this cohort has exactly one always-safe default mode), but an
-  // explicit mode name must otherwise match one of the three forms exactly.
+  // explicit mode name must otherwise match one of the four forms exactly.
   const mode = parsedArguments.length === 0 ? "preview" : parsedArguments[0];
   if (
-    (mode !== "preview" && mode !== "execute" && mode !== "continue") ||
+    (mode !== "preview" &&
+      mode !== "execute" &&
+      mode !== "continue" &&
+      mode !== "attempt") ||
     (mode === "preview" && parsedArguments.length > 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
         parsedArguments[1] !== "--confirm-reviewed-f14")) ||
     (mode === "continue" &&
       (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-s7-continuation"))
+        parsedArguments[1] !== "--confirm-reviewed-s7-continuation")) ||
+    (mode === "attempt" &&
+      (parsedArguments.length !== 7 ||
+        parsedArguments[1] !== "--confirm-reviewed-s7-attempt"))
   ) {
-    console.error(
-      "Usage: pnpm local:sourcing:canary -- preview | execute --confirm-reviewed-f14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-s7-continuation <commit> workspace-owner workflows-openai-project",
-    );
+    console.error(sourcingCanaryUsage);
     return 2;
+  }
+  let attempt: SourcingCanaryAttemptTarget | undefined;
+  if (mode === "attempt") {
+    const attemptNumber = parseSourcingCanaryAttemptNumber(
+      parsedArguments[2] ?? "",
+    );
+    const predecessorSha256 = parsedArguments[3] ?? "";
+    if (attemptNumber === null || !/^[0-9a-f]{64}$/u.test(predecessorSha256)) {
+      console.error(sourcingCanaryUsage);
+      return 2;
+    }
+    attempt = sourcingCanaryAttemptTarget(attemptNumber, predecessorSha256);
   }
   const live = mode !== "preview";
   const phase: SourcingCanaryPhase =
-    mode === "continue" ? "continuation" : "initial";
-  const expectedCommit = live ? (parsedArguments[2] ?? null) : null;
+    mode === "attempt"
+      ? "attempt"
+      : mode === "continue"
+        ? "continuation"
+        : "initial";
+  // An attempt carries its number and the predecessor's hash before the
+  // commit and the two authorization words.
+  const offset = mode === "attempt" ? 2 : 0;
+  const expectedCommit = live ? (parsedArguments[2 + offset] ?? null) : null;
   const report = await runSourcingCanary(
     live ? "execute" : "preview",
     expectedCommit,
     Object.freeze({
-      operator: parsedArguments[3] ?? "unconfirmed",
-      project: parsedArguments[4] ?? "unconfirmed",
+      operator: parsedArguments[3 + offset] ?? "unconfirmed",
+      project: parsedArguments[4 + offset] ?? "unconfirmed",
     }),
-    dependencies ?? systemDependencies(expectedCommit ?? "", phase),
+    dependencies ?? systemDependencies(expectedCommit ?? "", phase, attempt),
     sourcingCanaryCases,
     phase,
   );

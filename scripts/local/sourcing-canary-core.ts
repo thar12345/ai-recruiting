@@ -625,8 +625,9 @@ export interface SourcingCanaryReport {
 
 /** `initial` is `execute`; `continuation` is the retry of the same cohort
  * once a failed first attempt (which consumed `execute`'s one-shot guard)
- * is on record -- mirroring A14's `continue` phase. */
-export type SourcingCanaryPhase = "continuation" | "initial";
+ * is on record -- mirroring A14's `continue` phase; `attempt` is every later
+ * retry, each pinned to the failed evidence of the attempt before it. */
+export type SourcingCanaryPhase = "attempt" | "continuation" | "initial";
 
 export interface SourcingCanaryPreflight {
   readonly backlogCount: number;
@@ -637,12 +638,12 @@ export interface SourcingCanaryPreflight {
   readonly openAiCredentialVerified: boolean;
   /** The model each pinned prompt row dispatches. */
   readonly pinnedModels: readonly string[];
-  /** Whether the failed first attempt's evidence exists, is the exact
+  /** Whether the predecessor attempt's evidence exists, is the exact
    * reviewed file (its SHA-256 pinned) and records `failed`. Read only for
-   * the continuation phase; `execute` ignores it. */
+   * the continuation and attempt phases; `execute` ignores it. */
   readonly predecessorVerified?: boolean;
   /** Whether this phase's own evidence file already exists: `execute`'s for
-   * the initial phase, the continuation's own for a continuation. */
+   * the initial phase, the continuation's or attempt's own otherwise. */
   readonly priorExecution: boolean;
   readonly promptsVerified: boolean;
   readonly targetVerified: boolean;
@@ -856,7 +857,7 @@ export async function runSourcingCanary(
       ? ["openai_credential_unavailable"]
       : []),
     ...(!state.crustCredentialVerified ? ["crust_credential_unavailable"] : []),
-    ...(phase === "continuation" && state.predecessorVerified !== true
+    ...(phase !== "initial" && state.predecessorVerified !== true
       ? ["predecessor_evidence_mismatch"]
       : []),
     ...(state.priorExecution ? ["cohort_already_attempted"] : []),

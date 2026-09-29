@@ -127,17 +127,104 @@ export const localSourcingCanaryPredecessorEvidenceRepoPath =
 export const localSourcingCanaryPredecessorEvidenceSha256 =
   "baa48cff16c67c6943a3ce92c45cb3a2bd223150efc7a5fdc9805a6de462914c";
 
+/** The second live attempt (the `continue` phase): it got past the schema,
+ * completed `simple_turn` and failed `vague_resolve` as invalid output. The
+ * first `attempt` phase (attempt 3) is pinned by its SHA-256, given on the
+ * command line, to this file. */
+export const localSourcingCanaryContinuationEvidenceRepoPath =
+  "docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json";
+
+/** The first attempt number the `attempt` phase serves: attempts 1 and 2 are
+ * `execute` and `continue`, whose evidence already exists. */
+export const firstSourcingCanaryAttemptNumber = 3;
+const maximumSourcingCanaryAttemptNumber = 99;
+
+export const sourcingCanaryContinuationFormat =
+  "local-sourcing-canary-continuation-v1";
+export const sourcingCanaryAttemptFormat = "local-sourcing-canary-attempt-v1";
+
+/** The attempt number an operator typed, or null when it is not a plain
+ * integer from the first attempt-chain number up to the ceiling. */
+export function parseSourcingCanaryAttemptNumber(value: string): number | null {
+  if (!/^[1-9][0-9]{0,2}$/u.test(value)) return null;
+  const attempt = Number(value);
+  return attempt >= firstSourcingCanaryAttemptNumber &&
+    attempt <= maximumSourcingCanaryAttemptNumber
+    ? attempt
+    : null;
+}
+
+export function localSourcingCanaryAttemptEvidenceRepoPath(
+  attempt: number,
+): string {
+  return `docs/LOCAL_SOURCING_CANARY_ATTEMPT_${attempt}_EVIDENCE.json`;
+}
+
+/** One link of the attempt chain: attempt N writes its own evidence file,
+ * which is its one-shot guard, and is authorized only by the failed evidence
+ * of the attempt before it -- the continuation file for attempt 3, attempt
+ * N-1's own file after that -- whose exact bytes the operator pinned. */
+export type SourcingCanaryAttemptTarget = Readonly<{
+  attempt: number;
+  evidencePath: string;
+  predecessorAttempt: number | null;
+  predecessorFormat: string;
+  predecessorPath: string;
+  predecessorRepoPath: string;
+  predecessorSha256: string;
+}>;
+
+export function sourcingCanaryAttemptTarget(
+  attempt: number,
+  predecessorSha256: string,
+): SourcingCanaryAttemptTarget {
+  const predecessorRepoPath =
+    attempt === firstSourcingCanaryAttemptNumber
+      ? localSourcingCanaryContinuationEvidenceRepoPath
+      : localSourcingCanaryAttemptEvidenceRepoPath(attempt - 1);
+  return Object.freeze({
+    attempt,
+    evidencePath: path.join(
+      localSupabaseIdentity.workdir,
+      localSourcingCanaryAttemptEvidenceRepoPath(attempt),
+    ),
+    predecessorAttempt:
+      attempt === firstSourcingCanaryAttemptNumber ? null : attempt - 1,
+    predecessorFormat:
+      attempt === firstSourcingCanaryAttemptNumber
+        ? sourcingCanaryContinuationFormat
+        : sourcingCanaryAttemptFormat,
+    predecessorPath: path.join(
+      localSupabaseIdentity.workdir,
+      predecessorRepoPath,
+    ),
+    predecessorRepoPath,
+    predecessorSha256,
+  });
+}
+
 const maximumPredecessorEvidenceBytes = 256 * 1_024;
+
+/** What a predecessor's own report must say about itself: its format, and for
+ * an attempt-chain file the attempt number it claims. */
+export type SourcingCanaryPredecessorExpectation = Readonly<{
+  attempt?: number;
+  formatVersion: string;
+}>;
 
 /**
  * Whether `evidencePath` is a regular, single-link, non-symlink file whose
- * bytes hash to `expectedSha256`, parse as a `local-sourcing-canary-v1`
- * report and record status `failed`. A passed, running, blocked or altered
- * predecessor never authorizes a continuation.
+ * bytes hash to `expectedSha256`, parse as a report of the expected format
+ * (the first attempt's `local-sourcing-canary-v1` unless told otherwise) and
+ * record status `failed`. A passed, running, blocked or altered predecessor
+ * never authorizes a later attempt.
  */
 export async function failedPredecessorEvidenceVerified(
   evidencePath: string,
   expectedSha256: string,
+  expected: SourcingCanaryPredecessorExpectation = {
+    formatVersion: "local-sourcing-canary-v1",
+  },
 ): Promise<boolean> {
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
@@ -174,7 +261,9 @@ export async function failedPredecessorEvidenceVerified(
       typeof parsed === "object" &&
       parsed !== null &&
       (parsed as { formatVersion?: unknown }).formatVersion ===
-        "local-sourcing-canary-v1" &&
+        expected.formatVersion &&
+      (expected.attempt === undefined ||
+        (parsed as { attempt?: unknown }).attempt === expected.attempt) &&
       (parsed as { status?: unknown }).status === "failed"
     );
   } catch {
@@ -251,12 +340,54 @@ export function trackedCodeMatches(commit: string): boolean {
   }
 }
 
+/** The evidence file a phase writes, whose existence is that phase's own
+ * one-shot guard. */
+export function sourcingCanaryOwnEvidencePath(
+  phase: SourcingCanaryPhase,
+  attempt: SourcingCanaryAttemptTarget | undefined,
+): string {
+  if (phase === "attempt") {
+    if (attempt === undefined) {
+      throw new Error("An attempt phase needs its attempt target.");
+    }
+    return attempt.evidencePath;
+  }
+  return phase === "continuation"
+    ? localSourcingCanaryContinuationEvidencePath
+    : localSourcingCanaryEvidencePath;
+}
+
+async function sourcingCanaryPredecessorVerified(
+  phase: SourcingCanaryPhase,
+  attempt: SourcingCanaryAttemptTarget | undefined,
+): Promise<boolean> {
+  if (phase === "initial") return true;
+  if (phase === "continuation") {
+    return failedPredecessorEvidenceVerified(
+      localSourcingCanaryEvidencePath,
+      localSourcingCanaryPredecessorEvidenceSha256,
+    );
+  }
+  if (attempt === undefined) return false;
+  return failedPredecessorEvidenceVerified(
+    attempt.predecessorPath,
+    attempt.predecessorSha256,
+    {
+      ...(attempt.predecessorAttempt === null
+        ? {}
+        : { attempt: attempt.predecessorAttempt }),
+      formatVersion: attempt.predecessorFormat,
+    },
+  );
+}
+
 export type SourcingCanaryPreflightResult = SourcingCanaryPreflight &
   Readonly<{ context?: SourcingCanaryContext }>;
 
 export async function collectSourcingCanaryPreflight(
   expectedCommit: string,
   phase: SourcingCanaryPhase = "initial",
+  attempt?: SourcingCanaryAttemptTarget,
 ): Promise<SourcingCanaryPreflightResult> {
   const failed = (): SourcingCanaryPreflightResult => ({
     backlogCount: -1,
@@ -270,6 +401,7 @@ export async function collectSourcingCanaryPreflight(
     promptsVerified: false,
     targetVerified: false,
   });
+  if (phase === "attempt" && attempt === undefined) return failed();
   const prepared = prepareLocalSupabaseSession();
   if (!("session" in prepared)) return failed();
   let client: Client | undefined;
@@ -334,17 +466,8 @@ export async function collectSourcingCanaryPreflight(
       trackedCodeMatches(expectedCommit);
 
     const [priorExecutionFound, predecessorVerified] = await Promise.all([
-      priorEvidence(
-        phase === "continuation"
-          ? localSourcingCanaryContinuationEvidencePath
-          : localSourcingCanaryEvidencePath,
-      ),
-      phase === "continuation"
-        ? failedPredecessorEvidenceVerified(
-            localSourcingCanaryEvidencePath,
-            localSourcingCanaryPredecessorEvidenceSha256,
-          )
-        : Promise.resolve(true),
+      priorEvidence(sourcingCanaryOwnEvidencePath(phase, attempt)),
+      sourcingCanaryPredecessorVerified(phase, attempt),
     ]);
 
     const safeForCredential =
