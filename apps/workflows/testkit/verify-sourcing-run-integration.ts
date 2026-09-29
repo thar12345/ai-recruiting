@@ -2683,6 +2683,15 @@ async function exerciseChecklistRescore(
 }
 
 /**
+ * History may spend only what is left after reserving the people-search price
+ * of every further page the run could still claim (S7, PRO-306). At the
+ * default 30-credit cap page one keeps about 1.5 credits of that surplus, less
+ * than one history lookup, so this scenario -- which exists to prove a history
+ * fetch and its cache hit -- runs with enough headroom for its two employers.
+ */
+const companyFactsScenarioCreditCapMilli = 60_000;
+
+/**
  * Proves S3's real wiring end to end: `execute-sourcing-scan-v1` fetches and
  * caches company facts through the real `app.company_facts`/
  * `app.company_headcount_history` doors against an injected fake provider,
@@ -2786,6 +2795,7 @@ async function exerciseCompanyFacts(
     web,
     worker,
     firstRole,
+    { creditCapMilli: companyFactsScenarioCreditCapMilli },
   );
   await resetCrustTokenRateGate(owner);
   const firstSearched = await runScanWorkerOnce(
@@ -2872,6 +2882,7 @@ async function exerciseCompanyFacts(
     web,
     worker,
     secondRole,
+    { creditCapMilli: companyFactsScenarioCreditCapMilli },
   );
   await resetCrustTokenRateGate(owner);
   const secondSearched = await runScanWorkerOnce(
