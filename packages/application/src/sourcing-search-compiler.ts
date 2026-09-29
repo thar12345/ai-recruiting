@@ -1,7 +1,10 @@
 import {
+  isSourcingChecklistSpec,
   sourcingFieldCatalog,
   sourcingSearchCriterionKey,
   sourcingSearchSpecSchema,
+  type SourcingChecklistFilter,
+  type SourcingChecklistRequirementOrigin,
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
   type SourcingFilterMode,
@@ -10,6 +13,8 @@ import {
   type SourcingSearchSort,
   type SourcingSearchSpec,
 } from "@provena/contracts";
+
+import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 
 /** The catalog's own element type, not the exported `SourcingFieldCatalogRow`
  * union: that type keeps `key: string` generic across variants, while every
@@ -97,6 +102,46 @@ export function sourcingCompiledFiltersEqual(
     leftLeaf.field === rightLeaf.field &&
     leftLeaf.type === rightLeaf.type &&
     JSON.stringify(leftLeaf.value) === JSON.stringify(rightLeaf.value)
+  );
+}
+
+/**
+ * S4 (PRO-304): a checklist spec's own `derived` filter (at most one --
+ * `current_role_tenure_months` is the only derived-only pool key, and
+ * `validateSourcingFilterSet` refuses two filters on the same `(field, mode)`
+ * pair) must equal what `deriveSafeNarrowing` would compute fresh right now,
+ * or the compile fails closed as stale narrowing rather than silently
+ * running a pool bound nobody re-derived after an edit. A spec carrying no
+ * derived filter at all compiles unnarrowed: every S4 write path derives, so
+ * only a version saved before S4 lacks one, and a wider pool never drops a
+ * match. Compared field by
+ * field, with `fromRequirementIds` order-independent, rather than by a whole-
+ * array serialization: a spec round-tripped through `jsonb` can reorder an
+ * object's own keys, which a naive `JSON.stringify` comparison would treat as
+ * a spurious mismatch.
+ */
+function checklistDerivedFilterIsFresh(
+  spec: Extract<SourcingSearchSpec, { kind: "checklist" }>,
+): boolean {
+  const isDerived = (filter: SourcingChecklistFilter): boolean =>
+    filter.derived !== null && filter.derived !== undefined;
+  const stored = spec.filters.find(isDerived);
+  const fresh = deriveSafeNarrowing(spec).filters.find(isDerived);
+  if (stored === undefined) return true;
+  if (fresh === undefined) return false;
+  if (
+    stored.field !== fresh.field ||
+    stored.mode !== fresh.mode ||
+    stored.min !== fresh.min ||
+    stored.max !== fresh.max
+  ) {
+    return false;
+  }
+  const storedIds = [...(stored.derived?.fromRequirementIds ?? [])].sort();
+  const freshIds = [...(fresh.derived?.fromRequirementIds ?? [])].sort();
+  return (
+    storedIds.length === freshIds.length &&
+    storedIds.every((id, index) => id === freshIds[index])
   );
 }
 
@@ -367,6 +412,16 @@ export function compileSourcingSearch(
     return { error: { code: "empty_filters", path: "filters" }, ok: false };
   }
 
+  if (
+    isSourcingChecklistSpec(parsed.data) &&
+    !checklistDerivedFilterIsFresh(parsed.data)
+  ) {
+    return {
+      error: { code: "invalid_spec", path: "filters" },
+      ok: false,
+    };
+  }
+
   const personLeaves: CompiledSourcingWireNode[] = [];
   const scopeIncludeLeaves: Record<
     (typeof employmentScopeOrder)[number],
@@ -420,6 +475,11 @@ export type SourcingSearchChipFormat =
 
 export type SourcingSearchChip = Readonly<{
   displayGroup: SourcingFilterDisplayGroup;
+  /** S4 (PRO-304). True exactly for `deriveSafeNarrowing`'s own
+   * `current_role_tenure_months` filter — a checklist spec's only
+   * derived-only pool key. Never true for a legacy spec, whose filters
+   * carry no `derived` field at all. */
+  derived: boolean;
   field: SourcingFieldKey;
   format: SourcingSearchChipFormat;
   /** `field|mode|value` — stable across spec versions, which is what a chip
@@ -428,27 +488,43 @@ export type SourcingSearchChip = Readonly<{
   max: number | null;
   min: number | null;
   mode: SourcingFilterMode;
+  /** S4 (PRO-304). A checklist filter's own stamped origin, or null for a
+   * legacy spec's filter (no such field exists) or a checklist filter that
+   * carries none. Always null for a `derived` chip: the model never authors
+   * narrowing, so `deriveSafeNarrowing`'s own output stamps no origin. */
+  origin: SourcingChecklistRequirementOrigin | null;
   radiusKm: number | null;
   value: string | null;
 }>;
 
 function chip(
   row: SourcingCatalogRow,
-  filter: SourcingSearchFilter,
+  filter: SourcingSearchFilter | SourcingChecklistFilter,
   format: SourcingSearchChipFormat,
   value: string | null,
   min: number | null,
   max: number | null,
   radiusKm: number | null,
 ): SourcingSearchChip {
+  const derived =
+    "derived" in filter &&
+    filter.derived !== null &&
+    filter.derived !== undefined;
+  const origin = derived
+    ? null
+    : "origin" in filter && filter.origin !== undefined
+      ? filter.origin
+      : null;
   return Object.freeze({
     displayGroup: row.displayGroup,
+    derived,
     field: row.key,
     format,
     key: `${row.key}|${filter.mode}|${value ?? ""}`,
     max,
     min,
     mode: filter.mode,
+    origin,
     radiusKm,
     value,
   });
@@ -513,6 +589,10 @@ export type SourcingSearchSpecDiff = Readonly<{
     changed: readonly string[];
     removed: readonly string[];
   }>;
+  /** S1 (PRO-300): true when the previous and next specs are different kinds
+   * (legacy vs checklist) -- the one migration path from a legacy version to
+   * a checklist version is a completed chat turn, never an in-place edit. */
+  kindChanged: boolean;
   ranking: Readonly<{
     added: readonly string[];
     /** F7 (PRO-257): a kept criterion whose `values`/`companyIds`/`min`/`max`
@@ -522,6 +602,15 @@ export type SourcingSearchSpecDiff = Readonly<{
     reparameterized: readonly string[];
     removed: readonly string[];
     reweighted: readonly string[];
+  }>;
+  /** S1 (PRO-300): empty for a legacy spec (and for a checklist spec's
+   * previous version when it was legacy -- see `kindChanged`). Keyed by
+   * requirement id, mirroring `filters`/`ranking`'s own key-based shape.
+   * `changed` fires when the rule, allowance or label differs. */
+  requirements: Readonly<{
+    added: readonly string[];
+    changed: readonly string[];
+    removed: readonly string[];
   }>;
   sortChanged: boolean;
 }>;
@@ -626,6 +715,46 @@ export function diffSourcingSearchSpecs(
     (key) => !nextCriteriaByKey.has(key),
   );
 
+  const previousKind =
+    previous === null ? null : isSourcingChecklistSpec(previous);
+  const nextKind = isSourcingChecklistSpec(next);
+  const kindChanged = previousKind !== null && previousKind !== nextKind;
+
+  const previousRequirements =
+    previous !== null && isSourcingChecklistSpec(previous) && !kindChanged
+      ? previous.requirements
+      : [];
+  const nextRequirements = isSourcingChecklistSpec(next)
+    ? next.requirements
+    : [];
+  const previousRequirementsById = new Map(
+    previousRequirements.map((requirement) => [requirement.id, requirement]),
+  );
+  const nextRequirementsById = new Map(
+    nextRequirements.map((requirement) => [requirement.id, requirement]),
+  );
+
+  const requirementsAdded: string[] = [];
+  const requirementsChanged: string[] = [];
+  for (const [id, current] of nextRequirementsById) {
+    const before = previousRequirementsById.get(id);
+    if (before === undefined) {
+      requirementsAdded.push(id);
+      continue;
+    }
+    if (
+      before.label !== current.label ||
+      JSON.stringify(before.rule) !== JSON.stringify(current.rule) ||
+      before.allowance.min !== current.allowance.min ||
+      before.allowance.max !== current.allowance.max
+    ) {
+      requirementsChanged.push(id);
+    }
+  }
+  const requirementsRemoved = [...previousRequirementsById.keys()].filter(
+    (id) => !nextRequirementsById.has(id),
+  );
+
   return Object.freeze({
     changedFilterCount: added.length + removed.length + changed.length,
     filters: Object.freeze({
@@ -633,11 +762,17 @@ export function diffSourcingSearchSpecs(
       changed: Object.freeze(changed),
       removed: Object.freeze(removed),
     }),
+    kindChanged,
     ranking: Object.freeze({
       added: Object.freeze(rankingAdded),
       reparameterized: Object.freeze(reparameterized),
       removed: Object.freeze(rankingRemoved),
       reweighted: Object.freeze(reweighted),
+    }),
+    requirements: Object.freeze({
+      added: Object.freeze(requirementsAdded),
+      changed: Object.freeze(requirementsChanged),
+      removed: Object.freeze(requirementsRemoved),
     }),
     sortChanged: previous !== null && previous.sort !== next.sort,
   });

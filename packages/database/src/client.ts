@@ -3,6 +3,10 @@ import { createSlackClientThreadRepository } from "./slack-client-thread-reposit
 import { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
 import { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
 import { createSlackMemberClientFacetsRepository } from "./slack-member-client-facets-repository.ts";
+import {
+  createCompanyFactsRepository,
+  type CompanyFactsMaintenanceStore,
+} from "./company-facts-repository.ts";
 import { ReadDiagnosticPool } from "./read-diagnostic-pool.ts";
 import {
   diagnoseReadFailure,
@@ -40,7 +44,9 @@ import type {
   SourcingWorkspacePort,
   RoleSourcingActivationPort,
   SourcingChatTurnPort,
+  SourcingChecklistRescorePort,
   SourcingRunPort,
+  SourcingRunScanPort,
   SourcingRunEvaluationPort,
   CandidatePipelinePort,
   CompanyBrainEditPort,
@@ -157,7 +163,10 @@ import { createCampaignSequenceRepository } from "./campaign-sequence-repository
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
 import { createRoleSourcingActivationRepository } from "./role-sourcing-activation-repository.ts";
 import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
-import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
+import {
+  createSourcingRunRepository,
+  type SourcingProfileRedactionStore,
+} from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
@@ -326,7 +335,10 @@ export interface Database
     SourcingWorkspacePort,
     RoleSourcingActivationPort,
     SourcingChatTurnPort,
+    SourcingChecklistRescorePort,
     SourcingRunPort,
+    SourcingRunScanPort,
+    CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
@@ -385,6 +397,7 @@ export interface Database
     RoleSubmissionsReadPort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
+    SourcingProfileRedactionStore,
     SlackInboxStore,
     SendingHistoryCursorStore,
     SendingMailHistoryStore,
@@ -651,6 +664,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingRun = createSourcingRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const companyFacts = createCompanyFactsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1648,6 +1665,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sendingWebhooks.redactExpiredSendingWebhookPayloads(...arguments_);
+    },
+    redactExpiredFilteredProfileSnapshots: async (
+      ...arguments_: Parameters<
+        SourcingProfileRedactionStore["redactExpiredFilteredProfileSnapshots"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.redactExpiredFilteredProfileSnapshots(...arguments_);
     },
     findSendingEnrollment: async (
       ...arguments_: Parameters<SendingWebhookStore["findSendingEnrollment"]>
@@ -3120,6 +3147,16 @@ export function createDatabase(
       }
       return sourcingWorkspace.saveSourcingStrategyEdit(...arguments_);
     },
+    saveSourcingChecklistTuning: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["saveSourcingChecklistTuning"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.saveSourcingChecklistTuning(...arguments_);
+    },
     setSourcingStrategyApproval: async (
       ...arguments_: Parameters<
         SourcingWorkspacePort["setSourcingStrategyApproval"]
@@ -3295,6 +3332,154 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.deadLetterSourcingRun(...arguments_);
+    },
+    claimSourcingScanPage: async (
+      ...arguments_: Parameters<SourcingRunScanPort["claimSourcingScanPage"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.claimSourcingScanPage(...arguments_);
+    },
+    markSourcingScanPageDispatched: async (
+      ...arguments_: Parameters<
+        SourcingRunScanPort["markSourcingScanPageDispatched"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.markSourcingScanPageDispatched(...arguments_);
+    },
+    settleSourcingScanPage: async (
+      ...arguments_: Parameters<SourcingRunScanPort["settleSourcingScanPage"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.settleSourcingScanPage(...arguments_);
+    },
+    deadLetterSourcingScan: async (
+      ...arguments_: Parameters<SourcingRunScanPort["deadLetterSourcingScan"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.deadLetterSourcingScan(...arguments_);
+    },
+    claimSourcingChecklistRescore: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["claimSourcingChecklistRescore"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.claimSourcingChecklistRescore(...arguments_);
+    },
+    loadSourcingChecklistRescoreBatch: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["loadSourcingChecklistRescoreBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.loadSourcingChecklistRescoreBatch(...arguments_);
+    },
+    persistSourcingChecklistRescoreChunk: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["persistSourcingChecklistRescoreChunk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.persistSourcingChecklistRescoreChunk(...arguments_);
+    },
+    completeSourcingChecklistRescore: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["completeSourcingChecklistRescore"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.completeSourcingChecklistRescore(...arguments_);
+    },
+    deadLetterSourcingChecklistRescore: async (
+      ...arguments_: Parameters<
+        SourcingChecklistRescorePort["deadLetterSourcingChecklistRescore"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.deadLetterSourcingChecklistRescore(...arguments_);
+    },
+    loadCompanyFacts: async (
+      ...arguments_: Parameters<
+        CompanyFactsMaintenanceStore["loadCompanyFacts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.loadCompanyFacts(...arguments_);
+    },
+    reserveSnapshots: async (
+      ...arguments_: Parameters<
+        CompanyFactsMaintenanceStore["reserveSnapshots"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.reserveSnapshots(...arguments_);
+    },
+    reserveHistory: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["reserveHistory"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.reserveHistory(...arguments_);
+    },
+    recordSnapshots: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["recordSnapshots"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.recordSnapshots(...arguments_);
+    },
+    recordHistory: async (
+      ...arguments_: Parameters<CompanyFactsMaintenanceStore["recordHistory"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.recordHistory(...arguments_);
+    },
+    admitCompanyFactFetch: async (
+      ...arguments_: Parameters<
+        CompanyFactsMaintenanceStore["admitCompanyFactFetch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.admitCompanyFactFetch(...arguments_);
+    },
+    recordCompanyCreditsUsed: async (
+      ...arguments_: Parameters<
+        CompanyFactsMaintenanceStore["recordCompanyCreditsUsed"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyFacts.recordCompanyCreditsUsed(...arguments_);
     },
     beginSourcingRunEvaluation: async (
       ...arguments_: Parameters<

@@ -33,6 +33,9 @@
  */
 
 import {
+  estimateChecklistToolArgumentsSchema,
+  estimateChecklistToolJsonSchema,
+  estimateChecklistToolName,
   exploreValuesToolArgumentsSchema,
   exploreValuesToolJsonSchema,
   exploreValuesToolName,
@@ -45,22 +48,30 @@ import {
   resolveToolArgumentsSchema,
   resolveToolJsonSchema,
   resolveToolName,
+  sourcingChatEstimateCeilingMilli,
+  sourcingChatEstimatesPerTurn,
   sourcingChatMaximumWebSources,
   sourcingChatToolMaximumCallsPerTurn,
   sourcingChatToolMaximumCompanySearchesPerTurn,
   sourcingChatToolMaximumPreviewsPerTurn,
   sourcingChatToolMaximumQueriesPerTurn,
   sourcingChatToolMaximumWebSearchesPerTurn,
+  isCanonicalWireLiteral,
+  isSourcingChecklistSpec,
   sourcingExplorableFieldKeys,
   sourcingSearchSpecSchema,
+  type SourcingChatTurnEstimate,
   type SourcingChatTurnPreview,
   type SourcingChatTurnPreviewSample,
   type SourcingChatWebSource,
+  type SourcingChecklistRule,
+  type SourcingChecklistSpec,
   type SourcingResolveKind,
   type SourcingSearchSpec,
 } from "@provena/contracts";
 import { normalizePublicSourceUrl } from "@provena/domain";
 
+import { runSourcingChecklistEstimate } from "./sourcing-chat-estimate.ts";
 import {
   unavailableSourcingExploreValues,
   type SourcingExploreValuesCallContext,
@@ -78,11 +89,13 @@ import {
 } from "./sourcing-people-preview-port.ts";
 import { normalizeSourcingSearchRows } from "./sourcing-run-normalizer.ts";
 import { toModelPreviewSample } from "./sourcing-profile-projection.ts";
+import type { SourcingRunScanCompanyFactsPorts } from "./sourcing-run-scan.ts";
 import {
   unavailableSourcingResolve,
   type SourcingResolveCallContext,
   type SourcingResolvePort,
 } from "./sourcing-resolve-port.ts";
+import { deriveSafeNarrowing } from "./sourcing-safe-narrowing.ts";
 import { compileSourcingCompanySearch } from "./sourcing-company-search-compiler.ts";
 import {
   compileSourcingSearch,
@@ -179,6 +192,7 @@ export type SourcingChatToolExecutorPort = Readonly<{
       progressDetail: string | null;
       progressLabel:
         | "drafting_filters"
+        | "estimating"
         | "exploring_values"
         | "finding_companies"
         | "looking_up"
@@ -195,6 +209,12 @@ export interface SourcingChatToolExecutor {
   /** True once a progress write or gate admission reported the claim is no
    * longer authoritative -- another attempt has taken over this job. */
   readonly isStale: () => boolean;
+  /** S4 (PRO-304). The most recent `estimate_checklist` call that actually
+   * ran (never a refused-without-dispatch `unchanged`/cap/ungrounded call),
+   * or null if none this turn. `runSourcingChatTurn` persists it only when
+   * its compiled filters still equal the final saved spec's own, mirroring
+   * `lastPreview`'s own rule exactly. */
+  readonly lastEstimate: () => SourcingChatTurnEstimateState | null;
   /** The most recent `preview_people` call whose provider search was
    * `accepted`, or null if none this turn. `runSourcingChatTurn` keeps its
    * samples only when its compiled filters still equal the final saved
@@ -214,6 +234,52 @@ export type SourcingChatTurnPreviewState = Readonly<{
   compiledFilters: CompiledSourcingWireNode;
   preview: SourcingChatTurnPreview;
 }>;
+
+/** S4 (PRO-304). The last successful estimate's compiled filters, kept only
+ * to compare against the final saved spec -- never persisted or serialized
+ * itself, mirroring `SourcingChatTurnPreviewState` exactly. */
+export type SourcingChatTurnEstimateState = Readonly<{
+  compiledFilters: CompiledSourcingWireNode;
+  estimate: SourcingChatTurnEstimate;
+}>;
+
+/**
+ * Structural equality over plain JSON-shaped values (nulls, numbers,
+ * strings, booleans, arrays, plain objects) -- order-independent over object
+ * keys, unlike a naive `JSON.stringify` comparison, since a spec read back
+ * from `jsonb` can have its own object carries in a different key order than
+ * one this executor just built with `deriveSafeNarrowing`. Used only for the
+ * `estimate_checklist` "unchanged base" refusal below.
+ */
+function deepEqualJsonValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, index) => deepEqualJsonValue(item, right[index]))
+    );
+  }
+  if (
+    typeof left === "object" &&
+    left !== null &&
+    typeof right === "object" &&
+    right !== null
+  ) {
+    const leftRecord = left as Record<string, unknown>;
+    const rightRecord = right as Record<string, unknown>;
+    const leftKeys = Object.keys(leftRecord);
+    const rightKeys = Object.keys(rightRecord);
+    if (leftKeys.length !== rightKeys.length) return false;
+    return leftKeys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(rightRecord, key) &&
+        deepEqualJsonValue(leftRecord[key], rightRecord[key]),
+    );
+  }
+  return false;
+}
 
 const maximumProgressDetailLength = 120;
 const maximumPreviewSamplesKept = 5;
@@ -250,6 +316,61 @@ function toolResultText(body: unknown): string {
   return JSON.stringify({ untrustedToolResult: body });
 }
 
+/**
+ * PRO-299 (P0b): the authoritative guard against grounding a company name
+ * the filter-value schema will later refuse. `resolve` and `find_companies`
+ * both ground a returned company id's name into `groundedCompanies`, and
+ * `runSourcingChatTurn` copies that exact string into a filter's parallel
+ * `values` array -- so a name failing `isCanonicalWireLiteral` (the same
+ * rule `sourcingSearchSpecSchema` enforces) reached the model, got echoed
+ * back as a company id the agent could use, and then failed the *whole*
+ * turn as `spec_schema_invalid`/`spec_regrounded_invalid` once persisted
+ * (the 2026-09-25 production case: Crustdata company 1257933, named
+ * `"Zerocoder | All top AI models in one place l AI Academy l AI Experts"`).
+ * The fix is to drop such a row here, before it is ever grounded or shown to
+ * the model, and report how many were dropped so the model's reply can name
+ * the gap. This never rewrites a name: a `past_company`/`current_company`
+ * exclude filter compiles to `company_name not_in` on the exact grounded
+ * string, so an edited name would silently stop excluding the real company.
+ * The two Crust adapters (`company-identify.ts`,
+ * `sourcing-chat-find-companies.ts`) apply the same rule independently, so
+ * this is a backstop against a port that does not -- never the only guard.
+ */
+function withoutUngroundableNames<T extends Readonly<{ name: string }>>(
+  rows: readonly T[],
+): Readonly<{ droppedCount: number; kept: readonly T[] }> {
+  const kept: T[] = [];
+  let droppedCount = 0;
+  for (const row of rows) {
+    if (isCanonicalWireLiteral(row.name)) kept.push(row);
+    else droppedCount += 1;
+  }
+  return Object.freeze({ droppedCount, kept: Object.freeze(kept) });
+}
+
+/**
+ * S1 (PRO-300): a checklist requirement's rule tree can nest an `employer`
+ * predicate inside `and`/`or`/`not` groups; every function below that walks
+ * a spec's `filters`/`ranking` for company ids also walks every requirement's
+ * rule tree through this one recursive traversal, so the grounding rule
+ * covers a requirement's employer condition exactly as it covers a legacy
+ * filter or a `company_set`/`named_company_experience` preference (the
+ * latter two are already covered for free: a checklist's `ranking` array
+ * reuses the identical criterion shape a legacy spec's does).
+ */
+function walkSourcingChecklistRuleEmployerPredicates(
+  rule: SourcingChecklistRule,
+  visit: (companyIds: readonly number[], values: readonly string[]) => void,
+): void {
+  if (rule.kind === "group") {
+    for (const child of rule.rules) {
+      walkSourcingChecklistRuleEmployerPredicates(child, visit);
+    }
+    return;
+  }
+  if (rule.kind === "employer") visit(rule.companyIds, rule.values);
+}
+
 /** Every non-null `companyIds` entry across a spec's filters and ranking
  * criteria. Shared by the final-spec grounding check in
  * `runSourcingChatTurn` and the `preview_people` grounding guard below, since
@@ -268,6 +389,16 @@ export function knownSourcingSpecCompanyIds(
     if (criterion.companyIds === null) continue;
     for (const id of criterion.companyIds) ids.add(id);
   }
+  if (isSourcingChecklistSpec(spec)) {
+    for (const requirement of spec.requirements) {
+      walkSourcingChecklistRuleEmployerPredicates(
+        requirement.rule,
+        (companyIds) => {
+          for (const id of companyIds) ids.add(id);
+        },
+      );
+    }
+  }
   return ids;
 }
 
@@ -277,6 +408,19 @@ export function knownSourcingSpecCompanyIds(
  * returned (F8, PRO-258): a named company neither source confirms becomes a
  * judgement criterion and a stated assumption instead of a fabricated id.
  */
+function everyChecklistRuleEmployerIdKnown(
+  rule: SourcingChecklistRule,
+  known: ReadonlySet<number>,
+): boolean {
+  if (rule.kind === "group") {
+    return rule.rules.every((child) =>
+      everyChecklistRuleEmployerIdKnown(child, known),
+    );
+  }
+  if (rule.kind !== "employer") return true;
+  return rule.companyIds.every((id) => known.has(id));
+}
+
 export function everySourcingSpecCompanyIdKnown(
   spec: SourcingSearchSpec,
   known: ReadonlySet<number>,
@@ -287,10 +431,15 @@ export function everySourcingSpecCompanyIdKnown(
       filter.companyIds.every((id) => known.has(id)),
   );
   if (!filtersKnown) return false;
-  return spec.ranking.every(
+  const rankingKnown = spec.ranking.every(
     (criterion) =>
       criterion.companyIds === null ||
       criterion.companyIds.every((id) => known.has(id)),
+  );
+  if (!rankingKnown) return false;
+  if (!isSourcingChecklistSpec(spec)) return true;
+  return spec.requirements.every((requirement) =>
+    everyChecklistRuleEmployerIdKnown(requirement.rule, known),
   );
 }
 
@@ -318,6 +467,11 @@ export function ungroundedSourcingSpecCompanyIds(
   };
   for (const filter of spec.filters) collect(filter.companyIds);
   for (const criterion of spec.ranking) collect(criterion.companyIds);
+  if (isSourcingChecklistSpec(spec)) {
+    for (const requirement of spec.requirements) {
+      walkSourcingChecklistRuleEmployerPredicates(requirement.rule, collect);
+    }
+  }
   return Object.freeze(ungrounded.slice(0, maximumReportedIds));
 }
 
@@ -330,6 +484,28 @@ export function ungroundedSourcingSpecCompanyIds(
  * the base spec (not freshly grounded this turn) keeps whatever value the
  * model carried over unchanged.
  */
+function regroundedChecklistRule(
+  rule: SourcingChecklistRule,
+  grounded: ReadonlyMap<number, string>,
+): SourcingChecklistRule {
+  if (rule.kind === "group") {
+    return {
+      ...rule,
+      rules: rule.rules.map((child) =>
+        regroundedChecklistRule(child, grounded),
+      ),
+    };
+  }
+  if (rule.kind !== "employer") return rule;
+  return {
+    ...rule,
+    values: rule.values.map((value, index) => {
+      const id = rule.companyIds[index];
+      return id !== undefined && grounded.has(id) ? grounded.get(id)! : value;
+    }),
+  };
+}
+
 export function withGroundedSourcingSpecNames(
   spec: SourcingSearchSpec,
   grounded: ReadonlyMap<number, string>,
@@ -346,7 +522,7 @@ export function withGroundedSourcingSpecNames(
       return id !== undefined && grounded.has(id) ? grounded.get(id)! : value;
     });
   };
-  return {
+  const withRewrittenFiltersAndRanking = {
     ...spec,
     filters: spec.filters.map((filter) =>
       filter.companyIds === null
@@ -362,6 +538,16 @@ export function withGroundedSourcingSpecNames(
           },
     ),
   };
+  if (!isSourcingChecklistSpec(spec)) {
+    return withRewrittenFiltersAndRanking as SourcingSearchSpec;
+  }
+  return {
+    ...withRewrittenFiltersAndRanking,
+    requirements: spec.requirements.map((requirement) => ({
+      ...requirement,
+      rule: regroundedChecklistRule(requirement.rule, grounded),
+    })),
+  } as SourcingSearchSpec;
 }
 
 function baseSpecCompanyNames(
@@ -383,6 +569,11 @@ function baseSpecCompanyNames(
     collect(filter.companyIds, filter.values);
   for (const criterion of baseSpec.ranking) {
     collect(criterion.companyIds, criterion.values);
+  }
+  if (isSourcingChecklistSpec(baseSpec)) {
+    for (const requirement of baseSpec.requirements) {
+      walkSourcingChecklistRuleEmployerPredicates(requirement.rule, collect);
+    }
   }
   return known;
 }
@@ -414,6 +605,96 @@ function filledSourcingSpecCompanyNameItem(
   return { ...record, values: names };
 }
 
+/**
+ * S6 (PRO-305), Step 0. The model-facing `checklistRulePredicate` JSON
+ * Schema sends every predicate as one flat object where every sibling key
+ * (`quantifier`, `definitionId`, `companyIds`, `values`, `scope`, `min`,
+ * `max`, `text`) is required and nullable, because OpenAI Structured
+ * Outputs' strict mode cannot express a discriminated union the way this
+ * file's own per-kind zod schemas do -- each of those is its own narrow
+ * `.strict()` object declaring only the keys its kind actually uses, so a
+ * genuine model reply carrying the other kinds' keys at `null` fails that
+ * `.strict()` check before validation ever gets a chance to look at the
+ * value. This strips exactly the keys irrelevant to a predicate's own kind,
+ * and only when they are `null` -- a non-null irrelevant key is left alone
+ * so the schema still refuses it by name rather than silently discarding a
+ * genuine model mistake. Runs on the raw, not-yet-validated spec, before
+ * the first schema parse; never mutates its input.
+ */
+const sourcingChecklistPredicateKeysByKind: Readonly<
+  Record<string, readonly string[]>
+> = Object.freeze({
+  employer: ["kind", "quantifier", "companyIds", "values"],
+  employer_definition: ["kind", "quantifier", "definitionId"],
+  role_tenure_months: ["kind", "min", "max"],
+  company_tenure_months: ["kind", "min", "max"],
+  years_of_experience: ["kind", "min", "max"],
+  promotion_count: ["kind", "min", "max"],
+  title_held: ["kind", "values", "scope"],
+  school: ["kind", "values"],
+  judgement: ["kind", "text"],
+});
+
+function normalizedSourcingChecklistPredicate(
+  predicate: Record<string, unknown>,
+): unknown {
+  const kind = predicate.kind;
+  if (typeof kind !== "string") return predicate;
+  const allowedKeys = sourcingChecklistPredicateKeysByKind[kind];
+  if (allowedKeys === undefined) return predicate;
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(predicate)) {
+    if (allowedKeys.includes(key) || value !== null) {
+      next[key] = value;
+      continue;
+    }
+    changed = true;
+  }
+  return changed ? next : predicate;
+}
+
+function normalizedSourcingChecklistRule(rule: unknown): unknown {
+  if (rule === null || typeof rule !== "object" || Array.isArray(rule)) {
+    return rule;
+  }
+  const record = rule as Record<string, unknown>;
+  if (record.kind === "group" && Array.isArray(record.rules)) {
+    let changed = false;
+    const rules = record.rules.map((child) => {
+      const normalized = normalizedSourcingChecklistRule(child);
+      if (normalized !== child) changed = true;
+      return normalized;
+    });
+    return changed ? { ...record, rules } : record;
+  }
+  return normalizedSourcingChecklistPredicate(record);
+}
+
+export function normalizeSourcingChecklistPredicateShape(
+  spec: unknown,
+): unknown {
+  if (spec === null || typeof spec !== "object" || Array.isArray(spec)) {
+    return spec;
+  }
+  const record = spec as Record<string, unknown>;
+  if (!Array.isArray(record.requirements)) return spec;
+  let changed = false;
+  const requirements = record.requirements.map((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      return item;
+    }
+    const requirementRecord = item as Record<string, unknown>;
+    const normalizedRule = normalizedSourcingChecklistRule(
+      requirementRecord.rule,
+    );
+    if (normalizedRule === requirementRecord.rule) return item;
+    changed = true;
+    return { ...requirementRecord, rule: normalizedRule };
+  });
+  return changed ? { ...record, requirements } : spec;
+}
+
 function filledSourcingSpecCompanyNameArray(
   value: unknown,
   known: ReadonlyMap<number, string>,
@@ -424,6 +705,50 @@ function filledSourcingSpecCompanyNameArray(
     const filled = filledSourcingSpecCompanyNameItem(item, known);
     if (filled !== item) changed = true;
     return filled;
+  });
+  return changed ? next : value;
+}
+
+/** S1 (PRO-300): the same fill, recursively, over a checklist requirement's
+ * `rule` tree -- a raw `group` node's `rules` array is walked the same way
+ * `filters`/`ranking` arrays are; a raw predicate node is handed straight to
+ * `filledSourcingSpecCompanyNameItem`, which already no-ops on anything
+ * without a `companyIds` array (every predicate kind but `employer`). */
+function filledSourcingChecklistRule(
+  rule: unknown,
+  known: ReadonlyMap<number, string>,
+): unknown {
+  if (rule === null || typeof rule !== "object" || Array.isArray(rule)) {
+    return rule;
+  }
+  const record = rule as Record<string, unknown>;
+  if (record.kind === "group" && Array.isArray(record.rules)) {
+    let changed = false;
+    const rules = record.rules.map((child) => {
+      const filled = filledSourcingChecklistRule(child, known);
+      if (filled !== child) changed = true;
+      return filled;
+    });
+    return changed ? { ...record, rules } : rule;
+  }
+  return filledSourcingSpecCompanyNameItem(rule, known);
+}
+
+function filledSourcingSpecRequirementsArray(
+  value: unknown,
+  known: ReadonlyMap<number, string>,
+): unknown {
+  if (!Array.isArray(value)) return value;
+  let changed = false;
+  const next = value.map((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      return item;
+    }
+    const record = item as Record<string, unknown>;
+    const filledRule = filledSourcingChecklistRule(record.rule, known);
+    if (filledRule === record.rule) return item;
+    changed = true;
+    return { ...record, rule: filledRule };
   });
   return changed ? next : value;
 }
@@ -464,8 +789,25 @@ export function fillGroundedSourcingSpecCompanyNames(
   const record = spec as Record<string, unknown>;
   const filters = filledSourcingSpecCompanyNameArray(record.filters, known);
   const ranking = filledSourcingSpecCompanyNameArray(record.ranking, known);
-  if (filters === record.filters && ranking === record.ranking) return spec;
-  return { ...record, filters, ranking };
+  // A legacy spec never carries `requirements` at all; adding it as an own
+  // `undefined`-valued key below would make the object fail the legacy
+  // union member's `.strict()` check as an unrecognized key, so it is only
+  // ever added back when the raw object already declared it (a checklist
+  // candidate).
+  const hasRequirements = "requirements" in record;
+  const requirements = hasRequirements
+    ? filledSourcingSpecRequirementsArray(record.requirements, known)
+    : undefined;
+  if (
+    filters === record.filters &&
+    ranking === record.ranking &&
+    (!hasRequirements || requirements === record.requirements)
+  ) {
+    return spec;
+  }
+  return hasRequirements
+    ? { ...record, filters, ranking, requirements }
+    : { ...record, filters, ranking };
 }
 
 function toStoredPreviewSample(
@@ -489,8 +831,20 @@ export function createSourcingChatToolExecutor(config: {
    * Role's first turn. Used only to widen the `preview_people` grounding
    * guard's known-company-id set the same way the final-spec check does. */
   readonly baseSpec: SourcingSearchSpec | null;
+  /** S4 (PRO-304). Whether the exact base version this turn stands on has
+   * already been estimated by an earlier turn -- from the claim's own
+   * `baseVersionEstimated`. Gates the `estimate_checklist` "unchanged base"
+   * refusal below, alongside the narrowed spec deep-equaling `baseSpec`. */
+  readonly baseVersionEstimated: boolean;
   readonly claim: Readonly<{ claimToken: string; jobId: string }>;
   readonly clock: Readonly<{ now: () => Date }>;
+  /** S4 (PRO-304). Null exactly when company-facts ports are unconfigured --
+   * `estimate_checklist` is offered only when this and `preview` are both
+   * configured, following `hostedWebSearch`'s own `| null` "not offered"
+   * convention (F12) rather than a sentinel-identity check, since this is a
+   * bundle of ports rather than one the rest of this module already has an
+   * "unavailable" sentinel for. */
+  readonly companyFacts: SourcingRunScanCompanyFactsPorts | null;
   readonly explore: SourcingExploreValuesPort;
   readonly findCompanies: SourcingFindCompaniesPort;
   readonly port: SourcingChatToolExecutorPort;
@@ -502,10 +856,12 @@ export function createSourcingChatToolExecutor(config: {
   let toolCallCount = 0;
   let queriesUsedThisTurn = 0;
   let previewsUsedThisTurn = 0;
+  let estimatesUsedThisTurn = 0;
   let companySearchesUsedThisTurn = 0;
   let webSearchesUsedThisTurn = 0;
   let creditsUsedMilli = 0;
   let lastPreview: SourcingChatTurnPreviewState | null = null;
+  let lastEstimate: SourcingChatTurnEstimateState | null = null;
   let stale = false;
 
   function resolveCallContext(): SourcingResolveCallContext {
@@ -578,14 +934,17 @@ export function createSourcingChatToolExecutor(config: {
       if (outcome.outcome !== "answered") {
         return toolResultText({ status: "unavailable" });
       }
-      for (const result of outcome.results) {
-        for (const match of result.matches) {
+      const perQuery = outcome.results.map((result) => {
+        const { droppedCount, kept } = withoutUngroundableNames(result.matches);
+        for (const match of kept) {
           groundedCompanies.set(match.companyId, match.name);
         }
-      }
+        return { droppedCount: droppedCount + result.droppedCount, kept };
+      });
       return toolResultText({
-        results: outcome.results.map((result) => ({
-          matches: result.matches.map((match) => ({
+        results: outcome.results.map((result, index) => ({
+          droppedCount: perQuery[index]!.droppedCount,
+          matches: perQuery[index]!.kept.map((match) => ({
             companyId: match.companyId,
             confidence: match.confidence,
             domain: match.domain,
@@ -735,6 +1094,158 @@ export function createSourcingChatToolExecutor(config: {
     });
   }
 
+  /** Fills an `estimate_checklist` draft's `companyIds`-bearing, `values`-less
+   * filters/requirements from this turn's grounded map (or the base spec)
+   * before the strict tool-argument schema ever sees them, mirroring
+   * `normalizedPreviewArguments` exactly. */
+  function normalizedEstimateArguments(rawArguments: string): unknown {
+    const raw = safeJsonParse(rawArguments);
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      return raw;
+    }
+    const record = raw as Record<string, unknown>;
+    if (!("spec" in record)) return raw;
+    return {
+      ...record,
+      spec: fillGroundedSourcingSpecCompanyNames(
+        record.spec,
+        groundedCompanies,
+        config.baseSpec,
+      ),
+    };
+  }
+
+  function estimateCallContext(): SourcingPeoplePreviewCallContext {
+    // Not the plan's own "min(60s, loop-remaining - 45s)": the executor has
+    // no visibility into the adapter's own remaining-loop-time budget (the
+    // adapter owns the deadline and forces a final, tool-free round once
+    // fewer than 45s remain, so a tool round -- and this call -- is only
+    // ever reached with at least that much still available). A fixed 40s
+    // stays safely inside that guaranteed remainder.
+    return Object.freeze({
+      correlationId: config.claim.jobId,
+      deadline: new Date(config.clock.now().getTime() + 40_000),
+    });
+  }
+
+  /** Resolve one `estimate_checklist` call. Returns `null` only on a stale
+   * admission, which aborts the whole round and turn exactly like every
+   * other tool call going stale. Mirrors `previewOneCall`'s ladder: the
+   * per-turn cap is checked before parsing, grounding and safe narrowing run
+   * before compiling, an unchanged base is refused without dispatch, and the
+   * one-estimate slot is spent only after admission -- never retried. */
+  async function estimateOneCall(rawArguments: string): Promise<string | null> {
+    if (estimatesUsedThisTurn >= sourcingChatEstimatesPerTurn) {
+      return toolResultText({ status: "cap_reached" });
+    }
+    if (config.companyFacts === null) {
+      return toolResultText({ status: "unavailable" });
+    }
+    const companyFacts = config.companyFacts;
+
+    const parsedArguments = estimateChecklistToolArgumentsSchema.safeParse(
+      normalizedEstimateArguments(rawArguments),
+    );
+    if (!parsedArguments.success) {
+      return toolResultText({ status: "invalid_arguments" });
+    }
+
+    const known = new Set([
+      ...knownSourcingSpecCompanyIds(config.baseSpec),
+      ...groundedCompanies.keys(),
+    ]);
+    if (!everySourcingSpecCompanyIdKnown(parsedArguments.data.spec, known)) {
+      return toolResultText({ status: "ungrounded_company" });
+    }
+
+    const regrounded = sourcingSearchSpecSchema.safeParse(
+      withGroundedSourcingSpecNames(
+        parsedArguments.data.spec,
+        groundedCompanies,
+      ),
+    );
+    if (!regrounded.success || !isSourcingChecklistSpec(regrounded.data)) {
+      return toolResultText({ code: "invalid_spec", status: "spec_invalid" });
+    }
+
+    const narrowedSpec: SourcingChecklistSpec = deriveSafeNarrowing(
+      regrounded.data,
+    );
+
+    const asOfDateUtc = config.clock.now().toISOString().slice(0, 10);
+    const compiled = compileSourcingSearch(narrowedSpec, { asOfDateUtc });
+    if (!compiled.ok) {
+      return toolResultText({
+        code: compiled.error.code,
+        status: "spec_invalid",
+      });
+    }
+
+    if (
+      config.baseVersionEstimated &&
+      config.baseSpec !== null &&
+      isSourcingChecklistSpec(config.baseSpec) &&
+      deepEqualJsonValue(narrowedSpec, config.baseSpec)
+    ) {
+      return toolResultText({ status: "unchanged" });
+    }
+
+    const admission = await admit("search");
+    if (admission === "stale") return null;
+    if (admission !== "admitted") {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    // The estimate slot is spent the moment the provider call is actually
+    // issued -- a call refused earlier (cap, unconfigured ports, invalid
+    // arguments, an ungrounded company, an uncompilable spec, an unchanged
+    // base, or pacing) never reaches this line.
+    estimatesUsedThisTurn += 1;
+
+    const result = await runSourcingChecklistEstimate({
+      asOfDateUtc,
+      ceilingMilli: sourcingChatEstimateCeilingMilli,
+      claimToken: config.claim.claimToken,
+      clock: companyFacts.clock,
+      compiled: compiled.value,
+      deadline: new Date(config.clock.now().getTime() + 40_000),
+      jobId: config.claim.jobId,
+      ports: {
+        companyFactsProvider: companyFacts.provider,
+        companyFactsStore: companyFacts.store,
+        preview: config.preview,
+      },
+      previewContext: estimateCallContext(),
+      spec: narrowedSpec,
+    });
+
+    if (
+      result.outcome === "ceiling_too_small" ||
+      result.outcome === "unavailable"
+    ) {
+      return toolResultText({ status: "unavailable" });
+    }
+
+    creditsUsedMilli +=
+      result.estimate.peopleCreditsMilli + result.estimate.companyCreditsMilli;
+
+    lastEstimate = Object.freeze({
+      compiledFilters: compiled.value.filters,
+      estimate: result.estimate,
+    });
+
+    return toolResultText({
+      companyFacts: result.estimate.companyFacts,
+      matchCount: result.estimate.matchCount,
+      nearMissCount: result.estimate.nearMissCount,
+      projection: result.estimate.projection,
+      requirementPassCounts: result.estimate.requirementPassCounts,
+      sampleSize: result.estimate.sampleSize,
+      totalCount: result.estimate.totalCount,
+      totalCountRelation: result.estimate.totalCountRelation,
+    });
+  }
+
   /** Resolve one `explore_values` call. Returns `null` only on a stale
    * admission, which aborts the whole round and turn exactly like a resolve
    * or preview call going stale. A field outside the provider's autocomplete
@@ -839,12 +1350,13 @@ export function createSourcingChatToolExecutor(config: {
       return toolResultText({ status: "unavailable" });
     }
 
-    for (const company of outcome.companies) {
+    const { droppedCount, kept } = withoutUngroundableNames(outcome.companies);
+    for (const company of kept) {
       groundedCompanies.set(company.companyId, company.name);
     }
 
     return toolResultText({
-      companies: outcome.companies.map((company) => ({
+      companies: kept.map((company) => ({
         acquisitionStatus: company.acquisitionStatus,
         companyId: company.companyId,
         growth12mPercent: company.growth12mPercent,
@@ -855,6 +1367,7 @@ export function createSourcingChatToolExecutor(config: {
         lastFundraiseOn: company.lastFundraiseOn,
         name: company.name,
       })),
+      droppedCount: droppedCount + outcome.droppedCount,
       totalCount: outcome.totalCount,
     });
   }
@@ -864,6 +1377,7 @@ export function createSourcingChatToolExecutor(config: {
       progressDetail: string | null;
       progressLabel:
         | "drafting_filters"
+        | "estimating"
         | "exploring_values"
         | "finding_companies"
         | "looking_up"
@@ -955,13 +1469,17 @@ export function createSourcingChatToolExecutor(config: {
     const roundHasFindCompaniesCall = calls.some(
       (call) => call.name === findCompaniesToolName,
     );
+    const roundHasEstimateCall = calls.some(
+      (call) => call.name === estimateChecklistToolName,
+    );
     const roundHasPreviewCall = calls.some(
       (call) => call.name === previewPeopleToolName,
     );
 
     // Precedence when several tools share a round: looking_up >
-    // exploring_values > finding_companies > previewing_people (owner
-    // decision, F11).
+    // exploring_values > finding_companies > estimating > previewing_people
+    // (owner decision, F11; S4/PRO-304 inserts estimating just above
+    // previewing_people).
     if (roundQueryNames.length > 0) {
       const recorded = await recordProgress({
         progressDetail: boundedProgressDetail(roundQueryNames),
@@ -984,6 +1502,15 @@ export function createSourcingChatToolExecutor(config: {
       const recorded = await recordProgress({
         progressDetail: null,
         progressLabel: "finding_companies",
+      });
+      if (!recorded) {
+        stale = true;
+        return Object.freeze({ outcome: "stale" as const });
+      }
+    } else if (roundHasEstimateCall) {
+      const recorded = await recordProgress({
+        progressDetail: null,
+        progressLabel: "estimating",
       });
       if (!recorded) {
         stale = true;
@@ -1025,6 +1552,18 @@ export function createSourcingChatToolExecutor(config: {
         // Spends one of the shared eight tool calls and zero of the
         // twenty-five queries -- it carries no `resolve`-style query list.
         const output = await findCompaniesOneCall(call.rawArguments);
+        if (output === null) {
+          stale = true;
+          return Object.freeze({ outcome: "stale" as const });
+        }
+        outputs.push({ callId: call.callId, output });
+        continue;
+      }
+
+      if (call.name === estimateChecklistToolName) {
+        // Spends one of the shared eight tool calls and zero of the
+        // twenty-five queries, mirroring `find_companies` exactly.
+        const output = await estimateOneCall(call.rawArguments);
         if (output === null) {
           stale = true;
           return Object.freeze({ outcome: "stale" as const });
@@ -1164,6 +1703,26 @@ export function createSourcingChatToolExecutor(config: {
       }),
     );
   }
+  // S4 (PRO-304): offered only when both the preview port and the
+  // company-facts ports are configured -- an estimate this dataset cannot
+  // actually run is useless.
+  if (
+    config.preview !== unavailableSourcingPeoplePreview &&
+    config.companyFacts !== null
+  ) {
+    definitions.push(
+      Object.freeze({
+        description:
+          "Test a checklist strategy (pool, requirements, preferences and definitions together) against a real 100-person sample before you answer: the pool size, how many of the sample are a Match or a Near-miss, and each requirement's own pass count. Call it once, whenever anything checklist-shaped changed since the last time this Role's current version was estimated -- a second call on an unchanged checklist is refused. Never for a legacy (pre-checklist) spec; use preview_people for that instead.",
+        name: estimateChecklistToolName,
+        parameters: estimateChecklistToolJsonSchema as unknown as Record<
+          string,
+          unknown
+        >,
+        strict: true as const,
+      }),
+    );
+  }
 
   // F12 (PRO-262): offered only when `resolve` is configured -- a web-found
   // name nothing can confirm is useless, and this keeps "no Crust key ->
@@ -1194,6 +1753,7 @@ export function createSourcingChatToolExecutor(config: {
     creditsUsedMilli: () => creditsUsedMilli,
     groundedCompanies: () => new Map(groundedCompanies),
     isStale: () => stale,
+    lastEstimate: () => lastEstimate,
     lastPreview: () => lastPreview,
     toolCallCount: () => toolCallCount,
     toolSet,

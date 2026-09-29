@@ -37,6 +37,7 @@ const query: SourcingResultsPageQuery = Object.freeze({
   company: null,
   tier: "all",
   score: "all",
+  band: "all",
 });
 const signalScores = Object.freeze({
   tenure: Object.freeze({ averageMonths: 35, currentMonths: 35, employers: 1 }),
@@ -64,6 +65,11 @@ const row = Object.freeze({
   providerRank: 1,
   rankingReason: "Strong match",
   tier: 2,
+  band: null,
+  checklistEvidence: null,
+  displayedScore: 83.2,
+  scoringState: null,
+  notFullyScored: false,
   ...signalScores,
 });
 const run = Object.freeze({
@@ -81,14 +87,21 @@ const run = Object.freeze({
   returnedCount: 30,
   runNumber: 2,
   status: "completed",
+  kind: "legacy" as const,
+  matchCount: 0,
+  nearMissCount: 0,
+  hiddenCount: 0,
+  pendingJudgementCount: 0,
 });
 function data(
   overrides: Partial<
     NonNullable<Extract<SourcingResultsData, { status: "ready" }>["view"]>
   > = {},
+  requirementLabels: Readonly<Record<string, string>> = {},
 ): SourcingResultsData {
   return {
     status: "ready",
+    requirementLabels,
     view: {
       outcome: "loaded",
       rows: [row],
@@ -320,7 +333,7 @@ describe("SourcingResults", () => {
     expect(filtered.status).toBe("ready");
     if (filtered.status !== "ready") throw new Error("Fixture must be ready.");
     render(
-      { status: "ready", view: filtered.view, review },
+      { status: "ready", view: filtered.view, review, requirementLabels: {} },
       { ...query, score: "below_50" },
     );
     expect(screen.getByText("No matching candidates")).toBeInTheDocument();
@@ -505,12 +518,325 @@ describe("SourcingResults", () => {
     ).toBeInTheDocument();
     rerender(
       <SourcingResults
-        data={{ status: "ready", view: { outcome: "no_completed_run" } }}
+        data={{
+          status: "ready",
+          view: { outcome: "no_completed_run" },
+          requirementLabels: {},
+        }}
         roleId={roleId}
         query={query}
         querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
       />,
     );
     expect(screen.getByText("No candidates yet")).toBeInTheDocument();
+  });
+});
+
+describe("SourcingResults checklist runs (S1, PRO-300)", () => {
+  const checklistRun = Object.freeze({
+    ...run,
+    judgementCriteriaCount: 0,
+    kind: "checklist" as const,
+    matchCount: 2,
+    nearMissCount: 1,
+    hiddenCount: 3,
+  });
+  const checklistRow = Object.freeze({
+    ...row,
+    resultId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    fullName: "Casey Match",
+    evaluationKind: "checklist" as const,
+    evaluatedScore: null,
+    tier: 1,
+    band: "match" as const,
+    checklistEvidence: {
+      schemaVersion: 3 as const,
+      closeness: 1,
+      judgement: { state: "none" as const },
+      requirements: [
+        {
+          id: "worked-at-ramp",
+          status: "pass" as const,
+          closeness: 1,
+          evidence: {
+            definitionId: null,
+            employer: "Ramp",
+            growthMeasured: null,
+            growthPctPerYear: null,
+            months: null,
+            promotions: null,
+            truncated: null,
+          },
+          judgement: null,
+        },
+        {
+          id: "unknown-requirement",
+          status: "unverified" as const,
+          closeness: null,
+          evidence: {
+            definitionId: null,
+            employer: null,
+            growthMeasured: null,
+            growthPctPerYear: null,
+            months: null,
+            promotions: null,
+            truncated: true,
+          },
+          judgement: null,
+        },
+      ],
+    },
+    displayedScore: 90,
+  });
+  const requirementLabels = Object.freeze({
+    "worked-at-ramp": "Worked at Ramp",
+  });
+
+  it("renders Matches/Near misses tabs with run-wide counts and hides the Tier filter", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+    );
+    expect(
+      screen.getByRole("tab", { name: "Matches (2)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Near misses (1)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Tier" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the checklist summary line with match/near-miss/hidden counts", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+    );
+    expect(
+      screen.getByText("Run 2 · 2 matches · 1 near misses · 3 hidden"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows Score and Why columns in place of Match/Tier/Reason", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+    );
+    expect(
+      screen.getByRole("columnheader", { name: "Score" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Why" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("columnheader", { name: "Tier" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("90")).toBeInTheDocument();
+    expect(screen.getByText("Worked at Ramp · Met")).toBeInTheDocument();
+    // A requirement id the current strategy no longer carries falls back to
+    // the raw id, never colour alone.
+    expect(
+      screen.getByText("unknown-requirement · Unverified"),
+    ).toBeInTheDocument();
+  });
+
+  it("navigates to the near_miss band and clears any stale tier on tab click", () => {
+    render(
+      data({ rows: [checklistRow], run: checklistRun }, requirementLabels),
+      { ...query, band: "match" },
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Near misses (1)" }));
+    expect(mocks.push).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?run=${runId}&resultsBand=near_miss`,
+      { scroll: false },
+    );
+  });
+
+  describe("judgement-bearing checklist runs (S6, PRO-305)", () => {
+    const judgedEvidence = (
+      state: "complete" | "unavailable",
+      judgement: {
+        explanation: string;
+        verdict: "met" | "not" | "not_enough_evidence" | "partly";
+      } | null,
+      status: "near" | "pass" | "pending_judgement" | "unverified",
+    ) => ({
+      schemaVersion: 3 as const,
+      closeness: 1,
+      judgement: { state },
+      requirements: [
+        {
+          id: "payments-infra",
+          status,
+          closeness: null,
+          evidence: {
+            definitionId: null,
+            employer: null,
+            growthMeasured: null,
+            growthPctPerYear: null,
+            months: null,
+            promotions: null,
+            truncated: null,
+          },
+          judgement,
+        },
+      ],
+    });
+    const labels = Object.freeze({
+      "payments-infra": "Has worked on payments infrastructure",
+    });
+    const judgedRun = Object.freeze({
+      ...checklistRun,
+      judgementCriteriaCount: 1,
+    });
+
+    it("shows a judged chip with the verdict as text and the judge's sentence visible", () => {
+      render(
+        data(
+          {
+            rows: [
+              {
+                ...checklistRow,
+                checklistEvidence: judgedEvidence(
+                  "complete",
+                  {
+                    explanation: "Built the card-issuing ledger at Ramp.",
+                    verdict: "met",
+                  },
+                  "pass",
+                ),
+              },
+            ],
+            run: judgedRun,
+          },
+          labels,
+        ),
+      );
+      expect(
+        screen.getByText("Has worked on payments infrastructure · Met"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Built the card-issuing ledger at Ramp."),
+      ).toBeInTheDocument();
+    });
+
+    it.each([
+      ["partly", "near", "Partly met"],
+      ["not_enough_evidence", "unverified", "Not enough evidence"],
+    ] as const)("names a %s verdict in words", (verdict, status, words) => {
+      render(
+        data(
+          {
+            rows: [
+              {
+                ...checklistRow,
+                checklistEvidence: judgedEvidence(
+                  "complete",
+                  { explanation: "Profile is thin here.", verdict },
+                  status,
+                ),
+              },
+            ],
+            run: judgedRun,
+          },
+          labels,
+        ),
+      );
+      expect(
+        screen.getByText(`Has worked on payments infrastructure · ${words}`),
+      ).toBeInTheDocument();
+    });
+
+    it("reads an unresolved judgement requirement on a not-fully-scored row as Not judged, with the shared marker", () => {
+      render(
+        data(
+          {
+            rows: [
+              {
+                ...checklistRow,
+                notFullyScored: true,
+                checklistEvidence: judgedEvidence(
+                  "unavailable",
+                  null,
+                  "pending_judgement",
+                ),
+              },
+            ],
+            run: judgedRun,
+          },
+          labels,
+        ),
+      );
+      expect(
+        screen.getByText("Has worked on payments infrastructure · Not judged"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Not fully scored")).toBeInTheDocument();
+    });
+
+    it("shows an awaiting row read-only with Scoring… and a provisional score, and no review link", () => {
+      render(
+        data(
+          {
+            rows: [
+              {
+                ...checklistRow,
+                candidacyId: null,
+                checklistEvidence: null,
+                displayedScore: 71.5,
+                eligibility: "awaiting_judgement" as const,
+                fullyScored: false,
+                scoringState: "pending" as const,
+              },
+            ],
+            run: {
+              ...judgedRun,
+              pendingJudgementCount: 1,
+              status: "evaluating",
+            },
+          },
+          labels,
+        ),
+      );
+      // Why chip, status cell and summary note all read Scoring….
+      expect(screen.getAllByText("Scoring…").length).toBeGreaterThanOrEqual(2);
+      expect(
+        screen.getByText("71.5 · provisional, AI check pending"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /1 still being checked by AI, so these counts are provisional/u,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /review/iu })).toBeNull();
+    });
+
+    it("hides Retry scoring for a checklist run that failed scoring", () => {
+      render(
+        data(
+          {
+            rows: [checklistRow],
+            run: {
+              ...judgedRun,
+              failureCode: "sourcing_scoring_incomplete",
+              status: "failed",
+            },
+          },
+          labels,
+        ),
+      );
+      expect(
+        screen.queryByRole("button", { name: "Retry scoring" }),
+      ).toBeNull();
+    });
+  });
+
+  it("renders a legacy run's table exactly as before, with no band tabs", () => {
+    render(data());
+    expect(screen.queryByRole("tab", { name: /Matches/ })).toBeNull();
+    expect(
+      screen.getByRole("columnheader", { name: "Match" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Tier" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Why" })).toBeNull();
   });
 });

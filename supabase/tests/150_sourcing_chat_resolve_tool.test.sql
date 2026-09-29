@@ -446,8 +446,11 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '8:openai:gpt-5.6-luna',
-  'the active prompt is version 8 on the reviewed provider and model, after F12 retires v7'
+  -- S7 (PRO-306) retires v12 and activates v13 (the output schema OpenAI
+  -- strict mode accepts), then retires v13 and activates v14 (a non-empty
+  -- pool in the schema and one sentence in the template).
+  '14:openai:gpt-6-sol',
+  'the active prompt is version 14 on the reviewed provider and model, after S7 retires v13'
 );
 
 select ok(

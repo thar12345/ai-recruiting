@@ -136,7 +136,8 @@ The catalog is intentionally normalized and represents the full PRD-capable V1. 
 | Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                    |
 | Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                   |
 | Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                |
-| Strategy and sourcing          | `strategies`, `strategy_versions`, `strategy_approvals`, `strategy_criteria`, `sourcing_runs`, `sourcing_run_results`, `sourcing_chat_turns`, `candidate_evaluations`, `criterion_evaluations`                                                                                                                            |
+| Strategy and sourcing          | `strategies`, `strategy_versions`, `strategy_approvals`, `strategy_criteria`, `sourcing_runs`, `sourcing_run_pages`, `sourcing_rescore_batches`, `sourcing_run_results`, `sourcing_chat_turns`, `candidate_evaluations`, `criterion_evaluations`                                                                          |
+| Company facts                  | `company_facts`, `company_headcount_history`, `company_funding_rounds`                                                                                                                                                                                                                                                    |
 
 ### 1. Identity, access, activity, and audit
 
@@ -488,7 +489,21 @@ Canonical identity keys. Columns: `id`, `person_id`, `kind` (`linkedin_url`, `pr
 
 #### `person_profile_snapshots`
 
-Immutable professional-profile evidence. Columns: `id`, `person_id`, `provider_connection_id`, `external_profile_id`, `profile_schema_version`, normalized `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, and `country_code`, nullable `photo_url`, `evidence_scope` (`search`, `profile_enrich`, `import`), `profile_json`, `content_checksum`, `observed_at`, `created_at`, nullable `source_import_row_id`. UQ `(provider_connection_id, external_profile_id, content_checksum)`. Index `(person_id, observed_at DESC)`. Refreshing the Person never rewrites a snapshot other work has already used. `evidence_scope` records which Crustdata call produced the snapshot. The original V1 target split profile enrichment at Tier-1 review from contact enrichment at publish, but the rebuilt candidate-review path currently reads only its persisted Search snapshot and makes no per-card enrichment call. A search-scoped snapshot missing enrichment-only fields is complete, not defective.
+Professional-profile evidence, immutable except for the one narrow S1
+(PRO-300) redaction transition described below. Columns: `id`, `person_id`, `provider_connection_id`, `external_profile_id`, `profile_schema_version`, normalized `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, and `country_code`, nullable `photo_url`, `evidence_scope` (`search`, `profile_enrich`, `import`), `profile_json`, `content_checksum`, `observed_at`, `created_at`, nullable `source_import_row_id`, and S1's nullable `profile_redacted_at`. UQ `(provider_connection_id, external_profile_id, content_checksum)`. Index `(person_id, observed_at DESC)`. Refreshing the Person never rewrites a snapshot other work has already used. `evidence_scope` records which Crustdata call produced the snapshot. The original V1 target split profile enrichment at Tier-1 review from contact enrichment at publish, but the rebuilt candidate-review path currently reads only its persisted Search snapshot and makes no per-card enrichment call. A search-scoped snapshot missing enrichment-only fields is complete, not defective.
+
+S1 (PRO-300) narrows the generic `reject_immutable_product_row()` guard this
+table used to `private.protect_person_profile_snapshot()`, following
+`protect_sending_observation()`'s own shape: every column but
+`(profile_json, profile_redacted_at)` stays immutable, delete is always
+refused, and that one pair may move exactly once, from `(anything, null)` to
+`('{"redacted":true}', not null)` -- `person_profile_snapshots_redaction_check`
+enforces the same pairing as a table constraint. Only the worker-only
+`private.redact_expired_filtered_profile_snapshots` writes it: a snapshot
+referenced solely by `filtered` (Hidden) `sourcing_run_results` rows, thirty
+days after the newest one that referenced it, and never one an eligible
+result, a `candidate_evaluations` row, a Candidacy's `current_profile_snapshot_id`
+or a `person_highlights` row still references.
 
 The rebuilt Sourcing producer writes profile schema version 3 prospectively and
 keeps v1/v2 readable. V3 contains the existing identity and ordered structural
@@ -1212,7 +1227,11 @@ Per-criterion breakdown of a version: `id`, `strategy_version_id`,
 `(strategy_version_id, ordinal)`. F13's `begin_sourcing_run_evaluation`
 materializes exactly one row per **judgement** ranking criterion in a run's
 pinned `filters_json.ranking` (`effect = 'positive'`, `criterion_key =
-'judgement|<text>'`); a **signal** criterion is never written here and stays
+'judgement|<text>'`) and, since S6 (PRO-305), one per checklist requirement
+whose rule is `judgement` (`criterion_key = 'requirement|<text>'`, `effect =
+'hard_exclude'`, weight 0, an ordinal offset clear of the ranking ordinals);
+`private.sourcing_version_judgement_criteria` is the one internal set behind
+every `judgement_count`; a **signal** criterion is never written here and stays
 evidence-only in `sourcing_run_results.signal_scores_json`. `effect =
 'penalty'` is a baseline vocabulary member no shipped writer produces: F13's
 blend has no penalty concept (ADR 0009).
@@ -1238,60 +1257,213 @@ members from the deleted A4/A5 engine with no writer before this rebuild;
 the first writer of `evaluating`, moving a run there instead of completing it
 outright when its pinned version carries a judgement ranking criterion and at
 least one eligible row. `finalize_sourcing_run_evaluation` is what then moves
-an `evaluating` run to `completed`.
+an `evaluating` run to `completed`. S6 (PRO-305) makes a checklist run
+reach `evaluating` the same way: the paged 6-arg `complete_sourcing_run` and
+`complete_sourcing_rescore` move a run there, appending the evaluation job and
+outbox row in the same transaction, whenever it holds any `awaiting_judgement`
+row; with none they complete exactly as before.
+
+S2 (PRO-301) adds nine nullable scan columns, all null for a legacy row:
+`requested_match_count` (25/50/100/200), `page_size` (fixed 100 for a paged
+run), `scanned_count`, `match_count`, `near_miss_count`, `hidden_count`,
+`pool_total_count`, `credit_cap_milli`, and `stop_reason`
+(`target_reached | pool_exhausted | credit_cap | page_cap | failed`); a check
+requires `page_size` and `requested_match_count` to be null together, and
+`stop_reason` requires `page_size` to be non-null. `provider_cursor_json` on a
+paged run holds `{schemaVersion, cursor, state, afterPageOrdinal}` after the
+newest persisted page.
+
+S5a (PRO-303) adds six nullable lineage columns, all null for a fresh root
+run: `parent_run_id` (composite FK `(parent_run_id, role_id)` ->
+`sourcing_runs(id, role_id)`), `lineage_kind` (`continuation | rescore`, null
+exactly when `parent_run_id` is null), `lineage_root_run_id` (the lineage's
+own root id; a reader uses `coalesce(lineage_root_run_id, id)`),
+`pool_as_of_date` (the UTC date the pool was compiled for -- inherited by a
+continuation or rescore, set to today for a fresh root run), and the rescore
+snapshot pair `carried_result_count`/`carried_requirement_pass_counts_json`.
+Checks require a `rescore` run to carry null `page_size`/
+`requested_match_count`/`stop_reason` and a `continuation` to be paged (non-
+null `page_size`). A partial unique index on `parent_run_id` for statuses
+`queued`, `running` and `completed` keeps the lineage linear while still
+allowing a failed child to be retried; `source` stays `crust_search`
+throughout a lineage, so no new `run_source` value or index change was
+needed. A Candidacy belongs to a lineage when an `eligible` result with its
+`candidacy_id` exists in any run sharing the lineage root.
+
+#### `sourcing_run_pages` (S2, PRO-301)
+
+One row per provider page a checklist scan claimed, dispatched and settled:
+`id`, `sourcing_run_id` (FK restrict), `page_ordinal` (UQ with the run),
+nullable `cursor_in`/`cursor_out`, nullable `cursor_state`
+(`more_available | provider_exhausted | unreported`), `status`
+(`claimed | dispatched | persisted | failed | ambiguous`, default `claimed`),
+nullable `credits_used_milli`, `returned_count`, `pool_total_count`,
+`failure_code`, and `requirement_pass_counts_json` (bounded to 16 KiB, one
+`{id, passedCount}` entry per checklist requirement from the evaluator's own
+output for that page), `claimed_at`, and `settled_at` (non-null exactly when
+`status` is terminal). Worker-only: RLS on, no runtime grants beyond the
+backup role's read. `private.claim_sourcing_run_page` is the only writer of a
+`claimed` row; `private.mark_sourcing_run_page_dispatched` and
+`private.settle_sourcing_run_page` own the rest of the lifecycle. The
+per-page provider-effect fence (`claim_provider_effect` /
+`complete_provider_effect` / `fail_provider_effect` /
+`mark_provider_effect_ambiguous`, key `v1|sourcing_scan_page|<page id>`, scope
+`provider_effect:crust`) lives inside these doors, following
+`claim_enrichment_attempt`/`settle_enrichment_attempt`'s own shape, so a crash
+between the paid call and its settlement can never re-issue that exact page.
+`sourcing_runs.scanned_count`/`match_count`/`near_miss_count`/`hidden_count`/
+`credits_used_milli` are derived in SQL from this table's persisted rows on
+every settle, never accumulated incrementally in the worker.
+
+#### `sourcing_rescore_batches` (S5a, PRO-303)
+
+New table: one row per hundred parent rows a rescore claims. Columns: `id`,
+`sourcing_run_id` (FK restrict), `batch_index` (UQ with the run), `status`
+(`claimed | persisted`, default `claimed`), nullable `row_count`/
+`not_rechecked_count`, `requirement_pass_counts_json` (bounded to 16 KiB, the
+batch's own contribution to the run-wide requirement pass counts),
+`claimed_at`, and `settled_at`. Worker-only: RLS on, no runtime grants beyond
+the backup role's read, following `sourcing_run_pages`'s own shape. Unlike a
+scan page, every batch row's fence is the calling `rescore-sourcing-run-v1`
+job's own `claim_token`/180-second lease rather than a per-batch token
+(`private.rescore_claim_job`, an internal helper mirroring
+`company_facts_claim_job`'s shape) -- rescoring has no AI retry ladder to
+fence independently, unlike F13's judgement batches. `private.claim_sourcing_rescore`
+idempotently seeds one row per hundred parent rows (ordered by id) the moment
+the run is claimed; `private.persist_sourcing_rescore_chunk` is the only
+writer of `persisted`, and is idempotent both on `(sourcing_run_id,
+carried_from_result_id)` in `sourcing_run_results` and on the batch row
+itself, so a replayed chunk answers with its already-settled counts rather
+than re-applying them. `sourcing_runs.scanned_count`/`match_count`/
+`near_miss_count`/`hidden_count` and the rescore-only `recheckedCount`/
+`notRecheckedCount` the workspace read reports are all derived in SQL from
+this run's own result rows and this table's persisted batches, never
+accumulated in the worker.
 
 #### `sourcing_run_results`
 
 One row per person a run returned: `sourcing_run_id`, `role_id`,
 `strategy_version_id`, `person_id`, nullable `candidacy_id`,
 `profile_snapshot_id`, nullable `provider_rank`, `is_net_new`, `eligibility`
-(`eligible | suppressed | recent_contact | duplicate | error`),
+(`eligible | suppressed | recent_contact | duplicate | error | filtered |
+awaiting_judgement`),
 `review_disposition` (`pending | approved | rejected | skipped |
 not_reviewable`), and F7's `match_score` (0-100), `match_rank` (dense,
-`(sourcing_run_id, match_rank)` unique), `signal_scores_json`. `eligibility =
-'eligible'` if and only if `candidacy_id is not null`. `persist_sourcing_run_chunk`
-is idempotent per `(sourcing_run_id, provider_rank)` (unique) and resolves
-eligibility as an existing Candidacy, then an active Company suppression,
-then a freshly opened one, inside the transaction that opens the Candidacy.
-The older results reader's keyset moved from `provider_rank` (F6) to
-`match_rank` (F7). PRO-297's additive protected reader returns one filtered
-page, whole-run scoring summary and company options from the selected run's
-exact profile snapshots. It uses bounded offset pagination in stable
-`(match_rank, result id)` order and clamps a direct page request after counting
-the intersected Company, Tier and Score filters. Numeric filters use only
-complete exact evaluation evidence; a provisional match score never qualifies.
+`(sourcing_run_id, match_rank)` unique when not null), `signal_scores_json`.
+S6 (PRO-305) adds the eligibility `awaiting_judgement` and a nullable
+`code_checklist_evidence_json`: a code survivor of a checklist version with any
+judgement criterion is staged with `band` `match | near_miss`, `match_rank > 0`,
+`review_disposition = 'not_reviewable'`, no `candidacy_id` and its v3 code
+evidence (`sourcing_run_results_awaiting_check`), so it is neither `eligible`
+nor reviewable. `settle_sourcing_judgement_batch` later admits it (Candidacy
+opened, `eligible`) or files it `filtered`; a checklist run's `evaluating`
+status therefore means judging in progress, and `finalize_sourcing_run_evaluation`
+admits any leftover awaiting row on its provisional band.
+`eligibility = 'eligible'` if and only if `candidacy_id is not null`.
+`persist_sourcing_run_chunk` is idempotent per `(sourcing_run_id,
+provider_rank)` (unique) and resolves eligibility as an existing Candidacy,
+then an active Company suppression, then a freshly opened one, inside the
+transaction that opens the Candidacy. The older results reader's keyset moved
+from `provider_rank` (F6) to `match_rank` (F7). PRO-297's additive protected
+reader returns one filtered page, whole-run scoring summary and company
+options from the selected run's exact profile snapshots. It uses bounded
+offset pagination in stable `(match_rank, result id)` order and clamps a
+direct page request after counting the intersected Company, Tier and Score
+filters. Numeric filters use only complete exact evaluation evidence; a
+provisional match score never qualifies.
+
+S1 (PRO-300) adds `band` (`match | near_miss | hidden`, null for a legacy
+run's row, never backfilled) and makes `match_rank` nullable: `sourcing_run_results_filtered_check`
+requires `(band = 'hidden') = (eligibility = 'filtered')`, and a `filtered`
+row carries no `candidacy_id`, `is_net_new = false`, `review_disposition =
+'not_reviewable'` and `exclusion_reason = 'checklist_hidden'` -- it is
+recorded before candidacy resolution ever runs, keeping its people/identifier/
+snapshot evidence but opening nothing. `sourcing_run_results_filtered_snapshot_idx`
+(`created_at, profile_snapshot_id`) supports the redaction worker's own
+newest-reference-first scan. `private.load_sourcing_run_results_filtered_page`'s
+new 10-arg overload adds a `p_band` filter and run-wide Match/Near-miss/Hidden
+counts over the whole run, independent of the visible page; a `filtered` row
+never reaches `rows_json`, company options or `totalCount` regardless of the
+requested band. A Near-miss row's returned `displayedScore` is `match_score`
+scaled by its own `candidate_evaluations.checklist_evidence_json.closeness`;
+every other row's is `match_score` unchanged. The 9-arg signature survives as
+a thin wrapper pinned to `p_band = 'all'`.
+
+S5a (PRO-303) adds nullable `carried_from_result_id`, a same-Role FK to
+another result row, unique with `sourcing_run_id` so carrying a parent row
+forward into a continuation or a rescore is idempotent -- a replayed carry or
+chunk cannot create a second copy of the same parent row in the child run. A
+continuation's carry-forward bulk-copies every parent row's band, scores and
+evidence with a provisional `match_rank` offset by +2,000,000 and a
+`provider_rank` offset by +1,000,000, so neither collides with the child's own
+freshly scanned pages (which rank at most 10 x 100) before the whole run is
+re-ranked at completion -- an unshifted `provider_rank` would make
+`persist_sourcing_run_chunk`'s per-rank idempotency skip the child's first
+freshly scanned people; a rescore's `persist_sourcing_rescore_chunk` writes
+one new row per parent row instead, banding it fresh from the parent's stored
+profile snapshot rather than copying the parent's own scores.
 
 #### `sourcing_chat_turns`
 
 New table (F3); columns added by F4 (`assumptions_json`), F8
-(`progress_detail`), F9 (`preview_json`), and F12 (`web_sources_json`). One
-durable chat message and the agent's answer: `role_id`, `company_id`,
-nullable `strategy_id`, `member_message` (1-4000 chars), nullable
-`agent_reply`, `status` (`pending | processing | succeeded | failed |
-dead_lettered`), `progress_label` (`queued | drafting_filters | looking_up |
-exploring_values | finding_companies | previewing_people`), nullable
-`base_version_id`/`result_version_id`, nullable `error_code`, `ai_run_id`
-(UQ), `job_run_id` (UQ), `role_brain_version_id`, nullable
-`company_brain_version_id`, `credits_used_milli`, `tool_call_count`,
-`assumptions_json` (array, at most 8 entries), nullable `progress_detail`
-(required, bounded and sanitized exactly when `progress_label =
-'looking_up'`), nullable `preview_json` (at most 5 samples), `web_sources_json`
-(array, at most 10 entries). A generated `active_role_id` column (`role_id`
-when `status IN (pending, processing)`, else null) backs a unique index
-enforcing one live turn per Role. `base_version_id is null or strategy_id is
-not null` -- a turn against an existing strategy always names its base.
+(`progress_detail`), F9 (`preview_json`), F12 (`web_sources_json`), and S4
+(`questions_json`, `answers_json`, `estimate_json`). One durable chat message
+and the agent's answer: `role_id`, `company_id`, nullable `strategy_id`,
+`member_message` (1-4000 chars), nullable `agent_reply`, `status` (`pending |
+processing | succeeded | failed | dead_lettered`), `progress_label` (`queued |
+drafting_filters | looking_up | exploring_values | finding_companies |
+previewing_people | estimating`), nullable `base_version_id`/`result_version_id`,
+nullable `error_code`, `ai_run_id` (UQ), `job_run_id` (UQ),
+`role_brain_version_id`, nullable `company_brain_version_id`,
+`credits_used_milli`, `tool_call_count`, `assumptions_json` (array, at most 8
+entries), nullable `progress_detail` (required, bounded and sanitized exactly
+when `progress_label = 'looking_up'`), nullable `preview_json` (at most 5
+samples), `web_sources_json` (array, at most 10 entries). A generated
+`active_role_id` column (`role_id` when `status IN (pending, processing)`,
+else null) backs a unique index enforcing one live turn per Role.
+`base_version_id is null or strategy_id is not null` -- a turn against an
+existing strategy always names its base.
+
+S4 (PRO-304) adds `questions_json` (a bundle of one to three questions the
+agent asked instead of guessing) and `answers_json` (this turn's own resolved
+answers to an earlier bundle, `{questionId, prompt, optionId, label}` per
+entry, at most three): both are nullable and mutually exclusive with
+`result_version_id`/a non-null saved spec in the way each was persisted --
+`questions_json` accompanies only a null-spec clarifying turn and
+`estimate_json` only a saved one -- and a turn whose own request already
+carried `answers_json` can never also present a fresh `questions_json` on
+completion. `estimate_json` is the kept `estimate_checklist` tool result
+(sample size, match/near-miss/total counts, credits spent, a bounded
+company-facts summary), non-null only when the last successful call's
+compiled filters still equal the final saved spec, mirroring `preview_json`'s
+own rule. `progress_label` widens with `estimating` for that tool's own round.
 
 #### `candidate_evaluations`
 
-One immutable AI-judged score/tier per sourcing-run result: `id`,
+One immutable score/tier per sourcing-run result: `id`,
 `sourcing_run_result_id`, `role_id`, `person_id`, nullable `candidacy_id`,
-`strategy_version_id`, `profile_snapshot_id`, `ai_run_id`, `score` (0-100),
-`tier` (1-3), `ranking_reason`, `thresholds_version`. UQ
-`(sourcing_run_result_id, ai_run_id)`. `reject_immutable_product_row()`
-blocks update/delete. Written only by F13's `complete_sourcing_judgement_batch`,
-once a run has at least one judgement ranking criterion; a row a permanently
-failed batch never reaches keeps only its F7 signal-only `match_score` on
-`sourcing_run_results`, never one of these rows.
+`strategy_version_id`, `profile_snapshot_id`, nullable `ai_run_id`, `score`
+(0-100), `tier` (1-3), `ranking_reason`, `thresholds_version`,
+`evaluation_kind` (`judgement | deterministic | not_ranked | checklist`, a
+check constraint pinning `ai_run_id`'s own nullability to it -- non-null only
+for `judgement`). UQ `(sourcing_run_result_id, ai_run_id)`.
+`reject_immutable_product_row()` blocks update/delete. A `judgement` row is
+written only by F13's `complete_sourcing_judgement_batch`, once a run has at
+least one judgement ranking criterion; a row a permanently failed batch never
+reaches keeps only its F7 signal-only `match_score` on `sourcing_run_results`,
+never one of these rows. S1 (PRO-300) adds nullable `checklist_evidence_json`
+(non-null exactly for `evaluation_kind = 'checklist'`) and writes a
+`checklist` row -- `tier` 1 or 2, `ranking_reason` `checklist_match` /
+`checklist_near_miss` -- in the same statement `persist_sourcing_run_chunk`
+opens a freshly scored Match or Near-miss Candidacy, mirroring the judgement
+pass's own Candidacy projection update; a Hidden row gets no evaluation at
+all. S6 (PRO-305) widens the `checklist` arm of `candidate_evaluations_kind_check`:
+evidence `schemaVersion` may be 1-3, `ai_run_id` is non-null only for v3 evidence
+with `judgement.state = 'complete'` (a judged row, written by
+`settle_sourcing_judgement_batch` with `criterion_evaluations`), and the "not
+fully scored" fallback is `ai_run_id` null with `judgement.state =
+'unavailable'`; a version with no judgement criterion still writes the
+immediate `ai_run_id`-null, `state = 'none'` row.
 
 #### `criterion_evaluations`
 
@@ -1303,7 +1475,9 @@ UQ `(candidate_evaluation_id, strategy_criterion_id)`. F13
 from `matched | missed | unknown | not_applicable` to add `partial`, for a
 judgement verdict of "partly" (`met`/`partly`/`not`/`not_enough_evidence`
 fulfilling `1`/`0.5`/`0`/`0`); `not_applicable` remains reserved and unused by
-F13's writer. `evidence_json` is currently always `{"schemaVersion": 1}` --
+F13's writer. S6 writes one row per judgement criterion (requirement or
+preference) of a judged checklist evaluation: `met -> matched`, `partly ->
+partial`, `not -> missed`, `not_enough_evidence -> unknown`. `evidence_json` is currently always `{"schemaVersion": 1}` --
 F13 stores no structured per-criterion evidence beyond `explanation`'s text.
 
 **Backup classification.** All nine tables above are classified `exported` in
@@ -1318,7 +1492,13 @@ and made no backup-classification change of its own.
 `claim_sourcing_chat_turn`, `complete_sourcing_chat_turn`,
 `fail_sourcing_chat_turn`, `dead_letter_sourcing_chat_turn`,
 `record_sourcing_chat_turn_progress`, and `admit_sourcing_chat_lookup` (F3,
-F8); `request_sourcing_run`, `claim_sourcing_run`,
+F8) -- S4 (PRO-304) adds an 8-arg `request_sourcing_chat_turn` overload
+(`p_question_turn_id`, `p_answers`) resolving an answer against the Role's
+exact newest question turn (refusing `question_turn_stale` or
+`answers_invalid`) and a 16-arg `complete_sourcing_chat_turn` overload
+(`p_questions`, `p_estimate`), both with rolling-compatibility wrappers over
+the prior signature, and widens `claim_sourcing_chat_turn` with
+`answers_json`/`base_version_estimated`; `request_sourcing_run`, `claim_sourcing_run`,
 `persist_sourcing_run_chunk`, `complete_sourcing_run`, `fail_sourcing_run`,
 `dead_letter_sourcing_run`, and `settle_sourcing_run_failed` (F6);
 `load_sourcing_workspace` and `load_sourcing_run_results_page` (read doors,
@@ -1384,6 +1564,62 @@ older completed runs that still have actionable pending or skipped work.
 `strategy_feedback_reviews` are precreated shells this rebuild does not use;
 `sourcing_runs.strategy_feedback_review_id` still points at the last of
 these, unwritten by any F1-F13 command.
+
+### 11. Company facts
+
+S3 (PRO-302, `supabase/migrations/20260927120000_company_facts.sql`) adds a
+worker-only, company-scoped cache backing the checklist's `employer_definition`
+predicate and `employer_growth` preference: a cheap `/company/search`-by-id
+snapshot refreshed after 30 days, and an expensive `/company/enrich` weekly
+headcount history and dated funding rounds fetched once and cached
+permanently. Nothing here is person data.
+
+#### `company_facts`
+
+One row per Crustdata company id (`provider_company_id bigint`, PK): `name`,
+`year_founded`, `headcount_total`, `headcount_growth_{1m,3m,6m,12m}_bp`,
+`total_investment_usd`, `last_round_type`, `last_fundraise_on`, `ipo_on`,
+`acquisition_status`, `snapshot_observed_at`, `snapshot_reserved_by_job_id`,
+`snapshot_reserved_until`, `history_status` (`none | pending | complete |
+unavailable`), `history_observed_at`, `history_from`, `history_to`,
+`history_requested_by_run_id` (FK `sourcing_runs`), `history_reserved_by_job_id`,
+`history_reserved_until`. RLS on, every runtime grant revoked, `backup_select`
+read only. `private.reserve_company_fact_fetches(job, token, ids, kind)`
+reserves a snapshot when no row exists, the snapshot is older than 30 days, or
+a reservation has expired; it reserves history only from `history_status =
+'none'` (or an expired pending reservation), capped at 100 companies per run
+and 25 per page. `private.record_company_fact_snapshots` and
+`private.record_company_history` upsert the fetched facts and clear the
+reservation; `private.load_company_facts(ids)` is the cache-only read both the
+worker and (later, S5) a re-score consume. `private.admit_company_fact_fetch`
+wraps the existing shared `private.admit_crust_token_rate` gate, widened with
+the `company_search`/`company_enrich` endpoints.
+
+#### `company_headcount_history` and `company_funding_rounds`
+
+Append-only (`private.guard_company_facts_history_immutable()` raises on any
+update or delete): `company_headcount_history` is unique on
+`(provider_company_id, observed_on)`; `company_funding_rounds` is unique on
+`(provider_company_id, announced_on, round_type)`. Provider-derived and
+recreatable -- neither table is ever backfilled by a migration.
+
+#### Credit accounting and evidence
+
+`sourcing_run_pages` and `sourcing_runs` each gain `company_credits_used_milli`,
+incremented by `private.record_company_credits_used(job, token, page_id,
+milli)`, a narrow door separate from `settle_sourcing_run_page` so that S2
+function's own contract stays untouched. `app.candidate_evaluations`' checklist
+evidence check widens to accept `schemaVersion in (1, 2)`: v2 adds
+`growthPctPerYear`, `growthMeasured` (`while_there | today`), and
+`definitionId` to each requirement's evidence, so a stored v1 row (predating
+S3) still reads back through `packages/database/src/sourcing-run-repository.ts`'s
+`readChecklistEvidence`, upgraded in place with those three fields null.
+
+#### Retention
+
+Implemented (S3, PRO-302): a snapshot is refreshed after 30 days; history and
+funding rounds are permanent and provider-derived, so re-fetching them after a
+disaster-recovery restore is always possible and never a data-loss event.
 
 ## Database-enforced invariants
 
@@ -1771,18 +2007,20 @@ Provena stores candidate PII, client feedback, private intake material, and outr
 
 ### Proposed retention classes pending legal approval
 
-| Data                                               | Initial proposal                                                                                                        |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Canonical Person/Candidacy and normalized messages | Active engagement plus a defined post-engagement period; then erase/anonymize unless a documented business need remains |
-| Candidate state/decision/feedback events           | Retain for business metrics, but anonymize Person linkage when a lawful deletion applies                                |
-| Company suppression identifiers                    | Retain while necessary to honor opt-out/DNC; restrict access and consider HMAC matching plus encrypted display values   |
-| Raw webhooks and provider payloads                 | 30 days on success, up to 90 days for unresolved failures; normalized records live longer                               |
-| Outbound reconciliation evidence copy              | Private address/subject/body columns redact after 90 days; exact identity, disposition, references, and digest remain   |
-| Raw JD fetch artifacts and generated exports       | Days, not indefinite; reproducible from normalized data                                                                 |
-| Intake transcripts and Brain evidence              | Engagement duration plus an agreed review window                                                                        |
-| AI input/output payloads                           | Same or shorter than their source records; never rely on provider retention as the only copy                            |
-| Audit/security events                              | At least one year initially, subject to security/legal policy                                                           |
-| Idempotency/OAuth state                            | Hours or days according to replay window; purge expired rows                                                            |
+| Data                                               | Initial proposal                                                                                                                                                                                         |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canonical Person/Candidacy and normalized messages | Active engagement plus a defined post-engagement period; then erase/anonymize unless a documented business need remains                                                                                  |
+| Candidate state/decision/feedback events           | Retain for business metrics, but anonymize Person linkage when a lawful deletion applies                                                                                                                 |
+| Company suppression identifiers                    | Retain while necessary to honor opt-out/DNC; restrict access and consider HMAC matching plus encrypted display values                                                                                    |
+| Raw webhooks and provider payloads                 | 30 days on success, up to 90 days for unresolved failures; normalized records live longer                                                                                                                |
+| Filtered (Hidden checklist) profile snapshots      | Implemented (S1, PRO-300): `profile_json` redacted to a content-free marker 30 days after the newest Hidden reference; identity/name/title columns and any other still-referenced snapshot are untouched |
+| Company facts (snapshot and history)               | Implemented (S3, PRO-302): a snapshot refreshes after 30 days; headcount history and funding rounds are permanent, provider-derived, and recreatable -- never personal data                              |
+| Outbound reconciliation evidence copy              | Private address/subject/body columns redact after 90 days; exact identity, disposition, references, and digest remain                                                                                    |
+| Raw JD fetch artifacts and generated exports       | Days, not indefinite; reproducible from normalized data                                                                                                                                                  |
+| Intake transcripts and Brain evidence              | Engagement duration plus an agreed review window                                                                                                                                                         |
+| AI input/output payloads                           | Same or shorter than their source records; never rely on provider retention as the only copy                                                                                                             |
+| Audit/security events                              | At least one year initially, subject to security/legal policy                                                                                                                                            |
+| Idempotency/OAuth state                            | Hours or days according to replay window; purge expired rows                                                                                                                                             |
 
 Deletion is a controlled workflow, not cascading SQL from the UI. It must identify provider copies, Storage objects, messages, profile snapshots, AI payloads, and backups; preserve required suppression safely; and write a non-PII erasure Audit Event. Exact legal bases and retention periods require counsel before production outreach.
 

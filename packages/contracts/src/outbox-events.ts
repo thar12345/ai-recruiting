@@ -143,6 +143,51 @@ export type SourcingRunEvaluationRequestedEnvelope = z.infer<
   typeof sourcingRunEvaluationRequestedEnvelopeSchema
 >;
 
+/**
+ * S2 (PRO-301). `private.request_sourcing_run`'s checklist branch is the
+ * producer for this event instead of `sourcing-run.requested.v1`. `recordId`
+ * is the pending `execute-sourcing-scan-v1` job run id; the compiled filter
+ * tree, requested match count, credit cap and every pinned Brain/strategy
+ * version stay off this envelope and are reloaded from the pinned run row by
+ * each page claim.
+ */
+export const sourcingScanRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+export type SourcingScanRequestedEnvelope = z.infer<
+  typeof sourcingScanRequestedEnvelopeSchema
+>;
+
+/**
+ * S5a (PRO-303). `private.request_sourcing_checklist_rescore` -- called only
+ * from `save_sourcing_checklist_tuning`'s own transaction -- is the sole
+ * producer. `recordId` is the pending `rescore-sourcing-run-v1` job run id;
+ * the pinned parent run, tuned strategy version and every parent row it
+ * re-checks stay off this envelope and are reloaded by the worker's own
+ * claim/load doors.
+ */
+export const sourcingRunRescoreRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type SourcingRunRescoreRequestedEnvelope = z.infer<
+  typeof sourcingRunRescoreRequestedEnvelopeSchema
+>;
+
 /** Role Brain extraction carries only the durable generation and aggregate IDs. */
 export const roleBrainGenerationRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -604,6 +649,16 @@ const outboxEventRegistrySource = {
   "provena/sourcing-run.requested.v1": Object.freeze({
     lane: "bulk",
     schema: sourcingRunRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/sourcing-run.rescore.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: sourcingRunRescoreRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/sourcing-scan.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: sourcingScanRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [submissionCardUpdateRequestedEventName]: Object.freeze({

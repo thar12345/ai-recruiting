@@ -39,6 +39,14 @@ import {
  * returned, plus collection-loss evidence. Returned Search evidence does not
  * establish employment descriptions or field-of-study, so neither is read.
  * Schema v1/v2 remain read-compatible but are never written here.
+ *
+ * v4 (S1, PRO-300) widens each employment array's limit from 10 to 20
+ * entries (`sourcingProfileMaximumEmploymentEntries`) and adds
+ * `collectionEvidence.employmentTruncated`, a single flag the checklist
+ * evaluator reads to mark a requirement `unverified` rather than `fail` when
+ * an unread older stint could have decided it: true only when we know for
+ * certain either employment array actually lost entries to the limit, null
+ * when that evidence itself is unknown, never inferred from silence.
  */
 
 const maxNameLength = 300;
@@ -357,8 +365,19 @@ export async function normalizeSourcingSearchRow(
     maxUrlLength,
   );
 
+  // S1 (PRO-300): true only when we know for certain either employment array
+  // actually lost entries to the (now 20-wide) collection limit; null when
+  // that evidence itself is unknown, since a missing `omittedByLimitCount`
+  // must not be read as "nothing was lost".
+  const employmentTruncated =
+    currentEmployment.evidence.omittedByLimitCount === null ||
+    pastEmployment.evidence.omittedByLimitCount === null
+      ? null
+      : currentEmployment.evidence.omittedByLimitCount > 0 ||
+        pastEmployment.evidence.omittedByLimitCount > 0;
+
   const profileJson = Object.freeze({
-    schemaVersion: 3,
+    schemaVersion: 4,
     fullName,
     headline,
     currentTitle,
@@ -371,6 +390,7 @@ export async function normalizeSourcingSearchRow(
     schools: schools.entries,
     collectionEvidence: Object.freeze({
       currentEmployment: currentEmployment.evidence,
+      employmentTruncated,
       pastEmployment: pastEmployment.evidence,
       schools: schools.evidence,
     }),
@@ -403,22 +423,39 @@ export type SourcingRunNormalizeBatchResult = Readonly<{
   quarantinedCount: number;
 }>;
 
+export type NormalizeSourcingSearchRowsOptions = Readonly<{
+  /** S2 (PRO-301): a scan page's rows continue the run-wide provider-rank
+   * sequence rather than restarting at 1, so `(ordinal - 1) * pageSize + 1`
+   * keeps every page's ranks disjoint before `persist_sourcing_run_chunk`'s
+   * own `(sourcing_run_id, provider_rank)` uniqueness ever sees them.
+   * Defaults to 1, F6's original single-batch behaviour. */
+  firstProviderRank?: number;
+}>;
+
 /**
  * Normalizes a whole search response in provider order. `providerRank` is
- * the row's 1-based ordinal in that response -- gaps form wherever a row is
- * quarantined, since its ordinal is spent but never persisted. Dedupe is
- * first-wins within one receipt: a later row resolving to an identity
- * already accepted in this same response is quarantined, never merged.
+ * the row's 1-based ordinal in that response (offset by `firstProviderRank`
+ * for a scan page) -- gaps form wherever a row is quarantined, since its
+ * ordinal is spent but never persisted. Dedupe is first-wins within one
+ * receipt: a later row resolving to an identity already accepted in this
+ * same response is quarantined, never merged. Cross-page duplicates (the
+ * same person on two pages of one run) are not caught here -- they are a
+ * database-level, run-wide concern `persist_sourcing_run_chunk` owns.
  */
 export async function normalizeSourcingSearchRows(
   rawRows: readonly unknown[],
+  options?: NormalizeSourcingSearchRowsOptions,
 ): Promise<SourcingRunNormalizeBatchResult> {
+  const firstProviderRank = options?.firstProviderRank ?? 1;
   const accepted: SourcingRunNormalizedRow[] = [];
   const seenIdentities = new Set<string>();
   let quarantinedCount = 0;
 
   for (const [index, raw] of rawRows.entries()) {
-    const result = await normalizeSourcingSearchRow(raw, index + 1);
+    const result = await normalizeSourcingSearchRow(
+      raw,
+      firstProviderRank + index,
+    );
     if (!result.accepted) {
       quarantinedCount += 1;
       continue;

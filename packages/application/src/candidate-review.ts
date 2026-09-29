@@ -182,7 +182,9 @@ export type CandidateReviewDetail = Readonly<{
   signalScores: SourcingSignalScores;
   evaluation: null | Readonly<{
     id: string;
-    evaluationKind: "judgement" | "deterministic" | "not_ranked";
+    /** S1 (PRO-300): a `checklist` evaluation carries no `criteria` -- its
+     * per-requirement evidence lives on the sourcing run result, not here. */
+    evaluationKind: "judgement" | "deterministic" | "not_ranked" | "checklist";
     score: number | null;
     tier: number | null;
     rankingReason: string;
@@ -262,6 +264,11 @@ export type ApproveReviewedCandidateOutcome =
         | "role_inactive"
         | "role_brain_not_approved"
         | "run_not_finished"
+        /** S5a (PRO-303): the named run has a completed child in its
+         * lineage, so a stale review tab cannot decide on a superseded
+         * row -- the lineage tip carries every decision this run's own
+         * carried rows already had. */
+        | "run_superseded"
         | "evidence_conflict"
         | "state_conflict"
         | "ineligible"
@@ -538,20 +545,49 @@ function collectionEvidence(
     receivedCount,
   });
 }
+/** v3's own historical employment-entry limit. Kept as a literal, exactly
+ * like `sourcingProfileV3MaximumEmploymentEntries` in
+ * `packages/contracts/src/sourcing-profile.ts`, because a v3 row's stored
+ * `omittedByLimitCount` was computed against 10 at write time -- re-checking
+ * it against v4's wider 20 (S1, PRO-300) would read a genuinely-truncated v3
+ * row's own evidence as contradictory and silently drop it to "unknown". */
+const v3MaximumEmploymentEntries = 10;
+
 export function decodeCandidateReviewProfile(
   schemaVersion: number,
   value: unknown,
 ): CandidateReviewProfile | null {
   if (
-    (schemaVersion !== 1 && schemaVersion !== 2 && schemaVersion !== 3) ||
+    (schemaVersion !== 1 &&
+      schemaVersion !== 2 &&
+      schemaVersion !== 3 &&
+      schemaVersion !== 4) ||
     !record(value)
   )
     return null;
-  if (schemaVersion === 3 && value.schemaVersion !== 3) return null;
-  if (schemaVersion !== 3 && value.schemaVersion === 3) return null;
+  if (
+    (schemaVersion === 3 || schemaVersion === 4) &&
+    value.schemaVersion !== schemaVersion
+  ) {
+    return null;
+  }
+  if (
+    schemaVersion !== 3 &&
+    schemaVersion !== 4 &&
+    (value.schemaVersion === 3 || value.schemaVersion === 4)
+  ) {
+    return null;
+  }
   const fullName = text(value.fullName, 300);
   if (fullName === null) return null;
-  const richerDetailsSaved = schemaVersion === 3;
+  const richerDetailsSaved = schemaVersion === 3 || schemaVersion === 4;
+  // v4 (S1, PRO-300) widened the stored cap to
+  // `sourcingProfileMaximumEmploymentEntries` (20); a v3 row's own evidence
+  // was computed against its own historical 10.
+  const employmentEntryLimit =
+    schemaVersion === 4
+      ? sourcingProfileMaximumEmploymentEntries
+      : v3MaximumEmploymentEntries;
   const currentEmployment = positions(value.currentEmployment);
   const pastEmployment = positions(value.pastEmployment);
   const decodedSchools = schools(value.schools, richerDetailsSaved);
@@ -575,14 +611,14 @@ export function decodeCandidateReviewProfile(
         ? collectionEvidence(
             evidence.currentEmployment,
             currentEmployment.length,
-            sourcingProfileMaximumEmploymentEntries,
+            employmentEntryLimit,
           )
         : unknownCollectionEvidence,
       pastEmployment: richerDetailsSaved
         ? collectionEvidence(
             evidence.pastEmployment,
             pastEmployment.length,
-            sourcingProfileMaximumEmploymentEntries,
+            employmentEntryLimit,
           )
         : unknownCollectionEvidence,
       schools: richerDetailsSaved

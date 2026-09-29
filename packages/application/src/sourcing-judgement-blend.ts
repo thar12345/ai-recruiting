@@ -63,7 +63,7 @@ function verdictFulfilment(verdict: SourcingProfileJudgementVerdict): number {
   }
 }
 
-function verdictOutcome(
+export function sourcingJudgementVerdictOutcome(
   verdict: SourcingProfileJudgementVerdict,
 ): SourcingCriterionEvaluationOutcome {
   switch (verdict) {
@@ -118,7 +118,7 @@ export function blendSourcingJudgement(
     blendedCriteria.push(
       Object.freeze({
         explanation: assessment.explanation,
-        outcome: verdictOutcome(assessment.verdict),
+        outcome: sourcingJudgementVerdictOutcome(assessment.verdict),
         // Reconciled to the run's actual total weight once it is known,
         // below -- weightTotal is still accumulating at this point.
         scoreContribution: magnitude * fulfilment,

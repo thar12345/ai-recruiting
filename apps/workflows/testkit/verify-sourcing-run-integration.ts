@@ -4,8 +4,13 @@ import {
   loadSourcingWorkspace,
   loadSourcingRunResultsPage,
   requestSourcingRun,
+  saveSourcingChecklistTuning,
   unavailableSourcingProfileJudge,
+  type CompanyFactsProviderPort,
+  type CompanyHistoryWrite,
+  type CompanySnapshotWrite,
   type RequestedSourcingRun,
+  type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
 import {
@@ -15,6 +20,10 @@ import {
   sourcingRunFakeAcceptedProfiles,
 } from "@provena/testkit";
 import { unavailableSourcingRunSearch } from "@provena/application";
+import {
+  sourcingRunDefaultCreditCapMilli,
+  type SourcingRunRequestedMatchCount,
+} from "@provena/contracts";
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { Client } from "pg";
@@ -32,7 +41,9 @@ import {
 } from "../../../scripts/local/workflow-runtime-diagnostics.js";
 import { createOutboxDispatcher } from "../src/inngest/outbox-dispatcher.js";
 import { createExecuteSourcingRun } from "../src/inngest/execute-sourcing-run.js";
+import { createExecuteSourcingScan } from "../src/inngest/execute-sourcing-scan.js";
 import { createEvaluateSourcingRun } from "../src/inngest/evaluate-sourcing-run.js";
+import { createRescoreSourcingRun } from "../src/inngest/rescore-sourcing-run.js";
 
 const failureMessage = "The local sourcing run integration check failed.";
 
@@ -234,6 +245,28 @@ async function runWorkerOnce(
   });
 }
 
+/** S2 (PRO-301): a checklist request now dispatches to the paged scan
+ * worker instead of `execute-sourcing-run-v1`. `companyFacts` (S3, PRO-302)
+ * is undefined for every scenario but `exerciseCompanyFacts`, matching
+ * production: a spec with no `employer_definition`/`employer_growth` makes
+ * no company-facts call even when the ports are wired in. */
+async function runScanWorkerOnce(
+  worker: Database,
+  search: Parameters<typeof createExecuteSourcingScan>[2],
+  envelope: unknown,
+  companyFacts?: Parameters<typeof createExecuteSourcingScan>[3],
+) {
+  const workerFunction = createExecuteSourcingScan(
+    new Inngest({ id: "local-sourcing-scan-worker", isDev: true }),
+    worker,
+    search,
+    companyFacts,
+  );
+  return new InngestTestEngine({ function: workerFunction }).execute({
+    events: [{ data: envelope, name: "provena/sourcing-scan.requested.v1" }],
+  });
+}
+
 async function runEvaluationWorkerOnce(
   worker: Database,
   judge: Parameters<typeof createEvaluateSourcingRun>[2],
@@ -254,6 +287,28 @@ async function runEvaluationWorkerOnce(
   });
 }
 
+/** S5a (PRO-303). `companyFactsStore` (rescore's own zero-provider-call
+ * company-facts cache read) is undefined for every scenario here, matching
+ * production: a spec with no `employer_definition` requirement or
+ * `employer_growth` preference makes no company-facts call even when the
+ * port is wired in. */
+async function runRescoreWorkerOnce(
+  worker: Database,
+  envelope: unknown,
+  companyFactsStore?: Parameters<typeof createRescoreSourcingRun>[2],
+) {
+  const workerFunction = createRescoreSourcingRun(
+    new Inngest({ id: "local-sourcing-checklist-rescore-worker", isDev: true }),
+    worker,
+    companyFactsStore,
+  );
+  return new InngestTestEngine({ function: workerFunction }).execute({
+    events: [
+      { data: envelope, name: "provena/sourcing-run.rescore.requested.v1" },
+    ],
+  });
+}
+
 async function requestAndDispatch(
   web: Database,
   worker: Database,
@@ -266,9 +321,73 @@ async function requestAndDispatch(
     batchSize: 300,
     correlationId: randomUUID(),
     idempotencyKey: randomUUID(),
+    poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
     providerQuery: { filters: {}, sorts: [] },
     roleId: input.roleId,
     versionId,
+    versionLockVersion: null,
+  });
+  if (!requested.ok || requested.run.wasReplayed) fail();
+  const publisher = new RecordingEventPublisher();
+  const dispatched = await scanGenericDispatcher(worker, publisher);
+  if (dispatched.error !== undefined) fail();
+  const publication = publisher.published.find(
+    (event) =>
+      isRecord(event.envelope) &&
+      event.envelope.recordId === requested.run.jobId,
+  );
+  if (publication === undefined) fail();
+  return Object.freeze({ envelope: publication.envelope, run: requested.run });
+}
+
+/**
+ * Resets the shared account-wide `app.crust_token_rate_gate` singleton, the
+ * same reset every `removeFixture` here and in `verify-sourcing-chat-
+ * integration.ts` already runs at teardown -- reused mid-run (S3, PRO-302)
+ * so a scan's own `'search'` admission never lands inside a still-live
+ * spacing window from an earlier scenario's admission. Needs the elevated
+ * role every other write to this RLS'd table in this file already takes.
+ */
+async function resetCrustTokenRateGate(owner: Client): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query("delete from app.crust_token_rate_gate where singleton");
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/** S2 (PRO-301): a checklist version's request always sets both scan
+ * operands and always dispatches to `execute-sourcing-scan-v1`, never the
+ * legacy single-shot worker `requestAndDispatch` exercises above. */
+async function requestAndDispatchChecklist(
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+  overrides: Readonly<{
+    creditCapMilli?: number;
+    parentRunId?: string | null;
+    requestedMatchCount?: SourcingRunRequestedMatchCount;
+    versionId?: string;
+  }> = {},
+): Promise<Readonly<{ envelope: unknown; run: RequestedSourcingRun }>> {
+  const requested = await requestSourcingRun(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    batchSize: 100,
+    correlationId: randomUUID(),
+    creditCapMilli:
+      overrides.creditCapMilli ?? sourcingRunDefaultCreditCapMilli,
+    idempotencyKey: randomUUID(),
+    parentRunId: overrides.parentRunId ?? null,
+    poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
+    providerQuery: { filters: {}, sorts: [] },
+    requestedMatchCount: overrides.requestedMatchCount ?? 50,
+    roleId: input.roleId,
+    versionId: overrides.versionId ?? input.strategyVersionId,
     versionLockVersion: null,
   });
   if (!requested.ok || requested.run.wasReplayed) fail();
@@ -516,6 +635,117 @@ const judgementSpec = Object.freeze({
   sort: "stable",
 });
 
+// S1 (PRO-300): a checklist version with two requirements -- an "employer"
+// predicate targeting Ramp (Jane Doe's current employer) and a "title_held"
+// predicate both fixture profiles' current titles satisfy. Both real
+// synthetic profiles' `past` employment array is present and complete, so
+// their employer requirement is a confident pass/fail rather than
+// unverified; the checklist scenario's own third synthetic profile
+// (Alex Chen, below) deliberately omits `past` to prove the unverified ->
+// Near-miss path without any date-relative predicate, which the unit suite
+// (`sourcing-checklist-evaluator.test.ts`) already covers precisely with an
+// injected `asOfDateUtc` this end-to-end worker path cannot control.
+const checklistSpec = Object.freeze({
+  kind: "checklist",
+  schemaVersion: 1,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Account Executive"]),
+    }),
+  ]),
+  // A parameterless preference so every row gets a real matchScore -- a
+  // Near-miss row's displayedScore then visibly differs from matchScore
+  // (scaled by the evidence's own closeness) rather than trivially matching
+  // it because both are null.
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "tenure_stability",
+      text: null,
+      values: null,
+      weight: "high",
+    }),
+  ]),
+  sort: "stable",
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "ramp-employer",
+      label: "Currently at Ramp",
+      rule: Object.freeze({
+        kind: "employer",
+        quantifier: "current",
+        companyIds: Object.freeze([5_001_001]),
+        values: Object.freeze(["Ramp"]),
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+    Object.freeze({
+      id: "ae-title",
+      label: "Title includes Account Executive",
+      rule: Object.freeze({
+        kind: "title_held",
+        values: Object.freeze(["Account Executive"]),
+        scope: "current",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
+// A third synthetic profile alongside the shared Jane Doe / Sam Rivera pair:
+// currently an Account Executive at a company that is not Ramp, with no
+// `past` employment key at all, so the normalizer's own
+// `collectionEvidence.employmentTruncated` reads unknown (not confidently
+// false) for this row -- the employer requirement above evaluates
+// "unverified" rather than "fail" for it, and the title requirement still
+// passes, banding it Near-miss.
+const checklistThirdProfile = Object.freeze({
+  basic_profile: Object.freeze({
+    current_title: "Account Executive",
+    headline: "AE @ Acme Corp",
+    location: "Austin, TX",
+    name: "Alex Chen",
+  }),
+  crustdata_person_id: "crust-fake-3",
+  education: Object.freeze({ schools: Object.freeze([]) }),
+  experience: Object.freeze({
+    employment_details: Object.freeze({
+      current: Object.freeze([
+        Object.freeze({
+          crustdata_company_id: 5_001_099,
+          end_date: null,
+          name: "Acme Corp",
+          start_date: "2024-01-01T00:00:00",
+          title: "Account Executive",
+        }),
+      ]),
+      // `past` is intentionally absent -- see the comment above.
+    }),
+  }),
+  professional_network: Object.freeze({}),
+  social_handles: Object.freeze({
+    professional_network_identifier: Object.freeze({
+      profile_url: "https://www.linkedin.com/in/alex-chen-fake",
+    }),
+  }),
+});
+
 /**
  * A whole fresh Role (its own Candidacy-identity space) under the shared
  * fixture Company, pinned to a judgement-only ranking criterion and already
@@ -635,6 +865,186 @@ async function insertJudgementRoleFixture(
     strategyId,
     strategyVersionId,
   });
+}
+
+/**
+ * S1 (PRO-300): a fresh Role pinned to `checklistSpec`, following
+ * `insertJudgementRoleFixture`'s own shape exactly -- its own
+ * Candidacy-identity space for the same reason.
+ */
+async function insertChecklistRoleFixture(
+  owner: Client,
+  input: RunFixture,
+  spec: unknown = checklistSpec,
+): Promise<RunFixture> {
+  const roleId = randomUUID();
+  const roleBrainId = randomUUID();
+  const roleBrainVersionId = randomUUID();
+  const strategyId = randomUUID();
+  const strategyVersionId = randomUUID();
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.roles (
+         id, company_id, title, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 'Synthetic Checklist Role', 'active', 'UTC', $3::uuid
+       )`,
+      [roleId, input.companyId, input.memberId],
+    );
+    await owner.query(
+      `insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)`,
+      [roleBrainId, roleId],
+    );
+    await owner.query(
+      `insert into app.role_brain_versions (
+         id, role_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', 1, 'synthetic-checklist-checksum',
+         pg_catalog.jsonb_build_object(
+           'must_have', 'covered', 'nice_to_have', 'not_covered',
+           'anti_pattern', 'not_covered', 'target_company', 'not_covered',
+           'target_background', 'not_covered', 'salary_band', 'not_covered',
+           'location_rule', 'not_covered', 'seniority', 'not_covered',
+           'selling_point', 'not_covered'
+         ), $3::uuid
+       )`,
+      [roleBrainVersionId, roleBrainId, input.memberId],
+    );
+    await owner.query(
+      `update app.role_brains
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [roleBrainVersionId, roleBrainId],
+    );
+    await owner.query(
+      `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+      [strategyId, roleId],
+    );
+    await owner.query(
+      `insert into app.strategy_versions (
+         id, strategy_id, version_number, source, role_brain_version_id,
+         filters_json, filters_display_text, criteria_display_text,
+         change_reason, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', $3::uuid, $4::jsonb,
+         'Title includes Account Executive',
+         'Requirements: currently at Ramp; title includes Account Executive',
+         'Synthetic S1 checklist integration fixture.', $5::uuid
+       )`,
+      [
+        strategyVersionId,
+        strategyId,
+        roleBrainVersionId,
+        JSON.stringify(spec),
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      `update app.strategies
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [strategyVersionId, strategyId],
+    );
+    await owner.query(
+      `insert into app.strategy_approvals (
+         id, strategy_version_id, approved_by_member_id, approved_at
+       ) values (
+         pg_catalog.gen_random_uuid(), $1::uuid, $2::uuid, pg_catalog.transaction_timestamp()
+       )`,
+      [strategyVersionId, input.memberId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+  return Object.freeze({
+    authUserId: input.authUserId,
+    companyId: input.companyId,
+    memberId: input.memberId,
+    roleBrainId,
+    roleBrainVersionId,
+    roleId,
+    strategyId,
+    strategyVersionId,
+  });
+}
+
+async function removeChecklistRoleFixture(
+  owner: Client,
+  scenario: RunFixture,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `delete from app.candidate_evaluations where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_run_results where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.candidate_state_events where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(`delete from app.candidacies where role_id = $1::uuid`, [
+      scenario.roleId,
+    ]);
+    await owner.query(
+      `delete from app.outbox_events where aggregate_id in (
+         select id from app.sourcing_runs where role_id = $1::uuid
+       )`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.job_runs where subject_id in (
+         select id from app.sourcing_runs where role_id = $1::uuid
+       )`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_runs where role_id = $1::uuid`,
+      [scenario.roleId],
+    );
+    await owner.query(
+      "delete from app.idempotency_records where scope = $1::text",
+      [`sourcing_run:${scenario.roleId}`],
+    );
+    await owner.query(
+      `delete from app.strategy_approvals where strategy_version_id in (
+         select id from app.strategy_versions where strategy_id = $1::uuid
+       )`,
+      [scenario.strategyId],
+    );
+    await owner.query(
+      "delete from app.strategy_versions where strategy_id = $1::uuid",
+      [scenario.strategyId],
+    );
+    await owner.query("delete from app.strategies where id = $1::uuid", [
+      scenario.strategyId,
+    ]);
+    await owner.query(
+      "delete from app.role_brain_versions where id = $1::uuid",
+      [scenario.roleBrainVersionId],
+    );
+    await owner.query("delete from app.role_brains where id = $1::uuid", [
+      scenario.roleBrainId,
+    ]);
+    await owner.query("delete from app.roles where id = $1::uuid", [
+      scenario.roleId,
+    ]);
+    await owner.query("reset role");
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
 }
 
 async function removeJudgementRoleFixture(
@@ -1027,6 +1437,1467 @@ async function exerciseJudgement(
   await removeJudgementRoleFixture(owner, unavailableJudgeRole);
 }
 
+// ---------------------------------------------------------------------------
+// S1 (PRO-300): checklist bands, end to end through the real worker
+// ---------------------------------------------------------------------------
+
+/**
+ * A checklist strategy carries no judgement ranking criterion, so its run
+ * completes outright rather than entering "evaluating" -- this proves
+ * `persist_sourcing_run_chunk`'s hidden vs. match/near_miss branching, the
+ * Candidacy/evaluation projection a freshly opened match/near_miss row gets,
+ * and `loadSourcingRunResultsPage`'s band filter and run-wide counts, all
+ * through the real `execute-sourcing-scan-v1` worker (S2, PRO-301: a
+ * checklist request always scans) and a fake search adapter -- not a direct
+ * database call the way pgTAP suite 167 already proves the same functions in
+ * isolation. The fake's three profiles are fewer than one page, so the scan
+ * stops after its first page on a short-page `pool_exhausted`.
+ */
+async function exerciseChecklist(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  const role = await insertChecklistRoleFixture(owner, input);
+  const requested = await requestAndDispatchChecklist(web, worker, role);
+  const search = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "accepted" as const,
+      profiles: Object.freeze([
+        sourcingRunFakeAcceptedProfiles[0], // Jane Doe: Match
+        sourcingRunFakeAcceptedProfiles[1], // Sam Rivera: Hidden
+        checklistThirdProfile, // Alex Chen: Near-miss
+      ]),
+    }),
+    1500,
+  );
+  const searched = await runScanWorkerOnce(worker, search, requested.envelope);
+  if (searched.error !== undefined) fail();
+
+  const settled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [requested.run.runId],
+  );
+  if (settled.rows[0]?.status !== "completed") fail();
+
+  const results = await owner.query<{
+    band: string | null;
+    candidacy_id: string | null;
+    eligibility: string;
+    exclusion_reason: string | null;
+    match_rank: number | null;
+    provider_rank: number;
+    review_disposition: string;
+  }>(
+    `select provider_rank, band, eligibility, exclusion_reason,
+       review_disposition, candidacy_id, match_rank
+     from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid
+     order by provider_rank asc`,
+    [requested.run.runId],
+  );
+  const byProviderRank = new Map(
+    results.rows.map((row) => [row.provider_rank, row]),
+  );
+  const janeRow = byProviderRank.get(1);
+  const samRow = byProviderRank.get(2);
+  const alexRow = byProviderRank.get(3);
+  if (
+    janeRow?.band !== "match" ||
+    janeRow.eligibility !== "eligible" ||
+    janeRow.candidacy_id === null ||
+    janeRow.match_rank === null
+  ) {
+    fail();
+  }
+  if (
+    samRow?.band !== "hidden" ||
+    samRow.eligibility !== "filtered" ||
+    samRow.exclusion_reason !== "checklist_hidden" ||
+    samRow.review_disposition !== "not_reviewable" ||
+    samRow.candidacy_id !== null ||
+    samRow.match_rank !== null
+  ) {
+    fail();
+  }
+  if (
+    alexRow?.band !== "near_miss" ||
+    alexRow.eligibility !== "eligible" ||
+    alexRow.candidacy_id === null ||
+    alexRow.match_rank === null
+  ) {
+    fail();
+  }
+
+  const evaluations = await owner.query<{
+    evaluation_kind: string;
+    ranking_reason: string | null;
+    sourcing_run_result_id: string;
+    tier: number | null;
+  }>(
+    `select ce.sourcing_run_result_id, ce.evaluation_kind, ce.tier, ce.ranking_reason
+     from app.candidate_evaluations ce
+     join app.sourcing_run_results rr on rr.id = ce.sourcing_run_result_id
+     where rr.sourcing_run_id = $1::uuid`,
+    [requested.run.runId],
+  );
+  if (evaluations.rows.length !== 2) fail();
+  const byResultId = new Map(
+    evaluations.rows.map((row) => [row.sourcing_run_result_id, row]),
+  );
+  const janeResultId = await owner.query<{ id: string }>(
+    `select id from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid and provider_rank = 1`,
+    [requested.run.runId],
+  );
+  const alexResultId = await owner.query<{ id: string }>(
+    `select id from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid and provider_rank = 3`,
+    [requested.run.runId],
+  );
+  const janeEvaluation = byResultId.get(janeResultId.rows[0]?.id ?? "");
+  const alexEvaluation = byResultId.get(alexResultId.rows[0]?.id ?? "");
+  if (
+    janeEvaluation?.evaluation_kind !== "checklist" ||
+    janeEvaluation.tier !== 1 ||
+    janeEvaluation.ranking_reason !== "checklist_match" ||
+    alexEvaluation?.evaluation_kind !== "checklist" ||
+    alexEvaluation.tier !== 2 ||
+    alexEvaluation.ranking_reason !== "checklist_near_miss"
+  ) {
+    fail();
+  }
+
+  // The web read layer: run-wide Match/Near-miss/Hidden counts and kind are
+  // independent of the visible page, and a Hidden row never reaches it
+  // regardless of the requested band.
+  const allPage = await loadSourcingRunResultsPage(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    roleId: role.roleId,
+    runId: requested.run.runId,
+    page: 1,
+    pageSize: 25,
+    company: null,
+    tier: "all",
+    score: "all",
+    band: "all",
+  });
+  if (
+    !allPage.ok ||
+    allPage.run.kind !== "checklist" ||
+    allPage.run.matchCount !== 1 ||
+    allPage.run.nearMissCount !== 1 ||
+    allPage.run.hiddenCount !== 1 ||
+    allPage.rows.length !== 2 ||
+    allPage.rows.some((row) => row.band === null)
+  ) {
+    fail();
+  }
+
+  const nearMissPage = await loadSourcingRunResultsPage(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    roleId: role.roleId,
+    runId: requested.run.runId,
+    page: 1,
+    pageSize: 25,
+    company: null,
+    tier: "all",
+    score: "all",
+    band: "near_miss",
+  });
+  if (
+    !nearMissPage.ok ||
+    nearMissPage.rows.length !== 1 ||
+    nearMissPage.rows[0]?.band !== "near_miss" ||
+    nearMissPage.rows[0]?.checklistEvidence === null ||
+    nearMissPage.rows[0]?.displayedScore === nearMissPage.rows[0]?.matchScore
+  ) {
+    fail();
+  }
+
+  await removeChecklistRoleFixture(owner, role);
+}
+
+// ---------------------------------------------------------------------------
+// S6 (PRO-305): AI-judged requirements, only on survivors -- through the
+// real `execute-sourcing-scan-v1` and `evaluate-sourcing-run-v1` workers
+// against an injected `FakeSourcingProfileJudge`, never a real OpenAI call.
+// ---------------------------------------------------------------------------
+
+/**
+ * One code-checked title requirement (everyone passes) plus one judgement
+ * requirement, so a row's final band is driven entirely by the judge's own
+ * verdict, and one ranking preference so `saveSourcingChecklistTuning`'s
+ * `preference_weight` edit kind has something to tune without touching any
+ * requirement a scenario below depends on for banding.
+ */
+const checklistJudgementSpec = Object.freeze({
+  kind: "checklist",
+  schemaVersion: 1,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "tenure_stability",
+      text: null,
+      values: null,
+      weight: "medium",
+    }),
+  ]),
+  sort: "stable",
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "ae-title",
+      label: "Title includes Account Executive",
+      rule: Object.freeze({
+        kind: "title_held",
+        values: Object.freeze(["Account Executive"]),
+        scope: "current",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+    Object.freeze({
+      id: "payments-infra",
+      label: "Has worked on payments infrastructure",
+      rule: Object.freeze({
+        kind: "judgement",
+        text: "has worked on payments infrastructure",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
+/** Every code requirement in `checklistJudgementSpec` refuses no one, so a
+ * requirement no profile here can ever satisfy isolates the "zero survivors"
+ * scenario from the judgement pass entirely -- no row ever reaches
+ * `awaiting_judgement`, so no evaluation job or batch is ever created. */
+const checklistNoSurvivorsSpec = Object.freeze({
+  ...checklistJudgementSpec,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "impossible-title",
+      label: "Title includes a title nobody holds",
+      rule: Object.freeze({
+        kind: "title_held",
+        values: Object.freeze(["Nobody Holds This Title"]),
+        scope: "current",
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "member",
+    }),
+    checklistJudgementSpec.requirements[1]!,
+  ]),
+});
+
+// Sam Rivera carries no employment history the title requirement can read,
+// so the code requirement hides her before any judge call: only the other
+// three profiles are code survivors and reach the batch, as refs p1..p3.
+const checklistFourthProfile = Object.freeze({
+  ...checklistThirdProfile,
+  basic_profile: Object.freeze({
+    ...checklistThirdProfile.basic_profile,
+    name: "Dana Fox",
+  }),
+  crustdata_person_id: "crust-fake-4",
+  social_handles: Object.freeze({
+    professional_network_identifier: Object.freeze({
+      profile_url: "https://www.linkedin.com/in/dana-fox-fake",
+    }),
+  }),
+});
+
+const checklistJudgementProfiles = Object.freeze([
+  sourcingRunFakeAcceptedProfiles[0]!, // Jane Doe, provider rank 1 -> ref p1
+  sourcingRunFakeAcceptedProfiles[1]!, // Sam Rivera, provider rank 2, code-hidden
+  checklistThirdProfile, // Alex Chen, provider rank 3 -> ref p2
+  checklistFourthProfile, // Dana Fox, provider rank 4 -> ref p3
+]);
+
+async function exerciseChecklistJudgement(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  // ---- Bands finalise after the batch: met -> Match, partly -> Near-miss,
+  // not -> Hidden. ----
+  const bandsRole = await insertChecklistRoleFixture(
+    owner,
+    input,
+    checklistJudgementSpec,
+  );
+  await resetCrustTokenRateGate(owner);
+  const bandsRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    bandsRole,
+  );
+  const bandsSearched = await runScanWorkerOnce(
+    worker,
+    new FakeSourcingRunSearch(
+      Object.freeze({
+        kind: "accepted" as const,
+        profiles: checklistJudgementProfiles,
+      }),
+      1500,
+    ),
+    bandsRequested.envelope,
+  );
+  if (bandsSearched.error !== undefined) fail();
+
+  const bandsEvaluating = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [bandsRequested.run.runId],
+  );
+  if (bandsEvaluating.rows[0]?.status !== "evaluating") fail();
+
+  const bandsEvaluationEnvelope = await dispatchEvaluationForRun(
+    owner,
+    worker,
+    bandsRequested.run.runId,
+  );
+  const bandsJudge = new FakeSourcingProfileJudge("succeeded", (ref) =>
+    ref === "p1" ? "not" : ref === "p2" ? "met" : "partly",
+  );
+  const bandsEvaluated = await runEvaluationWorkerOnce(
+    worker,
+    bandsJudge,
+    bandsEvaluationEnvelope,
+  );
+  if (bandsEvaluated.error !== undefined) fail();
+  if (bandsJudge.requests.length !== 1) fail();
+
+  const bandsSettled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [bandsRequested.run.runId],
+  );
+  if (bandsSettled.rows[0]?.status !== "completed") fail();
+
+  const bandsResults = await owner.query<{
+    band: string | null;
+    candidacy_id: string | null;
+    eligibility: string;
+    provider_rank: number;
+  }>(
+    `select provider_rank, band, eligibility, candidacy_id
+     from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid
+     order by provider_rank asc`,
+    [bandsRequested.run.runId],
+  );
+  const bandsByProviderRank = new Map(
+    bandsResults.rows.map((row) => [row.provider_rank, row]),
+  );
+  if (
+    bandsByProviderRank.get(1)?.band !== "hidden" ||
+    bandsByProviderRank.get(1)?.eligibility !== "filtered" ||
+    bandsByProviderRank.get(1)?.candidacy_id !== null ||
+    bandsByProviderRank.get(2)?.band !== "hidden" ||
+    bandsByProviderRank.get(2)?.candidacy_id !== null ||
+    bandsByProviderRank.get(3)?.band !== "match" ||
+    bandsByProviderRank.get(3)?.eligibility !== "eligible" ||
+    bandsByProviderRank.get(3)?.candidacy_id === null ||
+    bandsByProviderRank.get(4)?.band !== "near_miss" ||
+    bandsByProviderRank.get(4)?.eligibility !== "eligible" ||
+    bandsByProviderRank.get(4)?.candidacy_id === null
+  ) {
+    fail();
+  }
+
+  // ---- A permanently failing batch leaves every awaiting row admitted on
+  // its provisional code band, marked "not fully scored", and the run
+  // completes rather than failing -- unlike a legacy F13 run. ----
+  const failedRole = await insertChecklistRoleFixture(
+    owner,
+    input,
+    checklistJudgementSpec,
+  );
+  await resetCrustTokenRateGate(owner);
+  const failedRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    failedRole,
+  );
+  const failedSearched = await runScanWorkerOnce(
+    worker,
+    new FakeSourcingRunSearch(
+      Object.freeze({
+        kind: "accepted" as const,
+        profiles: checklistJudgementProfiles,
+      }),
+      1500,
+    ),
+    failedRequested.envelope,
+  );
+  if (failedSearched.error !== undefined) fail();
+  const failedEvaluationEnvelope = await dispatchEvaluationForRun(
+    owner,
+    worker,
+    failedRequested.run.runId,
+  );
+  const failingJudge = new FakeSourcingProfileJudge(
+    Object.freeze({
+      errorCode: "provider_refused" as const,
+      kind: "failure" as const,
+      retryable: false,
+    }),
+  );
+  const failedEvaluated = await runEvaluationWorkerOnce(
+    worker,
+    failingJudge,
+    failedEvaluationEnvelope,
+  );
+  if (failedEvaluated.error !== undefined) fail();
+
+  const failedSettled = await owner.query<{
+    failure_code: string | null;
+    status: string;
+  }>(`select status, failure_code from app.sourcing_runs where id = $1::uuid`, [
+    failedRequested.run.runId,
+  ]);
+  if (
+    failedSettled.rows[0]?.status !== "completed" ||
+    failedSettled.rows[0]?.failure_code !== null
+  ) {
+    fail();
+  }
+
+  const failedResults = await owner.query<{
+    eligibility: string;
+    evaluation_kind: string | null;
+    judgement_state: string | null;
+  }>(
+    `select rr.eligibility, ce.evaluation_kind,
+       ce.checklist_evidence_json -> 'judgement' ->> 'state' as judgement_state
+     from app.sourcing_run_results rr
+     left join app.candidate_evaluations ce on ce.sourcing_run_result_id = rr.id
+     where rr.sourcing_run_id = $1::uuid and rr.eligibility = 'eligible'`,
+    [failedRequested.run.runId],
+  );
+  if (
+    failedResults.rows.length !== 3 ||
+    failedResults.rows.some(
+      (row) =>
+        row.eligibility !== "eligible" ||
+        row.evaluation_kind !== "checklist" ||
+        row.judgement_state !== "unavailable",
+    )
+  ) {
+    fail();
+  }
+
+  const failedPage = await loadSourcingRunResultsPage(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    roleId: failedRole.roleId,
+    runId: failedRequested.run.runId,
+    page: 1,
+    pageSize: 25,
+    company: null,
+    tier: "all",
+    score: "all",
+    band: "all",
+  });
+  if (
+    !failedPage.ok ||
+    failedPage.run.pendingJudgementCount !== 0 ||
+    failedPage.rows.length !== 3 ||
+    failedPage.rows.some((row) => !row.notFullyScored)
+  ) {
+    fail();
+  }
+
+  // ---- Zero survivors: every row is Hidden by the code requirement alone,
+  // so the run completes directly with no evaluation job or batch. ----
+  const noSurvivorsRole = await insertChecklistRoleFixture(
+    owner,
+    input,
+    checklistNoSurvivorsSpec,
+  );
+  await resetCrustTokenRateGate(owner);
+  const noSurvivorsRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    noSurvivorsRole,
+  );
+  const noSurvivorsSearched = await runScanWorkerOnce(
+    worker,
+    new FakeSourcingRunSearch(
+      Object.freeze({
+        kind: "accepted" as const,
+        profiles: checklistJudgementProfiles,
+      }),
+      1500,
+    ),
+    noSurvivorsRequested.envelope,
+  );
+  if (noSurvivorsSearched.error !== undefined) fail();
+
+  const noSurvivorsSettled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [noSurvivorsRequested.run.runId],
+  );
+  if (noSurvivorsSettled.rows[0]?.status !== "completed") fail();
+
+  const noSurvivorsCoverage = await owner.query<{
+    awaiting_count: number;
+    batch_count: number;
+    job_count: number;
+  }>(
+    `select
+       (select pg_catalog.count(*) from app.sourcing_run_results rr
+          where rr.sourcing_run_id = $1::uuid
+            and rr.eligibility = 'awaiting_judgement')::integer as awaiting_count,
+       (select pg_catalog.count(*) from app.job_runs jr
+          where jr.job_type = 'evaluate-sourcing-run-v1'
+            and jr.idempotency_key = $1::text)::integer as job_count,
+       (select pg_catalog.count(*) from app.sourcing_judgement_batches sjb
+          join app.job_runs jr on jr.id = sjb.evaluation_job_id
+          where jr.idempotency_key = $1::text)::integer as batch_count`,
+    [noSurvivorsRequested.run.runId],
+  );
+  if (
+    noSurvivorsCoverage.rows[0]?.awaiting_count !== 0 ||
+    noSurvivorsCoverage.rows[0]?.job_count !== 0 ||
+    noSurvivorsCoverage.rows[0]?.batch_count !== 0
+  ) {
+    fail();
+  }
+
+  // ---- A tuning edit on a completed judgement version's newest run
+  // requests a rescore, which re-judges every code survivor from scratch --
+  // spending a fresh judge call rather than replaying the happy-path run's
+  // verdicts above. ----
+  const tuning = await saveSourcingChecklistTuning(web, {
+    actorAuthUserId: input.authUserId,
+    actorMemberId: input.memberId,
+    correlationId: randomUUID(),
+    edit: Object.freeze({
+      kind: "preference_weight" as const,
+      criterionKey: "signal|tenure_stability",
+      weight: "high" as const,
+    }),
+    expectedCurrentVersionId: bandsRole.strategyVersionId,
+    expectedLockVersion: null,
+    idempotencyKey: randomUUID(),
+    roleId: bandsRole.roleId,
+  });
+  if (
+    !tuning.ok ||
+    tuning.rescoreJobId === null ||
+    tuning.rescoreRunId === null
+  ) {
+    fail();
+  }
+  const rescoreJobId = tuning.rescoreJobId;
+  const rescoreRunId = tuning.rescoreRunId;
+
+  const rescorePublisher = new RecordingEventPublisher();
+  const rescoreDispatched = await scanGenericDispatcher(
+    worker,
+    rescorePublisher,
+  );
+  if (rescoreDispatched.error !== undefined) fail();
+  const rescorePublication = rescorePublisher.published.find(
+    (event) =>
+      isRecord(event.envelope) && event.envelope.recordId === rescoreJobId,
+  );
+  if (rescorePublication === undefined) fail();
+  const rescored = await runRescoreWorkerOnce(
+    worker,
+    rescorePublication.envelope,
+  );
+  if (rescored.error !== undefined) fail();
+
+  const rescoreEvaluating = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [rescoreRunId],
+  );
+  if (rescoreEvaluating.rows[0]?.status !== "evaluating") fail();
+
+  const rescoreEvaluationEnvelope = await dispatchEvaluationForRun(
+    owner,
+    worker,
+    rescoreRunId,
+  );
+  // Deliberately the inverse of `bandsJudge`'s verdicts above (Jane now
+  // "met", Alex now "not", Dana now "met") -- if the rescore merely replayed the original
+  // run's evaluation instead of spending a fresh judge call, these bands
+  // would come back unchanged.
+  const rescoreJudge = new FakeSourcingProfileJudge("succeeded", (ref) =>
+    ref === "p2" ? "not" : "met",
+  );
+  const rescoreEvaluated = await runEvaluationWorkerOnce(
+    worker,
+    rescoreJudge,
+    rescoreEvaluationEnvelope,
+  );
+  if (rescoreEvaluated.error !== undefined) fail();
+  if (rescoreJudge.requests.length !== 1) fail();
+
+  const rescoreSettled = await owner.query<{ status: string }>(
+    `select status from app.sourcing_runs where id = $1::uuid`,
+    [rescoreRunId],
+  );
+  if (rescoreSettled.rows[0]?.status !== "completed") fail();
+
+  const rescoreResults = await owner.query<{
+    band: string | null;
+    provider_rank: number;
+  }>(
+    `select provider_rank, band from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid
+     order by provider_rank asc`,
+    [rescoreRunId],
+  );
+  const rescoreByProviderRank = new Map(
+    rescoreResults.rows.map((row) => [row.provider_rank, row]),
+  );
+  if (
+    rescoreByProviderRank.get(1)?.band !== "match" ||
+    rescoreByProviderRank.get(2)?.band !== "hidden" ||
+    rescoreByProviderRank.get(3)?.band !== "hidden" ||
+    rescoreByProviderRank.get(4)?.band !== "match"
+  ) {
+    fail();
+  }
+
+  await removeChecklistRoleFixture(owner, bandsRole);
+  await removeChecklistRoleFixture(owner, failedRole);
+  await removeChecklistRoleFixture(owner, noSurvivorsRole);
+}
+
+// ---------------------------------------------------------------------------
+// S3 (PRO-302): `employer_definition` wired through the real scan worker and
+// the real `company_facts`/`company_headcount_history` doors, against an
+// injected fake provider -- never a real Crustdata call.
+// ---------------------------------------------------------------------------
+
+/** Jane Doe's own two employers (`sourcing-run-fakes.ts`): current at "Ramp"
+ * since 2022-01-01, so a `while_there` definition's growth needs history
+ * anchored near that start date and near today; past at "Stripe" (2019-01 to
+ * 2021-12). The `any`-quantifier requirement below only needs Ramp to reach
+ * closeness 1, but `collectEmployerCompanyIds` fetches every employer on the
+ * profile regardless of which one a requirement names, so Stripe needs its
+ * own registered snapshot and history too -- otherwise it would never gain a
+ * cached row and would be re-fetched (breaking the "second run makes zero
+ * calls" proof) rather than genuinely caching. */
+const companyFactsCompanyId = 5_001_001;
+const companyFactsPastCompanyId = 5_001_002;
+
+const companyFactsDefinition = Object.freeze({
+  id: "high-growth",
+  kind: "company_class" as const,
+  name: "High-growth",
+  predicate: Object.freeze({
+    foundedAfter: null,
+    measured: "while_there" as const,
+    minHeadcountGrowthPctPerYear: 10,
+    minTotalRaisedUsd: 0,
+    notAcquired: false,
+    notPublic: false,
+  }),
+});
+
+const companyFactsSpec = Object.freeze({
+  kind: "checklist",
+  schemaVersion: 1,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable",
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "worked-high-growth",
+      label: "Worked at a high-growth company",
+      rule: Object.freeze({
+        kind: "employer_definition",
+        quantifier: "any",
+        definitionId: "high-growth",
+      }),
+      allowance: Object.freeze({ min: 10, max: null }),
+      origin: "member",
+    }),
+  ]),
+  definitions: Object.freeze([companyFactsDefinition]),
+  notes: Object.freeze({ assumptions: [], answers: [] }),
+});
+
+/** In-memory `CompanyFactsProviderPort`: never touches the network. Counts
+ * calls so `exerciseCompanyFacts` can prove a second run over the same
+ * employer spends zero further company-facts calls. */
+class FakeCompanyFactsProvider implements CompanyFactsProviderPort {
+  public enrichCalls = 0;
+  public searchByIdsCalls = 0;
+
+  constructor(
+    private readonly snapshots: ReadonlyMap<number, CompanySnapshotWrite>,
+    private readonly histories: ReadonlyMap<number, CompanyHistoryWrite>,
+  ) {}
+
+  async enrich(companyIds: readonly number[]) {
+    this.enrichCalls += 1;
+    const results = companyIds
+      .map((id) => this.histories.get(id))
+      .filter((value): value is CompanyHistoryWrite => value !== undefined);
+    return Object.freeze({
+      creditsUsedMilli: results.length * 2_000,
+      results: Object.freeze(results),
+    });
+  }
+
+  async searchByIds(companyIds: readonly number[]) {
+    this.searchByIdsCalls += 1;
+    const results = companyIds
+      .map((id) => this.snapshots.get(id))
+      .filter((value): value is CompanySnapshotWrite => value !== undefined);
+    return Object.freeze({
+      creditsUsedMilli: results.length * 30,
+      results: Object.freeze(results),
+    });
+  }
+}
+
+function companyFactsPorts(
+  worker: Database,
+  provider: CompanyFactsProviderPort,
+): SourcingRunScanCompanyFactsPorts {
+  return Object.freeze({
+    clock: Object.freeze({
+      now: () => new Date(),
+      sleep: async () => undefined,
+    }),
+    provider,
+    store: Object.freeze({
+      admitCompanyFactFetch: (
+        ...arguments_: Parameters<Database["admitCompanyFactFetch"]>
+      ) => worker.admitCompanyFactFetch(...arguments_),
+      loadCompanyFacts: (
+        ...arguments_: Parameters<Database["loadCompanyFacts"]>
+      ) => worker.loadCompanyFacts(...arguments_),
+      recordHistory: (...arguments_: Parameters<Database["recordHistory"]>) =>
+        worker.recordHistory(...arguments_),
+      recordSnapshots: (
+        ...arguments_: Parameters<Database["recordSnapshots"]>
+      ) => worker.recordSnapshots(...arguments_),
+      reserveHistory: (...arguments_: Parameters<Database["reserveHistory"]>) =>
+        worker.reserveHistory(...arguments_),
+      reserveSnapshots: (
+        ...arguments_: Parameters<Database["reserveSnapshots"]>
+      ) => worker.reserveSnapshots(...arguments_),
+    }),
+  });
+}
+
+async function insertCompanyFactsRoleFixture(
+  owner: Client,
+  input: RunFixture,
+  roleTitle: string,
+): Promise<RunFixture> {
+  const roleId = randomUUID();
+  const roleBrainId = randomUUID();
+  const roleBrainVersionId = randomUUID();
+  const strategyId = randomUUID();
+  const strategyVersionId = randomUUID();
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.roles (
+         id, company_id, title, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, $3::text, 'active', 'UTC', $4::uuid
+       )`,
+      [roleId, input.companyId, roleTitle, input.memberId],
+    );
+    await owner.query(
+      `insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)`,
+      [roleBrainId, roleId],
+    );
+    await owner.query(
+      `insert into app.role_brain_versions (
+         id, role_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', 1, 'synthetic-company-facts-checksum',
+         pg_catalog.jsonb_build_object(
+           'must_have', 'covered', 'nice_to_have', 'not_covered',
+           'anti_pattern', 'not_covered', 'target_company', 'not_covered',
+           'target_background', 'not_covered', 'salary_band', 'not_covered',
+           'location_rule', 'not_covered', 'seniority', 'not_covered',
+           'selling_point', 'not_covered'
+         ), $3::uuid
+       )`,
+      [roleBrainVersionId, roleBrainId, input.memberId],
+    );
+    await owner.query(
+      `update app.role_brains
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [roleBrainVersionId, roleBrainId],
+    );
+    await owner.query(
+      `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+      [strategyId, roleId],
+    );
+    await owner.query(
+      `insert into app.strategy_versions (
+         id, strategy_id, version_number, source, role_brain_version_id,
+         filters_json, filters_display_text, criteria_display_text,
+         change_reason, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', $3::uuid, $4::jsonb,
+         'Title includes Founding Account Executive',
+         'Requirements: worked at a high-growth company',
+         'Synthetic S3 company-facts integration fixture.', $5::uuid
+       )`,
+      [
+        strategyVersionId,
+        strategyId,
+        roleBrainVersionId,
+        JSON.stringify(companyFactsSpec),
+        input.memberId,
+      ],
+    );
+    await owner.query(
+      `update app.strategies
+       set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+       where id = $2::uuid`,
+      [strategyVersionId, strategyId],
+    );
+    await owner.query(
+      `insert into app.strategy_approvals (
+         id, strategy_version_id, approved_by_member_id, approved_at
+       ) values (
+         pg_catalog.gen_random_uuid(), $1::uuid, $2::uuid, pg_catalog.transaction_timestamp()
+       )`,
+      [strategyVersionId, input.memberId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+  return Object.freeze({
+    authUserId: input.authUserId,
+    companyId: input.companyId,
+    memberId: input.memberId,
+    roleBrainId,
+    roleBrainVersionId,
+    roleId,
+    strategyId,
+    strategyVersionId,
+  });
+}
+
+/**
+ * S5a (PRO-303). A checklist scan that stops on one of the three
+ * continuation-eligible reasons (here, `credit_cap`) while its cursor still
+ * reports `more_available` can be continued: the child run carries the
+ * parent's own rows forward (same `candidacy_id`, a fresh
+ * `carried_from_result_id`) before resuming the provider from the inherited
+ * cursor, and a person the provider returns again in the child's own page
+ * is skipped by the existing same-run duplicate rule rather than duplicated.
+ */
+/**
+ * A full parent page: `claim_sourcing_run_page` reads a short page as
+ * `pool_exhausted` before it ever checks the credit cap, so the parent only
+ * stops `credit_cap` (with its cursor still `more_available`) when its first
+ * page returns the whole `page_size` of 100. Jane leads; the 99 fillers are
+ * Sam Rivera clones under their own identities, banding Hidden against the
+ * checklist spec and opening no Candidacy.
+ */
+function fullContinuationParentPage(): readonly unknown[] {
+  const [jane, sam] = sourcingRunFakeAcceptedProfiles;
+  if (!isRecord(sam) || !isRecord(sam.social_handles)) fail();
+  const fillers = Array.from({ length: 99 }, (_, index) =>
+    Object.freeze({
+      ...sam,
+      social_handles: Object.freeze({
+        professional_network_identifier: Object.freeze({
+          profile_url: `https://www.linkedin.com/in/continuation-filler-${index + 1}`,
+        }),
+      }),
+    }),
+  );
+  return Object.freeze([jane, ...fillers]);
+}
+
+async function exerciseContinuation(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  const role = await insertChecklistRoleFixture(owner, input);
+
+  // `requestedMatchCount` must be a member of the closed 25/50/100/200 set,
+  // far more than this scenario's one or two matching profiles could ever
+  // reach -- a tight `creditCapMilli` (a page's own conservative estimate,
+  // page_size x 30 = 3,000 milli-credits at the default page_size 100) is
+  // what actually stops the parent after page one instead, with the fake
+  // page's own reported cursor still `more_available`.
+  await resetCrustTokenRateGate(owner);
+  const parentRequested = await requestAndDispatchChecklist(web, worker, role, {
+    creditCapMilli: 3000,
+    requestedMatchCount: 25,
+  });
+  const search = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "paged" as const,
+      pages: Object.freeze([
+        Object.freeze({
+          creditsUsedMilli: 1500,
+          nextCursor: "continuation-cursor",
+          profiles: fullContinuationParentPage(),
+          totalCount: null,
+        }),
+      ]),
+    }),
+  );
+  const parentSearched = await runScanWorkerOnce(
+    worker,
+    search,
+    parentRequested.envelope,
+  );
+  if (parentSearched.error !== undefined) fail();
+
+  const parentRun = await owner.query<{
+    status: string;
+    stop_reason: string | null;
+  }>(`select status, stop_reason from app.sourcing_runs where id = $1::uuid`, [
+    parentRequested.run.runId,
+  ]);
+  if (
+    parentRun.rows[0]?.status !== "completed" ||
+    parentRun.rows[0].stop_reason !== "credit_cap"
+  ) {
+    fail();
+  }
+
+  const parentResults = await owner.query<{
+    candidacy_id: string | null;
+    id: string;
+  }>(
+    `select id, candidacy_id from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid order by provider_rank asc limit 1`,
+    [parentRequested.run.runId],
+  );
+  const parentResultRow = parentResults.rows[0];
+  if (parentResultRow === undefined || parentResultRow.candidacy_id === null) {
+    fail();
+  }
+
+  await resetCrustTokenRateGate(owner);
+  const continuationRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    role,
+    { parentRunId: parentRequested.run.runId, requestedMatchCount: 25 },
+  );
+  search.setScenario(
+    Object.freeze({
+      kind: "paged" as const,
+      pages: Object.freeze([
+        Object.freeze({
+          creditsUsedMilli: 1500,
+          nextCursor: null,
+          // Jane Doe again (must be skipped, not duplicated) plus one
+          // genuinely new, eligible (Near-miss) person -- Sam Rivera bands
+          // Hidden against this spec (wrong employer) and so opens no
+          // Candidacy, which would not prove a fresh row was actually added.
+          profiles: Object.freeze([
+            sourcingRunFakeAcceptedProfiles[0],
+            checklistThirdProfile,
+          ]),
+          totalCount: null,
+        }),
+      ]),
+    }),
+  );
+  const continuationSearched = await runScanWorkerOnce(
+    worker,
+    search,
+    continuationRequested.envelope,
+  );
+  if (continuationSearched.error !== undefined) fail();
+
+  // The continuation's own first (and, here, only) request must carry the
+  // parent's own stored cursor, not start over.
+  const continuationFirstRequest = search.requests.at(-1);
+  if (continuationFirstRequest?.cursor !== "continuation-cursor") fail();
+
+  const continuationRun = await owner.query<{
+    lineage_kind: string | null;
+    parent_run_id: string | null;
+    status: string;
+  }>(
+    `select status, lineage_kind, parent_run_id from app.sourcing_runs
+     where id = $1::uuid`,
+    [continuationRequested.run.runId],
+  );
+  if (
+    continuationRun.rows[0]?.status !== "completed" ||
+    continuationRun.rows[0].lineage_kind !== "continuation" ||
+    continuationRun.rows[0].parent_run_id !== parentRequested.run.runId
+  ) {
+    fail();
+  }
+
+  const continuationResults = await owner.query<{
+    candidacy_id: string | null;
+    carried_from_result_id: string | null;
+    person_id: string;
+  }>(
+    `select person_id, candidacy_id, carried_from_result_id
+     from app.sourcing_run_results where sourcing_run_id = $1::uuid`,
+    [continuationRequested.run.runId],
+  );
+  // Every carried parent row (Jane and the 99 Hidden fillers) plus exactly
+  // one freshly scanned row -- Jane's own repeated appearance on the
+  // continuation's own page must not create a second row.
+  if (continuationResults.rows.length !== 101) fail();
+  if (
+    continuationResults.rows.filter(
+      (row) => row.carried_from_result_id === null,
+    ).length !== 1
+  ) {
+    fail();
+  }
+  const carriedRow = continuationResults.rows.find(
+    (row) => row.carried_from_result_id === parentResultRow.id,
+  );
+  if (
+    carriedRow?.carried_from_result_id !== parentResultRow.id ||
+    carriedRow.candidacy_id !== parentResultRow.candidacy_id
+  ) {
+    fail();
+  }
+  const freshRow = continuationResults.rows.find(
+    (row) => row.carried_from_result_id === null,
+  );
+  if (freshRow === undefined || freshRow.candidacy_id === null) fail();
+}
+
+/**
+ * S5a (PRO-303). A tuning edit through the real `saveSourcingChecklistTuning`
+ * use case requests a rescore of the Role's newest completed checklist run:
+ * the worker re-checks every carried row from its stored profile snapshot
+ * and the S3 company-facts cache, at zero provider cost, preserving an
+ * existing decision and re-admitting a person the loosened requirement now
+ * passes.
+ */
+async function exerciseChecklistRescore(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  // Jane's current Ramp stint started 2022-01-01 (the shared fixture,
+  // `sourcingRunFakeAcceptedProfiles[0]`); her tenure only grows from here,
+  // so a threshold set six months past her tenure right now stays a stable,
+  // comfortably-failing bar for years -- no calendar-drift risk the way a
+  // borderline threshold would carry.
+  const janeStart = new Date("2022-01-01T00:00:00.000Z");
+  const now = new Date(today);
+  const janeTenureMonths =
+    (now.getUTCFullYear() - janeStart.getUTCFullYear()) * 12 +
+    (now.getUTCMonth() - janeStart.getUTCMonth());
+  const tenureRequirementMin = janeTenureMonths + 6;
+
+  const rescoreSpec = Object.freeze({
+    ...checklistSpec,
+    requirements: Object.freeze([
+      Object.freeze({
+        allowance: Object.freeze({ max: null, min: 1 }),
+        id: "role-tenure",
+        label: "Long current-role tenure",
+        origin: "member" as const,
+        rule: Object.freeze({
+          kind: "role_tenure_months" as const,
+          max: null,
+          min: tenureRequirementMin,
+        }),
+      }),
+    ]),
+  });
+
+  const role = await insertChecklistRoleFixture(owner, input, rescoreSpec);
+
+  await resetCrustTokenRateGate(owner);
+  const requested = await requestAndDispatchChecklist(web, worker, role, {
+    requestedMatchCount: 25,
+  });
+  const search = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "accepted" as const,
+      profiles: Object.freeze([sourcingRunFakeAcceptedProfiles[0]]),
+    }),
+    1500,
+  );
+  const searched = await runScanWorkerOnce(worker, search, requested.envelope);
+  if (searched.error !== undefined) fail();
+
+  const settled = await owner.query<{ band: string | null; status: string }>(
+    `select run_row.status,
+       (select band from app.sourcing_run_results result_row
+         where result_row.sourcing_run_id = run_row.id
+         order by result_row.provider_rank asc limit 1) as band
+     from app.sourcing_runs run_row where run_row.id = $1::uuid`,
+    [requested.run.runId],
+  );
+  if (
+    settled.rows[0]?.status !== "completed" ||
+    settled.rows[0].band !== "hidden"
+  ) {
+    fail();
+  }
+
+  const parentResult = await owner.query<{
+    candidacy_id: string | null;
+    id: string;
+  }>(
+    `select id, candidacy_id from app.sourcing_run_results
+     where sourcing_run_id = $1::uuid order by provider_rank asc limit 1`,
+    [requested.run.runId],
+  );
+  const parentResultRow = parentResult.rows[0];
+  if (parentResultRow === undefined) fail();
+
+  // A Hidden row opens no Candidacy, so there is no decision to mark on it
+  // yet; the plan's own "preserved decisions" claim is proven on a Match/
+  // Near-miss row instead -- there is none here to decide on before the
+  // tuning edit, so this scenario proves re-admission, and
+  // `exerciseChecklist`'s own review-command coverage already proves a
+  // decision's own persistence, which this slice never touches.
+
+  const workspace = await loadSourcingWorkspace(
+    web,
+    { actorAuthUserId: role.authUserId, actorMemberId: role.memberId },
+    role.roleId,
+  );
+  if (!workspace.ok || workspace.snapshot.currentVersion === null) fail();
+  const currentVersion = workspace.snapshot.currentVersion;
+
+  const tuned = await saveSourcingChecklistTuning(web, {
+    actorAuthUserId: role.authUserId,
+    actorMemberId: role.memberId,
+    correlationId: randomUUID(),
+    edit: Object.freeze({
+      kind: "allowance" as const,
+      max: null,
+      min: 20,
+      requirementId: "role-tenure",
+    }),
+    expectedCurrentVersionId: currentVersion.id,
+    expectedLockVersion: workspace.snapshot.lockVersion,
+    idempotencyKey: randomUUID(),
+    roleId: role.roleId,
+  });
+  if (!tuned.ok || tuned.rescoreRunId === null || tuned.rescoreJobId === null) {
+    fail();
+  }
+
+  const publisher = new RecordingEventPublisher();
+  const dispatched = await scanGenericDispatcher(worker, publisher);
+  if (dispatched.error !== undefined) fail();
+  const publication = publisher.published.find(
+    (event) =>
+      isRecord(event.envelope) &&
+      event.envelope.recordId === tuned.rescoreJobId,
+  );
+  if (publication === undefined) fail();
+
+  const rescored = await runRescoreWorkerOnce(worker, publication.envelope);
+  if (rescored.error !== undefined) fail();
+
+  // Zero provider calls: the whole point of a rescore.
+  if (search.requests.length !== 1) fail();
+
+  const rescoreRun = await owner.query<{
+    credits_used_milli: string | null;
+    status: string;
+  }>(
+    `select status, credits_used_milli from app.sourcing_runs where id = $1::uuid`,
+    [tuned.rescoreRunId],
+  );
+  if (
+    rescoreRun.rows[0]?.status !== "completed" ||
+    Number(rescoreRun.rows[0].credits_used_milli ?? 0) !== 0
+  ) {
+    fail();
+  }
+
+  const rescoreResult = await owner.query<{
+    band: string | null;
+    candidacy_id: string | null;
+    carried_from_result_id: string | null;
+  }>(
+    `select band, candidacy_id, carried_from_result_id
+     from app.sourcing_run_results where sourcing_run_id = $1::uuid`,
+    [tuned.rescoreRunId],
+  );
+  const rescoreRow = rescoreResult.rows[0];
+  if (
+    rescoreResult.rows.length !== 1 ||
+    rescoreRow?.carried_from_result_id !== parentResultRow.id ||
+    rescoreRow.band !== "near_miss" ||
+    rescoreRow.candidacy_id === null
+  ) {
+    fail();
+  }
+}
+
+/**
+ * History may spend only what is left after reserving the people-search price
+ * of every further page the run could still claim (S7, PRO-306). At the
+ * default 30-credit cap page one keeps about 1.5 credits of that surplus, less
+ * than one history lookup, so this scenario -- which exists to prove a history
+ * fetch and its cache hit -- runs with enough headroom for its two employers.
+ */
+const companyFactsScenarioCreditCapMilli = 60_000;
+
+/**
+ * Proves S3's real wiring end to end: `execute-sourcing-scan-v1` fetches and
+ * caches company facts through the real `app.company_facts`/
+ * `app.company_headcount_history` doors against an injected fake provider,
+ * bands Jane Doe (current at "Ramp" since 2022-01-01) Match with
+ * `while_there` evidence, and spends company credits recorded on the run.
+ * A second run over a fresh Role -- same employer, same global cache --
+ * proves the cache: zero further provider calls.
+ *
+ * Resets the shared account-wide `app.crust_token_rate_gate` singleton
+ * before each of its two scans (mirroring `removeFixture`'s own end-of-file
+ * reset of the same row, required for exactly this reason by
+ * `verify-enrichment-integration.ts`'s and `verify-outreach-production-
+ * journey.ts`'s own exclusivity proofs). `claim_sourcing_run_page` admits
+ * the shared `'search'` endpoint at 30 rpm on every claim -- the same
+ * endpoint `exerciseChecklist`'s own scan just admitted -- so an unreset gate
+ * can make this scenario's very next claim land inside that spacing window
+ * and answer `waiting`. `execute-sourcing-scan-v1`'s existing retry loop
+ * would otherwise `step.sleepUntil` that wait, which `InngestTestEngine`
+ * cannot resolve (documented in `docs/plans/smart-sourcing-search.md`'s S2
+ * evidence row for the same reason its own retry tests call the exported
+ * helper directly instead), hanging this check indefinitely rather than
+ * failing loudly.
+ */
+async function exerciseCompanyFacts(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  input: RunFixture,
+): Promise<void> {
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
+  const snapshots = new Map<number, CompanySnapshotWrite>([
+    [
+      companyFactsCompanyId,
+      Object.freeze({
+        acquisitionStatus: null,
+        growthPctTwelveMonthToday: null,
+        ipoOn: null,
+        providerCompanyId: companyFactsCompanyId,
+        totalInvestmentUsd: null,
+        yearFounded: null,
+      }),
+    ],
+    [
+      companyFactsPastCompanyId,
+      Object.freeze({
+        acquisitionStatus: null,
+        growthPctTwelveMonthToday: null,
+        ipoOn: null,
+        providerCompanyId: companyFactsPastCompanyId,
+        totalInvestmentUsd: null,
+        yearFounded: null,
+      }),
+    ],
+  ]);
+  // 50 -> 5000 headcount between the stint's 2022-01-01 start and today
+  // comfortably clears the definition's 10%/yr floor across any span this
+  // fixture will ever run over (even 20 years is ~26%/yr), so the assertion
+  // below never depends on the exact date this check happens to run. Stripe
+  // (the past employer) gets an empty but present history: this definition's
+  // categorical checks are all disabled, so both employers would otherwise
+  // need a history fetch, and an empty response still records
+  // `history_status = 'complete'` -- exactly what proves the second run's
+  // cache hit, since an unregistered company would stay `reserve` forever.
+  const histories = new Map<number, CompanyHistoryWrite>([
+    [
+      companyFactsCompanyId,
+      Object.freeze({
+        history: Object.freeze([
+          Object.freeze({ headcount: 50, observedOn: "2022-01-10" }),
+          Object.freeze({ headcount: 5_000, observedOn: todayIso }),
+        ]),
+        providerCompanyId: companyFactsCompanyId,
+        rounds: Object.freeze([]),
+      }),
+    ],
+    [
+      companyFactsPastCompanyId,
+      Object.freeze({
+        history: Object.freeze([]),
+        providerCompanyId: companyFactsPastCompanyId,
+        rounds: Object.freeze([]),
+      }),
+    ],
+  ]);
+  const provider = new FakeCompanyFactsProvider(snapshots, histories);
+  const search = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "accepted" as const,
+      profiles: Object.freeze([sourcingRunFakeAcceptedProfiles[0]]),
+    }),
+    1500,
+  );
+
+  const firstRole = await insertCompanyFactsRoleFixture(
+    owner,
+    input,
+    "Synthetic Company Facts Role 1",
+  );
+  const firstRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    firstRole,
+    { creditCapMilli: companyFactsScenarioCreditCapMilli },
+  );
+  await resetCrustTokenRateGate(owner);
+  const firstSearched = await runScanWorkerOnce(
+    worker,
+    search,
+    firstRequested.envelope,
+    companyFactsPorts(worker, provider),
+  );
+  if (firstSearched.error !== undefined) fail();
+  if (provider.searchByIdsCalls !== 1 || provider.enrichCalls !== 1) fail();
+
+  const firstRun = await owner.query<{
+    company_credits_used_milli: string;
+    status: string;
+  }>(
+    `select status, company_credits_used_milli::text as company_credits_used_milli
+     from app.sourcing_runs where id = $1::uuid`,
+    [firstRequested.run.runId],
+  );
+  if (
+    firstRun.rows[0]?.status !== "completed" ||
+    Number(firstRun.rows[0]?.company_credits_used_milli ?? "0") <= 0
+  ) {
+    fail();
+  }
+
+  const firstResult = await owner.query<{
+    band: string | null;
+    checklist_evidence_json: {
+      requirements: readonly {
+        evidence: {
+          definitionId: string | null;
+          growthMeasured: string | null;
+          growthPctPerYear: number | null;
+        };
+        status: string;
+      }[];
+      schemaVersion: number;
+    };
+  }>(
+    `select rr.band, ce.checklist_evidence_json
+     from app.sourcing_run_results rr
+     join app.candidate_evaluations ce on ce.sourcing_run_result_id = rr.id
+     where rr.sourcing_run_id = $1::uuid and rr.provider_rank = 1`,
+    [firstRequested.run.runId],
+  );
+  const firstRequirement =
+    firstResult.rows[0]?.checklist_evidence_json.requirements[0];
+  if (
+    firstResult.rows[0]?.band !== "match" ||
+    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 3 ||
+    firstRequirement?.status !== "pass" ||
+    firstRequirement.evidence.definitionId !== "high-growth" ||
+    firstRequirement.evidence.growthMeasured !== "while_there" ||
+    (firstRequirement.evidence.growthPctPerYear ?? 0) <= 10
+  ) {
+    fail();
+  }
+
+  const cachedSnapshot = await owner.query<{ count: string }>(
+    `select count(*)::text as count from app.company_facts
+     where provider_company_id = $1::bigint and snapshot_observed_at is not null`,
+    [companyFactsCompanyId],
+  );
+  if (cachedSnapshot.rows[0]?.count !== "1") fail();
+
+  // A second run over the same employer, on a fresh Role (so persistence
+  // does not read the first run's Candidacy as a duplicate), spends zero
+  // further company-facts provider calls -- the cache `ensureCompanyFacts`
+  // and the door-level 30-day/permanent-history freshness rules exist for.
+  const secondRole = await insertCompanyFactsRoleFixture(
+    owner,
+    input,
+    "Synthetic Company Facts Role 2",
+  );
+  const secondSearch = new FakeSourcingRunSearch(
+    Object.freeze({
+      kind: "accepted" as const,
+      profiles: Object.freeze([sourcingRunFakeAcceptedProfiles[0]]),
+    }),
+    1500,
+  );
+  const secondRequested = await requestAndDispatchChecklist(
+    web,
+    worker,
+    secondRole,
+    { creditCapMilli: companyFactsScenarioCreditCapMilli },
+  );
+  await resetCrustTokenRateGate(owner);
+  const secondSearched = await runScanWorkerOnce(
+    worker,
+    secondSearch,
+    secondRequested.envelope,
+    companyFactsPorts(worker, provider),
+  );
+  if (secondSearched.error !== undefined) fail();
+  if (provider.searchByIdsCalls !== 1 || provider.enrichCalls !== 1) fail();
+
+  await removeChecklistRoleFixture(owner, secondRole);
+  await removeChecklistRoleFixture(owner, firstRole);
+}
+
 async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
   await owner.query("begin");
   try {
@@ -1062,6 +2933,7 @@ async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
          select id from app.people where current_headline is not null
            and (
              current_company_name = 'Ramp' or current_company_name = 'Notion'
+             or current_company_name = 'Acme Corp'
            )
        )`,
     );
@@ -1070,12 +2942,14 @@ async function removeFixture(owner: Client, input: RunFixture): Promise<void> {
          select id from app.people where current_headline is not null
            and (
              current_company_name = 'Ramp' or current_company_name = 'Notion'
+             or current_company_name = 'Acme Corp'
            )
        )`,
     );
     await owner.query(
       `delete from app.people where current_headline is not null
-         and (current_company_name = 'Ramp' or current_company_name = 'Notion')`,
+         and (current_company_name = 'Ramp' or current_company_name = 'Notion'
+             or current_company_name = 'Acme Corp')`,
     );
     // The shared global Crust connection persist_sourcing_run_chunk creates
     // (or reuses) on demand: other integration checks -- provider-reconcile-
@@ -1206,6 +3080,16 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await exercise(owner, web, worker, input);
     stage = "exercise";
     await exerciseJudgement(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseChecklist(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseChecklistJudgement(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseContinuation(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseChecklistRescore(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseCompanyFacts(owner, web, worker, input);
   } catch (caught) {
     reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;

@@ -35,6 +35,15 @@ const WEIGHT_BADGE_VARIANT = {
 // what made every dynamic key below "excessively deep" to instantiate.
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
 
+/**
+ * Renders a search-pool chip's label from plain field/value data through
+ * `t()`. Duplicated identically in `sourcing-checklist.tsx` (S1, PRO-300)
+ * rather than shared: `catalog-usage.test.ts` resolves a dynamic
+ * `t(\`...${x}\`)` key only within the same source file as the
+ * `useTranslations` call that produced `t`, so splitting this into a
+ * third, `t`-as-prop module would make every `strategy.fields.*` /
+ * `strategy.chipFormat.*` key it reaches look orphaned.
+ */
 function chipLabel(t: Translate, chip: SourcingChipView): string {
   switch (chip.format) {
     case "value":
@@ -75,59 +84,6 @@ function chipLabel(t: Translate, chip: SourcingChipView): string {
     case "flag":
       return t(`strategy.fields.${chip.field}`);
   }
-}
-
-/** F7 (PRO-257). A signal criterion's stored `values`/`companyIds`/`min`/
- * `max`, rendered beside its name so the Ranking tab names the parameters
- * the scorer will read rather than just the signal. Null when the
- * criterion carries none -- `needsDetails` is what the caller shows
- * instead. */
-function criterionParamsText(
-  t: Translate,
-  criterion: SourcingRankingCriterionView,
-): string | null {
-  if (criterion.values !== null && criterion.values.length > 0) {
-    return t("strategy.rankingParamsValues", {
-      values: criterion.values.join(", "),
-    });
-  }
-  if (criterion.min !== null || criterion.max !== null) {
-    if (criterion.min !== null && criterion.max !== null) {
-      return t("strategy.rankingExperienceBoth", {
-        max: criterion.max,
-        min: criterion.min,
-      });
-    }
-    return criterion.min !== null
-      ? t("strategy.rankingExperienceMinOnly", { min: criterion.min })
-      : t("strategy.rankingExperienceMaxOnly", { max: criterion.max ?? 0 });
-  }
-  return null;
-}
-
-function actionFeedback(
-  t: Translate,
-  state: SourcingActionState,
-): Readonly<{ text: string; variant: "destructive" | "success" }> | null {
-  if (state.status === "idle") return null;
-  if (state.status === "success") {
-    return Object.freeze({
-      text: t("actionFeedback.saved", { number: state.versionNumber }),
-      variant: "success" as const,
-    });
-  }
-  const key = {
-    conflict: "actionFeedback.conflict",
-    "invalid-request": "actionFeedback.invalidRequest",
-    "not-found": "actionFeedback.notFound",
-    "role-brain-not-approved": "actionFeedback.roleBrainNotApproved",
-    "role-locked": "actionFeedback.roleLocked",
-    unavailable: "actionFeedback.unavailable",
-  } as const satisfies Record<SourcingActionErrorCode, string>;
-  return Object.freeze({
-    text: t(key[state.code]),
-    variant: "destructive" as const,
-  });
 }
 
 function FilterChip({
@@ -188,6 +144,60 @@ function FilterChip({
       ) : null}
     </li>
   );
+}
+
+/** F7 (PRO-257). A signal criterion's stored `values`/`companyIds`/`min`/
+ * `max`, rendered beside its name so the Ranking tab names the parameters
+ * the scorer will read rather than just the signal. Null when the
+ * criterion carries none -- `needsDetails` is what the caller shows
+ * instead. */
+function criterionParamsText(
+  t: Translate,
+  criterion: SourcingRankingCriterionView,
+): string | null {
+  if (criterion.values !== null && criterion.values.length > 0) {
+    return t("strategy.rankingParamsValues", {
+      values: criterion.values.join(", "),
+    });
+  }
+  if (criterion.min !== null || criterion.max !== null) {
+    if (criterion.min !== null && criterion.max !== null) {
+      return t("strategy.rankingExperienceBoth", {
+        max: criterion.max,
+        min: criterion.min,
+      });
+    }
+    return criterion.min !== null
+      ? t("strategy.rankingExperienceMinOnly", { min: criterion.min })
+      : t("strategy.rankingExperienceMaxOnly", { max: criterion.max ?? 0 });
+  }
+  return null;
+}
+
+function actionFeedback(
+  t: Translate,
+  state: SourcingActionState,
+): Readonly<{ text: string; variant: "destructive" | "success" }> | null {
+  if (state.status === "idle") return null;
+  if (state.status === "success") {
+    return Object.freeze({
+      text: t("actionFeedback.saved", { number: state.versionNumber }),
+      variant: "success" as const,
+    });
+  }
+  const key = {
+    conflict: "actionFeedback.conflict",
+    "invalid-request": "actionFeedback.invalidRequest",
+    "not-found": "actionFeedback.notFound",
+    "role-brain-not-approved": "actionFeedback.roleBrainNotApproved",
+    "role-locked": "actionFeedback.roleLocked",
+    "run-active": "actionFeedback.runActive",
+    unavailable: "actionFeedback.unavailable",
+  } as const satisfies Record<SourcingActionErrorCode, string>;
+  return Object.freeze({
+    text: t(key[state.code]),
+    variant: "destructive" as const,
+  });
 }
 
 /**

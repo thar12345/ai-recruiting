@@ -96,6 +96,7 @@ export class FakeSourcingFindCompanies implements SourcingFindCompaniesPort {
         companies: Object.freeze([]),
         creditsUsedMilli,
         dispatched: true as const,
+        droppedCount: 0,
         outcome: "accepted" as const,
         totalCount: 0,
       }) satisfies SourcingFindCompaniesOutcome;
@@ -105,6 +106,7 @@ export class FakeSourcingFindCompanies implements SourcingFindCompaniesPort {
       companies: sourcingFindCompaniesFakeCompanies,
       creditsUsedMilli,
       dispatched: true as const,
+      droppedCount: 0,
       outcome: "accepted" as const,
       totalCount: 4_753,
     }) satisfies SourcingFindCompaniesOutcome;

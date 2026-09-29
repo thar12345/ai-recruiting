@@ -256,6 +256,7 @@ The exact registered function IDs are:
 - `stop-enrollment-v1`
 - `process-webhook-inbox-v1`
 - `redact-webhook-payloads-v1`
+- `redact-filtered-profile-snapshots-v1` (S1, PRO-300)
 - `execute-provider-command-v1` and `execute-provider-command-v1-failure`
 - `renew-sending-days-v1`
 - `accept-reply-v1` and `accept-reply-v1-failure`
@@ -308,28 +309,30 @@ Events contain opaque durable IDs and non-sensitive control values only. They ne
 
 Initial registry:
 
-| Event name                                       | `recordId` means                          | Consumer                    |
-| ------------------------------------------------ | ----------------------------------------- | --------------------------- |
-| `provena/outbox.scan.requested.v1`               | requested Outbox Event or scan request ID | dispatcher                  |
-| `provena/webhook.process.requested.v1`           | Webhook Inbox row                         | inbox processor             |
-| `provena/company-brain.generate.requested.v1`    | pending Company Brain `app.job_runs.id`   | brain generator             |
-| `provena/role-brain.generate.requested.v1`       | Role Brain generation request/AI run      | brain generator             |
-| `provena/role-brain.diff.requested.v1`           | Role Brain weekly-diff job                | brain diff generator        |
-| `provena/campaign-copy.draft.requested.v1`       | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
-| `provena/sourcing-chat.turn.requested.v1`        | sourcing chat turn `app.job_runs.id`      | `respond-sourcing-chat-v1`  |
-| `provena/sourcing-run.requested.v1`              | sourcing run `app.job_runs.id`            | `execute-sourcing-run-v1`   |
-| `provena/sourcing-run.evaluation.requested.v1`   | sourcing run evaluation `app.job_runs.id` | `evaluate-sourcing-run-v1`  |
-| `provena/publication.enrich.requested.v1`        | Campaign Publication Batch                | enrichment workflow         |
-| `provena/provider-command.execute.requested.v1`  | idempotent provider command               | provider command executor   |
-| `provena/role-sending.setup.requested.v1`        | sending domain                            | `provision-role-sending-v1` |
-| `provena/role-sending.mailbox.requested.v1`      | sending inbox                             | `provision-role-sending-v1` |
-| `provena/reply.classify.requested.v1`            | Reply                                     | `accept-reply-v1`           |
-| `provena/message-draft.generate.requested.v1`    | Message Draft job                         | `generate-message-draft-v1` |
-| `provena/triage-classification.run.requested.v1` | reply classification job                  | `classify-reply-v1`         |
-| `provena/triage-reply.send.requested.v1`         | Triage reply send                         | `send-triage-reply-v1`      |
-| `provena/provider.reconcile.requested.v1`        | Provider Connection/cursor                | `reconcile-provider-v1`     |
-| `provena/sending.reconcile.requested.v1`         | Provider Connection/cursor                | `reconcile-sending-v1`      |
-| `provena/recovery.scan.requested.v1`             | recovery scan record                      | stale-work recovery         |
+| Event name                                                 | `recordId` means                          | Consumer                    |
+| ---------------------------------------------------------- | ----------------------------------------- | --------------------------- |
+| `provena/outbox.scan.requested.v1`                         | requested Outbox Event or scan request ID | dispatcher                  |
+| `provena/webhook.process.requested.v1`                     | Webhook Inbox row                         | inbox processor             |
+| `provena/company-brain.generate.requested.v1`              | pending Company Brain `app.job_runs.id`   | brain generator             |
+| `provena/role-brain.generate.requested.v1`                 | Role Brain generation request/AI run      | brain generator             |
+| `provena/role-brain.diff.requested.v1`                     | Role Brain weekly-diff job                | brain diff generator        |
+| `provena/campaign-copy.draft.requested.v1`                 | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
+| `provena/sourcing-chat.turn.requested.v1`                  | sourcing chat turn `app.job_runs.id`      | `respond-sourcing-chat-v1`  |
+| `provena/sourcing-run.requested.v1`                        | sourcing run `app.job_runs.id`            | `execute-sourcing-run-v1`   |
+| `provena/sourcing-scan.requested.v1` (S2, PRO-301)         | checklist scan `app.job_runs.id`          | `execute-sourcing-scan-v1`  |
+| `provena/sourcing-run.evaluation.requested.v1`             | sourcing run evaluation `app.job_runs.id` | `evaluate-sourcing-run-v1`  |
+| `provena/sourcing-run.rescore.requested.v1` (S5a, PRO-303) | checklist rescore `app.job_runs.id`       | `rescore-sourcing-run-v1`   |
+| `provena/publication.enrich.requested.v1`                  | Campaign Publication Batch                | enrichment workflow         |
+| `provena/provider-command.execute.requested.v1`            | idempotent provider command               | provider command executor   |
+| `provena/role-sending.setup.requested.v1`                  | sending domain                            | `provision-role-sending-v1` |
+| `provena/role-sending.mailbox.requested.v1`                | sending inbox                             | `provision-role-sending-v1` |
+| `provena/reply.classify.requested.v1`                      | Reply                                     | `accept-reply-v1`           |
+| `provena/message-draft.generate.requested.v1`              | Message Draft job                         | `generate-message-draft-v1` |
+| `provena/triage-classification.run.requested.v1`           | reply classification job                  | `classify-reply-v1`         |
+| `provena/triage-reply.send.requested.v1`                   | Triage reply send                         | `send-triage-reply-v1`      |
+| `provena/provider.reconcile.requested.v1`                  | Provider Connection/cursor                | `reconcile-provider-v1`     |
+| `provena/sending.reconcile.requested.v1`                   | Provider Connection/cursor                | `reconcile-sending-v1`      |
+| `provena/recovery.scan.requested.v1`                       | recovery scan record                      | stale-work recovery         |
 
 Every live Outbox event type maps one-to-one to a registry entry in checked-in
 code. Unknown event names or schema versions are dead-lettered with a safe
@@ -410,33 +413,36 @@ off until the TRI-13 reply spike passes.
 
 Every function has a stable ID, explicit trigger, owner lane, retry count, concurrency policy, and idempotency test. Initial limits are conservative and changed only from provider measurements:
 
-| Function ID                                     | Trigger                                             | Lane        | Retries | Initial concurrency                  |
-| ----------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ------------------------------------ |
-| `dispatch-outbox-v1` (live)                     | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
-| `dispatch-a2-outbox-v1` (live)                  | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
-| `dispatch-a3-company-brain-outbox-v1` (live)    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
-| `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                    |
-| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 total (global, not per connection) |
-| `redact-webhook-payloads-v1`                    | hourly at minute 17                                 | recovery    | 5       | 1 per environment                    |
-| `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company               |
-| `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                  |
-| `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                  |
-| `draft-campaign-copy-v1` (live)                 | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
-| `respond-sourcing-chat-v1` (live)               | sourcing chat turn event                            | interactive | 0       | 4 total; 1 per Role                  |
-| `execute-sourcing-run-v1` (live)                | sourcing run event                                  | bulk        | 0       | 2 total; 1 per Role                  |
-| `evaluate-sourcing-run-v1` (live)               | sourcing run evaluation event                       | bulk        | 3       | 2 total; 1 per Role                  |
-| `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
-| `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
-| `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
-| `renew-sending-days-v1`                         | `*/15 * * * *` cron                                 | integration | 8       | 1 per environment                    |
-| `accept-reply-v1` (registered)                  | Reply handoff event                                 | interactive | 5       | 10 total; 1 per reply                |
-| `classify-reply-v1` (registered)                | Triage classification event                         | interactive | 5       | 4 total; 2 per Company               |
-| `generate-message-draft-v1` (registered)        | Message Draft event                                 | interactive | 5       | 4 total; 1 per Role                  |
-| `send-triage-reply-v1` (registered)             | Triage reply send event                             | interactive | 3       | 4 total; 1 per send                  |
-| `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
-| `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
-| `reconcile-sending-v1` (registered)             | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |
-| `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                    |
+| Function ID                                       | Trigger                                             | Lane        | Retries | Initial concurrency                  |
+| ------------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ------------------------------------ |
+| `dispatch-outbox-v1` (live)                       | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `dispatch-a2-outbox-v1` (live)                    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `dispatch-a3-company-brain-outbox-v1` (live)      | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `enqueue-due-company-brain-refreshes-v1` (live)   | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                    |
+| `process-webhook-inbox-v1`                        | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 total (global, not per connection) |
+| `redact-webhook-payloads-v1`                      | hourly at minute 17                                 | recovery    | 5       | 1 per environment                    |
+| `redact-filtered-profile-snapshots-v1` (live, S1) | hourly at minute 23                                 | recovery    | 5       | 1 per environment                    |
+| `generate-company-brain-v1`                       | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company               |
+| `generate-role-brain-v1`                          | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                  |
+| `generate-role-brain-diff-v1`                     | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                  |
+| `draft-campaign-copy-v1` (live)                   | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
+| `respond-sourcing-chat-v1` (live)                 | sourcing chat turn event                            | interactive | 0       | 4 total; 1 per Role                  |
+| `execute-sourcing-run-v1` (live)                  | sourcing run event                                  | bulk        | 0       | 2 total; 1 per Role                  |
+| `execute-sourcing-scan-v1` (live, S2, PRO-301)    | checklist scan event                                | bulk        | 3       | 2 total; 1 per Role                  |
+| `evaluate-sourcing-run-v1` (live)                 | sourcing run evaluation event                       | bulk        | 3       | 2 total; 1 per Role                  |
+| `rescore-sourcing-run-v1` (live, S5a, PRO-303)    | checklist rescore event                             | bulk        | 3       | 2 total; 1 per Role                  |
+| `enrich-campaign-member-v1` (registered)          | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
+| `enrich-publication-v1` (registered)              | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
+| `execute-provider-command-v1`                     | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
+| `renew-sending-days-v1`                           | `*/15 * * * *` cron                                 | integration | 8       | 1 per environment                    |
+| `accept-reply-v1` (registered)                    | Reply handoff event                                 | interactive | 5       | 10 total; 1 per reply                |
+| `classify-reply-v1` (registered)                  | Triage classification event                         | interactive | 5       | 4 total; 2 per Company               |
+| `generate-message-draft-v1` (registered)          | Message Draft event                                 | interactive | 5       | 4 total; 1 per Role                  |
+| `send-triage-reply-v1` (registered)               | Triage reply send event                             | interactive | 3       | 4 total; 1 per send                  |
+| `provision-role-sending-v1` (live)                | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
+| `reconcile-provider-v1` (live)                    | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
+| `reconcile-sending-v1` (registered)               | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |
+| `recover-stale-work-v1`                           | 5-minute cron                                       | recovery    | 5       | 1 per environment                    |
 
 `respond-sourcing-chat-v1` is the other exception, and deliberately so: it
 carries no Inngest retry budget at all. There is no scheduled recovery sweep
@@ -662,6 +668,63 @@ second search. Every other outcome, including one the claim itself already
 settled (`abandoned`, `busy`, `already_settled`, `not_found`, `rate_limited`),
 returns normally and writes nothing further.
 
+`execute-sourcing-scan-v1` (S2, PRO-301) is the checklist counterpart: a
+checklist strategy version's `request_sourcing_run` (11-arg overload) always
+writes this job type instead, never `execute-sourcing-run-v1`, which keeps
+serving a legacy version's single bounded request byte-for-byte. Because ten
+pages at up to 30 seconds each cannot fit inside one Vercel/Inngest
+invocation (`route.ts`'s `maxDuration = 300`, the client's `checkpointing.
+maxRuntime = "240s"`), the function loops one `scan-page-${ordinal}` step per
+page instead of one step for the whole run, and runs with `retries: 3`
+because a step that crashes mid-page must be safely retried without
+re-issuing that page's paid call -- `claim_sourcing_run_page`'s own resume
+matrix (a still-`claimed` page is re-fenced and reissued; a `dispatched` one
+is settled ambiguous and the run failed) is what makes that retry safe, not
+Inngest's own step memoization. `SourcingRunSearchRequest.cursor` (S2) carries
+the provider's own opaque `next_cursor` from the prior page's accepted
+`nextCursor`, forwarded only when non-null; `SourcingRunSearchOutcome`'s
+`accepted` case gained `nextCursor`, `cursorState`
+(`more_available`/`provider_exhausted`/`unreported`) and `totalCount` so the
+scan can decide `pool_exhausted` without a second call. A `waiting` claim
+outcome (the shared 30 rpm token-rate gate is momentarily held) is not a
+failure: the step `sleepUntil`s the gate's own reported `nextEligibleAt` and
+retries the same page, at most five times and never past a ten-minute
+horizon; beyond either bound the worker calls `dead_letter_sourcing_scan`
+itself as `provider_rate_limited` (waiting out the job's own live lease first,
+exactly as `onFailure` does) and returns `failed`, with no throw and no retry
+spent, rather than risking a very late or out-of-turn provider call. Every other claim/page outcome maps
+onto a closed worker status (`continue`, `completed`, `failed`, `busy`,
+`already_settled`, `not_found`, `role_inactive`) that crosses the step
+boundary as identifiers and counts only, never a profile or filter value.
+
+`runSourcingScanPage` (S3, PRO-302) gained an optional fourth argument, the
+company-facts ports `route.ts` composes once per job: between normalizing a
+page's rows and evaluating the checklist, a spec carrying an
+`employer_definition` requirement or an `employer_growth` preference calls
+`ensureCompanyFacts` (`packages/application/src/sourcing-company-facts.ts`)
+against a 120-second phase deadline comfortably inside the page's own 180-second
+lease. Phase 1 fetches a cheap `/company/search`-by-id snapshot for every
+distinct employer on the page (skipping any already fresh within 30 days);
+phase 2 fetches the expensive `/company/enrich` weekly headcount history only
+for the companies `planCompanyHistoryNeeds` names as deciding a
+`while_there`-measured definition, capped at 100 per run and 25 per page. Both
+phases admit each provider batch through the same shared account-wide
+token-rate gate `admit_sourcing_chat_lookup` fences, widened with the
+`company_search`/`company_enrich` endpoints; a `waiting` admission sleeps
+in-process (never a worker step) for at most 8 seconds per wait, inside the
+phase deadline. Credits exhausted or an unentitled account stop the phase for
+that page -- the affected rows read `unverified` or fall back to today's
+snapshot growth (S3-3) rather than failing the page. Spent company credits are
+recorded on the page and run through the separate
+`private.record_company_credits_used` door once `ensureCompanyFacts` returns,
+never through `settle_sourcing_run_page` itself. A spec with neither construct
+makes zero company-facts calls even when the ports are wired in; the legacy
+`execute-sourcing-run-v1` path never wires them at all.
+`apps/workflows/src/lib/sourcing-company-facts.ts` composes the two real Crust
+adapters (`company-search-by-ids.ts`, `company-enrich.ts`, both `packages/
+integrations/src/crust/`) behind the existing `CRUSTDATA_API_KEY`, with no
+separate execution flag, following `sourcing-run-search.ts`'s own precedent.
+
 `evaluate-sourcing-run-v1` (F13, PRO-263) is the second function
 `private.complete_sourcing_run` can enqueue: when the pinned version carries a
 judgement ranking criterion and at least one eligible row exists, the run
@@ -689,6 +752,32 @@ evaluation job with no heartbeat for one lease horizon.
 is the provider adapter, selected only when the shared `OPENAI_API_KEY` is
 configured, with no separate execution flag; `unavailableSourcingProfileJudge`
 otherwise fails every batch closed as `configuration_unavailable`.
+
+`rescore-sourcing-run-v1` (S5a, PRO-303) is
+`private.save_sourcing_checklist_tuning`'s own worker: unlike every other
+sourcing worker here, it calls no provider port at all by construction --
+`createRescoreSourcingRun`'s factory takes only `(inngest, database,
+companyFacts?)`, and its one sensitive operation,
+`runSourcingChecklistRescoreBatch`, reads a cached company fact through
+`CompanyFactsStorePort.loadCompanyFacts` alone, never `ensureCompanyFacts`.
+`begin-rescore` claims the run once through `claim_sourcing_rescore` (a
+single job-level `claim_token`/180-second lease every later step reuses,
+unlike `execute-sourcing-scan-v1`'s own per-page claims, because this claim
+is per-run rather than per-page); one `rescore-batch-${i}` step per hundred
+parent rows then loads, evaluates and persists that batch through
+`load_sourcing_rescore_batch`/`persist_sourcing_rescore_chunk`; a `stale`
+persist result (the claim's lease lapsed) stops the loop without completing,
+leaving the run to `onFailure` or a later request's lazy recovery; otherwise
+`complete-rescore` settles it through `complete_sourcing_rescore`. `retries:
+3` is safe here for the same reason `evaluate-sourcing-run-v1`'s is: every
+step is database-only, so a genuine crash mid-step can retry without
+spending anything twice, and `persist_sourcing_rescore_chunk`'s own
+idempotency (per `sourcing_run_id`/`carried_from_result_id` and per batch
+row) means a batch that already persisted is never re-applied. `onFailure`
+dead-letters through the same busy-wait-the-lease pattern
+`execute-sourcing-scan-v1` established (`settleSourcingChecklistRescoreFailure`
+mirrors `settleSourcingScanFailure`), since a still-live claim must be waited
+out rather than raced.
 
 `createSourcingRunSearch` (`apps/workflows/src/lib/sourcing-run-search.ts`) is
 the search adapter: it joins the F1 compiler's filter/sort tree with the fixed
@@ -1166,18 +1255,19 @@ the canonical route projects this read capability but does not yet schedule its
 bounded delivery-log inspection. Transport-lag health therefore remains an
 explicit SND-15 residual rather than an inferred healthy state.
 
-| Adapter                 | Canonical Provena ownership                                                                                                                                     | Required V1 operations                                                                                                                          | Capability gate before live use                                                                                                         |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Crust                   | normalized professional snapshot; B owns contact enrichment                                                                                                     | enrich published person through B only                                                                                                          | fresh endpoint, rate, cost/cardinality and account proof                                                                                |
-| Crust (sourcing chat)   | free company/value resolution and vocabulary discovery for the chat tool loop (`packages/integrations/src/crust/company-identify.ts`, `search-autocomplete.ts`) | resolve a named company/school/title/etc. (F8), explore a field's real dataset vocabulary (F10)                                                 | same account proof as Crust above; free endpoints only, no separate execution flag                                                      |
-| Crust (sourcing search) | paid person/company search for the chat tool loop and the run (`packages/integrations/src/crust/professional-search-contract.ts`, `company-cohort-search.ts`)   | preview a draft spec's match count and samples (F9), find a kind of company (F11), pull a run's batch (F6)                                      | same account proof as Crust above; each call is admitted through the shared per-account rate gate and spent at most once, never retried |
-| Clay                    | same normalized enrichment outcome                                                                                                                              | fallback enrich only                                                                                                                            | enable only below locked ~70% Crust cohort threshold                                                                                    |
-| Instantly               | campaigns/copy/membership/suppression/messages                                                                                                                  | domain/inbox status, warmup/caps, add leads to fixed step copy, stop, replies/bounces/unsubscribe webhook/reconcile                             | selected plan supports every required operation and stable IDs/signatures                                                               |
-| HeyReach                | Provena Candidate/message mirror; provider owns manual campaign                                                                                                 | CSV format, read-only reply poll, match by LinkedIn URL, stop/remove if available                                                               | reply-send and reliable stop/remove endpoints; manual fallback documented                                                               |
-| Slack                   | Submission/decision/messages                                                                                                                                    | cards, actions/modals, thread sync, notification                                                                                                | two-workspace Connect compatibility gate                                                                                                |
-| OpenAI                  | prompt/input/output/approval provenance                                                                                                                         | Structured Outputs for Brains, labels and drafts; the tool-free-or-tool-looped sourcing chat turn (F4-F12) and the sourcing profile judge (F13) | selected model/schema limits, data controls, latency/cost                                                                               |
-| JD extraction           | original URL/text/provenance                                                                                                                                    | hardened fetch/extract                                                                                                                          | allowlisted protocols, SSRF/DNS rebinding/redirect/MIME/size handling                                                                   |
-| Company research        | Company Brain version/sources                                                                                                                                   | bounded fixed-schema research                                                                                                                   | provider selection, citations, timeout/error behavior                                                                                   |
+| Adapter                 | Canonical Provena ownership                                                                                                                                                                                                                              | Required V1 operations                                                                                                                          | Capability gate before live use                                                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Crust                   | normalized professional snapshot; B owns contact enrichment                                                                                                                                                                                              | enrich published person through B only                                                                                                          | fresh endpoint, rate, cost/cardinality and account proof                                                                                                      |
+| Crust (sourcing chat)   | free company/value resolution and vocabulary discovery for the chat tool loop (`packages/integrations/src/crust/company-identify.ts`, `search-autocomplete.ts`)                                                                                          | resolve a named company/school/title/etc. (F8), explore a field's real dataset vocabulary (F10)                                                 | same account proof as Crust above; free endpoints only, no separate execution flag                                                                            |
+| Crust (sourcing search) | paid person/company search for the chat tool loop and the run (`packages/integrations/src/crust/professional-search-contract.ts`, `company-cohort-search.ts`)                                                                                            | preview a draft spec's match count and samples (F9), find a kind of company (F11), pull a run's batch (F6)                                      | same account proof as Crust above; each call is admitted through the shared per-account rate gate and spent at most once, never retried                       |
+| Crust (company facts)   | cheap by-id company snapshot and expensive weekly headcount history/funding rounds, cached in `app.company_facts`/`company_headcount_history`/`company_funding_rounds` (`packages/integrations/src/crust/company-search-by-ids.ts`, `company-enrich.ts`) | fetch/cache whatever a checklist scan's `employer_definition` requirement or `employer_growth` preference still needs (S3, PRO-302)             | same account proof as Crust above; each call is admitted through the same shared per-account rate gate, capped at 100 history fetches per run and 25 per page |
+| Clay                    | same normalized enrichment outcome                                                                                                                                                                                                                       | fallback enrich only                                                                                                                            | enable only below locked ~70% Crust cohort threshold                                                                                                          |
+| Instantly               | campaigns/copy/membership/suppression/messages                                                                                                                                                                                                           | domain/inbox status, warmup/caps, add leads to fixed step copy, stop, replies/bounces/unsubscribe webhook/reconcile                             | selected plan supports every required operation and stable IDs/signatures                                                                                     |
+| HeyReach                | Provena Candidate/message mirror; provider owns manual campaign                                                                                                                                                                                          | CSV format, read-only reply poll, match by LinkedIn URL, stop/remove if available                                                               | reply-send and reliable stop/remove endpoints; manual fallback documented                                                                                     |
+| Slack                   | Submission/decision/messages                                                                                                                                                                                                                             | cards, actions/modals, thread sync, notification                                                                                                | two-workspace Connect compatibility gate                                                                                                                      |
+| OpenAI                  | prompt/input/output/approval provenance                                                                                                                                                                                                                  | Structured Outputs for Brains, labels and drafts; the tool-free-or-tool-looped sourcing chat turn (F4-F12) and the sourcing profile judge (F13) | selected model/schema limits, data controls, latency/cost                                                                                                     |
+| JD extraction           | original URL/text/provenance                                                                                                                                                                                                                             | hardened fetch/extract                                                                                                                          | allowlisted protocols, SSRF/DNS rebinding/redirect/MIME/size handling                                                                                         |
+| Company research        | Company Brain version/sources                                                                                                                                                                                                                            | bounded fixed-schema research                                                                                                                   | provider selection, citations, timeout/error behavior                                                                                                         |
 
 Provider capability gates choose adapter configuration, not canonical data shape. The fake adapter must implement the same application port so product development can proceed without an external account. The sourcing chat tool loop's adapter
 (`packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts`) and the

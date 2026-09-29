@@ -39,6 +39,7 @@ const requestCommand: RequestSourcingRunCommand = Object.freeze({
   batchSize: 300,
   correlationId: ids.correlation,
   idempotencyKey: ids.idempotency,
+  poolAsOfDateUtc: "2026-09-28",
   providerQuery: { filters: {} },
   roleId: ids.role,
   versionId: ids.version,
@@ -202,7 +203,12 @@ describe("persistSourcingRunChunk", () => {
 
   it("serializes rows and maps a persisted result", async () => {
     const { port, execute } = repository([
-      { identityConflictCount: 0, outcome: "persisted", persistedCount: 1 },
+      {
+        identityConflictCount: 0,
+        outcome: "persisted",
+        persistedCount: 1,
+        runDuplicateCount: 0,
+      },
     ]);
     const result = await port.persistSourcingRunChunk({
       claimToken: ids.claim,
@@ -213,6 +219,7 @@ describe("persistSourcingRunChunk", () => {
       identityConflictCount: 0,
       outcome: "persisted",
       persistedCount: 1,
+      runDuplicateCount: 0,
     });
     const call = execute.mock.calls[0]!;
     expect(JSON.parse(call[3] as string)).toEqual([normalizedRow]);
@@ -322,6 +329,11 @@ describe("loadSourcingRunResultsPage", () => {
     tier: 2,
     evaluationKind: "judgement",
     evaluatedScore: 79.9999,
+    band: null,
+    checklistEvidence: null,
+    displayedScore: 80,
+    scoringState: null,
+    notFullyScored: false,
   };
   const run = {
     batchSize: 300,
@@ -338,6 +350,11 @@ describe("loadSourcingRunResultsPage", () => {
     runNumber: 1,
     scoredCount: 124,
     status: "completed",
+    kind: "legacy",
+    matchCount: 0,
+    nearMissCount: 0,
+    hiddenCount: 0,
+    pendingJudgementCount: 0,
   };
   const pagination = {
     page: 2,
@@ -524,5 +541,440 @@ describe("loadSourcingRunResultsPage", () => {
       ).toEqual({ outcome: "role_not_found" });
       expect(execute).not.toHaveBeenCalled();
     }
+  });
+
+  // S1 (PRO-300): the 10-arg checklist band filter.
+  const checklistEvidence = Object.freeze({
+    schemaVersion: 1,
+    closeness: 0.75,
+    requirements: [
+      {
+        id: "r1",
+        status: "near",
+        closeness: 0.75,
+        evidence: {
+          employer: "Acme",
+          months: 9,
+          promotions: 0,
+          truncated: false,
+        },
+      },
+    ],
+  });
+  const checklistRow = Object.freeze({
+    ...row,
+    band: "near_miss",
+    checklistEvidence,
+    displayedScore: 60,
+    matchScore: 80,
+  });
+  // A stored v1 row is upgraded to the current v3 evidence shape on read:
+  // each requirement's evidence gains the S3 (PRO-302) company-facts fields
+  // as explicit nulls, and the S6 (PRO-305) judgement fields default to
+  // "none"/null rather than failing to parse.
+  const expectedChecklistEvidence = Object.freeze({
+    ...checklistEvidence,
+    judgement: { state: "none" },
+    schemaVersion: 3,
+    requirements: checklistEvidence.requirements.map((requirement) =>
+      Object.freeze({
+        ...requirement,
+        evidence: Object.freeze({
+          ...requirement.evidence,
+          definitionId: null,
+          growthMeasured: null,
+          growthPctPerYear: null,
+        }),
+        judgement: null,
+      }),
+    ),
+  });
+  const checklistRun = Object.freeze({
+    ...run,
+    kind: "checklist",
+    matchCount: 1,
+    nearMissCount: 1,
+    hiddenCount: 1,
+  });
+
+  it("maps a checklist row's band, evidence and scaled displayed score", async () => {
+    const { port, execute } = repository(
+      envelope({ rowsJson: [checklistRow], runJson: checklistRun }),
+    );
+    const result = await port.loadSourcingRunResultsPage({
+      ...command,
+      band: "near_miss",
+      tier: "all",
+    });
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      run: {
+        kind: "checklist",
+        matchCount: 1,
+        nearMissCount: 1,
+        hiddenCount: 1,
+      },
+      rows: [
+        {
+          band: "near_miss",
+          checklistEvidence: expectedChecklistEvidence,
+          displayedScore: 60,
+          matchScore: 80,
+        },
+      ],
+    });
+    expect(execute.mock.calls[0]).toContain("near_miss");
+  });
+
+  // PRO-302 S3 follow-up: `candidate_evaluations_kind_check` explicitly
+  // allows a `checklist` row's `score` to be null (a version with no ranking
+  // criteria has nothing to compute one from), but this reader's own
+  // `evaluationKind === "checklist"` branch used to require a numeric score
+  // regardless -- a real spec with an `employer_definition` requirement and
+  // no ranking preference reproduced this and reached "Results aren't
+  // available right now" for a genuinely valid, fully-scored Match row.
+  it("accepts a checklist row with no ranking criteria and therefore no score", async () => {
+    const unrankedChecklistRow = Object.freeze({
+      ...checklistRow,
+      band: "match",
+      displayedScore: null,
+      evaluatedScore: null,
+      evaluationKind: "checklist",
+      matchScore: null,
+      tier: 1,
+    });
+    const { port } = repository(
+      envelope({ rowsJson: [unrankedChecklistRow], runJson: checklistRun }),
+    );
+    const result = await port.loadSourcingRunResultsPage({
+      ...command,
+      band: "all",
+      tier: "all",
+    });
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      rows: [
+        {
+          band: "match",
+          displayedScore: null,
+          evaluatedScore: null,
+          evaluationKind: "checklist",
+          matchScore: null,
+        },
+      ],
+    });
+  });
+
+  it("defaults the band argument to 'all' for a caller that predates it", async () => {
+    const { port, execute } = repository(envelope());
+    await port.loadSourcingRunResultsPage(command);
+    expect(execute.mock.calls[0]).toContain("all");
+  });
+
+  it("refuses a request that narrows both tier and band at once, before SQL", async () => {
+    const { port, execute } = repository([]);
+    expect(
+      await port.loadSourcingRunResultsPage({
+        ...command,
+        band: "match",
+      }),
+    ).toEqual({ outcome: "role_not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses a checklist row whose band and evidence disagree, or whose displayed score contradicts a null match score", async () => {
+    const samples = [
+      { ...checklistRow, checklistEvidence: null },
+      { ...checklistRow, band: null },
+      { ...checklistRow, matchScore: null, displayedScore: 60 },
+      { ...checklistRow, band: "hidden" },
+    ];
+    for (const sample of samples) {
+      const { port } = repository(
+        envelope({ rowsJson: [sample], runJson: checklistRun }),
+      );
+      await expect(
+        port.loadSourcingRunResultsPage({ ...command, band: "all" }),
+      ).rejects.toThrow(safeDatabaseError);
+    }
+  });
+});
+
+const pageId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+describe("claimSourcingScanPage", () => {
+  it("maps a claimed page row", async () => {
+    const { port } = repository([
+      {
+        claimToken: ids.claim,
+        companyId: ids.company,
+        cursorIn: null,
+        jobId: ids.job,
+        leaseExpiresAt: new Date("2026-09-26T00:03:00.000Z"),
+        nextEligibleAt: null,
+        outcome: "page",
+        pageId,
+        pageOrdinal: 1,
+        pageSize: 100,
+        roleId: ids.role,
+        runId: ids.run,
+        specJson: { kind: "checklist" },
+        poolAsOfDate: null,
+        remainingCreditMilli: 27000,
+        stopReason: null,
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 1);
+    expect(result.outcome).toBe("page");
+    if (result.outcome !== "page") return;
+    expect(result.pageId).toBe(pageId);
+    expect(result.pageOrdinal).toBe(1);
+    expect(result.cursorIn).toBeNull();
+    expect(result.remainingCreditMilli).toBe(27000);
+  });
+
+  it.each([null, -1, 1.5, "27000"])(
+    "refuses a page claim whose remaining budget is %s",
+    async (remainingCreditMilli) => {
+      const { port } = repository([
+        {
+          claimToken: ids.claim,
+          companyId: ids.company,
+          cursorIn: null,
+          jobId: ids.job,
+          leaseExpiresAt: new Date("2026-09-26T00:03:00.000Z"),
+          nextEligibleAt: null,
+          outcome: "page",
+          pageId,
+          pageOrdinal: 1,
+          pageSize: 100,
+          roleId: ids.role,
+          runId: ids.run,
+          specJson: { kind: "checklist" },
+          poolAsOfDate: null,
+          remainingCreditMilli,
+          stopReason: null,
+        },
+      ]);
+      await expect(port.claimSourcingScanPage(ids.job, 1)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    },
+  );
+
+  it("maps a waiting row without exposing a page", async () => {
+    const { port } = repository([
+      {
+        claimToken: null,
+        companyId: null,
+        cursorIn: null,
+        jobId: ids.job,
+        leaseExpiresAt: null,
+        nextEligibleAt: new Date("2026-09-26T00:00:02.000Z"),
+        outcome: "waiting",
+        pageId: null,
+        pageOrdinal: null,
+        pageSize: null,
+        roleId: null,
+        runId: ids.run,
+        specJson: null,
+        poolAsOfDate: null,
+        remainingCreditMilli: null,
+        stopReason: null,
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 2);
+    expect(result).toEqual({
+      nextEligibleAt: "2026-09-26T00:00:02.000Z",
+      outcome: "waiting",
+    });
+  });
+
+  it("maps a stop row with its reason and a fresh claim token", async () => {
+    const { port } = repository([
+      {
+        claimToken: ids.claim,
+        companyId: null,
+        cursorIn: null,
+        jobId: ids.job,
+        leaseExpiresAt: new Date("2026-09-26T00:03:00.000Z"),
+        nextEligibleAt: null,
+        outcome: "stop",
+        pageId: null,
+        pageOrdinal: null,
+        pageSize: null,
+        roleId: null,
+        runId: ids.run,
+        specJson: null,
+        poolAsOfDate: null,
+        remainingCreditMilli: null,
+        stopReason: "target_reached",
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 3);
+    expect(result).toEqual({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      outcome: "stop",
+      runId: ids.run,
+      stopReason: "target_reached",
+    });
+  });
+
+  it("maps a bare outcome without throwing", async () => {
+    const { port } = repository([
+      {
+        claimToken: null,
+        companyId: null,
+        cursorIn: null,
+        jobId: ids.job,
+        leaseExpiresAt: null,
+        nextEligibleAt: null,
+        outcome: "already_settled",
+        pageId: null,
+        pageOrdinal: null,
+        pageSize: null,
+        roleId: null,
+        runId: null,
+        specJson: null,
+        poolAsOfDate: null,
+        remainingCreditMilli: null,
+        stopReason: null,
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 1);
+    expect(result).toEqual({ outcome: "already_settled" });
+  });
+
+  it("refuses an invalid ordinal without querying", async () => {
+    const { port, execute } = repository([]);
+    const result = await port.claimSourcingScanPage(ids.job, 0);
+    expect(result).toEqual({ outcome: "not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("markSourcingScanPageDispatched", () => {
+  it("maps a dispatched outcome", async () => {
+    const { port } = repository([{ outcome: "dispatched" }]);
+    const result = await port.markSourcingScanPageDispatched({
+      claimToken: ids.claim,
+      jobId: ids.job,
+      pageId,
+    });
+    expect(result).toEqual({ outcome: "dispatched" });
+  });
+});
+
+describe("settleSourcingScanPage", () => {
+  const settleCommand = Object.freeze({
+    claimToken: ids.claim,
+    creditsUsedMilli: 1000,
+    cursorOut: null,
+    cursorState: "provider_exhausted" as const,
+    failureCode: null,
+    jobId: ids.job,
+    outcome: "persisted" as const,
+    pageId,
+    poolTotalCount: 1,
+    requirementPassCounts: [{ id: "r1", passedCount: 1 }],
+    returnedCount: 1,
+  });
+
+  it("maps a persisted settlement's derived run counts", async () => {
+    const { port } = repository([
+      {
+        hiddenCount: 0,
+        matchCount: 1,
+        nearMissCount: 0,
+        outcome: "persisted",
+        scannedCount: 1,
+      },
+    ]);
+    const result = await port.settleSourcingScanPage(settleCommand);
+    expect(result).toEqual({
+      hiddenCount: 0,
+      matchCount: 1,
+      nearMissCount: 0,
+      outcome: "persisted",
+      scannedCount: 1,
+    });
+  });
+
+  it("maps a replay without throwing", async () => {
+    const { port } = repository([
+      {
+        hiddenCount: null,
+        matchCount: null,
+        nearMissCount: null,
+        outcome: "replayed",
+        scannedCount: null,
+      },
+    ]);
+    const result = await port.settleSourcingScanPage(settleCommand);
+    expect(result.outcome).toBe("replayed");
+  });
+});
+
+describe("deadLetterSourcingScan", () => {
+  it("maps a dead_lettered outcome", async () => {
+    const { port } = repository([
+      { leaseExpiresAt: null, outcome: "dead_lettered" },
+    ]);
+    const result = await port.deadLetterSourcingScan(ids.job);
+    expect(result).toEqual({ outcome: "dead_lettered" });
+  });
+
+  it("maps a busy outcome to an ISO retry timestamp", async () => {
+    const { port } = repository([
+      {
+        leaseExpiresAt: new Date("2026-09-26T00:03:00.000Z"),
+        outcome: "busy",
+      },
+    ]);
+    const result = await port.deadLetterSourcingScan(ids.job);
+    expect(result).toEqual({
+      outcome: "busy",
+      retryAt: "2026-09-26T00:03:00.000Z",
+    });
+  });
+
+  it("defaults the failure code to workflow_retries_exhausted", async () => {
+    const { execute, port } = repository([
+      { leaseExpiresAt: null, outcome: "dead_lettered" },
+    ]);
+    await port.deadLetterSourcingScan(ids.job);
+    const call = execute.mock.calls[0]!;
+    expect(call[2]).toBe("workflow_retries_exhausted");
+  });
+
+  it("passes a given failure code through to the door", async () => {
+    const { execute, port } = repository([
+      { leaseExpiresAt: null, outcome: "dead_lettered" },
+    ]);
+    await port.deadLetterSourcingScan(ids.job, "provider_rate_limited");
+    const call = execute.mock.calls[0]!;
+    expect(call[2]).toBe("provider_rate_limited");
+  });
+});
+
+describe("completeSourcingChecklistRescore", () => {
+  it("maps an evaluating outcome for a rescore that still awaits the AI judge", async () => {
+    const { port } = repository([
+      {
+        hiddenCount: 0,
+        matchCount: 2,
+        nearMissCount: 1,
+        notRecheckedCount: 0,
+        outcome: "evaluating",
+        runId: ids.run,
+      },
+    ]);
+    expect(
+      await port.completeSourcingChecklistRescore({
+        claimToken: ids.claim,
+        jobId: ids.job,
+      }),
+    ).toMatchObject({ outcome: "evaluating", runId: ids.run });
   });
 });

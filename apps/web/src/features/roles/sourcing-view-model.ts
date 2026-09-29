@@ -1,6 +1,7 @@
 import {
   describeSourcingSearchChips,
   type SourcingChatTurnSnapshot,
+  type SourcingRunFindMoreSnapshot,
   type SourcingRunSummarySnapshot,
   type SourcingSearchChip,
   type SourcingSearchChipFormat,
@@ -8,8 +9,19 @@ import {
   type SourcingWorkspaceSnapshot,
 } from "@provena/application";
 import {
+  forEachSourcingChecklistPredicate,
+  isSourcingChecklistSpec,
+  sourcingChecklistAllowanceUnit,
+  sourcingChecklistDefaultAllowance,
   sourcingFilterDisplayGroups,
   sourcingSearchCriterionKey,
+  type SourcingChatQuestion,
+  type SourcingChatResolvedAnswer,
+  type SourcingChatTurnEstimate,
+  type SourcingChecklistCompanyClassPredicate,
+  type SourcingChecklistRequirementOrigin,
+  type SourcingChecklistRule,
+  type SourcingChecklistSpec,
   type SourcingFieldKey,
   type SourcingFilterDisplayGroup,
   type SourcingFilterMode,
@@ -27,12 +39,19 @@ import {
 
 export type SourcingChipView = Readonly<{
   displayGroup: SourcingFilterDisplayGroup;
+  /** S4 (PRO-304). True only for `deriveSafeNarrowing`'s own
+   * `current_role_tenure_months` chip; it has no remove control and renders
+   * a "Safe narrowing" badge instead of an origin one. */
+  derived: boolean;
   field: SourcingFieldKey;
   format: SourcingSearchChipFormat;
   key: string;
   max: number | null;
   min: number | null;
   mode: SourcingFilterMode;
+  /** S4 (PRO-304). Null for a legacy spec's chip, or a checklist chip that
+   * carries no stamped origin. */
+  origin: SourcingChecklistRequirementOrigin | null;
   radiusKm: number | null;
   value: string | null;
 }>;
@@ -79,6 +98,83 @@ function needsRankingDetails(criterion: SourcingSearchCriterion): boolean {
   );
 }
 
+/** S1 (PRO-300). One checklist requirement, server-rendered for the
+ * Checklist card: `rule` is passed through as-is (already plain, JSON-safe
+ * data closed by `sourcingChecklistRuleSchema`) so the client component can
+ * render its own localized text through `t()`, mirroring how `chipLabel`
+ * renders a legacy filter chip from plain field/value data rather than a
+ * pre-rendered string. The allowance is resolved with
+ * `sourcingChecklistDefaultAllowance` filled in, so the component never
+ * needs to know a requirement's own stored-vs-default distinction. */
+export type SourcingChecklistRequirementView = Readonly<{
+  allowanceMaxMonths: number | null;
+  allowanceMinMonths: number | null;
+  /** S3 (PRO-302): what the allowance numbers mean -- every existing
+   * predicate tolerates months, an `employer_definition` requirement
+   * tolerates growth percentage points. S6 (PRO-305): a judgement
+   * requirement's allowance is fixed at {min:null,max:null} ("none"). */
+  allowanceUnit: "months" | "none" | "points";
+  id: string;
+  label: string;
+  origin: SourcingChecklistRequirementOrigin;
+  rule: SourcingChecklistRule;
+}>;
+
+export function toSourcingChecklistView(
+  spec: SourcingChecklistSpec,
+): readonly SourcingChecklistRequirementView[] {
+  return Object.freeze(
+    spec.requirements.map((requirement) => {
+      const defaults = sourcingChecklistDefaultAllowance(requirement.rule);
+      return Object.freeze({
+        allowanceMaxMonths: requirement.allowance.max ?? defaults.max,
+        allowanceMinMonths: requirement.allowance.min ?? defaults.min,
+        allowanceUnit: sourcingChecklistAllowanceUnit(requirement.rule),
+        id: requirement.id,
+        label: requirement.label,
+        origin: requirement.origin,
+        rule: requirement.rule,
+      });
+    }),
+  );
+}
+
+/** S3 (PRO-302): one editable company-fact definition, plus how many current
+ * requirements reference it (the Checklist card's "used by N requirements"
+ * line) -- computed here, server-side, rather than asking the client
+ * component to walk the rule tree itself. */
+export type SourcingChecklistDefinitionView = Readonly<{
+  id: string;
+  name: string;
+  predicate: SourcingChecklistCompanyClassPredicate;
+  usedByCount: number;
+}>;
+
+export function toSourcingChecklistDefinitionsView(
+  spec: SourcingChecklistSpec,
+): readonly SourcingChecklistDefinitionView[] {
+  const usageCounts = new Map<string, number>();
+  for (const requirement of spec.requirements) {
+    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+      if (predicate.kind !== "employer_definition") return;
+      usageCounts.set(
+        predicate.definitionId,
+        (usageCounts.get(predicate.definitionId) ?? 0) + 1,
+      );
+    });
+  }
+  return Object.freeze(
+    spec.definitions.map((definition) =>
+      Object.freeze({
+        id: definition.id,
+        name: definition.name,
+        predicate: definition.predicate,
+        usedByCount: usageCounts.get(definition.id) ?? 0,
+      }),
+    ),
+  );
+}
+
 export type SourcingVersionMetaView = Readonly<{
   createdAt: string;
   createdByName: string | null;
@@ -119,6 +215,50 @@ export type SourcingRunSummaryView = Readonly<{
   returnedCount: number;
   runNumber: number;
   status: SourcingRunSummarySnapshot["status"];
+  /** S2 (PRO-301): a checklist scan's own progress; null/empty for a legacy run. */
+  requestedMatchCount: number | null;
+  scannedCount: number | null;
+  matchCount: number | null;
+  nearMissCount: number | null;
+  hiddenCount: number | null;
+  /** S6 (PRO-305, D16): code survivors still awaiting the AI judge; the
+   * provisional match counts can still drop while this is above zero. */
+  pendingJudgementCount: number;
+  poolTotalCount: number | null;
+  creditsUsedMilli: number | null;
+  companyCreditsUsedMilli: number;
+  creditCapMilli: number | null;
+  creditsKnown: boolean;
+  stopReason: SourcingRunSummarySnapshot["stopReason"];
+  pageCount: number;
+  strategyVersionId: string;
+  /** Matched against the current version's own requirement ids; empty when
+   * the run's pinned strategyVersionId no longer equals the current one, or
+   * when no page has scanned yet. */
+  requirementPassCounts: readonly Readonly<{
+    id: string;
+    passedCount: number;
+  }>[];
+  /** S5a (PRO-303). `null` for a run with no parent -- its own lineage root. */
+  lineageKind: SourcingRunSummarySnapshot["lineageKind"];
+  parentRunId: string | null;
+  /** The UTC date this run's (or, for a continuation/rescore, its lineage's)
+   * pool was compiled for. */
+  lineageScanPoolAsOfDate: string | null;
+  /** The exact version this run's pool was compiled against. */
+  lineageScanVersionId: string;
+  /** Lineage-wide totals counted from this run's own result bands, which
+   * already include every carried row. */
+  resultMatchCount: number;
+  resultNearMissCount: number;
+  /** Rescore-only: how many of the lineage's carried rows this rescore did,
+   * and did not, re-evaluate. Null for a scan or continuation run. */
+  recheckedCount: number | null;
+  notRecheckedCount: number | null;
+  /** A best-effort hint for the Find N more control's own enablement; the
+   * request door's own checks are authoritative, in particular for
+   * `pool_changed`. */
+  findMore: SourcingRunFindMoreSnapshot;
 }>;
 
 /** F9 (PRO-259). One sample profile in a kept preview -- display-only,
@@ -144,12 +284,84 @@ export type SourcingChatWebSourceView = Readonly<{
   url: string;
 }>;
 
+/** S4 (PRO-304). One option of a bundled clarifying question. */
+export type SourcingChatQuestionOptionView = Readonly<{
+  id: string;
+  label: string;
+}>;
+
+/** S4 (PRO-304). One bundled clarifying question this turn's agent asked
+ * instead of guessing. */
+export type SourcingChatQuestionView = Readonly<{
+  defaultOptionId: string;
+  id: string;
+  options: readonly SourcingChatQuestionOptionView[];
+  prompt: string;
+}>;
+
+/** S4 (PRO-304). A Member's resolved answer to one bundled question, once
+ * the server has looked up its stored prompt and chosen label text. */
+export type SourcingChatAnswerView = Readonly<{
+  label: string;
+  optionId: string;
+  prompt: string;
+  questionId: string;
+}>;
+
+/** S4 (PRO-304). How much of an `employer_definition`/`employer_growth`
+ * estimate's company-facts need this estimate actually fetched, trimmed to
+ * its fixed credit ceiling. */
+export type SourcingChatEstimateCompanyFactsView = Readonly<{
+  cached: number;
+  fetched: number;
+  needed: number;
+  unfetched: number;
+}>;
+
+/** S4 (PRO-304). The estimate's own projection of a full scan's page count
+ * and credit spend for a requested match count, from the sample's own rate.
+ * Null exactly when the sample found zero matches. */
+export type SourcingChatEstimateProjectionView = Readonly<{
+  creditsMilli: number;
+  exceedsPageCap: boolean;
+  pages: number;
+  requestedMatchCount: number;
+}>;
+
+/** S4 (PRO-304). One `estimate_checklist` sample's result: an honest
+ * Match/Near-miss rate and pool size from a paid 100-person sample, before
+ * anyone spends credits on a full scan. */
+export type SourcingChatEstimateView = Readonly<{
+  companyCreditsMilli: number;
+  companyFacts: SourcingChatEstimateCompanyFactsView;
+  matchCount: number;
+  nearMissCount: number;
+  peopleCreditsMilli: number;
+  projection: SourcingChatEstimateProjectionView | null;
+  requirementPassCounts: readonly Readonly<{
+    id: string;
+    passedCount: number;
+  }>[];
+  sampleSize: number;
+  scannedCount: number;
+  totalCount: number | null;
+  totalCountRelation: string | null;
+}>;
+
 /** One message and, once answered, the agent's reply. */
 export type SourcingChatTurnView = Readonly<{
   agentReply: string | null;
+  /** S4 (PRO-304). This turn's own resolved answers to an earlier bundle, or
+   * null for an ordinary message or a first message that asked its own
+   * bundle. */
+  answers: readonly SourcingChatAnswerView[] | null;
   /** At most eight; empty until the agent has answered. */
   assumptions: readonly string[];
   createdAt: string;
+  /** S4 (PRO-304). Non-null only when this turn's last successful
+   * `estimate_checklist` call's compiled filters still matched the final
+   * saved spec's own. */
+  estimate: SourcingChatEstimateView | null;
   errorCode: string | null;
   id: string;
   /** Pending or processing: the composer stays closed until this settles. */
@@ -161,6 +373,9 @@ export type SourcingChatTurnView = Readonly<{
   /** The looking_up label's bounded query-name detail; null otherwise. */
   progressDetail: string | null;
   progressLabel: string;
+  /** S4 (PRO-304). The bundle this turn itself asked instead of guessing, or
+   * null. */
+  questions: readonly SourcingChatQuestionView[] | null;
   status: SourcingChatTurnSnapshot["status"];
   /** F12 (PRO-262). Every page this turn's hosted `web_search` rounds
    * consulted; empty when no search ran. */
@@ -172,11 +387,26 @@ export type SourcingWorkspaceView = Readonly<{
   /** Null when the current version, if any, may be approved as is. */
   approveBlockedReason: SourcingApprovalBlockedReason | null;
   brainApproved: boolean;
+  /** S1 (PRO-300): each current-version requirement, empty for a legacy
+   * spec or when there is no strategy yet. */
+  checklistRequirements: readonly SourcingChecklistRequirementView[];
+  /** S3 (PRO-302): the current version's editable company-fact definitions;
+   * empty for a legacy spec or when there is no strategy yet. */
+  checklistDefinitions: readonly SourcingChecklistDefinitionView[];
   currentVersionId: string | null;
   filterGroups: readonly SourcingFilterGroupView[];
   hasStrategy: boolean;
+  /** S1 (PRO-300): true when the current version is a checklist spec --
+   * `sourcing-screen.tsx` renders `SourcingChecklist` instead of
+   * `SourcingStrategy` when this is true. */
+  isChecklist: boolean;
   /** True while any turn is pending or processing: the composer stays closed. */
   hasActiveTurn: boolean;
+  /** S4 (PRO-304). The newest estimate a turn on the current version produced
+   * or reused; null until any turn on the current version has estimated. The
+   * Run card re-projects it for whatever "Matches to find" count the CPL
+   * actually chooses through `projectSourcingChecklistScan`. */
+  latestEstimate: SourcingChatEstimateView | null;
   /** Null until a `crust_search` run has ever been requested for this Role. */
   latestRun: SourcingRunSummaryView | null;
   /** Decimal string: a bigint cannot cross the server/client boundary. */
@@ -202,24 +432,50 @@ function toRunSummaryView(
     batchSize: run.batchSize,
     completedAt: run.completedAt?.toISOString() ?? null,
     createdAt: run.createdAt.toISOString(),
+    companyCreditsUsedMilli: run.companyCreditsUsedMilli,
+    creditCapMilli: run.creditCapMilli,
+    creditsKnown: run.creditsKnown,
+    creditsUsedMilli: run.creditsUsedMilli,
     failureCode: run.failureCode,
+    findMore: run.findMore,
+    hiddenCount: run.hiddenCount,
     id: run.id,
+    lineageKind: run.lineageKind,
+    lineageScanPoolAsOfDate: run.lineageScanPoolAsOfDate,
+    lineageScanVersionId: run.lineageScanVersionId,
+    matchCount: run.matchCount,
+    nearMissCount: run.nearMissCount,
     netNewCount: run.netNewCount,
+    notRecheckedCount: run.notRecheckedCount,
+    pageCount: run.pageCount,
+    parentRunId: run.parentRunId,
+    pendingJudgementCount: run.pendingJudgementCount,
+    poolTotalCount: run.poolTotalCount,
+    recheckedCount: run.recheckedCount,
+    requestedMatchCount: run.requestedMatchCount,
+    requirementPassCounts: run.requirementPassCounts,
+    resultMatchCount: run.resultMatchCount,
+    resultNearMissCount: run.resultNearMissCount,
     returnedCount: run.returnedCount,
     runNumber: run.runNumber,
+    scannedCount: run.scannedCount,
     status: run.status,
+    stopReason: run.stopReason,
+    strategyVersionId: run.strategyVersionId,
   });
 }
 
 function toChipView(chip: SourcingSearchChip): SourcingChipView {
   return Object.freeze({
     displayGroup: chip.displayGroup,
+    derived: chip.derived,
     field: chip.field,
     format: chip.format,
     key: chip.key,
     max: chip.max,
     min: chip.min,
     mode: chip.mode,
+    origin: chip.origin,
     radiusKm: chip.radiusKm,
     value: chip.value,
   });
@@ -264,14 +520,89 @@ function toPreviewView(
   });
 }
 
+/** S4 (PRO-304). Mirrors `toPreviewView`'s null-through shape. */
+function toEstimateView(
+  estimate: SourcingChatTurnEstimate | null,
+): SourcingChatEstimateView | null {
+  if (estimate === null) return null;
+  return Object.freeze({
+    companyCreditsMilli: estimate.companyCreditsMilli,
+    companyFacts: Object.freeze({
+      cached: estimate.companyFacts.cached,
+      fetched: estimate.companyFacts.fetched,
+      needed: estimate.companyFacts.needed,
+      unfetched: estimate.companyFacts.unfetched,
+    }),
+    matchCount: estimate.matchCount,
+    nearMissCount: estimate.nearMissCount,
+    peopleCreditsMilli: estimate.peopleCreditsMilli,
+    projection:
+      estimate.projection === null
+        ? null
+        : Object.freeze({
+            creditsMilli: estimate.projection.creditsMilli,
+            exceedsPageCap: estimate.projection.exceedsPageCap,
+            pages: estimate.projection.pages,
+            requestedMatchCount: estimate.projection.requestedMatchCount,
+          }),
+    requirementPassCounts: Object.freeze(
+      estimate.requirementPassCounts.map((entry) =>
+        Object.freeze({ ...entry }),
+      ),
+    ),
+    sampleSize: estimate.sampleSize,
+    scannedCount: estimate.scannedCount,
+    totalCount: estimate.totalCount,
+    totalCountRelation: estimate.totalCountRelation,
+  });
+}
+
+function toQuestionsView(
+  questions: readonly SourcingChatQuestion[] | null,
+): readonly SourcingChatQuestionView[] | null {
+  if (questions === null) return null;
+  return Object.freeze(
+    questions.map((question) =>
+      Object.freeze({
+        defaultOptionId: question.defaultOptionId,
+        id: question.id,
+        options: Object.freeze(
+          question.options.map((option) =>
+            Object.freeze({ id: option.id, label: option.label }),
+          ),
+        ),
+        prompt: question.prompt,
+      }),
+    ),
+  );
+}
+
+function toAnswersView(
+  answers: readonly SourcingChatResolvedAnswer[] | null,
+): readonly SourcingChatAnswerView[] | null {
+  if (answers === null) return null;
+  return Object.freeze(
+    answers.map((answer) =>
+      Object.freeze({
+        label: answer.label,
+        optionId: answer.optionId,
+        prompt: answer.prompt,
+        questionId: answer.questionId,
+      }),
+    ),
+  );
+}
+
 function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
   const isActive = (activeTurnStatuses as readonly string[]).includes(
     turn.status,
   );
   return Object.freeze({
     agentReply: turn.agentReply,
+    answers: toAnswersView(turn.answers),
     assumptions: turn.assumptions,
     createdAt: turn.createdAt.toISOString(),
+    estimate: toEstimateView(turn.estimate),
     errorCode: turn.errorCode,
     id: turn.id,
     isActive,
@@ -279,6 +610,7 @@ function toTurnView(turn: SourcingChatTurnSnapshot): SourcingChatTurnView {
     preview: toPreviewView(turn.preview),
     progressDetail: turn.progressDetail,
     progressLabel: turn.progressLabel,
+    questions: toQuestionsView(turn.questions),
     status: turn.status,
     webSources: Object.freeze(
       turn.webSources.map((source) =>
@@ -324,6 +656,7 @@ export function toSourcingWorkspaceView(
   const chips = spec === null ? [] : describeSourcingSearchChips(spec);
   const turns = Object.freeze(snapshot.turns.map(toTurnView));
   const hasFilters = (spec?.filters.length ?? 0) > 0;
+  const isChecklist = spec !== null && isSourcingChecklistSpec(spec);
   const isApproved =
     snapshot.approval !== null &&
     snapshot.approval.versionId === snapshot.currentVersionId;
@@ -336,10 +669,20 @@ export function toSourcingWorkspaceView(
         ? ("empty_strategy" as const)
         : null,
     brainApproved: snapshot.roleBrainApproved,
+    checklistDefinitions:
+      spec !== null && isSourcingChecklistSpec(spec)
+        ? toSourcingChecklistDefinitionsView(spec)
+        : Object.freeze([]),
+    checklistRequirements:
+      spec !== null && isSourcingChecklistSpec(spec)
+        ? toSourcingChecklistView(spec)
+        : Object.freeze([]),
     currentVersionId: snapshot.currentVersionId,
     filterGroups: toFilterGroups(chips),
     hasActiveTurn: turns.some((turn) => turn.isActive),
     hasStrategy: snapshot.currentVersion !== null,
+    isChecklist,
+    latestEstimate: toEstimateView(snapshot.latestEstimate),
     latestRun: toRunSummaryView(snapshot.latestRun),
     lockVersion: snapshot.lockVersion?.toString() ?? null,
     ranking: Object.freeze(

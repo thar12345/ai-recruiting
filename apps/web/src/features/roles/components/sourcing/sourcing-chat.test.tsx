@@ -1,7 +1,10 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SourcingChatActionState } from "@/features/roles/sourcing-action-state";
+import type {
+  SourcingChatActionState,
+  SourcingChatAnswerActionState,
+} from "@/features/roles/sourcing-action-state";
 import type { SourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -12,9 +15,20 @@ const sendSourcingMessageAction = vi.fn<
   ) => Promise<SourcingChatActionState>
 >(async () => ({ status: "sent" }));
 
+const answerSourcingChatQuestionsAction = vi.fn<
+  (
+    previous: SourcingChatAnswerActionState,
+    formData: FormData,
+  ) => Promise<SourcingChatAnswerActionState>
+>(async () => ({ status: "sent" }));
+
 const refresh = vi.fn();
 
 vi.mock("@/features/roles/sourcing-actions", () => ({
+  answerSourcingChatQuestionsAction: (
+    previous: SourcingChatAnswerActionState,
+    formData: FormData,
+  ) => answerSourcingChatQuestionsAction(previous, formData),
   sendSourcingMessageAction: (
     previous: SourcingChatActionState,
     formData: FormData,
@@ -36,10 +50,14 @@ function baseView(
     approval: Object.freeze({ kind: "unavailable" as const }),
     approveBlockedReason: "empty_strategy" as const,
     brainApproved: true,
+    checklistDefinitions: Object.freeze([]),
+    checklistRequirements: Object.freeze([]),
     currentVersionId: null,
     filterGroups: Object.freeze([]),
     hasActiveTurn: false,
     hasStrategy: false,
+    isChecklist: false,
+    latestEstimate: null,
     latestRun: null,
     lockVersion: null,
     ranking: Object.freeze([]),
@@ -57,6 +75,8 @@ function baseView(
 describe("SourcingChat", () => {
   beforeEach(() => {
     sendSourcingMessageAction.mockClear();
+    answerSourcingChatQuestionsAction.mockClear();
+    answerSourcingChatQuestionsAction.mockResolvedValue({ status: "sent" });
     refresh.mockClear();
   });
 
@@ -144,6 +164,9 @@ describe("SourcingChat", () => {
               agentReply: null,
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: true,
@@ -174,6 +197,9 @@ describe("SourcingChat", () => {
               agentReply: null,
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: true,
@@ -202,6 +228,9 @@ describe("SourcingChat", () => {
               agentReply: null,
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: true,
@@ -229,6 +258,9 @@ describe("SourcingChat", () => {
               agentReply: "I added a title filter.",
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: false,
@@ -259,6 +291,9 @@ describe("SourcingChat", () => {
                 "Treated Ramp as a judgement criterion, not a filter.",
               ],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: false,
@@ -293,6 +328,9 @@ describe("SourcingChat", () => {
               agentReply: "I added a title filter.",
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: false,
@@ -338,6 +376,9 @@ describe("SourcingChat", () => {
                 agentReply: null,
                 assumptions: [],
                 createdAt: "2026-09-18T00:00:00.000Z",
+                answers: null,
+                estimate: null,
+                questions: null,
                 errorCode,
                 id: "turn-1",
                 isActive: false,
@@ -369,6 +410,9 @@ describe("SourcingChat", () => {
               agentReply: null,
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: "provider_timeout",
               id: "turn-1",
               isActive: false,
@@ -405,6 +449,9 @@ describe("SourcingChat", () => {
               agentReply: null,
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: "provider_timeout",
               id: "turn-1",
               isActive: false,
@@ -419,6 +466,9 @@ describe("SourcingChat", () => {
               agentReply: null,
               assumptions: [],
               createdAt: "2026-09-18T00:01:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-2",
               isActive: true,
@@ -474,6 +524,9 @@ describe("SourcingChat", () => {
               agentReply: null,
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: true,
@@ -502,6 +555,9 @@ describe("SourcingChat", () => {
               agentReply: null,
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: true,
@@ -532,6 +588,9 @@ describe("SourcingChat", () => {
               agentReply: null,
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: true,
@@ -559,6 +618,9 @@ describe("SourcingChat", () => {
               agentReply: "I set up a search for founding AEs.",
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: false,
@@ -613,6 +675,9 @@ describe("SourcingChat", () => {
                 "I searched the web for the YC W21 batch and resolved two companies.",
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: false,
@@ -662,6 +727,9 @@ describe("SourcingChat", () => {
               agentReply: "I set up a search for founding AEs.",
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: false,
@@ -689,6 +757,9 @@ describe("SourcingChat", () => {
               agentReply: "I set up a search for founding AEs.",
               assumptions: [],
               createdAt: "2026-09-18T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
               errorCode: null,
               id: "turn-1",
               isActive: false,
@@ -704,5 +775,441 @@ describe("SourcingChat", () => {
       />,
     );
     expect(screen.queryByText("Sample matches")).not.toBeInTheDocument();
+  });
+
+  it("shows the estimating thinking label (S4, PRO-304)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            {
+              agentReply: null,
+              assumptions: [],
+              createdAt: "2026-09-27T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
+              errorCode: null,
+              id: "turn-1",
+              isActive: true,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "estimating",
+              status: "processing",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("Estimating pool size and cost…"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the estimate line from a kept estimate (S4, PRO-304)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          isChecklist: true,
+          turns: [
+            {
+              agentReply: "I estimated the pool for you.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:00:00.000Z",
+              answers: null,
+              estimate: {
+                companyCreditsMilli: 0,
+                companyFacts: {
+                  cached: 0,
+                  fetched: 0,
+                  needed: 0,
+                  unfetched: 0,
+                },
+                matchCount: 24,
+                nearMissCount: 10,
+                peopleCreditsMilli: 3000,
+                projection: {
+                  creditsMilli: 13_000,
+                  exceedsPageCap: false,
+                  pages: 3,
+                  requestedMatchCount: 50,
+                },
+                requirementPassCounts: [],
+                sampleSize: 100,
+                scannedCount: 100,
+                totalCount: 18_500,
+                totalCountRelation: null,
+              },
+              questions: null,
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "~18,500 in pool · 24% of a 100-person sample pass · about 13 credits for 50 matches",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("reads an estimate with no sample matches as an honest empty state (S4, PRO-304)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          isChecklist: true,
+          turns: [
+            {
+              agentReply: "I estimated the pool for you.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:00:00.000Z",
+              answers: null,
+              estimate: {
+                companyCreditsMilli: 0,
+                companyFacts: {
+                  cached: 0,
+                  fetched: 0,
+                  needed: 0,
+                  unfetched: 0,
+                },
+                matchCount: 0,
+                nearMissCount: 0,
+                peopleCreditsMilli: 3000,
+                projection: null,
+                requirementPassCounts: [],
+                sampleSize: 100,
+                scannedCount: 100,
+                totalCount: null,
+                totalCountRelation: null,
+              },
+              questions: null,
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("no matches in a 100-person sample"),
+    ).toBeInTheDocument();
+  });
+
+  it("names partial company-fact coverage on the estimate (S4, PRO-304)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          isChecklist: true,
+          turns: [
+            {
+              agentReply: "I estimated the pool for you.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:00:00.000Z",
+              answers: null,
+              estimate: {
+                companyCreditsMilli: 300,
+                companyFacts: {
+                  cached: 2,
+                  fetched: 8,
+                  needed: 40,
+                  unfetched: 30,
+                },
+                matchCount: 5,
+                nearMissCount: 2,
+                peopleCreditsMilli: 3000,
+                projection: null,
+                requirementPassCounts: [],
+                sampleSize: 100,
+                scannedCount: 100,
+                totalCount: null,
+                totalCountRelation: null,
+              },
+              questions: null,
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs at high-growth startups",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("Company data available for 10 of 40 companies"),
+    ).toBeInTheDocument();
+  });
+
+  const teamSizeQuestion = Object.freeze({
+    defaultOptionId: "5-plus",
+    id: "team-size",
+    options: Object.freeze([
+      Object.freeze({ id: "1-to-4", label: "1-4 people" }),
+      Object.freeze({ id: "5-plus", label: "5+ people" }),
+    ]),
+    prompt: "How big is the hiring team?",
+  });
+
+  it("preselects the default option and posts the chosen answer (S4, PRO-304)", async () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply: "Quick question before I search.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: [teamSizeQuestion],
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("radio", { name: "5+ people" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "1-4 people" })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("radio", { name: "1-4 people" }));
+    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+
+    await waitFor(() =>
+      expect(answerSourcingChatQuestionsAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = answerSourcingChatQuestionsAction.mock.calls[0]!;
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("questionTurnId")).toBe("turn-1");
+    expect(JSON.parse(formData.get("answers") as string)).toEqual([
+      { optionId: "1-to-4", questionId: "team-size" },
+    ]);
+  });
+
+  it("submits the default answer unchanged when the Member keeps it (S4, PRO-304)", async () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply: "Quick question before I search.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: [teamSizeQuestion],
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+
+    await waitFor(() =>
+      expect(answerSourcingChatQuestionsAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = answerSourcingChatQuestionsAction.mock.calls[0]!;
+    expect(JSON.parse(formData.get("answers") as string)).toEqual([
+      { optionId: "5-plus", questionId: "team-size" },
+    ]);
+  });
+
+  it("shows an answered bundle's chosen label read-only, with no radios or Submit (S4, PRO-304)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply: "Quick question before I search.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: [teamSizeQuestion],
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+            {
+              agentReply: "Thanks, searching now.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:05:00.000Z",
+              answers: [
+                {
+                  label: "1-4 people",
+                  optionId: "1-to-4",
+                  prompt: "How big is the hiring team?",
+                  questionId: "team-size",
+                },
+              ],
+              estimate: null,
+              questions: null,
+              errorCode: null,
+              id: "turn-2",
+              isActive: false,
+              memberMessage: "",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByText("You answered: 1-4 people")).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Answer" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("disables an unanswered bundle once it is no longer the newest turn (S4, PRO-304)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [
+            {
+              agentReply: "Quick question before I search.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: [teamSizeQuestion],
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+            {
+              agentReply: "Understood, I'll look at seniority instead.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:05:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: null,
+              errorCode: null,
+              id: "turn-2",
+              isActive: false,
+              memberMessage: "Never mind, focus on seniority",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "A newer message was sent, so this question can no longer be answered.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "5+ people" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Answer" })).toBeDisabled();
+  });
+
+  it("disables an unanswered bundle while another turn is active (S4, PRO-304)", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          hasActiveTurn: true,
+          turns: [
+            {
+              agentReply: "Quick question before I search.",
+              assumptions: [],
+              createdAt: "2026-09-27T00:00:00.000Z",
+              answers: null,
+              estimate: null,
+              questions: [teamSizeQuestion],
+              errorCode: null,
+              id: "turn-1",
+              isActive: false,
+              memberMessage: "Find founding AEs",
+              preview: null,
+              webSources: [],
+              progressDetail: null,
+              progressLabel: "drafting_filters",
+              status: "succeeded",
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("radio", { name: "5+ people" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Answer" })).toBeDisabled();
   });
 });

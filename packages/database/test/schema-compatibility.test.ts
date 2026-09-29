@@ -77,10 +77,58 @@ describe("schema compatibility", () => {
     // repository adapter now always calls the widened form, so the worker
     // floor and the head both raise to it; no web code calls this door, so
     // the web floor stays where PRO-297 left it.
-    expect(MAX_SCHEMA_REVISION).toBe("20260925033256");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260924060000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260925033256");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260923073824");
+    //
+    // The checklist-bands revision (S1, PRO-300) reshapes
+    // `claim_sourcing_chat_turn`'s own return shape (a new `reasoning_effort`
+    // column and `schema_version` 3) and `load_sourcing_run_results_filtered_page`'s
+    // row and run keys (`band`, `checklistEvidence`, `displayedScore`, `kind`,
+    // `matchCount`, `nearMissCount`, `hiddenCount`) -- the worker's and web's
+    // own repository adapters always call the widened forms, so both runtime
+    // minimums and the checked head all raise to it.
+    //
+    // S4 (PRO-304) part 1 (20260928000000) drops and recreates
+    // `claim_sourcing_chat_turn` (answers_json, base_version_estimated) and
+    // `load_sourcing_workspace` (each turn's questions/answers/estimate, plus
+    // latest_estimate_json), and reshapes `request_sourcing_chat_turn` and
+    // `complete_sourcing_chat_turn` with new overloads the worker's and web's
+    // adapters always call. Part 2 (20260928010000, prompt v11) is additive
+    // to the prompt row alone, but every S4 door's schema_version literal
+    // moved 4 -> 5 in the same part-1 migration, so both runtime floors and
+    // the checked head all raise to the combined head.
+    //
+    // S5a (PRO-303) drops and recreates `claim_sourcing_run_page` (a new
+    // `pool_as_of_date` output column) and `load_sourcing_workspace` (the
+    // lineage/find-more projection), and adds the checked 13-arg
+    // `request_sourcing_run` overload the web repository adapter now always
+    // calls. All three doors are called by both runtimes (the web action
+    // requests a run and reads the workspace; the worker claims scan pages),
+    // so both floors and the checked head raise to the combined head.
+    //
+    // S6 (PRO-305, 20260930000000) drops and recreates `begin_sourcing_judgement_batch`
+    // (reasoning_effort, run_kind, each criterion's role/requirementId, each
+    // row's codeChecklistEvidence/provisionalBand/provisionalMatchScore) and
+    // widens `load_sourcing_run_results_filtered_page` (scoringState,
+    // notFullyScored) and `load_sourcing_workspace` (pendingJudgementCount)
+    // -- the worker's evaluation batch loop and the web results/workspace
+    // reads always call the widened forms, so both floors and the checked
+    // head raise to the combined head; the two prompt-only migrations that
+    // follow (20260930010000, 20260930020000) carry the head further with no
+    // additional schema shape change.
+    //
+    // S7 (PRO-306, 20261001000000) drops and recreates
+    // `claim_sourcing_run_page` again (a new `remaining_credit_milli` output
+    // column the worker's scan adapter requires exactly), so the worker floor
+    // and the head raise to it; both runtime floors follow the head, as every
+    // sourcing revision has.
+    //
+    // S7 (PRO-306, 20261001020000) is the prompt-only chat v13 migration: it
+    // carries the head and both floors further with no schema shape change,
+    // exactly as the earlier prompt-only migrations did; 20261001020000 is
+    // chat v14, the same again.
+    expect(MAX_SCHEMA_REVISION).toBe("20261001020000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261001020000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261001020000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261001020000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

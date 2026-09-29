@@ -3,20 +3,34 @@ import { describe, expect, it, vi } from "vitest";
 import {
   describeRemovedChip,
   describeSourcingSearchChips,
+  editSourcingChecklistDefinition,
   loadSourcingWorkspace,
   removeSourcingSearchChip,
   removeSourcingStrategyFilter,
   renderSourcingStrategyText,
+  saveSourcingChecklistTuning,
+  setSourcingChecklistAllowance,
+  setSourcingPreferenceWeight,
   setSourcingStrategyApproval,
   type LoadSourcingWorkspacePortResult,
+  type SaveSourcingChecklistTuningPortResult,
   type SaveSourcingStrategyEditPortResult,
   type SetSourcingStrategyApprovalPortResult,
   type SourcingWorkspacePort,
 } from "../src/index.ts";
 import {
+  isSourcingChecklistSpec,
   sourcingSearchSpecSchema,
   type SourcingSearchSpec,
 } from "@provena/contracts";
+
+function parseChecklistFixture(value: unknown) {
+  const parsed = sourcingSearchSpecSchema.parse(value);
+  if (!isSourcingChecklistSpec(parsed)) {
+    throw new Error("Test fixture must parse as a checklist spec.");
+  }
+  return parsed;
+}
 
 const actor = Object.freeze({
   actorAuthUserId: "11111111-1111-4111-8111-111111111111",
@@ -110,6 +124,7 @@ function loadedResult(
           }),
     currentVersionId: spec === null ? null : versionId,
     latestApprovedVersionId: null,
+    latestEstimate: null,
     latestRun: null,
     lockVersion: spec === null ? null : BigInt(1),
     outcome: "loaded",
@@ -128,6 +143,19 @@ function port(
     loadSourcingWorkspace: vi
       .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
       .mockResolvedValue(loadedResult(null)),
+    saveSourcingChecklistTuning: vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }) satisfies SaveSourcingChecklistTuningPortResult,
+      ),
     saveSourcingStrategyEdit: vi
       .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
       .mockResolvedValue(
@@ -164,6 +192,7 @@ describe("loadSourcingWorkspace", () => {
           currentVersion: null,
           currentVersionId: null,
           latestApprovedVersionId: null,
+          latestEstimate: null,
           latestRun: null,
           lockVersion: null,
           roleBrainApproved: true,
@@ -193,8 +222,32 @@ describe("loadSourcingWorkspace", () => {
   it("loads a failed run whose persisted scoring is incomplete", async () => {
     const latestRun = Object.freeze({
       batchSize: 100,
+      companyCreditsUsedMilli: 0,
       completedAt: new Date("2026-09-23T09:10:00.000Z"),
       createdAt: new Date("2026-09-23T09:05:00.000Z"),
+      creditCapMilli: null,
+      creditsKnown: false,
+      creditsUsedMilli: null,
+      findMore: Object.freeze({ available: false, reason: "not_completed" }),
+      hiddenCount: null,
+      pendingJudgementCount: 0,
+      lineageKind: null,
+      lineageScanPoolAsOfDate: null,
+      lineageScanVersionId: "66666666-6666-4666-8666-666666666666",
+      matchCount: null,
+      nearMissCount: null,
+      notRecheckedCount: null,
+      pageCount: 0,
+      parentRunId: null,
+      poolTotalCount: null,
+      recheckedCount: null,
+      requestedMatchCount: null,
+      requirementPassCounts: [],
+      resultMatchCount: 0,
+      resultNearMissCount: 0,
+      scannedCount: null,
+      stopReason: null,
+      strategyVersionId: "66666666-6666-4666-8666-666666666666",
       failureCode: "sourcing_scoring_incomplete",
       id: "77777777-7777-4777-8777-777777777777",
       netNewCount: 2,
@@ -230,8 +283,35 @@ describe("loadSourcingWorkspace", () => {
               loadedResult(specWithTwoTitles, {
                 latestRun: Object.freeze({
                   batchSize: 100,
+                  companyCreditsUsedMilli: 0,
                   completedAt: new Date("2026-09-23T09:10:00.000Z"),
                   createdAt: new Date("2026-09-23T09:05:00.000Z"),
+                  creditCapMilli: null,
+                  creditsKnown: false,
+                  creditsUsedMilli: null,
+                  findMore: Object.freeze({
+                    available: false,
+                    reason: "not_completed",
+                  }),
+                  hiddenCount: null,
+                  pendingJudgementCount: 0,
+                  lineageKind: null,
+                  lineageScanPoolAsOfDate: null,
+                  lineageScanVersionId: "66666666-6666-4666-8666-666666666666",
+                  matchCount: null,
+                  nearMissCount: null,
+                  notRecheckedCount: null,
+                  pageCount: 0,
+                  parentRunId: null,
+                  poolTotalCount: null,
+                  recheckedCount: null,
+                  requestedMatchCount: null,
+                  requirementPassCounts: [],
+                  resultMatchCount: 0,
+                  resultNearMissCount: 0,
+                  scannedCount: null,
+                  stopReason: null,
+                  strategyVersionId: "66666666-6666-4666-8666-666666666666",
                   failureCode: "unknown_code",
                   id: "77777777-7777-4777-8777-777777777777",
                   netNewCount: 2,
@@ -367,6 +447,94 @@ describe("removeSourcingSearchChip", () => {
       }),
     );
   });
+
+  it("removes a checklist requirement by requirement|<id>, leaving it still valid with none left", () => {
+    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      kind: "checklist",
+      schemaVersion: 1,
+      filters: specWithTwoTitles.filters,
+      ranking: [],
+      sort: "stable",
+      requirements: [
+        {
+          id: "worked-at-ramp",
+          label: "Worked at Ramp",
+          rule: {
+            kind: "employer",
+            quantifier: "any",
+            companyIds: [4242],
+            values: ["Ramp"],
+          },
+          allowance: { min: null, max: null },
+          origin: "agent",
+        },
+      ],
+      definitions: [],
+      notes: { assumptions: [], answers: [] },
+    });
+
+    const result = removeSourcingSearchChip(
+      checklist,
+      "requirement|worked-at-ramp",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.kind).toBe("requirement");
+    if (result.kind !== "requirement") throw new Error("unreachable");
+    expect(result.removedRequirement).toEqual({
+      id: "worked-at-ramp",
+      label: "Worked at Ramp",
+    });
+    // Still a valid checklist spec with zero requirements left.
+    const reparsed = sourcingSearchSpecSchema.safeParse(result.spec);
+    expect(reparsed.success).toBe(true);
+  });
+
+  it("removes a checklist preference by preference|<criterionKey>", () => {
+    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      kind: "checklist",
+      schemaVersion: 1,
+      filters: specWithTwoTitles.filters,
+      ranking: [
+        {
+          companyIds: null,
+          kind: "signal",
+          max: null,
+          min: null,
+          signal: "tenure_stability",
+          text: null,
+          values: null,
+          weight: "high",
+        },
+      ],
+      sort: "stable",
+      requirements: [],
+      definitions: [],
+      notes: { assumptions: [], answers: [] },
+    });
+
+    const result = removeSourcingSearchChip(
+      checklist,
+      "preference|signal|tenure_stability",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.kind).toBe("preference");
+    if (result.kind !== "preference") throw new Error("unreachable");
+    expect(result.spec.ranking).toEqual([]);
+  });
+
+  it("refuses requirement|<id> and preference|<key> chip keys against a legacy spec", () => {
+    expect(
+      removeSourcingSearchChip(specWithTwoTitles, "requirement|anything").ok,
+    ).toBe(false);
+    expect(
+      removeSourcingSearchChip(
+        specWithTwoTitles,
+        "preference|signal|company_set",
+      ).ok,
+    ).toBe(false);
+  });
 });
 
 describe("renderSourcingStrategyText", () => {
@@ -466,6 +634,66 @@ describe("removeSourcingStrategyFilter", () => {
         filtersDisplayText: "current title includes Founding Account Executive",
       }),
     );
+  });
+
+  it("removes a checklist requirement chip and appends a version with an audited change reason", async () => {
+    const checklist: SourcingSearchSpec = sourcingSearchSpecSchema.parse({
+      kind: "checklist",
+      schemaVersion: 1,
+      filters: specWithTwoTitles.filters,
+      ranking: [],
+      sort: "stable",
+      requirements: [
+        {
+          id: "worked-at-ramp",
+          label: "Worked at Ramp",
+          rule: {
+            kind: "employer",
+            quantifier: "any",
+            companyIds: [4242],
+            values: ["Ramp"],
+          },
+          allowance: { min: null, max: null },
+          origin: "agent",
+        },
+      ],
+      definitions: [],
+      notes: { assumptions: [], answers: [] },
+    });
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }),
+      );
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(checklist)),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ chipKey: "requirement|worked-at-ramp" }),
+    );
+    expect(result.ok).toBe(true);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changeReason: "Removed requirement: Worked at Ramp",
+      }),
+    );
+    const savedSpec = save.mock.calls[0]?.[0].spec;
+    expect(savedSpec).toBeDefined();
+    if (savedSpec !== undefined && "kind" in savedSpec) {
+      expect(savedSpec.kind).toBe("checklist");
+      if (savedSpec.kind === "checklist") {
+        expect(savedSpec.requirements).toEqual([]);
+      }
+    }
   });
 
   it("refuses without saving when the version pointer is stale", async () => {
@@ -817,6 +1045,457 @@ describe("setSourcingStrategyApproval", () => {
     );
     expect(result).toEqual(
       Object.freeze({ error: Object.freeze({ code, kind }), ok: false }),
+    );
+  });
+});
+
+const checklistSpecWithAllowanceAndPreference = parseChecklistFixture({
+  definitions: [],
+  filters: specWithTwoTitles.filters,
+  kind: "checklist",
+  notes: { answers: [], assumptions: [] },
+  ranking: [
+    {
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "tenure_stability",
+      text: null,
+      values: null,
+      weight: "high",
+    },
+  ],
+  requirements: [
+    {
+      allowance: { max: 12, min: 3 },
+      id: "role-tenure",
+      label: "At least a year in role",
+      origin: "member",
+      rule: {
+        kind: "role_tenure_months",
+        max: null,
+        min: 12,
+      },
+    },
+  ],
+  schemaVersion: 1,
+  sort: "stable",
+});
+
+describe("setSourcingChecklistAllowance", () => {
+  it("sets the named requirement's allowance, leaving its rule and every other requirement untouched", () => {
+    const result = setSourcingChecklistAllowance(
+      checklistSpecWithAllowanceAndPreference,
+      "role-tenure",
+      { max: 24, min: 6 },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.spec.requirements[0]!.allowance).toEqual({
+      max: 24,
+      min: 6,
+    });
+    expect(result.spec.requirements[0]!.rule).toEqual(
+      checklistSpecWithAllowanceAndPreference.requirements[0]!.rule,
+    );
+  });
+
+  it("refuses an unknown requirement id", () => {
+    const result = setSourcingChecklistAllowance(
+      checklistSpecWithAllowanceAndPreference,
+      "unknown-requirement",
+      { max: 24, min: 6 },
+    );
+    expect(result).toEqual(Object.freeze({ ok: false, reason: "not_found" }));
+  });
+
+  // S6 (PRO-305): a judgement requirement's allowance is fixed at
+  // {min:null,max:null} by the schema itself, so an edit against one is
+  // refused rather than writing a value the next save would fail on.
+  it("refuses a judgement requirement", () => {
+    const spec = {
+      ...checklistSpecWithAllowanceAndPreference,
+      requirements: [
+        ...checklistSpecWithAllowanceAndPreference.requirements,
+        {
+          id: "payments-judgement",
+          label: "Worked on payments infrastructure",
+          rule: {
+            kind: "judgement" as const,
+            text: "has worked on payments infrastructure",
+          },
+          allowance: { min: null, max: null },
+          origin: "agent" as const,
+        },
+      ],
+    };
+    const result = setSourcingChecklistAllowance(spec, "payments-judgement", {
+      max: 24,
+      min: 6,
+    });
+    expect(result).toEqual(Object.freeze({ ok: false, reason: "not_allowed" }));
+  });
+});
+
+describe("setSourcingPreferenceWeight", () => {
+  it("sets the named criterion's weight, leaving every other field untouched", () => {
+    const result = setSourcingPreferenceWeight(
+      checklistSpecWithAllowanceAndPreference,
+      "signal|tenure_stability",
+      "low",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.spec.ranking[0]!.weight).toBe("low");
+    expect(result.spec.ranking[0]!.signal).toBe("tenure_stability");
+  });
+
+  it("refuses an unknown criterion key", () => {
+    const result = setSourcingPreferenceWeight(
+      checklistSpecWithAllowanceAndPreference,
+      "signal|company_set",
+      "low",
+    );
+    expect(result).toEqual(Object.freeze({ ok: false }));
+  });
+});
+
+describe("saveSourcingChecklistTuning", () => {
+  function command(
+    overrides: Partial<Parameters<typeof saveSourcingChecklistTuning>[1]> = {},
+  ) {
+    return {
+      actorAuthUserId: actor.actorAuthUserId,
+      actorMemberId: actor.actorMemberId,
+      correlationId: "88888888-8888-4888-8888-888888888888",
+      edit: Object.freeze({
+        kind: "allowance" as const,
+        max: 24,
+        min: 6,
+        requirementId: "role-tenure",
+      }),
+      expectedCurrentVersionId: versionId,
+      expectedLockVersion: BigInt(1),
+      idempotencyKey: "tuning-idem-key",
+      roleId,
+      ...overrides,
+    };
+  }
+
+  it("saves an allowance edit and returns the rescore identifiers the door supplies", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: "99999999-9999-4999-8999-999999999999",
+          rescoreRunId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    const result = await saveSourcingChecklistTuning(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(
+            loadedResult(checklistSpecWithAllowanceAndPreference),
+          ),
+        saveSourcingChecklistTuning: save,
+      }),
+      command(),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        lockVersion: BigInt(2),
+        ok: true,
+        rescoreJobId: "99999999-9999-4999-8999-999999999999",
+        rescoreRunId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        strategyId,
+        versionId: nextVersionId,
+        versionNumber: 2,
+      }),
+    );
+    expect(save).toHaveBeenCalledTimes(1);
+    const call = save.mock.calls[0]![0];
+    expect(call.changeReason).toContain("Adjusted allowance");
+  });
+
+  it("saves a preference weight edit", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    const result = await saveSourcingChecklistTuning(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(
+            loadedResult(checklistSpecWithAllowanceAndPreference),
+          ),
+        saveSourcingChecklistTuning: save,
+      }),
+      command({
+        edit: Object.freeze({
+          criterionKey: "signal|tenure_stability",
+          kind: "preference_weight" as const,
+          weight: "low" as const,
+        }),
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const call = save.mock.calls[0]![0];
+    expect(call.changeReason).toContain("Set weight");
+  });
+
+  it("refuses run_active without writing a version", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: null,
+          outcome: "run_active",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId: null,
+          versionId: null,
+          versionNumber: null,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    const result = await saveSourcingChecklistTuning(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(
+            loadedResult(checklistSpecWithAllowanceAndPreference),
+          ),
+        saveSourcingChecklistTuning: save,
+      }),
+      command(),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_run_active",
+          kind: "conflict",
+        }),
+        ok: false,
+      }),
+    );
+  });
+
+  it("refuses an allowance edit naming an unknown requirement without calling the door", async () => {
+    const save = vi.fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>();
+    const result = await saveSourcingChecklistTuning(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(
+            loadedResult(checklistSpecWithAllowanceAndPreference),
+          ),
+        saveSourcingChecklistTuning: save,
+      }),
+      command({
+        edit: Object.freeze({
+          kind: "allowance" as const,
+          max: 24,
+          min: 6,
+          requirementId: "unknown-requirement",
+        }),
+      }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_requirement_not_found",
+          kind: "not_found",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("refuses a conflicting lock version without calling the door", async () => {
+    const save = vi.fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>();
+    const result = await saveSourcingChecklistTuning(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(
+            loadedResult(checklistSpecWithAllowanceAndPreference),
+          ),
+        saveSourcingChecklistTuning: save,
+      }),
+      command({ expectedLockVersion: BigInt(99) }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_conflict",
+          kind: "conflict",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklistTuning)", () => {
+  const checklistWithDefinition: SourcingSearchSpec =
+    sourcingSearchSpecSchema.parse({
+      definitions: [
+        {
+          id: "hg",
+          kind: "company_class",
+          name: "High growth",
+          predicate: {
+            foundedAfter: null,
+            measured: "today",
+            minHeadcountGrowthPctPerYear: 10,
+            minTotalRaisedUsd: 0,
+            notAcquired: false,
+            notPublic: false,
+          },
+        },
+      ],
+      filters: specWithTwoTitles.filters,
+      kind: "checklist",
+      notes: { answers: [], assumptions: [] },
+      ranking: [],
+      requirements: [
+        {
+          allowance: { max: null, min: 10 },
+          id: "high-growth",
+          label: "Worked at a high-growth company",
+          origin: "member",
+          rule: {
+            definitionId: "hg",
+            kind: "employer_definition",
+            quantifier: "any",
+          },
+        },
+      ],
+      schemaVersion: 1,
+      sort: "stable",
+    });
+
+  it("still edits a definition and returns the narrower result shape", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: "99999999-9999-4999-8999-999999999999",
+          rescoreRunId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    const result = await editSourcingChecklistDefinition(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(checklistWithDefinition)),
+        saveSourcingChecklistTuning: save,
+      }),
+      {
+        actorAuthUserId: actor.actorAuthUserId,
+        actorMemberId: actor.actorMemberId,
+        correlationId: "88888888-8888-4888-8888-888888888888",
+        definitionId: "hg",
+        expectedCurrentVersionId: versionId,
+        expectedLockVersion: BigInt(1),
+        idempotencyKey: "definition-idem-key",
+        name: "Very high growth",
+        predicate: {
+          foundedAfter: null,
+          measured: "today",
+          minHeadcountGrowthPctPerYear: 25,
+          minTotalRaisedUsd: 0,
+          notAcquired: false,
+          notPublic: false,
+        },
+        roleId,
+      },
+    );
+    // The narrower result carries no rescore identifiers, even though the
+    // door supplied them -- no caller of this specific action surfaces them.
+    expect(result).toEqual(
+      Object.freeze({
+        lockVersion: BigInt(2),
+        ok: true,
+        strategyId,
+        versionId: nextVersionId,
+        versionNumber: 2,
+      }),
+    );
+  });
+
+  it("is now refused run_active exactly like an allowance or weight edit", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: null,
+          outcome: "run_active",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId: null,
+          versionId: null,
+          versionNumber: null,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    const result = await editSourcingChecklistDefinition(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(checklistWithDefinition)),
+        saveSourcingChecklistTuning: save,
+      }),
+      {
+        actorAuthUserId: actor.actorAuthUserId,
+        actorMemberId: actor.actorMemberId,
+        correlationId: "88888888-8888-4888-8888-888888888888",
+        definitionId: "hg",
+        expectedCurrentVersionId: versionId,
+        expectedLockVersion: BigInt(1),
+        idempotencyKey: "definition-idem-key",
+        name: "Very high growth",
+        predicate: {
+          foundedAfter: null,
+          measured: "today",
+          minHeadcountGrowthPctPerYear: 25,
+          minTotalRaisedUsd: 0,
+          notAcquired: false,
+          notPublic: false,
+        },
+        roleId,
+      },
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_run_active",
+          kind: "conflict",
+        }),
+        ok: false,
+      }),
     );
   });
 });

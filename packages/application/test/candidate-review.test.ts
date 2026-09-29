@@ -160,4 +160,81 @@ describe("decodeCandidateReviewProfile", () => {
       locationTruncated: null,
     });
   });
+
+  it("validates a v3 row's truncation evidence against v3's own 10-entry limit, not v4's wider 20 (S1, PRO-300)", () => {
+    // v4 raised the shared employment cap to 20, but this row is v3: it was
+    // written when the limit was 10, so its stored omittedByLimitCount (5)
+    // is only truthful against that original limit.
+    const tenSaved = Array.from({ length: 10 }, (_, index) => ({
+      employerName: `Company ${String(index)}`,
+      title: "Engineer",
+    }));
+    const profile = decodeCandidateReviewProfile(3, {
+      schemaVersion: 3,
+      fullName: "Ada Lovelace",
+      currentEmployment: tenSaved,
+      pastEmployment: [],
+      schools: [],
+      collectionEvidence: {
+        currentEmployment: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 5,
+          receivedCount: 15,
+        },
+        pastEmployment: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 0,
+          receivedCount: 0,
+        },
+        schools: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 0,
+          receivedCount: 0,
+        },
+      },
+    });
+    expect(profile?.collectionEvidence.currentEmployment).toEqual({
+      invalidWithinLimitCount: 0,
+      omittedByLimitCount: 5,
+      receivedCount: 15,
+    });
+  });
+
+  it("decodes v4 with the wider 20-entry limit and employmentTruncated evidence", () => {
+    const twentySaved = Array.from({ length: 20 }, (_, index) => ({
+      employerName: `Company ${String(index)}`,
+      title: "Engineer",
+    }));
+    const profile = decodeCandidateReviewProfile(4, {
+      schemaVersion: 4,
+      fullName: "Grace Hopper",
+      currentEmployment: [],
+      pastEmployment: twentySaved,
+      schools: [],
+      collectionEvidence: {
+        currentEmployment: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 0,
+          receivedCount: 0,
+        },
+        employmentTruncated: true,
+        pastEmployment: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 5,
+          receivedCount: 25,
+        },
+        schools: {
+          invalidWithinLimitCount: 0,
+          omittedByLimitCount: 0,
+          receivedCount: 0,
+        },
+      },
+    });
+    expect(profile?.richerDetailsSaved).toBe(true);
+    expect(profile?.collectionEvidence.pastEmployment).toEqual({
+      invalidWithinLimitCount: 0,
+      omittedByLimitCount: 5,
+      receivedCount: 25,
+    });
+  });
 });

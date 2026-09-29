@@ -875,48 +875,202 @@ no synthetic Company rows behind.
 
 ## Runbook: separately authorized Sourcing hardening canary
 
-This canary (F14, PRO-264) is not part of local/CI validation and must not
-run from ordinary implementation authority. The release owner, OpenAI account
-owner, and Crustdata account owner must authorize the exact environment,
-commit, and the two independent worst-case reservations `pnpm
-local:sourcing:canary -- preview` reports (a fixed 15-credit Crustdata cap and
-a US$10 OpenAI cap) before it starts. As of September 20, 2026, this canary
-has never been executed; the checked evidence is local/CI only, against fake
-tool ports and a fake sender.
+This canary (F14, PRO-264, extended by S7, PRO-306) is not part of local/CI
+validation and must not run from ordinary implementation authority. The release
+owner, OpenAI account owner, and Crustdata account owner must authorize the
+exact environment, commit, and the two independent worst-case reservations
+`pnpm local:sourcing:canary -- preview` reports (a fixed 185-credit Crustdata
+cap, previewing a 180.15-credit worst case, and a US$15 OpenAI cap, previewing
+US$12.58 at the dated prices, which include the one repair round each chat turn
+may spend) before it starts. The cohort is sixteen cases:
+the eight F4-F13 cases, then the SF-engineers questions turn, answered turn,
+paged scan and rescore, and the NYC-SDRs turn, paged scan, Find more
+continuation and judgement pass. A case that names `dependsOn` receives its
+predecessor's state in memory, and every scan run, the continuation included,
+is held to its own 30-credit run cap. One run cannot reach the NYC reference's
+twenty matches at the density the fourth attempt measured (9 matches and 29
+near-misses in 500 scanned people, about 1.8%), so that criterion is asked of
+the lineage: `nyc_sdr_find_more` continues the scan the way the product's Find
+more does, from its stored provider cursor with its rows carried, its
+company-facts cache shared and a fresh 30-credit cap and page budget, and
+makes no provider call (recording `notApplicableReason`) when the scan cannot be
+continued or already met the target. The 185-credit cap is the three scan
+runs' 30 credits plus one page each, the turns and the legacy run.
+`nyc_sdr_judgement` judges the lineage tip. Four live attempts have run, all on
+September 29, 2026, and all failed. The first failed at its first case, `simple_turn`, on an
+OpenAI strict-schema rejection (`400 invalid_json_schema`) before any model ran,
+so it spent zero tokens and zero credits; it is recorded in
+`docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` and consumed `execute`'s one-shot
+guard. The defect dates from chat prompt v9 (S1), was carried through v12, and
+was fixed by prompt v13 (migration `20261001010000`); `main` (prompt v8) was
+never affected because the stack is unmerged. The second, the `continue` phase
+(`docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json`, SHA-256
+`4a5e4e0e4aa8ef5f7c83b0d2b9609898ce7235379946880be5b61603f1e0fe98`), got past
+the schema: `simple_turn` completed in 24.4 s on 37,251 input and 1,208 output
+tokens (about US$0.087) and `vague_resolve` then failed as invalid output.
+The third, `attempt 3`
+(`docs/LOCAL_SOURCING_CANARY_ATTEMPT_3_EVIDENCE.json`, SHA-256
+`23d986f72d827248d0e035f237761e07f4a8956f904e380cf6cafd3a3e022027`), ran the
+whole cohort: 15 cases, about US$0.81 and 32.93 Crust credits. It judged all
+100 profiles of `run_100_with_judgement` (47 s, US$0.20, 3 credits), saved a
+checklist with a definition requirement for the NYC request and judged that
+scan's 11 survivors, but the NYC scan found 3 matches, not 20: it stopped on
+`credit_cap` after one page with 26.93 of its 29.93 credits spent on company
+facts (100 scanned: 3 match, 8 near-miss, 89 hidden); `vague_resolve` and
+`sf_engineers_questions_turn` were rejected as invalid output (an empty search
+pool, then an `invalid_union` that hid the broken rule) and the SF scan cases
+were skipped; and three tool-choice expectations were found to predate the
+company-class definitions. The fixes are reviewed code, not a live result:
+company facts only for rows they can still decide, with history held to the
+budget left after every further page's search; prompt v14 (migration
+`20261001020000`) with a non-empty pool in its schema; the checklist schema's
+own issues named on a rejection; one bounded repair round in the chat adapter;
+and a canary that records tool choice as a finding, accepts a case by its
+outcome and can rehearse. The fourth, `attempt 4`
+(`docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json`, SHA-256
+`4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f`), ran every
+case and failed on two: the NYC scan found 9 matches and 29 near-misses in 500
+scanned people and stopped on the credit cap at 27.36 credits, and
+`sf_engineers_questions_turn` was not accepted; the Find more case is the
+response to the first. The fifth, `attempt 5`
+(`docs/LOCAL_SOURCING_CANARY_ATTEMPT_5_EVIDENCE.json`, SHA-256
+`b1ae2ca002b3d365eca964cee3e0303197c07eaff4c6eb0e29120bb5eefa4f70`), is the
+final S7 measurement: 14 of 16 cases accepted, the SF scan 26 matches in 23.34
+credits, the NYC pool exhausted after 297 people with 3 matches (a recall
+follow-up), for about US$1.14 and 38.58 credits. Step 4's `attempt` form is how
+any later owner-approved run is made.
 
 1. Confirm the workflows environment alone holds both credentials, the
-   OpenAI project permits the pinned `gpt-5.6-luna` model, and the Crustdata
-   account's remaining credit balance comfortably exceeds the reservation's
-   worst case.
+   OpenAI project permits the pinned `gpt-6-sol` model (the chat and judgement
+   prompt rows, both at `medium` effort), and the Crustdata account's remaining
+   credit balance comfortably exceeds the reservation's worst case.
 2. Reserve the local database lane and stop workflows and the Inngest Dev
    Server, exactly as the AI account canary above requires.
 3. Run `pnpm local:sourcing:canary -- preview` and review its printed cohort,
    pinned prompt hashes, and exact reservation figures against this
    authorization; a stale or mismatched preview blocks execution.
-4. As the confirmed commit, run the `execute` form once:
+4. As the confirmed commit, run the `attempt` form once (the `execute` and
+   `continue` forms are spent: their evidence files exist). `N` is three for the
+   first retry, and the hash is that of the predecessor's evidence file, which
+   the reviewer has read: the continuation file for attempt 3, attempt `N-1`'s
+   file after that.
    ```sh
-   pnpm local:sourcing:canary -- execute --confirm-reviewed-f14 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+   pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
    ```
-   Preflight rejects a different commit, tracked source edits, wrong
-   topology, running consumers, prompt/hash drift, a non-empty sourcing
-   job/outbox backlog, a missing credential, prior evidence, or insufficient
-   budget in either reservation before dispatch. The cohort stops at the
-   first case that errors, returns usage beyond its pinned bound, or fails
-   its schema/semantic check. A case whose expected tool never ran is
-   recorded as not accepted and the cohort continues; the report still ends
-   `failed`.
-5. On completion (pass or stop), inspect
-   `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` by hand: it is metadata only
+   Attempt 5 is spent (its evidence file exists), so the next form is attempt 6,
+   whose predecessor is `docs/LOCAL_SOURCING_CANARY_ATTEMPT_5_EVIDENCE.json`, whose
+   SHA-256 is
+   `b1ae2ca002b3d365eca964cee3e0303197c07eaff4c6eb0e29120bb5eefa4f70`:
+   ```sh
+   pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 6 b1ae2ca002b3d365eca964cee3e0303197c07eaff4c6eb0e29120bb5eefa4f70 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+   ```
+   It re-runs the full sixteen-case cohort under the same caps and
+   reservation and writes `docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`
+   (format `local-sourcing-canary-attempt-v1`, carrying `attempt` and
+   `predecessorEvidence` with the predecessor's path and the pinned SHA-256);
+   that file is the attempt's own one-shot guard. Preflight rejects a different
+   commit, tracked source edits, wrong topology, running consumers, prompt/hash
+   drift, a non-empty sourcing job/outbox backlog, a missing credential, an
+   existing file for this attempt, a predecessor that is missing, not a
+   regular single-link non-symlink file within the size cap, whose hash differs
+   from the pinned one, of another format, naming another attempt, or not
+   `failed` (a `running` predecessor, left by a crash, never qualifies), or
+   insufficient budget in either reservation before dispatch. The cohort stops
+   at the first case that fails on a provider, credential, rate or timeout
+   error, fails a scan, rescore or judgement, throws, or returns usage or
+   credits beyond its pinned bound. A chat turn refused as
+   `sourcing_chat_output_invalid` is recorded and the cohort continues: the
+   turn's evidence carries `errorCode`, `failureReason`, up to ten
+   `failureIssues` (`code` and schema `path`, now from the checklist schema's
+   own rules for a checklist spec) and `ungroundedCompanyIdCount`, and the cases
+   that depend on it are recorded `skipped` (`skipReason: dependency_failed`)
+   without being dispatched. Which tool the model chose is recorded per case as
+   `toolExpectationMet` and never fails a case or the run. The report ends
+   `passed` only if every case ran without an error or a skip, inside its
+   bounds and meeting its own outcome acceptance: a completed turn (a saved spec
+   or a question bundle), a NYC scan that stops on a named reason within 30
+   credits, at least twenty matches across the NYC lineage (scan plus Find more,
+   each within its own 30 credits), at least one SF match within 30 credits, a
+   rescore with no credit and no provider call, and every judgement survivor
+   judged. Every turn case records `specKind`,
+   `questionCount`, `definitionRequirement` and `repairRoundUsed`; the NYC
+   request's bundle is answered "today" (the reference method) and the SF
+   request's "while there".
+5. On completion (pass or stop), inspect the attempt's evidence file by
+   hand: it is metadata only
    (identifiers, timestamps, tool names and counts, token usage, credits,
-   match/row counts, tier histogram, safe error category) and must never
-   carry message text, a spec, a company or person name, a profile, a URL,
-   or a raw provider error.
+   match/row counts, tier histogram, safe error category, and the closed
+   failure detail: error code, failure reason, schema paths and codes, an
+   ungrounded-company-id count) and must never
+   carry message text, a spec, a company or person name or id, a profile, a
+   URL, or a raw provider error.
+   To iterate cheaply before spending an attempt, rehearse named cases (and
+   what they depend on) on any clean commit, under the same caps and ledgers
+   and with the same preflight except for the commit, predecessor and one-shot
+   checks; it writes a metadata-only report to a scratch file (never inside
+   `docs/`, and never evidence), replacing the previous one:
+   ```sh
+   pnpm local:sourcing:canary -- rehearse --cases nyc_sdr_find_more --out .canary-rehearsal/nyc.json workspace-owner workflows-openai-project
+   ```
+   `.canary-rehearsal/` is ignored by Git. A rehearsal spends real provider
+   budget and needs the same explicit go-ahead; it is not a substitute for the
+   attempt.
 6. Abort immediately if either reservation is exceeded, a second execution is
    attempted against the same evidence file, or sensitive content appears in
    telemetry or the evidence file. A failed case is recorded, not retried;
    fix the defect in a separate, reviewed change and record a fresh evidence
    file for a later authorized attempt, following the AI account canary's own
-   continuation precedent.
+   continuation precedent. An attempt that itself fails consumes its own guard
+   too; the next attempt is `N+1`, pinned to that file's hash, and no evidence
+   file is ever edited.
+
+### Sourcing evaluation recorder and model comparison
+
+`pnpm local:ai:sourcing-chat:record` re-records the evaluation fixture
+(`packages/integrations/test/fixtures/sourcing-chat-evaluation.json`) from live
+turns, and with `--model`, `--effort` and `--out` runs the same cases on another
+model without touching the fixture. It needs the same separate authorization as
+the canary; the owner recorded the fixture live on 2026-09-29. Its `preview` prints the thirty-four cases it
+would record, the five hand-authored adversarial cases it keeps verbatim and the
+caps (40 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
+US$90 for `gpt-6-astra`).
+
+1. Authorize each run separately, on a clean tree at an exact commit.
+2. Record on the shipped model with
+   `pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat "$(git rev-parse HEAD)"`.
+   It refuses a dirty tree and aborts before a turn that could pass either cap.
+   It writes the fixture only when every case completed, and the fixture's
+   `recording.status` then becomes `recorded`.
+3. For each comparison model, add `--model <id> --effort medium --out
+.provena-local-sourcing-eval/<name>.json`; the output directory is gitignored.
+4. Run `pnpm local:ai:sourcing-chat:compare -- .provena-local-sourcing-eval/*.json`
+   (add `--rescore-from-fixture` to score the saved runs against the fixture's
+   current `expect` per case instead of the one each run stored) and report the pass rate, median and 95th percentile latency and cost per turn
+   in the terminal. A change of model is a new prompt-row migration, reviewed on
+   its own; do not change the active prompt from a comparison alone.
+
+## Runbook: rolling back AI-judged Sourcing requirements
+
+S6 (PRO-305) is additive: function replacements, the `awaiting_judgement`
+eligibility, a nullable `code_checklist_evidence_json` column, a widened
+evaluation check and two prompt activations. Existing evaluations are
+immutable and legacy runs keep F13's branch unchanged. Roll back with a
+forward migration that retires `sourcing_profile_judgement` v2 and the active
+`sourcing_chat_turn` prompt (v13, which carries v12's template) and
+re-activates v1 and v11, plus a code revert; v11's stored schema carries the
+same OpenAI strict-mode defect v13 fixed, so a rolled-back chat prompt cannot
+draft a checklist live either. Never edit or drop applied migrations.
+
+1. Before the revert, find runs still holding `awaiting_judgement` rows
+   (`app.sourcing_run_results.eligibility = 'awaiting_judgement'`, run
+   `evaluating`). An older build cannot resolve them.
+2. Let the evaluation worker finish them, or exhaust their batches, so
+   `finalize_sourcing_run_evaluation` admits each on its provisional code
+   band as "not fully scored" and completes the run. Do not update rows by
+   hand.
+3. Confirm no run is `evaluating` and no row is `awaiting_judgement`, then
+   deploy the forward migration and revert. Saved judged and not-fully-scored
+   evaluations stay readable.
 
 ## Runbook: unintended or unsettled domain order
 

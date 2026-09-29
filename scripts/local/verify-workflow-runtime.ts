@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 52;
+export const workflowRuntimeFunctionCount = 57;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -107,6 +107,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["execute-provider-command-v1-failure", 1],
     ["execute-sourcing-run-v1", 1],
     ["execute-sourcing-run-v1-failure", 1],
+    ["execute-sourcing-scan-v1", 1],
+    ["execute-sourcing-scan-v1-failure", 1],
     ["generate-company-brain-v1", 1],
     ["generate-company-brain-v1-failure", 1],
     ["generate-message-draft-v1", 1],
@@ -130,9 +132,12 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
     ["recover-scoped-sending-stops-v1", 1],
+    ["redact-filtered-profile-snapshots-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
+    ["rescore-sourcing-run-v1", 1],
+    ["rescore-sourcing-run-v1-failure", 1],
     ["respond-sourcing-chat-v1", 1],
     ["respond-sourcing-chat-v1-failure", 1],
     ["send-triage-reply-v1", 1],

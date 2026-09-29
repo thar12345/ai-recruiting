@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(24);
+select plan(27);
 
 select ok(
   exists (
@@ -125,8 +125,11 @@ select is(
       and prompt_row.activated_at is not null
       and prompt_row.retired_at is null
   ),
-  '8:openai:gpt-5.6-luna',
-  'the active prompt is version 8 on the reviewed provider and model, after F12 retires v7'
+  -- S7 (PRO-306) retires v12 and activates v13 (the output schema OpenAI
+  -- strict mode accepts), then retires v13 and activates v14 (a non-empty
+  -- pool in the schema and one sentence in the template).
+  '14:openai:gpt-6-sol',
+  'the active prompt is version 14 on the reviewed provider and model, after S7 retires v13'
 );
 
 select ok(
@@ -139,6 +142,30 @@ select ok(
       and prompt_row.retired_at is not null
   ),
   'the v5 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 12
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v12 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 13
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v13 prompt is retired rather than deleted'
 );
 
 select ok(
@@ -334,8 +361,14 @@ cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
 
 select is(
   (select claimed.schema_version::text from first_turn_claim as claimed limit 1),
-  '2',
-  'the claim reports schema version 2'
+  '5',
+  'the claim reports schema version 5'
+);
+
+select is(
+  (select claimed.reasoning_effort from first_turn_claim as claimed limit 1),
+  'medium',
+  'the claim carries prompt v9''s reasoning effort'
 );
 
 select is(
@@ -423,7 +456,9 @@ select is(
     select pg_catalog.jsonb_build_array(
       pg_catalog.jsonb_build_object(
         'memberMessage', 'Find people',
-        'agentReply', 'Should this include contractors, or full-time only?'
+        'agentReply', 'Should this include contractors, or full-time only?',
+        'questions', null::jsonb,
+        'answers', null::jsonb
       )
     )
   ),
@@ -547,11 +582,15 @@ select is(
   pg_catalog.jsonb_build_array(
     pg_catalog.jsonb_build_object(
       'memberMessage', 'Find people',
-      'agentReply', 'Should this include contractors, or full-time only?'
+      'agentReply', 'Should this include contractors, or full-time only?',
+      'questions', null::jsonb,
+      'answers', null::jsonb
     ),
     pg_catalog.jsonb_build_object(
       'memberMessage', 'Founding AEs, full-time only',
-      'agentReply', 'I set up a search for founding account executives.'
+      'agentReply', 'I set up a search for founding account executives.',
+      'questions', null::jsonb,
+      'answers', null::jsonb
     )
   ),
   'the remembered turns are exactly the two succeeded ones, oldest first'

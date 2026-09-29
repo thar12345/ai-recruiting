@@ -3,8 +3,12 @@
 -- `private` function body still names one of them, and the eleven restored
 -- baseline shell tables carry exactly their baseline columns, plus F6's
 -- three additive columns on `sourcing_runs` (20260918222914), F7's three on
--- `sourcing_run_results` (20260919120000), and PRO-296's evaluation_kind on
--- `candidate_evaluations` (20260923073824).
+-- `sourcing_run_results` (20260919120000), PRO-296's evaluation_kind on
+-- `candidate_evaluations` (20260923073824), S2 (PRO-301)'s nine
+-- additive scan columns on `sourcing_runs` (20260926120000), and S5a
+-- (PRO-303)'s six lineage columns on `sourcing_runs` plus one on
+-- `sourcing_run_results` (20260929000000), and S6 (PRO-305)'s staged
+-- code_checklist_evidence_json on `sourcing_run_results` (20260930000000).
 begin;
 
 select no_plan();
@@ -228,6 +232,22 @@ values
   ('sourcing_runs', 23, 'credits_used_milli'),
   ('sourcing_runs', 24, 'job_run_id'),
   ('sourcing_runs', 25, 'correlation_id'),
+  ('sourcing_runs', 26, 'requested_match_count'),
+  ('sourcing_runs', 27, 'page_size'),
+  ('sourcing_runs', 28, 'scanned_count'),
+  ('sourcing_runs', 29, 'match_count'),
+  ('sourcing_runs', 30, 'near_miss_count'),
+  ('sourcing_runs', 31, 'hidden_count'),
+  ('sourcing_runs', 32, 'pool_total_count'),
+  ('sourcing_runs', 33, 'credit_cap_milli'),
+  ('sourcing_runs', 34, 'stop_reason'),
+  ('sourcing_runs', 35, 'company_credits_used_milli'),
+  ('sourcing_runs', 36, 'parent_run_id'),
+  ('sourcing_runs', 37, 'lineage_kind'),
+  ('sourcing_runs', 38, 'lineage_root_run_id'),
+  ('sourcing_runs', 39, 'pool_as_of_date'),
+  ('sourcing_runs', 40, 'carried_result_count'),
+  ('sourcing_runs', 41, 'carried_requirement_pass_counts_json'),
   ('sourcing_run_results', 1, 'id'),
   ('sourcing_run_results', 2, 'sourcing_run_id'),
   ('sourcing_run_results', 3, 'role_id'),
@@ -246,6 +266,9 @@ values
   ('sourcing_run_results', 16, 'match_score'),
   ('sourcing_run_results', 17, 'match_rank'),
   ('sourcing_run_results', 18, 'signal_scores_json'),
+  ('sourcing_run_results', 19, 'band'),
+  ('sourcing_run_results', 20, 'carried_from_result_id'),
+  ('sourcing_run_results', 21, 'code_checklist_evidence_json'),
   ('candidate_evaluations', 1, 'id'),
   ('candidate_evaluations', 2, 'sourcing_run_result_id'),
   ('candidate_evaluations', 3, 'role_id'),
@@ -260,6 +283,7 @@ values
   ('candidate_evaluations', 12, 'thresholds_version'),
   ('candidate_evaluations', 13, 'created_at'),
   ('candidate_evaluations', 14, 'evaluation_kind'),
+  ('candidate_evaluations', 15, 'checklist_evidence_json'),
   ('criterion_evaluations', 1, 'id'),
   ('criterion_evaluations', 2, 'candidate_evaluation_id'),
   ('criterion_evaluations', 3, 'strategy_criterion_id'),

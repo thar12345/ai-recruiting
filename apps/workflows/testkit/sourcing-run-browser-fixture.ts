@@ -26,11 +26,26 @@ type RunRequest = Readonly<{
   runId: string;
 }>;
 
+type JudgeVerdict = "met" | "not" | "not_enough_evidence" | "partly";
+const judgeVerdicts: readonly string[] = [
+  "met",
+  "not",
+  "not_enough_evidence",
+  "partly",
+];
+
 type RepairRequest = Readonly<{
   evaluationJobId: string;
+  /** S6 (PRO-305): which fake-judge scenario settles the evaluation job;
+   * defaults to "succeeded". */
+  judgement: "failed" | "succeeded";
   kind: "repair";
   roleId: string;
   runId: string;
+  /** S6 (PRO-305): per-batch-ref verdicts (`p1`..`p25`) the fake judge
+   * returns for every criterion, replacing its default (`p1` "not", every
+   * other ref "met"). */
+  verdicts: Readonly<Record<string, JudgeVerdict>> | null;
 }>;
 
 type FixtureRequest = RunRequest | RepairRequest;
@@ -43,20 +58,38 @@ function parseFixtureRequest(value: unknown): FixtureRequest | null {
   if (value.kind === "repair") {
     if (
       Object.keys(value).sort().join(",") !==
-        "evaluationJobId,kind,roleId,runId" ||
+        "evaluationJobId,judgement,kind,roleId,runId,verdicts" ||
       typeof value.evaluationJobId !== "string" ||
       !uuid.test(value.evaluationJobId) ||
+      (value.judgement !== "failed" && value.judgement !== "succeeded") ||
       typeof value.roleId !== "string" ||
       !uuid.test(value.roleId) ||
       typeof value.runId !== "string" ||
       !uuid.test(value.runId)
     )
       return null;
+    let verdicts: Record<string, JudgeVerdict> | null = null;
+    if (value.verdicts !== null) {
+      if (!record(value.verdicts)) return null;
+      verdicts = {};
+      for (const [ref, verdict] of Object.entries(value.verdicts)) {
+        if (
+          !/^p(?:[1-9]|1[0-9]|2[0-5])$/u.test(ref) ||
+          typeof verdict !== "string" ||
+          !judgeVerdicts.includes(verdict)
+        ) {
+          return null;
+        }
+        verdicts[ref] = verdict as JudgeVerdict;
+      }
+    }
     return Object.freeze({
       evaluationJobId: value.evaluationJobId,
+      judgement: value.judgement,
       kind: "repair",
       roleId: value.roleId,
       runId: value.runId,
+      verdicts,
     });
   }
   if (
@@ -176,7 +209,10 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function fixtureJudge(scenario: RunRequest["judgement"]): Readonly<{
+function fixtureJudge(
+  scenario: RunRequest["judgement"],
+  verdicts: RepairRequest["verdicts"] = null,
+): Readonly<{
   port: SourcingProfileJudgePort;
   requestSizes: number[];
 }> {
@@ -188,6 +224,9 @@ function fixtureJudge(scenario: RunRequest["judgement"]): Readonly<{
           retryable: false,
         })
       : "succeeded",
+    verdicts === null
+      ? undefined
+      : (ref) => verdicts[ref] ?? (ref === "p1" ? "not" : "met"),
   );
   const requestSizes: number[] = [];
   const port: SourcingProfileJudgePort = {
@@ -427,7 +466,10 @@ async function runFixture(request: RunRequest) {
           row.candidacyId === null ||
           row.profileSnapshotId === null ||
           row.contactLeak ||
-          row.profileSchemaVersion !== 3,
+          // S1 (PRO-300) bumped the normalizer's own persisted schema
+          // version 3 -> 4 (20 employment entries, `employmentTruncated`);
+          // this real-worker settlement check follows it.
+          row.profileSchemaVersion !== 4,
       )
     ) {
       throw new Error("Worker settlement did not persist the expected run");
@@ -497,7 +539,7 @@ async function repairFixture(request: RepairRequest) {
         throw new Error("provider_network_forbidden");
       },
     });
-    const judge = fixtureJudge("succeeded");
+    const judge = fixtureJudge(request.judgement, request.verdicts);
     const evaluate = createEvaluateSourcingRun(client, worker, judge.port);
     if (functionId(evaluate) !== "evaluate-sourcing-run-v1") {
       throw new Error("Unexpected evaluation worker registration");

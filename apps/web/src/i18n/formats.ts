@@ -27,6 +27,12 @@ export const formats = {
       hour: "2-digit",
       minute: "2-digit",
     },
+    /** S4 (PRO-304). A safe-narrowing chip's "Sep 2021" -- the day is never
+     * shown, since the derived bound is stored in whole months. */
+    monthYear: {
+      month: "short",
+      year: "numeric",
+    },
   },
   number: {
     integer: {

@@ -12,6 +12,7 @@ export type SourcingActionErrorCode =
   | "not-found"
   | "role-brain-not-approved"
   | "role-locked"
+  | "run-active"
   | "unavailable";
 
 export type SourcingActionState =
@@ -27,6 +28,30 @@ export type SourcingActionState =
 export const idleSourcingActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingActionState);
+
+/**
+ * S5a (PRO-303). What saving a checklist tuning edit (an allowance, a
+ * preference weight, or a definition) tells the Member who saved it. Shares
+ * `SourcingActionErrorCode` exactly, since `save_sourcing_checklist_tuning`
+ * reuses `save_sourcing_strategy_edit`'s own compare-and-swap; `success`
+ * additionally names whether the save also triggered a zero-cost rescore of
+ * the Role's newest completed checklist run, so the card can say "re-checking
+ * scanned people" only when that actually happened.
+ */
+export type SourcingChecklistTuningActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingActionErrorCode; status: "error" }>
+  | Readonly<{
+      lockVersion: string;
+      rescoreTriggered: boolean;
+      status: "success";
+      versionId: string;
+      versionNumber: number;
+    }>;
+
+export const idleSourcingChecklistTuningActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingChecklistTuningActionState);
 
 /**
  * What approving or withdrawing approval tells the Member who acted.
@@ -78,18 +103,59 @@ export const idleSourcingChatActionState = Object.freeze({
 } as const satisfies SourcingChatActionState);
 
 /**
+ * S4 (PRO-304). What answering a bundled clarifying question tells the
+ * Member who answered it. `question-turn-stale` and `answers-invalid` are the
+ * two refusals unique to `private.request_sourcing_chat_turn`'s answering
+ * overload; every other code mirrors `sendSourcingMessageAction`'s own.
+ */
+export type SourcingChatAnswerActionErrorCode =
+  | "answers-invalid"
+  | "invalid-request"
+  | "not-found"
+  | "question-turn-stale"
+  | "role-brain-not-approved"
+  | "role-locked"
+  | "turn-in-flight"
+  | "unavailable";
+
+export type SourcingChatAnswerActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingChatAnswerActionErrorCode; status: "error" }>
+  | Readonly<{ status: "sent" }>;
+
+export const idleSourcingChatAnswerActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingChatAnswerActionState);
+
+/**
  * What requesting a search tells the Member who requested it. `queued`
  * carries nothing but confirmation: the route revalidates and the Run card's
  * own poller picks up the persisted run, mirroring the chat action's `sent`.
+ *
+ * S5a (PRO-303): `continuation-unavailable` and `pool-changed` are unreachable
+ * through `runSourcingSearchAction` (it never posts a `parentRunId`) but are
+ * reachable through `findMoreSourcingMatchesAction`, which shares this same
+ * state type and its `run.error.*` copy.
  */
 export type SourcingRunActionErrorCode =
   | "conflict"
+  /** S4 (PRO-304). The server's own re-projection of the chosen "Matches to
+   * find" count exceeds the run's credit cap and the request carried no
+   * acknowledgement -- the Run confirmation dialog exists to supply one. */
+  | "credit-cap-acknowledgement-required"
   | "invalid-request"
   | "not-found"
   | "role-brain-not-approved"
   | "role-locked"
   | "run-active"
   | "strategy-not-approved"
+  /** S5a (PRO-303). The named parent is no longer the Role's newest
+   * completed run, has no more_available cursor, or its lineage's newest
+   * paged run did not stop target_reached/credit_cap/page_cap. */
+  | "continuation-unavailable"
+  /** S5a (PRO-303). The compiled pool no longer matches the lineage's own
+   * paged query -- a filter or requirement changed since the last scan. */
+  | "pool-changed"
   | "unavailable";
 
 export type SourcingRunActionState =

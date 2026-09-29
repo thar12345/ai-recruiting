@@ -751,7 +751,9 @@ function Profile({
               <AlertTitle>
                 {approvalState.code === "conflict"
                   ? t("approval.conflictTitle")
-                  : t("approval.errorTitle")}
+                  : approvalState.code === "superseded"
+                    ? t("approval.supersededTitle")
+                    : t("approval.errorTitle")}
               </AlertTitle>
               <AlertDescription>
                 {approvalState.existingDecision?.action === "reject"
@@ -764,7 +766,16 @@ function Profile({
                     ? t("approval.existingApproved")
                     : approvalState.code === "conflict"
                       ? t("approval.conflictDescription")
-                      : t("approval.errorDescription")}
+                      : approvalState.code === "superseded"
+                        ? t("approval.supersededDescription")
+                        : t("approval.errorDescription")}
+                {approvalState.code === "superseded" ? (
+                  <span className="block">
+                    <Link href={`/roles/${roleId}/sourcing` as Route}>
+                      {t("approval.supersededLink")}
+                    </Link>
+                  </span>
+                ) : null}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -780,16 +791,27 @@ function Profile({
               <AlertTitle>
                 {skipState.code === "conflict"
                   ? t("approval.conflictTitle")
-                  : skipState.code === "unavailable"
-                    ? t("skip.errorTitle")
-                    : t("skip.refusedTitle")}
+                  : skipState.code === "superseded"
+                    ? t("approval.supersededTitle")
+                    : skipState.code === "unavailable"
+                      ? t("skip.errorTitle")
+                      : t("skip.refusedTitle")}
               </AlertTitle>
               <AlertDescription>
                 {skipState.code === "conflict"
                   ? t("approval.conflictDescription")
-                  : skipState.code === "unavailable"
-                    ? t("skip.errorDescription")
-                    : t("skip.refusedDescription")}
+                  : skipState.code === "superseded"
+                    ? t("approval.supersededDescription")
+                    : skipState.code === "unavailable"
+                      ? t("skip.errorDescription")
+                      : t("skip.refusedDescription")}
+                {skipState.code === "superseded" ? (
+                  <span className="block">
+                    <Link href={`/roles/${roleId}/sourcing` as Route}>
+                      {t("approval.supersededLink")}
+                    </Link>
+                  </span>
+                ) : null}
               </AlertDescription>
             </Alert>
           ) : null}

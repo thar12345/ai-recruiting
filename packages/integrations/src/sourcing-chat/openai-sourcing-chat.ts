@@ -5,6 +5,7 @@ import {
   type SourcingChatAgentOutcome,
   type SourcingChatAgentPort,
   type SourcingChatAgentRequest,
+  type SourcingChatRepairIssue,
   type SourcingChatTurnFailureCode,
   type SourcingChatTurnFailureDetail,
 } from "@provena/application";
@@ -95,16 +96,18 @@ import {
 type ResponseOutputItem = Response["output"][number];
 
 type ReplayInputItem =
-  | Readonly<{ content: string; role: "user" }>
+  | Readonly<{ content: string; role: "assistant" | "user" }>
   | ResponseOutputItem
   | Readonly<{ call_id: string; output: string; type: "function_call_output" }>;
+
+type SourcingChatOpenAIReasoningEffort = "high" | "low" | "medium" | "minimal";
 
 type SourcingChatOpenAIToolFreeRequest = Readonly<{
   input: string;
   instructions: string;
   max_output_tokens: 6_000;
   model: string;
-  reasoning: Readonly<{ effort: "low" }>;
+  reasoning: Readonly<{ effort: SourcingChatOpenAIReasoningEffort }>;
   store: false;
   stream: false;
   text: Readonly<{
@@ -151,7 +154,7 @@ type SourcingChatOpenAIToolRequest = Readonly<{
   max_tool_calls: number;
   model: string;
   parallel_tool_calls: true;
-  reasoning: Readonly<{ effort: "low" }>;
+  reasoning: Readonly<{ effort: SourcingChatOpenAIReasoningEffort }>;
   store: false;
   stream: false;
   text: Readonly<{
@@ -185,6 +188,9 @@ const toolFreeTimeoutMilliseconds = 60_000 as const;
 const overallToolLoopDeadlineMs = 120_000;
 const forcedFinalThresholdMs = 45_000;
 const maximumToolRounds = 4;
+/** S7 (PRO-306): the repair round needs a full model call, so it is offered
+ * only while at least this much of the overall deadline remains. */
+const repairMinimumRemainingMs = 20_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -194,13 +200,30 @@ function failure(
   errorCode: SourcingChatTurnFailureCode,
   retryable: boolean,
   failureDetail?: SourcingChatTurnFailureDetail,
+  repairRoundUsed = false,
 ): SourcingChatAgentOutcome {
   return Object.freeze({
     errorCode,
     outcome: "failed",
     retryable,
     ...(failureDetail === undefined ? {} : { failureDetail }),
+    ...(repairRoundUsed ? { repairRoundUsed: true } : {}),
   });
+}
+
+/**
+ * The one message a repair round adds. It lists this repository's own
+ * validator messages for the answer the model just gave and asks for the
+ * complete corrected answer in the same schema; it carries no Member, Brain
+ * or tool content.
+ */
+function repairRequestText(issues: readonly SourcingChatRepairIssue[]): string {
+  return [
+    "Your previous answer was rejected by validation, so nothing was saved.",
+    "Return the complete corrected answer again in exactly the same schema, changing only what is needed to fix these problems. Do not call any tool.",
+    "Problems:",
+    ...issues.map((issue) => `- ${issue.path}: ${issue.message}`),
+  ].join("\n");
 }
 
 function containsRefusal(response: Response): boolean {
@@ -286,6 +309,15 @@ function textFormat(name: string, schema: Record<string, unknown>) {
  * limitation, not fixed here), so the prompt alone cannot teach it and this
  * per-turn catalog text is what does.
  */
+/** S1 (PRO-300): the active prompt row's own stored reasoning effort; an
+ * older prompt row that predates the column falls back to the effort every
+ * prior version sent literally. */
+function reasoningEffortOf(
+  request: SourcingChatAgentRequest,
+): SourcingChatOpenAIReasoningEffort {
+  return request.reasoningEffort ?? "low";
+}
+
 function chatInput(request: SourcingChatAgentRequest): string {
   const roleBrain = request.sources
     .filter((line) => line.kind === "role_brain")
@@ -318,9 +350,17 @@ function chatInput(request: SourcingChatAgentRequest): string {
       currentSpec: request.baseSpec,
       recentTurns: request.recentTurns.map((turn) => ({
         agentReply: turn.agentReply,
+        // S4 (PRO-304). Present only on a turn that asked or answered a
+        // question bundle; a plain message carries neither.
+        answers: turn.answers,
         memberMessage: turn.memberMessage,
+        questions: turn.questions,
       })),
       newMessage: request.memberMessage,
+      // S4 (PRO-304). This turn's own answers to an earlier bundle, or null
+      // for an ordinary message -- resolved prompt/label text only, never
+      // the raw questionId/optionId identifiers the model never saw.
+      answers: request.answers,
     },
   });
 }
@@ -332,21 +372,30 @@ function parsedOutcome(
   response: Response,
   inputTokenCount: number,
   outputTokenCount: number,
+  repairRoundUsed = false,
 ): SourcingChatAgentOutcome {
   let rawOutput: unknown;
   try {
     rawOutput = JSON.parse(response.output_text);
   } catch {
-    return failure("sourcing_chat_output_invalid", false, {
-      reason: "envelope_json_invalid",
-    });
+    return failure(
+      "sourcing_chat_output_invalid",
+      false,
+      { reason: "envelope_json_invalid" },
+      repairRoundUsed,
+    );
   }
   const parsed = sourcingChatTurnOutputSchema.safeParse(rawOutput);
   if (!parsed.success) {
-    return failure("sourcing_chat_output_invalid", false, {
-      issues: zodIssuesToFailureIssues(parsed.error.issues),
-      reason: "envelope_schema_invalid",
-    });
+    return failure(
+      "sourcing_chat_output_invalid",
+      false,
+      {
+        issues: zodIssuesToFailureIssues(parsed.error.issues),
+        reason: "envelope_schema_invalid",
+      },
+      repairRoundUsed,
+    );
   }
   return Object.freeze({
     assumptions: parsed.data.assumptions,
@@ -356,7 +405,12 @@ function parsedOutcome(
     inputTokenCount,
     outcome: "drafted" as const,
     outputTokenCount,
+    // S4 (PRO-304). The model's raw `questions` value; `runSourcingChatTurn`
+    // validates it against `sourcingChatQuestionsSchema` once `spec` is
+    // confirmed null, never trusted at this layer.
+    questions: parsed.data.questions,
     reply: parsed.data.reply,
+    ...(repairRoundUsed ? { repairRoundUsed: true } : {}),
     spec: parsed.data.spec,
   });
 }
@@ -389,7 +443,7 @@ export function createOpenAISourcingChatAgentFromSender(
               instructions: request.promptTemplate,
               max_output_tokens: 6_000,
               model: request.model,
-              reasoning: { effort: "low" },
+              reasoning: { effort: reasoningEffortOf(request) },
               store: false,
               stream: false,
               text: textFormatValue,
@@ -449,6 +503,100 @@ export function createOpenAISourcingChatAgentFromSender(
       ]);
       let capsReached = false;
 
+      /**
+       * S7 (PRO-306). At most one repair per turn: when the pure validator
+       * the application supplied finds problems in the final answer and
+       * enough of the overall deadline remains, one more `tool_choice: "none"`
+       * request replays the prior rounds, adds the rejected answer as an
+       * assistant message and lists the problems. The final response's own
+       * reasoning items are not replayed -- a reasoning item may not be sent
+       * without the item that followed it, and the answer is carried as
+       * plain text instead. Anything that goes wrong here falls back to the
+       * original answer, so the application rejects it exactly as it would
+       * without a repair; the repaired answer is validated again by the
+       * application, which stays the authority.
+       */
+      const repairFinalAnswer = async (
+        first: Extract<SourcingChatAgentOutcome, { outcome: "drafted" }>,
+        finalResponse: Response,
+      ): Promise<SourcingChatAgentOutcome> => {
+        const issues =
+          request.validateEnvelope?.({
+            questions: first.questions,
+            spec: first.spec,
+          }) ?? null;
+        if (issues === null || issues.length === 0) return first;
+        const remaining = overallToolLoopDeadlineMs - (Date.now() - startedAt);
+        if (remaining < repairMinimumRemainingMs) return first;
+
+        const perRoundTimeout = Math.min(60_000, remaining);
+        let repairResponse: Response;
+        try {
+          repairResponse = await sender.create(
+            {
+              include: ["reasoning.encrypted_content"],
+              input: [
+                ...replayItems,
+                Object.freeze({
+                  content: finalResponse.output_text,
+                  role: "assistant" as const,
+                }),
+                Object.freeze({
+                  content: repairRequestText(issues),
+                  role: "user" as const,
+                }),
+              ],
+              instructions: request.promptTemplate,
+              max_output_tokens: 6_000,
+              max_tool_calls: sourcingChatToolMaximumCallsPerTurn,
+              model: request.model,
+              parallel_tool_calls: true,
+              reasoning: { effort: reasoningEffortOf(request) },
+              store: false,
+              stream: false,
+              text: textFormatValue,
+              tool_choice: "none",
+              tools: toolDefinitions,
+            },
+            {
+              maxRetries: 0,
+              signal: AbortSignal.timeout(perRoundTimeout),
+              timeout: perRoundTimeout,
+            },
+          );
+        } catch {
+          return Object.freeze({ ...first, repairRoundUsed: true });
+        }
+
+        const inputTokenCount =
+          first.inputTokenCount + (repairResponse.usage?.input_tokens ?? 0);
+        const outputTokenCount =
+          first.outputTokenCount + (repairResponse.usage?.output_tokens ?? 0);
+        const original = Object.freeze({
+          ...first,
+          inputTokenCount,
+          outputTokenCount,
+          repairRoundUsed: true,
+        });
+        if (
+          containsRefusal(repairResponse) ||
+          (repairResponse.error !== null &&
+            repairResponse.error !== undefined) ||
+          (repairResponse.incomplete_details !== null &&
+            repairResponse.incomplete_details !== undefined) ||
+          repairResponse.output.some((item) => item.type === "function_call")
+        ) {
+          return original;
+        }
+        const repaired = parsedOutcome(
+          repairResponse,
+          inputTokenCount,
+          outputTokenCount,
+          true,
+        );
+        return repaired.outcome === "drafted" ? repaired : original;
+      };
+
       for (let round = 1; ; round += 1) {
         const elapsed = Date.now() - startedAt;
         const remaining = overallToolLoopDeadlineMs - elapsed;
@@ -495,7 +643,7 @@ export function createOpenAISourcingChatAgentFromSender(
               max_tool_calls: roundMaxToolCalls,
               model: request.model,
               parallel_tool_calls: true,
-              reasoning: { effort: "low" },
+              reasoning: { effort: reasoningEffortOf(request) },
               store: false,
               stream: false,
               text: textFormatValue,
@@ -565,7 +713,14 @@ export function createOpenAISourcingChatAgentFromSender(
         );
 
         if (functionCalls.length === 0) {
-          return parsedOutcome(response, totalInputTokens, totalOutputTokens);
+          const answer = parsedOutcome(
+            response,
+            totalInputTokens,
+            totalOutputTokens,
+          );
+          return answer.outcome === "drafted"
+            ? repairFinalAnswer(answer, response)
+            : answer;
         }
 
         // A forced-final round that still calls a tool is a protocol

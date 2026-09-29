@@ -71,7 +71,9 @@ function claim(
 ): SourcingChatTurnClaim {
   return {
     aiRunId: ids.aiRun,
+    answers: null,
     baseSpec: null,
+    baseVersionEstimated: false,
     baseVersionId: null,
     claimToken: ids.claimToken,
     companyId: ids.company,
@@ -82,6 +84,7 @@ function claim(
     outputSchema: {},
     promptTemplate: "This prompt is a placeholder.",
     promptVersionId: ids.prompt,
+    reasoningEffort: "medium",
     recentTurns: Object.freeze([]),
     roleId: ids.role,
     roleTitle: "Founding Account Executive",
@@ -118,6 +121,7 @@ function drafted(
     inputTokenCount: 10,
     outcome: "drafted" as const,
     outputTokenCount: 20,
+    questions: null,
     reply: "I added a title filter.",
     spec,
   });
@@ -234,6 +238,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted(validSpec, ["Assumed Ramp means the company Ramp."])),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -248,6 +253,7 @@ describe("running a sourcing chat turn", () => {
       failureReason: null,
       jobId: ids.job,
       outcome: "completed",
+      repairRoundUsed: false,
       resultVersionId: ids.version,
       retryAt: null,
       strategyId: ids.strategy,
@@ -288,11 +294,13 @@ describe("running a sourcing chat turn", () => {
           inputTokenCount: 5,
           outcome: "drafted" as const,
           outputTokenCount: 5,
+          questions: null,
           reply: "Should this include contractors, or full-time only?",
           spec: null,
         }),
       ),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -334,6 +342,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted(specWithUnknownCompanyId)),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -388,6 +397,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted(specWithKnownCompanyId)),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -415,6 +425,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted(emptySpec)),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -457,6 +468,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted()),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -475,6 +487,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted({ not: "a valid spec" })),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -489,6 +502,9 @@ describe("running a sourcing chat turn", () => {
       expect.objectContaining({
         errorCode: "sourcing_chat_output_invalid",
         errorDetail: {
+          // S7 (PRO-306): a spec that does not claim to be a checklist is
+          // judged by the legacy branch alone, so its own issues are named
+          // rather than one `invalid_union` at the root.
           issues: [
             { code: "invalid_type", path: "filters" },
             { code: "invalid_type", path: "ranking" },
@@ -518,6 +534,7 @@ describe("running a sourcing chat turn", () => {
         retryable: true,
       }),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -546,6 +563,7 @@ describe("running a sourcing chat turn", () => {
         retryable: false,
       }),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -566,6 +584,7 @@ describe("running a sourcing chat turn", () => {
       database,
       throwing,
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -592,6 +611,7 @@ describe("running a sourcing chat turn", () => {
       database,
       Object.freeze({ respond }),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -605,6 +625,7 @@ describe("running a sourcing chat turn", () => {
       failureReason: null,
       jobId: ids.job,
       outcome: "retryable_failure",
+      repairRoundUsed: false,
       resultVersionId: null,
       retryAt: "2026-09-18T00:03:00.000Z",
       strategyId: null,
@@ -627,6 +648,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted()),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -645,6 +667,7 @@ describe("running a sourcing chat turn", () => {
       database,
       agent(drafted()),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -655,6 +678,181 @@ describe("running a sourcing chat turn", () => {
     );
     expect(result.outcome).toBe("not_found");
     expect(database.claimSourcingChatTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("checklist envelopes (S1, PRO-300)", () => {
+  const validChecklistSpec = Object.freeze({
+    kind: "checklist" as const,
+    schemaVersion: 1 as const,
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include" as const,
+        radiusKm: null,
+        values: Object.freeze(["SDR", "BDR"]),
+      }),
+    ]),
+    ranking: Object.freeze([]),
+    sort: "stable" as const,
+    requirements: Object.freeze([
+      Object.freeze({
+        id: "worked-at-ramp",
+        label: "Worked at Ramp",
+        rule: Object.freeze({
+          kind: "employer" as const,
+          quantifier: "any" as const,
+          companyIds: Object.freeze([101]),
+          values: Object.freeze(["Ramp"]),
+        }),
+        allowance: Object.freeze({ min: null, max: null }),
+        origin: "agent" as const,
+      }),
+    ]),
+    definitions: Object.freeze([]) as readonly never[],
+    notes: Object.freeze({
+      assumptions: Object.freeze([]),
+      answers: Object.freeze([]),
+    }),
+  });
+
+  it("completes a checklist envelope whose employer id is already known from the base spec", async () => {
+    const database = port({
+      claimSourcingChatTurn: vi.fn().mockResolvedValue({
+        claim: claim({
+          baseSpec: {
+            filters: [
+              {
+                companyIds: [101],
+                field: "current_company",
+                max: null,
+                min: null,
+                mode: "include",
+                radiusKm: null,
+                values: ["Ramp"],
+              },
+            ],
+            ranking: [],
+            sort: "stable",
+          },
+        }),
+        outcome: "claimed",
+      }),
+    });
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(validChecklistSpec, ["Reused the known Ramp id."])),
+      {
+        companyFacts: null,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          kind: "checklist",
+          requirements: [
+            expect.objectContaining({
+              id: "worked-at-ramp",
+              rule: expect.objectContaining({
+                companyIds: [101],
+                values: ["Ramp"],
+              }),
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("refuses spec_company_ungrounded when a requirement's employer id is neither in the base spec nor grounded this turn", async () => {
+    const database = port();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(validChecklistSpec)),
+      {
+        companyFacts: null,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("failed");
+    expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "sourcing_chat_output_invalid",
+        errorDetail: expect.objectContaining({
+          reason: "spec_company_ungrounded",
+        }),
+      }),
+    );
+  });
+
+  // S6 (PRO-305) lifts S1's ban on a checklist ranking judgement preference:
+  // the turn now completes and persists it exactly like a signal preference.
+  it("accepts a checklist ranking preference that is a judgement criterion", async () => {
+    const specWithJudgementPreference = {
+      ...validChecklistSpec,
+      requirements: [],
+      ranking: [
+        {
+          companyIds: null,
+          kind: "judgement",
+          max: null,
+          min: null,
+          signal: null,
+          text: "Seems ambitious",
+          values: null,
+          weight: "medium",
+        },
+      ],
+    };
+    const database = port();
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(specWithJudgementPreference)),
+      {
+        companyFacts: null,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          kind: "checklist",
+          ranking: [
+            expect.objectContaining({
+              kind: "judgement",
+              text: "Seems ambitious",
+            }),
+          ],
+        }),
+      }),
+    );
   });
 });
 
@@ -685,6 +883,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
         outcome: "answered",
         results: [
           {
+            droppedCount: 0,
             matches: [
               {
                 companyId: 101,
@@ -744,6 +943,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       toolUsingAgent(specWithToolGroundedId),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -764,6 +964,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       toolUsingAgent(specWithToolGroundedId),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -800,6 +1001,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       toolUsingAgent(twoRamps),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -808,6 +1010,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
             outcome: "answered",
             results: [
               {
+                droppedCount: 0,
                 matches: [
                   {
                     companyId: 101,
@@ -872,6 +1075,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       agent(drafted(specWithUngroundedId)),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -912,6 +1116,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       toolUsingAgent(specWithNullValues),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -957,6 +1162,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       agent(drafted(specWithUngroundedNullValues)),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -983,6 +1189,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       Object.freeze({ respond }),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1004,6 +1211,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       Object.freeze({ respond }),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1031,6 +1239,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       database,
       Object.freeze({ respond }),
       {
+        companyFacts: null,
         explore: explorePort(),
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1079,6 +1288,7 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
       staleDatabase,
       staleAgent,
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1091,6 +1301,164 @@ describe("the resolve tool's grounding check (F8, PRO-258)", () => {
     expect(result.outcome).toBe("stale");
     expect(staleDatabase.completeSourcingChatTurn).not.toHaveBeenCalled();
     expect(staleDatabase.failSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  describe("a match whose canonical name fails the filter-value literal rule is never grounded (PRO-299)", () => {
+    // Shaped after the real 2026-09-25 production case (Crustdata company
+    // 1257933, `"Zerocoder | All top AI models in one place l AI Academy l
+    // AI Experts"`) with an invented id and name.
+    const pipeNamedMatch = Object.freeze({
+      companyId: 1_257_933,
+      confidence: 0.9,
+      domain: null,
+      name: "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts",
+    });
+
+    function resolvePortWithPipeMatch(): SourcingResolvePort {
+      return resolvePort({
+        resolveCompanies: vi.fn().mockResolvedValue({
+          outcome: "answered",
+          results: [
+            {
+              droppedCount: 0,
+              matches: [
+                {
+                  companyId: 101,
+                  confidence: 0.97,
+                  domain: "ramp.com",
+                  name: "Ramp",
+                },
+                pipeNamedMatch,
+              ],
+              query: "Ramp",
+            },
+          ],
+        }),
+      });
+    }
+
+    it("completes with the pipe-named match absent when the agent uses only the groundable id", async () => {
+      const database = port();
+      const result = await runSourcingChatTurn(
+        database,
+        toolUsingAgent(specWithToolGroundedId),
+        {
+          companyFacts: null,
+          explore: unavailableSourcingExploreValues,
+          findCompanies: unavailableSourcingFindCompanies,
+          preview: unavailableSourcingPeoplePreview,
+          resolve: resolvePortWithPipeMatch(),
+        },
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("completed");
+      expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+      expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          spec: expect.objectContaining({
+            filters: [
+              expect.objectContaining({ companyIds: [101], values: ["Ramp"] }),
+            ],
+          }),
+        }),
+      );
+    });
+
+    it("refuses the dropped id as spec_company_ungrounded, never spec_regrounded_invalid, when the agent still uses it with a placeholder value", async () => {
+      const database = port();
+      const specWithDroppedId = Object.freeze({
+        ...specWithToolGroundedId,
+        filters: Object.freeze([
+          Object.freeze({
+            ...specWithToolGroundedId.filters[0],
+            companyIds: Object.freeze([101, 1_257_933]),
+            values: Object.freeze(["Ramp", "zerocoder (placeholder)"]),
+          }),
+        ]),
+      });
+      const result = await runSourcingChatTurn(
+        database,
+        toolUsingAgent(specWithDroppedId),
+        {
+          companyFacts: null,
+          explore: unavailableSourcingExploreValues,
+          findCompanies: unavailableSourcingFindCompanies,
+          preview: unavailableSourcingPeoplePreview,
+          resolve: resolvePortWithPipeMatch(),
+        },
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("failed");
+      expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+      expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: "sourcing_chat_output_invalid",
+          errorDetail: {
+            companyIds: [1_257_933],
+            reason: "spec_company_ungrounded",
+          },
+        }),
+      );
+    });
+
+    // Deviates from the plan's stated expectation of `spec_company_ungrounded`
+    // here: verified directly against `fillGroundedSourcingSpecCompanyNames`
+    // and `sourcingSearchSpecSchema` that an ungrounded id's `values` stays
+    // `null` (nothing can fill it) and the "company" field type's own schema
+    // rule requires a non-null `values` array whenever `companyIds` is
+    // non-empty, so this still fails the *first* parse -- exactly as an
+    // ungrounded id with null values already did before this fix (see
+    // "still refuses an ungrounded id carrying null values" above). The
+    // regression this fix actually closes is that a *grounded* pipe name used
+    // to reach that same first parse and fail it for a different reason (the
+    // literal itself, not a missing array) -- see the completion test above,
+    // which proves the pipe name is never grounded at all.
+    it("still refuses the dropped id carrying null values as spec_schema_invalid, since nothing can fill a name for an id that was never grounded", async () => {
+      const database = port();
+      const specWithDroppedIdNullValues = Object.freeze({
+        filters: Object.freeze([
+          Object.freeze({
+            companyIds: Object.freeze([1_257_933]),
+            field: "current_company",
+            max: null,
+            min: null,
+            mode: "include",
+            radiusKm: null,
+            values: null,
+          }),
+        ]),
+        ranking: Object.freeze([]),
+        sort: "stable",
+      });
+      const result = await runSourcingChatTurn(
+        database,
+        toolUsingAgent(specWithDroppedIdNullValues),
+        {
+          companyFacts: null,
+          explore: unavailableSourcingExploreValues,
+          findCompanies: unavailableSourcingFindCompanies,
+          preview: unavailableSourcingPeoplePreview,
+          resolve: resolvePortWithPipeMatch(),
+        },
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("failed");
+      expect(database.completeSourcingChatTurn).not.toHaveBeenCalled();
+      expect(database.failSourcingChatTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: "sourcing_chat_output_invalid",
+          errorDetail: expect.objectContaining({
+            reason: "spec_schema_invalid",
+          }),
+        }),
+      );
+    });
   });
 });
 
@@ -1134,6 +1502,7 @@ describe("the find_companies tool's grounding check (F11, PRO-261)", () => {
         ],
         creditsUsedMilli: 60,
         dispatched: true,
+        droppedCount: 0,
         outcome: "accepted",
         totalCount: 4_753,
       }),
@@ -1176,6 +1545,7 @@ describe("the find_companies tool's grounding check (F11, PRO-261)", () => {
       database,
       findCompaniesUsingAgent(specWithFoundCompanyId),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: findCompaniesPort(),
         preview: unavailableSourcingPeoplePreview,
@@ -1215,6 +1585,7 @@ describe("the find_companies tool's grounding check (F11, PRO-261)", () => {
       database,
       findCompaniesUsingAgent(specWithUngroundedId),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: findCompaniesPort(),
         preview: unavailableSourcingPeoplePreview,
@@ -1297,6 +1668,7 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
       database,
       previewingAgent(validSpec),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: previewPort(),
@@ -1339,6 +1711,7 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
       database,
       previewingAgent(validSpec, differentSpec),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: previewPort(),
@@ -1371,6 +1744,7 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
         inputTokenCount: 5,
         outcome: "drafted" as const,
         outputTokenCount: 5,
+        questions: null,
         reply: "Should this include contractors, or full-time only?",
         spec: null,
       });
@@ -1379,6 +1753,7 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
       database,
       Object.freeze({ respond }),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: previewPort(),
@@ -1400,6 +1775,7 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
       database,
       Object.freeze({ respond }),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: previewPort(),
@@ -1460,6 +1836,7 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
       database,
       webSearchUsingAgent(validSpec),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1484,6 +1861,7 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
       database,
       agent(drafted(validSpec)),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1504,6 +1882,7 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
       database,
       webSearchUsingAgent(null),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1530,6 +1909,7 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
       database,
       Object.freeze({ respond }),
       {
+        companyFacts: null,
         explore: unavailableSourcingExploreValues,
         findCompanies: unavailableSourcingFindCompanies,
         preview: unavailableSourcingPeoplePreview,
@@ -1542,5 +1922,280 @@ describe("hosted web_search sources reaching complete (F12, PRO-262)", () => {
     expect(respond).toHaveBeenCalledWith(
       expect.objectContaining({ tools: null }),
     );
+  });
+});
+
+describe("precise schema diagnostics and the repair validator (S7, PRO-306)", () => {
+  const noTools = {
+    companyFacts: null,
+    explore: unavailableSourcingExploreValues,
+    findCompanies: unavailableSourcingFindCompanies,
+    preview: unavailableSourcingPeoplePreview,
+    resolve: unavailableSourcingResolve,
+  } as const;
+
+  const checklistSpec = Object.freeze({
+    definitions: Object.freeze([]),
+    filters: Object.freeze([
+      Object.freeze({
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: Object.freeze(["SDR"]),
+      }),
+    ]),
+    kind: "checklist",
+    notes: Object.freeze({
+      answers: Object.freeze([]),
+      assumptions: Object.freeze([]),
+    }),
+    ranking: Object.freeze([]),
+    requirements: Object.freeze([
+      Object.freeze({
+        allowance: Object.freeze({ max: null, min: null }),
+        id: "promoted",
+        label: "Promoted at least once",
+        origin: "agent",
+        rule: Object.freeze({ kind: "promotion_count", max: null, min: 1 }),
+      }),
+    ]),
+    schemaVersion: 1,
+    sort: "stable",
+  });
+
+  async function failureDetailFor(spec: unknown) {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      agent(drafted(spec)),
+      noTools,
+      ids.job,
+      clock,
+    );
+    return vi.mocked(database.failSourcingChatTurn).mock.calls[0]![0]
+      .errorDetail;
+  }
+
+  it("names the checklist schema's own issue for an empty search pool instead of invalid_union", async () => {
+    const detail = await failureDetailFor({ ...checklistSpec, filters: [] });
+
+    expect(detail).toEqual({
+      issues: [{ code: "too_small", path: "filters" }],
+      reason: "spec_schema_invalid",
+    });
+  });
+
+  it("names a checklist spec's bad field without the legacy branch's unrelated issues", async () => {
+    const detail = await failureDetailFor({
+      ...checklistSpec,
+      sort: "not_a_real_sort",
+    });
+
+    expect(detail).toEqual({
+      issues: [{ code: "invalid_value", path: "sort" }],
+      reason: "spec_schema_invalid",
+    });
+  });
+
+  it("still judges a spec with no kind by the legacy branch", async () => {
+    const detail = await failureDetailFor({
+      filters: [],
+      ranking: [],
+      sort: "not_a_real_sort",
+    });
+
+    expect(detail).toEqual({
+      issues: [{ code: "invalid_value", path: "sort" }],
+      reason: "spec_schema_invalid",
+    });
+  });
+
+  it("keeps the issue list bounded and content-free", async () => {
+    const detail = await failureDetailFor({
+      ...checklistSpec,
+      filters: [],
+      requirements: Array.from({ length: 30 }, () => ({ nope: "x" })),
+    });
+
+    expect(detail?.issues?.length).toBeLessThanOrEqual(10);
+    expect(JSON.stringify(detail)).not.toContain("nope");
+  });
+
+  describe("the validator handed to the agent", () => {
+    async function validator(
+      overrides: Partial<SourcingChatTurnPort> = {},
+    ): Promise<
+      NonNullable<
+        Parameters<SourcingChatAgentPort["respond"]>[0]["validateEnvelope"]
+      >
+    > {
+      const respond = vi.fn().mockResolvedValue(drafted());
+      await runSourcingChatTurn(
+        port(overrides),
+        Object.freeze({ respond }),
+        noTools,
+        ids.job,
+        clock,
+      );
+      const request = respond.mock.calls[0]![0] as Parameters<
+        SourcingChatAgentPort["respond"]
+      >[0];
+      return request.validateEnvelope!;
+    }
+
+    it("accepts a valid spec, a clarifying question and a valid question bundle", async () => {
+      const validate = await validator();
+
+      expect(validate({ questions: null, spec: checklistSpec })).toBeNull();
+      expect(validate({ questions: null, spec: null })).toBeNull();
+      expect(
+        validate({
+          questions: [
+            {
+              defaultOptionId: "a",
+              id: "growth",
+              options: [
+                { id: "a", label: "Today" },
+                { id: "b", label: "While there" },
+              ],
+              prompt: "Measure growth today or while they were there?",
+            },
+          ],
+          spec: null,
+        }),
+      ).toBeNull();
+    });
+
+    it("reports an empty pool with the schema path, code and our own message", async () => {
+      const validate = await validator();
+
+      const issues = validate({
+        questions: null,
+        spec: { ...checklistSpec, filters: [] },
+      });
+
+      expect(issues).toHaveLength(1);
+      expect(issues![0]).toMatchObject({ code: "too_small", path: "filters" });
+      expect(issues![0]!.message.length).toBeGreaterThan(0);
+      expect(issues![0]!.message.length).toBeLessThanOrEqual(300);
+    });
+
+    it("reports an ungrounded company id", async () => {
+      const validate = await validator();
+
+      const issues = validate({
+        questions: null,
+        spec: {
+          ...checklistSpec,
+          requirements: [
+            {
+              allowance: { max: null, min: null },
+              id: "worked-at-ramp",
+              label: "Worked at Ramp",
+              origin: "agent",
+              rule: {
+                companyIds: [555],
+                kind: "employer",
+                quantifier: "any",
+                values: ["Ramp"],
+              },
+            },
+          ],
+        },
+      });
+
+      expect(issues).toEqual([
+        expect.objectContaining({
+          code: "company_ungrounded",
+          message: expect.stringContaining("555"),
+          path: "companyIds",
+        }),
+      ]);
+    });
+
+    it("reports questions returned together with a spec", async () => {
+      const validate = await validator();
+
+      const issues = validate({
+        questions: [{ id: "x" }],
+        spec: checklistSpec,
+      });
+
+      expect(issues).toEqual([
+        expect.objectContaining({ code: "questions_with_spec" }),
+      ]);
+    });
+
+    it("reports a malformed question bundle", async () => {
+      const validate = await validator();
+
+      const issues = validate({ questions: [{ id: "x" }], spec: null });
+
+      expect(issues?.length).toBeGreaterThan(0);
+      expect(issues![0]!.path).toContain("0");
+    });
+  });
+
+  describe("the repair flag", () => {
+    it("reaches the result of a completed turn", async () => {
+      const result = await runSourcingChatTurn(
+        port(),
+        agent({ ...(drafted() as object), repairRoundUsed: true } as never),
+        noTools,
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("completed");
+      expect(result.repairRoundUsed).toBe(true);
+    });
+
+    it("reaches the result of a turn the still-invalid answer failed", async () => {
+      const result = await runSourcingChatTurn(
+        port(),
+        agent({
+          ...(drafted({ ...checklistSpec, filters: [] }) as object),
+          repairRoundUsed: true,
+        } as never),
+        noTools,
+        ids.job,
+        clock,
+      );
+
+      expect(result.outcome).toBe("failed");
+      expect(result.repairRoundUsed).toBe(true);
+    });
+
+    it("reaches the result of an adapter failure", async () => {
+      const result = await runSourcingChatTurn(
+        port(),
+        agent({
+          errorCode: "sourcing_chat_output_invalid",
+          outcome: "failed",
+          repairRoundUsed: true,
+          retryable: false,
+        }),
+        noTools,
+        ids.job,
+        clock,
+      );
+
+      expect(result.repairRoundUsed).toBe(true);
+    });
+
+    it("defaults to false", async () => {
+      const result = await runSourcingChatTurn(
+        port(),
+        agent(drafted()),
+        noTools,
+        ids.job,
+        clock,
+      );
+
+      expect(result.repairRoundUsed).toBe(false);
+    });
   });
 });

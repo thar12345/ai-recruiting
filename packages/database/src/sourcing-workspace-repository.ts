@@ -1,5 +1,7 @@
 import type {
   LoadSourcingWorkspacePortResult,
+  SaveSourcingChecklistTuningPortCommand,
+  SaveSourcingChecklistTuningPortResult,
   SaveSourcingStrategyEditPortCommand,
   SaveSourcingStrategyEditPortResult,
   SetSourcingStrategyApprovalPortCommand,
@@ -60,6 +62,7 @@ const loadKeys = Object.freeze([
   "latestRun",
   "approval",
   "runActive",
+  "latestEstimate",
 ] as const);
 
 const latestRunKeys = Object.freeze([
@@ -72,7 +75,38 @@ const latestRunKeys = Object.freeze([
   "failureCode",
   "createdAt",
   "completedAt",
+  "requestedMatchCount",
+  "scannedCount",
+  "matchCount",
+  "nearMissCount",
+  "hiddenCount",
+  "pendingJudgementCount",
+  "poolTotalCount",
+  "creditsUsedMilli",
+  "companyCreditsUsedMilli",
+  "creditCapMilli",
+  "creditsKnown",
+  "stopReason",
+  "pageCount",
+  "strategyVersionId",
+  "requirementPassCounts",
+  "lineageKind",
+  "parentRunId",
+  "lineageScanPoolAsOfDate",
+  "lineageScanVersionId",
+  "resultMatchCount",
+  "resultNearMissCount",
+  "recheckedCount",
+  "notRecheckedCount",
+  "findMore",
 ] as const);
+
+const findMoreKeys = Object.freeze(["available", "reason"] as const);
+
+const lineageKindValues: ReadonlySet<string> = new Set([
+  "continuation",
+  "rescore",
+]);
 
 const maximumBatchSize = 500;
 const maximumCount = 2_147_483_647;
@@ -95,6 +129,9 @@ const turnKeys = Object.freeze([
   "assumptions",
   "preview",
   "webSources",
+  "questions",
+  "answers",
+  "estimate",
   "errorCode",
   "baseVersionId",
   "resultVersionId",
@@ -140,6 +177,28 @@ const saveOutcomes = Object.freeze([
   "role_brain_not_approved",
   "role_locked",
   "role_not_found",
+  "saved",
+] as const);
+
+const checklistTuningSaveKeys = Object.freeze([
+  "outcome",
+  "strategyId",
+  "versionId",
+  "versionNumber",
+  "lockVersion",
+  "rescoreRunId",
+  "rescoreJobId",
+] as const);
+
+const checklistTuningSaveOutcomes = Object.freeze([
+  "actor_forbidden",
+  "conflict",
+  "invalid_request",
+  "replayed",
+  "role_brain_not_approved",
+  "role_locked",
+  "role_not_found",
+  "run_active",
   "saved",
 ] as const);
 
@@ -240,11 +299,18 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
   if (!isRecord(value) || !hasExactKeys(value, turnKeys)) fail();
   return Object.freeze({
     agentReply: readNullableText(value.agentReply, maximumDisplayTextLength),
+    // S4 (PRO-304). Opaque jsonb (or null): the application layer parses it
+    // against its own locally-owned resolved-answer shape, exactly like
+    // `preview`.
+    answers: value.answers,
     assumptions: readAssumptions(value.assumptions),
     baseVersionId: readNullableUuid(value.baseVersionId),
     completedAt:
       value.completedAt === null ? null : readIsoDate(value.completedAt),
     createdAt: readIsoDate(value.createdAt),
+    // S4 (PRO-304). Opaque jsonb (or null): the application layer parses it
+    // against `sourcingChatTurnEstimateSchema`, exactly like `preview`.
+    estimate: value.estimate,
     errorCode: readNullableText(value.errorCode, maximumSourceLength),
     id: readUuid(value.id),
     memberMessage: readText(value.memberMessage, maximumDisplayTextLength),
@@ -257,6 +323,9 @@ function mapTurn(value: unknown): SourcingWorkspacePortTurn {
       maximumProgressDetailLength,
     ),
     progressLabel: readText(value.progressLabel, maximumSourceLength),
+    // S4 (PRO-304). Opaque jsonb array (or null): the application layer
+    // parses it against `sourcingChatQuestionsSchema`, exactly like `preview`.
+    questions: value.questions,
     resultVersionId: readNullableUuid(value.resultVersionId),
     status: readText(value.status, maximumSourceLength),
     // F12 (PRO-262). Opaque jsonb array the loader handed back, still to be
@@ -286,6 +355,55 @@ function mapApproval(value: unknown): SourcingWorkspacePortApproval | null {
   });
 }
 
+function readRequirementPassCounts(
+  value: unknown,
+): readonly Readonly<{ id: string; passedCount: number }>[] {
+  if (!Array.isArray(value)) fail();
+  return Object.freeze(
+    value.map((entry) => {
+      if (
+        !isRecord(entry) ||
+        typeof entry.id !== "string" ||
+        entry.id.length === 0 ||
+        entry.id.length > 64 ||
+        typeof entry.passedCount !== "number" ||
+        !Number.isInteger(entry.passedCount) ||
+        entry.passedCount < 0
+      ) {
+        fail();
+      }
+      return Object.freeze({
+        id: (entry as { id: string }).id,
+        passedCount: (entry as { passedCount: number }).passedCount,
+      });
+    }),
+  );
+}
+
+const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
+
+function readNullableDateString(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || !isoDatePattern.test(value)) fail();
+  return value;
+}
+
+function readNullableLineageKind(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || !lineageKindValues.has(value)) fail();
+  return value;
+}
+
+function mapFindMore(
+  value: unknown,
+): Readonly<{ available: boolean; reason: string }> {
+  if (!isRecord(value) || !hasExactKeys(value, findMoreKeys)) fail();
+  return Object.freeze({
+    available: readBoolean(value.available),
+    reason: readText(value.reason, maximumSourceLength),
+  });
+}
+
 function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
   if (value === null) return null;
   if (!isRecord(value) || !hasExactKeys(value, latestRunKeys)) fail();
@@ -294,14 +412,70 @@ function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
     completedAt:
       value.completedAt === null ? null : readIsoDate(value.completedAt),
     createdAt: readIsoDate(value.createdAt),
+    creditCapMilli: readNullableInteger(
+      value.creditCapMilli,
+      1,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    companyCreditsUsedMilli: readInteger(
+      value.companyCreditsUsedMilli,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    creditsKnown: readBoolean(value.creditsKnown),
+    creditsUsedMilli: readNullableInteger(
+      value.creditsUsedMilli,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    ),
     // The failure code enum is a business vocabulary the application layer
     // owns; this adapter only proves it is some non-empty string.
     failureCode: readNullableText(value.failureCode, maximumSourceLength),
+    findMore: mapFindMore(value.findMore),
+    hiddenCount: readNullableInteger(value.hiddenCount, 0, maximumCount),
     id: readUuid(value.id),
+    lineageKind: readNullableLineageKind(value.lineageKind),
+    lineageScanPoolAsOfDate: readNullableDateString(
+      value.lineageScanPoolAsOfDate,
+    ),
+    lineageScanVersionId: readUuid(value.lineageScanVersionId),
+    matchCount: readNullableInteger(value.matchCount, 0, maximumCount),
+    nearMissCount: readNullableInteger(value.nearMissCount, 0, maximumCount),
     netNewCount: readInteger(value.netNewCount, 0, maximumCount),
+    notRecheckedCount: readNullableInteger(
+      value.notRecheckedCount,
+      0,
+      maximumCount,
+    ),
+    pageCount: readInteger(value.pageCount, 0, maximumCount),
+    parentRunId: readNullableUuid(value.parentRunId),
+    pendingJudgementCount: readInteger(
+      value.pendingJudgementCount,
+      0,
+      maximumCount,
+    ),
+    poolTotalCount: readNullableInteger(value.poolTotalCount, 0, maximumCount),
+    recheckedCount: readNullableInteger(value.recheckedCount, 0, maximumCount),
+    requestedMatchCount: readNullableInteger(
+      value.requestedMatchCount,
+      1,
+      maximumCount,
+    ),
+    requirementPassCounts: readRequirementPassCounts(
+      value.requirementPassCounts,
+    ),
+    resultMatchCount: readInteger(value.resultMatchCount, 0, maximumCount),
+    resultNearMissCount: readInteger(
+      value.resultNearMissCount,
+      0,
+      maximumCount,
+    ),
     returnedCount: readInteger(value.returnedCount, 0, maximumCount),
     runNumber: readInteger(value.runNumber, 1, maximumRunNumber),
+    scannedCount: readNullableInteger(value.scannedCount, 0, maximumCount),
     status: readText(value.status, maximumSourceLength),
+    stopReason: readNullableText(value.stopReason, maximumSourceLength),
+    strategyVersionId: readUuid(value.strategyVersionId),
   });
 }
 
@@ -337,7 +511,8 @@ export function createSourcingWorkspaceRepository(
             loaded.turns_json as "turns",
             loaded.latest_run_json as "latestRun",
             loaded.approval_json as "approval",
-            loaded.run_active as "runActive"
+            loaded.run_active as "runActive",
+            loaded.latest_estimate_json as "latestEstimate"
           from private.load_sourcing_workspace(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
@@ -354,6 +529,10 @@ export function createSourcingWorkspaceRepository(
           latestApprovedVersionId: readNullableUuid(
             row.latestApprovedVersionId,
           ),
+          // S4 (PRO-304). Opaque jsonb (or null): the application layer
+          // parses it against `sourcingChatTurnEstimateSchema`, exactly like
+          // each turn's own `estimate`.
+          latestEstimate: row.latestEstimate,
           latestRun: mapLatestRun(row.latestRun),
           lockVersion: readNullableBigInt(row.lockVersion),
           outcome,
@@ -422,6 +601,78 @@ export function createSourcingWorkspaceRepository(
         return Object.freeze({
           lockVersion: readNullableBigInt(row.lockVersion),
           outcome: readMember(row.outcome, saveOutcomes),
+          strategyId: readNullableUuid(row.strategyId),
+          versionId: readNullableUuid(row.versionId),
+          versionNumber: readNullableInteger(
+            row.versionNumber,
+            1,
+            maximumVersionNumber,
+          ),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    saveSourcingChecklistTuning: async (
+      command: SaveSourcingChecklistTuningPortCommand,
+    ): Promise<SaveSourcingChecklistTuningPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        const expectedCurrentVersionId =
+          command.expectedCurrentVersionId === null
+            ? null
+            : normalizeUuidInput(command.expectedCurrentVersionId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          correlationId === null ||
+          (command.expectedCurrentVersionId !== null &&
+            expectedCurrentVersionId === null) ||
+          command.idempotencyKey.trim() === "" ||
+          command.idempotencyKey.length > maximumIdempotencyKeyLength ||
+          command.filtersDisplayText.trim() === "" ||
+          command.criteriaDisplayText.trim() === "" ||
+          command.changeReason.trim() === ""
+        ) {
+          fail();
+        }
+
+        const specJson = JSON.stringify(command.spec);
+
+        const rows = await execute`
+          select
+            saved.outcome,
+            saved.strategy_id as "strategyId",
+            saved.version_id as "versionId",
+            saved.version_number as "versionNumber",
+            saved.lock_version as "lockVersion",
+            saved.rescore_run_id as "rescoreRunId",
+            saved.rescore_job_id as "rescoreJobId"
+          from private.save_sourcing_checklist_tuning(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${command.expectedLockVersion}::pg_catalog.int8,
+            ${expectedCurrentVersionId}::pg_catalog.uuid,
+            ${specJson}::pg_catalog.jsonb,
+            ${command.filtersDisplayText}::pg_catalog.text,
+            ${command.criteriaDisplayText}::pg_catalog.text,
+            ${command.changeReason}::pg_catalog.text,
+            ${command.idempotencyKey}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as saved
+        `;
+        const row = readSingleRow(rows, checklistTuningSaveKeys);
+        return Object.freeze({
+          lockVersion: readNullableBigInt(row.lockVersion),
+          outcome: readMember(row.outcome, checklistTuningSaveOutcomes),
+          rescoreJobId: readNullableUuid(row.rescoreJobId),
+          rescoreRunId: readNullableUuid(row.rescoreRunId),
           strategyId: readNullableUuid(row.strategyId),
           versionId: readNullableUuid(row.versionId),
           versionNumber: readNullableInteger(

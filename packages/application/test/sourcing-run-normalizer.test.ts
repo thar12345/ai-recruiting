@@ -77,12 +77,12 @@ describe("normalizeSourcingSearchRow", () => {
     expect(JSON.stringify(result.row.profileJson)).not.toContain("contact");
   });
 
-  it("writes v3 with dated job history and documentation-backed school details", async () => {
+  it("writes v4 with dated job history and documentation-backed school details", async () => {
     const result = await normalizeSourcingSearchRow(rawRow(), 1);
     expect(result.accepted).toBe(true);
     if (!result.accepted) return;
     const profile = result.row.profileJson as Record<string, unknown>;
-    expect(profile.schemaVersion).toBe(3);
+    expect(profile.schemaVersion).toBe(4);
     expect(profile.currentEmployment).toEqual([
       {
         companyId: 1001,
@@ -120,6 +120,7 @@ describe("normalizeSourcingSearchRow", () => {
         omittedByLimitCount: 0,
         receivedCount: 1,
       },
+      employmentTruncated: false,
       pastEmployment: {
         invalidWithinLimitCount: 0,
         omittedByLimitCount: 0,
@@ -131,6 +132,31 @@ describe("normalizeSourcingSearchRow", () => {
         receivedCount: 1,
       },
     });
+  });
+
+  it("marks employmentTruncated true when either employment array actually lost entries to the (now 20-wide) limit", async () => {
+    const overflowing = Array.from({ length: 25 }, (_, index) => ({
+      crustdata_company_id: 2000 + index,
+      end_date: "2021-01-01T00:00:00",
+      name: `Company ${String(index)}`,
+      start_date: "2020-01-01T00:00:00",
+      title: "Engineer",
+    }));
+    const result = await normalizeSourcingSearchRow(
+      rawRow({
+        experience: {
+          employment_details: { current: [], past: overflowing },
+        },
+      }),
+      1,
+    );
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return;
+    const profile = result.row.profileJson as Record<string, unknown>;
+    expect(profile.currentEmployment).toHaveLength(0);
+    expect(profile.pastEmployment).toHaveLength(20);
+    const evidence = profile.collectionEvidence as Record<string, unknown>;
+    expect(evidence.employmentTruncated).toBe(true);
   });
 
   it("reads an unparseable employment date as unknown rather than refusing the row", async () => {

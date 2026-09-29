@@ -298,6 +298,9 @@ const decisionRefusals = new Set([
   "role_inactive",
   "role_brain_not_approved",
   "run_not_finished",
+  // S5a (PRO-303): approve/reject/skip_reviewed_candidate refuse this once
+  // the run has a completed child in its lineage.
+  "run_superseded",
   "evidence_conflict",
   "state_conflict",
   "ineligible",
@@ -578,7 +581,7 @@ export function createCandidateReviewRepository(
           if (
             !rec(d.evaluation) ||
             id(d.evaluation.id) === null ||
-            !["judgement", "deterministic", "not_ranked"].includes(
+            !["judgement", "deterministic", "not_ranked", "checklist"].includes(
               String(d.evaluation.evaluationKind),
             ) ||
             (d.evaluation.evaluationKind === "not_ranked"
@@ -626,7 +629,7 @@ export function createCandidateReviewRepository(
           evaluation = Object.freeze({
             id: d.evaluation.id as string,
             evaluationKind: d.evaluation.evaluationKind as
-              "judgement" | "deterministic" | "not_ranked",
+              "judgement" | "deterministic" | "not_ranked" | "checklist",
             score:
               d.evaluation.score === null ? null : num(d.evaluation.score)!,
             tier: d.evaluation.tier as number | null,

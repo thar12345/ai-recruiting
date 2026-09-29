@@ -9,7 +9,10 @@ import {
   parseCrustCompanyCohortSearchResponse,
   unavailableCompanyCohortSearch,
 } from "../../src/crust/company-cohort-search.ts";
-import { syntheticFindCompaniesResponse } from "../fixtures/crust/find-companies.ts";
+import {
+  syntheticFindCompaniesResponse,
+  syntheticFindCompaniesResponseWithPipeNamedRow,
+} from "../fixtures/crust/find-companies.ts";
 
 const context = () =>
   Object.freeze({
@@ -133,6 +136,26 @@ describe("Crust company cohort Search", () => {
       value: [
         { acquisitionStatus: null, providerCompanyId: 900_202 },
         { acquisitionStatus: "acquired", providerCompanyId: 900_203 },
+      ],
+    });
+  });
+
+  it("keeps a company row whose name fails the filter-value literal rule (PRO-299): the drop belongs to toModelCompany alone", () => {
+    const projected = parseCrustCompanyCohortSearchResponse(
+      syntheticFindCompaniesResponseWithPipeNamedRow,
+      3,
+    );
+    expect(projected).toMatchObject({
+      ok: true,
+      totalCount: 4_753,
+      value: [
+        { providerCompanyId: 900_202 },
+        { providerCompanyId: 900_203 },
+        {
+          companyName:
+            "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts",
+          providerCompanyId: 900_411,
+        },
       ],
     });
   });

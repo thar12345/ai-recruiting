@@ -8,8 +8,12 @@ import {
 import {
   isCanonicalWireLiteral,
   sourcingSearchSpecJsonSchema,
-  sourcingSearchSpecSchema,
 } from "./sourcing-search-spec.ts";
+import {
+  sourcingChecklistSpecJsonSchema,
+  sourcingChecklistSpecSchema,
+  sourcingSearchSpecSchema,
+} from "./sourcing-checklist.ts";
 
 /**
  * F8 (PRO-258): the one free-standing tool the sourcing chat agent is given,
@@ -497,3 +501,129 @@ export type SourcingChatWebSource = z.infer<typeof sourcingChatWebSourceSchema>;
 export const sourcingChatWebSourcesSchema = z
   .array(sourcingChatWebSourceSchema)
   .max(sourcingChatMaximumWebSources);
+
+/**
+ * S4 (PRO-304): the agent's sixth tool, `estimate_checklist(spec)`. One
+ * bounded, paid Crust `POST /person/search` sample (a fixed 100-person
+ * sample -- an owner decision, so it is not a model argument) the tool
+ * executor may issue at most once per turn, only for a checklist spec: it
+ * runs the real checklist evaluator (`evaluateSourcingChecklist`,
+ * `@provena/application`) over the sample, so the agent (and the Member) sees
+ * an honest Match/Near-miss rate and pool size *before* anyone spends credits
+ * on a full scan, rather than guessing from the pool filters alone. Company
+ * facts for an `employer_definition` requirement or `employer_growth`
+ * preference are fetched too, trimmed to a fixed credit ceiling
+ * (`sourcingChatEstimateCeilingMilli`) so the estimate itself never spends
+ * more than a small, predictable amount.
+ */
+export const estimateChecklistToolName = "estimate_checklist" as const;
+
+export const sourcingChatEstimateSampleSize = 100 as const;
+export const sourcingChatEstimateCeilingMilli = 12_000 as const;
+export const sourcingChatEstimatesPerTurn = 1 as const;
+/** Conservative milli-credit price of the one people-search sample page,
+ * mirroring `claim_sourcing_run_page`'s own unknown-cost pricing rule
+ * (`page_size × 30`): 100 × 30 = 3,000. */
+export const sourcingChatEstimatePeoplePagePriceMilli = 3_000 as const;
+/** Conservative milli-credit price of one company-facts snapshot fetch,
+ * mirroring `admit_company_fact_fetch`'s own per-call pricing. */
+export const sourcingChatEstimateCompanySnapshotPriceMilli = 30 as const;
+
+export const estimateChecklistToolArgumentsSchema = z
+  .object({ spec: sourcingChecklistSpecSchema })
+  .strict();
+
+export type EstimateChecklistToolArguments = z.infer<
+  typeof estimateChecklistToolArgumentsSchema
+>;
+
+/**
+ * Hand-written strict JSON Schema for the `estimate_checklist` function tool,
+ * reusing `sourcingChecklistSpecJsonSchema`'s own `$defs` and `spec` shape
+ * exactly the way `previewPeopleToolJsonSchema` reuses the legacy ones.
+ */
+export const estimateChecklistToolJsonSchema = Object.freeze({
+  $defs: sourcingChecklistSpecJsonSchema.$defs,
+  additionalProperties: false,
+  properties: {
+    spec: {
+      additionalProperties:
+        sourcingChecklistSpecJsonSchema.additionalProperties,
+      properties: sourcingChecklistSpecJsonSchema.properties,
+      required: sourcingChecklistSpecJsonSchema.required,
+      type: sourcingChecklistSpecJsonSchema.type,
+    },
+  },
+  required: ["spec"],
+  type: "object",
+} as const);
+
+const maximumEstimateRequirementIdLength = 64;
+const maximumEstimateRelationLength = 100;
+const maximumEstimateRequirements = 12;
+
+const estimateRequirementPassCountSchema = z
+  .object({
+    id: z.string().min(1).max(maximumEstimateRequirementIdLength),
+    passedCount: z.number().int().min(0),
+  })
+  .strict();
+
+const estimateCompanyFactsCoverageSchema = z
+  .object({
+    cached: z.number().int().min(0),
+    fetched: z.number().int().min(0),
+    needed: z.number().int().min(0),
+    unfetched: z.number().int().min(0),
+  })
+  .strict();
+
+/**
+ * S4 (PRO-304): the pure projection of a requested scan's page count and
+ * credit spend from this estimate's own sample rate, computed for the
+ * default `requestedMatchCount` of 50 and persisted alongside the estimate --
+ * `projectSourcingChecklistScan` (`@provena/application`) is the same pure
+ * function the web Run card calls again for whatever count the CPL actually
+ * chooses. `null` exactly when the sample found zero matches, since a rate of
+ * zero cannot project a page count.
+ */
+const estimateProjectionSchema = z
+  .object({
+    creditsMilli: z.number().int().min(0),
+    exceedsPageCap: z.boolean(),
+    pages: z.number().int().min(1),
+    requestedMatchCount: z.number().int().min(1),
+  })
+  .strict();
+
+/**
+ * The estimate envelope, persisted on the turn (`estimate_json`) and read by
+ * the Sourcing tab's chat bubble and Run card alike. Deliberately carries no
+ * profile or identity field -- a sample's matches are counted, never shown.
+ */
+export const sourcingChatTurnEstimateSchema = z
+  .object({
+    companyCreditsMilli: z.number().int().min(0),
+    companyFacts: estimateCompanyFactsCoverageSchema,
+    matchCount: z.number().int().min(0),
+    nearMissCount: z.number().int().min(0),
+    peopleCreditsMilli: z.number().int().min(0),
+    projection: estimateProjectionSchema.nullable(),
+    requirementPassCounts: z
+      .array(estimateRequirementPassCountSchema)
+      .max(maximumEstimateRequirements),
+    sampleSize: z.number().int().min(1),
+    scannedCount: z.number().int().min(0),
+    totalCount: z.number().int().min(0).nullable(),
+    totalCountRelation: z
+      .string()
+      .trim()
+      .min(1)
+      .max(maximumEstimateRelationLength)
+      .nullable(),
+  })
+  .strict();
+
+export type SourcingChatTurnEstimate = z.infer<
+  typeof sourcingChatTurnEstimateSchema
+>;

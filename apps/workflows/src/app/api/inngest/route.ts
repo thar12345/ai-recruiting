@@ -32,7 +32,10 @@ import {
   createOpenAISourcingChatAgent,
   unavailableSourcingChatAgent,
 } from "@provena/integrations/sourcing-chat/openai";
-import { unavailableSourcingProfileJudge } from "@provena/application";
+import {
+  unavailableSourcingProfileJudge,
+  type SourcingRunScanCompanyFactsPorts,
+} from "@provena/application";
 import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
@@ -42,6 +45,8 @@ import { createClassifyReply } from "../../../inngest/classify-reply";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
 import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
+import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
+import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
@@ -67,6 +72,7 @@ import { createStopEnrollment } from "../../../inngest/stop-enrollment";
 import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
 import { createProcessSlackInbox } from "../../../inngest/process-slack-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
+import { createRedactFilteredProfileSnapshots } from "../../../inngest/redact-filtered-profile-snapshots";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createReconcileSending } from "../../../inngest/reconcile-sending";
 import { createReleaseSends } from "../../../inngest/release-sends";
@@ -98,6 +104,7 @@ import {
 } from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
+import { createSourcingCompanyFacts } from "../../../lib/sourcing-company-facts";
 import { createSourcingChatResolve } from "../../../lib/sourcing-chat-resolve";
 import { createSourcingChatPreview } from "../../../lib/sourcing-chat-preview";
 import { createSourcingChatExplore } from "../../../lib/sourcing-chat-explore";
@@ -165,6 +172,30 @@ function createHandlers(config: WorkflowsConfig) {
       ? unavailableSourcingProfileJudge
       : createOpenAISourcingProfileJudge(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
+  const sourcingCompanyFactsProvider = createSourcingCompanyFacts(config);
+  // S3 (PRO-302): `ensureCompanyFacts`'s own in-process admission wait needs
+  // a real timer, not an Inngest step -- it runs inside one `step.run` and
+  // must settle (or hit its own deadline) before that step returns.
+  const sourcingCompanyFacts: SourcingRunScanCompanyFactsPorts = {
+    clock: {
+      now: () => new Date(),
+      sleep: (milliseconds) =>
+        new Promise((resolve) => setTimeout(resolve, milliseconds)),
+    },
+    provider: sourcingCompanyFactsProvider,
+    store: {
+      admitCompanyFactFetch: (...arguments_) =>
+        database.admitCompanyFactFetch(...arguments_),
+      loadCompanyFacts: (...arguments_) =>
+        database.loadCompanyFacts(...arguments_),
+      recordHistory: (...arguments_) => database.recordHistory(...arguments_),
+      recordSnapshots: (...arguments_) =>
+        database.recordSnapshots(...arguments_),
+      reserveHistory: (...arguments_) => database.reserveHistory(...arguments_),
+      reserveSnapshots: (...arguments_) =>
+        database.reserveSnapshots(...arguments_),
+    },
+  };
   const sourcingChatResolve = createSourcingChatResolve(config);
   const sourcingChatPreview = createSourcingChatPreview(config);
   const sourcingChatExplore = createSourcingChatExplore(config);
@@ -364,6 +395,7 @@ function createHandlers(config: WorkflowsConfig) {
         createProcessWebhookInbox(client, database),
         createProcessSlackInbox(client, database),
         createRedactWebhookPayloads(client, database),
+        createRedactFilteredProfileSnapshots(client, database),
         createProviderCampaignControl(client, sendingDayControl),
         createRenewSendingDays(client, sendingDayControl),
         createScopedSendingStopSweep(client, scopedStops),
@@ -374,13 +406,21 @@ function createHandlers(config: WorkflowsConfig) {
           campaignBodySanitizer,
         ),
         createRespondSourcingChat(client, database, sourcingChatAgent, {
+          companyFacts: sourcingCompanyFacts,
           explore: sourcingChatExplore,
           findCompanies: sourcingChatFindCompanies,
           preview: sourcingChatPreview,
           resolve: sourcingChatResolve,
         }),
         createExecuteSourcingRun(client, database, sourcingRunSearch),
+        createExecuteSourcingScan(
+          client,
+          database,
+          sourcingRunSearch,
+          sourcingCompanyFacts,
+        ),
         createEvaluateSourcingRun(client, database, sourcingProfileJudge),
+        createRescoreSourcingRun(client, database, sourcingCompanyFacts),
         createAcceptReply(
           client,
           database,

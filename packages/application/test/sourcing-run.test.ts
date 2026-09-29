@@ -32,6 +32,7 @@ function requestCommand(
     roleId: "55555555-5555-4555-8555-555555555555",
     versionId: "66666666-6666-4666-8666-666666666666",
     versionLockVersion: 1n,
+    poolAsOfDateUtc: "2026-09-28",
     ...overrides,
   };
 }
@@ -208,9 +209,12 @@ describe("runSourcingRun", () => {
       }),
     });
     const search = fakeSearch({
+      cursorState: "unreported",
       dispatched: true,
       metadata: { creditsUsedMilli: 500 },
+      nextCursor: null,
       outcome: "accepted",
+      totalCount: null,
       profiles: [
         {
           basic_profile: { name: "Jane Doe" },
@@ -274,9 +278,12 @@ describe("runSourcingRun", () => {
       }),
     });
     const search = fakeSearch({
+      cursorState: "unreported",
       dispatched: true,
       metadata: { creditsUsedMilli: 500 },
+      nextCursor: null,
       outcome: "accepted",
+      totalCount: null,
       profiles: [
         {
           basic_profile: { name: "No Match" },
@@ -366,7 +373,10 @@ describe("runSourcingRun", () => {
     const search = fakeSearch({
       dispatched: true,
       metadata: { creditsUsedMilli: 100 },
+      nextCursor: null,
+      cursorState: "unreported",
       outcome: "accepted",
+      totalCount: null,
       profiles: [
         { basic_profile: { name: "Jane Doe" }, crustdata_person_id: "crust-1" },
       ],
@@ -408,6 +418,11 @@ describe("loadSourcingRunResultsPage", () => {
         returnedCount: 0,
         runNumber: 1,
         status: "completed",
+        kind: "legacy",
+        matchCount: 0,
+        nearMissCount: 0,
+        hiddenCount: 0,
+        pendingJudgementCount: 0,
       },
     };
     const port = fakePort({

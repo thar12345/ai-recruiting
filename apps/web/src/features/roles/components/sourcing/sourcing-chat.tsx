@@ -21,16 +21,27 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { FieldLegend, FieldSet } from "@/components/ui/field";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 
-import { sendSourcingMessageAction } from "@/features/roles/sourcing-actions";
+import {
+  answerSourcingChatQuestionsAction,
+  sendSourcingMessageAction,
+} from "@/features/roles/sourcing-actions";
 import {
   idleSourcingChatActionState,
+  idleSourcingChatAnswerActionState,
   type SourcingChatActionErrorCode,
   type SourcingChatActionState,
+  type SourcingChatAnswerActionErrorCode,
+  type SourcingChatAnswerActionState,
 } from "@/features/roles/sourcing-action-state";
 import type {
+  SourcingChatAnswerView,
+  SourcingChatEstimateView,
   SourcingChatPreviewView,
+  SourcingChatQuestionView,
   SourcingChatTurnView,
   SourcingChatWebSourceView,
   SourcingWorkspaceView,
@@ -274,6 +285,220 @@ function PreviewSampleList({
   );
 }
 
+/** Null exactly when the sample's pool size is unknown. */
+function estimatePoolText(
+  t: Translate,
+  estimate: SourcingChatEstimateView,
+): string | null {
+  if (estimate.totalCount === null) return null;
+  if (estimate.totalCountRelation === null) {
+    return t("chat.estimate.pool", { count: estimate.totalCount });
+  }
+  return t("chat.estimate.poolAtLeast", { count: estimate.totalCount });
+}
+
+/**
+ * S4 (PRO-304). "~18,500 in pool · 24% of a 100-person sample pass · about 13
+ * credits for 50 matches", from one `estimate_checklist` sample this turn
+ * kept. `matchCount === 0` reads as an honest "no matches" line instead of a
+ * misleading "0%", since `projectSourcingChecklistScan` also has nothing to
+ * project from a zero rate.
+ */
+function EstimateSummary({
+  estimate,
+  t,
+}: {
+  estimate: SourcingChatEstimateView;
+  t: Translate;
+}) {
+  const poolText = estimatePoolText(t, estimate);
+  const pct =
+    estimate.sampleSize > 0
+      ? Math.round((estimate.matchCount / estimate.sampleSize) * 100)
+      : 0;
+  const matchRateText =
+    estimate.matchCount === 0
+      ? t("chat.estimate.noMatches", { sampleSize: estimate.sampleSize })
+      : t("chat.estimate.matchRate", { pct, sampleSize: estimate.sampleSize });
+  const projectionText =
+    estimate.projection === null
+      ? null
+      : t("chat.estimate.projection", {
+          credits: Math.round(estimate.projection.creditsMilli / 1000),
+          matches: estimate.projection.requestedMatchCount,
+        });
+  const coveredCompanyCount =
+    estimate.companyFacts.cached + estimate.companyFacts.fetched;
+
+  return (
+    <div className="mt-2 border-t border-border/60 pt-2">
+      <p className="type-caption font-semibold text-muted-foreground">
+        {poolText === null ? null : poolText}
+        {poolText === null ? null : middot}
+        {matchRateText}
+        {projectionText === null ? null : middot}
+        {projectionText}
+      </p>
+      {estimate.companyFacts.needed > 0 &&
+      estimate.companyFacts.unfetched > 0 ? (
+        <p className="type-caption text-muted-foreground">
+          {t("chat.estimate.companyCoveragePartial", {
+            fetched: coveredCompanyCount,
+            needed: estimate.companyFacts.needed,
+          })}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const answerErrorKeys = {
+  "answers-invalid": "answersInvalid",
+  "invalid-request": "invalidRequest",
+  "not-found": "notFound",
+  "question-turn-stale": "questionTurnStale",
+  "role-brain-not-approved": "roleBrainNotApproved",
+  "role-locked": "roleLocked",
+  "turn-in-flight": "turnInFlight",
+  unavailable: "unavailable",
+} as const satisfies Record<SourcingChatAnswerActionErrorCode, string>;
+
+/**
+ * S4 (PRO-304). Once answered, the chosen labels read-only -- the answers
+ * come from the next turn's own resolved `answers`, never re-derived from
+ * this turn's own bundle.
+ */
+function AnsweredQuestions({
+  answers,
+  t,
+}: {
+  answers: readonly SourcingChatAnswerView[];
+  t: Translate;
+}) {
+  return (
+    <div className="mt-2 flex flex-col gap-2 border-t border-border/60 pt-2">
+      {answers.map((answer) => (
+        <div key={answer.questionId} className="type-body">
+          <p className="font-medium">{answer.prompt}</p>
+          <p className="type-caption text-muted-foreground">
+            {t("chat.questions.yourAnswer", { label: answer.label })}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * S4 (PRO-304). One bundled clarifying question the agent asks instead of
+ * guessing: one fieldset/legend radio group per question, with the default
+ * preselected, and a single Submit posting `answerSourcingChatQuestionsAction`.
+ * `canAnswer` (the door the parent already computes: this is the Role's
+ * newest turn, no turn is active, and the Role and Brain allow sending) is
+ * the one business gate; `superseded` only changes the caption shown beneath
+ * a bundle nobody answered before the Member sent a later message.
+ */
+function QuestionBundle({
+  canAnswer,
+  questions,
+  questionTurnId,
+  roleId,
+  superseded,
+  t,
+}: {
+  canAnswer: boolean;
+  questions: readonly SourcingChatQuestionView[];
+  questionTurnId: string;
+  roleId: string;
+  superseded: boolean;
+  t: Translate;
+}) {
+  const [selections, setSelections] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      questions.map((question) => [question.id, question.defaultOptionId]),
+    ),
+  );
+  const [state, formAction, isPending] = useActionState(
+    (previousState: SourcingChatAnswerActionState, formData: FormData) => {
+      formData.set("idempotencyKey", crypto.randomUUID());
+      return answerSourcingChatQuestionsAction(previousState, formData);
+    },
+    idleSourcingChatAnswerActionState,
+  );
+  const interactive = canAnswer && !isPending;
+  const feedback =
+    state.status === "error"
+      ? t(`chat.answerError.${answerErrorKeys[state.code]}`)
+      : null;
+
+  return (
+    <div className="mt-2 flex flex-col gap-3 border-t border-border/60 pt-2">
+      <form
+        aria-label={t("chat.questions.formLabel")}
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const formData = new FormData();
+          formData.set("roleId", roleId);
+          formData.set("questionTurnId", questionTurnId);
+          formData.set(
+            "answers",
+            JSON.stringify(
+              questions.map((question) =>
+                Object.freeze({
+                  optionId: selections[question.id] ?? question.defaultOptionId,
+                  questionId: question.id,
+                }),
+              ),
+            ),
+          );
+          formAction(formData);
+        }}
+      >
+        {questions.map((question) => (
+          <FieldSet key={question.id}>
+            <FieldLegend variant="label">{question.prompt}</FieldLegend>
+            <RadioGroup
+              disabled={!interactive}
+              onValueChange={(value) =>
+                setSelections((previous) =>
+                  Object.freeze({ ...previous, [question.id]: value }),
+                )
+              }
+              value={selections[question.id] ?? question.defaultOptionId}
+            >
+              {question.options.map((option) => (
+                <label
+                  key={option.id}
+                  className="flex items-center gap-2 type-body"
+                >
+                  <RadioGroupItem value={option.id} />
+                  {option.label}
+                </label>
+              ))}
+            </RadioGroup>
+          </FieldSet>
+        ))}
+        <Button disabled={!interactive} size="sm" type="submit">
+          {isPending
+            ? t("chat.questions.submitting")
+            : t("chat.questions.submit")}
+        </Button>
+      </form>
+      {superseded ? (
+        <p className="type-caption text-muted-foreground">
+          {t("chat.questions.superseded")}
+        </p>
+      ) : null}
+      {feedback === null ? null : (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{feedback}</AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
+}
+
 function ThinkingBubble({ label, t }: { label: string; t: Translate }) {
   return (
     <li className="flex flex-col items-start gap-1">
@@ -290,15 +515,29 @@ function ThinkingBubble({ label, t }: { label: string; t: Translate }) {
 }
 
 function TurnBubbles({
+  // S4 (PRO-304). Non-null exactly when the very next turn in the transcript
+  // already resolved this turn's own bundle -- `answers` never points back at
+  // the question turn it answered, so the parent hands the pairing down
+  // rather than re-deriving it here.
+  answeringAnswers,
+  canAnswerQuestions,
   onResend,
+  questionsSuperseded,
   resendDisabled,
   resendPending,
+  roleId,
   t,
   turn,
 }: {
+  answeringAnswers: readonly SourcingChatAnswerView[] | null;
+  canAnswerQuestions: boolean;
   onResend: (message: string) => void;
+  /** True once a later turn exists on the Role: this bundle is no longer the
+   * newest and can never be answered, whether or not it ever was. */
+  questionsSuperseded: boolean;
   resendDisabled: boolean;
   resendPending: boolean;
+  roleId: string;
   t: Translate;
   turn: SourcingChatTurnView;
 }) {
@@ -312,6 +551,21 @@ function TurnBubbles({
           <WebSourcesList sources={turn.webSources} t={t} />
           {turn.preview === null ? null : (
             <PreviewSampleList preview={turn.preview} t={t} />
+          )}
+          {turn.estimate === null ? null : (
+            <EstimateSummary estimate={turn.estimate} t={t} />
+          )}
+          {turn.questions === null ? null : answeringAnswers !== null ? (
+            <AnsweredQuestions answers={answeringAnswers} t={t} />
+          ) : (
+            <QuestionBundle
+              canAnswer={canAnswerQuestions}
+              questions={turn.questions}
+              questionTurnId={turn.id}
+              roleId={roleId}
+              superseded={questionsSuperseded}
+              t={t}
+            />
           )}
         </AgentBubble>
       ) : null}
@@ -485,18 +739,35 @@ export function SourcingChat({
           </p>
         ) : (
           <ul className="flex flex-col gap-3">
-            {view.turns.map((turn) => (
-              <TurnBubbles
-                key={turn.id}
-                onResend={resend}
-                // One active turn per Role: while one is queued or being
-                // answered, the request door would refuse a resend anyway.
-                resendDisabled={view.hasActiveTurn}
-                resendPending={pendingMessage !== null}
-                t={t}
-                turn={turn}
-              />
-            ))}
+            {view.turns.map((turn, index) => {
+              const nextTurn = view.turns[index + 1] ?? null;
+              const isNewestTurn = index === view.turns.length - 1;
+              return (
+                <TurnBubbles
+                  key={turn.id}
+                  // A bundle is answered only by the very next turn's own
+                  // resolved `answers` -- one active turn per Role and
+                  // answering only ever targeting the Role's newest turn
+                  // together guarantee nothing else could land between them.
+                  answeringAnswers={nextTurn?.answers ?? null}
+                  canAnswerQuestions={
+                    isNewestTurn &&
+                    !archived &&
+                    view.brainApproved &&
+                    !view.hasActiveTurn
+                  }
+                  onResend={resend}
+                  questionsSuperseded={!isNewestTurn}
+                  // One active turn per Role: while one is queued or being
+                  // answered, the request door would refuse a resend anyway.
+                  resendDisabled={view.hasActiveTurn}
+                  resendPending={pendingMessage !== null}
+                  roleId={view.roleId}
+                  t={t}
+                  turn={turn}
+                />
+              );
+            })}
             {pendingMessage !== null ? (
               <MemberBubble message={pendingMessage} t={t} />
             ) : null}
@@ -513,11 +784,13 @@ export function SourcingChat({
                       ? t("chat.thinking.exploringValues")
                       : activeTurn?.progressLabel === "finding_companies"
                         ? t("chat.thinking.findingCompanies")
-                        : activeTurn?.progressLabel === "previewing_people"
-                          ? t("chat.thinking.previewingPeople")
-                          : activeTurn?.progressLabel === "drafting_filters"
-                            ? t("chat.thinking.draftingFilters")
-                            : t("chat.thinking.queued")
+                        : activeTurn?.progressLabel === "estimating"
+                          ? t("chat.thinking.estimating")
+                          : activeTurn?.progressLabel === "previewing_people"
+                            ? t("chat.thinking.previewingPeople")
+                            : activeTurn?.progressLabel === "drafting_filters"
+                              ? t("chat.thinking.draftingFilters")
+                              : t("chat.thinking.queued")
                 }
                 t={t}
               />

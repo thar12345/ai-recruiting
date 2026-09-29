@@ -13,6 +13,7 @@ import {
   markSourcingChatTurnFindingCompanies,
   markSourcingChatTurnLookingUp,
   markSourcingChatTurnPreviewing,
+  readNewestSourcingChatTurnJob,
   seedSourcingChatTurn,
   settleSourcingChatTurn,
 } from "./sourcing-fixture";
@@ -33,6 +34,100 @@ const cannedSpec = Object.freeze({
   ]),
   ranking: Object.freeze([]),
   sort: "stable",
+});
+
+/** S4 (PRO-304). One bundled clarifying question, its default preselected. */
+const teamSizeQuestion = Object.freeze({
+  defaultOptionId: "5-plus",
+  id: "team-size",
+  options: Object.freeze([
+    Object.freeze({ id: "1-to-4", label: "1-4 people" }),
+    Object.freeze({ id: "5-plus", label: "5+ people" }),
+  ]),
+  prompt: "How big is the hiring team?",
+});
+
+/**
+ * S4 (PRO-304). The checklist version an answering turn settles into: a
+ * `origin: "chosen"` pool chip (what the Member's answer picked) plus a
+ * `deriveSafeNarrowing`-shaped derived chip, so the answered turn's own
+ * settled version proves both badges render from a real request/settle
+ * round trip rather than a hand-rendered fixture.
+ */
+const answeredChecklistSpec = Object.freeze({
+  kind: "checklist" as const,
+  schemaVersion: 1 as const,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include" as const,
+      origin: "chosen" as const,
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+    Object.freeze({
+      companyIds: null,
+      derived: Object.freeze({
+        fromRequirementIds: Object.freeze(["recent-promotion"]),
+      }),
+      field: "current_role_tenure_months",
+      max: 60,
+      min: null,
+      mode: "include" as const,
+      radiusKm: null,
+      values: null,
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable" as const,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "recent-promotion",
+      label: "Promoted into current role within the last 4 years",
+      rule: Object.freeze({
+        kind: "role_tenure_months" as const,
+        min: null,
+        max: 48,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze(["5+ people"]),
+  }),
+});
+
+/** S4 (PRO-304). One `estimate_checklist` sample: "~18,500 in pool · 24% of
+ * a 100-person sample pass · about 13 credits for 50 matches", the ticket's
+ * own acceptance numbers. */
+const sfEstimate = Object.freeze({
+  companyCreditsMilli: 0,
+  companyFacts: Object.freeze({
+    cached: 0,
+    fetched: 0,
+    needed: 0,
+    unfetched: 0,
+  }),
+  matchCount: 24,
+  nearMissCount: 10,
+  peopleCreditsMilli: 3_000,
+  projection: Object.freeze({
+    creditsMilli: 13_000,
+    exceedsPageCap: false,
+    pages: 3,
+    requestedMatchCount: 50,
+  }),
+  requirementPassCounts: Object.freeze([]),
+  sampleSize: 100,
+  scannedCount: 100,
+  totalCount: 18_500,
+  totalCountRelation: null,
 });
 
 /**
@@ -628,6 +723,116 @@ test.describe("the Sourcing tab's chat", () => {
         .count(),
     ).toBe(1);
   });
+
+  test("answering a bundled question with the keyboard posts a turn whose settled version shows the chosen origin and Safe narrowing (S4, PRO-304)", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await settleSourcingChatTurn(
+      turn.jobId,
+      null,
+      null,
+      null,
+      "Quick question before I search.",
+      [],
+      null,
+      [],
+      [teamSizeQuestion],
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText("Quick question before I search.", { exact: true }),
+    ).toBeVisible();
+
+    const defaultOption = page.getByRole("radio", { name: "5+ people" });
+    const otherOption = page.getByRole("radio", { name: "1-4 people" });
+    await expect(defaultOption).toBeChecked();
+
+    // Keyboard-operable: focus the checked option, move to the other one
+    // with the arrow key (the native radio-group behaviour, which also
+    // selects it), then submit with the keyboard rather than a click.
+    await defaultOption.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(otherOption).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: sourcing.chat.questions.submit }),
+    ).toBeFocused();
+    const actionResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith(
+          `/roles/${fixture.roleId}/sourcing`,
+        ),
+    );
+    await page.keyboard.press("Enter");
+    expect((await actionResponse).ok()).toBe(true);
+
+    const answeringJob = await readNewestSourcingChatTurnJob(fixture.roleId);
+    expect(answeringJob.jobId).not.toBe(turn.jobId);
+    await settleSourcingChatTurn(
+      answeringJob.jobId,
+      answeredChecklistSpec,
+      "Current title includes Founding Account Executive; current role tenure at most 60 months",
+      "Requirements: promoted into current role within the last 4 years",
+      "Great, searching for founding account executives promoted recently.",
+    );
+
+    await page.reload();
+    await expect(
+      page.getByText("You answered: 1-4 people", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await expect(
+      page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.checklist.origin.safeNarrowing, {
+        exact: true,
+      }),
+    ).toBeVisible();
+  });
+
+  test("shows the estimate line from a kept estimate_checklist sample (S4, PRO-304)", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives at high-growth startups",
+    );
+    await settleSourcingChatTurn(
+      turn.jobId,
+      answeredChecklistSpec,
+      "Current title includes Founding Account Executive; current role tenure at most 60 months",
+      "Requirements: promoted into current role within the last 4 years",
+      "Here's what I found before running a full search.",
+      [],
+      null,
+      [],
+      null,
+      sfEstimate,
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(
+      page.getByText(
+        "~18,500 in pool · 24% of a 100-person sample pass · about 13 credits for 50 matches",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
 });
 
 /**
@@ -768,6 +973,86 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-chat-desktop-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("the Sourcing tab's bundled question at phone width (S4, PRO-304)", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("renders the preselected radio group without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await settleSourcingChatTurn(
+      turn.jobId,
+      null,
+      null,
+      null,
+      "Quick question before I search.",
+      [],
+      null,
+      [],
+      [teamSizeQuestion],
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(page.getByRole("radio", { name: "5+ people" })).toBeChecked();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-chat-question-bundle-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("the Sourcing tab's bundled question in dark mode (S4, PRO-304)", () => {
+  test("renders the preselected radio group without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    const turn = await seedSourcingChatTurn(
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      "Find founding account executives",
+    );
+    await settleSourcingChatTurn(
+      turn.jobId,
+      null,
+      null,
+      null,
+      "Quick question before I search.",
+      [],
+      null,
+      [],
+      [teamSizeQuestion],
+    );
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expect(page.getByRole("radio", { name: "5+ people" })).toBeChecked();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-chat-question-bundle-dark-mode-axe-results",
       page,
       testInfo,
     });

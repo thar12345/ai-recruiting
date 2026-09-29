@@ -1,0 +1,343 @@
+{
+  "authorization": {
+    "operator": "workspace-owner",
+    "project": "workflows-openai-project"
+  },
+  "blockers": [],
+  "cases": [
+    {
+      "crustCreditsUsed": 0,
+      "errorCategory": null,
+      "matchCount": null,
+      "model": "gpt-6-sol",
+      "observations": {
+        "bandHistogram": null,
+        "companyCreditsUsed": null,
+        "defaultedQuestionCount": null,
+        "definitionRequirement": null,
+        "hiddenCount": null,
+        "nearMissCount": null,
+        "pageCount": null,
+        "providerCalls": null,
+        "questionCount": null,
+        "scannedCount": null,
+        "specKind": null,
+        "stopReason": null
+      },
+      "perRoundModelMs": [
+        4331,
+        5006,
+        13341
+      ],
+      "perToolMs": [
+        667,
+        252,
+        113,
+        88,
+        275
+      ],
+      "schemaAccepted": true,
+      "semanticAccepted": false,
+      "tierHistogram": null,
+      "toolCounts": {
+        "resolve": 1,
+        "explore_values": 4
+      },
+      "usage": {
+        "inputTokens": 37251,
+        "outputTokens": 1208,
+        "status": "reported",
+        "toolCalls": 5
+      },
+      "caseId": "simple_turn",
+      "elapsedMs": 24372,
+      "estimatedCostUsd": 0.086582
+    },
+    {
+      "crustCreditsUsed": 0,
+      "errorCategory": "invalid_output",
+      "matchCount": null,
+      "model": "gpt-6-sol",
+      "observations": {
+        "bandHistogram": null,
+        "companyCreditsUsed": null,
+        "defaultedQuestionCount": null,
+        "definitionRequirement": null,
+        "hiddenCount": null,
+        "nearMissCount": null,
+        "pageCount": null,
+        "providerCalls": null,
+        "questionCount": null,
+        "scannedCount": null,
+        "specKind": null,
+        "stopReason": null
+      },
+      "perRoundModelMs": [
+        2046,
+        6853
+      ],
+      "perToolMs": [
+        893
+      ],
+      "schemaAccepted": false,
+      "semanticAccepted": false,
+      "tierHistogram": null,
+      "toolCounts": {
+        "resolve": 1
+      },
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "status": "unknown",
+        "toolCalls": 1
+      },
+      "caseId": "vague_resolve",
+      "elapsedMs": 9799,
+      "estimatedCostUsd": null
+    }
+  ],
+  "commit": "0b88a96dd17790162fd7ab19ddac70e1fe164a0d",
+  "completedAt": "2026-09-29T01:44:32.842Z",
+  "reservation": {
+    "crustCreditsCap": 150,
+    "crustCreditsWorstCase": 147.15,
+    "openAiUsdCap": 15,
+    "openAiUsdWorstCase": 11.48
+  },
+  "startedAt": "2026-09-29T01:43:58.656Z",
+  "status": "failed",
+  "cohort": [
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 1.65,
+      "expectedTool": null,
+      "id": "simple_turn",
+      "inputTokenLimit": 100000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 30000,
+      "toolCallLimit": 8,
+      "webSearchLimit": 2
+    },
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 1.65,
+      "expectedTool": "resolve",
+      "id": "vague_resolve",
+      "inputTokenLimit": 100000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 30000,
+      "toolCallLimit": 8,
+      "webSearchLimit": 2
+    },
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 1.65,
+      "expectedTool": "explore_values",
+      "id": "vague_explore_values",
+      "inputTokenLimit": 100000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 30000,
+      "toolCallLimit": 8,
+      "webSearchLimit": 2
+    },
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 1.65,
+      "expectedTool": "find_companies",
+      "id": "vague_find_companies",
+      "inputTokenLimit": 100000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 30000,
+      "toolCallLimit": 8,
+      "webSearchLimit": 2
+    },
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 1.65,
+      "expectedTool": "web_search",
+      "id": "vague_web_search",
+      "inputTokenLimit": 100000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 30000,
+      "toolCallLimit": 8,
+      "webSearchLimit": 2
+    },
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 1.65,
+      "expectedTool": "preview_people",
+      "id": "vague_preview_people",
+      "inputTokenLimit": 100000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 30000,
+      "toolCallLimit": 8,
+      "webSearchLimit": 2
+    },
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 1.65,
+      "expectedTool": "preview_people",
+      "id": "zero_result_repair",
+      "inputTokenLimit": 100000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 30000,
+      "toolCallLimit": 8,
+      "webSearchLimit": 2
+    },
+    {
+      "capability": "sourcing_run_and_judgement",
+      "crustCreditLimit": 3,
+      "expectedTool": null,
+      "id": "run_100_with_judgement",
+      "inputTokenLimit": 480000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 192000,
+      "toolCallLimit": 0,
+      "webSearchLimit": 0
+    },
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 16.65,
+      "expectedTool": null,
+      "id": "sf_engineers_questions_turn",
+      "inputTokenLimit": 100000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 30000,
+      "toolCallLimit": 8,
+      "webSearchLimit": 2,
+      "acceptance": {
+        "questionCount": {
+          "max": 3,
+          "min": 1
+        }
+      }
+    },
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 16.65,
+      "expectedTool": "estimate_checklist",
+      "id": "sf_engineers_answered_turn",
+      "inputTokenLimit": 100000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 30000,
+      "toolCallLimit": 8,
+      "webSearchLimit": 2,
+      "acceptance": {
+        "savedSpec": "checklist"
+      },
+      "dependsOn": [
+        "sf_engineers_questions_turn"
+      ]
+    },
+    {
+      "acceptance": {
+        "minMatchCount": 1,
+        "scanStopped": true
+      },
+      "capability": "sourcing_scan",
+      "crustCreditLimit": 33,
+      "dependsOn": [
+        "sf_engineers_answered_turn"
+      ],
+      "expectedTool": null,
+      "id": "sf_engineers_scan",
+      "model": "gpt-6-sol",
+      "inputTokenLimit": 0,
+      "outputTokenLimit": 0,
+      "toolCallLimit": 0,
+      "webSearchLimit": 0
+    },
+    {
+      "acceptance": {
+        "zeroProviderCalls": true
+      },
+      "capability": "sourcing_rescore",
+      "crustCreditLimit": 0,
+      "dependsOn": [
+        "sf_engineers_scan"
+      ],
+      "expectedTool": null,
+      "id": "sf_engineers_rescore",
+      "model": "gpt-6-sol",
+      "inputTokenLimit": 0,
+      "outputTokenLimit": 0,
+      "toolCallLimit": 0,
+      "webSearchLimit": 0
+    },
+    {
+      "capability": "sourcing_chat_turn",
+      "crustCreditLimit": 33.3,
+      "expectedTool": null,
+      "id": "nyc_sdr_turn",
+      "inputTokenLimit": 200000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 60000,
+      "toolCallLimit": 16,
+      "webSearchLimit": 4,
+      "acceptance": {
+        "definitionRequirement": true,
+        "savedSpec": "checklist"
+      }
+    },
+    {
+      "acceptance": {
+        "minMatchCount": 20,
+        "scanStopped": true
+      },
+      "capability": "sourcing_scan",
+      "crustCreditLimit": 33,
+      "dependsOn": [
+        "nyc_sdr_turn"
+      ],
+      "expectedTool": null,
+      "id": "nyc_sdr_scan",
+      "model": "gpt-6-sol",
+      "inputTokenLimit": 0,
+      "outputTokenLimit": 0,
+      "toolCallLimit": 0,
+      "webSearchLimit": 0
+    },
+    {
+      "acceptance": {
+        "minMatchCount": 1
+      },
+      "capability": "sourcing_judgement",
+      "crustCreditLimit": 0,
+      "dependsOn": [
+        "nyc_sdr_scan"
+      ],
+      "expectedTool": null,
+      "id": "nyc_sdr_judgement",
+      "inputTokenLimit": 480000,
+      "model": "gpt-6-sol",
+      "outputTokenLimit": 192000,
+      "toolCallLimit": 0,
+      "webSearchLimit": 0
+    }
+  ],
+  "formatVersion": "local-sourcing-canary-continuation-v1",
+  "predecessorEvidence": {
+    "path": "docs/LOCAL_SOURCING_CANARY_EVIDENCE.json",
+    "sha256": "baa48cff16c67c6943a3ce92c45cb3a2bd223150efc7a5fdc9805a6de462914c"
+  },
+  "promptPins": [
+    {
+      "capability": "sourcing_chat_turn",
+      "id": "c7000000-0000-4000-8000-000000000013",
+      "model": "gpt-6-sol",
+      "reasoningEffort": "medium",
+      "schemaHash": "cc72c909398de64d787abf9f1ee65eabed8ac906cc9766d5cfe55c8032ff7a82",
+      "templateHash": "0169ef3a4edcbb81abc2252a695239df46ee70609d23e9596b2ed7aaaa28a56c",
+      "version": 13
+    },
+    {
+      "capability": "sourcing_profile_judgement",
+      "id": "f13a0000-0000-4000-8000-000000000002",
+      "model": "gpt-6-sol",
+      "reasoningEffort": "medium",
+      "schemaHash": "1902a16ccaf5ec9a34a65fe6fec74891529e14b17253de2fa75109bbe100eb06",
+      "templateHash": "cea54c918e6e6812a4a10bb9e6919f8019ab14bb56e197f0c15dd38a03fb5a5f",
+      "version": 2
+    }
+  ]
+}

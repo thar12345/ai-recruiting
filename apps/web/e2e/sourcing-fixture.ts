@@ -1,8 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { scoreSourcingRunRows } from "@provena/application";
 import {
+  evaluateSourcingChecklist,
+  requirementPassCountsForPage,
+  scoreSourcingRunRows,
+  type CompanyFactsView,
+} from "@provena/application";
+import {
+  isSourcingChecklistSpec,
   sourcingProfileV3Schema,
   sourcingSearchSpecSchema,
 } from "@provena/contracts";
@@ -12,7 +18,10 @@ import { z } from "zod";
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createStoredRoleFixture } from "./roles-dashboard-fixture";
-import { runSourcingScoringRepairBridge } from "./sourcing-worker-bridge";
+import {
+  runSourcingScoringRepairBridge,
+  type SourcingEvaluationOptions,
+} from "./sourcing-worker-bridge";
 
 /**
  * PRO-252 (F2). A Role with an approved Role Brain and a stored sourcing
@@ -803,6 +812,87 @@ export async function readNewestSourcingRunIdentity(
   });
 }
 
+/**
+ * S4 (PRO-304). The Role's newest chat turn's own job id -- used to settle a
+ * turn the real browser action itself created (answering a bundled
+ * question), mirroring `readNewestSourcingRunIdentity`'s identical purpose
+ * for a Run request the browser posted.
+ */
+export async function readNewestSourcingChatTurnJob(
+  roleId: string,
+): Promise<Readonly<{ jobId: string; turnId: string }>> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_chat_turn_identity",
+    async (owner) => {
+      const found = await owner.query<{ jobId: string; turnId: string }>(
+        `select job_run_id as "jobId", id as "turnId"
+         from app.sourcing_chat_turns
+         where role_id = $1::uuid
+         order by created_at desc
+         limit 1`,
+        [roleId],
+      );
+      const row = found.rows[0];
+      if (row === undefined) {
+        fail(new Error(`No sourcing chat turn exists yet for Role ${roleId}`));
+      }
+      return Object.freeze(row);
+    },
+  );
+}
+
+/**
+ * S1 (PRO-300). Whether a Candidacy exists for this Role and full name --
+ * `sourcing-checklist.spec.ts` uses this to prove a Hidden row never opens
+ * one, the way `persist_sourcing_run_chunk`'s own filtered branch intends.
+ */
+export async function readCandidacyExistsByFullName(
+  roleId: string,
+  fullName: string,
+): Promise<boolean> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_checklist_candidacy_lookup",
+    async (owner) => {
+      const result = await owner.query<{ count: number }>(
+        `select count(*)::int as count
+         from app.candidacies c
+         join app.people p on p.id = c.person_id
+         where c.role_id = $1::uuid and p.full_name = $2::text`,
+        [roleId, fullName],
+      );
+      return (result.rows[0]?.count ?? 0) > 0;
+    },
+  );
+}
+
+/**
+ * S6 (PRO-305). The eligibility a person's newest result row on the Role's
+ * newest run carries -- proves a survivor is staged `awaiting_judgement`
+ * before the judge runs and `filtered` (with no Candidacy) once it hides
+ * them. `null` when the person has no result row at all.
+ */
+export async function readSourcingResultEligibilityByFullName(
+  roleId: string,
+  fullName: string,
+): Promise<string | null> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_result_eligibility_lookup",
+    async (owner) => {
+      const result = await owner.query<{ eligibility: string }>(
+        `select rr.eligibility
+         from app.sourcing_run_results rr
+         join app.sourcing_runs sr on sr.id = rr.sourcing_run_id
+         join app.people p on p.id = rr.person_id
+         where sr.role_id = $1::uuid and p.full_name = $2::text
+         order by sr.run_number desc
+         limit 1`,
+        [roleId, fullName],
+      );
+      return result.rows[0]?.eligibility ?? null;
+    },
+  );
+}
+
 /** F7 (PRO-257): one job-history entry in the normalizer's persisted shape
  * (`packages/application/src/sourcing-run-normalizer.ts`) -- dates are
  * already `PartialCalendarDate`, since this fixture builds `profileJson`
@@ -948,20 +1038,49 @@ function fixtureNormalizedRow(
   };
 }
 
-/** Browser expectations use the same pure, pinned scorer as worker settlement. */
+/**
+ * Browser expectations use the same pure, pinned scorer/evaluator as worker
+ * settlement. S1 (PRO-300): a checklist spec is banded through the real
+ * `evaluateSourcingChecklist`, exactly as `runSourcingRun` branches in
+ * production; a legacy spec keeps the F7 code scorer, with `band` and
+ * `checklistEvidence` normalized to `null` so `settleQueuedSourcingRun` can
+ * spread either shape onto a chunk row the same way.
+ */
 export function scoreSourcingFixtureRows(
   specInput: unknown,
   rows: readonly SourcingRunResultFixtureRow[],
+  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
 ) {
   const spec = sourcingSearchSpecSchema.parse(specInput);
   const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
-  return scoreSourcingRunRows(
-    spec,
-    normalizedRows.map((row) => ({
-      profileJson: row.profileJson as Record<string, unknown>,
-      providerRank: row.providerRank as number,
-    })),
-    { asOfDateUtc: new Date().toISOString().slice(0, 10) },
+  const inputRows = normalizedRows.map((row) => ({
+    profileJson: row.profileJson as Record<string, unknown>,
+    providerRank: row.providerRank as number,
+  }));
+  const asOfDateUtc = new Date().toISOString().slice(0, 10);
+
+  if (isSourcingChecklistSpec(spec)) {
+    return evaluateSourcingChecklist(spec, inputRows, {
+      asOfDateUtc,
+      ...(companyFacts === undefined ? {} : { companyFacts }),
+    }).map((evaluated) => ({
+      band: evaluated.band,
+      checklistEvidence: evaluated.checklistEvidence,
+      matchRank: evaluated.matchRank,
+      matchScore: evaluated.matchScore,
+      providerRank: evaluated.providerRank,
+      signalScores: evaluated.signalScores,
+    }));
+  }
+  return scoreSourcingRunRows(spec, inputRows, { asOfDateUtc }).map(
+    (score) => ({
+      band: null,
+      checklistEvidence: null,
+      matchRank: score.matchRank,
+      matchScore: score.matchScore,
+      providerRank: score.providerRank,
+      signalScores: score.signalScores,
+    }),
   );
 }
 
@@ -970,11 +1089,17 @@ export function scoreSourcingFixtureRows(
  * result rows and complete it through the exact worker-only doors
  * `execute-sourcing-run-v1` would call -- there is no worker in the
  * Playwright lane, so this stands in for it the way `settleSourcingChatTurn`
- * stands in for the sourcing chat worker.
+ * stands in for the sourcing chat worker. S2 (PRO-301): a checklist version
+ * always queues `execute-sourcing-scan-v1` instead, so a checklist spec
+ * settles through the page claim/dispatch/settle doors and the 6-arg
+ * `complete_sourcing_run`, as one page holding every fixture row and
+ * stopping `pool_exhausted` -- `claim_sourcing_run` now refuses a paged job
+ * outright, exactly as it must for a real in-flight scan.
  */
 export async function settleQueuedSourcingRun(
   roleId: string,
   rows: readonly SourcingRunResultFixtureRow[],
+  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
 ): Promise<Readonly<{ netNewCount: number; runId: string }>> {
   return withWorkerClient("provena_e2e_sourcing_run_settle", async (worker) => {
     await worker.query("begin");
@@ -983,26 +1108,19 @@ export async function settleQueuedSourcingRun(
         "provena_e2e_sourcing_run_lookup",
         (owner) => newestSourcingRunJob(owner, roleId),
       );
-      const claimed = await worker.query<{
-        claimToken: string;
-        outcome: string;
-      }>(
-        `select outcome, claim_token as "claimToken"
-         from private.claim_sourcing_run($1::uuid)
-         limit 1`,
-        [jobId],
+      const isChecklist = isSourcingChecklistSpec(
+        sourcingSearchSpecSchema.parse(specJson),
       );
-      const claim = claimed.rows[0];
-      if (claim === undefined || claim.outcome !== "claimed") {
-        fail(new Error(`Could not claim sourcing run job ${jobId}`));
-      }
-      const claimToken = claim.claimToken;
 
       // F7 (PRO-257): the real, pure scorer -- not a fixture approximation --
       // ranks every row against the run's own pinned spec before persisting,
-      // exactly as `runSourcingRun` does in production.
+      // exactly as `runSourcingRun` does in production. PRO-302 S3: an
+      // `employer_definition` requirement additionally needs its employers'
+      // company facts, which the browser lane has no worker to fetch --
+      // callers pass them in-memory exactly as `ensureCompanyFacts` would
+      // have cached them.
       const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
-      const scores = scoreSourcingFixtureRows(specJson, rows);
+      const scores = scoreSourcingFixtureRows(specJson, rows, companyFacts);
       const scoreByProviderRank = new Map(
         scores.map((score) => [score.providerRank, score]),
       );
@@ -1013,11 +1131,68 @@ export async function settleQueuedSourcingRun(
         }
         return {
           ...row,
+          band: score.band,
+          checklistEvidence: score.checklistEvidence,
           matchRank: score.matchRank,
           matchScore: score.matchScore,
           signalScores: score.signalScores,
         };
       });
+
+      let claimToken: string;
+      let pageId: string | null = null;
+      if (isChecklist) {
+        const paged = await worker.query<{
+          claimToken: string | null;
+          outcome: string;
+          pageId: string | null;
+        }>(
+          `select outcome, page_id as "pageId", claim_token as "claimToken"
+           from private.claim_sourcing_run_page($1::uuid, 1)
+           limit 1`,
+          [jobId],
+        );
+        const claim = paged.rows[0];
+        if (
+          claim === undefined ||
+          claim.outcome !== "page" ||
+          claim.pageId === null ||
+          claim.claimToken === null
+        ) {
+          fail(
+            new Error(`Could not claim sourcing scan page for job ${jobId}`),
+          );
+        }
+        claimToken = claim.claimToken;
+        pageId = claim.pageId;
+        const dispatched = await worker.query<{ outcome: string }>(
+          `select outcome
+           from private.mark_sourcing_run_page_dispatched($1::uuid, $2::uuid, $3::uuid)`,
+          [jobId, claimToken, pageId],
+        );
+        if (dispatched.rows[0]?.outcome !== "dispatched") {
+          fail(
+            new Error(
+              `Sourcing scan page dispatch refused: ${dispatched.rows[0]?.outcome}`,
+            ),
+          );
+        }
+      } else {
+        const claimed = await worker.query<{
+          claimToken: string;
+          outcome: string;
+        }>(
+          `select outcome, claim_token as "claimToken"
+           from private.claim_sourcing_run($1::uuid)
+           limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined || claim.outcome !== "claimed") {
+          fail(new Error(`Could not claim sourcing run job ${jobId}`));
+        }
+        claimToken = claim.claimToken;
+      }
 
       for (let index = 0; index < scoredRows.length; index += 100) {
         const batch = scoredRows.slice(index, index + 100);
@@ -1037,17 +1212,66 @@ export async function settleQueuedSourcingRun(
         }
       }
 
-      const completed = await worker.query<{
-        netNewCount: number | null;
-        outcome: string;
-        runId: string | null;
-      }>(
-        `select outcome, net_new_count as "netNewCount", run_id as "runId"
-         from private.complete_sourcing_run(
-           $1::uuid, $2::uuid, $3::integer, $4::integer, null::bigint
-         )`,
-        [jobId, claimToken, rows.length, 0],
-      );
+      if (isChecklist) {
+        const spec = sourcingSearchSpecSchema.parse(specJson);
+        const requirementIds = isSourcingChecklistSpec(spec)
+          ? spec.requirements.map((requirement) => requirement.id)
+          : [];
+        const requirementPassCounts = requirementPassCountsForPage(
+          requirementIds,
+          scoredRows.map((row) => ({
+            checklistEvidence: row.checklistEvidence ?? {
+              requirements: [],
+            },
+          })),
+        );
+        const settled = await worker.query<{ outcome: string }>(
+          `select outcome
+           from private.settle_sourcing_run_page(
+             $1::uuid, $2::uuid, $3::uuid, 'persisted', $4::integer,
+             null::bigint, null::text, 'provider_exhausted', $4::integer,
+             null::text, $5::jsonb
+           )`,
+          [
+            jobId,
+            claimToken,
+            pageId,
+            rows.length,
+            JSON.stringify(requirementPassCounts),
+          ],
+        );
+        if (settled.rows[0]?.outcome !== "persisted") {
+          fail(
+            new Error(
+              `Sourcing scan page settlement refused: ${settled.rows[0]?.outcome}`,
+            ),
+          );
+        }
+      }
+
+      const completed = isChecklist
+        ? await worker.query<{
+            netNewCount: number | null;
+            outcome: string;
+            runId: string | null;
+          }>(
+            `select outcome, net_new_count as "netNewCount", run_id as "runId"
+             from private.complete_sourcing_run(
+               $1::uuid, $2::uuid, $3::integer, 0, null::bigint, 'pool_exhausted'
+             )`,
+            [jobId, claimToken, rows.length],
+          )
+        : await worker.query<{
+            netNewCount: number | null;
+            outcome: string;
+            runId: string | null;
+          }>(
+            `select outcome, net_new_count as "netNewCount", run_id as "runId"
+             from private.complete_sourcing_run(
+               $1::uuid, $2::uuid, $3::integer, $4::integer, null::bigint
+             )`,
+            [jobId, claimToken, rows.length, 0],
+          );
       const result = completed.rows[0];
       if (
         result === undefined ||
@@ -1073,9 +1297,441 @@ export async function settleQueuedSourcingRun(
   });
 }
 
+/**
+ * S2 (PRO-301). Claims and settles exactly one checklist scan page holding
+ * `rows`, without completing the run -- proves the Run card's in-progress
+ * scan status against real settled counts. The real, pure scorer -- not a
+ * fixture approximation -- computes each row's band before persisting, and
+ * `requirementPassCountsForPage` derives the same requirement-pass evidence
+ * `runSourcingScanPage` would. Returns `"stop"` when the claim itself
+ * decided to stop before ever dispatching this ordinal (an earlier page
+ * already met the requested match count or exhausted the pool).
+ */
+export async function settleSourcingScanPage(
+  roleId: string,
+  ordinal: number,
+  rows: readonly SourcingRunResultFixtureRow[],
+  creditsUsedMilli: number | null = null,
+  // S5a (PRO-303): the opaque provider cursor token itself -- distinct from
+  // `cursor_state` below, which only ever says whether one exists.
+  // `findMore.available` requires both a non-null cursor and a
+  // `more_available` state, so a Find N more test must pass a synthetic
+  // token here; every earlier caller only ever exercised `provider_exhausted`
+  // pool endings, where the token was never read, so this default keeps them
+  // unchanged.
+  cursorOut: string | null = null,
+): Promise<Readonly<{ outcome: "page" | "stop"; stopReason: string | null }>> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_scan_page_settle",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const { jobId, specJson } = await withOwnerClient(
+          "provena_e2e_sourcing_scan_page_lookup",
+          (owner) => newestSourcingRunJob(owner, roleId),
+        );
+        const claimed = await worker.query<{
+          claimToken: string | null;
+          outcome: string;
+          pageId: string | null;
+          stopReason: string | null;
+        }>(
+          `select outcome, page_id as "pageId", claim_token as "claimToken",
+             stop_reason as "stopReason"
+           from private.claim_sourcing_run_page($1::uuid, $2::integer)
+           limit 1`,
+          [jobId, ordinal],
+        );
+        const claim = claimed.rows[0];
+        if (claim === undefined) {
+          fail(
+            new Error(`Could not claim sourcing scan page ${String(ordinal)}`),
+          );
+        }
+        if (claim.outcome === "stop") {
+          await worker.query("commit");
+          return Object.freeze({
+            outcome: "stop" as const,
+            stopReason: claim.stopReason,
+          });
+        }
+        if (
+          claim.outcome !== "page" ||
+          claim.pageId === null ||
+          claim.claimToken === null
+        ) {
+          fail(
+            new Error(
+              `Unexpected sourcing scan page claim outcome: ${claim.outcome}`,
+            ),
+          );
+        }
+        const claimToken = claim.claimToken;
+        const pageId = claim.pageId;
+        const dispatched = await worker.query<{ outcome: string }>(
+          `select outcome
+           from private.mark_sourcing_run_page_dispatched($1::uuid, $2::uuid, $3::uuid)`,
+          [jobId, claimToken, pageId],
+        );
+        if (dispatched.rows[0]?.outcome !== "dispatched") {
+          fail(
+            new Error(
+              `Sourcing scan page dispatch refused: ${dispatched.rows[0]?.outcome}`,
+            ),
+          );
+        }
+
+        const normalizedRows = rows.map((row) => fixtureNormalizedRow(row));
+        const scores = scoreSourcingFixtureRows(specJson, rows);
+        const scoreByProviderRank = new Map(
+          scores.map((score) => [score.providerRank, score]),
+        );
+        const scoredRows = normalizedRows.map((row) => {
+          const score = scoreByProviderRank.get(row.providerRank as number);
+          if (score === undefined) {
+            fail(new Error("Sourcing scan page fixture scorer dropped a row."));
+          }
+          return {
+            ...row,
+            band: score.band,
+            checklistEvidence: score.checklistEvidence,
+            matchRank: score.matchRank,
+            matchScore: score.matchScore,
+            signalScores: score.signalScores,
+          };
+        });
+
+        for (let index = 0; index < scoredRows.length; index += 100) {
+          const batch = scoredRows.slice(index, index + 100);
+          const persisted = await worker.query<{ outcome: string }>(
+            `select outcome
+             from private.persist_sourcing_run_chunk($1::uuid, $2::uuid, $3::jsonb)`,
+            [jobId, claimToken, JSON.stringify(batch)],
+          );
+          if (persisted.rows[0]?.outcome !== "persisted") {
+            fail(
+              new Error(
+                `Sourcing scan page chunk refused: ${persisted.rows[0]?.outcome}`,
+              ),
+            );
+          }
+        }
+
+        const parsedSpec = sourcingSearchSpecSchema.parse(specJson);
+        const requirementIds = isSourcingChecklistSpec(parsedSpec)
+          ? parsedSpec.requirements.map((requirement) => requirement.id)
+          : [];
+        const requirementPassCounts = requirementPassCountsForPage(
+          requirementIds,
+          scoredRows.map((row) => ({
+            checklistEvidence: row.checklistEvidence ?? { requirements: [] },
+          })),
+        );
+        const cursorState =
+          rows.length < 100 ? "provider_exhausted" : "more_available";
+        // Pool total left null (unknown): this fixture proves the "no pool
+        // count" branch of the Run card's progress copy, since the provider
+        // does not always report one either.
+        const settled = await worker.query<{ outcome: string }>(
+          `select outcome
+           from private.settle_sourcing_run_page(
+             $1::uuid, $2::uuid, $3::uuid, 'persisted', $4::integer,
+             $5::bigint, $6::text, $7::text, null::integer, null::text,
+             $8::jsonb
+           )`,
+          [
+            jobId,
+            claimToken,
+            pageId,
+            rows.length,
+            creditsUsedMilli,
+            cursorOut,
+            cursorState,
+            JSON.stringify(requirementPassCounts),
+          ],
+        );
+        if (settled.rows[0]?.outcome !== "persisted") {
+          fail(
+            new Error(
+              `Sourcing scan page settlement refused: ${settled.rows[0]?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({ outcome: "page" as const, stopReason: null });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * S2 (PRO-301). Claims the next page ordinal -- letting the real SQL decide
+ * why the scan stops, exactly as `runSourcingScanPage` does -- and completes
+ * the run with that computed reason.
+ */
+export async function finishSourcingScanRun(
+  roleId: string,
+  nextOrdinal: number,
+): Promise<Readonly<{ runId: string; stopReason: string }>> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_scan_finish",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const { jobId } = await withOwnerClient(
+          "provena_e2e_sourcing_scan_finish_lookup",
+          (owner) => newestSourcingRunJob(owner, roleId),
+        );
+        const claimed = await worker.query<{
+          claimToken: string | null;
+          outcome: string;
+          stopReason: string | null;
+        }>(
+          `select outcome, claim_token as "claimToken", stop_reason as "stopReason"
+           from private.claim_sourcing_run_page($1::uuid, $2::integer)
+           limit 1`,
+          [jobId, nextOrdinal],
+        );
+        const claim = claimed.rows[0];
+        if (
+          claim === undefined ||
+          claim.outcome !== "stop" ||
+          claim.claimToken === null ||
+          claim.stopReason === null
+        ) {
+          fail(
+            new Error(
+              `Expected the scan to stop at ordinal ${String(nextOrdinal)}, got ${claim?.outcome}`,
+            ),
+          );
+        }
+        const completed = await worker.query<{
+          outcome: string;
+          runId: string | null;
+        }>(
+          `select outcome, run_id as "runId"
+           from private.complete_sourcing_run(
+             $1::uuid, $2::uuid, 0, 0, null::bigint, $3::text
+           )`,
+          [jobId, claim.claimToken, claim.stopReason],
+        );
+        const result = completed.rows[0];
+        if (result?.outcome !== "completed" || result.runId === null) {
+          fail(
+            new Error(`Sourcing scan completion refused: ${result?.outcome}`),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          runId: result.runId,
+          stopReason: claim.stopReason,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * S5a (PRO-303). Claims the Role's newest pending rescore job, evaluates
+ * every batch of its parent run's carried rows against the pinned spec
+ * through the real `evaluateSourcingChecklist` -- exactly what
+ * `runSourcingChecklistRescoreBatch` (the real application use case) does --
+ * and completes it through the same worker-only claim/load/persist/complete
+ * doors `rescore-sourcing-run-v1` would call. There is no worker in the
+ * Playwright lane, so this stands in for it the way `settleSourcingScanPage`
+ * stands in for `execute-sourcing-scan-v1`. Zero provider or company-facts
+ * calls are made, matching the real worker's own zero-cost guarantee.
+ */
+/**
+ * Settles the newest rescore through the real worker-only doors. A rescore of a
+ * judgement-bearing version stages its survivors for the AI pass, so the
+ * database answers `evaluating` instead of `completed`; both are a settled
+ * rescore, and the caller settles the evaluation next.
+ */
+export async function settleSourcingRescore(roleId: string): Promise<
+  Readonly<{
+    hiddenCount: number;
+    matchCount: number;
+    nearMissCount: number;
+    notRecheckedCount: number;
+    outcome: "completed" | "evaluating";
+    runId: string;
+  }>
+> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_rescore_settle",
+    async (worker) => {
+      await worker.query("begin");
+      try {
+        const { jobId } = await withOwnerClient(
+          "provena_e2e_sourcing_rescore_lookup",
+          (owner) => newestSourcingRunJob(owner, roleId),
+        );
+        const claimed = await worker.query<{
+          batchCount: number | null;
+          claimToken: string | null;
+          outcome: string;
+          poolAsOfDate: string | null;
+          specJson: unknown;
+        }>(
+          `select outcome, claim_token as "claimToken", batch_count as "batchCount",
+           spec_json as "specJson", pool_as_of_date::text as "poolAsOfDate"
+         from private.claim_sourcing_rescore($1::uuid)
+         limit 1`,
+          [jobId],
+        );
+        const claim = claimed.rows[0];
+        if (
+          claim === undefined ||
+          claim.outcome !== "claimed" ||
+          claim.claimToken === null ||
+          claim.batchCount === null
+        ) {
+          fail(new Error(`Sourcing rescore claim refused: ${claim?.outcome}`));
+        }
+        const claimToken = claim.claimToken;
+        const spec = sourcingSearchSpecSchema.parse(claim.specJson);
+        if (!isSourcingChecklistSpec(spec)) {
+          fail(new Error("A rescore's pinned spec must be a checklist spec."));
+        }
+        const asOfDateUtc =
+          claim.poolAsOfDate ?? new Date().toISOString().slice(0, 10);
+
+        for (
+          let batchIndex = 0;
+          batchIndex < claim.batchCount;
+          batchIndex += 1
+        ) {
+          const loaded = await worker.query<{
+            personId: string;
+            profileJson: unknown;
+            providerRank: number | null;
+            redacted: boolean;
+            resultId: string;
+          }>(
+            `select sourcing_run_result_id as "resultId", person_id as "personId",
+             provider_rank as "providerRank", profile_json as "profileJson", redacted
+           from private.load_sourcing_rescore_batch($1::uuid, $2::uuid, $3::integer)`,
+            [jobId, claimToken, batchIndex],
+          );
+          const toEvaluate = loaded.rows.filter((row) => !row.redacted);
+          const redactedRows = loaded.rows.filter((row) => row.redacted);
+          const evaluated =
+            toEvaluate.length === 0
+              ? []
+              : evaluateSourcingChecklist(
+                  spec,
+                  toEvaluate.map((row) => ({
+                    profileJson: row.profileJson as Record<string, unknown>,
+                    providerRank: row.providerRank ?? 0,
+                  })),
+                  { asOfDateUtc },
+                );
+          const evaluatedChunkRows = toEvaluate.map((row, index) => {
+            const score = evaluated[index];
+            if (score === undefined) {
+              fail(
+                new Error("Sourcing rescore fixture evaluator dropped a row."),
+              );
+            }
+            return {
+              band: score.band,
+              checklistEvidence: score.checklistEvidence,
+              matchScore: score.matchScore,
+              signalScores: score.signalScores,
+              sourcingRunResultId: row.resultId,
+            };
+          });
+          const redactedChunkRows = redactedRows.map((row) => ({
+            band: null,
+            checklistEvidence: null,
+            matchScore: null,
+            signalScores: null,
+            sourcingRunResultId: row.resultId,
+          }));
+          const requirementPassCounts = requirementPassCountsForPage(
+            spec.requirements.map((requirement) => requirement.id),
+            evaluated,
+          );
+          const persisted = await worker.query<{ outcome: string }>(
+            `select outcome
+           from private.persist_sourcing_rescore_chunk(
+             $1::uuid, $2::uuid, $3::integer, $4::jsonb, $5::jsonb
+           )`,
+            [
+              jobId,
+              claimToken,
+              batchIndex,
+              JSON.stringify([...evaluatedChunkRows, ...redactedChunkRows]),
+              JSON.stringify(requirementPassCounts),
+            ],
+          );
+          if (persisted.rows[0]?.outcome !== "persisted") {
+            fail(
+              new Error(
+                `Sourcing rescore chunk refused: ${persisted.rows[0]?.outcome}`,
+              ),
+            );
+          }
+        }
+
+        const completed = await worker.query<{
+          hiddenCount: number | null;
+          matchCount: number | null;
+          nearMissCount: number | null;
+          notRecheckedCount: number | null;
+          outcome: string;
+          runId: string | null;
+        }>(
+          `select outcome, run_id as "runId", match_count as "matchCount",
+           near_miss_count as "nearMissCount", hidden_count as "hiddenCount",
+           not_rechecked_count as "notRecheckedCount"
+         from private.complete_sourcing_rescore($1::uuid, $2::uuid)`,
+          [jobId, claimToken],
+        );
+        const result = completed.rows[0];
+        if (
+          (result?.outcome !== "completed" &&
+            result?.outcome !== "evaluating") ||
+          result.runId === null ||
+          result.matchCount === null ||
+          result.nearMissCount === null ||
+          result.hiddenCount === null ||
+          result.notRecheckedCount === null
+        ) {
+          fail(
+            new Error(
+              `Sourcing rescore completion refused: ${result?.outcome}`,
+            ),
+          );
+        }
+        await worker.query("commit");
+        return Object.freeze({
+          hiddenCount: result.hiddenCount,
+          matchCount: result.matchCount,
+          nearMissCount: result.nearMissCount,
+          notRecheckedCount: result.notRecheckedCount,
+          outcome: result.outcome,
+          runId: result.runId,
+        });
+      } catch (error) {
+        await worker.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
 /** Settle the exact pending evaluation job through the real provider-free worker. */
 export async function settleSourcingRunEvaluation(
   roleId: string,
+  options: SourcingEvaluationOptions = {},
 ): Promise<Readonly<{ runId: string }>> {
   const { jobId, runId } = await withOwnerClient(
     "provena_e2e_sourcing_run_evaluation_lookup",
@@ -1100,7 +1756,7 @@ export async function settleSourcingRunEvaluation(
       return row;
     },
   );
-  await runSourcingScoringRepairBridge(roleId, runId, jobId);
+  await runSourcingScoringRepairBridge(roleId, runId, jobId, options);
   return { runId };
 }
 
@@ -1297,6 +1953,13 @@ export async function settleSourcingChatTurn(
   assumptions: readonly string[] = [],
   preview: unknown = null,
   webSources: unknown = [],
+  // S4 (PRO-304). `questions` requires a null `spec` (a bundled clarifying
+  // question); `estimate` requires a non-null `spec` (an `estimate_checklist`
+  // sample kept beside the saved version) -- mirroring
+  // `private.complete_sourcing_chat_turn`'s own 16-arg door, which this now
+  // calls directly rather than its 14-arg rolling-compatibility wrapper.
+  questions: unknown = null,
+  estimate: unknown = null,
 ): Promise<void> {
   return withWorkerClient(
     "provena_e2e_sourcing_chat_turn_settle",
@@ -1320,7 +1983,8 @@ export async function settleSourcingChatTurn(
         const completed = await worker.query<{ outcome: string }>(
           `select outcome from private.complete_sourcing_chat_turn(
            $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
-           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb, $10::jsonb
+           $7::text, $8::jsonb, '{}'::jsonb, 0, 0, 0, $9::jsonb, $10::jsonb,
+           $11::jsonb, $12::jsonb
          )`,
           [
             jobId,
@@ -1333,6 +1997,8 @@ export async function settleSourcingChatTurn(
             JSON.stringify(assumptions),
             preview === null ? null : JSON.stringify(preview),
             JSON.stringify(webSources),
+            questions === null ? null : JSON.stringify(questions),
+            estimate === null ? null : JSON.stringify(estimate),
           ],
         );
         if (

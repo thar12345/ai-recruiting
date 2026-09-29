@@ -430,15 +430,73 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The combined checked head is `20260925033256`. The worker runtime minimum is
-`20260925033256`, because the sourcing chat failure-diagnostics revision
-reshapes `fail_sourcing_chat_turn` and the worker's own repository adapter
-always calls its widened form; the web minimum is
-`20260924060000`, because the web reads PRO-297's filtered sourcing results
-(`20260924050000`) and posts the reviewed activation time zone
-(`20260924060000`) and no web code depends on any later sourcing chat
-revision, while the database
-compatibility floor is `20260923073824` for active Sourcing contracts. The `20260923200000` migration changes the lasting weekday sending window to
+The combined checked head is `20260929000000`. The worker and web runtime
+minimums, and the database compatibility floor, are all `20260929000000`,
+because the S5a (PRO-303) lineage revision drops and recreates
+`claim_sourcing_run_page` (a new trailing `pool_as_of_date` output column;
+`RETURNS TABLE` shape changes cannot use `CREATE OR REPLACE`) and
+`load_sourcing_workspace` (`latest_run_json` gains lineage keys --
+`lineageKind`, `parentRunId`, `lineageScanPoolAsOfDate`,
+`lineageScanVersionId`, `resultMatchCount`, `resultNearMissCount`,
+`recheckedCount`, `notRecheckedCount`, `findMore` -- inside its existing
+JSONB payload, which needed no shape change and so stayed a plain
+`CREATE OR REPLACE`) -- the worker and web repository adapters' own
+`hasExactKeys`-style checks refuse a row shaped for the wrong build, so an
+older build reading either result fails readiness rather than silently
+misreading it. `request_sourcing_run` gains a 13-arg overload
+(`parentRunId`/`poolAsOfDateUtc`) the web adapter calls unconditionally, and
+`complete_sourcing_run`'s existing 6-arg door, `load_unfinished_candidate_
+review_runs` and `approve/reject/skip_reviewed_candidate` are patched in
+place (carried-row sync, lineage-tip filtering, `run_superseded`) without a
+shape change. Before that, the combined checked head was `20260928010000`,
+because the S4 (PRO-304) questions/estimate revision (`20260928000000`) drops
+and recreates `claim_sourcing_chat_turn` (new `answersJson`/
+`baseVersionEstimated` columns) and `load_sourcing_workspace` (each turn gains
+`questions`/`answers`/`estimate`, plus a new top-level `latestEstimateJson`
+key) -- both adapters' own `hasExactKeys` checks refuse an older or newer
+shape they cannot describe, so an older build reading either result fails
+readiness rather than silently misreading it. `request_sourcing_chat_turn`
+and `complete_sourcing_chat_turn` also gain new overloads (answering a
+question bundle; persisting `questions`/`estimate`) the web and worker
+adapters call unconditionally. The prompt-v11 revision (`20260928010000`,
+same PRO-304) is additive to the prompt row alone and does not move the
+floor further, but every S4 door's `schema_version` literal already moved
+4 -> 5 in the questions/estimate revision, so the combined head still lands
+there. Before that, the combined checked head was `20260927140000`, because
+the scan credit-cap/visibility revision (S3 follow-up, PRO-302) widens
+`load_sourcing_workspace`'s `latest_run_json` with a new `companyCreditsUsedMilli`
+key -- the web repository adapter's `hasExactKeys` check refuses any row with
+an unexpected key, so an older build reading a row carrying that new key fails
+readiness rather than silently dropping it. `claim_sourcing_run_page`'s
+credit-cap comparison is widened in the same migration to include
+`company_credits_used_milli` alongside the people-search total, but that
+change is worker-internal and does not by itself require a floor bump; the
+floor moves because of the `load_sourcing_workspace` key. Before that, the
+combined checked head was `20260927130000`, because the prompt-v10 revision
+(S3, PRO-302) bumps `claim_sourcing_chat_turn`'s own returned `schema_version`
+from 3 to 4 for the definitions envelope, patching `request_sourcing_chat_turn`
+and `complete_sourcing_chat_turn` in place the same way -- the worker's own
+repository adapter refuses any other value, so an older build reading a
+schema_version-4 claim, or a newer build reading a schema_version-3 one, fails
+readiness rather than misparsing the envelope. Before that, the combined
+checked head was `20260927120000`,
+because the company-facts revision (S3, PRO-302) adds `app.company_facts` /
+`app.company_headcount_history` / `app.company_funding_rounds`, five
+worker-only doors, a widened Crust pacing gate endpoint set, a
+`company_credits_used_milli` column on `app.sourcing_run_pages` and
+`app.sourcing_runs`, and widens `candidate_evaluations_kind_check` to accept
+checklist evidence `schemaVersion` 1 or 2 -- `evaluateSourcingChecklist`
+(`@provena/application`) always writes v2 now, so an older build's narrower
+check would refuse every checklist run, not only one using an
+`employer_definition` requirement. Before that, the combined checked head was
+`20260926120000`, because the checklist-bands revision (S1, PRO-300) reshapes
+`claim_sourcing_chat_turn`'s own return shape (a new `reasoning_effort`
+column and `schema_version` 3) and `load_sourcing_run_results_filtered_page`'s
+row and run keys (`band`, `checklistEvidence`, `displayedScore`, `kind`,
+`matchCount`, `nearMissCount`, `hiddenCount`) -- the worker's and web's own
+repository adapters always call the widened forms, so an older build of
+either fails readiness rather than misreading the new shapes. The
+`20260923200000` migration changes the lasting weekday sending window to
 09:00–20:00 Toronto time, stored as 08:00–19:00 America/Chicago, only after
 scoped calendar restoration and active sending authority have cleared. The local QA calendar and its grant remain
 private operator data and are not carried to staging.

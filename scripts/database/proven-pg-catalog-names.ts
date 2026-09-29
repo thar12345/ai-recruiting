@@ -44,6 +44,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "convert_from",
   "convert_to",
   "count",
+  "date",
   "date_part",
   "date_trunc",
   "decode",

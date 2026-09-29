@@ -14,19 +14,30 @@
  */
 
 import {
+  isSourcingChecklistSpec,
   sourcingRunBatchSizeSchema,
   sourcingRunFailFunctionCodes,
+  sourcingRunRequestedMatchCountSchema,
+  sourcingScanStopReasons,
   sourcingSearchSpecSchema,
+  type SourcingChecklistBand,
+  type SourcingChecklistEvidence,
   type SourcingRunBatchSize,
   type SourcingRunFailFunctionCode,
+  type SourcingRunFailureCode,
   type SourcingRunNormalizedRow,
+  type SourcingRunRequestedMatchCount,
   type SourcingRunResultEligibility,
   type SourcingRunScoredRow,
   type SourcingResultsPageSize,
   type SourcingResultsTierFilter,
   type SourcingResultsScoreFilter,
+  type SourcingResultsBandFilter,
+  type SourcingScanStopReason,
   type SourcingSignalScores,
 } from "@provena/contracts";
+
+export type { SourcingChecklistBand, SourcingChecklistEvidence };
 
 import { normalizeSourcingSearchRows } from "./sourcing-run-normalizer.ts";
 import type {
@@ -39,6 +50,7 @@ import {
   type CompileSourcingSearchOptions,
 } from "./sourcing-search-compiler.ts";
 import { scoreSourcingRunRows } from "./sourcing-signal-scorer.ts";
+import { evaluateSourcingChecklist } from "./sourcing-checklist-evaluator.ts";
 
 export type SourcingRunActor = Readonly<{
   actorAuthUserId: string;
@@ -60,6 +72,19 @@ export type RequestSourcingRunCommand = SourcingRunActor &
     roleId: string;
     versionId: string;
     versionLockVersion: bigint | null;
+    /** S2 (PRO-301): set together, only for a checklist version -- the door
+     * refuses a legacy request that sets either. Null/omitted for a legacy
+     * request keeps `batchSize`'s single-call path exactly as F6 built it. */
+    requestedMatchCount?: SourcingRunRequestedMatchCount | null;
+    creditCapMilli?: number | null;
+    /** S5a (PRO-303): the run this one continues ("Find N more"). Null/
+     * omitted requests a fresh lineage root. */
+    parentRunId?: string | null;
+    /** S5a (PRO-303): the UTC date (YYYY-MM-DD) the pool is compiled for.
+     * Always supplied by the caller -- today's date for a fresh root, or the
+     * parent's own `lineageScanPoolAsOfDate` for a continuation, which the
+     * door inherits regardless of what is posted here. */
+    poolAsOfDateUtc: string;
   }>;
 
 export type RequestedSourcingRun = Readonly<{
@@ -84,7 +109,15 @@ export type RequestSourcingRunPortResult =
         | "role_brain_not_approved"
         | "role_locked"
         | "role_not_found"
-        | "run_active";
+        | "run_active"
+        /** S5a (PRO-303): the named parent is not the Role's own newest
+         * completed crust_search run, has no more_available cursor, its
+         * lineage's newest paged run did not stop target_reached/credit_cap/
+         * page_cap, or the current version no longer matches its pinned one. */
+        | "continuation_unavailable"
+        /** S5a (PRO-303): the compiled provider query is byte-different from
+         * the parent lineage's own paged query. */
+        | "pool_changed";
     }>;
 
 export type RequestSourcingRunResult =
@@ -100,7 +133,9 @@ export type RequestSourcingRunResult =
           | "sourcing_strategy_not_approved"
           | "role_brain_not_approved"
           | "role_locked"
-          | "run_active";
+          | "run_active"
+          | "sourcing_run_continuation_unavailable"
+          | "sourcing_run_pool_changed";
         kind: "conflict" | "forbidden" | "not_found" | "validation";
       }>;
       ok: false;
@@ -168,6 +203,11 @@ export type PersistSourcingRunChunkPortResult = Readonly<{
   identityConflictCount: number;
   outcome: "lease_expired" | "persisted" | "stale";
   persistedCount: number;
+  /** S2 (PRO-301): a row whose person already appears on an earlier page of
+   * this same run, skipped and counted rather than raising the run's own
+   * `(sourcing_run_id, person_id)` uniqueness. Always 0 for a legacy run's
+   * single-batch chunk. */
+  runDuplicateCount: number;
 }>;
 
 export type CompleteSourcingRunPortResult = Readonly<{
@@ -197,6 +237,9 @@ export interface SourcingRunPort {
       jobId: string;
       quarantinedCount: number;
       returnedCount: number;
+      /** S2 (PRO-301): required to complete a paged (checklist scan) run;
+       * omitted/null for a legacy run, which keeps F6's 5-arg door. */
+      stopReason?: SourcingScanStopReason | null;
     }>,
   ) => Promise<CompleteSourcingRunPortResult>;
   readonly deadLetterSourcingRun: (
@@ -258,7 +301,9 @@ export type RunSourcingRunOutcome =
    * retried, since the search already happened. */
   | Readonly<{ outcome: "incomplete" }>;
 
-function mapSearchErrorCode(errorCode: string): SourcingRunFailFunctionCode {
+export function mapSearchErrorCode(
+  errorCode: string,
+): SourcingRunFailFunctionCode {
   switch (errorCode) {
     case "provider_not_configured":
       return "configuration_unavailable";
@@ -285,7 +330,7 @@ function mapSearchErrorCode(errorCode: string): SourcingRunFailFunctionCode {
   }
 }
 
-function chunk<T>(
+export function chunk<T>(
   items: readonly T[],
   size: number,
 ): readonly (readonly T[])[] {
@@ -374,24 +419,42 @@ export async function runSourcingRun(
 
   const normalized = await normalizeSourcingSearchRows(searchOutcome.profiles);
 
-  // F7 (PRO-257): score every accepted row against the pinned spec's ranking
-  // criteria before chunking, so `matchRank` is a dense 1..N over the whole
-  // batch rather than per-chunk. `compiled.ok` already proved `claim.specJson`
-  // parses against the same schema, so this second parse is infallible.
+  // F7 (PRO-257) / S1 (PRO-300): score every accepted row against the pinned
+  // spec before chunking, so `matchRank` is a dense 1..N over the whole batch
+  // rather than per-chunk. `compiled.ok` already proved `claim.specJson`
+  // parses against the same schema, so this second parse is infallible. A
+  // checklist spec is banded by the evaluator instead of the legacy code
+  // scorer alone; a legacy spec's rows carry `band: null` and no evidence,
+  // exactly as before S1.
   const parsedSpec = sourcingSearchSpecSchema.parse(claim.specJson);
   const asOfDateUtc =
     compileOptions?.asOfDateUtc ?? now.toISOString().slice(0, 10);
-  const scores = scoreSourcingRunRows(
-    parsedSpec,
-    normalized.accepted.map((row) => ({
-      profileJson: row.profileJson,
-      providerRank: row.providerRank,
-    })),
-    { asOfDateUtc },
-  );
-  const scoreByProviderRank = new Map(
-    scores.map((score) => [score.providerRank, score]),
-  );
+  const inputRows = normalized.accepted.map((row) => ({
+    profileJson: row.profileJson,
+    providerRank: row.providerRank,
+  }));
+
+  const scoreByProviderRank = isSourcingChecklistSpec(parsedSpec)
+    ? new Map(
+        evaluateSourcingChecklist(parsedSpec, inputRows, { asOfDateUtc }).map(
+          (evaluated) => [evaluated.providerRank, evaluated],
+        ),
+      )
+    : new Map(
+        scoreSourcingRunRows(parsedSpec, inputRows, { asOfDateUtc }).map(
+          (score) => [
+            score.providerRank,
+            {
+              band: null,
+              checklistEvidence: null,
+              matchRank: score.matchRank as number | null,
+              matchScore: score.matchScore,
+              providerRank: score.providerRank,
+              signalScores: score.signalScores,
+            },
+          ],
+        ),
+      );
   const scoredRows: readonly SourcingRunScoredRow[] = normalized.accepted.map(
     (row) => {
       const score = scoreByProviderRank.get(row.providerRank);
@@ -400,6 +463,8 @@ export async function runSourcingRun(
       }
       return Object.freeze({
         ...row,
+        band: score.band,
+        checklistEvidence: score.checklistEvidence,
         matchRank: score.matchRank,
         matchScore: score.matchScore,
         signalScores: score.signalScores satisfies SourcingSignalScores,
@@ -464,6 +529,10 @@ export type SourcingRunResultsPageCommand = SourcingRunActor &
     company: string | null;
     tier: SourcingResultsTierFilter;
     score: SourcingResultsScoreFilter;
+    /** S1 (PRO-300): a checklist run's Match/Near-miss filter. Defaults to
+     * "all" for a caller that predates it, matching the database's own
+     * rolling-compatibility 9-arg wrapper. */
+    band?: SourcingResultsBandFilter;
     roleId: string;
     runId?: string | null;
   }>;
@@ -480,7 +549,12 @@ export type SourcingRunResultRow = Readonly<{
    * true when the run has no judgement criteria at all is not implied here;
    * the caller reads `judgementCriteriaCount` on the run summary for that. */
   fullyScored: boolean;
-  evaluationKind: "judgement" | "deterministic" | "not_ranked" | null;
+  /** S1 (PRO-300): `checklist` covers a Match/Near-miss row's evidence-backed
+   * evaluation -- its `tier` is the row's `band`, 1 for match and 2 for
+   * near_miss, never scored against the judgement/deterministic 80/50
+   * buckets. */
+  evaluationKind:
+    "judgement" | "deterministic" | "not_ranked" | "checklist" | null;
   evaluatedScore: number | null;
   fullName: string;
   headline: string | null;
@@ -494,6 +568,27 @@ export type SourcingRunResultRow = Readonly<{
   signalScores: SourcingSignalScores;
   /** 1..3, null until this row is fully scored. */
   tier: number | null;
+  /** S1 (PRO-300): null for a legacy (non-checklist) run's row. A checklist
+   * run never returns a Hidden row here at all -- the filtered page excludes
+   * `eligibility = 'filtered'` regardless of the requested band. */
+  band: Exclude<SourcingChecklistBand, "hidden"> | null;
+  /** S1 (PRO-300): the grounded predicate-by-predicate evidence behind
+   * `band`, null exactly when `band` is null. */
+  checklistEvidence: SourcingChecklistEvidence | null;
+  /** S1 (PRO-300): what the results table shows as the row's score -- equal
+   * to `matchScore` for every row except a Near-miss one, which is
+   * `matchScore` scaled by the evidence's own closeness. Null exactly when
+   * `matchScore` is null. */
+  displayedScore: number | null;
+  /** S6 (PRO-305): "pending" while this row's own eligibility is
+   * awaiting_judgement (the run is still evaluating this row), null
+   * otherwise. */
+  scoringState: "pending" | null;
+  /** S6 (PRO-305): true for a fully-scored checklist row whose evaluation is
+   * the finalize-time "not fully scored" fallback (ai_run_id null,
+   * checklistEvidence.judgement.state "unavailable") rather than a judged
+   * one. Always false for a legacy row or a row not yet fully scored. */
+  notFullyScored: boolean;
 }>;
 
 export type SourcingRunResultsPageRunSummary = Readonly<{
@@ -513,6 +608,21 @@ export type SourcingRunResultsPageRunSummary = Readonly<{
   returnedCount: number;
   runNumber: number;
   status: string;
+  /** S1 (PRO-300): "checklist" once any row on the run carries a band,
+   * "legacy" otherwise -- independent of the visible page, so the Sourcing
+   * tab can choose its column set before any row loads. */
+  kind: "checklist" | "legacy";
+  /** S1 (PRO-300): run-wide Match/Near-miss/Hidden counts, independent of
+   * the visible page and of the requested band filter. Always 0 for a
+   * "legacy" run. */
+  matchCount: number;
+  nearMissCount: number;
+  hiddenCount: number;
+  /** S6 (PRO-305, D16): how many of this run's rows are still
+   * awaiting_judgement -- the provisional Match/Near-miss count can still
+   * drop once judging resolves them. Always 0 for a "legacy" run or a run
+   * with no judgement criteria. */
+  pendingJudgementCount: number;
 }>;
 
 export type SourcingResultsPagination = Readonly<{
@@ -627,10 +737,20 @@ const requestErrors = {
     kind: "not_found" as const,
   },
   run_active: { code: "run_active" as const, kind: "conflict" as const },
+  continuation_unavailable: {
+    code: "sourcing_run_continuation_unavailable" as const,
+    kind: "conflict" as const,
+  },
+  pool_changed: {
+    code: "sourcing_run_pool_changed" as const,
+    kind: "conflict" as const,
+  },
 } as const;
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
 
 function validRequest(command: RequestSourcingRunCommand): boolean {
   const identifiers = [
@@ -641,9 +761,21 @@ function validRequest(command: RequestSourcingRunCommand): boolean {
     command.roleId,
     command.versionId,
   ];
+  const requestedMatchCount = command.requestedMatchCount ?? null;
+  const creditCapMilli = command.creditCapMilli ?? null;
+  const parentRunId = command.parentRunId ?? null;
   return (
     identifiers.every((value) => uuidPattern.test(value)) &&
-    sourcingRunBatchSizeSchema.safeParse(command.batchSize).success
+    sourcingRunBatchSizeSchema.safeParse(command.batchSize).success &&
+    (requestedMatchCount === null ||
+      sourcingRunRequestedMatchCountSchema.safeParse(requestedMatchCount)
+        .success) &&
+    (creditCapMilli === null ||
+      (Number.isSafeInteger(creditCapMilli) &&
+        creditCapMilli >= 1_000 &&
+        creditCapMilli <= 1_000_000)) &&
+    (parentRunId === null || uuidPattern.test(parentRunId)) &&
+    isoDatePattern.test(command.poolAsOfDateUtc)
   );
 }
 
@@ -716,10 +848,13 @@ export async function requestSourcingRunRescore(
 
 export {
   sourcingRunFailFunctionCodes,
+  sourcingScanStopReasons,
   type SourcingRunBatchSize,
   type SourcingRunFailFunctionCode,
+  type SourcingRunFailureCode,
   type SourcingRunNormalizedRow,
   type SourcingRunResultEligibility,
   type SourcingRunScoredRow,
+  type SourcingScanStopReason,
   type SourcingSignalScores,
 };

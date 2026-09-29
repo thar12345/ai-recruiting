@@ -1817,6 +1817,90 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 254"]),
     version: "20260925033256",
   }),
+  Object.freeze({
+    filename: "20260925120000_sourcing_checklist_bands.sql",
+    name: "sourcing_checklist_bands",
+    statements: Object.freeze(["select 255"]),
+    version: "20260925120000",
+  }),
+  Object.freeze({
+    filename: "20260926120000_sourcing_scan_pages.sql",
+    name: "sourcing_scan_pages",
+    statements: Object.freeze(["select 256"]),
+    version: "20260926120000",
+  }),
+  Object.freeze({
+    filename: "20260927120000_company_facts.sql",
+    name: "company_facts",
+    statements: Object.freeze(["select 257"]),
+    version: "20260927120000",
+  }),
+  Object.freeze({
+    filename: "20260927130000_sourcing_chat_prompt_v10.sql",
+    name: "sourcing_chat_prompt_v10",
+    statements: Object.freeze(["select 258"]),
+    version: "20260927130000",
+  }),
+  Object.freeze({
+    filename: "20260927140000_sourcing_scan_company_credit_visibility.sql",
+    name: "sourcing_scan_company_credit_visibility",
+    statements: Object.freeze(["select 259"]),
+    version: "20260927140000",
+  }),
+  Object.freeze({
+    filename: "20260928000000_sourcing_chat_questions_estimate.sql",
+    name: "sourcing_chat_questions_estimate",
+    statements: Object.freeze(["select 260"]),
+    version: "20260928000000",
+  }),
+  Object.freeze({
+    filename: "20260928010000_sourcing_chat_prompt_v11.sql",
+    name: "sourcing_chat_prompt_v11",
+    statements: Object.freeze(["select 261"]),
+    version: "20260928010000",
+  }),
+  Object.freeze({
+    filename: "20260929000000_sourcing_run_lineage.sql",
+    name: "sourcing_run_lineage",
+    statements: Object.freeze(["select 262"]),
+    version: "20260929000000",
+  }),
+  Object.freeze({
+    filename: "20260930000000_sourcing_judgement_requirements.sql",
+    name: "sourcing_judgement_requirements",
+    statements: Object.freeze(["select 263"]),
+    version: "20260930000000",
+  }),
+  Object.freeze({
+    filename: "20260930010000_sourcing_profile_judgement_prompt_v2.sql",
+    name: "sourcing_profile_judgement_prompt_v2",
+    statements: Object.freeze(["select 264"]),
+    version: "20260930010000",
+  }),
+  Object.freeze({
+    filename: "20260930020000_sourcing_chat_prompt_v12.sql",
+    name: "sourcing_chat_prompt_v12",
+    statements: Object.freeze(["select 265"]),
+    version: "20260930020000",
+  }),
+  Object.freeze({
+    filename: "20261001000000_sourcing_scan_company_budget.sql",
+    name: "sourcing_scan_company_budget",
+    statements: Object.freeze(["select 266"]),
+    version: "20261001000000",
+  }),
+  Object.freeze({
+    filename: "20261001010000_sourcing_chat_prompt_v13.sql",
+    name: "sourcing_chat_prompt_v13",
+    statements: Object.freeze(["select 267"]),
+    version: "20261001010000",
+  }),
+  Object.freeze({
+    filename: "20261001020000_sourcing_chat_prompt_v14.sql",
+    name: "sourcing_chat_prompt_v14",
+    statements: Object.freeze(["select 268"]),
+    version: "20261001020000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2294,7 +2378,15 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance accepts only reviewed floor boundaries through the combined release", async () => {
+// S4 (PRO-304) moves the checked head past this bridge's own reviewed
+// target (20260927140000): `isReviewedScopedSendingContractBridge` refuses
+// unconditionally once the head advances past the release it was reviewed
+// for, by design ("this stays a runtime refusal once the head moves past
+// that release, rather than narrowing to a comparison TypeScript can prove
+// impossible and quietly drop"). Every boundary this test once accepted is
+// therefore now refused too; the boundary table itself stays as a historical
+// record of what the retired bridge validated.
+test("scoped staging maintenance now refuses every boundary -- the checked head has moved past its reviewed target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2360,7 +2452,7 @@ test("scoped staging maintenance accepts only reviewed floor boundaries through 
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
@@ -2376,7 +2468,7 @@ test("scoped staging maintenance accepts only reviewed floor boundaries through 
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }

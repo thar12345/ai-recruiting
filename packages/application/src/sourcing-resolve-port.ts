@@ -25,8 +25,14 @@ export type SourcingResolvedCompany = Readonly<{
   name: string;
 }>;
 
-/** One input name's identify result: zero to three matches, most confident first. */
+/** One input name's identify result: zero to three matches, most confident
+ * first. `droppedCount` is how many of this query's would-be matches the
+ * adapter itself dropped for failing the filter-value literal rule (PRO-299)
+ * -- never rewritten, because a `past_company`/`current_company` exclude
+ * filter compiles to `company_name not_in` on the exact grounded string, so
+ * an edited name would silently stop excluding the real company. */
 export type SourcingResolveCompanyResult = Readonly<{
+  droppedCount: number;
   matches: readonly SourcingResolvedCompany[];
   query: string;
 }>;

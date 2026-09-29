@@ -27,6 +27,7 @@ import {
   type SourcingRunSearchRequest,
 } from "@provena/application";
 import {
+  isCanonicalWireLiteral,
   sourcingFieldCatalogRow,
   sourcingSearchSpecSchema,
   type SourcingResolveKind,
@@ -113,7 +114,11 @@ export async function createLocalSourcingChatResolve(
       return Object.freeze({
         outcome: "answered" as const,
         results: outcome.value.map((entry) =>
-          Object.freeze({ matches: entry.matches, query: entry.query }),
+          Object.freeze({
+            droppedCount: entry.droppedCount,
+            matches: entry.matches,
+            query: entry.query,
+          }),
         ),
       });
     },
@@ -238,10 +243,21 @@ function basisPointsToPercent(basisPoints: number | null): number | null {
   return basisPoints === null ? null : basisPoints / 100;
 }
 
-function toModelCompany(
+/** Mirrors `apps/workflows/src/lib/sourcing-chat-find-companies.ts`'s own
+ * `toModelCompany` exactly (PRO-299): a nameless row is a provider data gap
+ * and stays uncounted, while a named row whose canonical name fails the
+ * filter-value literal rule is dropped too, but counted by the caller --
+ * never rewritten, since a `past_company`/`current_company` exclude filter
+ * compiles to `company_name not_in` on the exact grounded string. Exported
+ * for `sourcing-local-tools.test.ts`: this module's dynamic
+ * `@provena/integrations/crust` import trips `server-only` under
+ * `tsx --test`, so the test drives this pure function directly rather than
+ * the composed port. */
+export function toModelCompany(
   observation: CrustCompanyCohortObservation,
 ): SourcingFindCompaniesCompany | null {
   if (observation.companyName === null) return null;
+  if (!isCanonicalWireLiteral(observation.companyName)) return null;
   return Object.freeze({
     acquisitionStatus: observation.acquisitionStatus,
     companyId: observation.providerCompanyId,
@@ -284,15 +300,21 @@ export async function createLocalSourcingChatFindCompanies(
       const outcome = await port.searchCompanyCohort(wireRequest, context);
       const creditsUsedMilli = outcome.metadata.creditsUsedMilli;
       if (outcome.outcome === "accepted") {
+        const companies: SourcingFindCompaniesCompany[] = [];
+        let droppedCount = 0;
+        for (const observation of outcome.value.observations) {
+          const company = toModelCompany(observation);
+          if (company !== null) {
+            companies.push(company);
+          } else if (observation.companyName !== null) {
+            droppedCount += 1;
+          }
+        }
         return Object.freeze({
-          companies: Object.freeze(
-            outcome.value.observations.flatMap((observation) => {
-              const company = toModelCompany(observation);
-              return company === null ? [] : [company];
-            }),
-          ),
+          companies: Object.freeze(companies),
           creditsUsedMilli,
           dispatched: true as const,
+          droppedCount,
           outcome: "accepted" as const,
           totalCount: outcome.value.totalCount,
         });
@@ -314,6 +336,29 @@ export async function createLocalSourcingChatFindCompanies(
   });
 }
 
+/**
+ * The wire request one scan page sends. The provider's page cursor is
+ * forwarded exactly as `apps/workflows/src/lib/sourcing-run-search.ts` does --
+ * only when non-null, so page one omits it. A local scan that dropped it
+ * would re-fetch page one on every page and spend real credits on the same
+ * ranks. Pure and exported for `sourcing-local-tools.test.ts`: the composed
+ * port's dynamic Crust import trips `server-only` under `tsx --test`.
+ */
+export function sourcingRunSearchWireRequest(
+  request: SourcingRunSearchRequest,
+  projection: readonly string[],
+): CrustAnySearchRequest {
+  return {
+    fields: [...projection],
+    filters: request.compiled.filters,
+    limit: request.limit,
+    sorts: request.compiled.sorts,
+    ...(request.cursor === null || request.cursor === undefined
+      ? {}
+      : { cursor: request.cursor }),
+  } as unknown as CrustAnySearchRequest;
+}
+
 /** F6 (PRO-256). Mirrors `apps/workflows/src/lib/sourcing-run-search.ts`. */
 export async function createLocalSourcingRunSearch(
   apiKey: string | undefined,
@@ -330,22 +375,23 @@ export async function createLocalSourcingRunSearch(
       request: SourcingRunSearchRequest,
       context: SourcingRunSearchCallContext,
     ): Promise<SourcingRunSearchOutcome> => {
-      const wireRequest = {
-        fields: [...crustProfessionalSearchProjectionV1],
-        filters: request.compiled.filters,
-        limit: request.limit,
-        sorts: request.compiled.sorts,
-      } as unknown as CrustAnySearchRequest;
+      const wireRequest = sourcingRunSearchWireRequest(
+        request,
+        crustProfessionalSearchProjectionV1,
+      );
       const outcome = await port.search(wireRequest, context);
       const metadata = Object.freeze({
         creditsUsedMilli: outcome.metadata.creditsUsedMilli,
       });
       if (outcome.outcome === "accepted") {
         return Object.freeze({
+          cursorState: outcome.value.cursorState,
           dispatched: true,
           metadata,
+          nextCursor: outcome.value.nextCursor,
           outcome: "accepted" as const,
           profiles: outcome.value.profiles,
+          totalCount: outcome.value.totalCount,
         });
       }
       if (outcome.outcome === "ambiguous") {
@@ -444,8 +490,14 @@ export async function createLocalSourcingChatToolExecutor(options: {
   const tools = await createLocalSourcingChatTools(options.apiKey);
   return createSourcingChatToolExecutor({
     baseSpec: options.baseSpec,
+    baseVersionEstimated: false,
     claim: options.claim,
     clock: options.clock,
+    // S4 (PRO-304): the estimate_checklist tool's own company-facts ports
+    // are out of scope for these local F4-F13 recording/canary tools, so it
+    // stays unoffered here exactly as an unconfigured deployable would leave
+    // it.
+    companyFacts: null,
     explore: tools.explore,
     findCompanies: tools.findCompanies,
     port: options.port,

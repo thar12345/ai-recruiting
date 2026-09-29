@@ -45,6 +45,9 @@ export function createSourcingRunSearch(
         filters: request.compiled.filters,
         limit: request.limit,
         sorts: request.compiled.sorts,
+        ...(request.cursor === null || request.cursor === undefined
+          ? {}
+          : { cursor: request.cursor }),
       } as unknown as CrustAnySearchRequest;
       const outcome = await port.search(wireRequest, context);
 
@@ -54,10 +57,13 @@ export function createSourcingRunSearch(
 
       if (outcome.outcome === "accepted") {
         return Object.freeze({
+          cursorState: outcome.value.cursorState,
           dispatched: true,
           metadata,
+          nextCursor: outcome.value.nextCursor,
           outcome: "accepted" as const,
           profiles: outcome.value.profiles,
+          totalCount: outcome.value.totalCount,
         });
       }
       if (outcome.outcome === "ambiguous") {

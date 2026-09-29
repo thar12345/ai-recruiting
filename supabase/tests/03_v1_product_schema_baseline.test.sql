@@ -27,6 +27,9 @@ values
   ('company_brain_sources'),
   ('company_brain_versions'),
   ('company_brains'),
+  ('company_facts'),
+  ('company_funding_rounds'),
+  ('company_headcount_history'),
   ('company_profile_facts'),
   ('company_suppression_identifiers'),
   ('company_suppressions'),
@@ -153,6 +156,8 @@ values
   ('slack_thread_events'),
   ('sourcing_chat_turns'),
   ('sourcing_judgement_batches'),
+  ('sourcing_rescore_batches'),
+  ('sourcing_run_pages'),
   ('sourcing_run_results'),
   ('sourcing_runs'),
   ('strategies'),
@@ -1578,6 +1583,7 @@ values
   ('private.protect_heyreach_export_artifact()'),
   ('private.protect_job_description_version()'),
   ('private.protect_outbox_event_intent()'),
+  ('private.protect_person_profile_snapshot()'),
   ('private.protect_role_brain_change_proposal()'),
   ('private.reject_immutable_product_row()');
 
@@ -1655,7 +1661,6 @@ values
   ('message_revisions'),
   ('message_draft_sources'),
   ('operator_activity_intervals'),
-  ('person_profile_snapshots'),
   ('reply_label_event_notes'),
   ('reply_label_events'),
   ('review_actions'),
@@ -1735,6 +1740,12 @@ values
     19
   ),
   (
+    'person_profile_snapshots',
+    'person_profile_snapshots_immutable',
+    'private.protect_person_profile_snapshot()',
+    27
+  ),
+  (
     'role_brain_change_proposals',
     'role_brain_change_proposals_protected',
     'private.protect_role_brain_change_proposal()',
@@ -1798,7 +1809,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 49 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 48 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

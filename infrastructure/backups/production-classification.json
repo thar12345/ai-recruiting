@@ -78,6 +78,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.company_facts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_funding_rounds",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_headcount_history",
+      "disposition": "exported"
+    },
+    {
       "name": "app.company_profile_facts",
       "disposition": "exported"
     },
@@ -579,6 +591,14 @@
     },
     {
       "name": "app.sourcing_judgement_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_rescore_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_pages",
       "disposition": "exported"
     },
     {

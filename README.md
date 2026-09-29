@@ -1326,7 +1326,10 @@ overwrites a tool-grounded id's parallel display value with the tool's own
 canonical name before persisting. `packages/integrations/src/crust/company-identify.ts`
 and `search-autocomplete.ts` are the two Crust adapters
 `createSourcingChatResolve` composes, selected only by the existing
-`CRUSTDATA_API_KEY` with no separate execution flag. Prompt v4 teaches the
+`CRUSTDATA_API_KEY` with no separate execution flag. A match whose canonical
+name fails the filter-value literal rule is dropped at the tool boundary --
+never rewritten, never grounded, and counted in a `droppedCount` the model
+reads so it can say a company could not be used (PRO-299). Prompt v4 teaches the
 tool and the grounding rule.
 The agent's second tool is live too (F9, PRO-259): `preview_people(spec,
 sample)` runs one small **paid** Crust `/person/search` call, at most three
@@ -1374,7 +1377,9 @@ reusing the pre-existing `createCrustCompanyCohortSearch` adapter, selected
 only by the existing `CRUSTDATA_API_KEY`); the executor mirrors
 `preview_people`'s own cap-then-admit-then-spend ladder, and every returned
 company's id and canonical name ground the turn's `groundedCompanies` map
-exactly as a resolved company would.
+exactly as a resolved company would -- except a company whose name fails the
+filter-value literal rule, dropped and counted the same way `resolve` does
+(PRO-299).
 `packages/contracts/src/sourcing-company-field-catalog.ts` is the closed
 eleven-field catalog and `packages/application/src/sourcing-company-search-compiler.ts`
 compiles it to the account's proven `and[ or[anchor], …bound]` request
@@ -1425,6 +1430,175 @@ at most three durable attempts per original twenty-five-result cohort. If
 coverage remains incomplete, the run fails visibly with exact scored counts;
 Retry scoring reuses the saved profiles and strategy without another search.
 Review and publication require complete evidence from the approval's run.
+
+A checklist version with code-checked requirements and Match / Near-miss
+bands is live end to end (S1, PRO-300: S1a backend, S1b UI).
+`packages/contracts/src/sourcing-checklist.ts` adds a
+`kind: "checklist"` spec alongside the legacy shape: a recall-safe pool
+`filters` array, a `ranking` array that cannot carry a judgement criterion in
+S1, and up to twelve `requirements` -- each nesting an `employer` /
+`role_tenure_months` / `company_tenure_months` / `promotion_count` /
+`title_held` / `school` / `years_of_experience` predicate, or an
+`and`/`or`/`not` group of them -- against every same-Role source line the
+chat agent already trusts. `packages/application/src/sourcing-checklist-evaluator.ts`
+is the pure, deterministic band producer: Match when every requirement
+passes, Near-miss when exactly one is near its tolerance or unverified and
+the rest pass, Hidden otherwise. `private.persist_sourcing_run_chunk` records
+a Hidden row filtered with no Candidacy and no rank; a Match or Near-miss row
+opens a Candidacy and its own immutable `checklist` evaluation in the same
+statement. `private.load_sourcing_run_results_filtered_page`'s new 10-arg
+overload adds the band filter and run-wide Match/Near-miss/Hidden counts,
+excluding Hidden rows from the page regardless of the requested band; the
+historical 9-arg signature still works, pinned to "all". The chat agent can
+draft a checklist version too -- prompt v9 grounds a requirement's `employer`
+company id exactly as it already grounds a legacy filter's. A filtered-only
+snapshot is redacted thirty days after its newest reference by the new
+`redact-filtered-profile-snapshots-v1` worker. pgTAP suite
+`167_sourcing_checklist_bands.test.sql` and the sourcing-run integration
+check's `exerciseChecklist` scenario prove the database functions and the
+real worker. The Sourcing tab's `sourcing-checklist.tsx` card renders a
+checklist version's Search pool, Requirements and Preferences in place of
+the legacy Filters/Ranking tabs, and its results table swaps in Matches /
+Near-misses tabs, a Score column and a Why column (one chip per requirement,
+never colour alone) instead of Match/Tier/Reason for a checklist run, while a
+legacy run's tab and table render exactly as before; see `AGENTS.md`'s own
+Sourcing section for the full detail.
+
+A checklist run now scans provider pages until it reaches its requested match
+count rather than stopping after one bounded pull (S2, PRO-301). A new
+`execute-sourcing-scan-v1` worker (`retries: 3`) claims, dispatches and
+settles one provider page per Inngest step through
+`private.claim_sourcing_run_page` / `mark_sourcing_run_page_dispatched` /
+`settle_sourcing_run_page`, stopping on the CPL's chosen match target
+(25/50/100/200), pool exhaustion, a ten-page cap, or a milli-credit cap
+(default 30,000); a legacy version keeps its single bounded request and
+`execute-sourcing-run-v1` exactly as F6 built it. The Sourcing tab's Run card
+shows a "Matches to find" selector for a checklist version and reports scan
+progress, stop reason, band counts and credit spend; the Checklist card names
+each requirement's own pass count from the run currently pinned to that
+version. See `AGENTS.md`'s own Sourcing section for the full detail.
+
+A checklist requirement can also name an editable, plain-English company
+definition (S3, PRO-302) -- "high-growth", "well-funded" -- applied to
+whichever employers actually appear in a scanned profile, backed by a
+Crustdata-derived company-facts cache stored in `app.company_facts` and its
+two append-only history tables. A cheap by-id snapshot refreshes every 30
+days; an expensive weekly headcount history is fetched only when it decides a
+requirement, capped per run and per page, and cached permanently.
+`execute-sourcing-scan-v1` fetches and caches whatever a page's employers
+still need before evaluating a definition or an `employer_growth` preference;
+a spec with neither makes no company-facts call. See `AGENTS.md`'s own
+Sourcing section for the full detail.
+
+The chat agent can bundle up to three clarifying questions and estimate a
+checklist scan's rough size and cost before a Member commits to it (S4,
+PRO-304). The checked backend -- widened `sourcing_chat_turns` columns, the
+8-arg request door that resolves a Member's answers against the Role's exact
+newest question turn, the `estimate_checklist` tool, and
+`deriveSafeNarrowing`'s allowance-widened pool bound -- is in place, and the
+Sourcing tab UI (S4b) over it is too: a radio-group question bundle inside the
+chat's `AgentBubble`, an estimate line in chat and re-projected on the Run
+card, origin badges and a "Safe narrowing" badge with computed month text on
+checklist pool chips, and a credit-cap confirmation dialog Run opens before a
+re-projection that would exceed the fixed 30-credit cap. See `AGENTS.md`'s own
+Sourcing section for the full detail.
+
+A completed checklist scan can now be continued for more matches or
+re-checked at no cost after a rule edit (S5a/S5b, PRO-303), backend and
+Sourcing tab UI both live. Both share one lineage on `app.sourcing_runs`
+(`parent_run_id`, `lineage_kind`, `lineage_root_run_id`, `pool_as_of_date`,
+carried counts) and a `carried_from_result_id` column on
+`app.sourcing_run_results`; `source` stays `crust_search` throughout, so no
+new run-source value or index changes. A checked 13-argument
+`request_sourcing_run` overload takes an optional parent and pinned pool
+date; a continuation requires its parent to be the Role's newest completed
+run in a checklist lineage that stopped `target_reached`/`credit_cap`/
+`page_cap` with a `more_available` cursor and the current approved version,
+bulk-carries the parent's rows and evaluations forward, then resumes
+`execute-sourcing-scan-v1` from the inherited cursor and date. A new
+`private.save_sourcing_checklist_tuning` door reuses
+`save_sourcing_strategy_edit` for an allowance, preference-weight or
+definition edit and, when the Role's newest completed run belongs to a
+checklist lineage, requests a rescore in the same transaction; the new
+`rescore-sourcing-run-v1` worker (`retries: 3`, database-only) re-checks the
+lineage's own carried rows from their stored profile snapshots and the S3
+company-facts cache through the existing `evaluateSourcingChecklist`, never
+the provider. The Run card's own form gained a sibling "Find N more" form --
+the same match-count selector and credit-cap dialog Run itself uses -- shown
+once the newest checklist run has completed, plus lineage-aware status lines
+for a rescore ("Re-checked N people: M still match · 0 credits") and a
+completed continuation ("Found N more people scanned · M matches … in all").
+The Checklist card's inline allowance stepper (a new `number-field.tsx`
+base-nova primitive) and preference weight `Select` post through one
+`kind`-discriminated `saveSourcingChecklistTuningAction`, which also folds in
+S3-2's definition-edit action; `approve/reject/skip_reviewed_candidate`'s
+`run_superseded` refusal is now named distinctly on the review screen too,
+with a link back to Sourcing. See `AGENTS.md`'s own Sourcing section for the
+full detail.
+
+A checklist requirement or preference can now be AI-judged, and only for
+survivors (S6, PRO-305: backend and Sourcing tab UI). The checklist contract
+gains a `judgement` predicate that is only ever a requirement's whole rule;
+code-checked survivors of such a version are staged as `awaiting_judgement`
+with no Candidacy, the run completes to `evaluating`, and the existing
+`evaluate-sourcing-run-v1` worker (judge prompt v2, chat prompt v12 -- superseded
+by v13 with the same template and an OpenAI-acceptable schema, then by v14, which
+adds one sentence and a non-empty-pool schema -- both `gpt-6-sol`
+at `medium` effort) resolves each verdict in code into the normal
+Match/Near-miss/Hidden bands. Only a final Match or Near-miss opens a
+Candidacy; a person the judge hides never has one; a person the judge could
+not resolve is admitted on the code band as "not fully scored". A provisional
+Match counts toward a scan's N, so the final count can be lower. The Sourcing
+tab labels these criteria "AI-judged", shows each verdict as text with the
+judge's sentence, and says how many survivors are still being checked. All
+checked tests use fakes; S7's owner-approved canary is the live measurement. See `AGENTS.md`'s
+own Sourcing section for the full detail.
+
+A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
+only the next page's claim compared the cap, so one page's company lookups
+could overshoot it. `private.claim_sourcing_run_page` returns the headroom the
+cap still leaves after the same arithmetic its `credit_cap` stop uses, and
+`ensureCompanyFacts` reserves each provider batch's worst case against that
+headroom, trimming the batch or stopping. A company left unfetched stays
+unverified, so a person who depends on it bands Near-miss or Hidden rather
+than on an invented fact. A page also looks up company facts only for the rows
+they can still decide (a row already failing person facts, or already passing
+its named-employer sibling, costs nothing), and history may use only the budget
+left after reserving every further page's people search. ADR
+[0010](docs/adr/0010-checklist-sourcing-engine.md) records the checklist
+engine's lasting decisions.
+
+The chat agent also gets one bounded repair round (S7): when its final answer
+fails the application's own checks and at least twenty seconds of the deadline
+remain, the tool-loop adapter makes one more request listing the problems; the
+application still validates the result, and a rejected spec is now reported
+with the checklist schema's own issues.
+
+S7 also extends the local, provider-spending tooling and ran it live on
+2026-09-29. `pnpm local:sourcing:canary` drives a sixteen-case cohort (the
+original eight plus the SF-engineers and NYC-SDRs reference flows: a question
+bundle, a checklist draft with an estimate, a real paged scan, a rescore from
+the cache, a Find more continuation and a judgement pass) with a 185-credit and
+US$15 reservation, retried through a hash-pinned `attempt` chain. The first
+three attempts found and fixed an OpenAI strict-schema rejection (prompt v13),
+an empty search pool (prompt v14), company facts fetched for rows they could
+not decide, and answers only a zod refinement refused (one bounded repair
+round). Attempt 5, the final run, accepted 14 of 16 cases for about US$1.14 and
+38.58 Crust credits: the SF engineers scan reached 26 matches in 23.34 credits,
+the rescore spent nothing and every judgement survivor was judged; the NYC SDR
+scan found 3 matches before its pool exhausted, short of the reference's 20,
+because the agent's pool left out the BDR title family and the NYC-metro
+region strings -- a tracked follow-up. `pnpm local:ai:sourcing-chat:record` can
+re-record the evaluation fixture from live turns, or run another model and
+effort into a gitignored scratch directory, and
+`pnpm local:ai:sourcing-chat:compare` scores those runs for a
+`gpt-6-luna` / `gpt-6-sol` / `gpt-6-astra` comparison (`--rescore-from-fixture`
+scores saved runs against the fixture's current `expect` per case). The
+evaluation fixture was recorded live on 2026-09-29 (`gpt-6-sol` at `medium`,
+prompt v14), and its test replays it semantically. On those 34 cases
+`gpt-6-sol` passed 33, `gpt-6-astra` 28 and `gpt-6-luna` 27 (all at `medium`),
+and the owner confirmed `gpt-6-sol` at `medium` effort. `pnpm local:sourcing:latency` now reports the 95th
+percentile, splits by strategy kind and times the Sourcing tab's reads.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

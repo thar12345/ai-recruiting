@@ -148,3 +148,45 @@ describe("golden sourcing search vectors", () => {
     });
   });
 });
+
+describe("checklist safe narrowing at compile", () => {
+  const preS4Spec = {
+    definitions: [],
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: ["Account Executive"],
+      },
+    ],
+    kind: "checklist",
+    notes: { answers: [], assumptions: [] },
+    ranking: [],
+    requirements: [
+      {
+        allowance: { max: null, min: null },
+        id: "recent-promotion",
+        label: "Promoted into current role within the last 4 years",
+        origin: "agent",
+        rule: { kind: "role_tenure_months", max: 48, min: null },
+      },
+    ],
+    schemaVersion: 1,
+    sort: "stable",
+  };
+
+  it("compiles a version saved before S4, with no derived filter, unnarrowed", () => {
+    const compiled = compileSourcingSearch(preS4Spec, {
+      asOfDateUtc: "2026-09-25",
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    expect(JSON.stringify(compiled.value.filters)).not.toContain(
+      "experience.employment_details.current.start_date",
+    );
+  });
+});

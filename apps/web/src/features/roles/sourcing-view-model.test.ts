@@ -7,7 +7,10 @@ import type {
 } from "@provena/application";
 import { sourcingSearchSpecSchema } from "@provena/contracts";
 
-import { toSourcingWorkspaceView } from "@/features/roles/sourcing-view-model";
+import {
+  toSourcingChecklistView,
+  toSourcingWorkspaceView,
+} from "@/features/roles/sourcing-view-model";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
@@ -70,6 +73,7 @@ function snapshot(
     }),
     currentVersionId: versionId,
     latestApprovedVersionId: null,
+    latestEstimate: null,
     latestRun: null,
     lockVersion: BigInt(2),
     roleBrainApproved: true,
@@ -332,6 +336,33 @@ describe("toSourcingWorkspaceView run", () => {
           createdAt: new Date("2026-09-18T09:10:00.000Z"),
           failureCode: null,
           id: "55555555-5555-4555-8555-555555555555",
+          companyCreditsUsedMilli: 0,
+          creditCapMilli: null,
+          creditsKnown: false,
+          creditsUsedMilli: null,
+          findMore: Object.freeze({
+            available: false,
+            reason: "not_completed",
+          }),
+          hiddenCount: null,
+          pendingJudgementCount: 0,
+          lineageKind: null,
+          lineageScanPoolAsOfDate: null,
+          lineageScanVersionId: "66666666-6666-4666-8666-666666666666",
+          matchCount: null,
+          parentRunId: null,
+          nearMissCount: null,
+          pageCount: 0,
+          notRecheckedCount: null,
+          poolTotalCount: null,
+          recheckedCount: null,
+          requestedMatchCount: null,
+          requirementPassCounts: [],
+          resultMatchCount: 0,
+          resultNearMissCount: 0,
+          scannedCount: null,
+          stopReason: null,
+          strategyVersionId: "66666666-6666-4666-8666-666666666666",
           netNewCount: 5,
           returnedCount: 30,
           runNumber: 2,
@@ -345,7 +376,31 @@ describe("toSourcingWorkspaceView run", () => {
       completedAt: "2026-09-18T09:12:00.000Z",
       createdAt: "2026-09-18T09:10:00.000Z",
       failureCode: null,
+      findMore: { available: false, reason: "not_completed" },
       id: "55555555-5555-4555-8555-555555555555",
+      companyCreditsUsedMilli: 0,
+      creditCapMilli: null,
+      creditsKnown: false,
+      creditsUsedMilli: null,
+      hiddenCount: null,
+      lineageKind: null,
+      lineageScanPoolAsOfDate: null,
+      lineageScanVersionId: "66666666-6666-4666-8666-666666666666",
+      matchCount: null,
+      nearMissCount: null,
+      notRecheckedCount: null,
+      pageCount: 0,
+      parentRunId: null,
+      pendingJudgementCount: 0,
+      poolTotalCount: null,
+      recheckedCount: null,
+      requestedMatchCount: null,
+      requirementPassCounts: [],
+      resultMatchCount: 0,
+      resultNearMissCount: 0,
+      scannedCount: null,
+      stopReason: null,
+      strategyVersionId: "66666666-6666-4666-8666-666666666666",
       netNewCount: 5,
       returnedCount: 30,
       runNumber: 2,
@@ -362,6 +417,33 @@ describe("toSourcingWorkspaceView run", () => {
           createdAt: new Date("2026-09-18T09:10:00.000Z"),
           failureCode: null,
           id: "55555555-5555-4555-8555-555555555555",
+          companyCreditsUsedMilli: 0,
+          creditCapMilli: null,
+          creditsKnown: false,
+          creditsUsedMilli: null,
+          findMore: Object.freeze({
+            available: false,
+            reason: "not_completed",
+          }),
+          hiddenCount: null,
+          pendingJudgementCount: 0,
+          lineageKind: null,
+          lineageScanPoolAsOfDate: null,
+          lineageScanVersionId: "66666666-6666-4666-8666-666666666666",
+          matchCount: null,
+          parentRunId: null,
+          nearMissCount: null,
+          pageCount: 0,
+          notRecheckedCount: null,
+          poolTotalCount: null,
+          recheckedCount: null,
+          requestedMatchCount: null,
+          requirementPassCounts: [],
+          resultMatchCount: 0,
+          resultNearMissCount: 0,
+          scannedCount: null,
+          stopReason: null,
+          strategyVersionId: "66666666-6666-4666-8666-666666666666",
           netNewCount: 0,
           returnedCount: 0,
           runNumber: 2,
@@ -412,16 +494,19 @@ function turnSnapshot(
 ): SourcingChatTurnSnapshot {
   return Object.freeze({
     agentReply: "I set up a search for founding AEs.",
+    answers: null,
     assumptions: [],
     baseVersionId: null,
     completedAt: new Date("2026-09-18T00:05:00.000Z"),
     createdAt: new Date("2026-09-18T00:00:00.000Z"),
+    estimate: null,
     errorCode: null,
     id: "55555555-5555-4555-8555-555555555555",
     memberMessage: "Find founding AEs",
     preview: null,
     progressDetail: null,
     progressLabel: "drafting_filters",
+    questions: null,
     resultVersionId: versionId,
     status: "succeeded",
     webSources: [],
@@ -473,5 +558,114 @@ describe("toSourcingWorkspaceView turns (F9, PRO-259)", () => {
       roleId,
     );
     expect(view.turns[0]?.preview).toBeNull();
+  });
+});
+
+describe("checklist views (S1, PRO-300)", () => {
+  const checklistSpec = sourcingSearchSpecSchema.parse({
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: ["Account Executive"],
+      },
+    ],
+    ranking: [
+      {
+        kind: "signal",
+        signal: "promoted_into_current_role",
+        text: null,
+        weight: "medium",
+        values: null,
+        companyIds: null,
+        min: null,
+        max: null,
+      },
+    ],
+    sort: "stable",
+    requirements: [
+      {
+        id: "worked-at-ramp",
+        label: "Worked at Ramp",
+        rule: {
+          kind: "employer",
+          quantifier: "any",
+          companyIds: [1],
+          values: ["Ramp"],
+        },
+        allowance: { min: null, max: null },
+        origin: "agent",
+      },
+      {
+        id: "tenure-in-role",
+        label: "12-24 months in current role",
+        rule: { kind: "role_tenure_months", min: 12, max: 24 },
+        allowance: { min: 6, max: null },
+        origin: "assumed",
+      },
+    ],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  }) as Extract<
+    ReturnType<typeof sourcingSearchSpecSchema.parse>,
+    { kind: "checklist" }
+  >;
+
+  it("toSourcingChecklistView resolves each requirement's allowance defaults", () => {
+    const requirements = toSourcingChecklistView(checklistSpec);
+    expect(requirements).toEqual([
+      {
+        id: "worked-at-ramp",
+        label: "Worked at Ramp",
+        origin: "agent",
+        rule: checklistSpec.requirements[0]!.rule,
+        allowanceMinMonths: null,
+        allowanceMaxMonths: null,
+        allowanceUnit: "months",
+      },
+      {
+        id: "tenure-in-role",
+        label: "12-24 months in current role",
+        origin: "assumed",
+        rule: checklistSpec.requirements[1]!.rule,
+        // The stored `min: 6` is kept as-is; `max: null` falls back to the
+        // rule's own default ceiling of 12 months.
+        allowanceMinMonths: 6,
+        allowanceMaxMonths: 12,
+        allowanceUnit: "months",
+      },
+    ]);
+  });
+
+  it("toSourcingWorkspaceView flags a checklist version and carries its requirements", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: { ...snapshot().currentVersion!, spec: checklistSpec },
+      }),
+      roleId,
+    );
+    expect(view.isChecklist).toBe(true);
+    expect(view.checklistRequirements).toHaveLength(2);
+    expect(view.checklistRequirements[0]?.id).toBe("worked-at-ramp");
+    // The pool (`filters`) and ranking (`preferences`) still read the same
+    // way a legacy spec's do -- the checklist card reuses `filterGroups` and
+    // `ranking` rather than a second copy of either.
+    expect(view.filterGroups.map((group) => group.group)).toEqual([
+      "currentTitle",
+    ]);
+    expect(view.ranking).toHaveLength(1);
+    expect(view.ranking[0]?.signal).toBe("promoted_into_current_role");
+  });
+
+  it("toSourcingWorkspaceView reads a legacy version as non-checklist with no requirements", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId);
+    expect(view.isChecklist).toBe(false);
+    expect(view.checklistRequirements).toEqual([]);
   });
 });

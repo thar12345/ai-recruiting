@@ -97,9 +97,15 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "experience",
             "field": "years_of_experience",
             "format": "range",
@@ -107,10 +113,12 @@
             "max": 10,
             "min": 3,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           },
           {
+            "derived": false,
             "displayGroup": "companyHeadcount",
             "field": "current_company_headcount",
             "format": "range",
@@ -118,10 +126,12 @@
             "max": null,
             "min": 50,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           },
           {
+            "derived": false,
             "displayGroup": "companyHeadcount",
             "field": "past_company_headcount",
             "format": "range",
@@ -129,10 +139,12 @@
             "max": 5000,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           },
           {
+            "derived": false,
             "displayGroup": "experience",
             "field": "current_company_tenure_years",
             "format": "range",
@@ -140,6 +152,7 @@
             "max": 5,
             "min": 1,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           }
@@ -270,9 +283,15 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "seniority",
             "field": "current_seniority",
             "format": "value",
@@ -280,10 +299,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Senior"
           },
           {
+            "derived": false,
             "displayGroup": "seniority",
             "field": "past_seniority",
             "format": "value",
@@ -291,10 +312,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Director"
           },
           {
+            "derived": false,
             "displayGroup": "seniority",
             "field": "any_seniority",
             "format": "value",
@@ -302,10 +325,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "CXO"
           },
           {
+            "derived": false,
             "displayGroup": "function",
             "field": "current_function",
             "format": "value",
@@ -313,10 +338,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Engineering"
           },
           {
+            "derived": false,
             "displayGroup": "function",
             "field": "current_function",
             "format": "value",
@@ -324,10 +351,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Sales"
           },
           {
+            "derived": false,
             "displayGroup": "function",
             "field": "past_function",
             "format": "value",
@@ -335,10 +364,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Marketing"
           },
           {
+            "derived": false,
             "displayGroup": "function",
             "field": "any_function",
             "format": "value",
@@ -346,6 +377,7 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Product Management"
           }
@@ -411,11 +443,18 @@
           ]
         },
         "sorts": [
-          { "field": "metadata.updated_at", "order": "desc" },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "metadata.updated_at",
+            "order": "desc"
+          },
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "currentTitle",
             "field": "current_title",
             "format": "value",
@@ -423,10 +462,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "First Sales Hire"
           },
           {
+            "derived": false,
             "displayGroup": "currentTitle",
             "field": "current_title",
             "format": "value",
@@ -434,10 +475,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Founding Account Executive"
           },
           {
+            "derived": false,
             "displayGroup": "anyTitle",
             "field": "any_title",
             "format": "value",
@@ -445,10 +488,12 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": null,
             "value": "BDR"
           },
           {
+            "derived": false,
             "displayGroup": "anyTitle",
             "field": "any_title",
             "format": "value",
@@ -456,6 +501,7 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": null,
             "value": "SDR"
           }
@@ -524,9 +570,15 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "pastTitle",
             "field": "past_title",
             "format": "value",
@@ -534,10 +586,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Account Executive"
           },
           {
+            "derived": false,
             "displayGroup": "industry",
             "field": "past_company_industry",
             "format": "value",
@@ -545,10 +599,12 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": null,
             "value": "Retail"
           },
           {
+            "derived": false,
             "displayGroup": "pastCompany",
             "field": "past_company",
             "format": "value",
@@ -556,6 +612,7 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Ramp"
           }
@@ -727,9 +784,15 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "currentTitle",
             "field": "current_title",
             "format": "value",
@@ -737,10 +800,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Account Executive"
           },
           {
+            "derived": false,
             "displayGroup": "currentTitle",
             "field": "current_title",
             "format": "value",
@@ -748,10 +813,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "First Sales Hire"
           },
           {
+            "derived": false,
             "displayGroup": "currentTitle",
             "field": "current_title",
             "format": "value",
@@ -759,10 +826,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Founding Account Executive"
           },
           {
+            "derived": false,
             "displayGroup": "currentTitle",
             "field": "current_title",
             "format": "value",
@@ -770,10 +839,12 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": null,
             "value": "BDR"
           },
           {
+            "derived": false,
             "displayGroup": "currentTitle",
             "field": "current_title",
             "format": "value",
@@ -781,10 +852,12 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": null,
             "value": "SDR"
           },
           {
+            "derived": false,
             "displayGroup": "location",
             "field": "person_region",
             "format": "value",
@@ -792,10 +865,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "New York City Metropolitan Area"
           },
           {
+            "derived": false,
             "displayGroup": "experience",
             "field": "years_of_experience",
             "format": "range",
@@ -803,10 +878,12 @@
             "max": 10,
             "min": 3,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           },
           {
+            "derived": false,
             "displayGroup": "companyHeadcount",
             "field": "current_company_headcount",
             "format": "range",
@@ -814,10 +891,12 @@
             "max": 50,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           },
           {
+            "derived": false,
             "displayGroup": "currentCompany",
             "field": "current_company",
             "format": "value",
@@ -825,10 +904,12 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": null,
             "value": "Ramp"
           },
           {
+            "derived": false,
             "displayGroup": "pastCompany",
             "field": "past_company",
             "format": "value",
@@ -836,6 +917,7 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Ramp"
           }
@@ -980,11 +1062,18 @@
           ]
         },
         "sorts": [
-          { "field": "metadata.updated_at", "order": "desc" },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "metadata.updated_at",
+            "order": "desc"
+          },
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "profile",
             "field": "headline",
             "format": "value",
@@ -992,10 +1081,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "revenue leader"
           },
           {
+            "derived": false,
             "displayGroup": "profile",
             "field": "profile_summary",
             "format": "value",
@@ -1003,10 +1094,12 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": null,
             "value": "contract"
           },
           {
+            "derived": false,
             "displayGroup": "skills",
             "field": "skill",
             "format": "value",
@@ -1014,10 +1107,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Outreach"
           },
           {
+            "derived": false,
             "displayGroup": "skills",
             "field": "skill",
             "format": "value",
@@ -1025,10 +1120,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Salesforce"
           },
           {
+            "derived": false,
             "displayGroup": "education",
             "field": "education_field_of_study",
             "format": "value",
@@ -1036,10 +1133,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Economics"
           },
           {
+            "derived": false,
             "displayGroup": "industry",
             "field": "current_company_industry",
             "format": "value",
@@ -1047,10 +1146,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Fintech"
           },
           {
+            "derived": false,
             "displayGroup": "industry",
             "field": "current_company_industry",
             "format": "value",
@@ -1058,10 +1159,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Payments"
           },
           {
+            "derived": false,
             "displayGroup": "industry",
             "field": "any_company_industry",
             "format": "value",
@@ -1069,10 +1172,12 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": null,
             "value": "Retail"
           },
           {
+            "derived": false,
             "displayGroup": "location",
             "field": "person_city",
             "format": "value",
@@ -1080,10 +1185,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": "Brooklyn"
           },
           {
+            "derived": false,
             "displayGroup": "location",
             "field": "person_country",
             "format": "value",
@@ -1091,6 +1198,7 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": null,
             "value": "United Kingdom"
           }
@@ -1131,9 +1239,15 @@
             }
           ]
         },
-        "sorts": [{ "field": "crustdata_person_id", "order": "asc" }],
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "experience",
             "field": "current_role_tenure_months",
             "format": "months",
@@ -1141,6 +1255,7 @@
             "max": 13,
             "min": 1,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           }
@@ -1191,11 +1306,18 @@
           ]
         },
         "sorts": [
-          { "field": "recently_changed_jobs", "order": "desc" },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "recently_changed_jobs",
+            "order": "desc"
+          },
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "experience",
             "field": "past_role_ended_within",
             "format": "months",
@@ -1203,10 +1325,12 @@
             "max": 6,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           },
           {
+            "derived": false,
             "displayGroup": "profile",
             "field": "profile_updated_within",
             "format": "months",
@@ -1214,6 +1338,7 @@
             "max": 3,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           }
@@ -1276,10 +1401,14 @@
             "field": "experience.employment_details.start_date",
             "order": "desc"
           },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "location",
             "field": "person_location_radius",
             "format": "radius",
@@ -1287,10 +1416,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": 50,
             "value": "San Francisco Bay Area"
           },
           {
+            "derived": false,
             "displayGroup": "location",
             "field": "person_location_radius",
             "format": "radius",
@@ -1298,6 +1429,7 @@
             "max": null,
             "min": null,
             "mode": "exclude",
+            "origin": null,
             "radiusKm": 25,
             "value": "Los Angeles"
           }
@@ -1335,7 +1467,11 @@
         "filters": {
           "op": "and",
           "conditions": [
-            { "field": "recently_changed_jobs", "type": "=", "value": true },
+            {
+              "field": "recently_changed_jobs",
+              "type": "=",
+              "value": true
+            },
             {
               "field": "professional_network.open_to_cards",
               "type": "in",
@@ -1348,10 +1484,14 @@
             "field": "experience.employment_details.years_at_company_raw",
             "order": "desc"
           },
-          { "field": "crustdata_person_id", "order": "asc" }
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
         ],
         "chips": [
           {
+            "derived": false,
             "displayGroup": "signals",
             "field": "recently_changed_jobs",
             "format": "flag",
@@ -1359,10 +1499,12 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           },
           {
+            "derived": false,
             "displayGroup": "signals",
             "field": "open_to_work",
             "format": "flag",
@@ -1370,6 +1512,100 @@
             "max": null,
             "min": null,
             "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "S4 SF example: a derived current_role_tenure_months filter compiles to asOf minus 60 months (48 + the default 12-month allowance)",
+      "asOfDateUtc": "2026-09-25",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Account Executive"]
+          },
+          {
+            "companyIds": null,
+            "derived": { "fromRequirementIds": ["recent-promotion"] },
+            "field": "current_role_tenure_months",
+            "max": 60,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "recent-promotion",
+            "label": "Promoted into current role within the last 4 years",
+            "rule": { "kind": "role_tenure_months", "min": null, "max": 48 },
+            "allowance": { "min": null, "max": null },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": { "assumptions": [], "answers": [] }
+      },
+      "expected": {
+        "filters": {
+          "op": "and",
+          "conditions": [
+            {
+              "field": "experience.employment_details.current.title",
+              "type": "(.)",
+              "value": "Account Executive"
+            },
+            {
+              "field": "experience.employment_details.current.start_date",
+              "type": "=>",
+              "value": "2021-09-25"
+            }
+          ]
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "derived": false,
+            "displayGroup": "currentTitle",
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Account Executive",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Account Executive"
+          },
+          {
+            "derived": true,
+            "displayGroup": "experience",
+            "field": "current_role_tenure_months",
+            "format": "months",
+            "key": "current_role_tenure_months|include|",
+            "max": 60,
+            "min": null,
+            "mode": "include",
+            "origin": null,
             "radiusKm": null,
             "value": null
           }
@@ -1380,7 +1616,11 @@
   "rejected": [
     {
       "name": "empty filters cannot compile",
-      "spec": { "filters": [], "ranking": [], "sort": "stable" },
+      "spec": {
+        "filters": [],
+        "ranking": [],
+        "sort": "stable"
+      },
       "expectedCode": "empty_filters"
     },
     {
@@ -1533,6 +1773,39 @@
         "sort": "stable"
       },
       "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "S4: a stale derived current_role_tenure_months filter is refused (the requirement's own max would re-derive to 60, not 999)",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "derived": { "fromRequirementIds": ["recent-promotion"] },
+            "field": "current_role_tenure_months",
+            "max": 999,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "recent-promotion",
+            "label": "Promoted into current role within the last 4 years",
+            "rule": { "kind": "role_tenure_months", "min": null, "max": 48 },
+            "allowance": { "min": null, "max": null },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": { "assumptions": [], "answers": [] }
+      },
+      "expectedCode": "invalid_spec"
     }
   ],
   "diffs": [
@@ -1583,7 +1856,13 @@
           "reparameterized": [],
           "reweighted": []
         },
-        "sortChanged": false
+        "sortChanged": false,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     },
     {
@@ -1631,7 +1910,13 @@
           "reparameterized": [],
           "reweighted": []
         },
-        "sortChanged": false
+        "sortChanged": false,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     },
     {
@@ -1679,7 +1964,13 @@
           "reparameterized": [],
           "reweighted": []
         },
-        "sortChanged": false
+        "sortChanged": false,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     },
     {
@@ -1730,14 +2021,24 @@
       },
       "expected": {
         "changedFilterCount": 0,
-        "filters": { "added": [], "changed": [], "removed": [] },
+        "filters": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        },
         "ranking": {
           "added": [],
           "removed": [],
           "reparameterized": [],
           "reweighted": ["signal|company_set"]
         },
-        "sortChanged": false
+        "sortChanged": false,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     },
     {
@@ -1774,14 +2075,24 @@
       },
       "expected": {
         "changedFilterCount": 0,
-        "filters": { "added": [], "changed": [], "removed": [] },
+        "filters": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        },
         "ranking": {
           "added": [],
           "removed": [],
           "reparameterized": [],
           "reweighted": []
         },
-        "sortChanged": true
+        "sortChanged": true,
+        "kindChanged": false,
+        "requirements": {
+          "added": [],
+          "changed": [],
+          "removed": []
+        }
       }
     }
   ]

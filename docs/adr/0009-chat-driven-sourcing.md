@@ -140,8 +140,14 @@ scorer and judgement blend are proven by golden vectors and
 F14 (PRO-264, `docs/plans/sourcing-chat.md`) adds a guarded, owner-confirmed
 local canary (`pnpm local:sourcing:canary`) proving reasoning-item replay
 under `store: false` across a live tool loop and `web_search` beside function
-tools against a real account; as of this ADR, that canary has been reviewed
-in `preview` mode only and has not been executed.
+tools against a real account; as of this ADR, that canary had been reviewed
+in `preview` mode only. It was executed under S7 (PRO-306) on 2026-09-29, and
+its results are recorded in ADR 0010 and `docs/plans/smart-sourcing-search.md`.
+
+The checklist engine built on these rules, and the S7 (PRO-306) extension of the
+canary and the evaluation recorder that measures it, are recorded in
+[ADR 0010](./0010-checklist-sourcing-engine.md). The canary has still not been
+executed.
 
 See [Inngest and Integration Contracts](../INNGEST_AND_INTEGRATION_CONTRACTS.md),
 [Database Architecture](../DATABASE_ARCHITECTURE.md), and

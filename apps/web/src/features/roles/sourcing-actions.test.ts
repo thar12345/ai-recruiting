@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   requestSourcingRunRescore: vi.fn(),
   requireActiveMember: vi.fn(),
   revalidatePath: vi.fn(),
+  saveSourcingChecklistTuning: vi.fn(),
   saveSourcingStrategyEdit: vi.fn(),
   scheduleCommittedOutboxWake: vi.fn(),
   setSourcingStrategyApproval: vi.fn(),
@@ -49,9 +50,12 @@ vi.mock("@/server/a2-outbox-wake", () => ({
 
 import {
   activateRoleForSourcingAction,
+  answerSourcingChatQuestionsAction,
+  findMoreSourcingMatchesAction,
   removeSourcingStrategyFilterAction,
   runSourcingSearchAction,
   requestSourcingRunRescoreAction,
+  saveSourcingChecklistTuningAction,
   sendSourcingMessageAction,
   setSourcingStrategyApprovalAction,
 } from "./sourcing-actions";
@@ -60,6 +64,8 @@ import {
   idleSourcingActionState,
   idleSourcingApprovalActionState,
   idleSourcingChatActionState,
+  idleSourcingChatAnswerActionState,
+  idleSourcingChecklistTuningActionState,
   idleSourcingRunActionState,
   idleSourcingRescoreActionState,
 } from "./sourcing-action-state";
@@ -140,6 +146,7 @@ function loadedWorkspace() {
     }),
     currentVersionId: versionId,
     latestApprovedVersionId: null,
+    latestEstimate: null,
     latestRun: null,
     lockVersion: BigInt(1),
     outcome: "loaded",
@@ -163,6 +170,7 @@ function setUpDatabase() {
       requestSourcingChatTurn: mocks.requestSourcingChatTurn,
       requestSourcingRun: mocks.requestSourcingRun,
       requestSourcingRunRescore: mocks.requestSourcingRunRescore,
+      saveSourcingChecklistTuning: mocks.saveSourcingChecklistTuning,
       saveSourcingStrategyEdit: mocks.saveSourcingStrategyEdit,
       setSourcingStrategyApproval: mocks.setSourcingStrategyApproval,
     }),
@@ -536,6 +544,137 @@ describe("sendSourcingMessageAction", () => {
   });
 });
 
+const questionTurnId = "00000000-0000-4000-8000-000000000706";
+
+function answerQuestionsForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    answers: JSON.stringify([{ optionId: "5-plus", questionId: "team-size" }]),
+    idempotencyKey,
+    questionTurnId,
+    roleId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+describe("answerSourcingChatQuestionsAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("resolves the answers and requests the next turn", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      aiRunId,
+      companyId: "00000000-0000-4000-8000-000000000705",
+      jobId,
+      outboxEventId,
+      outcome: "created",
+      roleId,
+      strategyId: null,
+      turnId,
+      wasReplayed: false,
+    });
+
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm(),
+    );
+
+    expect(result).toEqual({ status: "sent" });
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        answers: [{ optionId: "5-plus", questionId: "team-size" }],
+        idempotencyKey,
+        message: "",
+        questionTurnId,
+        roleId,
+      }),
+    );
+    expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
+      expect.objectContaining({ outboxEventId }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports answers-invalid on malformed JSON", async () => {
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm({ answers: "not json" }),
+    );
+    expect(result).toEqual({ code: "answers-invalid", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports answers-invalid on a shape the schema refuses", async () => {
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm({ answers: JSON.stringify([{ optionId: "x" }]) }),
+    );
+    expect(result).toEqual({ code: "answers-invalid", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("reports invalid-request on an unexpected extra field", async () => {
+    const form = answerQuestionsForm();
+    form.set("extra", "value");
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+  });
+
+  it("reports unavailable when the database throws", async () => {
+    mocks.requestSourcingChatTurn.mockRejectedValue(new Error("boom"));
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm(),
+    );
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+    await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm(),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it.each([
+    ["turn_in_flight", "turn-in-flight"],
+    ["idempotency_conflict", "turn-in-flight"],
+    ["invalid_request", "turn-in-flight"],
+    ["role_brain_not_approved", "role-brain-not-approved"],
+    ["role_locked", "role-locked"],
+    ["role_not_found", "not-found"],
+    ["prompt_unavailable", "unavailable"],
+    ["question_turn_stale", "question-turn-stale"],
+    ["answers_invalid", "answers-invalid"],
+  ] as const)("maps the request outcome %s to %s", async (outcome, code) => {
+    mocks.requestSourcingChatTurn.mockResolvedValue({ outcome });
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm(),
+    );
+    expect(result).toEqual({ code, status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+});
+
 function approveForm(
   overrides: Readonly<Record<string, string>> = {},
 ): FormData {
@@ -697,6 +836,124 @@ function createdRun(
   };
 }
 
+// S4 (PRO-304). A minimal but real checklist spec: `compileSourcingSearch`
+// (never mocked in this file) must accept it so `runSourcingSearchAction`'s
+// own credit-cap re-projection exercises the real compiler and the real
+// `projectSourcingChecklistScan`, not a stand-in.
+const checklistSpec = Object.freeze({
+  // S5a (PRO-303): one definition and one ranking criterion, so
+  // `saveSourcingChecklistTuningAction`'s own "weight"/"definition" tuning
+  // tests have something real on the current version to edit.
+  definitions: Object.freeze([
+    Object.freeze({
+      id: "high-growth",
+      kind: "company_class",
+      name: "High-growth company",
+      predicate: Object.freeze({
+        foundedAfter: null,
+        measured: "while_there",
+        minHeadcountGrowthPctPerYear: 20,
+        minTotalRaisedUsd: 0,
+        notAcquired: false,
+        notPublic: false,
+      }),
+    }),
+  ]),
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  kind: "checklist",
+  notes: Object.freeze({
+    answers: Object.freeze([]),
+    assumptions: Object.freeze([]),
+  }),
+  ranking: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      kind: "signal",
+      max: null,
+      min: null,
+      signal: "promoted_into_current_role",
+      text: null,
+      values: null,
+      weight: "medium",
+    }),
+  ]),
+  requirements: Object.freeze([
+    Object.freeze({
+      allowance: Object.freeze({ max: null, min: null }),
+      id: "worked-at-ramp",
+      label: "Worked at Ramp",
+      origin: "agent",
+      rule: Object.freeze({
+        companyIds: Object.freeze([1]),
+        kind: "employer",
+        quantifier: "any",
+        values: Object.freeze(["Ramp"]),
+      }),
+    }),
+  ]),
+  schemaVersion: 1,
+  sort: "stable",
+});
+
+function estimateFixture(
+  overrides: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  return {
+    companyCreditsMilli: 0,
+    companyFacts: Object.freeze({
+      cached: 0,
+      fetched: 0,
+      needed: 0,
+      unfetched: 0,
+    }),
+    matchCount: 50,
+    nearMissCount: 0,
+    peopleCreditsMilli: 3000,
+    projection: null,
+    requirementPassCounts: Object.freeze([]),
+    sampleSize: 100,
+    scannedCount: 100,
+    totalCount: 18_500,
+    totalCountRelation: null,
+    ...overrides,
+  };
+}
+
+function checklistWorkspace(overrides: Readonly<Record<string, unknown>> = {}) {
+  return Object.freeze({
+    ...loadedWorkspace(),
+    currentVersion: Object.freeze({
+      ...loadedWorkspace().currentVersion,
+      spec: checklistSpec,
+    }),
+    ...overrides,
+  });
+}
+
+function checklistRunForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    idempotencyKey,
+    requestedMatchCount: "200",
+    roleId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
 describe("runSourcingSearchAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -830,6 +1087,96 @@ describe("runSourcingSearchAction", () => {
     );
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
+
+  // S4 (PRO-304). The credit-cap re-projection is checklist-only and reads
+  // `workspace.snapshot.latestEstimate`, never a posted figure.
+  describe("the checklist credit-cap acknowledgement", () => {
+    it("requests the run directly when the re-projection stays under the cap", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({ matchCount: 50, sampleSize: 100 }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "25" }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({ requestedMatchCount: 25 }),
+      );
+    });
+
+    it("proceeds without an estimate to project a cap from at all", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({ latestEstimate: null }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm(),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalled();
+    });
+
+    it("refuses credit-cap-acknowledgement-required when the re-projection exceeds the cap and nothing acknowledged it", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          // matchesPer100 = 2 -> 200 requested matches project 100 pages,
+          // capped at the S2 page cap of 10: 10 * (3,000 + 100) = 31,000
+          // milli-credits, over the 30,000 default cap.
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 100,
+            matchCount: 2,
+            sampleSize: 100,
+          }),
+        }),
+      );
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "200" }),
+      );
+
+      expect(result).toEqual({
+        code: "credit-cap-acknowledgement-required",
+        status: "error",
+      });
+      expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
+    });
+
+    it("proceeds once the acknowledgement is posted", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 100,
+            matchCount: 2,
+            sampleSize: 100,
+          }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({
+          acknowledgeCreditCap: "1",
+          requestedMatchCount: "200",
+        }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({ requestedMatchCount: 200 }),
+      );
+    });
+  });
 });
 
 function rescoreForm(overrides: Readonly<Record<string, string>> = {}) {
@@ -958,6 +1305,473 @@ describe("requestSourcingRunRescoreAction", () => {
     await requestSourcingRunRescoreAction(
       idleSourcingRescoreActionState,
       rescoreForm(),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+});
+
+// S5a (PRO-303). A completed checklist run's lineage summary, shaped exactly
+// like `SourcingWorkspacePortLatestRun` so the real `loadSourcingWorkspace`
+// parses it (never mocked in this file).
+function checklistLatestRun(
+  overrides: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  return {
+    batchSize: 100,
+    companyCreditsUsedMilli: 0,
+    completedAt: new Date("2026-09-20T09:10:00.000Z"),
+    createdAt: new Date("2026-09-20T09:05:00.000Z"),
+    creditCapMilli: 30_000,
+    creditsKnown: true,
+    creditsUsedMilli: 4_500,
+    failureCode: null,
+    findMore: Object.freeze({ available: true, reason: "none" }),
+    hiddenCount: 1,
+    id: runId,
+    lineageKind: null,
+    lineageScanPoolAsOfDate: "2026-09-20",
+    lineageScanVersionId: versionId,
+    matchCount: 50,
+    nearMissCount: 5,
+    netNewCount: 0,
+    notRecheckedCount: null,
+    pageCount: 3,
+    parentRunId: null,
+    poolTotalCount: 400,
+    recheckedCount: null,
+    requestedMatchCount: 50,
+    requirementPassCounts: Object.freeze([]),
+    resultMatchCount: 50,
+    resultNearMissCount: 5,
+    returnedCount: 300,
+    runNumber: 1,
+    scannedCount: 300,
+    status: "completed",
+    stopReason: "target_reached",
+    strategyVersionId: versionId,
+    ...overrides,
+  };
+}
+
+function findMoreForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    idempotencyKey,
+    requestedMatchCount: "50",
+    roleId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+describe("findMoreSourcingMatchesAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("continues the lineage at its own pinned pool date and requested count", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({ latestRun: checklistLatestRun() }),
+    );
+    mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm({ requestedMatchCount: "200" }),
+    );
+
+    expect(result).toEqual({ status: "queued" });
+    expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey,
+        parentRunId: runId,
+        poolAsOfDateUtc: "2026-09-20",
+        requestedMatchCount: 200,
+        roleId,
+        versionId,
+        versionLockVersion: BigInt(1),
+      }),
+    );
+    expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledWith(
+      expect.objectContaining({ outboxEventId: runOutboxEventId }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+  });
+
+  it("refuses continuation-unavailable without a completed run to continue", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({ latestRun: null }),
+    );
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm(),
+    );
+    expect(result).toEqual({
+      code: "continuation-unavailable",
+      status: "error",
+    });
+    expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses continuation-unavailable for a legacy (non-checklist) version", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      Object.freeze({ ...loadedWorkspace(), latestRun: checklistLatestRun() }),
+    );
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm(),
+    );
+    expect(result).toEqual({
+      code: "continuation-unavailable",
+      status: "error",
+    });
+    expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["continuation_unavailable", "continuation-unavailable"],
+    ["pool_changed", "pool-changed"],
+    ["run_active", "run-active"],
+    ["not_approved", "strategy-not-approved"],
+  ] as const)("maps the door outcome %s to %s", async (outcome, code) => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({ latestRun: checklistLatestRun() }),
+    );
+    mocks.requestSourcingRun.mockResolvedValue({ outcome });
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm(),
+    );
+    expect(result).toEqual({ code, status: "error" });
+  });
+
+  it("refuses credit-cap-acknowledgement-required when the re-projection exceeds the cap", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({
+        latestRun: checklistLatestRun(),
+        latestEstimate: estimateFixture({
+          companyCreditsMilli: 100,
+          matchCount: 2,
+          sampleSize: 100,
+        }),
+      }),
+    );
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm({ requestedMatchCount: "200" }),
+    );
+    expect(result).toEqual({
+      code: "credit-cap-acknowledgement-required",
+      status: "error",
+    });
+    expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("proceeds once the acknowledgement is posted", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({
+        latestRun: checklistLatestRun(),
+        latestEstimate: estimateFixture({
+          companyCreditsMilli: 100,
+          matchCount: 2,
+          sampleSize: 100,
+        }),
+      }),
+    );
+    mocks.requestSourcingRun.mockResolvedValue(createdRun());
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm({ acknowledgeCreditCap: "1", requestedMatchCount: "200" }),
+    );
+    expect(result).toEqual({ status: "queued" });
+    expect(mocks.requestSourcingRun).toHaveBeenCalled();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+    await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm(),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it("reports invalid-request on an out-of-range match count", async () => {
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm({ requestedMatchCount: "30" }),
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+});
+
+function tuningAllowanceForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    allowanceMax: "24",
+    allowanceMin: "6",
+    currentVersionId: versionId,
+    idempotencyKey,
+    kind: "allowance",
+    lockVersion: "1",
+    requirementId: "worked-at-ramp",
+    roleId,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+function tuningWeightForm(
+  overrides: Readonly<Record<string, string>> = {},
+): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    criterionKey: "signal|promoted_into_current_role",
+    currentVersionId: versionId,
+    idempotencyKey,
+    kind: "weight",
+    lockVersion: "1",
+    roleId,
+    weight: "high",
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+function savedTuningResult(
+  overrides: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  return {
+    lockVersion: BigInt(2),
+    outcome: "saved",
+    rescoreJobId: null,
+    rescoreRunId: null,
+    strategyId,
+    versionId: "00000000-0000-4000-8000-000000000901",
+    versionNumber: 2,
+    ...overrides,
+  };
+}
+
+describe("saveSourcingChecklistTuningAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("saves an allowance edit and reports no rescore when none was triggered", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningAllowanceForm(),
+    );
+
+    expect(result).toEqual({
+      lockVersion: "2",
+      rescoreTriggered: false,
+      status: "success",
+      versionId: "00000000-0000-4000-8000-000000000901",
+      versionNumber: 2,
+    });
+    // `edit` never crosses the port -- `saveSourcingChecklistTuning` (the
+    // application use case) applies it in pure code first and posts only the
+    // resulting spec, change reason and display text.
+    expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changeReason: "Adjusted allowance: Worked at Ramp",
+        roleId,
+        spec: expect.objectContaining({
+          requirements: [
+            expect.objectContaining({
+              allowance: { max: 24, min: 6 },
+              id: "worked-at-ramp",
+            }),
+          ],
+        }),
+      }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+  });
+
+  it("reports a rescore was triggered when the door returns one", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(
+      savedTuningResult({
+        rescoreJobId: "00000000-0000-4000-8000-000000000902",
+        rescoreRunId: "00000000-0000-4000-8000-000000000903",
+      }),
+    );
+
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningAllowanceForm(),
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({ rescoreTriggered: true, status: "success" }),
+    );
+  });
+
+  it("sends nulls for an empty allowance side", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningAllowanceForm({ allowanceMax: "" }),
+    );
+
+    expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          requirements: [
+            expect.objectContaining({ allowance: { max: null, min: 6 } }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("saves a preference weight edit", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningWeightForm(),
+    );
+
+    expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changeReason: "Set weight: promoted_into_current_role",
+        spec: expect.objectContaining({
+          ranking: [
+            expect.objectContaining({
+              signal: "promoted_into_current_role",
+              weight: "high",
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("saves a definition edit", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    const form = new FormData();
+    for (const [key, value] of Object.entries({
+      currentVersionId: versionId,
+      definitionId: "high-growth",
+      foundedAfter: "",
+      idempotencyKey,
+      kind: "definition",
+      lockVersion: "1",
+      measured: "while_there",
+      minHeadcountGrowthPctPerYear: "25",
+      minTotalRaisedUsdMillions: "10",
+      name: "High-growth company",
+      notAcquired: "false",
+      notPublic: "false",
+      roleId,
+    }))
+      form.set(key, value);
+
+    await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+
+    expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changeReason: "Edited definition: High-growth company",
+        spec: expect.objectContaining({
+          definitions: [
+            expect.objectContaining({
+              id: "high-growth",
+              name: "High-growth company",
+              predicate: {
+                foundedAfter: null,
+                measured: "while_there",
+                minHeadcountGrowthPctPerYear: 25,
+                minTotalRaisedUsd: 10_000_000,
+                notAcquired: false,
+                notPublic: false,
+              },
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("reports invalid-request for an unrecognized kind", async () => {
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningAllowanceForm({ kind: "unknown-kind" }),
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  // Every one of these is a real `SaveSourcingChecklistTuningPortResult`
+  // outcome -- the door's own refusal, reached after `applySourcingChecklist
+  // TuningEdit` already applied the posted edit successfully.
+  it.each([
+    ["run_active", "run-active"],
+    ["role_locked", "role-locked"],
+    ["role_brain_not_approved", "role-brain-not-approved"],
+    ["role_not_found", "not-found"],
+    ["conflict", "conflict"],
+    ["invalid_request", "invalid-request"],
+  ] as const)("maps the door outcome %s to %s", async (outcome, code) => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue({ outcome });
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningAllowanceForm(),
+    );
+    expect(result).toEqual({ code, status: "error" });
+  });
+
+  // `applySourcingChecklistTuningEdit` refuses this before the door is ever
+  // called: the posted requirement id is not on the current version.
+  it("reports not-found for a requirement id no longer on the current version", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningAllowanceForm({ requirementId: "no-longer-there" }),
+    );
+    expect(result).toEqual({ code: "not-found", status: "error" });
+    expect(mocks.saveSourcingChecklistTuning).not.toHaveBeenCalled();
+  });
+
+  it("redirects a forbidden actor", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+    await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningAllowanceForm(),
     );
     expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
   });

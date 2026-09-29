@@ -10,9 +10,15 @@ import type { CompiledSourcingSearch } from "./sourcing-search-compiler.ts";
  * field projection and the wire request shape are the worker adapter's
  * concern, in `apps/workflows/src/lib/sourcing-run-search.ts`, which wraps
  * the real `createCrustProfessionalSearch` port to satisfy this interface.
+ *
+ * S2 (PRO-301): `cursor` is the provider's own opaque page cursor from a
+ * prior page's accepted `nextCursor`, forwarded only when non-null -- page
+ * one omits it. One dispatch per call remains true; paging across several
+ * calls is the caller's (the scan worker's) concern, never this port's.
  */
 export type SourcingRunSearchRequest = Readonly<{
   compiled: CompiledSourcingSearch;
+  cursor?: string | null;
   limit: number;
 }>;
 
@@ -47,6 +53,11 @@ export type SourcingRunSearchOutcome =
       profiles: readonly unknown[];
       metadata: SourcingRunSearchMetadata;
       dispatched: true;
+      /** S2 (PRO-301): null when the provider reported the pool exhausted or
+       * never reported a cursor at all -- `cursorState` distinguishes those. */
+      nextCursor: string | null;
+      cursorState: "more_available" | "provider_exhausted" | "unreported";
+      totalCount: number | null;
     }>
   | Readonly<{
       outcome: "failed";

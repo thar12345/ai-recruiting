@@ -16,6 +16,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -24,13 +33,19 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 
+import { projectSourcingChecklistScan } from "@provena/application";
 import {
+  sourcingChatEstimatePeoplePagePriceMilli,
   sourcingRunBatchSizes,
+  sourcingRunDefaultCreditCapMilli,
+  sourcingRunRequestedMatchCounts,
   type SourcingRunBatchSize,
+  type SourcingRunRequestedMatchCount,
 } from "@provena/contracts";
 
 import {
   activateRoleForSourcingAction,
+  findMoreSourcingMatchesAction,
   runSourcingSearchAction,
   setSourcingStrategyApprovalAction,
 } from "@/features/roles/sourcing-actions";
@@ -44,6 +59,7 @@ import {
 } from "@/features/roles/sourcing-action-state";
 import type {
   SourcingApprovalBlockedReason,
+  SourcingChatEstimateProjectionView,
   SourcingRunBlockedReason,
   SourcingRunSummaryView,
   SourcingUndoBlockedReason,
@@ -146,8 +162,11 @@ function ApprovalFeedback({
 
 const runErrorKeys = {
   conflict: "conflict",
+  "continuation-unavailable": "continuationUnavailable",
+  "credit-cap-acknowledgement-required": "creditCapAcknowledgementRequired",
   "invalid-request": "invalidRequest",
   "not-found": "notFound",
+  "pool-changed": "poolChanged",
   "role-brain-not-approved": "roleBrainNotApproved",
   "role-locked": "roleLocked",
   "run-active": "runActive",
@@ -217,31 +236,172 @@ function runFailureText(t: Translate, failureCode: string | null): string {
   return t("run.failed.unknown");
 }
 
+const stopReasonKeys = {
+  target_reached: "targetReached",
+  pool_exhausted: "poolExhausted",
+  credit_cap: "creditCap",
+  page_cap: "pageCap",
+  failed: "failed",
+} as const;
+
+function stopReasonText(
+  t: Translate,
+  stopReason: SourcingRunSummaryView["stopReason"],
+): string {
+  if (stopReason === null) return "";
+  return t(`run.stopReason.${stopReasonKeys[stopReason]}`);
+}
+
 /**
- * The Run card's own status line: what the newest run is doing or found,
- * independent of the request-feedback alert above. Returns `null` when there
- * has never been a run for this Role, so the caller falls back to the
- * blocked-or-ready reason instead.
+ * S6 (PRO-305, D16). While the evaluation worker is judging, a checklist
+ * scan or rescore that still has code survivors awaiting the AI judge says
+ * so: the match counts already shown include those survivors as provisional
+ * matches and can drop once the verdicts land. Without any awaiting row this
+ * is the same "Scoring candidates…" line every other evaluation reads.
  */
-function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
+function scoringText(t: Translate, run: SourcingRunSummaryView): string {
+  return run.pendingJudgementCount > 0
+    ? t("run.scoringJudgement", { pendingCount: run.pendingJudgementCount })
+    : t("run.scoring");
+}
+
+/**
+ * S5a (PRO-303). A rescore's own status line: it never scans a provider page
+ * (`requestedMatchCount`, `poolTotalCount` and `stopReason` are all null by
+ * the door's own shape check), so it reads its `recheckedCount`/
+ * `notRecheckedCount` and current band totals instead of the paged-scan
+ * copy `runStatusText` otherwise falls back to.
+ */
+function rescoreStatusText(t: Translate, run: SourcingRunSummaryView): string {
   switch (run.status) {
     case "queued":
-      return t("run.queued");
+      return t("run.rescoreQueued");
     case "running":
     case "partially_completed":
-      return t("run.running");
+      return t("run.rescoreRunning", {
+        recheckedCount: run.recheckedCount ?? 0,
+      });
     case "evaluating":
-      return t("run.scoring");
+      return scoringText(t, run);
     case "completed":
-      return t("run.completed", {
-        netNewCount: run.netNewCount,
-        returnedCount: run.returnedCount,
+      return t("run.rescoreCompleted", {
+        hasNotRechecked:
+          run.notRecheckedCount !== null && run.notRecheckedCount > 0
+            ? "true"
+            : "false",
+        matchCount: run.matchCount ?? 0,
+        nearMissCount: run.nearMissCount ?? 0,
+        notRecheckedCount: run.notRecheckedCount ?? 0,
+        recheckedCount: run.recheckedCount ?? 0,
       });
     case "failed":
       return runFailureText(t, run.failureCode);
     case "cancelled":
       return t("run.cancelled");
   }
+}
+
+/**
+ * The Run card's own status line: what the newest run is doing or found,
+ * independent of the request-feedback alert above. Returns `null` when there
+ * has never been a run for this Role, so the caller falls back to the
+ * blocked-or-ready reason instead.
+ *
+ * S2 (PRO-301): a paged (checklist scan) run -- `requestedMatchCount` is
+ * non-null -- reports scan progress and, once settled, its stop reason and
+ * credit spend (or "unknown" when the provider never reported a cost)
+ * instead of the legacy single-request copy.
+ *
+ * S5a (PRO-303): a `rescore` lineage member delegates to `rescoreStatusText`
+ * above -- it is never paged, so the `isPaged` branch below would otherwise
+ * wrongly read it as a legacy single-request run. A `continuation` stays
+ * paged (it always has `requestedMatchCount` and `pageSize`) and keeps the
+ * existing scan copy while running, but a completed one reports what it
+ * actually added rather than repeating the pool/stop-reason framing: a
+ * continuation's own `scannedCount` counts only its newly scanned pages
+ * (carried rows never touch `sourcing_run_pages`), while `matchCount`/
+ * `nearMissCount` are the lineage-wide totals after this continuation, which
+ * already include everything carried forward.
+ */
+function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
+  if (run.lineageKind === "rescore") return rescoreStatusText(t, run);
+  const isPaged = run.requestedMatchCount !== null;
+  switch (run.status) {
+    case "queued":
+      return t("run.queued");
+    case "running":
+    case "partially_completed":
+      if (!isPaged) return t("run.running");
+      return t("run.scanRunning", {
+        hasPool: run.poolTotalCount === null ? "false" : "true",
+        matchCount: run.matchCount ?? 0,
+        poolTotalCount: run.poolTotalCount ?? 0,
+        scannedCount: run.scannedCount ?? 0,
+      });
+    case "evaluating":
+      return scoringText(t, run);
+    case "completed":
+      if (!isPaged) {
+        return t("run.completed", {
+          netNewCount: run.netNewCount,
+          returnedCount: run.returnedCount,
+        });
+      }
+      if (run.lineageKind === "continuation") {
+        return t("run.continuationCompleted", {
+          matchCount: run.matchCount ?? 0,
+          nearMissCount: run.nearMissCount ?? 0,
+          scannedCount: run.scannedCount ?? 0,
+          stopReasonText: stopReasonText(t, run.stopReason),
+        });
+      }
+      return t("run.scanCompleted", {
+        companyCreditsDisplay: (run.companyCreditsUsedMilli / 1000).toFixed(1),
+        creditsDisplay:
+          run.creditsUsedMilli === null
+            ? ""
+            : (
+                (run.creditsUsedMilli + run.companyCreditsUsedMilli) /
+                1000
+              ).toFixed(1),
+        creditsKnown: run.creditsKnown ? "true" : "false",
+        hasCompanyCredits: run.companyCreditsUsedMilli > 0 ? "true" : "false",
+        hasPool: run.poolTotalCount === null ? "false" : "true",
+        matchCount: run.matchCount ?? 0,
+        nearMissCount: run.nearMissCount ?? 0,
+        peopleCreditsDisplay:
+          run.creditsUsedMilli === null
+            ? ""
+            : (run.creditsUsedMilli / 1000).toFixed(1),
+        poolTotalCount: run.poolTotalCount ?? 0,
+        scannedCount: run.scannedCount ?? 0,
+        stopReasonText: stopReasonText(t, run.stopReason),
+      });
+    case "failed":
+      return isPaged && run.scannedCount !== null && run.scannedCount > 0
+        ? t("run.scanFailedPrefix", { scannedCount: run.scannedCount }) +
+            runFailureText(t, run.failureCode)
+        : runFailureText(t, run.failureCode);
+    case "cancelled":
+      return t("run.cancelled");
+  }
+}
+
+const findMoreUnavailableKeys = {
+  no_cursor: "noCursor",
+  not_approved: "notApproved",
+  not_completed: "notCompleted",
+  pool_changed_possible: "poolChangedPossible",
+  pool_exhausted: "poolExhausted",
+} as const;
+
+/** S5a (PRO-303). Why Find N more is not offered on the newest completed
+ * checklist run -- `none` (available) never reaches this. */
+function findMoreUnavailableText(
+  t: Translate,
+  reason: Exclude<SourcingRunSummaryView["findMore"]["reason"], "none">,
+): string {
+  return t(`run.findMore.unavailable.${findMoreUnavailableKeys[reason]}`);
 }
 
 const activationReasonKeys = {
@@ -441,6 +601,69 @@ function runReadyLineText(
 }
 
 /**
+ * S4 (PRO-304). Re-projects the Run card's own estimate for whatever
+ * "Matches to find" count the CPL currently has selected, through the same
+ * pure `projectSourcingChecklistScan` the estimate itself was computed with.
+ * Null when there is no estimate yet, or its sample found zero matches -- a
+ * rate of zero cannot project a page count.
+ */
+function estimateProjectionForCount(
+  estimate: SourcingWorkspaceView["latestEstimate"],
+  requestedMatchCount: number,
+): SourcingChatEstimateProjectionView | null {
+  if (estimate === null) return null;
+  const matchesPer100 =
+    estimate.sampleSize > 0
+      ? (estimate.matchCount * 100) / estimate.sampleSize
+      : 0;
+  return projectSourcingChecklistScan({
+    companyCreditsPerPageMilli: estimate.companyCreditsMilli,
+    matchesPer100,
+    pageCreditsMilli: sourcingChatEstimatePeoplePagePriceMilli,
+    requestedMatchCount,
+  });
+}
+
+/**
+ * "~18,500 in pool · 24% of a 100-person sample passed · about 13 credits for
+ * 50 matches" -- mirrors `sourcing-chat.tsx`'s own estimate line, but its
+ * `projection` is this card's own re-projection for the currently selected
+ * "Matches to find" count rather than the estimate's stored default of 50.
+ */
+function runEstimateText(
+  t: Translate,
+  estimate: NonNullable<SourcingWorkspaceView["latestEstimate"]>,
+  projection: SourcingChatEstimateProjectionView | null,
+): string {
+  const pct =
+    estimate.sampleSize > 0
+      ? Math.round((estimate.matchCount / estimate.sampleSize) * 100)
+      : 0;
+  const parts: string[] = [];
+  if (estimate.totalCount !== null) {
+    parts.push(
+      estimate.totalCountRelation === null
+        ? t("run.estimate.pool", { count: estimate.totalCount })
+        : t("run.estimate.poolAtLeast", { count: estimate.totalCount }),
+    );
+  }
+  parts.push(
+    estimate.matchCount === 0
+      ? t("run.estimate.noMatches", { sampleSize: estimate.sampleSize })
+      : t("run.estimate.matchRate", { pct, sampleSize: estimate.sampleSize }),
+  );
+  if (projection !== null) {
+    parts.push(
+      t("run.estimate.projection", {
+        credits: Math.round(projection.creditsMilli / 1000),
+        matches: projection.requestedMatchCount,
+      }),
+    );
+  }
+  return parts.join(" · ");
+}
+
+/**
  * Approve the current strategy version, or undo an existing approval -- one
  * form, one button whose label and hidden `approved` field invert depending
  * on `view.approval`. A second form below requests one bounded sourcing
@@ -448,6 +671,14 @@ function runReadyLineText(
  * for the same reasons `request_sourcing_run` itself would refuse, and polls
  * the route while `view.runActive` is true so a queued or running search
  * settles without a manual reload.
+ *
+ * S4 (PRO-304). Before submitting, Run re-projects the current estimate for
+ * the selected "Matches to find" count; when that projection exceeds the
+ * fixed credit cap, it opens a confirmation dialog instead of submitting
+ * directly. The dialog's own form duplicates the card's hidden fields plus an
+ * `acknowledgeCreditCap` flag the server itself requires whenever its own
+ * re-projection agrees the cap would be exceeded -- the cap stays at 30
+ * credits regardless of what the CPL confirms.
  */
 export function SourcingControls({
   activation,
@@ -467,12 +698,16 @@ export function SourcingControls({
   const runReasonId = useId();
   const runFeedbackId = useId();
   const batchSizeId = useId();
+  const findMoreFeedbackId = useId();
+  const findMoreSelectId = useId();
   const [state, formAction, isPending] = useActionState(
     setSourcingStrategyApprovalAction,
     idleSourcingApprovalActionState,
   );
 
   const [batchSize, setBatchSize] = useState<SourcingRunBatchSize>(300);
+  const [requestedMatchCount, setRequestedMatchCount] =
+    useState<SourcingRunRequestedMatchCount>(50);
   const [runState, runFormAction, isRunPending] = useActionState(
     (previousState: SourcingRunActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
@@ -480,10 +715,50 @@ export function SourcingControls({
     },
     idleSourcingRunActionState,
   );
+  // S4 (PRO-304). The credit-cap confirmation: Run opens this instead of
+  // submitting directly whenever the re-projected estimate exceeds the cap.
+  const [creditCapDialogOpen, setCreditCapDialogOpen] = useState(false);
+  const runButtonRef = useRef<HTMLButtonElement>(null);
   const roleActive =
     activation.status === "ready" &&
     activation.view.roleStatus === "active" &&
     activation.view.readiness === "active";
+  const runProjection = view.isChecklist
+    ? estimateProjectionForCount(view.latestEstimate, requestedMatchCount)
+    : null;
+  const runExceedsCreditCap =
+    runProjection !== null &&
+    runProjection.creditsMilli > sourcingRunDefaultCreditCapMilli;
+
+  // S5a (PRO-303). Find N more -- a separate form, action state and dialog
+  // from Run's own above, mirroring its match-count selector and credit-cap
+  // confirmation exactly, but posting `findMoreSourcingMatchesAction` against
+  // the Role's own newest completed run instead of starting a fresh one.
+  const [findMoreMatchCount, setFindMoreMatchCount] =
+    useState<SourcingRunRequestedMatchCount>(50);
+  const [findMoreState, findMoreFormAction, isFindMorePending] = useActionState(
+    (previousState: SourcingRunActionState, formData: FormData) => {
+      formData.set("idempotencyKey", crypto.randomUUID());
+      return findMoreSourcingMatchesAction(previousState, formData);
+    },
+    idleSourcingRunActionState,
+  );
+  const [findMoreCreditCapDialogOpen, setFindMoreCreditCapDialogOpen] =
+    useState(false);
+  const findMoreButtonRef = useRef<HTMLButtonElement>(null);
+  const findMoreProjection = view.isChecklist
+    ? estimateProjectionForCount(view.latestEstimate, findMoreMatchCount)
+    : null;
+  const findMoreExceedsCreditCap =
+    findMoreProjection !== null &&
+    findMoreProjection.creditsMilli > sourcingRunDefaultCreditCapMilli;
+  const findMore = view.latestRun?.findMore ?? null;
+  const canFindMore =
+    view.isChecklist &&
+    view.latestRun !== null &&
+    view.latestRun.status === "completed" &&
+    findMore !== null &&
+    findMore.available;
 
   // The request action refreshes the route once it queues the run, but the
   // worker settles it later. Keep polling while it is active and the tab is
@@ -620,7 +895,15 @@ export function SourcingControls({
 
       <form action={runFormAction} aria-busy={isRunPending}>
         <input name="roleId" type="hidden" value={view.roleId} />
-        <input name="batchSize" type="hidden" value={batchSize} />
+        {view.isChecklist ? (
+          <input
+            name="requestedMatchCount"
+            type="hidden"
+            value={requestedMatchCount}
+          />
+        ) : (
+          <input name="batchSize" type="hidden" value={batchSize} />
+        )}
 
         <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -632,29 +915,77 @@ export function SourcingControls({
                   ? runReadyLineText(t, archived, view.runBlockedReason)
                   : runStatusText(t, view.latestRun)}
             </p>
+            {view.isChecklist && view.latestEstimate !== null ? (
+              <p className="type-caption text-muted-foreground">
+                {runEstimateText(t, view.latestEstimate, runProjection)}
+              </p>
+            ) : null}
+            {view.isChecklist &&
+            view.latestEstimate !== null &&
+            view.latestEstimate.companyFacts.needed > 0 &&
+            view.latestEstimate.companyFacts.unfetched > 0 ? (
+              <p className="type-caption text-muted-foreground">
+                {t("run.estimate.companyCoveragePartial", {
+                  fetched:
+                    view.latestEstimate.companyFacts.cached +
+                    view.latestEstimate.companyFacts.fetched,
+                  needed: view.latestEstimate.companyFacts.needed,
+                })}
+              </p>
+            ) : null}
           </div>
           <div className="flex items-center gap-2">
-            <label className="sr-only" htmlFor={batchSizeId}>
-              {t("run.batchSizeLabel")}
-            </label>
-            <Select
-              disabled={isRunPending || view.runActive}
-              onValueChange={(value) =>
-                setBatchSize(Number(value) as SourcingRunBatchSize)
-              }
-              value={String(batchSize)}
-            >
-              <SelectTrigger id={batchSizeId} size="sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {sourcingRunBatchSizes.map((size) => (
-                  <SelectItem key={size} value={String(size)}>
-                    {size}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {view.isChecklist ? (
+              <>
+                <label className="sr-only" htmlFor={batchSizeId}>
+                  {t("run.matchesToFindLabel")}
+                </label>
+                <Select
+                  disabled={isRunPending || view.runActive}
+                  onValueChange={(value) =>
+                    setRequestedMatchCount(
+                      Number(value) as SourcingRunRequestedMatchCount,
+                    )
+                  }
+                  value={String(requestedMatchCount)}
+                >
+                  <SelectTrigger id={batchSizeId} size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sourcingRunRequestedMatchCounts.map((count) => (
+                      <SelectItem key={count} value={String(count)}>
+                        {count}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            ) : (
+              <>
+                <label className="sr-only" htmlFor={batchSizeId}>
+                  {t("run.batchSizeLabel")}
+                </label>
+                <Select
+                  disabled={isRunPending || view.runActive}
+                  onValueChange={(value) =>
+                    setBatchSize(Number(value) as SourcingRunBatchSize)
+                  }
+                  value={String(batchSize)}
+                >
+                  <SelectTrigger id={batchSizeId} size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sourcingRunBatchSizes.map((size) => (
+                      <SelectItem key={size} value={String(size)}>
+                        {size}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
             <Button
               aria-describedby={runReasonId}
               disabled={
@@ -664,6 +995,17 @@ export function SourcingControls({
                 !roleActive ||
                 view.runBlockedReason !== null
               }
+              onClick={(event) => {
+                // S4 (PRO-304). The projection this click checks is the same
+                // one just rendered above; opening the dialog instead of
+                // submitting keeps the acknowledgement an explicit,
+                // reviewable confirmation rather than a silent retry.
+                if (runExceedsCreditCap) {
+                  event.preventDefault();
+                  setCreditCapDialogOpen(true);
+                }
+              }}
+              ref={runButtonRef}
               type="submit"
             >
               <PlayIcon aria-hidden="true" data-icon="inline-start" />
@@ -674,6 +1016,207 @@ export function SourcingControls({
       </form>
 
       <RunRequestFeedback id={runFeedbackId} state={runState} t={t} />
+
+      {/* S5a (PRO-303). Find N more: shown once the Role's newest checklist
+          run has completed, offering the selector and button only when its
+          own findMore hint says it is actually available and otherwise
+          naming why not (pool changed, pool exhausted, or approve first),
+          following the Run form's own selector-plus-button-plus-dialog shape
+          exactly. */}
+      {view.isChecklist &&
+      view.latestRun !== null &&
+      view.latestRun.status === "completed" &&
+      findMore !== null ? (
+        <>
+          <Separator />
+          <form action={findMoreFormAction} aria-busy={isFindMorePending}>
+            <input name="roleId" type="hidden" value={view.roleId} />
+            <input
+              name="requestedMatchCount"
+              type="hidden"
+              value={findMoreMatchCount}
+            />
+            <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <h2 className="type-card-title">{t("run.findMore.title")}</h2>
+                <p className="type-caption text-muted-foreground">
+                  {canFindMore || findMore.reason === "none"
+                    ? " "
+                    : findMoreUnavailableText(t, findMore.reason)}
+                </p>
+              </div>
+              {canFindMore ? (
+                <div className="flex items-center gap-2">
+                  <label className="sr-only" htmlFor={findMoreSelectId}>
+                    {t("run.findMore.matchesToFindLabel")}
+                  </label>
+                  <Select
+                    disabled={isFindMorePending || view.runActive}
+                    onValueChange={(value) =>
+                      setFindMoreMatchCount(
+                        Number(value) as SourcingRunRequestedMatchCount,
+                      )
+                    }
+                    value={String(findMoreMatchCount)}
+                  >
+                    <SelectTrigger id={findMoreSelectId} size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {sourcingRunRequestedMatchCounts.map((count) => (
+                        <SelectItem key={count} value={String(count)}>
+                          {count}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    disabled={isFindMorePending || view.runActive || archived}
+                    onClick={(event) => {
+                      if (findMoreExceedsCreditCap) {
+                        event.preventDefault();
+                        setFindMoreCreditCapDialogOpen(true);
+                      }
+                    }}
+                    ref={findMoreButtonRef}
+                    type="submit"
+                  >
+                    <PlayIcon aria-hidden="true" data-icon="inline-start" />
+                    {t("run.findMore.action")}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </form>
+          <RunRequestFeedback
+            id={findMoreFeedbackId}
+            state={findMoreState}
+            t={t}
+          />
+        </>
+      ) : null}
+
+      <Dialog
+        onOpenChange={setFindMoreCreditCapDialogOpen}
+        open={findMoreCreditCapDialogOpen}
+      >
+        <DialogContent
+          closeDisabled={isFindMorePending}
+          closeLabel={t("run.creditCapDialog.cancel")}
+          finalFocus={findMoreButtonRef}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("run.creditCapDialog.title")}</DialogTitle>
+            <DialogDescription>
+              {findMoreProjection === null
+                ? null
+                : t("run.creditCapDialog.description", {
+                    cap: Math.round(sourcingRunDefaultCreditCapMilli / 1000),
+                    credits: Math.round(findMoreProjection.creditsMilli / 1000),
+                    matches: findMoreProjection.requestedMatchCount,
+                  })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button
+                  disabled={isFindMorePending}
+                  type="button"
+                  variant="outline"
+                />
+              }
+            >
+              {t("run.creditCapDialog.cancel")}
+            </DialogClose>
+            <form
+              action={(formData) => {
+                setFindMoreCreditCapDialogOpen(false);
+                findMoreFormAction(formData);
+              }}
+              className="contents"
+            >
+              <input name="roleId" type="hidden" value={view.roleId} />
+              <input
+                name="requestedMatchCount"
+                type="hidden"
+                value={findMoreMatchCount}
+              />
+              <input name="acknowledgeCreditCap" type="hidden" value="1" />
+              <Button disabled={isFindMorePending} type="submit">
+                {isFindMorePending
+                  ? t("run.creditCapDialog.confirmPending")
+                  : t("run.creditCapDialog.confirm")}
+              </Button>
+            </form>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog onOpenChange={setCreditCapDialogOpen} open={creditCapDialogOpen}>
+        <DialogContent
+          closeDisabled={isRunPending}
+          closeLabel={t("run.creditCapDialog.cancel")}
+          finalFocus={runButtonRef}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("run.creditCapDialog.title")}</DialogTitle>
+            <DialogDescription>
+              {runProjection === null
+                ? null
+                : t("run.creditCapDialog.description", {
+                    cap: Math.round(sourcingRunDefaultCreditCapMilli / 1000),
+                    credits: Math.round(runProjection.creditsMilli / 1000),
+                    matches: runProjection.requestedMatchCount,
+                  })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button
+                  disabled={isRunPending}
+                  type="button"
+                  variant="outline"
+                />
+              }
+            >
+              {t("run.creditCapDialog.cancel")}
+            </DialogClose>
+            {/*
+              A separate form, mirroring `RetickReviewDialog`'s own footer:
+              this dialog is rendered outside the card's `<form>` through a
+              portal, so it cannot submit that form by containment and posts
+              an identical copy of its hidden fields plus the acknowledgement
+              instead.
+            */}
+            <form
+              action={(formData) => {
+                setCreditCapDialogOpen(false);
+                runFormAction(formData);
+              }}
+              className="contents"
+            >
+              <input name="roleId" type="hidden" value={view.roleId} />
+              {view.isChecklist ? (
+                <input
+                  name="requestedMatchCount"
+                  type="hidden"
+                  value={requestedMatchCount}
+                />
+              ) : (
+                <input name="batchSize" type="hidden" value={batchSize} />
+              )}
+              <input name="acknowledgeCreditCap" type="hidden" value="1" />
+              <Button disabled={isRunPending} type="submit">
+                {isRunPending
+                  ? t("run.creditCapDialog.confirmPending")
+                  : t("run.creditCapDialog.confirm")}
+              </Button>
+            </form>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

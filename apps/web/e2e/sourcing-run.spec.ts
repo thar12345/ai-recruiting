@@ -859,7 +859,8 @@ test.describe("the Sourcing tab's Run", () => {
       dispatcherFunctionId: "dispatch-outbox-v1",
       forbiddenNetworkAttempts: 0,
       jobId: queuedRun.jobId,
-      profileSchemaVersions: [3],
+      // S1 (PRO-300) bumped the persisted normalizer schema version 3 -> 4.
+      profileSchemaVersions: [4],
       returnedCount: 55,
       runId: queuedRun.runId,
       searchCalls: 1,

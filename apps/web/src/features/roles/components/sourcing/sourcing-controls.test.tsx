@@ -24,6 +24,13 @@ const runSourcingSearchAction = vi.fn<
   ) => Promise<SourcingRunActionState>
 >(async () => ({ status: "idle" }));
 
+const findMoreSourcingMatchesAction = vi.fn<
+  (
+    previous: SourcingRunActionState,
+    formData: FormData,
+  ) => Promise<SourcingRunActionState>
+>(async () => ({ status: "idle" }));
+
 const activateRoleForSourcingAction = vi.fn<
   (
     previous: SourcingActivationActionState,
@@ -42,6 +49,10 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
     previous: SourcingRunActionState,
     formData: FormData,
   ) => runSourcingSearchAction(previous, formData),
+  findMoreSourcingMatchesAction: (
+    previous: SourcingRunActionState,
+    formData: FormData,
+  ) => findMoreSourcingMatchesAction(previous, formData),
   setSourcingStrategyApprovalAction: (
     previous: SourcingApprovalActionState,
     formData: FormData,
@@ -61,10 +72,14 @@ const baseView: SourcingWorkspaceView = Object.freeze({
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,
+  checklistDefinitions: Object.freeze([]),
+  checklistRequirements: Object.freeze([]),
   currentVersionId: versionId,
   filterGroups: Object.freeze([]),
   hasActiveTurn: false,
   hasStrategy: true,
+  isChecklist: false,
+  latestEstimate: null,
   latestRun: null,
   lockVersion: "1",
   ranking: Object.freeze([]),
@@ -566,6 +581,33 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: null,
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            pendingJudgementCount: 0,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 0,
             returnedCount: 0,
             runNumber: 1,
@@ -592,6 +634,33 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: null,
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            pendingJudgementCount: 0,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 12,
             returnedCount: 40,
             runNumber: 1,
@@ -619,6 +688,33 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: "provider_timeout",
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            pendingJudgementCount: 0,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 0,
             returnedCount: 0,
             runNumber: 1,
@@ -646,6 +742,33 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-23T09:05:00.000Z",
             failureCode: "sourcing_scoring_incomplete",
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            pendingJudgementCount: 0,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 2,
             returnedCount: 2,
             runNumber: 1,
@@ -674,6 +797,33 @@ describe("SourcingControls Run", () => {
             createdAt: "2026-09-18T09:05:00.000Z",
             failureCode: "an_unrecognised_code",
             id: "44444444-4444-4444-8444-444444444444",
+            companyCreditsUsedMilli: 0,
+            creditCapMilli: null,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            hiddenCount: null,
+            pendingJudgementCount: 0,
+            matchCount: null,
+            nearMissCount: null,
+            pageCount: 0,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
+            poolTotalCount: null,
+            requestedMatchCount: null,
+            requirementPassCounts: [],
+            scannedCount: null,
+            stopReason: null,
+            strategyVersionId: "66666666-6666-4666-8666-666666666666",
             netNewCount: 0,
             returnedCount: 0,
             runNumber: 1,
@@ -685,5 +835,607 @@ describe("SourcingControls Run", () => {
     expect(
       screen.getByText("The search could not finish."),
     ).toBeInTheDocument();
+  });
+
+  it("posts requestedMatchCount instead of batchSize for a checklist version", async () => {
+    runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{ ...approvedView, isChecklist: true }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
+    const [, formData] = runSourcingSearchAction.mock.calls[0]!;
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("requestedMatchCount")).toBe("50");
+    expect(formData.get("batchSize")).toBeNull();
+  });
+
+  it("shows scan progress for a running checklist scan", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: null,
+            createdAt: "2026-09-26T09:05:00.000Z",
+            companyCreditsUsedMilli: 0,
+            creditCapMilli: 30000,
+            creditsKnown: true,
+            creditsUsedMilli: 1500,
+            failureCode: null,
+            hiddenCount: 1,
+            pendingJudgementCount: 0,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 3,
+            nearMissCount: 1,
+            netNewCount: 0,
+            pageCount: 2,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
+            poolTotalCount: 250,
+            requestedMatchCount: 50,
+            requirementPassCounts: [],
+            returnedCount: 0,
+            runNumber: 1,
+            scannedCount: 150,
+            status: "running" as const,
+            stopReason: null,
+            strategyVersionId: versionId,
+          }),
+          runActive: true,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Scanning… scanned 150 of 250 · 3 matches"),
+    ).toBeInTheDocument();
+  });
+
+  it("reports a completed checklist scan's counts, credits and stop reason", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: "2026-09-26T09:10:00.000Z",
+            createdAt: "2026-09-26T09:05:00.000Z",
+            companyCreditsUsedMilli: 0,
+            creditCapMilli: 30000,
+            creditsKnown: true,
+            creditsUsedMilli: 4500,
+            failureCode: null,
+            hiddenCount: 2,
+            pendingJudgementCount: 0,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 50,
+            nearMissCount: 10,
+            netNewCount: 0,
+            pageCount: 3,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
+            poolTotalCount: 300,
+            requestedMatchCount: 50,
+            requirementPassCounts: [],
+            returnedCount: 300,
+            runNumber: 1,
+            scannedCount: 300,
+            status: "completed" as const,
+            stopReason: "target_reached" as const,
+            strategyVersionId: versionId,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scanned 300 of 300 · 50 matches, 10 near misses · 4.5 credits · stopped: reached the requested match count",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("splits credits into people and company spend once a company-facts definition has been priced (PRO-302 S3)", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: "2026-09-26T09:10:00.000Z",
+            createdAt: "2026-09-26T09:05:00.000Z",
+            companyCreditsUsedMilli: 1500,
+            creditCapMilli: 30000,
+            creditsKnown: true,
+            creditsUsedMilli: 4500,
+            failureCode: null,
+            hiddenCount: 2,
+            pendingJudgementCount: 0,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 50,
+            nearMissCount: 10,
+            netNewCount: 0,
+            pageCount: 3,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
+            poolTotalCount: 300,
+            requestedMatchCount: 50,
+            requirementPassCounts: [],
+            returnedCount: 300,
+            runNumber: 1,
+            scannedCount: 300,
+            status: "completed" as const,
+            stopReason: "target_reached" as const,
+            strategyVersionId: versionId,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scanned 300 of 300 · 50 matches, 10 near misses · 6.0 credits (4.5 people + 1.5 company) · stopped: reached the requested match count",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names an unknown credit spend rather than a fabricated zero", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: Object.freeze({
+            batchSize: 100,
+            completedAt: "2026-09-26T09:10:00.000Z",
+            createdAt: "2026-09-26T09:05:00.000Z",
+            companyCreditsUsedMilli: 0,
+            creditCapMilli: 30000,
+            creditsKnown: false,
+            creditsUsedMilli: null,
+            failureCode: null,
+            hiddenCount: 0,
+            pendingJudgementCount: 0,
+            id: "44444444-4444-4444-8444-444444444444",
+            matchCount: 5,
+            nearMissCount: 0,
+            netNewCount: 0,
+            pageCount: 1,
+            lineageKind: null,
+            parentRunId: null,
+            lineageScanPoolAsOfDate: null,
+            lineageScanVersionId: "22222222-2222-4222-8222-222222222222",
+            resultMatchCount: 0,
+            resultNearMissCount: 0,
+            recheckedCount: null,
+            notRecheckedCount: null,
+            findMore: Object.freeze({
+              available: false,
+              reason: "not_completed" as const,
+            }),
+            poolTotalCount: null,
+            requestedMatchCount: 50,
+            requirementPassCounts: [],
+            returnedCount: 100,
+            runNumber: 1,
+            scannedCount: 100,
+            status: "completed" as const,
+            stopReason: "pool_exhausted" as const,
+            strategyVersionId: versionId,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scanned 100 · 5 matches, 0 near misses · credits unknown · stopped: the provider's pool was exhausted",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  // S4 (PRO-304). matchCount 2 / sampleSize 100 -> a 2% rate; projected for
+  // the default 50 "Matches to find": pages = ceil(50 / 2) = 25, capped at
+  // the S2 page cap of 10 -> creditsMilli = 10 * (3,000 + 100) = 31,000
+  // (31 credits), over the fixed 30-credit cap.
+  const overCapEstimate = Object.freeze({
+    companyCreditsMilli: 100,
+    companyFacts: Object.freeze({
+      cached: 0,
+      fetched: 0,
+      needed: 0,
+      unfetched: 0,
+    }),
+    matchCount: 2,
+    nearMissCount: 1,
+    peopleCreditsMilli: 3000,
+    projection: null,
+    requirementPassCounts: Object.freeze([]),
+    sampleSize: 100,
+    scannedCount: 100,
+    totalCount: 18_500,
+    totalCountRelation: null,
+  });
+
+  // matchCount 50 / sampleSize 100 -> a 50% rate; projected for 50 matches:
+  // pages = ceil(50 / 50) = 1 -> creditsMilli = 1 * 3,000, comfortably under
+  // the cap.
+  const underCapEstimate = Object.freeze({
+    ...overCapEstimate,
+    companyCreditsMilli: 0,
+    matchCount: 50,
+    nearMissCount: 20,
+  });
+
+  it("shows the Run card's own estimate line, re-projected for the selected count", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestEstimate: underCapEstimate,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "~18,500 in pool · 50% of a 100-person sample passed · about 3 credits for 50 matches",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the credit-cap confirmation instead of submitting when the projection exceeds the cap", async () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestEstimate: overCapEstimate,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(runSourcingSearchAction).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("This search may hit the credit cap"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Based on the last estimate, finding 50 matches would use about 31 credits — more than the 30-credit cap. The search will likely stop early once it reaches the cap.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run anyway" }));
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
+    const [, formData] = runSourcingSearchAction.mock.calls[0]!;
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("requestedMatchCount")).toBe("50");
+    expect(formData.get("acknowledgeCreditCap")).toBe("1");
+  });
+
+  it("closes the credit-cap confirmation and returns focus on Cancel", async () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestEstimate: overCapEstimate,
+        }}
+      />,
+    );
+    const runButton = screen.getByRole("button", { name: "Run" });
+    fireEvent.click(runButton);
+    expect(
+      screen.getByText("This search may hit the credit cap"),
+    ).toBeInTheDocument();
+
+    // The dialog's icon close button also carries the "Cancel" accessible
+    // name (`closeLabel`); the visible text button is the footer's own.
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0]!);
+    expect(
+      screen.queryByText("This search may hit the credit cap"),
+    ).not.toBeInTheDocument();
+    expect(runSourcingSearchAction).not.toHaveBeenCalled();
+    await waitFor(() => expect(runButton).toHaveFocus());
+  });
+
+  it("submits directly, without the confirmation, when the projection stays under the cap", async () => {
+    runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestEstimate: underCapEstimate,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(
+      screen.queryByText("This search may hit the credit cap"),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
+    const [, formData] = runSourcingSearchAction.mock.calls[0]!;
+    expect(formData.get("acknowledgeCreditCap")).toBeNull();
+  });
+});
+
+// S5a (PRO-303). A completed checklist run's full lineage summary, shaped
+// exactly like `SourcingRunSummaryView`.
+function checklistCompletedLatestRun(
+  overrides: Readonly<Record<string, unknown>> = {},
+) {
+  return Object.freeze({
+    batchSize: 100,
+    completedAt: "2026-09-20T09:10:00.000Z",
+    createdAt: "2026-09-20T09:05:00.000Z",
+    companyCreditsUsedMilli: 0,
+    creditCapMilli: 30000,
+    creditsKnown: true,
+    creditsUsedMilli: 4500,
+    failureCode: null,
+    findMore: Object.freeze({ available: true, reason: "none" as const }),
+    hiddenCount: 1,
+    pendingJudgementCount: 0,
+    id: "44444444-4444-4444-8444-444444444444",
+    lineageKind: null,
+    lineageScanPoolAsOfDate: "2026-09-20",
+    lineageScanVersionId: versionId,
+    matchCount: 50,
+    nearMissCount: 5,
+    netNewCount: 0,
+    notRecheckedCount: null,
+    pageCount: 3,
+    parentRunId: null,
+    poolTotalCount: 400,
+    recheckedCount: null,
+    requestedMatchCount: 50,
+    requirementPassCounts: [],
+    resultMatchCount: 50,
+    resultNearMissCount: 5,
+    returnedCount: 300,
+    runNumber: 1,
+    scannedCount: 300,
+    status: "completed" as const,
+    stopReason: "target_reached" as const,
+    strategyVersionId: versionId,
+    ...overrides,
+  });
+}
+
+describe("SourcingControls Find N more (S5a, PRO-303)", () => {
+  it("offers the selector and button once findMore is available", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun(),
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Find more" }),
+    ).toBeInTheDocument();
+  });
+
+  it("posts the roleId and the selected match count when Find more is clicked", async () => {
+    findMoreSourcingMatchesAction.mockResolvedValueOnce({ status: "idle" });
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun(),
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Find more" }));
+    await waitFor(() =>
+      expect(findMoreSourcingMatchesAction).toHaveBeenCalledOnce(),
+    );
+    const [, formData] = findMoreSourcingMatchesAction.mock.calls[0]!;
+    expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("requestedMatchCount")).toBe("50");
+    expect(formData.get("idempotencyKey")).toEqual(expect.any(String));
+  });
+
+  it("names why Find more is unavailable instead of offering the control", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            findMore: Object.freeze({
+              available: false,
+              reason: "pool_changed_possible" as const,
+            }),
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Find more" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The strategy has changed since this search ran. Run a new search to use the current pool.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the rescore status line for a rescore lineage member", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            lineageKind: "rescore" as const,
+            matchCount: 74,
+            nearMissCount: 10,
+            notRecheckedCount: 3,
+            recheckedCount: 420,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Re-checked 420 people: 74 still match, 10 near-misses · 0 credits · 3 not re-checked (redacted)",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the continuation status line for a completed continuation", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            lineageKind: "continuation" as const,
+            matchCount: 80,
+            nearMissCount: 12,
+            scannedCount: 150,
+            stopReason: "target_reached" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Found 150 more people scanned · 80 matches and 12 near-misses in all · stopped: reached the requested match count",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("SourcingControls judgement scoring (S6, PRO-305)", () => {
+  it("reads plain scoring for an evaluating checklist run with nothing awaiting the judge", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            pendingJudgementCount: 0,
+            status: "evaluating" as const,
+          }),
+        }}
+      />,
+    );
+    expect(screen.getByText("Scoring candidates…")).toBeInTheDocument();
+  });
+
+  it("names how many survivors the AI is still checking and that counts are provisional", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            pendingJudgementCount: 12,
+            status: "evaluating" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scoring candidates… 12 still being checked by AI. Match counts are provisional and can drop.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("reads scoring, not re-checking, for a rescore that reached the judge", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun({
+            lineageKind: "rescore" as const,
+            pendingJudgementCount: 3,
+            recheckedCount: 40,
+            status: "evaluating" as const,
+          }),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Scoring candidates… 3 still being checked by AI. Match counts are provisional and can drop.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Re-checking/u)).toBeNull();
   });
 });

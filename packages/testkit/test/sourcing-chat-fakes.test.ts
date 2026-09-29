@@ -5,12 +5,14 @@ import { sourcingSearchSpecSchema } from "@provena/contracts";
 import { FakeSourcingChatAgent } from "../src/index.js";
 
 const request = Object.freeze({
+  answers: null,
   baseSpec: null,
   companyName: "Warp",
   memberMessage: "Find founding account executives",
   model: "synthetic-model",
   outputSchema: {},
   promptTemplate: "synthetic prompt",
+  reasoningEffort: null,
   recentTurns: Object.freeze([]),
   roleTitle: "Staff Platform Engineer",
   schemaVersion: 2,

@@ -118,6 +118,7 @@ function workflow(
     db,
     agent,
     {
+      companyFacts: null,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       preview: unavailableSourcingPeoplePreview,
@@ -181,6 +182,9 @@ describe("respond-sourcing-chat-v1", () => {
       claimToken: ids.claim,
       errorCode: "sourcing_chat_output_invalid",
       errorDetail: {
+        // S7 (PRO-306): a spec that does not claim to be a checklist is
+        // judged by the legacy branch, so its own issue is named rather than
+        // one `invalid_union` at the root.
         issues: [{ code: "invalid_value", path: "sort" }],
         reason: "spec_schema_invalid",
       },
@@ -205,6 +209,7 @@ describe("respond-sourcing-chat-v1", () => {
       error_code: "sourcing_chat_output_invalid",
       job_id: ids.job,
       reason: "spec_schema_invalid",
+      repair_rounds: 0,
       tool_call_count: 0,
       turn_id: ids.turn,
     });
@@ -237,6 +242,7 @@ describe("respond-sourcing-chat-v1", () => {
       error_code: "provider_credits_exhausted",
       job_id: ids.job,
       reason: null,
+      repair_rounds: 0,
       tool_call_count: 0,
       turn_id: ids.turn,
     });

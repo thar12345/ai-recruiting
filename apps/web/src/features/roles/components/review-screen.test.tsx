@@ -583,6 +583,29 @@ describe("candidate approval controls", () => {
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
 
+  // S5a (PRO-303): approve/reject/skip_reviewed_candidate refuse
+  // `run_superseded` once the run has a completed child in its lineage; the
+  // card names that distinctly rather than the generic "unavailable" copy
+  // and links back to Sourcing, where the now-superseded run no longer
+  // appears on the unfinished-review list.
+  it("names a superseded run distinctly and links to Sourcing", async () => {
+    approveAction.mockResolvedValueOnce({
+      status: "error",
+      code: "superseded",
+    });
+    renderWithIntl(review());
+    await clickApprove();
+    expect(screen.getByText("This run has newer results")).toBeVisible();
+    expect(
+      screen.getByRole("link", {
+        name: "Go to Sourcing to review the newest run.",
+      }),
+    ).toHaveAttribute(
+      "href",
+      "/roles/77777777-7777-4777-8777-777777777777/sourcing",
+    );
+  });
+
   it("retries an uncertain response with the same key and exact evidence without claiming nothing was saved", async () => {
     renderWithIntl(review());
     await clickApprove();

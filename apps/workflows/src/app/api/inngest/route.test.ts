@@ -192,7 +192,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 52,
+      function_count: 57,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -366,6 +366,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-execute-provider-command-v1-failure", 1],
         ["provena-workflows-execute-sourcing-run-v1", 1],
         ["provena-workflows-execute-sourcing-run-v1-failure", 1],
+        ["provena-workflows-execute-sourcing-scan-v1", 1],
+        ["provena-workflows-execute-sourcing-scan-v1-failure", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
         ["provena-workflows-generate-message-draft-v1", 1],
@@ -389,9 +391,12 @@ describe("Inngest serve route", () => {
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
         ["provena-workflows-recover-scoped-sending-stops-v1", 1],
+        ["provena-workflows-redact-filtered-profile-snapshots-v1", 1],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
+        ["provena-workflows-rescore-sourcing-run-v1", 1],
+        ["provena-workflows-rescore-sourcing-run-v1-failure", 1],
         ["provena-workflows-respond-sourcing-chat-v1", 1],
         ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
         ["provena-workflows-send-triage-reply-v1", 1],

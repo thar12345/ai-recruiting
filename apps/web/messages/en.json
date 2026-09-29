@@ -623,6 +623,7 @@
             "lookingUpGeneric": "Looking something up…",
             "exploringValues": "Checking what the data calls this…",
             "findingCompanies": "Finding companies that fit…",
+            "estimating": "Estimating pool size and cost…",
             "previewingPeople": "Checking who matches…"
           },
           "preview": {
@@ -631,6 +632,21 @@
             "matchCountAtLeast": "At least {count} people match.",
             "noCurrentRole": "Not available",
             "linkedinLink": "LinkedIn profile for {name}"
+          },
+          "estimate": {
+            "pool": "~{count, number} in pool",
+            "poolAtLeast": "at least {count, number} in pool",
+            "matchRate": "{pct, number}% of a {sampleSize, number}-person sample pass",
+            "noMatches": "no matches in a {sampleSize, number}-person sample",
+            "projection": "about {credits, number} credits for {matches, number} matches",
+            "companyCoveragePartial": "Company data available for {fetched, number} of {needed, number} companies"
+          },
+          "questions": {
+            "formLabel": "Answer the sourcing agent's questions",
+            "submit": "Answer",
+            "submitting": "Answering…",
+            "yourAnswer": "You answered: {label}",
+            "superseded": "A newer message was sent, so this question can no longer be answered."
           },
           "webSources": {
             "label": "Sources",
@@ -656,6 +672,16 @@
             "roleLocked": "This Role is archived, so chat is unavailable.",
             "turnInFlight": "A message is already being answered.",
             "unavailable": "The message could not be sent. Try again."
+          },
+          "answerError": {
+            "invalidRequest": "That answer couldn't be sent.",
+            "notFound": "This Role could no longer be found.",
+            "questionTurnStale": "This question is no longer current. Send a new message instead.",
+            "answersInvalid": "That answer couldn't be understood.",
+            "roleBrainNotApproved": "The Role Brain must be approved before you can chat.",
+            "roleLocked": "This Role is archived, so chat is unavailable.",
+            "turnInFlight": "A message is already being answered.",
+            "unavailable": "The answer could not be sent. Try again."
           }
         },
         "strategy": {
@@ -742,7 +768,11 @@
             "tenure_stability": "Stays at companies",
             "experience_fit": "Experience fits",
             "school_set": "Attended one of these schools",
-            "job_change_recency": "Changed jobs recently"
+            "job_change_recency": "Changed jobs recently",
+            "promoted_into_current_role": "Promoted into current role",
+            "named_company_experience": "Experience at a named company",
+            "employer_growth": "Employer growth",
+            "current_company_tenure_sweet_spot": "Current company tenure"
           },
           "rankingListLabel": "Ranking criteria",
           "rankingEmpty": "No ranking criteria yet.",
@@ -765,6 +795,116 @@
           "versionMetaFromChat": "Version {number, number} · from your message",
           "notEditableArchived": "This Role is archived, so its strategy cannot be edited.",
           "notEditableBrainNotApproved": "The Role Brain must be approved before the strategy can be edited."
+        },
+        "checklist": {
+          "title": "Checklist",
+          "sections": {
+            "pool": "Search pool",
+            "poolDescription": "Who the search returns.",
+            "requirements": "Requirements",
+            "requirementsDescription": "What a candidate must satisfy, checked after the search.",
+            "preferences": "Preferences",
+            "preferencesDescription": "How the returned people are ordered, most important first."
+          },
+          "requirementsEmpty": "No requirements yet.",
+          "preferencesEmpty": "No preferences yet.",
+          "origin": {
+            "assumed": "Assumed",
+            "chosen": "You chose",
+            "safeNarrowing": "Safe narrowing"
+          },
+          "narrowing": {
+            "after": "Current role started after {date}",
+            "before": "Current role started before {date}",
+            "between": "Current role started after {after} and before {before}"
+          },
+          "removeRequirement": "Remove requirement: {label}",
+          "removingRequirement": "Removing {label}…",
+          "removePreference": "Remove preference: {label}",
+          "removingPreference": "Removing {label}…",
+          "allowance": {
+            "symmetric": "±{months, number} mo",
+            "asymmetric": "-{min, number}/+{max, number} mo",
+            "minOnly": "-{min, number} mo",
+            "maxOnly": "+{max, number} mo",
+            "points": "±{points, number} pts"
+          },
+          "rule": {
+            "groupNot": "not ({rule})",
+            "groupAnd": " and ",
+            "groupOr": " or ",
+            "employerAny": "worked at {values}",
+            "employerCurrent": "currently works at {values}",
+            "employerPast": "previously worked at {values}",
+            "employerDefinitionAny": "any employer meets \"{name}\"",
+            "employerDefinitionCurrent": "current employer meets \"{name}\"",
+            "employerDefinitionPast": "a past employer meets \"{name}\"",
+            "roleTenureBoth": "{min, number}–{max, number} months in the current role",
+            "roleTenureMin": "at least {min, number} months in the current role",
+            "roleTenureMax": "at most {max, number} months in the current role",
+            "companyTenureBoth": "{min, number}–{max, number} months at the current company",
+            "companyTenureMin": "at least {min, number} months at the current company",
+            "companyTenureMax": "at most {max, number} months at the current company",
+            "yearsOfExperienceBoth": "{min, number}–{max, number} years of experience",
+            "yearsOfExperienceMin": "at least {min, number} years of experience",
+            "yearsOfExperienceMax": "at most {max, number} years of experience",
+            "promotionCountBoth": "{min, number}–{max, number} promotions",
+            "promotionCountMin": "at least {min, number} promotions",
+            "promotionCountMax": "at most {max, number} promotions",
+            "titleHeldCurrent": "currently holds the title {values}",
+            "titleHeldAny": "has held the title {values}",
+            "school": "attended {values}",
+            "judgement": "judged from the profile: {text}",
+            "withAllowance": "{rule} ({allowance})"
+          },
+          "aiJudged": "AI-judged",
+          "judgementSurvivorsNote": "Checked by AI only for people who pass everything else.",
+          "requirementPassedCount": "{passedCount, number} scanned so far passed",
+          "definitions": {
+            "title": "Definitions",
+            "description": "Editable company-fact definitions an \"employer meets a definition\" requirement can reference.",
+            "empty": "No definitions yet.",
+            "usedBy": "Used by {count, plural, =0 {no requirements} one {# requirement} other {# requirements}}",
+            "edit": "Edit definition: {name}",
+            "cancel": "Cancel",
+            "save": "Save",
+            "saving": "Saving…",
+            "fields": {
+              "name": "Name",
+              "minRaised": "Minimum raised ($M)",
+              "minGrowth": "Minimum headcount growth (%/yr)",
+              "foundedAfter": "Founded after (year)",
+              "foundedAfterPlaceholder": "Any year",
+              "notAcquired": "Not acquired",
+              "notPublic": "Not public",
+              "measured": "Growth measured"
+            },
+            "measured": {
+              "while_there": "while there",
+              "today": "today"
+            },
+            "predicate": {
+              "notAcquired": "not acquired",
+              "notPublic": "not public",
+              "foundedAfter": "founded after {year, number}",
+              "minRaised": "raised >= ${millions, number}M",
+              "growth": "headcount growth >= {percent, number}%/yr, measured {measured}"
+            }
+          },
+          "allowanceEditor": {
+            "minLabel": "Min (mo)",
+            "maxLabel": "Max (mo)",
+            "pointsLabel": "Tolerance (pts)",
+            "save": "Save",
+            "saving": "Saving…",
+            "saveLabel": "Save allowance: {label}"
+          },
+          "weightEditor": {
+            "label": "Weight",
+            "save": "Save",
+            "saving": "Saving…",
+            "saveLabel": "Save weight: {label}"
+          }
         },
         "approval": {
           "title": "Approve the strategy",
@@ -843,6 +983,7 @@
           "queued": "Queued…",
           "running": "Running…",
           "scoring": "Scoring candidates…",
+          "scoringJudgement": "Scoring candidates… {pendingCount, number} still being checked by AI. Match counts are provisional and can drop.",
           "completed": "Found {netNewCount, number} new out of {returnedCount, number} returned.",
           "cancelled": "This search was cancelled.",
           "failed": {
@@ -865,13 +1006,58 @@
           "queuedFeedback": "Search queued.",
           "error": {
             "conflict": "Someone else changed this strategy. The card below is up to date.",
+            "creditCapAcknowledgementRequired": "Confirm the credit cap warning before running.",
             "invalidRequest": "That request could not be understood.",
             "notFound": "This Role could no longer be found.",
             "roleBrainNotApproved": "The Role Brain must be approved before running a search.",
             "roleLocked": "Activate this Role before running a search.",
             "runActive": "A search is already running for this Role.",
             "strategyNotApproved": "Approve the strategy before running a search.",
-            "unavailable": "The search could not be requested. Try again."
+            "unavailable": "The search could not be requested. Try again.",
+            "continuationUnavailable": "This search can no longer be continued. Run a new search instead.",
+            "poolChanged": "The strategy has changed since this search ran. Run a new search to use the current pool."
+          },
+          "matchesToFindLabel": "Matches to find",
+          "estimate": {
+            "pool": "~{count, number} in pool",
+            "poolAtLeast": "at least {count, number} in pool",
+            "matchRate": "{pct, number}% of a {sampleSize, number}-person sample passed",
+            "noMatches": "no matches in the last {sampleSize, number}-person sample",
+            "projection": "about {credits, number} credits for {matches, number} matches",
+            "companyCoveragePartial": "Company data available for {fetched, number} of {needed, number} companies"
+          },
+          "creditCapDialog": {
+            "title": "This search may hit the credit cap",
+            "description": "Based on the last estimate, finding {matches, number} matches would use about {credits, number} credits — more than the {cap, number}-credit cap. The search will likely stop early once it reaches the cap.",
+            "cancel": "Cancel",
+            "confirm": "Run anyway",
+            "confirmPending": "Running…"
+          },
+          "scanRunning": "Scanning… scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches",
+          "scanCompleted": "Scanned {scannedCount, number}{hasPool, select, true { of {poolTotalCount, number}} other {}} · {matchCount, number} matches, {nearMissCount, number} near misses · {creditsKnown, select, true {{creditsDisplay} credits{hasCompanyCredits, select, true { ({peopleCreditsDisplay} people + {companyCreditsDisplay} company)} other {}}} other {credits unknown}} · stopped: {stopReasonText}",
+          "scanFailedPrefix": "Scanned {scannedCount, number} before the search failed. ",
+          "stopReason": {
+            "targetReached": "reached the requested match count",
+            "poolExhausted": "the provider's pool was exhausted",
+            "creditCap": "the credit cap was reached",
+            "pageCap": "the page cap was reached",
+            "failed": "a page failed"
+          },
+          "rescoreQueued": "Re-check queued…",
+          "rescoreRunning": "Re-checking… {recheckedCount, number} people checked so far",
+          "rescoreCompleted": "Re-checked {recheckedCount, number} people: {matchCount, number} still match, {nearMissCount, number} near-misses · 0 credits{hasNotRechecked, select, true { · {notRecheckedCount, number} not re-checked (redacted)} other {}}",
+          "continuationCompleted": "Found {scannedCount, number} more people scanned · {matchCount, number} matches and {nearMissCount, number} near-misses in all · stopped: {stopReasonText}",
+          "findMore": {
+            "title": "Find more matches",
+            "action": "Find more",
+            "matchesToFindLabel": "Matches to find more",
+            "unavailable": {
+              "notCompleted": "A search is still in progress.",
+              "poolExhausted": "The provider's pool for this search has been exhausted.",
+              "noCursor": "This search cannot be continued from where it left off.",
+              "notApproved": "Approve the current strategy before finding more matches.",
+              "poolChangedPossible": "The strategy has changed since this search ran. Run a new search to use the current pool."
+            }
           }
         },
         "results": {
@@ -900,8 +1086,17 @@
           "unavailableTitle": "Results aren't available right now",
           "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
           "summary": "Run {runNumber, number} · {returnedCount, number} returned · {netNewCount, number} new",
+          "summaryChecklist": "Run {runNumber, number} · {matchCount, number} matches · {nearMissCount, number} near misses · {hiddenCount, number} hidden",
           "scoringNote": " · Scoring candidates…",
+          "scoringNoteJudgement": " · Scoring candidates… {pendingCount, number} still being checked by AI, so these counts are provisional",
           "scoredCount": "{scored, number} of {eligible, number} candidates fully scored",
+          "band": {
+            "tabsLabel": "Result bands",
+            "matchWithCount": "Matches ({count, number})",
+            "nearMissWithCount": "Near misses ({count, number})",
+            "emptyTitle": "No candidates in this band",
+            "emptyDescription": "No candidates fell into this band for this run."
+          },
           "incomplete": {
             "title": "Scoring incomplete",
             "description": "Some candidates have no saved evaluation. Review and publishing stay closed until this run is fully scored.",
@@ -920,17 +1115,38 @@
             "candidate": "Candidate",
             "currentRole": "Current role",
             "match": "Match",
+            "score": "Score",
+            "why": "Why",
             "tier": "Tier",
             "reason": "Reason",
             "trajectory": "Growth trajectory",
             "tenure": "Tenure",
             "status": "Status"
           },
+          "why": {
+            "chip": "{label} · {status}",
+            "chipWithGrowth": "{label} · {status} · {growth}",
+            "met": "Met",
+            "near": "Near",
+            "notMet": "Not met",
+            "unverified": "Unverified",
+            "pending": "Scoring…",
+            "notJudged": "Not judged",
+            "verdict": {
+              "met": "Met",
+              "partly": "Partly met",
+              "not": "Not met",
+              "notEnoughEvidence": "Not enough evidence"
+            },
+            "growthWhileThere": "+{percent, number}%/yr while there",
+            "growthToday": "+{percent, number}%/yr measured today"
+          },
           "match": {
             "score": "{score}",
             "notRanked": "Not ranked",
             "notJudged": "Not judged",
             "provisionalScore": "{score} · signal-only, scoring incomplete",
+            "provisionalChecklist": "{score} · provisional, AI check pending",
             "provisionalNotRanked": "Not ranked · scoring incomplete"
           },
           "tier": {
@@ -1003,7 +1219,10 @@
           "roleLocked": "This Role is archived, so its strategy cannot be edited.",
           "notFound": "That filter is no longer part of the strategy.",
           "invalidRequest": "That request could not be understood.",
-          "unavailable": "The change could not be saved. Try again."
+          "unavailable": "The change could not be saved. Try again.",
+          "runActive": "A search is currently running for this Role; edits aren't saved until it finishes.",
+          "tuningSaved": "Version {number, number} saved.",
+          "tuningSavedRescoring": "Version {number, number} saved · re-checking scanned people."
         }
       },
       "review": {
@@ -1032,7 +1251,10 @@
             "ineligible": "This result is not eligible for approval.",
             "candidate_changed": "This candidate is no longer awaiting review.",
             "suppressed": "This person is suppressed for this Company."
-          }
+          },
+          "supersededTitle": "This run has newer results",
+          "supersededDescription": "A newer search has already carried this candidate forward with its decision kept.",
+          "supersededLink": "Go to Sourcing to review the newest run."
         },
         "skip": {
           "action": "Skip for now",
@@ -1314,7 +1536,8 @@
         "forbidden": "Your Member access changed. Reload before continuing.",
         "unavailable": "We could not confirm whether the rejection was recorded. Retry this same request to check without creating a duplicate.",
         "existingApproved": "This candidate was already approved.",
-        "existingRejected": "This candidate was already rejected: {reason}"
+        "existingRejected": "This candidate was already rejected: {reason}",
+        "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept. Go to Sourcing to review the newest run."
       }
     },
     "Companies": {

@@ -5,6 +5,10 @@ import {
   sourcingSearchCriterionWeights,
 } from "./sourcing-search-spec.ts";
 import { sourcingProfileSnapshotSchema } from "./sourcing-profile.ts";
+import {
+  sourcingChecklistBands,
+  sourcingChecklistEvidenceSchema,
+} from "./sourcing-checklist.ts";
 
 /**
  * F6 (PRO-256). The normalized shape `packages/application/src/sourcing-run-normalizer.ts`
@@ -68,6 +72,83 @@ export const sourcingRunBatchSizeSchema = z.union(
   sourcingRunBatchSizes.map((size) => z.literal(size)),
 );
 
+/**
+ * S2 (PRO-301). A checklist run's "matches to find" target: `execute-sourcing-
+ * scan-v1` scans provider pages, evaluating each as it arrives, until it
+ * reaches this many banded matches, exhausts the provider's pool, or hits the
+ * page or credit cap below. A legacy (non-checklist) version keeps the single
+ * bounded `batchSize` request above untouched.
+ */
+export const sourcingRunRequestedMatchCounts = [25, 50, 100, 200] as const;
+
+export type SourcingRunRequestedMatchCount =
+  (typeof sourcingRunRequestedMatchCounts)[number];
+
+export const sourcingRunRequestedMatchCountSchema = z.union(
+  sourcingRunRequestedMatchCounts.map((count) => z.literal(count)),
+);
+
+/** The fixed page size a checklist scan requests per provider page. */
+export const sourcingRunScanPageSize = 100 as const;
+
+/** The default credit cap for a checklist scan, in milli-credits (plan §12:
+ * ~30 credits at the observed 0.03 credits/result rate). */
+export const sourcingRunDefaultCreditCapMilli = 30_000 as const;
+
+export const sourcingRunMinimumCreditCapMilli = 1_000 as const;
+export const sourcingRunMaximumCreditCapMilli = 1_000_000 as const;
+
+/** Why a checklist scan stopped issuing pages. `failed` covers a provider
+ * failure or an ambiguous page -- `sourcing_runs.failure_code` names it. */
+export const sourcingScanStopReasons = [
+  "target_reached",
+  "pool_exhausted",
+  "credit_cap",
+  "page_cap",
+  "failed",
+] as const;
+
+export type SourcingScanStopReason = (typeof sourcingScanStopReasons)[number];
+
+/**
+ * S5a (PRO-303). A checklist run's place in its own lineage: `continuation`
+ * ("Find N more" -- resumes the lineage's stored provider cursor into a
+ * child run) or `rescore` (a tuning edit re-checks every row the lineage has
+ * already scanned from stored profile snapshots, spending nothing). `null`
+ * (not part of this union) means the run is its own lineage root.
+ */
+export const sourcingRunLineageKinds = ["continuation", "rescore"] as const;
+
+export type SourcingRunLineageKind = (typeof sourcingRunLineageKinds)[number];
+
+/** Why `load_sourcing_workspace`'s `findMore` hint is unavailable on the
+ * lineage tip. A best-effort read; the request door's own checks are
+ * authoritative, in particular for `pool_changed`. */
+export const sourcingRunFindMoreUnavailableReasons = [
+  "not_completed",
+  "pool_exhausted",
+  "no_cursor",
+  "not_approved",
+  "pool_changed_possible",
+] as const;
+
+export type SourcingRunFindMoreUnavailableReason =
+  (typeof sourcingRunFindMoreUnavailableReasons)[number];
+
+/** One requirement's independent pass count across every scanned row on a
+ * checklist run so far (D3: never a cumulative funnel). `id` mirrors a
+ * requirement's own bounded, hyphenated slug id. */
+export const sourcingRunRequirementPassCountSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    passedCount: z.number().int().min(0),
+  })
+  .strict();
+
+export type SourcingRunRequirementPassCount = z.infer<
+  typeof sourcingRunRequirementPassCountSchema
+>;
+
 /** Closed controls for the persisted Sourcing results read. */
 export const sourcingResultsPageSizes = [25, 50, 100] as const;
 export const sourcingResultsPageSizeSchema = z.union(
@@ -102,6 +183,23 @@ export const sourcingResultsScoreFilterSchema = z.enum(
 );
 export type SourcingResultsScoreFilter = z.infer<
   typeof sourcingResultsScoreFilterSchema
+>;
+
+/** S1 (PRO-300): a checklist run's Match/Near-miss filter, mirroring the tier
+ * and score filters above. `private.load_sourcing_run_results_filtered_page`
+ * refuses a request that sets both this and `tier` away from "all" at once,
+ * since a legacy run's tier and a checklist run's band are two different
+ * runs' own vocabulary. */
+export const sourcingResultsBandFilters = [
+  "all",
+  "match",
+  "near_miss",
+] as const;
+export const sourcingResultsBandFilterSchema = z.enum(
+  sourcingResultsBandFilters,
+);
+export type SourcingResultsBandFilter = z.infer<
+  typeof sourcingResultsBandFilterSchema
 >;
 
 /** `linkedin.com/in/<slug>` canonicalized with the `https://www.` scheme this
@@ -155,13 +253,17 @@ export const sourcingRunRowQuarantineReasons = [
 export type SourcingRunRowQuarantineReason =
   (typeof sourcingRunRowQuarantineReasons)[number];
 
-/** A run result row's eligibility, as `persist_sourcing_run_chunk` records it. */
+/** A run result row's eligibility, as `persist_sourcing_run_chunk` records it.
+ * S6 (PRO-305): `awaiting_judgement` is a checklist survivor of a version
+ * with any judgement criterion, staged with no Candidacy until the judge
+ * worker resolves it -- never a legacy row's own eligibility. */
 export const sourcingRunResultEligibilities = [
   "eligible",
   "suppressed",
   "recent_contact",
   "duplicate",
   "error",
+  "awaiting_judgement",
 ] as const;
 
 export type SourcingRunResultEligibility =
@@ -249,8 +351,18 @@ export type SourcingSignalScores = z.infer<typeof sourcingSignalScoresSchema>;
  * back to provider order when nothing was scored, so an unranked run's order
  * is unchanged).
  */
+/**
+ * S1 (PRO-300): a checklist run's row carries a `band` and its evidence
+ * alongside the same signal-score facts a legacy run always has (the
+ * checklist evaluator's preference score reuses the scorer's blend, so
+ * `signalScores` is populated either way). `band === null` is a legacy row;
+ * `band === "hidden"` is a checklist row the evaluator filtered, which never
+ * gets a rank.
+ */
 export const sourcingRunScoredRowSchema = z
   .object({
+    band: z.enum(sourcingChecklistBands).nullable(),
+    checklistEvidence: sourcingChecklistEvidenceSchema.nullable(),
     contentChecksum: z.string().regex(sha256HexPattern),
     currentCompanyName: z.string().trim().min(1).max(300).nullable(),
     currentTitle: z.string().trim().min(1).max(300).nullable(),
@@ -259,7 +371,7 @@ export const sourcingRunScoredRowSchema = z
     headline: z.string().trim().min(1).max(500).nullable(),
     lastName: z.string().trim().min(1).max(150).nullable(),
     linkedinUrl: z.string().regex(sourcingRunLinkedInUrlPattern).nullable(),
-    matchRank: z.number().int().positive(),
+    matchRank: z.number().int().positive().nullable(),
     matchScore: z.number().min(0).max(100).nullable(),
     photoUrl: z.url().max(2048).nullable(),
     profileJson: sourcingProfileSnapshotSchema,
@@ -270,6 +382,14 @@ export const sourcingRunScoredRowSchema = z
   .strict()
   .refine((row) => row.providerPersonId !== null || row.linkedinUrl !== null, {
     message: "A normalized sourcing run row needs at least one identity.",
+  })
+  .refine((row) => (row.band === "hidden") === (row.matchRank === null), {
+    message:
+      'A "hidden" row has no match rank, and only a "hidden" row has none.',
+  })
+  .refine((row) => (row.band === null) === (row.checklistEvidence === null), {
+    message:
+      "A legacy row (band null) carries no checklist evidence, and a checklist row always does.",
   });
 
 export type SourcingRunScoredRow = z.infer<typeof sourcingRunScoredRowSchema>;

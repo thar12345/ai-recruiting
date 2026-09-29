@@ -247,6 +247,7 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply:
           match === null
             ? "I could not find that company."
@@ -289,6 +290,7 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply:
           matchCount === null
             ? "I set up a search for founding account executives."
@@ -334,6 +336,7 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply:
           values.length === 0
             ? "I could not find a real title for that."
@@ -392,6 +395,7 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply:
           companies.length === 0
             ? "I could not find companies matching that."
@@ -462,6 +466,7 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        questions: null,
         reply:
           match === null
             ? "I could not find that company."
@@ -479,6 +484,7 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
       inputTokenCount: 0,
       outcome: "drafted" as const,
       outputTokenCount: 0,
+      questions: null,
       reply:
         scenario === "question"
           ? "Should this include contractors, or full-time only?"

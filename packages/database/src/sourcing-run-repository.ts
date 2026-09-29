@@ -1,25 +1,52 @@
+import { sourcingScanStopReasons } from "@provena/application";
 import type {
+  ClaimSourcingChecklistRescorePortResult,
   ClaimSourcingRunPortResult,
+  ClaimSourcingScanPagePortResult,
+  CompleteSourcingChecklistRescorePortResult,
   CompleteSourcingRunPortResult,
   LoadSourcingRunResultsPagePortResult,
+  MarkSourcingScanPageDispatchedPortResult,
+  PersistSourcingChecklistRescoreChunkPortResult,
   PersistSourcingRunChunkPortResult,
   RequestSourcingRunCommand,
   RequestSourcingRunPortResult,
   RequestSourcingRunRescoreCommand,
   RequestSourcingRunRescorePortResult,
+  SettleSourcingScanPageCommand,
+  SettleSourcingScanPagePortResult,
+  SourcingChecklistRescoreBatchRow,
+  SourcingChecklistRescorePort,
   SourcingRunClaim,
   SourcingRunFailFunctionCode,
+  SourcingRunFailureCode,
   SourcingRunPort,
   SourcingRunResultRow,
   SourcingRunResultsPageCommand,
+  SourcingRunScanPort,
   SourcingRunScoredRow,
+  SourcingScanStopReason,
   SourcingSignalScores,
+  SourcingChecklistEvidence,
 } from "@provena/application";
 
 /**
  * Adapts the guarded sourcing-run doors in `private` to the application
  * port, following `sourcing-chat-turn-repository.ts`.
  */
+
+/**
+ * S1 (PRO-300): the worker-only filtered-profile-snapshot redaction door,
+ * following `SendingWebhookMaintenanceStore`'s own shape
+ * (`sending-webhook-repository.ts`) -- a maintenance-only interface with no
+ * application-layer port of its own, composed onto the same repository
+ * object `createSourcingRunRepository` returns.
+ */
+export interface SourcingProfileRedactionStore {
+  readonly redactExpiredFilteredProfileSnapshots: (
+    request: Readonly<{ batchSize: number; now: Date }>,
+  ) => Promise<number>;
+}
 
 export type SourcingRunQueryExecutor = (
   query: TemplateStringsArray,
@@ -110,13 +137,17 @@ const requestKeys = [
 const requestRefusals: ReadonlySet<string> = new Set([
   "actor_forbidden",
   "conflict",
+  "continuation_unavailable",
   "invalid_request",
   "not_approved",
+  "pool_changed",
   "role_brain_not_approved",
   "role_locked",
   "role_not_found",
   "run_active",
 ]);
+
+const sourcingRunPoolAsOfDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
 
 function mapRequest(value: unknown): RequestSourcingRunPortResult {
   const rows = exactRows(value, requestKeys);
@@ -321,6 +352,7 @@ const chunkKeys = [
   "identityConflictCount",
   "outcome",
   "persistedCount",
+  "runDuplicateCount",
 ] as const;
 
 function mapChunk(value: unknown): PersistSourcingRunChunkPortResult {
@@ -334,12 +366,14 @@ function mapChunk(value: unknown): PersistSourcingRunChunkPortResult {
       identityConflictCount: 0,
       outcome: row.outcome,
       persistedCount: 0,
+      runDuplicateCount: 0,
     });
   }
   if (
     row.outcome !== "persisted" ||
     typeof row.persistedCount !== "number" ||
-    typeof row.identityConflictCount !== "number"
+    typeof row.identityConflictCount !== "number" ||
+    typeof row.runDuplicateCount !== "number"
   ) {
     throw new Error("Invalid sourcing run chunk result.");
   }
@@ -347,6 +381,7 @@ function mapChunk(value: unknown): PersistSourcingRunChunkPortResult {
     identityConflictCount: row.identityConflictCount,
     outcome: "persisted" as const,
     persistedCount: row.persistedCount,
+    runDuplicateCount: row.runDuplicateCount,
   });
 }
 
@@ -401,6 +436,7 @@ const eligibilities: ReadonlySet<string> = new Set([
   "recent_contact",
   "duplicate",
   "error",
+  "awaiting_judgement",
 ]);
 
 /**
@@ -467,7 +503,105 @@ const resultRowKeys = [
   "tier",
   "evaluationKind",
   "evaluatedScore",
+  "band",
+  "checklistEvidence",
+  "displayedScore",
+  "scoringState",
+  "notFullyScored",
 ] as const;
+
+const checklistBands: ReadonlySet<string> = new Set(["match", "near_miss"]);
+const checklistRequirementStatuses: ReadonlySet<string> = new Set([
+  "pass",
+  "near",
+  "fail",
+  "unverified",
+  "pending_judgement",
+]);
+
+const checklistJudgementStates: ReadonlySet<string> = new Set([
+  "complete",
+  "unavailable",
+  "none",
+]);
+
+/**
+ * A shallow structural check, mirroring `readSignalScores`'s own rationale:
+ * the database package cannot import `@provena/contracts`'
+ * `sourcingChecklistEvidenceSchema`, and this JSON already passed that exact
+ * schema once, in the application layer, before persistence.
+ *
+ * S3 (PRO-302): accepts a historical v1 row (schemaVersion 1, no
+ * growthPctPerYear/growthMeasured/definitionId) or a v2 row.
+ * S6 (PRO-305): accepts the current v3 row (adds a per-requirement
+ * `judgement` and a top-level `judgement.state`), and upgrades a v1 or v2
+ * row to v3 (every requirement's `judgement` null, top-level state "none")
+ * at this one read boundary -- `SourcingChecklistEvidence` denotes v3
+ * everywhere else in this codebase, so every other reader sees v3 only.
+ */
+function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
+  if (
+    !isRecord(value) ||
+    (value.schemaVersion !== 1 &&
+      value.schemaVersion !== 2 &&
+      value.schemaVersion !== 3) ||
+    typeof value.closeness !== "number" ||
+    value.closeness < 0 ||
+    value.closeness > 1 ||
+    !Array.isArray(value.requirements) ||
+    value.requirements.some((requirement) => {
+      if (!isRecord(requirement) || !isRecord(requirement.evidence)) {
+        return true;
+      }
+      return (
+        typeof requirement.id !== "string" ||
+        typeof requirement.status !== "string" ||
+        !checklistRequirementStatuses.has(requirement.status) ||
+        (requirement.closeness !== null &&
+          (typeof requirement.closeness !== "number" ||
+            requirement.closeness < 0 ||
+            requirement.closeness > 1)) ||
+        (value.schemaVersion === 3 &&
+          requirement.judgement !== null &&
+          !isRecord(requirement.judgement))
+      );
+    }) ||
+    (value.schemaVersion === 3 &&
+      (!isRecord(value.judgement) ||
+        typeof value.judgement.state !== "string" ||
+        !checklistJudgementStates.has(value.judgement.state)))
+  ) {
+    throw new Error("Invalid checklist evidence.");
+  }
+  if (value.schemaVersion === 3) {
+    return value as unknown as SourcingChecklistEvidence;
+  }
+  const requirements = (value.requirements as readonly unknown[]).map(
+    (requirement) => {
+      const record = requirement as Record<string, unknown>;
+      const evidence = record.evidence as Record<string, unknown>;
+      return {
+        ...record,
+        evidence:
+          value.schemaVersion === 1
+            ? {
+                ...evidence,
+                definitionId: null,
+                growthMeasured: null,
+                growthPctPerYear: null,
+              }
+            : evidence,
+        judgement: null,
+      };
+    },
+  );
+  return {
+    ...value,
+    judgement: { state: "none" },
+    requirements,
+    schemaVersion: 3,
+  } as unknown as SourcingChecklistEvidence;
+}
 
 function readResultRow(value: unknown): SourcingRunResultRow {
   if (
@@ -479,7 +613,12 @@ function readResultRow(value: unknown): SourcingRunResultRow {
     (value.matchRank as number) < 1 ||
     typeof value.eligibility !== "string" ||
     !eligibilities.has(value.eligibility) ||
-    typeof value.fullyScored !== "boolean"
+    typeof value.fullyScored !== "boolean" ||
+    (value.scoringState !== null && value.scoringState !== "pending") ||
+    (value.scoringState === "pending") !==
+      (value.eligibility === "awaiting_judgement") ||
+    typeof value.notFullyScored !== "boolean" ||
+    (value.notFullyScored && !value.fullyScored)
   ) {
     throw new Error("Invalid sourcing result row.");
   }
@@ -508,7 +647,8 @@ function readResultRow(value: unknown): SourcingRunResultRow {
     kind !== null &&
     kind !== "judgement" &&
     kind !== "deterministic" &&
-    kind !== "not_ranked"
+    kind !== "not_ranked" &&
+    kind !== "checklist"
   )
     throw new Error("Invalid sourcing evaluation kind.");
   if (
@@ -526,9 +666,45 @@ function readResultRow(value: unknown): SourcingRunResultRow {
         score < 0 ||
         score > 100 ||
         !Number.isInteger(tier) ||
-        tier !== (score >= 80 ? 1 : score >= 50 ? 2 : 3)))
+        tier !== (score >= 80 ? 1 : score >= 50 ? 2 : 3))) ||
+    // S1 (PRO-300): a checklist row's tier is its band (1 for match, 2 for
+    // near_miss), never the judgement/deterministic score buckets -- the
+    // band/checklistEvidence check below independently confirms the band
+    // itself is valid. PRO-302 S3 follow-up: `candidate_evaluations_kind_
+    // check` allows a `checklist` row's own `score` to be null (a spec with
+    // no ranking criteria has nothing to compute one from -- `matchScore`
+    // stays null exactly as F7 documents), so this reader must accept that
+    // combination too rather than treating every checklist row as scored.
+    (kind === "checklist" &&
+      ((score !== null &&
+        (typeof score !== "number" ||
+          !Number.isFinite(score) ||
+          score < 0 ||
+          score > 100)) ||
+        (tier !== 1 && tier !== 2)))
   ) {
     throw new Error("Invalid sourcing evaluation evidence.");
+  }
+  // S1 (PRO-300): band and checklistEvidence carry or clear together -- the
+  // filtered page never returns a Hidden (`band = 'hidden'`) row at all, so
+  // only "match"/"near_miss"/null ever reach here. S6 (PRO-305): an
+  // awaiting_judgement row carries a provisional band with no evidence yet
+  // (no evaluation exists until it settles), so that pairing is exempt.
+  const band = value.band;
+  const awaitingJudgement = value.eligibility === "awaiting_judgement";
+  if (
+    (band !== null &&
+      (typeof band !== "string" || !checklistBands.has(band))) ||
+    (!awaitingJudgement &&
+      (band === null) !== (value.checklistEvidence === null)) ||
+    (awaitingJudgement &&
+      (band === null || value.checklistEvidence !== null)) ||
+    (value.displayedScore !== null &&
+      (typeof value.displayedScore !== "number" ||
+        !Number.isFinite(value.displayedScore))) ||
+    (value.matchScore === null) !== (value.displayedScore === null)
+  ) {
+    throw new Error("Invalid sourcing checklist band.");
   }
   return Object.freeze({
     resultId,
@@ -548,6 +724,14 @@ function readResultRow(value: unknown): SourcingRunResultRow {
     rankingReason: value.rankingReason as string | null,
     signalScores: readSignalScores(value.signalScores),
     tier: tier as number | null,
+    band: band as SourcingRunResultRow["band"],
+    checklistEvidence:
+      value.checklistEvidence === null
+        ? null
+        : readChecklistEvidence(value.checklistEvidence),
+    displayedScore: value.displayedScore as number | null,
+    scoringState: value.scoringState as "pending" | null,
+    notFullyScored: value.notFullyScored,
   });
 }
 
@@ -566,6 +750,11 @@ const runSummaryKeys = [
   "missingCount",
   "evaluationJobId",
   "judgementCriteriaCount",
+  "kind",
+  "matchCount",
+  "nearMissCount",
+  "hiddenCount",
+  "pendingJudgementCount",
 ] as const;
 const paginationKeys = [
   "page",
@@ -633,6 +822,20 @@ function mapResultsPage(
     !Number.isSafeInteger(run.scoredCount) ||
     !Number.isSafeInteger(run.missingCount) ||
     !Number.isSafeInteger(run.judgementCriteriaCount) ||
+    (run.kind !== "checklist" && run.kind !== "legacy") ||
+    !Number.isSafeInteger(run.matchCount) ||
+    !Number.isSafeInteger(run.nearMissCount) ||
+    !Number.isSafeInteger(run.hiddenCount) ||
+    !Number.isSafeInteger(run.pendingJudgementCount) ||
+    (run.matchCount as number) < 0 ||
+    (run.nearMissCount as number) < 0 ||
+    (run.hiddenCount as number) < 0 ||
+    (run.pendingJudgementCount as number) < 0 ||
+    (run.kind === "legacy" &&
+      ((run.matchCount as number) !== 0 ||
+        (run.nearMissCount as number) !== 0 ||
+        (run.hiddenCount as number) !== 0 ||
+        (run.pendingJudgementCount as number) !== 0)) ||
     (run.runNumber as number) < 1 ||
     (run.batchSize as number) < 1 ||
     (run.returnedCount as number) < 0 ||
@@ -738,6 +941,11 @@ function mapResultsPage(
       missingCount: run.missingCount as number,
       evaluationJobId,
       judgementCriteriaCount: run.judgementCriteriaCount as number,
+      kind: run.kind as "checklist" | "legacy",
+      matchCount: run.matchCount as number,
+      nearMissCount: run.nearMissCount as number,
+      hiddenCount: run.hiddenCount as number,
+      pendingJudgementCount: run.pendingJudgementCount as number,
     }),
   });
 }
@@ -746,12 +954,431 @@ function serializeRows(rows: readonly SourcingRunScoredRow[]): string {
   return JSON.stringify(rows);
 }
 
+// ---------------------------------------------------------------------------
+// S2 (PRO-301): the checklist scan doors
+// ---------------------------------------------------------------------------
+
+const scanClaimKeys = [
+  "outcome",
+  "jobId",
+  "runId",
+  "roleId",
+  "companyId",
+  "pageId",
+  "pageOrdinal",
+  "pageSize",
+  "cursorIn",
+  "specJson",
+  "claimToken",
+  "leaseExpiresAt",
+  "stopReason",
+  "nextEligibleAt",
+  "poolAsOfDate",
+  "remainingCreditMilli",
+] as const;
+
+const poolAsOfDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
+
+const scanClaimBareOutcomes: ReadonlySet<string> = new Set([
+  "not_found",
+  "already_settled",
+  "role_inactive",
+  "already_persisted",
+  "ambiguous",
+]);
+
+function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
+  const rows = exactRows(value, scanClaimKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing scan page claim result.");
+  }
+  const row = rows[0]!;
+  if (
+    typeof row.outcome === "string" &&
+    scanClaimBareOutcomes.has(row.outcome)
+  ) {
+    return Object.freeze({
+      outcome: row.outcome as ClaimSourcingScanPagePortResult["outcome"] &
+        (
+          | "already_persisted"
+          | "already_settled"
+          | "ambiguous"
+          | "not_found"
+          | "role_inactive"
+        ),
+    });
+  }
+  if (row.outcome === "waiting") {
+    const nextEligibleAt = readTimestamp(row.nextEligibleAt);
+    if (!(nextEligibleAt instanceof Date)) {
+      throw new Error("Invalid sourcing scan page claim result.");
+    }
+    return Object.freeze({
+      nextEligibleAt: nextEligibleAt.toISOString(),
+      outcome: "waiting" as const,
+    });
+  }
+  if (row.outcome === "stop") {
+    const claimToken = readUuid(row.claimToken);
+    const jobId = readUuid(row.jobId);
+    const runId = readUuid(row.runId);
+    if (
+      claimToken === null ||
+      jobId === null ||
+      runId === null ||
+      typeof row.stopReason !== "string"
+    ) {
+      throw new Error("Invalid sourcing scan page claim result.");
+    }
+    if (!sourcingScanStopReasons.includes(row.stopReason as never)) {
+      throw new Error("Invalid sourcing scan page claim result.");
+    }
+    return Object.freeze({
+      claimToken,
+      jobId,
+      outcome: "stop" as const,
+      runId,
+      stopReason: row.stopReason as SourcingScanStopReason,
+    });
+  }
+  if (row.outcome !== "page") {
+    throw new Error("Invalid sourcing scan page claim result.");
+  }
+  const claimToken = readUuid(row.claimToken);
+  const companyId = readUuid(row.companyId);
+  const jobId = readUuid(row.jobId);
+  const pageId = readUuid(row.pageId);
+  const roleId = readUuid(row.roleId);
+  const runId = readUuid(row.runId);
+  if (
+    claimToken === null ||
+    companyId === null ||
+    jobId === null ||
+    pageId === null ||
+    roleId === null ||
+    runId === null ||
+    typeof row.pageOrdinal !== "number" ||
+    typeof row.pageSize !== "number" ||
+    (row.cursorIn !== null && typeof row.cursorIn !== "string") ||
+    !isRecord(row.specJson) ||
+    (row.poolAsOfDate !== null &&
+      (typeof row.poolAsOfDate !== "string" ||
+        !poolAsOfDatePattern.test(row.poolAsOfDate))) ||
+    typeof row.remainingCreditMilli !== "number" ||
+    !Number.isSafeInteger(row.remainingCreditMilli) ||
+    row.remainingCreditMilli < 0
+  ) {
+    throw new Error("Invalid sourcing scan page claim result.");
+  }
+  return Object.freeze({
+    claimToken,
+    companyId,
+    cursorIn: row.cursorIn as string | null,
+    jobId,
+    outcome: "page" as const,
+    pageId,
+    pageOrdinal: row.pageOrdinal,
+    pageSize: row.pageSize,
+    poolAsOfDate: row.poolAsOfDate as string | null,
+    remainingCreditMilli: row.remainingCreditMilli,
+    roleId,
+    runId,
+    specJson: row.specJson,
+  });
+}
+
+const settleScanPageKeys = [
+  "outcome",
+  "scannedCount",
+  "matchCount",
+  "nearMissCount",
+  "hiddenCount",
+] as const;
+
+function readNullableCount(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new Error("Invalid sourcing scan page settlement result.");
+  }
+  return value;
+}
+
+function mapSettleScanPage(value: unknown): SettleSourcingScanPagePortResult {
+  const rows = exactRows(value, settleScanPageKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing scan page settlement result.");
+  }
+  const row = rows[0]!;
+  if (
+    row.outcome !== "persisted" &&
+    row.outcome !== "failed" &&
+    row.outcome !== "ambiguous" &&
+    row.outcome !== "replayed" &&
+    row.outcome !== "stale" &&
+    row.outcome !== "lease_expired"
+  ) {
+    throw new Error("Invalid sourcing scan page settlement result.");
+  }
+  return Object.freeze({
+    hiddenCount: readNullableCount(row.hiddenCount),
+    matchCount: readNullableCount(row.matchCount),
+    nearMissCount: readNullableCount(row.nearMissCount),
+    outcome: row.outcome,
+    scannedCount: readNullableCount(row.scannedCount),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// S5a (PRO-303): checklist rescore doors. Named `checklistRescore`
+// throughout, never bare `rescore`, since that word already names F13's
+// scoring repair (`request_sourcing_run_rescore`/`mapRescore` above).
+// ---------------------------------------------------------------------------
+
+const checklistRescoreClaimKeys = [
+  "outcome",
+  "claimToken",
+  "runId",
+  "parentRunId",
+  "roleId",
+  "companyId",
+  "specJson",
+  "batchCount",
+  "poolAsOfDate",
+] as const;
+
+const checklistRescoreClaimBareOutcomes: ReadonlySet<string> = new Set([
+  "not_found",
+  "already_settled",
+  "role_inactive",
+]);
+
+function mapChecklistRescoreClaim(
+  value: unknown,
+): ClaimSourcingChecklistRescorePortResult {
+  const rows = exactRows(value, checklistRescoreClaimKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing checklist rescore claim result.");
+  }
+  const row = rows[0]!;
+  if (
+    typeof row.outcome === "string" &&
+    checklistRescoreClaimBareOutcomes.has(row.outcome)
+  ) {
+    return Object.freeze({
+      outcome:
+        row.outcome as ClaimSourcingChecklistRescorePortResult["outcome"] &
+          ("already_settled" | "not_found" | "role_inactive"),
+    });
+  }
+  if (row.outcome !== "claimed") {
+    throw new Error("Invalid sourcing checklist rescore claim result.");
+  }
+  const claimToken = readUuid(row.claimToken);
+  const runId = readUuid(row.runId);
+  const parentRunId = readUuid(row.parentRunId);
+  const roleId = readUuid(row.roleId);
+  const companyId = readUuid(row.companyId);
+  if (
+    claimToken === null ||
+    runId === null ||
+    parentRunId === null ||
+    roleId === null ||
+    companyId === null ||
+    !isRecord(row.specJson) ||
+    typeof row.batchCount !== "number" ||
+    !Number.isInteger(row.batchCount) ||
+    row.batchCount < 0 ||
+    (row.poolAsOfDate !== null &&
+      (typeof row.poolAsOfDate !== "string" ||
+        !poolAsOfDatePattern.test(row.poolAsOfDate)))
+  ) {
+    throw new Error("Invalid sourcing checklist rescore claim result.");
+  }
+  return Object.freeze({
+    batchCount: row.batchCount,
+    claimToken,
+    companyId,
+    outcome: "claimed" as const,
+    parentRunId,
+    poolAsOfDate: row.poolAsOfDate as string | null,
+    remainingCreditMilli: row.remainingCreditMilli,
+    roleId,
+    runId,
+    specJson: row.specJson,
+  });
+}
+
+const checklistRescoreBatchRowKeys = [
+  "sourcingRunResultId",
+  "personId",
+  "profileSnapshotId",
+  "providerRank",
+  "profileJson",
+  "redacted",
+] as const;
+
+function mapChecklistRescoreBatchRows(
+  value: unknown,
+): readonly SourcingChecklistRescoreBatchRow[] {
+  if (!Array.isArray(value)) {
+    throw new Error("Invalid sourcing checklist rescore batch result.");
+  }
+  return Object.freeze(
+    value.map((row) => {
+      if (
+        !isRecord(row) ||
+        Object.keys(row).length !== checklistRescoreBatchRowKeys.length ||
+        checklistRescoreBatchRowKeys.some((key) => !(key in row))
+      ) {
+        throw new Error("Invalid sourcing checklist rescore batch result.");
+      }
+      const sourcingRunResultId = readUuid(row.sourcingRunResultId);
+      const personId = readUuid(row.personId);
+      const profileSnapshotId = readUuid(row.profileSnapshotId);
+      if (
+        sourcingRunResultId === null ||
+        personId === null ||
+        profileSnapshotId === null ||
+        (row.providerRank !== null && typeof row.providerRank !== "number") ||
+        typeof row.redacted !== "boolean"
+      ) {
+        throw new Error("Invalid sourcing checklist rescore batch result.");
+      }
+      return Object.freeze({
+        personId,
+        profileJson: row.profileJson,
+        profileSnapshotId,
+        providerRank: row.providerRank as number | null,
+        redacted: row.redacted,
+        sourcingRunResultId,
+      });
+    }),
+  );
+}
+
+const checklistRescoreChunkKeys = [
+  "outcome",
+  "persistedCount",
+  "notRecheckedCount",
+] as const;
+
+const checklistRescoreChunkOutcomes: ReadonlySet<string> = new Set([
+  "stale",
+  "replayed",
+  "persisted",
+]);
+
+function mapChecklistRescoreChunk(
+  value: unknown,
+): PersistSourcingChecklistRescoreChunkPortResult {
+  const rows = exactRows(value, checklistRescoreChunkKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing checklist rescore chunk result.");
+  }
+  const row = rows[0]!;
+  if (
+    typeof row.outcome !== "string" ||
+    !checklistRescoreChunkOutcomes.has(row.outcome)
+  ) {
+    throw new Error("Invalid sourcing checklist rescore chunk result.");
+  }
+  return Object.freeze({
+    notRecheckedCount: readNullableCount(row.notRecheckedCount),
+    outcome:
+      row.outcome as PersistSourcingChecklistRescoreChunkPortResult["outcome"],
+    persistedCount: readNullableCount(row.persistedCount),
+  });
+}
+
+const checklistRescoreCompleteKeys = [
+  "outcome",
+  "runId",
+  "matchCount",
+  "nearMissCount",
+  "hiddenCount",
+  "notRecheckedCount",
+] as const;
+
+const checklistRescoreCompleteOutcomes: ReadonlySet<string> = new Set([
+  "replayed",
+  "stale",
+  "completed",
+  "evaluating",
+]);
+
+function mapChecklistRescoreComplete(
+  value: unknown,
+): CompleteSourcingChecklistRescorePortResult {
+  const rows = exactRows(value, checklistRescoreCompleteKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid sourcing checklist rescore completion result.");
+  }
+  const row = rows[0]!;
+  if (
+    typeof row.outcome !== "string" ||
+    !checklistRescoreCompleteOutcomes.has(row.outcome)
+  ) {
+    throw new Error("Invalid sourcing checklist rescore completion result.");
+  }
+  return Object.freeze({
+    hiddenCount: readNullableCount(row.hiddenCount),
+    matchCount: readNullableCount(row.matchCount),
+    nearMissCount: readNullableCount(row.nearMissCount),
+    notRecheckedCount: readNullableCount(row.notRecheckedCount),
+    outcome:
+      row.outcome as CompleteSourcingChecklistRescorePortResult["outcome"],
+    runId: readNullableUuid(row.runId) ?? null,
+  });
+}
+
 export function createSourcingRunRepository(
   execute: SourcingRunQueryExecutor,
   createError: ErrorFactory = () =>
     new Error("Sourcing run database unavailable."),
-): SourcingRunPort {
+): SourcingRunPort &
+  SourcingProfileRedactionStore &
+  // `recordCompanyCreditsUsed` (S3, PRO-302) is implemented by
+  // `client.ts`'s `companyFacts` repository instead, never by this one --
+  // see that method's own doc comment on `SourcingRunScanPort`.
+  Omit<SourcingRunScanPort, "recordCompanyCreditsUsed"> &
+  SourcingChecklistRescorePort {
   return Object.freeze({
+    async redactExpiredFilteredProfileSnapshots(
+      request: Readonly<{ batchSize: number; now: Date }>,
+    ) {
+      try {
+        if (
+          !Number.isInteger(request.batchSize) ||
+          request.batchSize < 1 ||
+          request.batchSize > 250 ||
+          !(request.now instanceof Date) ||
+          Number.isNaN(request.now.getTime())
+        ) {
+          throw new Error("Invalid filtered profile snapshot redaction input.");
+        }
+        const rows = await execute`
+          select redacted_count as "redactedCount"
+          from private.redact_expired_filtered_profile_snapshots(
+            ${request.batchSize}::pg_catalog.int4,
+            ${request.now}::pg_catalog.timestamptz
+          )
+        `;
+        const parsed = exactRows(rows, ["redactedCount"]);
+        if (
+          parsed === null ||
+          parsed.length !== 1 ||
+          !Number.isInteger(parsed[0]!.redactedCount) ||
+          (parsed[0]!.redactedCount as number) < 0
+        ) {
+          throw new Error(
+            "Invalid filtered profile snapshot redaction result.",
+          );
+        }
+        return parsed[0]!.redactedCount as number;
+      } catch {
+        throw createError();
+      }
+    },
     async requestSourcingRunRescore(command: RequestSourcingRunRescoreCommand) {
       try {
         const identifiers = [
@@ -804,13 +1431,23 @@ export function createSourcingRunRepository(
           command.versionId,
           command.correlationId,
         ].map(normalizeUuid);
+        const parentRunId =
+          command.parentRunId === null || command.parentRunId === undefined
+            ? null
+            : normalizeUuid(command.parentRunId);
         if (
           identifiers.some((value) => value === null) ||
           command.idempotencyKey.trim() === "" ||
-          command.idempotencyKey.length > 200
+          command.idempotencyKey.length > 200 ||
+          (command.parentRunId !== null &&
+            command.parentRunId !== undefined &&
+            parentRunId === null) ||
+          !sourcingRunPoolAsOfDatePattern.test(command.poolAsOfDateUtc)
         ) {
           return Object.freeze({ outcome: "invalid_request" as const });
         }
+        const requestedMatchCount = command.requestedMatchCount ?? null;
+        const creditCapMilli = command.creditCapMilli ?? null;
         const rows = await execute`
           select outcome, run_id as "runId", job_id as "jobId",
             run_number as "runNumber", role_id as "roleId",
@@ -830,7 +1467,11 @@ export function createSourcingRunRepository(
                 : JSON.stringify(command.providerQuery)
             }::pg_catalog.jsonb,
             ${command.idempotencyKey}::pg_catalog.text,
-            ${identifiers[4]}::pg_catalog.uuid
+            ${identifiers[4]}::pg_catalog.uuid,
+            ${requestedMatchCount}::pg_catalog.int4,
+            ${creditCapMilli}::pg_catalog.int8,
+            ${parentRunId}::pg_catalog.uuid,
+            ${command.poolAsOfDateUtc}::pg_catalog.date
           )
         `;
         return mapRequest(rows);
@@ -875,11 +1516,13 @@ export function createSourcingRunRepository(
             identityConflictCount: 0,
             outcome: "stale" as const,
             persistedCount: 0,
+            runDuplicateCount: 0,
           });
         }
         const rows = await execute`
           select outcome, persisted_count as "persistedCount",
-            identity_conflict_count as "identityConflictCount"
+            identity_conflict_count as "identityConflictCount",
+            run_duplicate_count as "runDuplicateCount"
           from private.persist_sourcing_run_chunk(
             ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${serializeRows(command.rows)}::pg_catalog.jsonb
@@ -896,6 +1539,7 @@ export function createSourcingRunRepository(
       jobId: string;
       quarantinedCount: number;
       returnedCount: number;
+      stopReason?: SourcingScanStopReason | null;
     }) {
       try {
         const jobId = normalizeUuid(command.jobId);
@@ -914,15 +1558,28 @@ export function createSourcingRunRepository(
             runId: null,
           });
         }
-        const rows = await execute`
-          select outcome, run_id as "runId", net_new_count as "netNewCount"
-          from private.complete_sourcing_run(
-            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
-            ${command.returnedCount}::pg_catalog.int4,
-            ${command.quarantinedCount}::pg_catalog.int4,
-            ${command.creditsUsedMilli}::pg_catalog.int8
-          )
-        `;
+        const stopReason = command.stopReason ?? null;
+        const rows =
+          stopReason === null
+            ? await execute`
+                select outcome, run_id as "runId", net_new_count as "netNewCount"
+                from private.complete_sourcing_run(
+                  ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+                  ${command.returnedCount}::pg_catalog.int4,
+                  ${command.quarantinedCount}::pg_catalog.int4,
+                  ${command.creditsUsedMilli}::pg_catalog.int8
+                )
+              `
+            : await execute`
+                select outcome, run_id as "runId", net_new_count as "netNewCount"
+                from private.complete_sourcing_run(
+                  ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+                  ${command.returnedCount}::pg_catalog.int4,
+                  ${command.quarantinedCount}::pg_catalog.int4,
+                  ${command.creditsUsedMilli}::pg_catalog.int8,
+                  ${stopReason}::pg_catalog.text
+                )
+              `;
         return mapComplete(rows);
       } catch {
         throw createError();
@@ -1015,6 +1672,8 @@ export function createSourcingRunRepository(
             command.pageSize !== 100) ||
           !["all", "1", "2", "3", "not_fully_scored"].includes(command.tier) ||
           !["all", "80_plus", "50_to_80", "below_50"].includes(command.score) ||
+          !["all", "match", "near_miss"].includes(command.band ?? "all") ||
+          ((command.band ?? "all") !== "all" && command.tier !== "all") ||
           (command.company !== null && !validCompanyToken(command.company))
         ) {
           return Object.freeze({ outcome: "role_not_found" as const });
@@ -1032,9 +1691,327 @@ export function createSourcingRunRepository(
             ${command.pageSize}::pg_catalog.int4,
             ${command.company}::pg_catalog.text,
             ${command.tier}::pg_catalog.text,
-            ${command.score}::pg_catalog.text
+            ${command.score}::pg_catalog.text,
+            ${command.band ?? "all"}::pg_catalog.text
           )`;
         return mapResultsPage(rows, command.pageSize, identifiers[3] ?? null);
+      } catch {
+        throw createError();
+      }
+    },
+    async claimSourcingScanPage(jobId: string, pageOrdinal: number) {
+      try {
+        const canonicalJobId = normalizeUuid(jobId);
+        if (
+          canonicalJobId === null ||
+          !Number.isSafeInteger(pageOrdinal) ||
+          pageOrdinal <= 0
+        ) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, job_id as "jobId", run_id as "runId",
+            role_id as "roleId", company_id as "companyId",
+            page_id as "pageId", page_ordinal as "pageOrdinal",
+            page_size as "pageSize", cursor_in as "cursorIn",
+            spec_json as "specJson", claim_token as "claimToken",
+            lease_expires_at as "leaseExpiresAt", stop_reason as "stopReason",
+            next_eligible_at as "nextEligibleAt",
+            pool_as_of_date::pg_catalog.text as "poolAsOfDate",
+            remaining_credit_milli as "remainingCreditMilli"
+          from private.claim_sourcing_run_page(
+            ${canonicalJobId}::pg_catalog.uuid,
+            ${pageOrdinal}::pg_catalog.int4
+          )
+        `;
+        return mapScanClaim(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async markSourcingScanPageDispatched(command: {
+      claimToken: string;
+      jobId: string;
+      pageId: string;
+    }) {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const claimToken = normalizeUuid(command.claimToken);
+        const pageId = normalizeUuid(command.pageId);
+        if (jobId === null || claimToken === null || pageId === null) {
+          return Object.freeze({ outcome: "stale" as const });
+        }
+        const rows = await execute`
+          select outcome from private.mark_sourcing_run_page_dispatched(
+            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+            ${pageId}::pg_catalog.uuid
+          )
+        `;
+        return Object.freeze({
+          outcome: mapOutcomeOnly(rows, [
+            "dispatched",
+            "lease_expired",
+            "replayed",
+            "stale",
+          ]),
+        }) satisfies MarkSourcingScanPageDispatchedPortResult;
+      } catch {
+        throw createError();
+      }
+    },
+    async settleSourcingScanPage(command: SettleSourcingScanPageCommand) {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const claimToken = normalizeUuid(command.claimToken);
+        const pageId = normalizeUuid(command.pageId);
+        if (jobId === null || claimToken === null || pageId === null) {
+          return Object.freeze({
+            hiddenCount: null,
+            matchCount: null,
+            nearMissCount: null,
+            outcome: "stale" as const,
+            scannedCount: null,
+          });
+        }
+        const rows = await execute`
+          select outcome, scanned_count as "scannedCount",
+            match_count as "matchCount", near_miss_count as "nearMissCount",
+            hidden_count as "hiddenCount"
+          from private.settle_sourcing_run_page(
+            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+            ${pageId}::pg_catalog.uuid, ${command.outcome}::pg_catalog.text,
+            ${command.returnedCount}::pg_catalog.int4,
+            ${command.creditsUsedMilli}::pg_catalog.int8,
+            ${command.cursorOut}::pg_catalog.text,
+            ${command.cursorState}::pg_catalog.text,
+            ${command.poolTotalCount}::pg_catalog.int4,
+            ${command.failureCode}::pg_catalog.text,
+            ${
+              command.requirementPassCounts === null
+                ? null
+                : JSON.stringify(command.requirementPassCounts)
+            }::pg_catalog.jsonb
+          )
+        `;
+        return mapSettleScanPage(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async deadLetterSourcingScan(
+      jobId: string,
+      failureCode: SourcingRunFailureCode = "workflow_retries_exhausted",
+    ) {
+      try {
+        const canonicalJobId = normalizeUuid(jobId);
+        if (canonicalJobId === null) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, lease_expires_at as "leaseExpiresAt"
+          from private.dead_letter_sourcing_scan(
+            ${canonicalJobId}::pg_catalog.uuid, ${failureCode}::pg_catalog.text
+          )
+        `;
+        const parsed = exactRows(rows, ["leaseExpiresAt", "outcome"]);
+        if (parsed === null || parsed.length !== 1) {
+          throw new Error("Invalid sourcing scan dead-letter result.");
+        }
+        const row = parsed[0]!;
+        if (row.outcome === "busy") {
+          const leaseExpiresAt = readTimestamp(row.leaseExpiresAt);
+          if (!(leaseExpiresAt instanceof Date)) {
+            throw new Error("Invalid sourcing scan dead-letter result.");
+          }
+          return Object.freeze({
+            outcome: "busy" as const,
+            retryAt: leaseExpiresAt.toISOString(),
+          });
+        }
+        if (
+          row.outcome !== "dead_lettered" &&
+          row.outcome !== "not_found" &&
+          row.outcome !== "replayed"
+        ) {
+          throw new Error("Invalid sourcing scan dead-letter result.");
+        }
+        return Object.freeze({ outcome: row.outcome });
+      } catch {
+        throw createError();
+      }
+    },
+    async claimSourcingChecklistRescore(jobId: string) {
+      try {
+        const canonicalJobId = normalizeUuid(jobId);
+        if (canonicalJobId === null) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, claim_token as "claimToken", run_id as "runId",
+            parent_run_id as "parentRunId", role_id as "roleId",
+            company_id as "companyId", spec_json as "specJson",
+            batch_count as "batchCount", pool_as_of_date::pg_catalog.text as "poolAsOfDate"
+          from private.claim_sourcing_rescore(${canonicalJobId}::pg_catalog.uuid)
+        `;
+        return mapChecklistRescoreClaim(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async loadSourcingChecklistRescoreBatch(command: {
+      batchIndex: number;
+      claimToken: string;
+      jobId: string;
+    }) {
+      const jobId = normalizeUuid(command.jobId);
+      const claimToken = normalizeUuid(command.claimToken);
+      if (
+        jobId === null ||
+        claimToken === null ||
+        !Number.isInteger(command.batchIndex) ||
+        command.batchIndex < 0
+      ) {
+        throw createError();
+      }
+      try {
+        const rows = await execute`
+          select sourcing_run_result_id as "sourcingRunResultId",
+            person_id as "personId",
+            profile_snapshot_id as "profileSnapshotId",
+            provider_rank as "providerRank", profile_json as "profileJson",
+            redacted
+          from private.load_sourcing_rescore_batch(
+            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+            ${command.batchIndex}::pg_catalog.int4
+          )
+        `;
+        return mapChecklistRescoreBatchRows(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async persistSourcingChecklistRescoreChunk(command: {
+      batchIndex: number;
+      claimToken: string;
+      jobId: string;
+      requirementPassCounts: readonly Readonly<{
+        id: string;
+        passedCount: number;
+      }>[];
+      rows: readonly Readonly<{
+        band: string | null;
+        checklistEvidence: SourcingChecklistEvidence | null;
+        matchScore: number | null;
+        signalScores: SourcingSignalScores | null;
+        sourcingRunResultId: string;
+      }>[];
+    }) {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const claimToken = normalizeUuid(command.claimToken);
+        if (
+          jobId === null ||
+          claimToken === null ||
+          !Number.isInteger(command.batchIndex) ||
+          command.batchIndex < 0 ||
+          command.rows.length === 0 ||
+          command.rows.length > 100
+        ) {
+          return Object.freeze({
+            notRecheckedCount: null,
+            outcome: "stale" as const,
+            persistedCount: null,
+          });
+        }
+        const rows = await execute`
+          select outcome, persisted_count as "persistedCount",
+            not_rechecked_count as "notRecheckedCount"
+          from private.persist_sourcing_rescore_chunk(
+            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
+            ${command.batchIndex}::pg_catalog.int4,
+            ${JSON.stringify(command.rows)}::pg_catalog.jsonb,
+            ${JSON.stringify(command.requirementPassCounts)}::pg_catalog.jsonb
+          )
+        `;
+        return mapChecklistRescoreChunk(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async completeSourcingChecklistRescore(command: {
+      claimToken: string;
+      jobId: string;
+    }) {
+      try {
+        const jobId = normalizeUuid(command.jobId);
+        const claimToken = normalizeUuid(command.claimToken);
+        if (jobId === null || claimToken === null) {
+          return Object.freeze({
+            hiddenCount: null,
+            matchCount: null,
+            nearMissCount: null,
+            notRecheckedCount: null,
+            outcome: "stale" as const,
+            runId: null,
+          });
+        }
+        const rows = await execute`
+          select outcome, run_id as "runId", match_count as "matchCount",
+            near_miss_count as "nearMissCount", hidden_count as "hiddenCount",
+            not_rechecked_count as "notRecheckedCount"
+          from private.complete_sourcing_rescore(
+            ${jobId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid
+          )
+        `;
+        return mapChecklistRescoreComplete(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async deadLetterSourcingChecklistRescore(
+      jobId: string,
+      failureCode: SourcingRunFailureCode = "workflow_retries_exhausted",
+    ) {
+      try {
+        const canonicalJobId = normalizeUuid(jobId);
+        if (canonicalJobId === null) {
+          return Object.freeze({ outcome: "not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, lease_expires_at as "leaseExpiresAt"
+          from private.dead_letter_sourcing_rescore(
+            ${canonicalJobId}::pg_catalog.uuid, ${failureCode}::pg_catalog.text
+          )
+        `;
+        const parsed = exactRows(rows, ["leaseExpiresAt", "outcome"]);
+        if (parsed === null || parsed.length !== 1) {
+          throw new Error(
+            "Invalid sourcing checklist rescore dead-letter result.",
+          );
+        }
+        const row = parsed[0]!;
+        if (row.outcome === "busy") {
+          const leaseExpiresAt = readTimestamp(row.leaseExpiresAt);
+          if (!(leaseExpiresAt instanceof Date)) {
+            throw new Error(
+              "Invalid sourcing checklist rescore dead-letter result.",
+            );
+          }
+          return Object.freeze({
+            outcome: "busy" as const,
+            retryAt: leaseExpiresAt.toISOString(),
+          });
+        }
+        if (
+          row.outcome !== "dead_lettered" &&
+          row.outcome !== "not_found" &&
+          row.outcome !== "replayed"
+        ) {
+          throw new Error(
+            "Invalid sourcing checklist rescore dead-letter result.",
+          );
+        }
+        return Object.freeze({ outcome: row.outcome });
       } catch {
         throw createError();
       }

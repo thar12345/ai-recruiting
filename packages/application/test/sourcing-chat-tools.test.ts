@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createSourcingChatToolExecutor,
   fillGroundedSourcingSpecCompanyNames,
+  normalizeSourcingChecklistPredicateShape,
   type SourcingChatToolCall,
   type SourcingChatToolExecutorPort,
 } from "../src/sourcing-chat-tools.ts";
@@ -89,6 +90,7 @@ function resolvingPort(
       outcome: "answered",
       results: [
         {
+          droppedCount: 0,
           matches: [
             {
               companyId: 101,
@@ -196,6 +198,39 @@ const syntheticFoundCompany = Object.freeze({
   name: "Synthetic Fast Co",
 });
 
+/** PRO-299 (P0b): a company name that fails `isCanonicalWireLiteral`, shaped
+ * after the real 2026-09-25 production case (Crustdata company 1257933,
+ * `"Zerocoder | All top AI models in one place l AI Academy l AI Experts"`)
+ * with an invented id and name -- never real company data in a fixture. */
+const pipeNamedCompanyMatch = Object.freeze({
+  companyId: 1_257_933,
+  confidence: 0.9,
+  domain: null,
+  name: "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts",
+});
+
+/** A trailing space fails `isCanonicalWireLiteral`'s trim-stable rule --
+ * proving the drop is the full literal check, not a pipe-character special
+ * case. */
+const trailingSpaceCompanyMatch = Object.freeze({
+  companyId: 1_257_934,
+  confidence: 0.9,
+  domain: null,
+  name: "Synthetic Beacon Co ",
+});
+
+const pipeNamedFoundCompany = Object.freeze({
+  acquisitionStatus: null,
+  companyId: 1_257_933,
+  growth12mPercent: null,
+  growth3mPercent: null,
+  growth6mPercent: null,
+  headcount: null,
+  lastFundingRoundType: null,
+  lastFundraiseOn: null,
+  name: "Synthetic Zerocoder | All top AI models in one place l AI Academy l AI Experts",
+});
+
 function findCompaniesPort(
   overrides: Partial<SourcingFindCompaniesPort> = {},
 ): SourcingFindCompaniesPort {
@@ -205,6 +240,7 @@ function findCompaniesPort(
       companies: [syntheticFoundCompany],
       creditsUsedMilli: 60,
       dispatched: true,
+      droppedCount: 0,
       outcome: "accepted" as const,
       totalCount: 4_753,
     }),
@@ -235,8 +271,10 @@ function executor(options?: {
 }) {
   return createSourcingChatToolExecutor({
     baseSpec: options?.baseSpec ?? null,
+    baseVersionEstimated: false,
     claim,
     clock,
+    companyFacts: null,
     explore: exploringPort(options?.explore),
     findCompanies: findCompaniesPort(options?.findCompanies),
     port: admittingPort(options?.port),
@@ -263,8 +301,10 @@ describe("tool definitions", () => {
   it("offers no tools when every port is the unavailable sentinel", () => {
     const tools = createSourcingChatToolExecutor({
       baseSpec: null,
+      baseVersionEstimated: false,
       claim,
       clock,
+      companyFacts: null,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       port: admittingPort(),
@@ -277,8 +317,10 @@ describe("tool definitions", () => {
   it("offers only preview_people when only that port is configured", () => {
     const tools = createSourcingChatToolExecutor({
       baseSpec: null,
+      baseVersionEstimated: false,
       claim,
       clock,
+      companyFacts: null,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       port: admittingPort(),
@@ -293,8 +335,10 @@ describe("tool definitions", () => {
   it("offers only explore_values when only that port is configured", () => {
     const tools = createSourcingChatToolExecutor({
       baseSpec: null,
+      baseVersionEstimated: false,
       claim,
       clock,
+      companyFacts: null,
       explore: exploringPort(),
       findCompanies: unavailableSourcingFindCompanies,
       port: admittingPort(),
@@ -342,6 +386,68 @@ describe("resolving a company call", () => {
       progressLabel: "drafting_filters",
       toolCallCount: 1,
     });
+  });
+
+  it("drops a match whose canonical name fails the filter-value literal rule, counting it and excluding it from grounding and the model-facing output (PRO-299)", async () => {
+    const resolveCompanies = vi.fn().mockResolvedValue({
+      outcome: "answered",
+      results: [
+        {
+          droppedCount: 0,
+          matches: [
+            {
+              companyId: 101,
+              confidence: 0.98,
+              domain: "ramp.com",
+              name: "Ramp",
+            },
+            pipeNamedCompanyMatch,
+          ],
+          query: "Ramp",
+        },
+      ],
+    });
+    const tools = executor({ resolve: { resolveCompanies } });
+    const result = await tools.toolSet.executeRound([
+      call("company", ["Ramp"]),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    expect(tools.groundedCompanies()).toEqual(new Map([[101, "Ramp"]]));
+    if (result.outcome === "completed") {
+      const output = JSON.parse(result.outputs[0]!.output).untrustedToolResult;
+      expect(output.results).toHaveLength(1);
+      expect(output.results[0].droppedCount).toBe(1);
+      expect(
+        output.results[0].matches.some(
+          (match: { companyId: number }) => match.companyId === 1_257_933,
+        ),
+      ).toBe(false);
+      expect(result.outputs[0]!.output).not.toContain("Zerocoder");
+    }
+  });
+
+  it("sums the adapter's own reported drops with the ones this call drops itself", async () => {
+    const resolveCompanies = vi.fn().mockResolvedValue({
+      outcome: "answered",
+      results: [
+        {
+          droppedCount: 1,
+          matches: [trailingSpaceCompanyMatch],
+          query: "Ramp",
+        },
+      ],
+    });
+    const tools = executor({ resolve: { resolveCompanies } });
+    const result = await tools.toolSet.executeRound([
+      call("company", ["Ramp"]),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      const output = JSON.parse(result.outputs[0]!.output).untrustedToolResult;
+      expect(output.results[0].droppedCount).toBe(2);
+    }
   });
 });
 
@@ -900,6 +1006,7 @@ describe("find_companies (F11, PRO-261)", () => {
       companies: [syntheticFoundCompany],
       creditsUsedMilli: 60,
       dispatched: true,
+      droppedCount: 0,
       outcome: "accepted",
       totalCount: 4_753,
     });
@@ -933,11 +1040,58 @@ describe("find_companies (F11, PRO-261)", () => {
     );
   });
 
+  it("drops a company row whose canonical name fails the filter-value literal rule, counting it and excluding it from grounding and the model-facing output (PRO-299)", async () => {
+    const findCompanies = vi.fn().mockResolvedValue({
+      companies: [syntheticFoundCompany, pipeNamedFoundCompany],
+      creditsUsedMilli: 60,
+      dispatched: true,
+      droppedCount: 0,
+      outcome: "accepted",
+      totalCount: 4_753,
+    });
+    const tools = executor({ findCompanies: { findCompanies } });
+    const result = await tools.toolSet.executeRound([findCompaniesCall()]);
+
+    expect(result.outcome).toBe("completed");
+    expect(tools.groundedCompanies().has(pipeNamedFoundCompany.companyId)).toBe(
+      false,
+    );
+    expect(tools.groundedCompanies().get(syntheticFoundCompany.companyId)).toBe(
+      syntheticFoundCompany.name,
+    );
+    if (result.outcome === "completed") {
+      const output = JSON.parse(result.outputs[0]!.output).untrustedToolResult;
+      expect(output.droppedCount).toBe(1);
+      expect(output.companies).toEqual([syntheticFoundCompany]);
+      expect(result.outputs[0]!.output).not.toContain("Zerocoder");
+    }
+  });
+
+  it("sums the adapter's own reported drops with the ones this call drops itself", async () => {
+    const findCompanies = vi.fn().mockResolvedValue({
+      companies: [pipeNamedFoundCompany],
+      creditsUsedMilli: 60,
+      dispatched: true,
+      droppedCount: 1,
+      outcome: "accepted",
+      totalCount: 4_753,
+    });
+    const tools = executor({ findCompanies: { findCompanies } });
+    const result = await tools.toolSet.executeRound([findCompaniesCall()]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      const output = JSON.parse(result.outputs[0]!.output).untrustedToolResult;
+      expect(output.droppedCount).toBe(2);
+    }
+  });
+
   it("is refused as cap_reached before parsing on a second call in the same turn", async () => {
     const findCompanies = vi.fn().mockResolvedValue({
       companies: [syntheticFoundCompany],
       creditsUsedMilli: 60,
       dispatched: true,
+      droppedCount: 0,
       outcome: "accepted",
       totalCount: 4_753,
     });
@@ -1313,8 +1467,10 @@ describe("hostedWebSearch and recordHostedRound (F12, PRO-262)", () => {
 
     const withoutResolve = createSourcingChatToolExecutor({
       baseSpec: null,
+      baseVersionEstimated: false,
       claim,
       clock,
+      companyFacts: null,
       explore: unavailableSourcingExploreValues,
       findCompanies: unavailableSourcingFindCompanies,
       port: admittingPort(),
@@ -1653,6 +1809,142 @@ describe("fillGroundedSourcingSpecCompanyNames", () => {
       null,
     );
 
+    expect(JSON.stringify(spec)).toBe(snapshot);
+  });
+});
+
+// S6 (PRO-305), Step 0: the model-facing checklist predicate JSON Schema
+// sends every sibling key required and nullable, but each per-kind zod
+// schema is `.strict()` and declares only its own kind's keys -- a real
+// model reply in that flat shape fails validation before this normalizer
+// runs.
+describe("normalizeSourcingChecklistPredicateShape (S6, PRO-305, Step 0)", () => {
+  function flatSpec(rule: Record<string, unknown>) {
+    return {
+      kind: "checklist",
+      schemaVersion: 1,
+      filters: [
+        {
+          companyIds: null,
+          field: "current_title",
+          max: null,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: ["SDR"],
+        },
+      ],
+      ranking: [],
+      sort: "stable",
+      requirements: [
+        {
+          id: "req-1",
+          label: "A requirement",
+          rule,
+          allowance: { min: null, max: null },
+          origin: "agent",
+        },
+      ],
+      definitions: [],
+      notes: { assumptions: [], answers: [] },
+    };
+  }
+
+  const flatRoleTenureRule = {
+    kind: "role_tenure_months",
+    quantifier: null,
+    definitionId: null,
+    companyIds: null,
+    values: null,
+    scope: null,
+    min: 12,
+    max: 24,
+    text: null,
+  };
+
+  it("rejects the model's own flat predicate shape without the normalizer", () => {
+    const result = sourcingSearchSpecSchema.safeParse(
+      flatSpec(flatRoleTenureRule),
+    );
+    expect(result.success).toBe(false);
+  });
+
+  it("strips the irrelevant null keys so the flat shape parses", () => {
+    const normalized = normalizeSourcingChecklistPredicateShape(
+      flatSpec(flatRoleTenureRule),
+    );
+    const result = sourcingSearchSpecSchema.safeParse(normalized);
+    expect(result.success).toBe(true);
+  });
+
+  it("normalizes a judgement predicate's flat shape too", () => {
+    const flatJudgementRule = {
+      kind: "judgement",
+      quantifier: null,
+      definitionId: null,
+      companyIds: null,
+      values: null,
+      scope: null,
+      min: null,
+      max: null,
+      text: "has worked on payments infrastructure",
+    };
+    const result = sourcingSearchSpecSchema.safeParse(
+      normalizeSourcingChecklistPredicateShape(flatSpec(flatJudgementRule)),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it("normalizes a nested group's own predicate children", () => {
+    const nested = flatSpec({
+      kind: "group",
+      op: "and",
+      rules: [
+        {
+          kind: "employer",
+          quantifier: "any",
+          definitionId: null,
+          companyIds: [1],
+          values: ["Ramp"],
+          scope: null,
+          min: null,
+          max: null,
+          text: null,
+        },
+        flatRoleTenureRule,
+      ],
+    });
+    const result = sourcingSearchSpecSchema.safeParse(
+      normalizeSourcingChecklistPredicateShape(nested),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it("leaves a non-null irrelevant key alone so the schema still refuses it", () => {
+    const badRule = { ...flatRoleTenureRule, text: "should not be here" };
+    const normalized = normalizeSourcingChecklistPredicateShape(
+      flatSpec(badRule),
+    );
+    const result = sourcingSearchSpecSchema.safeParse(normalized);
+    expect(result.success).toBe(false);
+  });
+
+  it("leaves an already-clean spec untouched", () => {
+    const clean = flatSpec({ kind: "role_tenure_months", min: 12, max: 24 });
+    expect(normalizeSourcingChecklistPredicateShape(clean)).toEqual(clean);
+  });
+
+  it.each([null, undefined, "text", 42, [1, 2, 3]])(
+    "passes non-object input %p through unchanged",
+    (value) => {
+      expect(normalizeSourcingChecklistPredicateShape(value)).toBe(value);
+    },
+  );
+
+  it("does not mutate its input", () => {
+    const spec = flatSpec(flatRoleTenureRule);
+    const snapshot = JSON.stringify(spec);
+    normalizeSourcingChecklistPredicateShape(spec);
     expect(JSON.stringify(spec)).toBe(snapshot);
   });
 });

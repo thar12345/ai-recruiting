@@ -21,7 +21,13 @@ export type CandidateApprovalActionState =
   | { status: "idle" }
   | {
       status: "error";
-      code: "invalid" | "conflict" | "forbidden" | "unavailable";
+      code:
+        | "invalid"
+        | "conflict"
+        | "forbidden"
+        /** S5a (PRO-303): this run has a completed child in its lineage. */
+        | "superseded"
+        | "unavailable";
       existingDecision?: Readonly<{
         action: "approve" | "reject";
         reason: string | null;
@@ -39,6 +45,8 @@ export type CandidateRejectionActionState =
         | "conflict"
         | "refused"
         | "forbidden"
+        /** S5a (PRO-303): this run has a completed child in its lineage. */
+        | "superseded"
         | "unavailable";
       existingDecision?: Readonly<{
         action: "approve" | "reject";
@@ -50,7 +58,14 @@ export type CandidateSkipActionState =
   | { status: "idle" }
   | {
       status: "error";
-      code: "invalid" | "conflict" | "forbidden" | "refused" | "unavailable";
+      code:
+        | "invalid"
+        | "conflict"
+        | "forbidden"
+        | "refused"
+        /** S5a (PRO-303): this run has a completed child in its lineage. */
+        | "superseded"
+        | "unavailable";
       existingDecision?: Readonly<{
         action: "approve" | "reject";
         reason: string | null;
@@ -168,6 +183,8 @@ export async function approveReviewedCandidateAction(
     if (result.outcome !== "approved" && result.outcome !== "replayed") {
       if (result.outcome === "actor_forbidden")
         return { status: "error", code: "forbidden" };
+      if (result.outcome === "run_superseded")
+        return { status: "error", code: "superseded" };
       const conflict = [
         "idempotency_conflict",
         "state_conflict",
@@ -265,6 +282,8 @@ export async function skipReviewedCandidateAction(
     if (result.outcome !== "skipped" && result.outcome !== "replayed") {
       if (result.outcome === "actor_forbidden")
         return { status: "error", code: "forbidden" };
+      if (result.outcome === "run_superseded")
+        return { status: "error", code: "superseded" };
       const conflict = [
         "idempotency_conflict",
         "state_conflict",
@@ -408,6 +427,8 @@ export async function rejectReviewedCandidateAction(
     if (result.outcome !== "rejected" && result.outcome !== "replayed") {
       if (result.outcome === "actor_forbidden")
         return { status: "error", code: "forbidden" };
+      if (result.outcome === "run_superseded")
+        return { status: "error", code: "superseded" };
       if (result.outcome === "reason_stale") {
         revalidatePath(`/roles/${common.data.roleId}`, "layout");
         return { status: "error", code: "stale_reason" };

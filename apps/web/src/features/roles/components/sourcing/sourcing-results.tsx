@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useTransition } from "react";
+import { useActionState, useEffect, useMemo, useTransition } from "react";
 
 import Link from "next/link";
 import type { Route } from "next";
@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { CircleAlertIcon, UsersIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -18,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Empty,
   EmptyDescription,
@@ -34,6 +36,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+
+import type {
+  SourcingChecklistRequirementStatus,
+  SourcingProfileJudgementVerdict,
+} from "@provena/contracts";
 
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type {
@@ -73,6 +80,10 @@ function eligibilityText(
   runStatus: string,
   fullyScored: boolean,
 ): string {
+  // S6 (PRO-305): a checklist survivor of a judgement-bearing version reads
+  // "Scoring…" while awaiting its verdict, the same copy an eligible row
+  // shows mid-evaluation.
+  if (eligibility === "awaiting_judgement") return t("results.status.scoring");
   if (eligibility === "eligible" && runStatus === "evaluating") {
     if (fullyScored) return t("results.status.scoredRunIncomplete");
     return t("results.status.scoring");
@@ -105,6 +116,144 @@ function matchText(t: Translate, row: SourcingResultsRowView): string {
 function scoreText(score: number): string {
   return new Intl.NumberFormat("en", { maximumFractionDigits: 4 }).format(
     score,
+  );
+}
+
+/** S1 (PRO-300). A checklist row's evaluation is written synchronously at
+ * persistence time, so an eligible row is always fully scored -- unlike a
+ * legacy run, there is no "evaluating" state to account for here. */
+/** The Score/Match column header and cells share one key resolution, kept
+ * out of JSX: the lint rule guarding catalog-backed copy flags a ternary of
+ * two message-key literals written directly inside a `t()` call in JSX. */
+function matchOrScoreColumnKey(
+  isChecklist: boolean,
+): "results.columns.match" | "results.columns.score" {
+  return isChecklist ? "results.columns.score" : "results.columns.match";
+}
+
+function checklistScoreText(t: Translate, row: SourcingResultsRowView): string {
+  // S6 (PRO-305): a survivor awaiting the AI judge shows its code-only score
+  // as provisional; the judge can still lower it or hide the row.
+  if (row.eligibility === "awaiting_judgement") {
+    return row.displayedScore === null
+      ? t("results.match.provisionalNotRanked")
+      : t("results.match.provisionalChecklist", {
+          score: scoreText(row.displayedScore),
+        });
+  }
+  if (row.eligibility !== "eligible") return t("results.match.notJudged");
+  return row.displayedScore === null
+    ? t("results.match.notRanked")
+    : t("results.match.score", { score: scoreText(row.displayedScore) });
+}
+
+/** S6 (PRO-305): the judge's four verdicts as plain words, keyed like
+ * `whyStatusKey` rather than a template-literal `t()` call the locale-catalog
+ * lint rule cannot verify. */
+const whyVerdictKey = {
+  met: "results.why.verdict.met",
+  not: "results.why.verdict.not",
+  not_enough_evidence: "results.why.verdict.notEnoughEvidence",
+  partly: "results.why.verdict.partly",
+} as const satisfies Record<SourcingProfileJudgementVerdict, string>;
+
+const whyBadgeVariant = {
+  fail: "destructive",
+  near: "warning",
+  pass: "success",
+  pending_judgement: "outline",
+  unverified: "outline",
+} as const satisfies Record<SourcingChecklistRequirementStatus, string>;
+
+const whyStatusKey = {
+  fail: "results.why.notMet",
+  near: "results.why.near",
+  pass: "results.why.met",
+  pending_judgement: "results.why.pending",
+  unverified: "results.why.unverified",
+} as const satisfies Record<SourcingChecklistRequirementStatus, string>;
+
+/** S3 (PRO-302): which of the two growth labels a `WhyChips` growth chip
+ * uses, keyed the same way `whyStatusKey` is rather than a ternary `t()`
+ * call the locale-catalog lint rule cannot statically verify. */
+const growthMeasuredKey = {
+  today: "results.why.growthToday",
+  while_there: "results.why.growthWhileThere",
+} as const satisfies Record<"today" | "while_there", string>;
+
+/** S1 (PRO-300). One chip per requirement, never colour alone: the badge
+ * variant is a supplementary visual cue, but the label and status word are
+ * both plain text a screen reader announces the same way a sighted Member
+ * reads them. A requirement id the current strategy no longer carries (it
+ * was removed or renamed since this row was searched) falls back to the raw
+ * id rather than failing the whole row. */
+function WhyChips({
+  requirementLabels,
+  row,
+  t,
+}: Readonly<{
+  requirementLabels: Readonly<Record<string, string>>;
+  row: SourcingResultsRowView;
+  t: Translate;
+}>) {
+  // S6 (PRO-305): a survivor awaiting the AI judge carries no stored
+  // evidence yet -- one "Scoring…" chip stands in for the whole row.
+  if (row.checklistEvidence === null) {
+    return row.scoringState === "pending" ? (
+      <ul className="flex flex-wrap gap-1.5">
+        <li>
+          <Badge variant="outline">{t("results.why.pending")}</Badge>
+        </li>
+      </ul>
+    ) : null;
+  }
+  return (
+    <ul className="flex flex-wrap gap-1.5">
+      {row.checklistEvidence.requirements.map((item) => {
+        const label = requirementLabels[item.id] ?? item.id;
+        // S6 (PRO-305): a judged requirement names the judge's verdict, and
+        // its one-sentence explanation stays visible beneath the chip. A
+        // judgement requirement the judge never resolved reads "Not judged"
+        // on a not-fully-scored row and "Scoring…" otherwise.
+        if (item.judgement !== null) {
+          const verdict = t(whyVerdictKey[item.judgement.verdict]);
+          return (
+            <li className="max-w-full space-y-0.5" key={item.id}>
+              <Badge variant={whyBadgeVariant[item.status]}>
+                {t("results.why.chip", { label, status: verdict })}
+              </Badge>
+              <p className="type-caption text-muted-foreground">
+                {item.judgement.explanation}
+              </p>
+            </li>
+          );
+        }
+        const status =
+          item.status === "pending_judgement" && row.notFullyScored
+            ? t("results.why.notJudged")
+            : t(whyStatusKey[item.status]);
+        // S3 (PRO-302): a requirement an `employer_definition` branch decided
+        // carries a growth figure and whether it was measured while the
+        // person was there or against today's snapshot.
+        const growthPercent = item.evidence.growthPctPerYear;
+        const growthMeasured = item.evidence.growthMeasured;
+        const text =
+          growthPercent === null || growthMeasured === null
+            ? t("results.why.chip", { label, status })
+            : t("results.why.chipWithGrowth", {
+                growth: t(growthMeasuredKey[growthMeasured], {
+                  percent: growthPercent,
+                }),
+                label,
+                status,
+              });
+        return (
+          <li key={item.id}>
+            <Badge variant={whyBadgeVariant[item.status]}>{text}</Badge>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -192,12 +341,16 @@ function ResultsFilters({
   navigate,
   t,
   busy,
+  hideTier,
 }: Readonly<{
   query: SourcingResultsPageQuery;
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
   navigate: (next: SourcingResultsPageQuery) => void;
   t: Translate;
   busy: boolean;
+  /** S1 (PRO-300): a checklist run's own Match/Near-miss tabs replace the
+   * legacy Tier filter, which the database also refuses alongside a band. */
+  hideTier: boolean;
 }>) {
   const companyOptions = [...view.companyOptions];
   if (
@@ -212,7 +365,9 @@ function ResultsFilters({
   const change = (patch: Partial<SourcingResultsPageQuery>) =>
     navigate({ ...query, ...patch, page: 1 });
   const hasFilters =
-    query.company !== null || query.tier !== "all" || query.score !== "all";
+    query.company !== null ||
+    (!hideTier && query.tier !== "all") ||
+    query.score !== "all";
   const companyItems = [
     { value: "all", label: t("results.filters.all") },
     ...companyOptions.map((option) => ({
@@ -278,37 +433,39 @@ function ResultsFilters({
           </SelectContent>
         </Select>
       </div>
-      <div className="min-w-36 space-y-1">
-        <label
-          className="type-label font-medium"
-          htmlFor="sourcing-results-tier"
-        >
-          {t("results.filters.tier")}
-        </label>
-        <Select
-          disabled={busy}
-          items={tierItems}
-          value={query.tier}
-          onValueChange={(value) =>
-            change({ tier: value as SourcingResultsPageQuery["tier"] })
-          }
-        >
-          <SelectTrigger
-            className="w-full"
-            id="sourcing-results-tier"
-            size="sm"
+      {hideTier ? null : (
+        <div className="min-w-36 space-y-1">
+          <label
+            className="type-label font-medium"
+            htmlFor="sourcing-results-tier"
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {tierItems.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+            {t("results.filters.tier")}
+          </label>
+          <Select
+            disabled={busy}
+            items={tierItems}
+            value={query.tier}
+            onValueChange={(value) =>
+              change({ tier: value as SourcingResultsPageQuery["tier"] })
+            }
+          >
+            <SelectTrigger
+              className="w-full"
+              id="sourcing-results-tier"
+              size="sm"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              {tierItems.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
       <div className="min-w-40 space-y-1">
         <label
           className="type-label font-medium"
@@ -480,6 +637,51 @@ function ResultsPagination({
   );
 }
 
+/** S1 (PRO-300). The Matches / Near-misses tabs above a checklist run's own
+ * table: `band` is already resolved (never "all") by the caller, and
+ * counts come from the run summary, independent of the requested band or
+ * visible page. */
+function ResultsBandTabs({
+  band,
+  busy,
+  navigate,
+  query,
+  t,
+  view,
+}: Readonly<{
+  band: "match" | "near_miss";
+  busy: boolean;
+  navigate: (next: SourcingResultsPageQuery) => void;
+  query: SourcingResultsPageQuery;
+  t: Translate;
+  view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
+}>) {
+  return (
+    <Tabs
+      value={band}
+      onValueChange={(value) =>
+        navigate({
+          ...query,
+          band: value as "match" | "near_miss",
+          page: 1,
+          tier: "all",
+        })
+      }
+    >
+      <TabsList aria-label={t("results.band.tabsLabel")}>
+        <TabsTrigger value="match" disabled={busy} className="px-3">
+          {t("results.band.matchWithCount", { count: view.run.matchCount })}
+        </TabsTrigger>
+        <TabsTrigger value="near_miss" disabled={busy} className="px-3">
+          {t("results.band.nearMissWithCount", {
+            count: view.run.nearMissCount,
+          })}
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
+  );
+}
+
 function ResultsTable({
   query,
   navigate,
@@ -487,6 +689,7 @@ function ResultsTable({
   t,
   view,
   busy,
+  requirementLabels,
 }: Readonly<{
   query: SourcingResultsPageQuery;
   navigate: (next: SourcingResultsPageQuery) => void;
@@ -494,23 +697,51 @@ function ResultsTable({
   t: Translate;
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
   busy: boolean;
+  requirementLabels: Readonly<Record<string, string>>;
 }>) {
   // Judgement-only reasons are absent in signal-only runs; deterministic Tier
   // is still real saved evaluation evidence and remains visible.
   const hasJudgement = view.run.judgementCriteriaCount > 0;
+  const isChecklist = view.run.kind === "checklist";
+  const band: "match" | "near_miss" =
+    query.band === "near_miss" ? "near_miss" : "match";
 
   return (
     <div aria-busy={busy} className="@container/results min-w-0 space-y-3">
       <p className="type-caption text-muted-foreground">
-        {t("results.summary", {
-          netNewCount: view.run.netNewCount,
-          returnedCount: view.run.returnedCount,
-          runNumber: view.run.runNumber,
-        })}
-        {view.run.status === "evaluating" ? t("results.scoringNote") : null}
+        {isChecklist
+          ? t("results.summaryChecklist", {
+              hiddenCount: view.run.hiddenCount,
+              matchCount: view.run.matchCount,
+              nearMissCount: view.run.nearMissCount,
+              runNumber: view.run.runNumber,
+            })
+          : t("results.summary", {
+              netNewCount: view.run.netNewCount,
+              returnedCount: view.run.returnedCount,
+              runNumber: view.run.runNumber,
+            })}
+        {view.run.status === "evaluating"
+          ? view.run.pendingJudgementCount > 0
+            ? t("results.scoringNoteJudgement", {
+                pendingCount: view.run.pendingJudgementCount,
+              })
+            : t("results.scoringNote")
+          : null}
       </p>
+      {isChecklist ? (
+        <ResultsBandTabs
+          band={band}
+          busy={busy}
+          navigate={navigate}
+          query={query}
+          t={t}
+          view={view}
+        />
+      ) : null}
       <ResultsFilters
         busy={busy}
+        hideTier={isChecklist}
         query={query}
         view={view}
         navigate={navigate}
@@ -521,18 +752,22 @@ function ResultsTable({
           description={
             view.pagination.totalCount === 0 &&
             (query.company !== null ||
-              query.tier !== "all" ||
+              (!isChecklist && query.tier !== "all") ||
               query.score !== "all")
               ? t("results.filters.noMatchesDescription")
-              : t("results.emptyAfterRunDescription")
+              : isChecklist
+                ? t("results.band.emptyDescription")
+                : t("results.emptyAfterRunDescription")
           }
           title={
             view.pagination.totalCount === 0 &&
             (query.company !== null ||
-              query.tier !== "all" ||
+              (!isChecklist && query.tier !== "all") ||
               query.score !== "all")
               ? t("results.filters.noMatchesTitle")
-              : t("results.emptyAfterRunTitle")
+              : isChecklist
+                ? t("results.band.emptyTitle")
+                : t("results.emptyAfterRunTitle")
           }
         />
       ) : (
@@ -560,16 +795,26 @@ function ResultsTable({
                 {t("results.columns.currentRole")}
               </TableHead>
               <TableHead role="columnheader" scope="col">
-                {t("results.columns.match")}
+                {t(matchOrScoreColumnKey(isChecklist))}
               </TableHead>
-              <TableHead
-                className="min-w-20 whitespace-normal"
-                role="columnheader"
-                scope="col"
-              >
-                {t("results.columns.tier")}
-              </TableHead>
-              {hasJudgement ? (
+              {isChecklist ? (
+                <TableHead
+                  className="min-w-40 whitespace-normal"
+                  role="columnheader"
+                  scope="col"
+                >
+                  {t("results.columns.why")}
+                </TableHead>
+              ) : (
+                <TableHead
+                  className="min-w-20 whitespace-normal"
+                  role="columnheader"
+                  scope="col"
+                >
+                  {t("results.columns.tier")}
+                </TableHead>
+              )}
+              {!isChecklist && hasJudgement ? (
                 <TableHead role="columnheader" scope="col">
                   {t("results.columns.reason")}
                 </TableHead>
@@ -631,20 +876,43 @@ function ResultsTable({
                     role="cell"
                   >
                     <span className="sr-only @2xl/results:hidden">
-                      {t("results.columns.match")}
+                      {t(matchOrScoreColumnKey(isChecklist))}
                     </span>
-                    {matchText(t, row)}
+                    {isChecklist
+                      ? checklistScoreText(t, row)
+                      : matchText(t, row)}
+                    {isChecklist && row.notFullyScored ? (
+                      <span className="block type-caption text-muted-foreground">
+                        {t("results.tier.notFullyScored")}
+                      </span>
+                    ) : null}
                   </TableCell>
-                  <TableCell
-                    className="block whitespace-normal @2xl/results:table-cell"
-                    role="cell"
-                  >
-                    <span className="sr-only @2xl/results:hidden">
-                      {t("results.columns.tier")}
-                    </span>
-                    {tierText(t, row, view.run.status)}
-                  </TableCell>
-                  {hasJudgement ? (
+                  {isChecklist ? (
+                    <TableCell
+                      className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
+                      role="cell"
+                    >
+                      <span className="sr-only @2xl/results:hidden">
+                        {t("results.columns.why")}
+                      </span>
+                      <WhyChips
+                        requirementLabels={requirementLabels}
+                        row={row}
+                        t={t}
+                      />
+                    </TableCell>
+                  ) : (
+                    <TableCell
+                      className="block whitespace-normal @2xl/results:table-cell"
+                      role="cell"
+                    >
+                      <span className="sr-only @2xl/results:hidden">
+                        {t("results.columns.tier")}
+                      </span>
+                      {tierText(t, row, view.run.status)}
+                    </TableCell>
+                  )}
+                  {!isChecklist && hasJudgement ? (
                     <TableCell
                       className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
                       role="cell"
@@ -750,6 +1018,21 @@ export function SourcingResults({
     data.status === "ready" && data.view.outcome === "loaded"
       ? data.view
       : null;
+  // S1 (PRO-300): "Matches" is a checklist run's default tab. The server
+  // loader already resolved an unset ("all") band to "match" for the rows it
+  // returned, so this mirrors that resolution for the URL and every href this
+  // component builds -- the alternative, rendering with `query.band` as-is,
+  // would show the Matches tab's own rows under a "Near misses" label until
+  // the canonicalization effect below caught up.
+  const effectiveQuery: SourcingResultsPageQuery = useMemo(
+    () =>
+      loadedView !== null &&
+      loadedView.run.kind === "checklist" &&
+      query.band === "all"
+        ? { ...query, band: "match" as const, tier: "all" as const }
+        : query,
+    [loadedView, query],
+  );
   const navigate = (next: SourcingResultsPageQuery) => {
     if (loadedView === null) return;
     startNavigation(() =>
@@ -772,7 +1055,7 @@ export function SourcingResults({
       roleId,
       currentSearch,
       {
-        ...query,
+        ...effectiveQuery,
         page: loadedView.pagination.page,
       },
       pinnedRunId !== null && pinnedRunId !== loadedView.run.id
@@ -784,9 +1067,9 @@ export function SourcingResults({
       router.replace(canonical as Route, { scroll: false });
   }, [
     currentSearch,
+    effectiveQuery,
     liveSignature,
     loadedView,
-    query,
     querySignature,
     roleId,
     router,
@@ -831,12 +1114,15 @@ export function SourcingResults({
               sourcingResultsHref(
                 roleId,
                 currentSearch,
-                { ...query, page },
+                { ...effectiveQuery, page },
                 loadedView!.run.id,
               )
             }
             navigate={navigate}
-            query={query}
+            query={effectiveQuery}
+            requirementLabels={
+              data.status === "ready" ? data.requirementLabels : {}
+            }
             t={t}
             view={data.view}
           />
@@ -848,7 +1134,8 @@ export function SourcingResults({
               })}
             </p>
           ) : null}
-          {data.view.run.status === "failed" &&
+          {data.view.run.kind !== "checklist" &&
+          data.view.run.status === "failed" &&
           data.view.run.failureCode === "sourcing_scoring_incomplete" ? (
             <div className="space-y-3 border-t px-4 pt-4">
               <Alert variant="destructive">

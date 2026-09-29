@@ -3,6 +3,7 @@ import { eventType, type Inngest } from "inngest";
 import {
   runSourcingChatTurn,
   sourcingChatTurnFailureTelemetry,
+  sourcingChatTurnRepairTelemetry,
   type SourcingChatAgentPort,
   type SourcingChatTurnPort,
   type SourcingChatTurnTools,
@@ -138,6 +139,15 @@ export function createRespondSourcingChat(
             Date.now() - startedAt,
           ),
           "sourcing_chat_turn_failed",
+        );
+      } else if (result.repairRoundUsed) {
+        workflowsLogger.info(
+          sourcingChatTurnRepairTelemetry(
+            event.data.correlationId,
+            result,
+            Date.now() - startedAt,
+          ),
+          "sourcing_chat_turn_repaired",
         );
       }
       return result;
