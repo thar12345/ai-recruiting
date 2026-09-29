@@ -10,3 +10,6 @@ test-results/
 /packages/database/src/generated/prisma/
 /docs/design_handoff_provena_os/
 pnpm-lock.yaml
+# Hash-pinned canary evidence: the continuation phase verifies these exact bytes.
+/docs/LOCAL_SOURCING_CANARY_EVIDENCE.json
+/docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json
