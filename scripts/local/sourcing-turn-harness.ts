@@ -14,10 +14,13 @@ import {
 import { sourcingChatEstimateSampleSize } from "@provena/contracts";
 
 import {
+  noSourcingCanaryFailureDetail,
+  sanitizeSourcingCanaryFailureDetail,
   sourcingCanaryEstimateSampleWorstCaseCredits,
   sourcingCanaryFindCompaniesWorstCaseCredits,
   sourcingCanaryPreviewPeopleWorstCaseCredits,
   type SourcingCanaryCreditLedger,
+  type SourcingCanaryFailureDetail,
 } from "./sourcing-canary-core.js";
 import type { LocalCompanyFacts } from "./sourcing-local-company-facts.js";
 import type { LocalSourcingChatTools } from "./sourcing-local-tools.js";
@@ -245,10 +248,10 @@ export function createCanaryChatTurnPort(
   jobId: string,
 ): SourcingChatTurnPort & {
   readonly completion: () => CompleteSourcingChatTurnCommand | undefined;
-  readonly failure: () => Readonly<{ errorCode: string }> | undefined;
+  readonly failure: () => SourcingCanaryFailureDetail | undefined;
 } {
   let completion: CompleteSourcingChatTurnCommand | undefined;
-  let failure: Readonly<{ errorCode: string }> | undefined;
+  let failure: SourcingCanaryFailureDetail | undefined;
   return {
     admitSourcingChatLookup: async () =>
       Object.freeze({ outcome: "admitted" as const }),
@@ -269,7 +272,15 @@ export function createCanaryChatTurnPort(
     completion: () => completion,
     deadLetterSourcingChatTurn: unreachable,
     failSourcingChatTurn: async (command) => {
-      failure = Object.freeze({ errorCode: command.errorCode });
+      // Only the closed, content-free detail is kept: never `command.output`,
+      // the model's rejected envelope, and never the offending company ids.
+      failure = sanitizeSourcingCanaryFailureDetail({
+        errorCode: command.errorCode,
+        failureIssues: command.errorDetail?.issues ?? [],
+        failureReason: command.errorDetail?.reason ?? null,
+        ungroundedCompanyIdCount:
+          command.errorDetail?.companyIds?.length ?? null,
+      });
       return Object.freeze({ outcome: "failed" as const });
     },
     failure: () => failure,
@@ -301,7 +312,7 @@ export function safeErrorCategory(code: string): string {
   if (/config|credential/u.test(code)) return "configuration";
   return "provider_failure";
 }
-export interface TurnExecution {
+export interface TurnExecution extends SourcingCanaryFailureDetail {
   /** The last turn's completed command, or undefined when it never
    * completed. */
   readonly completion: CompleteSourcingChatTurnCommand | undefined;
@@ -383,12 +394,24 @@ export async function runInstrumentedTurn(options: {
 
   const completion = port.completion();
   const failure = port.failure();
-  const errorCategory =
-    result?.outcome === "completed" || result?.outcome === "unchanged"
-      ? null
-      : safeErrorCategory(failure?.errorCode ?? "provider_failure");
+  const succeeded =
+    result?.outcome === "completed" || result?.outcome === "unchanged";
+  // The failure command is the fullest record; the run result's own closed
+  // code and reason cover a failure that never reached the port.
+  const failureDetail = succeeded
+    ? noSourcingCanaryFailureDetail
+    : sanitizeSourcingCanaryFailureDetail({
+        errorCode: failure?.errorCode ?? result?.errorCode ?? null,
+        failureIssues: failure?.failureIssues ?? [],
+        failureReason: failure?.failureReason ?? result?.failureReason ?? null,
+        ungroundedCompanyIdCount: failure?.ungroundedCompanyIdCount ?? null,
+      });
+  const errorCategory = succeeded
+    ? null
+    : safeErrorCategory(failureDetail.errorCode ?? "provider_failure");
 
   return Object.freeze({
+    ...failureDetail,
     completion,
     crustCreditsUsedMilli,
     errorCategory,
@@ -415,11 +438,16 @@ export function mergeExecutions(
   for (const [name, count] of Object.entries(second.toolCounts)) {
     toolCounts[name] = (toolCounts[name] ?? 0) + count;
   }
+  const failed = first.errorCategory !== null ? first : second;
   return Object.freeze({
     completion: second.completion,
     crustCreditsUsedMilli:
       first.crustCreditsUsedMilli + second.crustCreditsUsedMilli,
     errorCategory: first.errorCategory ?? second.errorCategory,
+    errorCode: failed.errorCode,
+    failureIssues: failed.failureIssues,
+    failureReason: failed.failureReason,
+    ungroundedCompanyIdCount: failed.ungroundedCompanyIdCount,
     inputTokens: first.inputTokens + second.inputTokens,
     outputTokens: first.outputTokens + second.outputTokens,
     perRoundModelMs: Object.freeze([

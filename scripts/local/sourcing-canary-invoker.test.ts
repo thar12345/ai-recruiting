@@ -673,3 +673,173 @@ describe("canary invoker, F4-F13 cases", () => {
     assert.equal(result.crustCreditsUsed, 3);
   });
 });
+
+describe("canary invoker, failed turns", () => {
+  /** An agent whose answer the real turn use case then refuses. */
+  function refusingAgent(
+    outcome: (request: SourcingChatAgentRequest) => SourcingChatAgentOutcome,
+  ): SourcingCanaryProviders {
+    const fixture = rig({ askFirst: false, title: "Software Engineer" });
+    return {
+      ...fixture.providers,
+      chatAgent: async () => ({ respond: async (request) => outcome(request) }),
+    };
+  }
+
+  const syntheticSecrets = [
+    "Synthetic Leak Corp",
+    "synthetic-model-reply",
+    "SyntheticMemberSecret",
+  ];
+
+  it("records the application's closed detail for an adapter's own output-invalid refusal", async () => {
+    const providers = refusingAgent(() =>
+      Object.freeze({
+        errorCode: "sourcing_chat_output_invalid" as const,
+        failureDetail: Object.freeze({
+          issues: Object.freeze([
+            Object.freeze({ code: "invalid_type", path: "spec.filters.0" }),
+          ]),
+          reason: "envelope_schema_invalid" as const,
+        }),
+        outcome: "failed" as const,
+        retryable: false,
+      }),
+    );
+    const invoke = createInvoker(context, providers);
+    const result = await invoke("vague_resolve");
+    assert.equal(result.errorCategory, "invalid_output");
+    assert.equal(result.errorCode, "sourcing_chat_output_invalid");
+    assert.equal(result.failureReason, "envelope_schema_invalid");
+    assert.deepEqual(result.failureIssues, [
+      { code: "invalid_type", path: "spec.filters.0" },
+    ]);
+    assert.equal(result.ungroundedCompanyIdCount, null);
+    assert.equal(result.schemaAccepted, false);
+    assert.equal(result.semanticAccepted, false);
+  });
+
+  it("counts the company ids the model named without any source, and never records them", async () => {
+    // A legacy spec naming provider company 987654321 that no source grounded:
+    // the real use case refuses it as `spec_company_ungrounded`.
+    const providers = refusingAgent(() =>
+      drafted({
+        spec: {
+          filters: [
+            {
+              companyIds: [987_654_321, 987_654_322],
+              field: "current_company",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: ["Synthetic Leak Corp", "Synthetic Leak Corp Two"],
+            },
+          ],
+          ranking: [],
+          sort: "stable",
+        },
+      }),
+    );
+    const invoke = createInvoker(context, providers);
+    const result = await invoke("vague_resolve");
+    assert.equal(result.errorCode, "sourcing_chat_output_invalid");
+    assert.equal(result.failureReason, "spec_company_ungrounded");
+    assert.equal(result.ungroundedCompanyIdCount, 2);
+    assert.deepEqual(result.failureIssues, []);
+    const serialized = JSON.stringify(result);
+    assert(!serialized.includes("987654321"));
+    assert(!serialized.includes("987654322"));
+    assert(!serialized.includes("Synthetic Leak Corp"));
+  });
+
+  it("records the schema paths and codes of a spec the use case rejects, never its values", async () => {
+    const providers = refusingAgent(() =>
+      drafted({
+        reply: "synthetic-model-reply",
+        spec: {
+          filters: [
+            {
+              companyIds: null,
+              field: "current_title",
+              max: null,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: [5, "SyntheticMemberSecret"],
+            },
+          ],
+          ranking: [],
+          sort: "stable",
+        },
+      }),
+    );
+    const invoke = createInvoker(context, providers);
+    const result = await invoke("vague_resolve");
+    assert.equal(result.errorCode, "sourcing_chat_output_invalid");
+    assert.equal(result.failureReason, "spec_schema_invalid");
+    assert(result.failureIssues.length >= 1);
+    assert(result.failureIssues.length <= 10);
+    for (const issue of result.failureIssues) {
+      assert.match(issue.code, /^[a-z][a-z0-9_]*$/u);
+      assert.match(issue.path, /^[A-Za-z0-9_.()[\]-]+$/u);
+    }
+    for (const secret of syntheticSecrets) {
+      assert(!JSON.stringify(result).includes(secret), secret);
+    }
+  });
+
+  it("names a thrown adapter's closed error code and no reason", async () => {
+    const providers: SourcingCanaryProviders = {
+      ...refusingAgent(() => {
+        throw new Error("SyntheticMemberSecret in a provider message");
+      }),
+    };
+    const invoke = createInvoker(context, providers);
+    const result = await invoke("vague_resolve");
+    assert.equal(result.errorCategory, "provider_failure");
+    assert.equal(result.errorCode, "provider_unknown_failure");
+    assert.equal(result.failureReason, null);
+    assert.deepEqual(result.failureIssues, []);
+    assert(!JSON.stringify(result).includes("SyntheticMemberSecret"));
+  });
+
+  it("carries no failure detail for a turn that succeeded", async () => {
+    const fixture = rig({ askFirst: false, title: "Software Engineer" });
+    const invoke = createInvoker(context, fixture.providers);
+    const result = await invoke("vague_resolve");
+    assert.equal(result.errorCategory, null);
+    assert.equal(result.errorCode, null);
+    assert.equal(result.failureReason, null);
+    assert.deepEqual(result.failureIssues, []);
+    assert.equal(result.ungroundedCompanyIdCount, null);
+  });
+
+  it("carries a failed second turn's detail out of a two-turn case", async () => {
+    const fixture = rig({
+      askFirst: true,
+      title: "Sales Development Representative",
+    });
+    const providers: SourcingCanaryProviders = {
+      ...fixture.providers,
+      chatAgent: async () => ({
+        respond: async (request) =>
+          request.answers === null
+            ? drafted({ questions: questionBundle })
+            : Object.freeze({
+                errorCode: "sourcing_chat_output_invalid" as const,
+                failureDetail: Object.freeze({
+                  reason: "questions_with_spec" as const,
+                }),
+                outcome: "failed" as const,
+                retryable: false,
+              }),
+      }),
+    };
+    const invoke = createInvoker(context, providers);
+    const result = await invoke("nyc_sdr_turn");
+    assert.equal(result.errorCode, "sourcing_chat_output_invalid");
+    assert.equal(result.failureReason, "questions_with_spec");
+    assert.equal(result.errorCategory, "invalid_output");
+  });
+});

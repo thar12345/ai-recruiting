@@ -1,5 +1,6 @@
 import {
   emptySourcingCanaryObservations,
+  noSourcingCanaryFailureDetail,
   sourcingCanaryCases,
   type SourcingCanaryCaseId,
   type SourcingCanaryInvocation,
@@ -54,9 +55,13 @@ export function passingInvocationFor(
 ): SourcingCanaryInvocation {
   const plan = sourcingCanaryCases.find((item) => item.id === caseId);
   if (plan === undefined) throw new Error(`unknown case id ${caseId}`);
-  const expectedTool = plan.expectedTool;
+  // `null` and `free_lookup_only` are both satisfied by a turn that used no
+  // tool at all.
+  const expectedTool =
+    plan.expectedTool === "free_lookup_only" ? null : plan.expectedTool;
   const { matchCount, observations } = observationsFor(caseId);
   return Object.freeze({
+    ...noSourcingCanaryFailureDetail,
     crustCreditsUsed: 0,
     errorCategory: null,
     matchCount,
@@ -77,6 +82,32 @@ export function passingInvocationFor(
       outputTokens: Math.min(5, plan.outputTokenLimit),
       status: "reported" as const,
       toolCalls: expectedTool === null ? 0 : 1,
+    }),
+  });
+}
+
+/** A turn the application refused as `sourcing_chat_output_invalid`: the
+ * closed, content-free detail its failure command carries, and no tokens
+ * reported. */
+export function invalidOutputInvocationFor(
+  caseId: SourcingCanaryCaseId,
+): SourcingCanaryInvocation {
+  return Object.freeze({
+    ...passingInvocationFor(caseId),
+    errorCategory: "invalid_output",
+    errorCode: "sourcing_chat_output_invalid",
+    failureIssues: Object.freeze([
+      Object.freeze({ code: "invalid_type", path: "filters.0.values" }),
+    ]),
+    failureReason: "spec_schema_invalid",
+    schemaAccepted: false,
+    semanticAccepted: false,
+    ungroundedCompanyIdCount: null,
+    usage: Object.freeze({
+      inputTokens: 0,
+      outputTokens: 0,
+      status: "unknown" as const,
+      toolCalls: 1,
     }),
   });
 }

@@ -42,6 +42,7 @@ import {
 import {
   createSourcingCanaryCreditLedger,
   emptySourcingCanaryObservations,
+  noSourcingCanaryFailureDetail,
   runSourcingCanary,
   sourcingCanaryCases,
   sourcingCanaryRunSearchWorstCaseCredits,
@@ -281,6 +282,10 @@ function turnInvocation(
   return Object.freeze({
     crustCreditsUsed: execution.crustCreditsUsedMilli / 1000,
     errorCategory: execution.errorCategory,
+    errorCode: execution.errorCode,
+    failureIssues: execution.failureIssues,
+    failureReason: execution.failureReason,
+    ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
     matchCount: null,
     model: context.turnPrompt.model,
     observations,
@@ -607,6 +612,7 @@ async function invokeRunCase(
   const runOutcome = await runSourcingRun(port, search, jobId, clock);
   if (runOutcome.outcome !== "completed") {
     return Object.freeze({
+      ...noSourcingCanaryFailureDetail,
       crustCreditsUsed: (port.creditsUsedMilli() ?? 0) / 1000,
       errorCategory: "provider_failure",
       matchCount: null,
@@ -696,6 +702,7 @@ async function invokeRunCase(
       ? null
       : "provider_failure";
   return Object.freeze({
+    ...noSourcingCanaryFailureDetail,
     crustCreditsUsed: (port.creditsUsedMilli() ?? 0) / 1000,
     errorCategory,
     matchCount: scoredCount,
@@ -755,6 +762,7 @@ function newChain(): ChainState {
  * dispatched; the run stops on it. */
 function missingStateInvocation(): SourcingCanaryInvocation {
   return Object.freeze({
+    ...noSourcingCanaryFailureDetail,
     crustCreditsUsed: 0,
     errorCategory: "dependency_missing",
     matchCount: null,
@@ -1060,6 +1068,7 @@ async function invokeScanCase(
   chain.scan = Object.freeze({ asOfDateUtc, rows: run.persistedRows() });
   const completed = outcome.outcome === "completed";
   return Object.freeze({
+    ...noSourcingCanaryFailureDetail,
     crustCreditsUsed:
       (snapshot.peopleCreditsUsedMilli + snapshot.companyCreditsUsedMilli) /
       1000,
@@ -1141,6 +1150,7 @@ async function invokeRescoreCase(
   const bands = rescore.rescoredBands();
   const errorCategory = persisted ? null : "provider_failure";
   return Object.freeze({
+    ...noSourcingCanaryFailureDetail,
     crustCreditsUsed: 0,
     errorCategory,
     matchCount: bands["match"] ?? 0,
@@ -1312,6 +1322,7 @@ async function invokeNycJudgementCase(
       ? null
       : "provider_failure";
   return Object.freeze({
+    ...noSourcingCanaryFailureDetail,
     crustCreditsUsed: 0,
     errorCategory,
     matchCount: scoredCount,

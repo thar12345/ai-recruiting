@@ -15,6 +15,11 @@
  * with an estimate, a paged scan, a rescore from the cache, and a judgement
  * pass over a scan's survivors. Those cases depend on each other's state, so
  * a case may name the earlier cases it `dependsOn`.
+ *
+ * A turn that ends `sourcing_chat_output_invalid` is a finding about the
+ * agent's output, not a budget or safety failure: it is recorded with the
+ * application's own closed, content-free failure detail and the cohort
+ * continues, skipping only the cases that depend on it.
  */
 
 import {
@@ -42,18 +47,30 @@ export type SourcingCanaryCaseId =
   | "nyc_sdr_judgement";
 
 /** The tool loop's own catalogue (`packages/contracts/src/sourcing-chat-tools.ts`)
- * plus a null case for a turn expected to use no tool at all. Semantic
- * acceptance for a turn case is exactly "this tool's own count is at least
- * one" (or, for `null`, "no tool was used") -- nothing here retries a case
- * whose expected tool the model chose not to use. */
+ * plus two closed expectations for a turn that names no particular tool.
+ * Semantic acceptance for a turn case is exactly "this tool's own count is at
+ * least one"; for `null`, "no tool was used"; for `free_lookup_only`, "no paid
+ * tool was used" -- the prompt teaches the agent to learn a field's vocabulary
+ * with the free `resolve` and `explore_values` lookups before writing a
+ * filter, so using them is correct, while `preview_people`, `find_companies`,
+ * `estimate_checklist` and `web_search` are not expected there. Nothing here
+ * retries a case whose expected tool the model chose not to use. */
 export type SourcingCanaryExpectedTool =
   | "estimate_checklist"
   | "explore_values"
   | "find_companies"
+  | "free_lookup_only"
   | "preview_people"
   | "resolve"
   | "web_search"
   | null;
+
+/** The tools that cost no credit and no hosted-search call: the free lookups
+ * a `free_lookup_only` case may use. */
+export const sourcingCanaryFreeLookupTools: readonly string[] = Object.freeze([
+  "explore_values",
+  "resolve",
+]);
 
 /** What a case's own recorded observations must show for it to count as
  * accepted, beyond the tool expectation and the pinned bounds. Every field
@@ -225,7 +242,7 @@ const noModelTokens = Object.freeze({
  */
 export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
   Object.freeze([
-    turnCase("simple_turn", null),
+    turnCase("simple_turn", "free_lookup_only"),
     turnCase("vague_resolve", "resolve"),
     turnCase("vague_explore_values", "explore_values"),
     turnCase("vague_find_companies", "find_companies"),
@@ -245,7 +262,7 @@ export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
       toolCallLimit: 0,
       webSearchLimit: 0,
     }),
-    turnCase("sf_engineers_questions_turn", null, {
+    turnCase("sf_engineers_questions_turn", "free_lookup_only", {
       acceptance: { questionCount: { max: 3, min: 1 } },
       crustCreditLimit: sourcingCanaryFullToolTurnCreditLimit,
     }),
@@ -274,7 +291,7 @@ export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
       model: solModel,
       ...noModelTokens,
     }),
-    turnCase("nyc_sdr_turn", null, {
+    turnCase("nyc_sdr_turn", "free_lookup_only", {
       ...twoTurnExtra(),
       acceptance: nycTurnAcceptance,
     }),
@@ -485,11 +502,89 @@ export function emptySourcingCanaryObservations(): SourcingCanaryObservations {
   });
 }
 
+/** One zod issue or compiler error of a failed turn: the closed code and the
+ * schema field path, never the value that failed to validate. */
+export interface SourcingCanaryFailureIssue {
+  readonly code: string;
+  readonly path: string;
+}
+
+/** The application's own closed, content-free account of why a turn failed
+ * (`RunSourcingChatTurnResult` and the `failSourcingChatTurn` command's
+ * `failureDetail`), carried beside the coarse `errorCategory`. */
+export interface SourcingCanaryFailureDetail {
+  /** The closed error code itself, such as `sourcing_chat_output_invalid` or
+   * `provider_unknown_failure`; null when no turn failed or none was named. */
+  readonly errorCode: string | null;
+  /** At most ten issues, first ten only. */
+  readonly failureIssues: readonly SourcingCanaryFailureIssue[];
+  /** The closed `SourcingChatTurnFailureReason` of an output-invalid turn. */
+  readonly failureReason: string | null;
+  /** How many company ids the model named that no source grounded -- a count,
+   * never the ids. */
+  readonly ungroundedCompanyIdCount: number | null;
+}
+
+export const noSourcingCanaryFailureDetail: SourcingCanaryFailureDetail =
+  Object.freeze({
+    errorCode: null,
+    failureIssues: Object.freeze([]),
+    failureReason: null,
+    ungroundedCompanyIdCount: null,
+  });
+
+const maximumFailureIssues = 10;
+const redacted = "(redacted)";
+const failureCodePattern = /^[a-z][a-z0-9_]{0,63}$/u;
+const failurePathPattern = /^[A-Za-z0-9_.()[\]-]{1,200}$/u;
+
+/**
+ * Keeps only what the application's failure detail is defined to carry: a
+ * lowercase snake_case code, a schema field path made of identifier
+ * characters, dots, brackets and parentheses, and a count. Anything else
+ * (a stray sentence, a value, a name) is replaced, so a defect upstream can
+ * cost a diagnostic but never put content in the evidence file.
+ */
+export function sanitizeSourcingCanaryFailureDetail(
+  detail: Partial<SourcingCanaryFailureDetail> | undefined,
+): SourcingCanaryFailureDetail {
+  const closedCode = (value: string | null | undefined): string | null =>
+    value === null || value === undefined
+      ? null
+      : failureCodePattern.test(value)
+        ? value
+        : redacted;
+  const count = detail?.ungroundedCompanyIdCount;
+  return Object.freeze({
+    errorCode: closedCode(detail?.errorCode),
+    failureIssues: Object.freeze(
+      (detail?.failureIssues ?? [])
+        .slice(0, maximumFailureIssues)
+        .map((issue) =>
+          Object.freeze({
+            code: closedCode(issue.code) ?? redacted,
+            path:
+              issue.path === ""
+                ? "(root)"
+                : failurePathPattern.test(issue.path)
+                  ? issue.path
+                  : redacted,
+          }),
+        ),
+    ),
+    failureReason: closedCode(detail?.failureReason),
+    ungroundedCompanyIdCount:
+      typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+        ? count
+        : null,
+  });
+}
+
 /** One case's raw outcome, as the invoker returns it. Metadata only: no
  * message, spec, criterion text, company/person name, URL or raw provider
- * error may ever appear on this shape -- the evidence writer trusts that
- * boundary rather than re-sanitizing it. */
-export interface SourcingCanaryInvocation {
+ * error may ever appear on this shape -- the evidence writer sanitizes the
+ * failure detail but trusts the rest of that boundary. */
+export interface SourcingCanaryInvocation extends SourcingCanaryFailureDetail {
   readonly crustCreditsUsed: number;
   readonly errorCategory: string | null;
   readonly matchCount: number | null;
@@ -511,6 +606,10 @@ export interface SourcingCanaryReportCase extends SourcingCanaryInvocation {
   readonly caseId: SourcingCanaryCaseId;
   readonly elapsedMs: number;
   readonly estimatedCostUsd: number | null;
+  /** True for a case that was never dispatched because a case it depends on
+   * did not succeed: no provider call, zero usage. */
+  readonly skipped: boolean;
+  readonly skipReason: "dependency_failed" | null;
 }
 
 export interface SourcingCanaryReport {
@@ -582,9 +681,10 @@ function emptyReport(
 }
 
 function failedInvocation(
-  errorCategory = "provider_failure",
+  errorCategory: string | null = "provider_failure",
 ): SourcingCanaryInvocation {
   return Object.freeze({
+    ...noSourcingCanaryFailureDetail,
     crustCreditsUsed: 0,
     errorCategory,
     matchCount: null,
@@ -605,15 +705,42 @@ function failedInvocation(
   });
 }
 
+/** A case that was not executed because a dependency did not succeed: no
+ * provider call was made, so every count and the usage are zero. */
+function skippedCase(caseId: SourcingCanaryCaseId): SourcingCanaryReportCase {
+  return Object.freeze({
+    ...failedInvocation(null),
+    caseId,
+    elapsedMs: 0,
+    errorCategory: null,
+    estimatedCostUsd: 0,
+    skipReason: "dependency_failed" as const,
+    skipped: true,
+    usage: Object.freeze({
+      inputTokens: 0,
+      outputTokens: 0,
+      status: "reported" as const,
+      toolCalls: 0,
+    }),
+  });
+}
+
 /** Whether the case's own expected tool actually ran (or, for `null`,
- * that nothing did) -- the one semantic check this canary can make about a
- * live model's tool choice without guessing at its wording. */
+ * that nothing did; for `free_lookup_only`, that nothing paid did) -- the one
+ * semantic check this canary can make about a live model's tool choice
+ * without guessing at its wording. */
 function toolExpectationMet(
   expectedTool: SourcingCanaryExpectedTool,
   toolCounts: Readonly<Record<string, number>>,
 ): boolean {
   if (expectedTool === null) {
     return Object.values(toolCounts).every((count) => count === 0);
+  }
+  if (expectedTool === "free_lookup_only") {
+    return Object.entries(toolCounts).every(
+      ([name, count]) =>
+        count === 0 || sourcingCanaryFreeLookupTools.includes(name),
+    );
   }
   return (toolCounts[expectedTool] ?? 0) >= 1;
 }
@@ -672,7 +799,7 @@ export function acceptanceMet(
 
 /**
  * The dependencies of `item` whose own recorded case did not produce the
- * state a dependent reads: not run at all, or run with an error or a
+ * state a dependent reads: not run at all, skipped, or run with an error or a
  * rejected schema. A dependent whose dependency's *tool choice* was merely
  * unexpected still runs -- that is a finding about quality, not a missing
  * state.
@@ -686,6 +813,7 @@ export function unmetDependencies(
       const found = recorded.find((entry) => entry.caseId === dependency);
       return (
         found === undefined ||
+        found.skipped ||
         found.errorCategory !== null ||
         !found.schemaAccepted
       );
@@ -763,19 +891,38 @@ export async function runSourcingCanary(
 
   for (const item of cases) {
     const before = dependencies.now().getTime();
-    const missing = unmetDependencies(item, current.cases);
-    let invocation: SourcingCanaryInvocation;
-    if (missing.length > 0) {
+    if (unmetDependencies(item, current.cases).length > 0) {
       // Nothing is dispatched: a dependent that would read state its
       // dependency never produced can only misreport, and spends budget doing
-      // so.
-      invocation = failedInvocation("dependency_unmet");
-    } else {
-      try {
-        invocation = await invoke(item.id);
-      } catch {
-        invocation = failedInvocation();
-      }
+      // so. The dependency's own failure is what the cohort continued past, so
+      // the dependent is recorded as skipped rather than stopping the run.
+      current = Object.freeze({
+        ...current,
+        cases: Object.freeze([...current.cases, skippedCase(item.id)]),
+        completedAt: null,
+        status: "running",
+      });
+      await dependencies.record(current, false);
+      continue;
+    }
+    let invocation: SourcingCanaryInvocation;
+    try {
+      invocation = await invoke(item.id);
+    } catch {
+      invocation = failedInvocation();
+    }
+    if (invocation.errorCategory === "dependency_missing") {
+      // The invoker found the in-memory state a dependency should have left
+      // behind absent (a turn that answered but saved no bundle, say). Nothing
+      // was dispatched, so it is a skip, not a failure.
+      current = Object.freeze({
+        ...current,
+        cases: Object.freeze([...current.cases, skippedCase(item.id)]),
+        completedAt: null,
+        status: "running",
+      });
+      await dependencies.record(current, false);
+      continue;
     }
     const elapsedMs = Math.max(0, dependencies.now().getTime() - before);
     const validUsage =
@@ -797,6 +944,7 @@ export async function runSourcingCanary(
     );
     const result: SourcingCanaryReportCase = Object.freeze({
       ...invocation,
+      ...sanitizeSourcingCanaryFailureDetail(invocation),
       caseId: item.id,
       elapsedMs,
       estimatedCostUsd:
@@ -813,17 +961,26 @@ export async function runSourcingCanary(
         withinBounds &&
         expectationMet &&
         acceptanceMet(item.acceptance, invocation),
+      skipReason: null,
+      skipped: false,
     });
-    // A model that chose a different tool, or a run that missed an
-    // acceptance number, is a finding about quality, not a budget or safety
-    // failure: it is recorded and the cohort continues, so one miss cannot
-    // cost the only permitted execution its latency measurements. Everything
-    // else stops the run.
+    // A model that chose a different tool, a run that missed an acceptance
+    // number, and a chat turn whose output the application refused as invalid
+    // are findings about quality, not budget or safety failures: each is
+    // recorded and the cohort continues, so one miss cannot cost an
+    // owner-approved execution its remaining measurements. Everything else --
+    // a bound or cap exceeded, a provider, credential, rate or timeout
+    // failure, a failed scan, judgement or rescore, a thrown invoker -- stops
+    // the run.
+    const qualityFinding =
+      item.capability === "sourcing_chat_turn" &&
+      invocation.errorCode === "sourcing_chat_output_invalid";
     const safeToContinue =
-      invocation.errorCategory === null &&
-      invocation.schemaAccepted &&
-      invocation.semanticAccepted &&
-      withinBounds;
+      withinBounds &&
+      ((invocation.errorCategory === null &&
+        invocation.schemaAccepted &&
+        invocation.semanticAccepted) ||
+        qualityFinding);
     current = Object.freeze({
       ...current,
       cases: Object.freeze([...current.cases, result]),
@@ -837,7 +994,9 @@ export async function runSourcingCanary(
   current = Object.freeze({
     ...current,
     completedAt: dependencies.now().toISOString(),
-    status: current.cases.every((item) => item.semanticAccepted)
+    status: current.cases.every(
+      (item) => item.semanticAccepted && !item.skipped,
+    )
       ? "passed"
       : "failed",
   });
