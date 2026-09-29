@@ -524,6 +524,11 @@ export interface SourcingCanaryReport {
   readonly status: "blocked" | "failed" | "passed" | "preview" | "running";
 }
 
+/** `initial` is `execute`; `continuation` is the retry of the same cohort
+ * once a failed first attempt (which consumed `execute`'s one-shot guard)
+ * is on record -- mirroring A14's `continue` phase. */
+export type SourcingCanaryPhase = "continuation" | "initial";
+
 export interface SourcingCanaryPreflight {
   readonly backlogCount: number;
   readonly commit: string;
@@ -533,6 +538,12 @@ export interface SourcingCanaryPreflight {
   readonly openAiCredentialVerified: boolean;
   /** The model each pinned prompt row dispatches. */
   readonly pinnedModels: readonly string[];
+  /** Whether the failed first attempt's evidence exists, is the exact
+   * reviewed file (its SHA-256 pinned) and records `failed`. Read only for
+   * the continuation phase; `execute` ignores it. */
+  readonly predecessorVerified?: boolean;
+  /** Whether this phase's own evidence file already exists: `execute`'s for
+   * the initial phase, the continuation's own for a continuation. */
   readonly priorExecution: boolean;
   readonly promptsVerified: boolean;
   readonly targetVerified: boolean;
@@ -688,6 +699,7 @@ export async function runSourcingCanary(
   authorization: SourcingCanaryReport["authorization"],
   dependencies: SourcingCanaryDependencies,
   cases: readonly SourcingCanaryCasePlan[] = sourcingCanaryCases,
+  phase: SourcingCanaryPhase = "initial",
 ): Promise<SourcingCanaryReport> {
   if (mode === "preview") {
     return emptyReport("preview", authorization, []);
@@ -716,6 +728,9 @@ export async function runSourcingCanary(
       ? ["openai_credential_unavailable"]
       : []),
     ...(!state.crustCredentialVerified ? ["crust_credential_unavailable"] : []),
+    ...(phase === "continuation" && state.predecessorVerified !== true
+      ? ["predecessor_evidence_mismatch"]
+      : []),
     ...(state.priorExecution ? ["cohort_already_attempted"] : []),
     ...(state.context === undefined ? ["preflight_incomplete"] : []),
     ...(validateSourcingCanaryCohort(cases).length > 0

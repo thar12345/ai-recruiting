@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { access, constants } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, constants, lstat, open } from "node:fs/promises";
 import path from "node:path";
 
 import { Client, type QueryResultRow } from "pg";
@@ -12,7 +13,10 @@ import {
 } from "../database/local-supabase-topology.js";
 import { localSupabaseIdentity } from "../database/supabase-identity.js";
 import { readLocalAiCanaryCredential } from "./ai-account-canary-system.js";
-import type { SourcingCanaryPreflight } from "./sourcing-canary-core.js";
+import type {
+  SourcingCanaryPhase,
+  SourcingCanaryPreflight,
+} from "./sourcing-canary-core.js";
 
 /**
  * F14 (PRO-264). The database/topology/credential preflight `sourcing-canary.ts`
@@ -107,6 +111,79 @@ export const localSourcingCanaryEvidencePath = path.join(
   "LOCAL_SOURCING_CANARY_EVIDENCE.json",
 );
 
+export const localSourcingCanaryContinuationEvidencePath = path.join(
+  localSupabaseIdentity.workdir,
+  "docs",
+  "LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json",
+);
+
+/** The first live attempt (2026-09-29): it failed at `simple_turn` on an
+ * OpenAI strict-schema rejection, with no tokens or credits spent, and left
+ * this file behind, which consumed `execute`'s one-shot guard. The
+ * continuation phase is pinned to exactly these bytes, so it can only ever
+ * follow that recorded failure. */
+export const localSourcingCanaryPredecessorEvidenceRepoPath =
+  "docs/LOCAL_SOURCING_CANARY_EVIDENCE.json";
+export const localSourcingCanaryPredecessorEvidenceSha256 =
+  "baa48cff16c67c6943a3ce92c45cb3a2bd223150efc7a5fdc9805a6de462914c";
+
+const maximumPredecessorEvidenceBytes = 256 * 1_024;
+
+/**
+ * Whether `evidencePath` is a regular, single-link, non-symlink file whose
+ * bytes hash to `expectedSha256`, parse as a `local-sourcing-canary-v1`
+ * report and record status `failed`. A passed, running, blocked or altered
+ * predecessor never authorizes a continuation.
+ */
+export async function failedPredecessorEvidenceVerified(
+  evidencePath: string,
+  expectedSha256: string,
+): Promise<boolean> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    const initial = await lstat(evidencePath);
+    if (
+      !initial.isFile() ||
+      initial.isSymbolicLink() ||
+      initial.nlink !== 1 ||
+      initial.size > maximumPredecessorEvidenceBytes
+    ) {
+      return false;
+    }
+    handle = await open(
+      evidencePath,
+      constants.O_RDONLY | constants.O_NOFOLLOW,
+    );
+    const opened = await handle.stat();
+    if (
+      !opened.isFile() ||
+      opened.nlink !== 1 ||
+      initial.dev !== opened.dev ||
+      initial.ino !== opened.ino
+    ) {
+      return false;
+    }
+    const contents = await handle.readFile();
+    if (
+      createHash("sha256").update(contents).digest("hex") !== expectedSha256
+    ) {
+      return false;
+    }
+    const parsed: unknown = JSON.parse(contents.toString("utf8"));
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as { formatVersion?: unknown }).formatVersion ===
+        "local-sourcing-canary-v1" &&
+      (parsed as { status?: unknown }).status === "failed"
+    );
+  } catch {
+    return false;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
 const sourcingCanaryJobTypes = Object.freeze([
   "respond-sourcing-chat-v1",
   "execute-sourcing-run-v1",
@@ -179,6 +256,7 @@ export type SourcingCanaryPreflightResult = SourcingCanaryPreflight &
 
 export async function collectSourcingCanaryPreflight(
   expectedCommit: string,
+  phase: SourcingCanaryPhase = "initial",
 ): Promise<SourcingCanaryPreflightResult> {
   const failed = (): SourcingCanaryPreflightResult => ({
     backlogCount: -1,
@@ -187,6 +265,7 @@ export async function collectSourcingCanaryPreflight(
     crustCredentialVerified: false,
     openAiCredentialVerified: false,
     pinnedModels: [],
+    predecessorVerified: false,
     priorExecution: false,
     promptsVerified: false,
     targetVerified: false,
@@ -254,15 +333,26 @@ export async function collectSourcingCanaryPreflight(
       consumersStopped &&
       trackedCodeMatches(expectedCommit);
 
-    const priorExecutionFound = await priorEvidence(
-      localSourcingCanaryEvidencePath,
-    );
+    const [priorExecutionFound, predecessorVerified] = await Promise.all([
+      priorEvidence(
+        phase === "continuation"
+          ? localSourcingCanaryContinuationEvidencePath
+          : localSourcingCanaryEvidencePath,
+      ),
+      phase === "continuation"
+        ? failedPredecessorEvidenceVerified(
+            localSourcingCanaryEvidencePath,
+            localSourcingCanaryPredecessorEvidenceSha256,
+          )
+        : Promise.resolve(true),
+    ]);
 
     const safeForCredential =
       targetVerified &&
       commit === expectedCommit &&
       backlogCount === 0 &&
       promptsVerified &&
+      predecessorVerified &&
       !priorExecutionFound;
 
     let openAiApiKey: string | undefined;
@@ -303,6 +393,7 @@ export async function collectSourcingCanaryPreflight(
       crustCredentialVerified: crustApiKey !== undefined,
       openAiCredentialVerified: openAiApiKey !== undefined,
       pinnedModels: rows.map((row) => row.model),
+      predecessorVerified,
       priorExecution: priorExecutionFound,
       promptsVerified,
       targetVerified,

@@ -6,11 +6,13 @@ import type { SourcingSignalScores } from "@provena/contracts";
 
 import {
   sourcingCanaryCases,
+  sourcingCanaryReservation,
   type SourcingCanaryCaseId,
   type SourcingCanaryDependencies,
   type SourcingCanaryPreflight,
 } from "./sourcing-canary-core.js";
 import { passingInvocationFor } from "./sourcing-canary-test-support.js";
+import { localSourcingCanaryPredecessorEvidenceSha256 } from "./sourcing-canary-system.js";
 import {
   createCanaryRunEvaluationPort,
   evidenceContents,
@@ -499,6 +501,185 @@ it("writes metadata-only evidence carrying none of the synthetic inputs", async 
       assert(
         !serialized.includes(input),
         "evidence must never carry a synthetic input string",
+      );
+    }
+  }
+});
+
+const continuationArguments = [
+  "continue",
+  "--confirm-reviewed-s7-continuation",
+  commit,
+  "workspace-owner",
+  "workflows-openai-project",
+];
+
+it("rejects continue without its exact confirmation label", async (context) => {
+  context.mock.method(console, "error", () => undefined);
+  let preflightCalls = 0;
+  for (const label of ["--confirm-reviewed-f14", "--confirm-reviewed-a14"]) {
+    const exitCode = await runSourcingCanaryCli(
+      [
+        "continue",
+        label,
+        commit,
+        "workspace-owner",
+        "workflows-openai-project",
+      ],
+      {
+        createInvoker: async () => {
+          throw new Error("unreachable");
+        },
+        now: () => new Date(0),
+        preflight: async () => {
+          preflightCalls += 1;
+          throw new Error("unreachable");
+        },
+        record: async () => undefined,
+      },
+    );
+    assert.equal(exitCode, 2);
+  }
+  assert.equal(preflightCalls, 0);
+});
+
+it("rejects execute under the continuation's confirmation label", async (context) => {
+  context.mock.method(console, "error", () => undefined);
+  const exitCode = await runSourcingCanaryCli(
+    ["execute", ...continuationArguments.slice(1)],
+    {
+      createInvoker: async () => {
+        throw new Error("unreachable");
+      },
+      now: () => new Date(0),
+      preflight: async () => {
+        throw new Error("unreachable");
+      },
+      record: async () => undefined,
+    },
+  );
+  assert.equal(exitCode, 2);
+});
+
+it("continue drives the full fifteen-case cohort once its failed predecessor is verified", async (context) => {
+  context.mock.method(console, "log", () => undefined);
+  const caseIds: SourcingCanaryCaseId[] = [];
+  const exitCode = await runSourcingCanaryCli(continuationArguments, {
+    createInvoker: async () => async (caseId) => {
+      caseIds.push(caseId);
+      return passingInvocation(caseId);
+    },
+    now: () => new Date(0),
+    preflight: async () => readyPreflight({ predecessorVerified: true }),
+    record: async () => undefined,
+  });
+  assert.equal(exitCode, 0);
+  assert.deepEqual(
+    caseIds,
+    sourcingCanaryCases.map(({ id }) => id),
+  );
+});
+
+it("continue blocks without a verified failed predecessor, dispatching nothing", async (context) => {
+  context.mock.method(console, "log", () => undefined);
+  let invokerCalls = 0;
+  for (const overrides of [{ predecessorVerified: false }, {}]) {
+    const exitCode = await runSourcingCanaryCli(continuationArguments, {
+      createInvoker: async () => {
+        invokerCalls += 1;
+        return async () => {
+          throw new Error("unreachable");
+        };
+      },
+      now: () => new Date(0),
+      preflight: async () => readyPreflight(overrides),
+      record: async () => {
+        throw new Error("a blocked continuation must record nothing");
+      },
+    });
+    assert.equal(exitCode, 1);
+  }
+  assert.equal(invokerCalls, 0);
+});
+
+it("execute keeps its own guard: a prior attempt still blocks it and a predecessor never matters", async (context) => {
+  const printed: string[] = [];
+  context.mock.method(console, "log", (line: string) => {
+    printed.push(line);
+  });
+  const exitCode = await runSourcingCanaryCli(authorizedArguments, {
+    createInvoker: async () => {
+      throw new Error("unreachable");
+    },
+    now: () => new Date(0),
+    preflight: async () =>
+      readyPreflight({ predecessorVerified: true, priorExecution: true }),
+    record: async () => undefined,
+  });
+  assert.equal(exitCode, 1);
+  assert.match(printed.join("\n"), /cohort_already_attempted/u);
+});
+
+it("continuation evidence carries the hash-pinned predecessor and its own format version", () => {
+  const report = {
+    authorization: {
+      operator: "workspace-owner",
+      project: "workflows-openai-project",
+    },
+    blockers: [],
+    cases: [],
+    commit,
+    completedAt: null,
+    reservation: sourcingCanaryReservation,
+    startedAt: null,
+    status: "running" as const,
+  };
+  const continuation = JSON.parse(
+    evidenceContents(report, undefined, "continuation"),
+  ) as Record<string, unknown>;
+  assert.equal(
+    continuation["formatVersion"],
+    "local-sourcing-canary-continuation-v1",
+  );
+  assert.deepEqual(continuation["predecessorEvidence"], {
+    path: "docs/LOCAL_SOURCING_CANARY_EVIDENCE.json",
+    sha256: localSourcingCanaryPredecessorEvidenceSha256,
+  });
+  assert.equal(
+    (continuation["cohort"] as readonly unknown[]).length,
+    sourcingCanaryCases.length,
+  );
+
+  const initial = JSON.parse(evidenceContents(report, undefined)) as Record<
+    string,
+    unknown
+  >;
+  assert.equal(initial["formatVersion"], "local-sourcing-canary-v1");
+  assert.equal("predecessorEvidence" in initial, false);
+});
+
+it("continuation evidence and output carry none of the synthetic inputs", async (context) => {
+  const printed: string[] = [];
+  context.mock.method(console, "log", (line: string) => {
+    printed.push(line);
+  });
+  const recorded: string[] = [];
+  const exitCode = await runSourcingCanaryCli(continuationArguments, {
+    createInvoker: async () => async (caseId) => passingInvocation(caseId),
+    now: () => new Date(0),
+    preflight: async () => readyPreflight({ predecessorVerified: true }),
+    record: async (report) => {
+      recorded.push(evidenceContents(report, undefined, "continuation"));
+    },
+  });
+  assert.equal(exitCode, 0);
+  assert(recorded.length > 0);
+  const inputs = sourcingCanarySyntheticInputs();
+  for (const serialized of [...recorded, ...printed]) {
+    for (const input of inputs) {
+      assert(
+        !serialized.includes(input),
+        "continuation evidence must never carry a synthetic input string",
       );
     }
   }

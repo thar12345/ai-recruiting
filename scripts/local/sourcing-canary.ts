@@ -53,6 +53,7 @@ import {
   type SourcingCanaryDependencies,
   type SourcingCanaryInvocation,
   type SourcingCanaryObservations,
+  type SourcingCanaryPhase,
   type SourcingCanaryReport,
 } from "./sourcing-canary-core.js";
 import {
@@ -72,7 +73,10 @@ import {
 } from "./sourcing-turn-harness.js";
 import {
   collectSourcingCanaryPreflight,
+  localSourcingCanaryContinuationEvidencePath,
   localSourcingCanaryEvidencePath,
+  localSourcingCanaryPredecessorEvidenceRepoPath,
+  localSourcingCanaryPredecessorEvidenceSha256,
   sourcingCanaryPromptPins,
   type SourcingCanaryContext,
   type SourcingCanaryPromptRow,
@@ -92,6 +96,14 @@ import {
  * against inline, frozen in-memory ports with `unreachable` stubs, so nothing
  * is written to PostgreSQL. Only `preview` (the default) is safe to run
  * without a reviewed go-ahead; `execute` makes real, billed provider calls.
+ *
+ * `continue` (S7, PRO-306) is A14's continuation shape: `execute` is one-shot
+ * (its evidence file is its own guard), and the first live attempt failed at
+ * `simple_turn` on an OpenAI strict-schema rejection before any tokens or
+ * credits were spent. `continue` re-runs the whole cohort with the same caps
+ * and reservation, writes its own evidence file, and is blocked unless the
+ * pinned failed first-attempt evidence is on record and no continuation file
+ * exists yet.
  *
  * `writeCanaryEvidenceFile` and `readLocalAiCanaryCredential` (via
  * `sourcing-canary-system.ts`) are the two pieces this canary reuses from
@@ -1508,12 +1520,24 @@ export function sourcingCanarySyntheticInputs(): readonly string[] {
 export function evidenceContents(
   report: SourcingCanaryReport,
   context: SourcingCanaryContext | undefined,
+  phase: SourcingCanaryPhase = "initial",
 ): string {
   return `${JSON.stringify(
     {
       ...report,
       cohort: sourcingCanaryCases,
-      formatVersion: "local-sourcing-canary-v1",
+      formatVersion:
+        phase === "continuation"
+          ? "local-sourcing-canary-continuation-v1"
+          : "local-sourcing-canary-v1",
+      ...(phase === "continuation"
+        ? {
+            predecessorEvidence: {
+              path: localSourcingCanaryPredecessorEvidenceRepoPath,
+              sha256: localSourcingCanaryPredecessorEvidenceSha256,
+            },
+          }
+        : {}),
       promptPins:
         context === undefined ? [] : sourcingCanaryPromptPins(context),
     },
@@ -1524,6 +1548,7 @@ export function evidenceContents(
 
 function systemDependencies(
   expectedCommit: string,
+  phase: SourcingCanaryPhase,
 ): SourcingCanaryDependencies {
   let approvedContext: SourcingCanaryContext | undefined;
   return Object.freeze({
@@ -1535,14 +1560,19 @@ function systemDependencies(
     },
     now: () => new Date(),
     preflight: async () => {
-      const result = await collectSourcingCanaryPreflight(expectedCommit);
+      const result = await collectSourcingCanaryPreflight(
+        expectedCommit,
+        phase,
+      );
       approvedContext = result.context;
       return result;
     },
     record: async (report: SourcingCanaryReport, initial: boolean) =>
       writeCanaryEvidenceFile(
-        localSourcingCanaryEvidencePath,
-        evidenceContents(report, approvedContext),
+        phase === "continuation"
+          ? localSourcingCanaryContinuationEvidencePath
+          : localSourcingCanaryEvidencePath,
+        evidenceContents(report, approvedContext, phase),
         initial,
       ),
   });
@@ -1554,23 +1584,28 @@ export async function runSourcingCanaryCli(
 ): Promise<number> {
   const parsedArguments =
     arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
-  // A zero-argument invocation defaults to `preview` (unlike A14/A15's five
-  // named phases, this cohort has exactly one always-safe default mode), but
-  // an explicit mode name must otherwise match one of the two forms exactly.
+  // A zero-argument invocation defaults to `preview` (unlike A14/A15's named
+  // phases, this cohort has exactly one always-safe default mode), but an
+  // explicit mode name must otherwise match one of the three forms exactly.
   const mode = parsedArguments.length === 0 ? "preview" : parsedArguments[0];
   if (
-    (mode !== "preview" && mode !== "execute") ||
+    (mode !== "preview" && mode !== "execute" && mode !== "continue") ||
     (mode === "preview" && parsedArguments.length > 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-f14"))
+        parsedArguments[1] !== "--confirm-reviewed-f14")) ||
+    (mode === "continue" &&
+      (parsedArguments.length !== 5 ||
+        parsedArguments[1] !== "--confirm-reviewed-s7-continuation"))
   ) {
     console.error(
-      "Usage: pnpm local:sourcing:canary -- preview | execute --confirm-reviewed-f14 <commit> workspace-owner workflows-openai-project",
+      "Usage: pnpm local:sourcing:canary -- preview | execute --confirm-reviewed-f14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-s7-continuation <commit> workspace-owner workflows-openai-project",
     );
     return 2;
   }
-  const live = mode === "execute";
+  const live = mode !== "preview";
+  const phase: SourcingCanaryPhase =
+    mode === "continue" ? "continuation" : "initial";
   const expectedCommit = live ? (parsedArguments[2] ?? null) : null;
   const report = await runSourcingCanary(
     live ? "execute" : "preview",
@@ -1579,7 +1614,9 @@ export async function runSourcingCanaryCli(
       operator: parsedArguments[3] ?? "unconfirmed",
       project: parsedArguments[4] ?? "unconfirmed",
     }),
-    dependencies ?? systemDependencies(expectedCommit ?? ""),
+    dependencies ?? systemDependencies(expectedCommit ?? "", phase),
+    sourcingCanaryCases,
+    phase,
   );
   console.log(
     JSON.stringify({ ...report, cohort: sourcingCanaryCases }, null, 2),

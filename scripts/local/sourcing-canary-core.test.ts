@@ -275,6 +275,71 @@ describe("sourcing canary core", () => {
     });
   }
 
+  it("requires the failed predecessor's evidence before a continuation", async () => {
+    for (const overrides of [{ predecessorVerified: false }, {}]) {
+      const deps = dependencies(ready(overrides));
+      const report = await runSourcingCanary(
+        "execute",
+        commit,
+        authorization,
+        deps.value,
+        sourcingCanaryCases,
+        "continuation",
+      );
+      assert.equal(report.status, "blocked");
+      assert.deepEqual(report.blockers, ["predecessor_evidence_mismatch"]);
+      assert.equal(deps.calls(), 0, "a blocker must refuse before dispatch");
+      assert.deepEqual(deps.records, []);
+    }
+  });
+
+  it("blocks a continuation whose own evidence file already exists", async () => {
+    const deps = dependencies(
+      ready({ predecessorVerified: true, priorExecution: true }),
+    );
+    const report = await runSourcingCanary(
+      "execute",
+      commit,
+      authorization,
+      deps.value,
+      sourcingCanaryCases,
+      "continuation",
+    );
+    assert.equal(report.status, "blocked");
+    assert.deepEqual(report.blockers, ["cohort_already_attempted"]);
+    assert.equal(deps.calls(), 0);
+  });
+
+  it("re-runs the whole fifteen-case cohort under the same reservation on a continuation", async () => {
+    const deps = dependencies(ready({ predecessorVerified: true }));
+    const report = await runSourcingCanary(
+      "execute",
+      commit,
+      authorization,
+      deps.value,
+      sourcingCanaryCases,
+      "continuation",
+    );
+    assert.equal(report.status, "passed");
+    assert.deepEqual(
+      deps.caseIds,
+      sourcingCanaryCases.map(({ id }) => id),
+    );
+    assert.equal(deps.caseIds.length, 15);
+    assert.deepEqual(report.reservation, sourcingCanaryReservation);
+  });
+
+  it("does not require a predecessor for the initial phase", async () => {
+    const deps = dependencies(ready({ predecessorVerified: false }));
+    const report = await runSourcingCanary(
+      "execute",
+      commit,
+      authorization,
+      deps.value,
+    );
+    assert.equal(report.status, "passed");
+  });
+
   it("stops on the first failing case and spends nothing further", async () => {
     const outcomes = sourcingCanaryCases.map((item, index) =>
       index === 2
