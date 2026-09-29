@@ -56,6 +56,13 @@ from HTTP alone: each feature that creates scheduled work, `job_runs`,
 inbox/outbox state, dead letters, or provider cursors also adds its own health
 signals and runbook.
 
+If a merged staging commit has no `push` CI or Database run, dispatch both
+workflows manually on protected `main` at that exact SHA, wait for both to pass,
+then rerun the staging release. Manual dispatch selects the full code and
+database suites. The staging preflight prefers a `push` run when one exists, so
+manual success cannot hide a pending or failed push. No database migration or
+deployable cutover begins before this preflight succeeds.
+
 Inngest exposes terminal run status and trace output through separately hydrated
 state. The hosted release gate therefore keeps its bounded poll running when a
 completed canary has no output yet. It succeeds only on the exact expected

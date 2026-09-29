@@ -150,7 +150,7 @@ function assertExpectedSendingGateValues(source: string): void {
   );
 }
 
-test("requires successful push CI and Database runs for the exact main SHA", () => {
+test("requires exact main CI and Database runs, preferring push over manual recovery", () => {
   const gate = step(
     "Verify exact main CI and Database results",
     "Capture canonical staging web deployment",
@@ -180,11 +180,12 @@ test("requires successful push CI and Database runs for the exact main SHA", () 
     created_at: "2026-09-06T00:00:00Z",
   });
   const cases = [
-    { runs: [run("CI"), run("Database")], allowed: true },
-    { runs: [run("CI")], allowed: false },
+    { runs: [run("CI"), run("Database")], allowed: true, failed: false },
+    { runs: [run("CI")], allowed: false, failed: false },
     {
       runs: [run("CI"), { ...run("Database"), conclusion: "failure" }],
       allowed: false,
+      failed: true,
     },
     {
       runs: [
@@ -192,14 +193,17 @@ test("requires successful push CI and Database runs for the exact main SHA", () 
         { ...run("Database"), status: "in_progress", conclusion: null },
       ],
       allowed: false,
+      failed: false,
     },
     {
       runs: [run("CI"), { ...run("Database"), head_sha: "b".repeat(42) }],
       allowed: false,
+      failed: false,
     },
     {
       runs: [run("CI"), { ...run("Database"), event: "pull_request" }],
       allowed: false,
+      failed: false,
     },
     {
       runs: [
@@ -212,6 +216,70 @@ test("requires successful push CI and Database runs for the exact main SHA", () 
         },
       ],
       allowed: false,
+      failed: true,
+    },
+    {
+      runs: [
+        { ...run("CI"), event: "workflow_dispatch" },
+        { ...run("Database"), event: "workflow_dispatch" },
+      ],
+      allowed: true,
+      failed: false,
+    },
+    {
+      runs: [
+        { ...run("CI"), event: "workflow_dispatch" },
+        {
+          ...run("Database"),
+          event: "workflow_dispatch",
+          head_branch: "other",
+        },
+      ],
+      allowed: false,
+      failed: false,
+    },
+    {
+      runs: [
+        { ...run("CI"), event: "workflow_dispatch" },
+        {
+          ...run("Database"),
+          event: "workflow_dispatch",
+          conclusion: "failure",
+        },
+      ],
+      allowed: false,
+      failed: true,
+    },
+    {
+      runs: [
+        { ...run("CI"), event: "workflow_dispatch" },
+        { ...run("Database"), event: "workflow_dispatch" },
+        { ...run("Database"), status: "in_progress", conclusion: null },
+      ],
+      allowed: false,
+      failed: false,
+    },
+    {
+      runs: [
+        { ...run("CI"), event: "workflow_dispatch" },
+        { ...run("Database"), event: "workflow_dispatch" },
+        { ...run("Database"), conclusion: "failure" },
+      ],
+      allowed: false,
+      failed: true,
+    },
+    {
+      runs: [
+        run("CI"),
+        run("Database"),
+        {
+          ...run("Database"),
+          event: "workflow_dispatch",
+          conclusion: "failure",
+        },
+      ],
+      allowed: true,
+      failed: false,
     },
   ];
   for (const entry of cases) {
@@ -234,17 +302,7 @@ test("requires successful push CI and Database runs for the exact main SHA", () 
         shell: false,
       },
     );
-    const latest = entry.runs.filter(
-      (run) => run.name === "CI" || run.name === "Database",
-    );
-    const terminalFailure = latest.some(
-      (run) =>
-        run.head_sha === sha &&
-        run.event === "push" &&
-        run.status === "completed" &&
-        run.conclusion !== "success",
-    );
-    assert.equal(failure.status === 0, terminalFailure, failure.stderr);
+    assert.equal(failure.status === 0, entry.failed, failure.stderr);
   }
   assert.ok(
     workflow.indexOf("- name: Verify main checkout before preparation") <

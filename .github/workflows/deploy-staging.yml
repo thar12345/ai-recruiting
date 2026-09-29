@@ -376,11 +376,15 @@ jobs:
             gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&per_page=100" > "$runs_file"
             if jq --exit-status --arg sha "${GITHUB_SHA}" '
               [.workflow_runs[] | select(
-                .head_sha == $sha and .head_branch == "main" and .event == "push"
+                .head_sha == $sha and .head_branch == "main" and
+                (.event == "push" or .event == "workflow_dispatch")
               )] as $runs |
+              def latest($name):
+                ([$runs[] | select(.name == $name and .event == "push")] | sort_by(.created_at) | last) //
+                ([$runs[] | select(.name == $name and .event == "workflow_dispatch")] | sort_by(.created_at) | last);
               ["CI", "Database"] | all(
                 . as $name |
-                [$runs[] | select(.name == $name)] | sort_by(.created_at) | last |
+                latest($name) |
                 .status == "completed" and .conclusion == "success"
               )
               ' "$runs_file" > /dev/null; then
@@ -388,11 +392,15 @@ jobs:
             fi
             if jq --exit-status --arg sha "${GITHUB_SHA}" '
               [.workflow_runs[] | select(
-                .head_sha == $sha and .head_branch == "main" and .event == "push"
+                .head_sha == $sha and .head_branch == "main" and
+                (.event == "push" or .event == "workflow_dispatch")
               )] as $runs |
+              def latest($name):
+                ([$runs[] | select(.name == $name and .event == "push")] | sort_by(.created_at) | last) //
+                ([$runs[] | select(.name == $name and .event == "workflow_dispatch")] | sort_by(.created_at) | last);
               ["CI", "Database"] | any(
                 . as $name |
-                [$runs[] | select(.name == $name)] | sort_by(.created_at) | last |
+                latest($name) |
                 .status == "completed" and .conclusion != "success"
               )
             ' "$runs_file" > /dev/null; then

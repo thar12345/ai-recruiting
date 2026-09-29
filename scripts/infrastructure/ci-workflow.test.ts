@@ -98,12 +98,29 @@ test("change classification selects prose only conservatively and recovery on ba
       classify("0".repeat(40), docsHead),
       /run_code=true\nrun_recovery=true/u,
     );
+    const manual = command(
+      "bash",
+      [join(root, "scripts/ci-classify-changes.sh")],
+      repo,
+      {
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+      },
+    );
+    assert.equal(manual.status, 0, manual.stderr);
+    assert.match(manual.stdout, /run_code=true\nrun_recovery=true/u);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
 });
 
 test("Verify requires every selected result and the independent Database workflow", () => {
+  assert.match(ci, /on:\n  pull_request:\n  workflow_dispatch:\n  push:/u);
+  assert.match(
+    database,
+    /on:\n  pull_request:\n  workflow_dispatch:\n  push:/u,
+  );
   assert.match(ci, /name: Verify/u);
   assert.match(ci, /scripts\/ci-wait-database[.]sh/u);
   assert.match(database, /name: Database result/u);
