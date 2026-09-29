@@ -63,8 +63,10 @@ import {
 import {
   createInMemoryRescore,
   createInMemoryScanRun,
+  inMemoryScanContinuationRefusal,
   runInMemoryRescore,
   runInMemoryScan,
+  type InMemoryScanContinuationSource,
   type InMemoryScanRow,
 } from "./sourcing-canary-scan.js";
 import {
@@ -802,8 +804,15 @@ interface ChainState {
     | undefined;
   /** The first turn's reply when it saved a checklist rather than asking. */
   firstReply: string | undefined;
+  /** The lineage tip's persisted rows: the scan's own, replaced by the
+   * continuation's (parent rows carried plus its own) once "Find more" runs.
+   * `source` is what a continuation of it would read from its parent. */
   scan:
-    | Readonly<{ asOfDateUtc: string; rows: readonly InMemoryScanRow[] }>
+    | Readonly<{
+        asOfDateUtc: string;
+        rows: readonly InMemoryScanRow[];
+        source: InMemoryScanContinuationSource;
+      }>
     | undefined;
   spec: SourcingChecklistSpec | undefined;
 }
@@ -1155,11 +1164,25 @@ function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function invokeScanCase(
+const scanClock = {
+  now: () => new Date(),
+  sleepUntil: async (instant: Date) => {
+    const wait = Math.max(0, instant.getTime() - Date.now());
+    await new Promise<void>((resolve) => setTimeout(resolve, wait));
+  },
+};
+
+/** Drives one scan run -- a root scan, or a continuation of `continueFrom` --
+ * through the real page loop against the real paged search and company-facts
+ * provider. Both share the run's 30-credit cap and its own page budget, so a
+ * continuation is held to the same bounds as the scan it extends. */
+async function invokeScanRun(
   context: SourcingCanaryContext,
   providers: SourcingCanaryProviders,
   chain: ChainState,
   caseId: SourcingCanaryCaseId,
+  continueFrom: InMemoryScanContinuationSource | null,
+  asOfDateUtc: string,
 ): Promise<SourcingCanaryInvocation> {
   const spec = chain.spec;
   if (spec === undefined) return missingStateInvocation();
@@ -1172,8 +1195,8 @@ async function invokeScanCase(
   );
   const facts = await checklistTurnFacts(context, providers, chain, ledger);
   const jobId = randomUUID();
-  const asOfDateUtc = todayUtc();
   const run = createInMemoryScanRun({
+    continueFrom,
     creditCapMilli: sourcingCanaryScanCreditCap * 1000,
     jobId,
     pageSize: scanPageSize,
@@ -1182,17 +1205,22 @@ async function invokeScanCase(
     runId: randomUUID(),
     specJson: spec,
   });
-  const clock = {
-    now: () => new Date(),
-    sleepUntil: async (instant: Date) => {
-      const wait = Math.max(0, instant.getTime() - Date.now());
-      await new Promise<void>((resolve) => setTimeout(resolve, wait));
-    },
-  };
-  const outcome = await runInMemoryScan(run, search, facts.ports, clock, jobId);
+  const outcome = await runInMemoryScan(
+    run,
+    search,
+    facts.ports,
+    scanClock,
+    jobId,
+  );
   const snapshot = run.snapshot();
-  chain.scan = Object.freeze({ asOfDateUtc, rows: run.persistedRows() });
   const completed = outcome.outcome === "completed";
+  if (completed || continueFrom === null) {
+    chain.scan = Object.freeze({
+      asOfDateUtc,
+      rows: run.persistedRows(),
+      source: run.continuationSource(),
+    });
+  }
   return Object.freeze({
     ...noSourcingCanaryFailureDetail,
     crustCreditsUsed:
@@ -1208,6 +1236,7 @@ async function invokeScanCase(
         match: snapshot.matchCount,
         near_miss: snapshot.nearMissCount,
       }),
+      carriedCount: continueFrom === null ? null : snapshot.carriedCount,
       companyCreditsUsed: snapshot.companyCreditsUsedMilli / 1000,
       hiddenCount: snapshot.hiddenCount,
       nearMissCount: snapshot.nearMissCount,
@@ -1219,6 +1248,94 @@ async function invokeScanCase(
     perToolMs: Object.freeze([]),
     schemaAccepted: completed,
     semanticAccepted: completed,
+    tierHistogram: null,
+    toolCounts: Object.freeze({}),
+    usage: Object.freeze({
+      inputTokens: 0,
+      outputTokens: 0,
+      status: "reported" as const,
+      toolCalls: 0,
+    }),
+  });
+}
+
+async function invokeScanCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  chain: ChainState,
+  caseId: SourcingCanaryCaseId,
+): Promise<SourcingCanaryInvocation> {
+  return invokeScanRun(context, providers, chain, caseId, null, todayUtc());
+}
+
+/**
+ * "Find more" over the chain's scan: the product's continuation, run through
+ * the same page loop. It applies `request_sourcing_run`'s eligibility -- the
+ * parent completed on `target_reached`, `credit_cap` or `page_cap` with a real
+ * `more_available` cursor -- and otherwise records the case as not applicable
+ * without a provider call, since a refused continuation is a fact about the
+ * pool, not a failure of the canary. It likewise makes no call when the scan's
+ * Matches already meet the target: the web action's target is the lineage-wide
+ * total, so there is nothing left to find. The child inherits the parent's
+ * pool date, cursor and company-facts cache, and carries its rows forward.
+ */
+async function invokeFindMoreCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  chain: ChainState,
+  caseId: SourcingCanaryCaseId,
+): Promise<SourcingCanaryInvocation> {
+  const parent = chain.scan;
+  if (chain.spec === undefined || parent === undefined) {
+    return missingStateInvocation();
+  }
+  const refusal = inMemoryScanContinuationRefusal(parent.source);
+  const notApplicableReason =
+    refusal === "no_cursor"
+      ? "no_cursor"
+      : refusal !== null
+        ? "pool_exhausted"
+        : parent.source.matchCount >= scanRequestedMatchCount
+          ? "target_already_met"
+          : null;
+  if (notApplicableReason === null) {
+    return invokeScanRun(
+      context,
+      providers,
+      chain,
+      caseId,
+      parent.source,
+      parent.asOfDateUtc,
+    );
+  }
+  const bands = { hidden: 0, match: 0, near_miss: 0 };
+  for (const entry of parent.rows) {
+    if (entry.row.band === "match") bands.match += 1;
+    else if (entry.row.band === "near_miss") bands.near_miss += 1;
+    else if (entry.row.band === "hidden") bands.hidden += 1;
+  }
+  return Object.freeze({
+    ...noSourcingCanaryFailureDetail,
+    crustCreditsUsed: 0,
+    errorCategory: null,
+    matchCount: bands.match,
+    model: null,
+    observations: Object.freeze({
+      ...emptySourcingCanaryObservations(),
+      bandHistogram: Object.freeze(bands),
+      carriedCount: 0,
+      companyCreditsUsed: 0,
+      hiddenCount: bands.hidden,
+      nearMissCount: bands.near_miss,
+      notApplicableReason,
+      pageCount: 0,
+      scannedCount: 0,
+      stopReason: parent.source.stopReason,
+    }),
+    perRoundModelMs: Object.freeze([]),
+    perToolMs: Object.freeze([]),
+    schemaAccepted: true,
+    semanticAccepted: true,
     tierHistogram: null,
     toolCounts: Object.freeze({}),
     usage: Object.freeze({
@@ -1621,6 +1738,8 @@ export function createInvoker(
         );
       case "nyc_sdr_scan":
         return invokeScanCase(context, providers, chains.nyc, caseId);
+      case "nyc_sdr_find_more":
+        return invokeFindMoreCase(context, providers, chains.nyc, caseId);
       case "nyc_sdr_judgement":
         return invokeNycJudgementCase(context, providers, chains.nyc);
       default:

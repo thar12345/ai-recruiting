@@ -305,7 +305,8 @@ function rig(options: {
   /** Provider pages of `perPage` people each; the last carries no cursor. */
   readonly pages?: number;
   readonly pageCount?: number;
-  readonly tenureMonths?: number;
+  /** Months at the employer, for every page or per zero-based page index. */
+  readonly tenureMonths?: number | ((page: number) => number);
   readonly title: string;
 }): Rig {
   const agent = scriptedAgent(options);
@@ -330,14 +331,13 @@ function rig(options: {
   });
   const pageTotal = options.pages ?? 1;
   const perPage = options.pageCount ?? 40;
+  const tenureOf = (page: number): number =>
+    typeof options.tenureMonths === "function"
+      ? options.tenureMonths(page)
+      : (options.tenureMonths ?? 20);
   const search = new PagedSearch(
     Array.from({ length: pageTotal }, (_, page) =>
-      people(
-        perPage,
-        options.title,
-        options.tenureMonths ?? 20,
-        page * perPage,
-      ),
+      people(perPage, options.title, tenureOf(page), page * perPage),
     ),
   );
   const judge = new FakeSourcingProfileJudge("succeeded", () => "met");
@@ -508,6 +508,7 @@ describe("canary invoker, SF chain", () => {
       "sf_engineers_scan",
       "sf_engineers_rescore",
       "nyc_sdr_scan",
+      "nyc_sdr_find_more",
       "nyc_sdr_judgement",
     ] as const) {
       const result = await invoke(id);
@@ -538,7 +539,12 @@ describe("canary invoker, SF chain", () => {
   });
 });
 
-const nycChain = ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_judgement"] as const;
+const nycChain = [
+  "nyc_sdr_turn",
+  "nyc_sdr_scan",
+  "nyc_sdr_find_more",
+  "nyc_sdr_judgement",
+] as const;
 
 describe("canary invoker, NYC chain", () => {
   it("saves a checklist in one turn when the agent does not ask, scans and judges every survivor", async () => {
@@ -548,7 +554,7 @@ describe("canary invoker, NYC chain", () => {
       title: "Sales Development Representative",
     });
     const invoke = createInvoker(context, fixture.providers);
-    const [turn, scan, judgement] = await run(invoke, nycChain);
+    const [turn, scan, findMore, judgement] = await run(invoke, nycChain);
 
     assert.equal(turn?.observations.specKind, "checklist");
     assert.equal(turn?.observations.definitionRequirement, true);
@@ -557,6 +563,14 @@ describe("canary invoker, NYC chain", () => {
 
     assert.equal(scan?.observations.stopReason, "target_reached");
     assert.equal(scan?.matchCount, 30);
+
+    // The provider had only that one short page, so there is nothing to
+    // continue: recorded as not applicable, with no provider call.
+    assert.equal(findMore?.errorCategory, null);
+    assert.equal(findMore?.observations.notApplicableReason, "no_cursor");
+    assert.equal(findMore?.crustCreditsUsed, 0);
+    assert.equal(findMore?.matchCount, 30);
+    assert.equal(fixture.search.requests.length, 1);
 
     // Every survivor of the scan went to the judge, in batches of 25, as a
     // checklist run with the prompt row's own reasoning effort and the
@@ -641,6 +655,195 @@ describe("canary invoker, NYC chain", () => {
     assert.equal(judgement.matchCount, 100);
     assert.equal(judgement.semanticAccepted, false);
     assert.equal(judgement.errorCategory, null);
+  });
+});
+
+describe("canary invoker, NYC find more", () => {
+  // Ten pages of people the checklist hides (eighty months against a
+  // forty-eight-month cap), then people it matches: the shape of a pool whose
+  // Matches sit deeper than one 30-credit run reaches, which is exactly what
+  // "Find more" is for.
+  const deepMatches = {
+    askFirst: false,
+    pageCount: 100,
+    pages: 30,
+    tenureMonths: (page: number) => (page < 10 ? 80 : 20),
+    title: "Sales Development Representative",
+  } as const;
+
+  it("continues the scan from its cursor with a fresh cap, carries its rows and judges the lineage tip", async () => {
+    const fixture = rig(deepMatches);
+    const invoke = createInvoker(context, fixture.providers);
+    const [turn, scan, findMore, judgement] = await run(invoke, nycChain);
+    assert.equal(turn?.errorCategory, null);
+
+    // The scan alone: ten full pages inside the run cap, no Match found.
+    assert.equal(scan?.errorCategory, null);
+    assert.equal(scan?.observations.stopReason, "page_cap");
+    assert.equal(scan?.observations.pageCount, 10);
+    assert.equal(scan?.matchCount, 0);
+    assert.equal(scan?.observations.hiddenCount, 1_000);
+    assert(scan!.crustCreditsUsed <= 30);
+
+    // The continuation resumed from the scan's own stored cursor and asked
+    // for one more page before its lineage reached the target: eleven
+    // searches in all, the tenth being the scan's last.
+    assert.equal(fixture.search.requests.length, 11);
+    assert.equal(fixture.search.requests[9]?.cursor, "cursor-9");
+    assert.equal(fixture.search.requests[10]?.cursor, "cursor-10");
+    assert.equal(findMore?.errorCategory, null);
+    assert.equal(findMore?.observations.notApplicableReason, null);
+    assert.equal(findMore?.observations.stopReason, "target_reached");
+    // Its own pages, scans and spend: the parent's ten pages are carried, not
+    // counted again, and a fresh 30-credit cap held.
+    assert.equal(findMore?.observations.carriedCount, 1_000);
+    assert.equal(findMore?.observations.pageCount, 1);
+    assert.equal(findMore?.observations.scannedCount, 100);
+    assert.equal(findMore?.crustCreditsUsed, 3);
+    assert.equal(findMore?.observations.companyCreditsUsed, 0);
+    assert(findMore!.crustCreditsUsed <= 30);
+    // The lineage's bands: the carried hidden rows and the new Matches.
+    assert.equal(findMore?.matchCount, 100);
+    assert.deepEqual(findMore?.observations.bandHistogram, {
+      hidden: 1_000,
+      match: 100,
+      near_miss: 0,
+    });
+    assert.equal(findMore?.observations.hiddenCount, 1_000);
+    assert.equal(findMore?.observations.nearMissCount, 0);
+
+    // The judgement case read the lineage tip: its hundred survivors, not the
+    // scan's thousand hidden rows, went to the judge.
+    assert.equal(judgement?.errorCategory, null);
+    assert.equal(judgement?.observations.survivorCount, 100);
+    assert.equal(judgement?.observations.judgedCount, 100);
+    assert.equal(judgement?.observations.scannedCount, 1_100);
+    assert.deepEqual(
+      fixture.judge.requests.map((request) => request.rows.length),
+      [25, 25, 25, 25],
+    );
+  });
+
+  it("passes the acceptance rules of the whole NYC chain through the real runner", async () => {
+    const fixture = rig(deepMatches);
+    const cases = sourcingCanaryCases.filter((item) =>
+      (nycChain as readonly SourcingCanaryCaseId[]).includes(item.id),
+    );
+    const recorded: string[] = [];
+    const report = await runSourcingCanary(
+      "execute",
+      "c".repeat(40),
+      { operator: "workspace-owner", project: "workflows-openai-project" },
+      {
+        createInvoker: async () => createInvoker(context, fixture.providers),
+        now: () => new Date(),
+        preflight: async () => ({
+          backlogCount: 0,
+          commit: "c".repeat(40),
+          commitMatches: true,
+          context: Object.freeze({}),
+          crustCredentialVerified: true,
+          openAiCredentialVerified: true,
+          pinnedModels: ["gpt-6-sol"],
+          priorExecution: false,
+          promptsVerified: true,
+          targetVerified: true,
+        }),
+        record: async (value) => {
+          recorded.push(JSON.stringify(value));
+        },
+      },
+      cases,
+    );
+    assert.equal(report.status, "passed");
+    assert.deepEqual(
+      report.cases.map((item) => [item.caseId, item.semanticAccepted]),
+      nycChain.map((id) => [id, true]),
+    );
+    for (const serialized of recorded) {
+      assert(!serialized.includes("Synthetic Person"));
+      assert(!serialized.includes("Synthetic Employer"));
+    }
+  });
+
+  it("records the case as not applicable when the pool is exhausted, spends nothing and lets the run continue", async () => {
+    // A single short page of people the checklist hides: nothing matches and
+    // the provider has nothing more to give.
+    const fixture = rig({
+      askFirst: false,
+      pageCount: 10,
+      tenureMonths: 80,
+      title: "Sales Development Representative",
+    });
+    const cases = sourcingCanaryCases.filter((item) =>
+      (nycChain as readonly SourcingCanaryCaseId[]).includes(item.id),
+    );
+    const report = await runSourcingCanary(
+      "execute",
+      "c".repeat(40),
+      { operator: "workspace-owner", project: "workflows-openai-project" },
+      {
+        createInvoker: async () => createInvoker(context, fixture.providers),
+        now: () => new Date(),
+        preflight: async () => ({
+          backlogCount: 0,
+          commit: "c".repeat(40),
+          commitMatches: true,
+          context: Object.freeze({}),
+          crustCredentialVerified: true,
+          openAiCredentialVerified: true,
+          pinnedModels: ["gpt-6-sol"],
+          priorExecution: false,
+          promptsVerified: true,
+          targetVerified: true,
+        }),
+        record: async () => undefined,
+      },
+      cases,
+    );
+    const findMore = report.cases.find(
+      (item) => item.caseId === "nyc_sdr_find_more",
+    );
+    assert.equal(findMore?.skipped, false);
+    assert.equal(findMore?.errorCategory, null);
+    assert.equal(findMore?.observations.notApplicableReason, "pool_exhausted");
+    assert.equal(findMore?.observations.stopReason, "pool_exhausted");
+    assert.equal(findMore?.observations.pageCount, 0);
+    assert.equal(findMore?.crustCreditsUsed, 0);
+    assert.equal(findMore?.matchCount, 0);
+    // Only the scan's own single search: the continuation made no call.
+    assert.equal(fixture.search.requests.length, 1);
+    // The twenty-Match criterion cannot be met, and says so...
+    assert.equal(findMore?.semanticAccepted, false);
+    assert.equal(report.status, "failed");
+    // ...but the run did not stop: the judgement case ran after it.
+    assert.deepEqual(
+      report.cases.map((item) => item.caseId),
+      nycChain,
+    );
+    assert(!report.cases.some((item) => item.skipped));
+  });
+
+  it("makes no call when the scan's Matches already meet the target", async () => {
+    // Two full pages of Matches: the scan stops on its target after one page
+    // with a live cursor, so the continuation is allowed but has nothing to add.
+    const fixture = rig({
+      askFirst: false,
+      pageCount: 100,
+      pages: 2,
+      title: "Sales Development Representative",
+    });
+    const invoke = createInvoker(context, fixture.providers);
+    const [, scan, findMore] = await run(invoke, nycChain);
+    assert.equal(scan?.observations.stopReason, "target_reached");
+    assert.equal(scan?.matchCount, 100);
+    assert.equal(
+      findMore?.observations.notApplicableReason,
+      "target_already_met",
+    );
+    assert.equal(findMore?.crustCreditsUsed, 0);
+    assert.equal(findMore?.matchCount, 100);
+    assert.equal(fixture.search.requests.length, 1);
   });
 });
 

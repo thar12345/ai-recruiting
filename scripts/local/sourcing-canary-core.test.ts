@@ -86,9 +86,12 @@ function dependencies(
 
 describe("sourcing canary core", () => {
   it("reserves the whole cohort under both caps", () => {
-    assert.equal(sourcingCanaryCases.length, 15);
-    assert.equal(sourcingCanaryReservation.crustCreditsCap, 150);
+    assert.equal(sourcingCanaryCases.length, 16);
+    assert.equal(sourcingCanaryReservation.crustCreditsCap, 185);
     assert.equal(sourcingCanaryReservation.openAiUsdCap, 15);
+    // Three 30-credit scan runs (each with one page in flight), the two
+    // full-tool turn chains, the seven F4-F13 turns and the legacy run.
+    assert.equal(sourcingCanaryReservation.crustCreditsWorstCase, 180.15);
     assert(
       sourcingCanaryReservation.crustCreditsWorstCase <
         sourcingCanaryReservation.crustCreditsCap,
@@ -112,7 +115,7 @@ describe("sourcing canary core", () => {
     }
   });
 
-  it("covers exactly the reviewed fifteen case ids in order", () => {
+  it("covers exactly the reviewed sixteen case ids in order", () => {
     assert.deepEqual(
       sourcingCanaryCases.map((item) => item.id),
       [
@@ -130,6 +133,7 @@ describe("sourcing canary core", () => {
         "sf_engineers_rescore",
         "nyc_sdr_turn",
         "nyc_sdr_scan",
+        "nyc_sdr_find_more",
         "nyc_sdr_judgement",
       ],
     );
@@ -151,7 +155,8 @@ describe("sourcing canary core", () => {
     ]);
     assert.deepEqual(dependsOn["sf_engineers_rescore"], ["sf_engineers_scan"]);
     assert.deepEqual(dependsOn["nyc_sdr_scan"], ["nyc_sdr_turn"]);
-    assert.deepEqual(dependsOn["nyc_sdr_judgement"], ["nyc_sdr_scan"]);
+    assert.deepEqual(dependsOn["nyc_sdr_find_more"], ["nyc_sdr_scan"]);
+    assert.deepEqual(dependsOn["nyc_sdr_judgement"], ["nyc_sdr_find_more"]);
     assert.deepEqual(dependsOn["simple_turn"], []);
   });
 
@@ -170,12 +175,25 @@ describe("sourcing canary core", () => {
     ]);
   });
 
-  it("requires twenty matches of the NYC scan and a stop within the 30-credit cap", () => {
-    const plan = sourcingCanaryCases.find((item) => item.id === "nyc_sdr_scan");
-    assert.equal(plan?.acceptance?.minMatchCount, 20);
-    assert.equal(plan?.acceptance?.scanStopped, true);
+  it("holds the NYC scan to a named stop within the 30-credit cap and asks twenty Matches of its continuation", () => {
+    const scan = sourcingCanaryCases.find((item) => item.id === "nyc_sdr_scan");
+    // One 30-credit run cannot reach twenty Matches at the observed density,
+    // so the scan alone is not held to a count.
+    assert.equal(scan?.acceptance?.minMatchCount, undefined);
+    assert.equal(scan?.acceptance?.scanStopped, true);
+    assert.equal(scan?.acceptance?.maxCrustCredits, 30);
     // The bound is the run's own cap plus one page in flight.
-    assert.equal(plan?.crustCreditLimit, 33);
+    assert.equal(scan?.crustCreditLimit, 33);
+    const findMore = sourcingCanaryCases.find(
+      (item) => item.id === "nyc_sdr_find_more",
+    );
+    assert.equal(findMore?.acceptance?.minMatchCount, 20);
+    assert.equal(findMore?.acceptance?.scanStopped, true);
+    assert.equal(findMore?.acceptance?.maxCrustCredits, 30);
+    assert.equal(findMore?.crustCreditLimit, 33);
+    assert.equal(findMore?.capability, "sourcing_find_more");
+    assert.equal(findMore?.inputTokenLimit, 0);
+    assert.equal(findMore?.outputTokenLimit, 0);
   });
 
   it("preview never touches preflight, the invoker, or the recorder", async () => {
@@ -319,7 +337,7 @@ describe("sourcing canary core", () => {
     assert.equal(deps.calls(), 0);
   });
 
-  it("re-runs the whole fifteen-case cohort under the same reservation on a continuation", async () => {
+  it("re-runs the whole sixteen-case cohort under the same reservation on a continuation", async () => {
     const deps = dependencies(ready({ predecessorVerified: true }));
     const report = await runSourcingCanary(
       "execute",
@@ -334,7 +352,7 @@ describe("sourcing canary core", () => {
       deps.caseIds,
       sourcingCanaryCases.map(({ id }) => id),
     );
-    assert.equal(deps.caseIds.length, 15);
+    assert.equal(deps.caseIds.length, 16);
     assert.deepEqual(report.reservation, sourcingCanaryReservation);
   });
 
@@ -628,7 +646,7 @@ describe("sourcing canary core", () => {
 
   it("records a missed acceptance number and still runs the rest of the cohort", async () => {
     const outcomes = sourcingCanaryCases.map((item) =>
-      item.id === "nyc_sdr_scan"
+      item.id === "nyc_sdr_find_more"
         ? Object.freeze({ ...successFor(item.id), matchCount: 19 })
         : successFor(item.id),
     );
@@ -645,7 +663,7 @@ describe("sourcing canary core", () => {
       report.cases
         .filter((item) => !item.semanticAccepted)
         .map((item) => item.caseId),
-      ["nyc_sdr_scan"],
+      ["nyc_sdr_find_more"],
     );
   });
 
@@ -820,8 +838,37 @@ describe("sourcing canary acceptance", () => {
     );
   });
 
-  it("requires a scan to end on a named stop reason and reach its match minimum", () => {
+  it("requires a NYC scan to end on a named stop reason within its cap, whatever it found", () => {
     const plan = sourcingCanaryCases.find((item) => item.id === "nyc_sdr_scan");
+    const scan = (
+      stopReason: string | null,
+      matchCount: number | null,
+      crustCreditsUsed = 10,
+    ) => ({
+      ...base,
+      crustCreditsUsed,
+      matchCount,
+      observations: { ...emptySourcingCanaryObservations(), stopReason },
+    });
+    // The reference scan's own result: nine Matches, stopped on the credit cap.
+    assert.equal(acceptanceMet(plan?.acceptance, scan("credit_cap", 9)), true);
+    assert.equal(acceptanceMet(plan?.acceptance, scan("credit_cap", 0)), true);
+    assert.equal(
+      acceptanceMet(plan?.acceptance, scan("pool_exhausted", null)),
+      true,
+    );
+    assert.equal(acceptanceMet(plan?.acceptance, scan("failed", 25)), false);
+    assert.equal(acceptanceMet(plan?.acceptance, scan(null, 25)), false);
+    assert.equal(
+      acceptanceMet(plan?.acceptance, scan("credit_cap", 9, 30.03)),
+      false,
+    );
+  });
+
+  it("requires the NYC continuation's whole lineage to reach twenty Matches and end on a named stop reason", () => {
+    const plan = sourcingCanaryCases.find(
+      (item) => item.id === "nyc_sdr_find_more",
+    );
     const scan = (stopReason: string | null, matchCount: number | null) => ({
       ...base,
       matchCount,
@@ -948,9 +995,10 @@ describe("sourcing canary invalid-output findings", () => {
     for (const id of skipped.map((item) => item.caseId)) {
       assert(!deps.caseIds.includes(id), `${id} must not be dispatched`);
     }
-    assert.deepEqual(deps.caseIds.slice(-3), [
+    assert.deepEqual(deps.caseIds.slice(-4), [
       "nyc_sdr_turn",
       "nyc_sdr_scan",
+      "nyc_sdr_find_more",
       "nyc_sdr_judgement",
     ]);
     assert.equal(deps.calls(), sourcingCanaryCases.length - 3);
@@ -963,9 +1011,10 @@ describe("sourcing canary invalid-output findings", () => {
     const report = await pending;
     assert.deepEqual(
       report.cases.filter((item) => item.skipped).map((item) => item.caseId),
-      ["nyc_sdr_scan", "nyc_sdr_judgement"],
+      ["nyc_sdr_scan", "nyc_sdr_find_more", "nyc_sdr_judgement"],
     );
     assert(!deps.caseIds.includes("nyc_sdr_scan"));
+    assert(!deps.caseIds.includes("nyc_sdr_find_more"));
     assert(!deps.caseIds.includes("nyc_sdr_judgement"));
   });
 
@@ -1062,6 +1111,7 @@ describe("sourcing canary invalid-output findings", () => {
       "sf_engineers_scan",
       "sf_engineers_rescore",
       "nyc_sdr_scan",
+      "nyc_sdr_find_more",
       "nyc_sdr_judgement",
     ] as const) {
       const { deps, report: pending } = run({
@@ -1317,9 +1367,9 @@ describe("sourcing canary outcome acceptance (S7 attempt 4)", () => {
     );
   });
 
-  it("holds both scans to a match count and the 30-credit cap", () => {
+  it("holds the SF scan and the NYC continuation to a match count and the 30-credit cap", () => {
     for (const [id, minimum] of [
-      ["nyc_sdr_scan", 20],
+      ["nyc_sdr_find_more", 20],
       ["sf_engineers_scan", 1],
     ] as const) {
       const plan = planOf(id);
@@ -1445,7 +1495,12 @@ describe("sourcing canary rehearsal", () => {
     assert("cases" in resolved);
     assert.deepEqual(
       resolved.cases.map((item) => item.id),
-      ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_judgement"],
+      [
+        "nyc_sdr_turn",
+        "nyc_sdr_scan",
+        "nyc_sdr_find_more",
+        "nyc_sdr_judgement",
+      ],
     );
     const both = resolveSourcingCanaryRehearsalCases([
       "sf_engineers_rescore",

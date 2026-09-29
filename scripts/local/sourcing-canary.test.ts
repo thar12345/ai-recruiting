@@ -423,7 +423,7 @@ it("preview never calls preflight or the invoker, even with dependencies wired f
   assert.equal(invokerCalls, 0);
 });
 
-it("drives every case in the fixed fifteen-case order and passes when each one does", async (context) => {
+it("drives every case in the fixed sixteen-case order and passes when each one does", async (context) => {
   context.mock.method(console, "log", () => undefined);
   const caseIds: SourcingCanaryCaseId[] = [];
   const dependencies: SourcingCanaryDependencies = {
@@ -568,7 +568,7 @@ it("rejects execute under the continuation's confirmation label", async (context
   assert.equal(exitCode, 2);
 });
 
-it("continue drives the full fifteen-case cohort once its failed predecessor is verified", async (context) => {
+it("continue drives the full sixteen-case cohort once its failed predecessor is verified", async (context) => {
   context.mock.method(console, "log", () => undefined);
   const caseIds: SourcingCanaryCaseId[] = [];
   const exitCode = await runSourcingCanaryCli(continuationArguments, {
@@ -1121,7 +1121,12 @@ it("a rehearsal report names its own format and scope and is never the reviewed 
     preflight: async () => readyPreflight(),
     record: async (report) => {
       const resolved = sourcingCanaryCases.filter((item) =>
-        ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_judgement"].includes(item.id),
+        [
+          "nyc_sdr_turn",
+          "nyc_sdr_scan",
+          "nyc_sdr_find_more",
+          "nyc_sdr_judgement",
+        ].includes(item.id),
       );
       recorded.push(
         evidenceContents(report, undefined, "rehearsal", undefined, {
@@ -1134,16 +1139,21 @@ it("a rehearsal report names its own format and scope and is never the reviewed 
   const last = JSON.parse(recorded.at(-1)!);
   assert.equal(last.formatVersion, "local-sourcing-canary-rehearsal-v1");
   assert.deepEqual(last.rehearsal, {
-    ran: ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_judgement"],
+    ran: [
+      "nyc_sdr_turn",
+      "nyc_sdr_scan",
+      "nyc_sdr_find_more",
+      "nyc_sdr_judgement",
+    ],
     requested: ["nyc_sdr_judgement"],
   });
   assert.deepEqual(
     last.cohort.map((item: { id: string }) => item.id),
-    ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_judgement"],
+    ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_find_more", "nyc_sdr_judgement"],
   );
   assert.equal(last.predecessorEvidence, undefined);
-  assert.equal(last.cases.length, 3);
-  assert.equal(last.reservation.crustCreditsCap, 150);
+  assert.equal(last.cases.length, 4);
+  assert.equal(last.reservation.crustCreditsCap, 185);
   assert(
     last.reservation.crustCreditsWorstCase <
       sourcingCanaryReservation.crustCreditsWorstCase,
