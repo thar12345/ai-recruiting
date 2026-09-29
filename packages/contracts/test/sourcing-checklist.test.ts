@@ -575,6 +575,55 @@ describe("Zod and JSON Schema agreement (checklist)", () => {
     },
   );
 
+  // 2026-09-29 live finding (canary attempt 3): the model answered "people who
+  // used to work at Ramp" with a checklist whose pool was `[]`, which zod
+  // refuses and strict mode's JSON Schema did not, so the whole answer was
+  // lost. What JSON Schema can express, it now holds the model to.
+  it("requires a non-empty search pool, as the zod schema does", () => {
+    expect(sourcingChecklistSpecJsonSchema.properties.filters.minItems).toBe(1);
+    const result = sourcingChecklistSpecSchema.safeParse({
+      ...sdrChecklistSpec(),
+      filters: [],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it.each([
+    ["sourcingChecklistSpecJsonSchema", sourcingChecklistSpecJsonSchema],
+    ["estimateChecklistToolJsonSchema", estimateChecklistToolJsonSchema],
+  ])(
+    "%s never lets a nullable array be empty: the array branch requires one item",
+    (_name, schema) => {
+      const offenders: string[] = [];
+      const walk = (node: unknown, path: string): void => {
+        if (Array.isArray(node)) {
+          node.forEach((entry, index) => walk(entry, `${path}[${index}]`));
+          return;
+        }
+        if (node === null || typeof node !== "object") return;
+        const record = node as Record<string, unknown>;
+        if (
+          Array.isArray(record.anyOf) &&
+          record.anyOf.some(
+            (branch) => (branch as { type?: unknown } | null)?.type === "null",
+          )
+        ) {
+          for (const branch of record.anyOf) {
+            const entry = branch as { minItems?: unknown; type?: unknown };
+            if (entry.type === "array" && entry.minItems !== 1) {
+              offenders.push(path);
+            }
+          }
+        }
+        for (const [key, value] of Object.entries(record)) {
+          walk(value, `${path}.${key}`);
+        }
+      };
+      walk(schema, "$");
+      expect(offenders).toEqual([]);
+    },
+  );
+
   it("references only signals this file's own contract exposes", () => {
     const enumValues =
       sourcingChecklistSpecJsonSchema.$defs.checklistRankingCriterion.properties

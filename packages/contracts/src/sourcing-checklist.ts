@@ -1077,12 +1077,20 @@ const ruleJsonSchemaDef = {
  * properties inside the recursive rule definition (`400 invalid_json_schema`
  * for the chat envelope, `invalid_function_parameters` for the estimate
  * tool). Both forms accept exactly the same instances.
+ *
+ * The array branch carries `minItems: 1` because every place the zod schemas
+ * take one of these arrays rejects an empty one (a filter or criterion that
+ * uses `values`/`companyIds` needs at least one, and a predicate that does not
+ * use them takes null), so the model is held to null rather than to `[]`. The
+ * zod `superRefine` rules JSON Schema cannot express stay the application's to
+ * enforce.
  */
 const nullableCompanyIdsJsonSchema = {
   anyOf: [
     {
       items: { type: "integer" },
       maxItems: maximumSourcingSearchCompanyIds,
+      minItems: 1,
       type: "array",
     },
     { type: "null" },
@@ -1094,6 +1102,7 @@ const nullableValuesJsonSchema = {
     {
       items: { maxLength: 200, minLength: 1, type: "string" },
       maxItems: 25,
+      minItems: 1,
       type: "array",
     },
     { type: "null" },
@@ -1333,6 +1342,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
     filters: {
       items: { $ref: "#/$defs/checklistFilter" },
       maxItems: maximumChecklistFilters,
+      minItems: 1,
       type: "array",
     },
     kind: { const: "checklist", type: "string" },
