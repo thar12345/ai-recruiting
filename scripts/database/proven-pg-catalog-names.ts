@@ -81,6 +81,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "length",
   "lower",
   "lpad",
+  "make_date",
   "make_interval",
   "max",
   "min",

@@ -6,6 +6,8 @@ import {
 } from "@provena/contracts";
 import { planWebhookFailure } from "@provena/domain";
 
+import type { SlackThreadCapturePorts } from "./slack-thread-capture.ts";
+import { captureSlackInboxMessage } from "./slack-thread-capture.ts";
 import type { OperatorAlertPort } from "./operator-alerts.ts";
 import type {
   ClaimedSlackEvent,
@@ -179,6 +181,7 @@ async function failDelivery(
   now: Date,
   errorCode: string,
   permanent: boolean,
+  retryAfterSeconds = 0,
 ): Promise<"claim_lost" | "dead_lettered" | "retried"> {
   // The SQL claim increments before returning. The domain planner accepts the
   // number of already-failed attempts, so subtract the in-flight one.
@@ -204,7 +207,15 @@ async function failDelivery(
     deadLetter: plan.decision === "dead_letter",
     errorCode,
     id: delivery.id,
-    nextAttemptAt: plan.decision === "retry" ? plan.nextAttemptAt : null,
+    nextAttemptAt:
+      plan.decision === "retry"
+        ? new Date(
+            Math.max(
+              plan.nextAttemptAt.getTime(),
+              now.getTime() + retryAfterSeconds * 1000,
+            ),
+          )
+        : null,
     now,
   });
   if (recorded === "claim_lost") return "claim_lost";
@@ -234,6 +245,7 @@ async function processOne(
   store: SlackInboxProcessingStore,
   delivery: ClaimedSlackEvent,
   now: Date,
+  capture?: SlackThreadCapturePorts,
 ): Promise<DeliveryResult> {
   const parsed = slackEventCallbackSchema.safeParse(delivery.payload);
   const route =
@@ -243,6 +255,32 @@ async function processOne(
   if (route.kind === "invalid") {
     const failed = await failDelivery(store, delivery, now, route.reason, true);
     return { reasonCode: route.reason, summary: failureSummary(failed) };
+  }
+  if (capture && parsed.success && parsed.data.event.type === "message") {
+    const captured = await captureSlackInboxMessage(
+      capture,
+      parsed.data,
+      delivery,
+    );
+    if (captured.outcome === "retry" || captured.outcome === "invalid") {
+      const reason = captured.reasonCode ?? "slack_capture_failed";
+      const failed = await failDelivery(
+        store,
+        delivery,
+        now,
+        reason,
+        captured.outcome === "invalid",
+        captured.retryAfterSeconds ?? 0,
+      );
+      return { reasonCode: reason, summary: failureSummary(failed) };
+    }
+    return finalize(
+      store,
+      delivery,
+      now,
+      captured.outcome,
+      captured.reasonCode,
+    );
   }
   if (route.kind === "informational") {
     return finalize(store, delivery, now, "informational", "informational");
@@ -307,7 +345,17 @@ export async function processSlackInboxBatch(
   store: SlackInboxProcessingStore,
   input: ProcessSlackInboxBatchInput,
   record: (fields: TelemetryRecord) => void,
+  capture?: SlackThreadCapturePorts,
 ): Promise<ProcessSlackInboxSummary> {
+  if (capture && !capture.enabled)
+    return {
+      applied: 0,
+      claimLost: 0,
+      deadLettered: 0,
+      informational: 0,
+      retried: 0,
+      unmatched: 0,
+    };
   const deliveries = await store.claimSlackEvents(input);
   const summary: MutableSummary = {
     applied: 0,
@@ -320,7 +368,7 @@ export async function processSlackInboxBatch(
   for (const delivery of deliveries) {
     let result: DeliveryResult;
     try {
-      result = await processOne(store, delivery, input.now);
+      result = await processOne(store, delivery, input.now, capture);
     } catch {
       const failed = await failDelivery(
         store,

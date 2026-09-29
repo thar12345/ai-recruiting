@@ -149,6 +149,8 @@ function submitRefusalText(
       return t("submit.clientPassedForRole", { company, first });
     case "submission_in_flight":
       return t("actions.reason.submission_in_flight");
+    case "intro_already_sent":
+      return t("actions.reason.intro_already_sent");
     case "role_brain_unapproved":
       return t("submit.roleBrainUnapproved");
     case "draft_not_usable":

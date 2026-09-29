@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { projectRoleReadiness } from "@provena/domain";
 
@@ -7,6 +7,9 @@ import { renderWithIntl } from "@/test/render-with-intl";
 vi.mock("@/features/roles/role-brain/transcript-actions", () => ({
   pasteRoleTranscriptAction: vi.fn(),
   uploadRoleTranscriptAction: vi.fn(),
+}));
+vi.mock("@/features/roles/role-scheduling-actions", () => ({
+  updateRoleSchedulingUrlAction: vi.fn(),
 }));
 vi.mock("@/features/roles/role-brain/generation-actions", () => ({
   requestRoleBrainGenerationAction: vi.fn(),
@@ -23,6 +26,7 @@ vi.mock("@/features/roles/role-brain/review-actions", () => ({
 }));
 
 import { RoleOverviewScreen } from "./role-overview-screen";
+import { updateRoleSchedulingUrlAction } from "@/features/roles/role-scheduling-actions";
 
 const unavailable = Object.freeze({ availability: "unavailable" as const });
 
@@ -38,6 +42,74 @@ function renderOverview(readiness: ReturnType<typeof projectRoleReadiness>) {
 }
 
 describe("RoleOverviewScreen publish checklist", () => {
+  it("saves a missing persisted scheduling link through the protected action", async () => {
+    vi.mocked(updateRoleSchedulingUrlAction).mockResolvedValue({
+      status: "updated",
+    });
+    const roleId = "00000000-0000-4000-8000-000000000601";
+    renderWithIntl(
+      <RoleOverviewScreen
+        companyName="Acme"
+        companySlug="acme"
+        roleId={roleId}
+        detailsAvailability="unavailable"
+        readiness={projectRoleReadiness({
+          brainApproval: unavailable,
+          jobDescription: { availability: "available", met: false },
+          slackChannel: { availability: "available", met: false },
+          warmedInbox: unavailable,
+        })}
+        setup={{
+          hiringManagerName: null,
+          hiringManagerEmail: null,
+          jobDescription: null,
+          schedulingUrl: null,
+          slackChannelConfigured: false,
+          weeklyApprovalTarget: 3,
+        }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Scheduling link" }),
+    );
+    fireEvent.change(screen.getByLabelText("Scheduling link value"), {
+      target: { value: "https://cal.com/ari/interview" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(updateRoleSchedulingUrlAction).toHaveBeenCalledOnce(),
+    );
+    const form = vi.mocked(updateRoleSchedulingUrlAction).mock.calls[0]?.[0];
+    expect(form?.get("roleId")).toBe(roleId);
+    expect(form?.get("expectedSchedulingUrl")).toBe("");
+    expect(form?.get("schedulingUrl")).toBe("https://cal.com/ari/interview");
+  });
+  it("announces a stored scheduling URL as a link", () => {
+    renderWithIntl(
+      <RoleOverviewScreen
+        companyName="Acme"
+        companySlug="acme"
+        detailsAvailability="unavailable"
+        readiness={projectRoleReadiness({
+          brainApproval: unavailable,
+          jobDescription: { availability: "available", met: false },
+          slackChannel: { availability: "available", met: false },
+          warmedInbox: unavailable,
+        })}
+        setup={{
+          hiringManagerName: null,
+          hiringManagerEmail: null,
+          jobDescription: null,
+          schedulingUrl: "https://cal.com/ari/interview",
+          slackChannelConfigured: false,
+          weeklyApprovalTarget: 3,
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "Open Scheduling link" }),
+    ).toHaveAttribute("href", "https://cal.com/ari/interview");
+  });
   it.each([
     { name: null, email: null, label: "Not provided" },
     { name: "Sam Lee", email: null, label: "Sam Lee" },
@@ -154,7 +226,7 @@ describe("RoleOverviewScreen publish checklist", () => {
     expect(properties).not.toBeNull();
     expect(screen.getByText("Sam Lee · sam@ashby.example")).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Open Job description" }),
+      screen.getByRole("link", { name: "Open Job description" }),
     ).toHaveAttribute("href", "https://jobs.ashbyhq.com/ashby/role-id");
     expect(screen.getByText("4 approved / week")).toBeVisible();
     expect(screen.getByText("Ready", { exact: true })).toBeVisible();

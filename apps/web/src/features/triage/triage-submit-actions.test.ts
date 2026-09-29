@@ -440,6 +440,11 @@ describe("submitFromTriageAction", () => {
       { code: "client_passed_for_role", status: "error" },
       false,
     ],
+    [
+      "intro_already_sent",
+      { code: "intro_already_sent", status: "error" },
+      false,
+    ],
     ["thread_closed", { status: "stale" }, true],
     ["thread_unmatched", { status: "stale" }, true],
     ["not_found", { code: "not_found", status: "error" }, true],

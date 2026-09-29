@@ -5,15 +5,21 @@ import {
   createFakeSlackPort,
   type SlackSubmissionPorts,
 } from "@provena/application";
-import { submissionDeliveryRequestedEventName } from "@provena/contracts";
+import {
+  messageDraftGenerateRequestedEventName,
+  submissionDeliveryRequestedEventName,
+} from "@provena/contracts";
+import { FakeMessageDrafter } from "@provena/testkit";
 import {
   createProviderEffectRepository,
   createSlackChannelRepository,
   createSlackChannelWebRepository,
   createSlackSubmissionRepository,
   createTriageDecisionRepository,
+  createTriageDraftRepository,
   providerIdempotencyFor,
 } from "@provena/database";
+import { createGenerateMessageDraft } from "../src/inngest/generate-message-draft.js";
 import { createPostSubmissionCard } from "../src/inngest/post-submission-card.js";
 import { slackSubmissionComposer } from "../src/lib/slack-submission.js";
 import {
@@ -37,7 +43,7 @@ async function duplicateSubmissionDelivery(harness: Harness): Promise<void> {
   const reply = await acceptedReply(
     harness,
     story,
-    "Synthetic candidate agrees to a client introduction.",
+    "Yes please, and I asked about the team's build system.",
   );
   await seedSubmissionInputs(
     harness,
@@ -86,6 +92,55 @@ async function duplicateSubmissionDelivery(harness: Harness): Promise<void> {
     remoteTeamIds: ["T0SLK07CLIENT"],
     correlationId: randomUUID(),
   });
+  const draftStore = createTriageDraftRepository(executor(harness.web));
+  const requested = await draftStore.requestMessageDraft({
+    actor: story.actor,
+    conversationId: reply.conversationId,
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    draftKind: "submission_note",
+    previousDraftId: null,
+    complaint: null,
+  });
+  assert.equal(requested.outcome, "created");
+  if (requested.outcome !== "created") return;
+  const draftEvents = await dispatch(harness, [
+    messageDraftGenerateRequestedEventName,
+  ]);
+  const draftEvent = draftEvents.find(
+    (event) =>
+      typeof event.data === "object" &&
+      event.data !== null &&
+      "recordId" in event.data &&
+      event.data.recordId === requested.jobId,
+  );
+  assert.ok(draftEvent);
+  const drafter = new FakeMessageDrafter("success");
+  const generate = createGenerateMessageDraft(
+    inngest(),
+    createTriageDraftRepository(executor(harness.worker)),
+    drafter,
+  );
+  for (let delivery = 0; delivery < 2; delivery += 1) {
+    const generated: Awaited<ReturnType<InngestTestEngine["execute"]>> =
+      await new InngestTestEngine({
+        function: generate,
+      }).execute({
+        events: [{ data: draftEvent.data, name: draftEvent.name }],
+      });
+    assert.equal(generated.error, undefined);
+  }
+  assert.equal(drafter.requests.length, 1);
+  const draftState = await draftStore.loadMessageDraftState({
+    actor: story.actor,
+    conversationId: reply.conversationId,
+    draftKind: "submission_note",
+  });
+  assert.equal(draftState.outcome, "loaded");
+  if (draftState.outcome !== "loaded" || draftState.draft === null)
+    assert.fail("Generated note unavailable");
+  assert.equal(draftState.draft.status, "suggested");
+  const note = draftState.draft.text;
   const submitted = await createTriageDecisionRepository(
     executor(harness.web),
   ).submitFromTriage({
@@ -98,8 +153,8 @@ async function duplicateSubmissionDelivery(harness: Harness): Promise<void> {
       reply.conversationId,
     ),
     idempotencyKey: randomUUID(),
-    noteText: "Synthetic hand-written client note.",
-    sourceDraftId: null,
+    noteText: note,
+    sourceDraftId: draftState.draft.draftId,
   });
   assert.equal(submitted.outcome, "submitted");
   if (submitted.outcome !== "submitted") return;
@@ -139,6 +194,23 @@ async function duplicateSubmissionDelivery(harness: Harness): Promise<void> {
       });
     assert.equal(completed.error, undefined);
     assert.ok(!JSON.stringify(completed.result).includes("Synthetic"));
+    if (attempt === 0) {
+      await harness.owner.query(
+        `insert into app.person_profile_snapshots(
+          id,person_id,profile_schema_version,full_name,current_headline,
+          profile_json,content_checksum,observed_at)
+         select $1::uuid,person_id,profile_schema_version,full_name,
+          'Newer synthetic headline must not rewrite an existing card',
+          profile_json,$2,now()+interval '1 minute'
+         from app.person_profile_snapshots where person_id=$3::uuid
+         order by observed_at desc,id desc limit 1`,
+        [
+          randomUUID(),
+          randomUUID().replaceAll("-", "").repeat(2),
+          story.fixture.personId,
+        ],
+      );
+    }
   }
   const posted = await one<{
     status: string;
@@ -159,6 +231,19 @@ async function duplicateSubmissionDelivery(harness: Harness): Promise<void> {
   assert.equal(posted.state, "submitted");
   const calls = slack.calls.filter((call) => call.method === "postMessage");
   assert.equal(calls.length, 2);
+  const card = JSON.stringify(calls[0]?.input);
+  assert.ok(card.includes("Leads platform work today at a payments company"));
+  assert.ok(card.includes(note));
+  assert.ok(!card.includes("Newer synthetic headline"));
+  const frozen = await one<{ headline: string }>(
+    harness.owner,
+    "select delivery_snapshot_json->>'headline' as headline from app.submissions where id=$1::uuid",
+    [submitted.submissionId],
+  );
+  assert.equal(
+    frozen.headline,
+    "Leads platform work today at a payments company",
+  );
   assert.equal(posted.messages, 1);
 }
 

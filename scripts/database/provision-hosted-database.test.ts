@@ -1907,6 +1907,54 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 269"]),
     version: "20261001030000",
   }),
+  Object.freeze({
+    filename: "20261002020000_slack_intro_send.sql",
+    name: "slack_intro_send",
+    statements: Object.freeze(["select 270"]),
+    version: "20261002020000",
+  }),
+  Object.freeze({
+    filename: "20261002030000_reconcile_slack_intro_runtime_floor.sql",
+    name: "reconcile_slack_intro_runtime_floor",
+    statements: Object.freeze(["select 271"]),
+    version: "20261002030000",
+  }),
+  Object.freeze({
+    filename: "20261002040000_block_resubmission_after_intro.sql",
+    name: "block_resubmission_after_intro",
+    statements: Object.freeze(["select 272"]),
+    version: "20261002040000",
+  }),
+  Object.freeze({
+    filename: "20261002050000_fence_intro_during_role_archive.sql",
+    name: "fence_intro_during_role_archive",
+    statements: Object.freeze(["select 273"]),
+    version: "20261002050000",
+  }),
+  Object.freeze({
+    filename: "20261002060000_project_sourced_triage_profile_context.sql",
+    name: "project_sourced_triage_profile_context",
+    statements: Object.freeze(["select 274"]),
+    version: "20261002060000",
+  }),
+  Object.freeze({
+    filename: "20261002070000_hide_triage_actions_for_inactive_owner.sql",
+    name: "hide_triage_actions_for_inactive_owner",
+    statements: Object.freeze(["select 275"]),
+    version: "20261002070000",
+  }),
+  Object.freeze({
+    filename: "20261002080000_update_role_scheduling_url.sql",
+    name: "update_role_scheduling_url",
+    statements: Object.freeze(["select 276"]),
+    version: "20261002080000",
+  }),
+  Object.freeze({
+    filename: "20261002090000_count_effective_weekly_approvals.sql",
+    name: "count_effective_weekly_approvals",
+    statements: Object.freeze(["select 277"]),
+    version: "20261002090000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2384,7 +2432,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("retired scoped staging bridge refuses the next migration while normal staging remains compatible", async () => {
+test("retired scoped staging bridge and prior-floor normal staging stay closed", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2426,8 +2474,8 @@ test("retired scoped staging bridge refuses the next migration while normal stag
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The maintenance bridge was pinned to the prior checked head. A new
-    // additive migration must use ordinary staging provisioning instead.
+    // The maintenance bridge was pinned to the prior checked head. The new
+    // contract floor also prevents ordinary provisioning from a prior floor.
     for (const [nextRevision, nextFloor] of [
       ["20260924060000", "20260923073824"],
       ["20260925120000", "20260925120000"],
@@ -2451,6 +2499,11 @@ test("retired scoped staging bridge refuses the next migration while normal stag
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory),
+    );
+    revision = MAX_SCHEMA_REVISION;
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory),
     );

@@ -26,6 +26,9 @@ describe("Slack browser suite", () => {
       "**/company-slack-channel.spec.ts",
       "**/slack-submission-delivery.spec.ts",
       "**/slack-phase1-journey.spec.ts",
+      "**/slack-phase2-journey.spec.ts",
+      "**/slack-phase3-journey.spec.ts",
+      "**/slack-tasks.spec.ts",
     ]);
     expect(webServer).toMatchObject({
       command: "pnpm exec next start --hostname 127.0.0.1 --port 3102",
@@ -36,6 +39,7 @@ describe("Slack browser suite", () => {
         SLACK_CLIENT_APPROVAL_ENABLED: "1",
         SLACK_SIGNING_SECRET: "fake-local-only",
         TRIAGE_INBOX_ENABLED: "1",
+        TRIAGE_REPLY_SEND_ENABLED: "1",
       },
       reuseExistingServer: false,
       url: "http://127.0.0.1:3102/api/health",
@@ -43,7 +47,7 @@ describe("Slack browser suite", () => {
     expect(webServer.env).toMatchObject({
       TRIAGE_CLASSIFIER_ENABLED: "",
       TRIAGE_INBOX_ENABLED: "1",
-      TRIAGE_REPLY_SEND_ENABLED: "",
+      TRIAGE_REPLY_SEND_ENABLED: "1",
     });
   });
 
@@ -53,6 +57,9 @@ describe("Slack browser suite", () => {
       "**/slack-submission-delivery.spec.ts",
     );
     expect(production.testIgnore).toContain("**/slack-phase1-journey.spec.ts");
+    expect(production.testIgnore).toContain("**/slack-phase2-journey.spec.ts");
+    expect(production.testIgnore).toContain("**/slack-phase3-journey.spec.ts");
+    expect(production.testIgnore).toContain("**/slack-tasks.spec.ts");
     expect(triage.testMatch).toBe("**/triage-*.spec.ts");
     const webServer = production.webServer;
     if (webServer === undefined || Array.isArray(webServer)) {

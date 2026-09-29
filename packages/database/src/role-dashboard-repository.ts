@@ -482,6 +482,48 @@ export function createRoleDashboardRepository(
   roleContactCounts?: RoleContactCountsPort,
 ): RoleDashboardPort {
   return Object.freeze({
+    updateRoleSchedulingUrl: async (command) => {
+      try {
+        const actor = normalizeActor(command);
+        const roleId = normalizeUuid(command.roleId);
+        const correlationId = normalizeUuid(command.correlationId);
+        if (
+          actor === null ||
+          roleId === null ||
+          correlationId === null ||
+          (command.expectedSchedulingUrl !== null &&
+            typeof command.expectedSchedulingUrl !== "string") ||
+          typeof command.schedulingUrl !== "string"
+        ) {
+          throw new Error("Invalid Role scheduling command.");
+        }
+        const rows = await execute`
+          select changed.outcome
+          from private.update_role_scheduling_url(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${command.expectedSchedulingUrl}::pg_catalog.text,
+            ${command.schedulingUrl}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as changed
+        `;
+        const row = exactRows(rows, ["outcome"]);
+        const outcome = row?.length === 1 ? row[0]?.outcome : null;
+        if (
+          outcome !== "updated" &&
+          outcome !== "actor_forbidden" &&
+          outcome !== "not_found" &&
+          outcome !== "conflict" &&
+          outcome !== "invalid_request"
+        ) {
+          throw new Error("Invalid Role scheduling result.");
+        }
+        return Object.freeze({ outcome });
+      } catch {
+        throw createError();
+      }
+    },
     loadRoleActivity: async (query) => {
       const actor = normalizeActor(query);
       if (

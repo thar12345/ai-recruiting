@@ -159,6 +159,12 @@ describe("resolveSlackChannelCardState", () => {
 });
 
 describe("CompanySlackChannelCard", () => {
+  it("exposes the stable Tasks channel anchor", () => {
+    const rendered = renderCard(view());
+    expect(rendered.container.querySelector("#slack-channel")).toHaveAttribute(
+      "data-slack-channel-card",
+    );
+  });
   it("refreshes an outstanding worker request without a Member click", async () => {
     vi.useFakeTimers();
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");

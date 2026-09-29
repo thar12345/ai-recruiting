@@ -44,6 +44,7 @@ const claimed: ClaimTriageReplySendPortResult = {
     companyId: ids.company,
     companyName: "Warp",
     conversationId: ids.conversation,
+    isIntro: false,
     leaseExpiresAt: "2026-09-17T12:02:00.000Z",
     mailboxAddress: "sam@warp-talent.example",
     replyToExternalEmailId: "00000000-0000-4000-8000-000000000b01",

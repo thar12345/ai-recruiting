@@ -41,7 +41,9 @@ export function slackJourneyFake(failPosts = false) {
       return {
         ok: true,
         value: {
-          ts: `${BigInt(`0x${randomUUID().replaceAll("-", "").slice(0, 15)}`).toString()}.000001`,
+          // A 48-bit fake id stays within the callback contract's 16-digit
+          // Slack timestamp seconds while remaining distinct across posts.
+          ts: `${BigInt(`0x${randomUUID().replaceAll("-", "").slice(0, 12)}`).toString()}.000001`,
         },
       };
     },

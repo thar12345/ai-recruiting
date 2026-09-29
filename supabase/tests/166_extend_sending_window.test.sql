@@ -7,7 +7,7 @@ select ok(
     where revision = '20260923200000'
       and minimum_runtime_revision = '20260923073824'
   ),
-  'the weekday window change is recorded after the combined runtime floor'
+  'the historical weekday window revision keeps its original runtime floor'
 );
 
 select is(

@@ -98,6 +98,7 @@ const claimKeys = [
   "companyId",
   "companyName",
   "conversationId",
+  "isIntro",
   "leaseExpiresAt",
   "mailboxAddress",
   "outcome",
@@ -165,6 +166,7 @@ function mapClaim(
       companyId: readUuid(row.companyId),
       companyName: readNonEmptyString(row.companyName),
       conversationId: readUuid(row.conversationId),
+      isIntro: readBoolean(row.isIntro),
       leaseExpiresAt: readDate(row.leaseExpiresAt).toISOString(),
       mailboxAddress: readNonEmptyString(row.mailboxAddress),
       replyToExternalEmailId: readNonEmptyString(row.replyToExternalEmailId),
@@ -185,6 +187,7 @@ function mapClaim(
 const dueKeys = [
   "ambiguousAt",
   "bodyText",
+  "isIntro",
   "companyName",
   "expectedProviderThreadId",
   "mailboxAddress",
@@ -204,6 +207,7 @@ function mapDue(value: unknown): readonly AmbiguousTriageReplySendDue[] {
       Object.freeze({
         ambiguousAt: readDate(row.ambiguousAt).toISOString(),
         bodyText: readNonEmptyString(row.bodyText),
+        isIntro: readBoolean(row.isIntro),
         companyName: readNonEmptyString(row.companyName),
         expectedProviderThreadId: readNullableString(
           row.expectedProviderThreadId,
@@ -408,7 +412,8 @@ export function createTriageReplySendRepository(
             ${correlationId}::pg_catalog.uuid,
             ${command.bodyText}::pg_catalog.text,
             ${draftId}::pg_catalog.uuid,
-            ${replySendEnabled}::pg_catalog.bool
+            ${replySendEnabled}::pg_catalog.bool,
+            ${command.intro === true}::pg_catalog.bool
           )
         `;
         return mapRequest(rows);
@@ -437,7 +442,10 @@ export function createTriageReplySendRepository(
             sender_last_name as "senderLastName",
             sender_title as "senderTitle", refusal_code as "refusalCode",
             claim_token as "claimToken", lease_expires_at as "leaseExpiresAt",
-            company_name as "companyName"
+            company_name as "companyName",
+            case when outcome = 'claimed' then
+              private.triage_reply_send_is_intro(${sendId}::pg_catalog.uuid)
+            end as "isIntro"
           from private.claim_triage_reply_send(${sendId}::pg_catalog.uuid)
         `;
         return mapClaim(rows, sendId);
@@ -718,6 +726,7 @@ export function createTriageReplySendRepository(
             mailbox_address as "mailboxAddress",
             expected_provider_thread_id as "expectedProviderThreadId",
             subject, body_text as "bodyText",
+            private.triage_reply_send_is_intro(send_id) as "isIntro",
             sender_first_name as "senderFirstName",
             sender_last_name as "senderLastName",
             sender_title as "senderTitle", company_name as "companyName",

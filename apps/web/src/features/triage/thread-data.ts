@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { SubmissionClientState } from "@provena/application";
+
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
 
 import { toTriageMessageBodies } from "./message-body-data";
@@ -23,9 +25,28 @@ export async function loadTriageThreadData(
   conversationId: string,
 ): Promise<TriageThreadData> {
   return runTriageRead("thread", async (database, actor) => {
-    const result = await database.loadTriageThread({ actor, conversationId });
+    let result:
+      | Awaited<ReturnType<typeof database.loadTriageThreadWithClientState>>
+      | Awaited<ReturnType<typeof database.loadTriageThread>>;
+    if (slackClientApprovalEnabled()) {
+      try {
+        result = await database.loadTriageThreadWithClientState({
+          ...actor,
+          conversationId,
+        });
+      } catch {
+        // Client detail is optional. A broken projection must not hide the
+        // protected email thread that Triage can still load independently.
+        result = await database.loadTriageThread({ actor, conversationId });
+      }
+    } else {
+      result = await database.loadTriageThread({ actor, conversationId });
+    }
     switch (result.outcome) {
       case "loaded": {
+        const triage = "triage" in result ? result.triage : result;
+        const clientState: SubmissionClientState | null =
+          "clientState" in result ? result.clientState : null;
         let clientDelivery: SubmissionDeliveryState = { status: "disabled" };
         if (slackClientApprovalEnabled()) {
           try {
@@ -44,11 +65,12 @@ export async function loadTriageThreadData(
         return Object.freeze({
           status: "ready" as const,
           view: Object.freeze({
-            ...toTriageThreadView(result.thread, result.generatedAt, {
+            ...toTriageThreadView(triage.thread, triage.generatedAt, {
               replySendEnabled: triageReplySendEnabled(),
               clientDelivery,
+              clientState,
             }),
-            messageBodies: toTriageMessageBodies(result.thread.messages ?? []),
+            messageBodies: toTriageMessageBodies(triage.thread.messages ?? []),
           }),
         });
       }

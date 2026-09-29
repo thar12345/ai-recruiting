@@ -34,3 +34,13 @@ Before pilot launch, a two-workspace Slack Connect test must prove external-user
 The compatibility test and expected payload fixtures are committed before the first live client. Each button uses its short-lived `trigger_id` to open the required modal synchronously. Every button and view submission is acknowledged within three seconds; durable acceptance targets one second.
 
 See [Inngest and Integration Contracts](../INNGEST_AND_INTEGRATION_CONTRACTS.md).
+
+As of September 23, 2026, the checked default-off implementation has
+provider-free tests for signed ingress, decisions, card updates and thread
+capture. The isolated HG-1 sandbox recorded channel creation and connection,
+bot removal/recovery, gate-off behavior and replacement in the later dated
+[progress entries](../plans/slack/handoff/PROGRESS.md); the Warp-side
+add-person invitation remains unverified. HG-2/HG-3 and the complete
+two-workspace interaction gate remain open. This ADR's pre-launch gate has
+**not** passed; hosted activation and a real client connection require a later
+recorded decision.

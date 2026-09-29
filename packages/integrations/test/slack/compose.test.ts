@@ -225,7 +225,7 @@ describe("windows", () => {
           type: "section",
           text: {
             type: "mrkdwn",
-            text: "Approve an intro to *Ada Sample* for Head of Design? Sam will send it.",
+            text: "Approve an intro to *Ada Sample* for Head of Design? Sam at Provena will send it.",
           },
         },
         {
@@ -234,7 +234,7 @@ describe("windows", () => {
           optional: true,
           label: {
             type: "plain_text",
-            text: "Note for the CPL (optional)",
+            text: "Note for Sam (optional)",
             emoji: false,
           },
           element: {
@@ -313,7 +313,7 @@ describe("windows", () => {
       type: "section",
       text: {
         type: "mrkdwn",
-        text: "Passing on *Ada Sample*. Tell us why so the next batch is better.",
+        text: "Passing on *Ada Sample*. Tell us why, so the next candidates are closer.",
       },
     });
     expect(view.blocks[1]).toMatchObject({
@@ -326,7 +326,11 @@ describe("windows", () => {
       type: "input",
       block_id: "pass_note",
       optional: true,
-      label: { type: "plain_text", text: "Anything else", emoji: false },
+      label: {
+        type: "plain_text",
+        text: "Anything else (optional)",
+        emoji: false,
+      },
       element: { type: "plain_text_input", action_id: "note", multiline: true },
     });
   });
@@ -389,5 +393,25 @@ describe("transcript", () => {
         "Ada Sample · 1 Sep, 10:30\nHappy to chat.",
       ].join("\n\n"),
     ]);
+  });
+});
+
+describe("private reply names", () => {
+  it("escapes Slack mentions and links in Company, candidate and decider names", () => {
+    expect(composeProvenaMemberRefusedReply("<@UHOSTILE> & Co")).toContain(
+      "&lt;@UHOSTILE&gt; &amp; Co",
+    );
+    expect(
+      composeAlreadyDecidedReply({
+        candidateName: "<https://bad.invalid|Name>",
+        decision: "approve",
+        decidedByName: "<!here>",
+      }),
+    ).toBe(
+      "&lt;https://bad.invalid|Name&gt; was already approved by &lt;!here&gt;.",
+    );
+    expect(composeWithdrawnReply("<@UHOSTILE>")).toBe(
+      "Provena withdrew &lt;@UHOSTILE&gt;. No decision is needed.",
+    );
   });
 });

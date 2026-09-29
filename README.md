@@ -1001,7 +1001,9 @@ The activity column reads Sending's protected `private.load_role_contact_counts`
 projection and fails independently from the rest of the dashboard. The live
 Overview reads persisted intake setup facts rather than treating fixture values
 as stored truth: hiring manager, successfully parsed or pasted JD, scheduling
-link, Slack-channel presence, and weekly target. Its publish checklist contains
+link, Slack-channel presence, and weekly target. An active Member can add or
+correct the stored scheduling link on the Role overview after intake, and Triage
+uses the new value for an unsent introduction. Its publish checklist contains
 only JD, Slack channel, and warmed mailbox; JD and Slack use those persisted
 facts while warmed-mailbox readiness remains unavailable pending B-A1-READ.
 Brain approval is a separate live gate. The
@@ -1032,40 +1034,49 @@ shows persisted webhook condition, actual-day totals, complete-or-unknown
 mailbox bounce rates, stored limits and halts, unmatched replies and operator
 attention. Complaint rates remain unavailable rather than zero until a supported
 source is proven. The HeyReach card stays an explicit placeholder until its slice lands.
-The Slack card is stored truth behind the web's `SLACK_CLIENT_APPROVAL_ENABLED`
-gate: the global `slack` connection row and every live channel, each linking to
-its Company page, or "Not configured" without a read. Slack client approval has
-its phase-1 substrate and the first screens: the Company page's Slack channel
-card connects, resends, adds a person, checks and replaces a channel through the
-protected commands, and only its Add-a-person search reaches Slack, listing the
-client team at most once a minute. Migration `20260923010000` adds the channel, delivery and `withdrawn`
-state; `private.submit_from_triage` appends one identifiers-only delivery
-event; `provision-slack-channel-v1`, `invite-slack-channel-member-v1` and
-`check-slack-channels-v1` create and watch one private Slack Connect channel per
-Company behind the exact-`1`, default-off `SLACK_CLIENT_APPROVAL_ENABLED` gate
-and `SLACK_BOT_TOKEN`; `POST /api/slack/events` on the web app verifies Slack's
-signature over the exact bytes and stores every event through the web-role
-`private.accept_slack_event`; and `process-slack-inbox-v1` applies invitation
-and membership events. Migration `20260923120000` adds recoverable card and
-transcript delivery: `post-submission-card-v1` pins content and the original
-channel, stores chunk receipts and rate-limit backoff, and resumes unfinished
-work every minute. Uncertain posts recover by metadata rather than blindly
-posting again. `update-submission-card-v1` updates withdrawn cards and posts one
-withdrawal notice. Both workers also require `SLACK_SIGNING_SECRET`. Triage
-shows delivery state with Withdraw/Retry, and Outreach Members shows the
-protected client-delivery projection. Migration `20260923140000` adds protected
-decision, correction, thread-history and operator-task contracts, documented in
-[the phase-2 wire sheet](docs/plans/slack/handoff/phase2-db-sheet.md). Their
-interactivity, thread workers and Tasks screen are not wired yet: buttons still
-return the phase-1 refusal, and no intro send path exists. The gate is off
-everywhere hosted.
-The provider-free browser/worker acceptance journey and synthetic signed replay
-fixtures are documented in [phase-1 acceptance](docs/plans/slack/handoff/phase1-acceptance.md),
-which separately records pending CI and sandbox gates.
+Slack client approval is checked as a local, default-off vertical slice; the
+`SLACK_CLIENT_APPROVAL_ENABLED` gate remains off in every hosted environment.
+The Settings Slack card reads the stored connection and live channels, and the
+Company page can create, invite to, check, and replace a private Slack Connect
+channel. Provisioning requires exactly three configured Provena-side Slack user
+IDs (Thar, Hayk and Shivam) and invites them before the external client, even
+when the Company has no Roles. Missing or invalid configuration refuses channel
+creation; members who later leave are not automatically re-added. Only the
+Add-a-person search makes a synchronous Slack read. The gated
+channel workers create and observe channels, while the signed
+`POST /api/slack/events` route accepts callbacks into a durable inbox. Triage
+drafts client notes from the stored profile and the candidate’s replies. The
+profile projection supports structured sourced employment and education facts
+without including profile links or inventing missing facts. Submission cards
+read the stored headline when available and omit it when absent. Triage
+queues Submission cards through an identifiers-only outbox event; the delivery
+worker freezes the original channel, recovers uncertain posts through Slack
+metadata, and stores transcript-chunk receipts. Triage shows delivery,
+Withdraw, and Retry states; Outreach Members reads the same protected delivery
+projection. The [phase-1 acceptance record](docs/plans/slack/handoff/phase1-acceptance.md)
+distinguishes provider-free evidence from the sandbox gate.
+
+Client Approve and Pass buttons now open their confirmation/feedback modals
+through the signed ingress. Protected commands record an immutable decision,
+allow a guarded Member correction, update the card, and keep thread messages,
+edits, and deletions synchronized. The Tasks page reads and dismisses scoped
+operator work; the hourly client-chase worker raises due tasks. An approved,
+unsent Submission opens an editable introduction in Triage, using the Role's
+scheduling link when available. The protected send claim allows that intro on
+the handled thread but keeps ordinary Reply closed; only a confirmed send moves
+the candidate to Introduced and completes the intro task. An uncertain send
+does not offer a duplicate. The [phase-2 wire sheet](docs/plans/slack/handoff/phase2-db-sheet.md)
+and [Slack plan](docs/plans/slack/README.md) track contracts and acceptance.
+After a confirmed intro, a later candidate reply reopens Triage for ordinary
+Reply, while Submit stays off; the protected Submit command refuses a fresh
+client card and preserves replay of the original submission.
+These checked paths do not prove a live client connection or authorize hosted
+activation; the two-workspace compatibility and owner-only staging gates remain
+separate.
 Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
-above still belong to their vertical feature owners. Nothing sends email: the
+above still belong to their vertical feature owners. Nothing sends outreach email: the
 runtime Instantly paths order domains and mailboxes, probe the connection, read
 warm-up state, prepare inactive campaigns through `launch-campaign-v1`, and
 apply scoped enrollment Stop/Resume controls. Lead controls

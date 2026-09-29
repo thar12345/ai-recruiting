@@ -437,6 +437,7 @@ function readReplySend(value: unknown): TriageThreadReplySendView | null {
     "bodyText",
     "createdAt",
     "errorCode",
+    "isIntro",
     "live",
     "onThisThread",
     "sendId",
@@ -455,6 +456,7 @@ function readReplySend(value: unknown): TriageThreadReplySendView | null {
     errorCode: kept
       ? readMember(send.errorCode, replySendErrorCodes)
       : readNull(send.errorCode),
+    isIntro: readBoolean(send.isIntro),
     live: readBoolean(send.live),
     onThisThread: readBoolean(send.onThisThread),
     sendId: readUuid(send.sendId),
@@ -521,6 +523,7 @@ function readReplySendFacts(actionRow: Readonly<Record<string, unknown>>) {
   }
   return Object.freeze({
     latestReplySend,
+    introSendEligible: readBoolean(actionRow.introSendEligible),
     mailboxUsable: readBoolean(actionRow.mailboxUsable),
     providerConnected: readBoolean(actionRow.providerConnected),
     recipientSuppressed: readBoolean(actionRow.recipientSuppressed),
@@ -566,7 +569,9 @@ const threadKeys = [
   "personId",
   "receivingMailboxAddress",
   "roleId",
+  "roleSchedulingUrl",
   "roleTitle",
+  "introSentAt",
   "sequence",
   "status",
   "subject",
@@ -650,6 +655,7 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
         ]);
   const actionRow = readRecord(thread.actionRow, [
     "latestReplySend",
+    "introSendEligible",
     "mailboxUsable",
     "providerConnected",
     "recipientSuppressed",
@@ -735,7 +741,10 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
         closingText !== null ||
         stopUnconfirmedOpen !== null)) ||
     (closingDetailsAvailable && stopUnconfirmedOpen === null) ||
+    // A current read may turn the Submit action off for an inactive owner
+    // while retaining the already-recorded submission and closing facts.
     (!submissionAvailable &&
+      !closingDetailsAvailable &&
       (submissionId !== null ||
         submissionNote !== null ||
         submissionInFlight !== null)) ||
@@ -789,6 +798,7 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
     }),
     actionRow: Object.freeze({
       latestReplySend: replySendFacts?.latestReplySend ?? null,
+      introSendEligible: replySendFacts?.introSendEligible ?? false,
       mailboxUsable: replySendFacts?.mailboxUsable ?? null,
       providerConnected: replySendFacts?.providerConnected ?? null,
       recipientSuppressed: replySendFacts?.recipientSuppressed ?? null,
@@ -891,7 +901,9 @@ function readThread(value: unknown, conversationId: string): TriageThreadView {
     personId: readNullableUuid(thread.personId),
     receivingMailboxAddress: readNullableString(thread.receivingMailboxAddress),
     roleId: readNullableUuid(thread.roleId),
+    roleSchedulingUrl: readNullableString(thread.roleSchedulingUrl),
     roleTitle: readNullableString(thread.roleTitle),
+    introSentAt: readNullableTimestampText(thread.introSentAt),
     sequence: Object.freeze({
       heldRoles: Object.freeze(
         sequence.heldRoles.map((heldRole) => {

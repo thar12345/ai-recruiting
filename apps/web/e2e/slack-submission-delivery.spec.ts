@@ -42,6 +42,40 @@ async function expectMemberLine(
 }
 
 test.describe("stored Slack submission delivery", () => {
+  test("a held submission can be withdrawn before its card posts", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createDeliveryFixture(syntheticSession.ids, "held");
+    const banner = await openThread(page, fixture);
+    await expect(banner).toContainText(
+      `Waiting for ${fixture.companyName} to join Slack.`,
+    );
+    await banner
+      .getByRole("button", { name: copy.withdraw, exact: true })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("This stops delivery.");
+    expect(await readDeliveryFixtureStatus(fixture.submissionId)).toBe(
+      "awaiting_delivery",
+    );
+    await dialog
+      .getByRole("button", { name: copy.withdraw, exact: true })
+      .click();
+    await expect(banner).toHaveAttribute(
+      "data-submission-delivery",
+      "withdrawn",
+    );
+    await expect
+      .poll(() => readDeliveryFixtureStatus(fixture.submissionId))
+      .toBe("withdrawn");
+    await page.reload();
+    await expect(banner).toHaveAttribute(
+      "data-submission-delivery",
+      "withdrawn",
+    );
+  });
+
   test("OS15–17 / OS28–29 hold, posting, failure and explicit retry", async ({
     page,
     syntheticSession,

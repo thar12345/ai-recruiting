@@ -701,6 +701,7 @@ export {
 } from "./role-brain.ts";
 export {
   loadRoleIdentity,
+  updateRoleSchedulingUrl,
   loadRolesDashboard,
   searchActiveRoleCompanies,
   type LoadRoleActivityPortResult,
@@ -2044,6 +2045,7 @@ export {
   safeSlackCode,
   slackChannelCreateEffectName,
   slackChannelInviteEmailEffectName,
+  slackChannelInviteCoreMemberEffectName,
   slackChannelInviteUsersEffectName,
   slackProviderUnavailableFailureCode,
   type InviteSlackChannelMemberCommand,
@@ -2229,3 +2231,20 @@ export {
   type TriageClientStateReadPort,
   type SendingMemberClientDecisionsPort,
 } from "./slack-client-projections.ts";
+
+export {
+  updateSubmissionDecisionCard,
+  type SlackDecisionCardComposer,
+  type SlackDecisionCardPorts,
+} from "./slack-decision-card.ts";
+export {
+  captureSlackThreadMessage,
+  captureSlackInboxMessage,
+  type SlackThreadCapturePorts,
+  type SlackThreadCaptureResult,
+} from "./slack-thread-capture.ts";
+
+export {
+  syncSlackThreads,
+  type SlackThreadSyncResult,
+} from "./slack-thread-sync.ts";

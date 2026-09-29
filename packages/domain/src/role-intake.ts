@@ -522,7 +522,7 @@ function isSchedulingHost(hostname: string): boolean {
   );
 }
 
-function normalizeSchedulingUrl(
+export function normalizeRoleSchedulingUrl(
   value: unknown,
 ): NormalizedField<string | null> {
   if (isBlankOptional(value)) {
@@ -569,7 +569,7 @@ function normalizeSchedulingUrl(
 
 /** Share the authoritative optional scheduling-link rule with the web form. */
 export function isValidOptionalRoleSchedulingUrl(value: unknown): boolean {
-  return normalizeSchedulingUrl(value).ok;
+  return normalizeRoleSchedulingUrl(value).ok;
 }
 
 function normalizeWeeklyApprovalTarget(
@@ -615,7 +615,7 @@ export function normalizeRoleIntake(
   );
   if (!jobDescription.ok) return jobDescription;
 
-  const schedulingUrl = normalizeSchedulingUrl(input.schedulingUrl);
+  const schedulingUrl = normalizeRoleSchedulingUrl(input.schedulingUrl);
   if (!schedulingUrl.ok) return schedulingUrl;
 
   const weeklyApprovalTarget = normalizeWeeklyApprovalTarget(

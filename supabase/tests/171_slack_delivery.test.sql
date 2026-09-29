@@ -15,7 +15,7 @@
 --   (Sending's send confirmation);
 -- - an elapsed posting lease (time passing).
 begin;
-select plan(39);
+select plan(41);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -464,6 +464,46 @@ select ok(
   and (select pg_catalog.count(*) = 3 from app.outbox_events
        where event_type = 'provena/submission.delivery.requested.v1' and aggregate_id = pg_temp.k('sub-1')),
   'the client joining re-requests the held submission again under a third key');
+
+-- HG-2: when bot removal is known before a post attempt, hold the queued card
+-- behind the channel task. No Submission delivery has failed yet. Restoring
+-- the bot and client-side team wakes that same held Submission automatically.
+set local role provena_worker;
+insert into tr select 'ob-bot-removed', to_jsonb(r) from private.record_slack_channel_observation(
+  pg_temp.k('channel'), 'not_found', null, null, pg_temp.tid(900)) as r;
+insert into tr select 'cl-bot-removed', to_jsonb(r) from private.claim_submission_delivery(
+  pg_temp.k('sub-1'), 'worker-1', pg_temp.tid(8041), 300, now(), true) as r;
+set local role provena_migrator;
+select ok(
+  pg_temp.dv('ob-bot-removed', 'transitioned') = 'connected->disconnected'
+  and pg_temp.dv('cl-bot-removed', 'outcome') = 'held'
+  and pg_temp.dv('cl-bot-removed', 'hold_reason') = 'channel_unhealthy'
+  and (select status = 'awaiting_delivery' and delivery_hold_reason = 'channel_unhealthy'
+       and delivery_attempts = 0 and slack_message_external_id is null
+       from app.submissions where id = pg_temp.k('sub-1'))
+  and (select pg_catalog.count(*) = 1 from app.operator_tasks
+       where dedupe_key = 'slack_channel_unhealthy:' || pg_temp.k('channel')::text and status = 'open')
+  and not exists(select 1 from app.operator_tasks
+       where dedupe_key = 'submission_delivery_failed:' || pg_temp.k('sub-1')::text)
+  and pg_temp.delivery_events(pg_temp.k('sub-1')) = 3,
+  'a known bot removal holds the card without a post attempt or Submission failure task');
+
+set local role provena_worker;
+insert into tr select 'ob-bot-restored', to_jsonb(r) from private.record_slack_channel_observation(
+  pg_temp.k('channel'), 'healthy', null, '["T0CLIENT1"]'::jsonb, pg_temp.tid(900)) as r;
+set local role provena_migrator;
+select ok(
+  pg_temp.dv('ob-bot-restored', 'transitioned') = 'disconnected->connected'
+  and (pg_temp.dv('ob-bot-restored', 're_requested_delivery_count'))::integer = 1
+  and (select status = 'awaiting_delivery' and delivery_hold_reason is null
+       and delivery_attempts = 0 and delivery_request_count = 4
+       from app.submissions where id = pg_temp.k('sub-1'))
+  and pg_temp.delivery_events(pg_temp.k('sub-1')) = 4
+  and (select pg_catalog.count(*) = 1 from app.operator_tasks
+       where dedupe_key = 'slack_channel_unhealthy:' || pg_temp.k('channel')::text and status = 'completed')
+  and not exists(select 1 from app.operator_tasks
+       where dedupe_key = 'submission_delivery_failed:' || pg_temp.k('sub-1')::text),
+  'healthy observation closes the channel task and requeues only the held card');
 
 -- ---------------------------------------------------------------------------
 -- The claim

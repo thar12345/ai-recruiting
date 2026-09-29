@@ -30,6 +30,7 @@ const workflowsConfigKeys = [
   "snd06InactiveCampaignEnabled",
   "sendingReleaseEnabled",
   "slackClientApprovalEnabled",
+  "slackCoreMemberUserIds",
   "triageClassifierEnabled",
   "triageReplySendEnabled",
   "workerDatabaseUrl",
@@ -61,6 +62,7 @@ describe("workflows environment", () => {
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
       slackClientApprovalEnabled: false,
+      slackCoreMemberUserIds: [],
       triageClassifierEnabled: false,
       triageReplySendEnabled: false,
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
@@ -227,12 +229,21 @@ describe("workflows environment", () => {
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       SLACK_BOT_TOKEN: "test-only-slack-bot-token",
       SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
+      SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1",
     });
     expect(enabled.slackClientApprovalEnabled).toBe(true);
     expect(enabled.slackBotToken).toBe("test-only-slack-bot-token");
     expect(enabled.slackSigningSecret).toBe("test-only-slack-signing-secret");
     expect(enabled.triageReplySendEnabled).toBe(false);
     expect(enabled.instantlyProviderExecutionEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CLIENT_APPROVAL_ENABLED: "1",
+        SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+        SLACK_SIGNING_SECRET: "test-only-slack-signing-secret",
+      }),
+    ).toThrow(/SLACK_CORE_MEMBER_USER_IDS/u);
     expect(() =>
       parseWorkflowsEnv({
         ...hostedWorkflowsEnv,
@@ -284,6 +295,37 @@ describe("workflows environment", () => {
       parseWorkflowsEnv({ ...localWorkflowsEnv, SLACK_BOT_TOKEN: "" })
         .slackBotToken,
     ).toBeUndefined();
+  });
+
+  it("parses only the exact three distinct internal Slack user IDs", () => {
+    const config = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1",
+    });
+    expect(config.slackCoreMemberUserIds).toEqual([
+      "U0THARTEST1",
+      "U0HAYKTEST1",
+      "U0SHIVAMTEST1",
+    ]);
+    expect(Object.isFrozen(config.slackCoreMemberUserIds)).toBe(true);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,W0HAYKTEST1,U0SHIVAMTEST1",
+      }).slackCoreMemberUserIds,
+    ).toEqual(["U0THARTEST1", "W0HAYKTEST1", "U0SHIVAMTEST1"]);
+    for (const value of [
+      "U0THARTEST1,U0HAYKTEST1",
+      "U0THARTEST1,U0THARTEST1,U0SHIVAMTEST1",
+      "U0THARTEST1,not-a-user,U0SHIVAMTEST1",
+    ]) {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          SLACK_CORE_MEMBER_USER_IDS: value,
+        }),
+      ).toThrow(/SLACK_CORE_MEMBER_USER_IDS/u);
+    }
   });
 
   it("rejects a hosted placeholder Slack bot token", () => {

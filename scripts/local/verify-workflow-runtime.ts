@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 57;
+export const workflowRuntimeFunctionCount = 59;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -129,6 +129,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["provision-role-sending-v1", 2],
     ["provision-slack-channel-v1", 1],
     ["provision-slack-channel-v1-failure", 1],
+    ["raise-pending-client-chases-v1", 1],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
     ["recover-scoped-sending-stops-v1", 1],
@@ -143,6 +144,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
     ["stop-enrollment-v1", 2],
+    ["sync-slack-threads-v1", 1],
     ["update-submission-card-v1", 1],
   ]);
 
@@ -559,16 +561,21 @@ async function verifyCanaryRun(runId: string): Promise<void> {
   if (output?.status !== "ok") throw new Error(failureMessage);
 }
 
-async function verifyDispatchRun(runId: string): Promise<void> {
+export async function verifyDispatchRun(
+  runId: string,
+  dependencies: CompletedRunDependencies = completedRunDependencies,
+): Promise<void> {
   const output = await waitForCompletedRun(
     runId,
     dispatcherFunctionId,
     dispatchTimeoutMilliseconds,
-    completedRunDependencies,
+    dependencies,
     (output) => typeof output.publishedCount === "number",
   );
   const publishedCount = output?.publishedCount;
-  if (typeof publishedCount !== "number" || publishedCount < 1) {
+  // A scheduled dispatcher may publish the fixture before this explicit run.
+  // The fixture's succeeded receipt is checked separately by the caller.
+  if (typeof publishedCount !== "number" || publishedCount < 0) {
     throw new Error(failureMessage);
   }
 }

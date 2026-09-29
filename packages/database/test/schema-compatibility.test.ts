@@ -127,10 +127,15 @@ describe("schema compatibility", () => {
     // chat v14, the same again. The Contact summary correction at
     // 20261001030000 replaces a compatible read function and raises only
     // the checked head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261001030000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261001020000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261001020000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261001020000");
+    // The final Slack train follows main's checked head. Intro delivery and
+    // its reconciliation are additive; post-intro resubmission raises the
+    // floor, then the inactive-owner read raises it again. The Role
+    // scheduling command is the newest web door; the worker requires the
+    // intro-send migration. Weekly approval counting is additive.
+    expect(MAX_SCHEMA_REVISION).toBe("20261002090000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261002080000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261002020000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261002070000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

@@ -4,6 +4,7 @@ import type {
   SendingMemberFacetRow,
   SendingMemberFacets,
   SendingMemberClientDelivery,
+  SendingMemberClientDecisionDelivery,
 } from "@provena/application";
 import {
   campaignMemberSummaryBuckets,
@@ -78,7 +79,8 @@ export type MemberView = Readonly<{
   exportedAt: string | null;
   /** Sending's rich, exact-page projection; unavailable never borrows base state. */
   sending: SendingMemberView;
-  clientDelivery?: SendingMemberClientDelivery | null;
+  clientDelivery?:
+    SendingMemberClientDelivery | SendingMemberClientDecisionDelivery | null;
   clientDeliveryObservedAt?: string;
 }>;
 export type MembersBatchView = Readonly<{

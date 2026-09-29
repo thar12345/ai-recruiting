@@ -1,9 +1,10 @@
 import type { SlackDecisionKind } from "@provena/domain";
+import { escapeMarkdown } from "./block-kit.ts";
 
 /**
  * What a person sees, and nobody else, when a button press cannot be acted
  * on (SL19–SL22). Each is posted as an ephemeral message in the channel the
- * card is in, so it is plain text with no markup to escape.
+ * card is in. Slack parses message text as markup, so dynamic names are escaped.
  */
 export const slackPrivateReplyCopy = Object.freeze({
   provenaMemberRefused: (companyName: string) =>
@@ -20,7 +21,9 @@ export const slackPrivateReplyCopy = Object.freeze({
 
 /** SL19: a Provena Member pressed a button meant for the client. */
 export function composeProvenaMemberRefusedReply(companyName: string): string {
-  return slackPrivateReplyCopy.provenaMemberRefused(companyName);
+  return slackPrivateReplyCopy.provenaMemberRefused(
+    escapeMarkdown(companyName),
+  );
 }
 
 /** SL20: the card was decided before this press arrived. */
@@ -28,23 +31,23 @@ export function composeAlreadyDecidedReply(
   input: Readonly<{
     candidateName: string;
     decision: SlackDecisionKind;
-    decidedByName: string;
+    decidedByName: string | null;
   }>,
 ): string {
   return input.decision === "approve"
     ? slackPrivateReplyCopy.alreadyApproved(
-        input.candidateName,
-        input.decidedByName,
+        escapeMarkdown(input.candidateName),
+        escapeMarkdown(input.decidedByName ?? "the client"),
       )
     : slackPrivateReplyCopy.alreadyPassed(
-        input.candidateName,
-        input.decidedByName,
+        escapeMarkdown(input.candidateName),
+        escapeMarkdown(input.decidedByName ?? "the client"),
       );
 }
 
 /** SL21: Provena withdrew the candidate before this press arrived. */
 export function composeWithdrawnReply(candidateName: string): string {
-  return slackPrivateReplyCopy.withdrawn(candidateName);
+  return slackPrivateReplyCopy.withdrawn(escapeMarkdown(candidateName));
 }
 
 /** SL22: the decision could not be stored; the press was not lost silently. */

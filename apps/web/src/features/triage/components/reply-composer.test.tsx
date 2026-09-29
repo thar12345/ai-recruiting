@@ -89,6 +89,7 @@ function thread(messages = [message(), firstReply]): TriageThreadView {
     acknowledgement: { handoffState: null, outcome: null, refused: false },
     actionRow: {
       latestReplySend: null,
+      introSendEligible: false,
       mailboxUsable: true,
       providerConnected: true,
       recipientSuppressed: false,
@@ -113,6 +114,8 @@ function thread(messages = [message(), firstReply]): TriageThreadView {
       unmatchedLinking: true,
     },
     candidacyId: "c0000000-0000-4000-8000-000000000001",
+    roleSchedulingUrl: null,
+    introSentAt: null,
     candidate: {
       currentCompanyName: "Plaid",
       currentTitle: "SDR II",
@@ -216,16 +219,19 @@ const onClose = vi.fn();
 const onRefresh = vi.fn();
 
 function renderComposer({
+  introTemplate = null,
   keptText = null,
   sendOff = null,
   view = thread(),
 }: {
+  introTemplate?: string | null;
   keptText?: string | null;
   sendOff?: TriageActionDisabledReason | null;
   view?: TriageThreadView;
 } = {}) {
   const element = (current: TriageThreadView) => (
     <ReplyComposer
+      introTemplate={introTemplate}
       keptText={keptText}
       model={toTriageThreadView(current, "2026-09-17T10:00:00.000Z", {
         replySendEnabled: true,
@@ -574,6 +580,35 @@ describe("regenerating (flows R5–R6)", () => {
 });
 
 describe("sending (TS34, TS57, TS58, flows R7, R9–R10)", () => {
+  it("opens an editable intro without requesting an AI draft and sends exact intro intent", async () => {
+    const template =
+      "Hi Dana, good news — Warp would like to meet you. Looking forward to it, Sarah";
+    actions.sendTriageReplyAction.mockResolvedValue({ status: "queued" });
+    const { composer } = renderComposer({ introTemplate: template });
+    expect(body(composer)).toHaveValue(template);
+    expect(within(composer).getByText("Intro from the template")).toBeVisible();
+    expect(within(composer).getByText("Edit freely")).toBeVisible();
+    expect(
+      within(composer).queryByText(/Signs off as/),
+    ).not.toBeInTheDocument();
+    expect(
+      within(composer).queryByRole("button", { name: "Discard" }),
+    ).toBeNull();
+    expect(actions.loadReplyDraftStateAction).not.toHaveBeenCalled();
+    expect(actions.requestReplyDraftAction).not.toHaveBeenCalled();
+    fireEvent.change(body(composer), { target: { value: `${template}.` } });
+    fireEvent.click(sendButton(composer));
+    await waitFor(() =>
+      expect(actions.sendTriageReplyAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bodyText: `${template}.`,
+          draftId: null,
+          intro: true,
+        }),
+      ),
+    );
+  });
+
   it("queues the reply with its draft and version, then collapses", async () => {
     let answer: (value: unknown) => void = () => undefined;
     actions.sendTriageReplyAction.mockReturnValue(
@@ -596,6 +631,7 @@ describe("sending (TS34, TS57, TS58, flows R7, R9–R10)", () => {
       draftId: draftA.draftId,
       expectedLockVersion: 4,
       idempotencyKey: expect.stringMatching(uuidPattern),
+      intro: false,
     });
 
     await act(async () => answer({ status: "queued" }));

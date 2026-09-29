@@ -461,6 +461,7 @@ describe("sendTriageReplyAction", () => {
       draftId,
       expectedLockVersion: 4,
       idempotencyKey,
+      intro: false,
       replySendEnabled: true,
     });
     // The command's own gate parameter carries the value this action read, not
@@ -474,6 +475,20 @@ describe("sendTriageReplyAction", () => {
     });
     expect(mocks.close).toHaveBeenCalledOnce();
     expectRefreshed();
+  });
+
+  it("passes an explicit introduction intent to the protected request", async () => {
+    mocks.requestTriageReplySend.mockResolvedValue({
+      outboxEventId,
+      outcome: "queued",
+      sendId,
+    });
+    expect(await sendTriageReplyAction({ ...sendInput, intro: true })).toEqual({
+      status: "queued",
+    });
+    expect(mocks.requestTriageReplySend).toHaveBeenCalledWith(
+      expect.objectContaining({ intro: true }),
+    );
   });
 
   it.each([
