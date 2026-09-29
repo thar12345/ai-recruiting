@@ -1,6 +1,6 @@
 begin;
 
-select plan(36);
+select plan(41);
 
 select ok(
   exists (
@@ -781,6 +781,89 @@ select ok(exists(select 1 from app.audit_events where
   '00000000-0000-4000-8000-000000001231' and
   after_json::text !~ 'cal[.]com'),
   'the scheduling edit has an attributed audit without copying the URL');
+
+select ok(exists(select 1 from app.schema_revisions where revision =
+  '20261002010000' and minimum_runtime_revision = '20260928010000'),
+  'effective weekly approvals record an additive schema revision');
+
+-- The first approval remains an immutable state event. A later marked
+-- correction changes the effective state, so it must leave the weekly tally.
+set local role provena_migrator;
+insert into app.candidate_state_events (
+  id, candidacy_id, sequence_number, role_id, company_id, from_state,
+  to_state, actor_kind, source_type, reason, occurred_at
+) values (
+  '00000000-0000-4000-8000-000000001267',
+  '00000000-0000-4000-8000-000000001251', 7,
+  '00000000-0000-4000-8000-000000001231',
+  '00000000-0000-4000-8000-000000001221',
+  'client_approved', 'client_passed', 'system',
+  'role-dashboard-pgtap', 'synthetic client correction',
+  '2026-09-02 17:00:00+00'
+);
+update app.candidacies set current_pipeline_state='client_passed',
+  current_state_event_id='00000000-0000-4000-8000-000000001267'
+where id='00000000-0000-4000-8000-000000001251';
+
+select is((select approved_this_week from private.load_roles_dashboard(
+  '00000000-0000-4000-8000-000000001211',
+  '00000000-0000-4000-8000-000000001201',
+  'active', '2026-09-02 18:00:00+00'
+) where role_id='00000000-0000-4000-8000-000000001231'), 0::bigint,
+  'Approve corrected to Pass drops the current weekly approval count');
+
+insert into app.candidate_state_events (
+  id, candidacy_id, sequence_number, role_id, company_id, from_state,
+  to_state, actor_kind, source_type, reason, occurred_at
+) values (
+  '00000000-0000-4000-8000-000000001268',
+  '00000000-0000-4000-8000-000000001251', 8,
+  '00000000-0000-4000-8000-000000001231',
+  '00000000-0000-4000-8000-000000001221',
+  'client_passed', 'client_approved', 'system',
+  'role-dashboard-pgtap', 'synthetic client correction',
+  '2026-09-02 19:00:00+00'
+);
+update app.candidacies set current_pipeline_state='client_approved',
+  current_state_event_id='00000000-0000-4000-8000-000000001268'
+where id='00000000-0000-4000-8000-000000001251';
+
+select is((select approved_this_week from private.load_roles_dashboard(
+  '00000000-0000-4000-8000-000000001211',
+  '00000000-0000-4000-8000-000000001201',
+  'active', '2026-09-02 20:00:00+00'
+) where role_id='00000000-0000-4000-8000-000000001231'), 1::bigint,
+  'a later correction back to Approve restores one approval, never two');
+
+insert into app.candidate_state_events (
+  id, candidacy_id, sequence_number, role_id, company_id, from_state,
+  to_state, actor_kind, source_type, reason, occurred_at
+) values (
+  '00000000-0000-4000-8000-000000001269',
+  '00000000-0000-4000-8000-000000001251', 9,
+  '00000000-0000-4000-8000-000000001231',
+  '00000000-0000-4000-8000-000000001221',
+  'client_approved', 'introduced', 'system',
+  'role-dashboard-pgtap', null,
+  '2026-09-02 21:00:00+00'
+);
+update app.candidacies set current_pipeline_state='introduced',
+  current_state_event_id='00000000-0000-4000-8000-000000001269'
+where id='00000000-0000-4000-8000-000000001251';
+
+select is((select approved_this_week from private.load_roles_dashboard(
+  '00000000-0000-4000-8000-000000001211',
+  '00000000-0000-4000-8000-000000001201',
+  'active', '2026-09-02 22:00:00+00'
+) where role_id='00000000-0000-4000-8000-000000001231'), 1::bigint,
+  'an introduced candidate retains its effective approval count');
+
+select is((select approved_this_week from private.load_roles_dashboard(
+  '00000000-0000-4000-8000-000000001211',
+  '00000000-0000-4000-8000-000000001201',
+  'active', '2026-09-02 16:00:00+00'
+) where role_id='00000000-0000-4000-8000-000000001231'), 1::bigint,
+  'a historical snapshot still counts approval before later corrections');
 
 select * from finish();
 

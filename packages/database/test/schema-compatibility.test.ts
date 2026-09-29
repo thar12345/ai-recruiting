@@ -73,7 +73,7 @@ describe("schema compatibility", () => {
     // inactive-owner Triage read requires the new web and worker binaries to
     // accompany the raised recorded runtime floor; worker-specific input
     // contracts still begin at the older revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20260928020000");
+    expect(MAX_SCHEMA_REVISION).toBe("20261002010000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260928020000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260923160000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260928010000");
