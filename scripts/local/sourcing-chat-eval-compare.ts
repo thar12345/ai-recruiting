@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   summarizeEvalRun,
+  type EvalExpect,
+  type EvalKind,
   type EvalRunCaseResult,
   type EvalRunSummary,
+  type EvalToolName,
 } from "./sourcing-chat-eval-core.js";
 
 /**
@@ -18,7 +21,35 @@ import {
  * Provider-free and read-only: it reads local result files, recomputes every
  * score from the stored per-turn observations rather than trusting a stored
  * summary, and writes nothing.
+ *
+ * Each stored turn carries a snapshot of the `expect` its case had when the run
+ * was made. `--rescore-from-fixture` scores the same turns against the
+ * fixture's current `expect` per case instead, so a revision of an expectation
+ * (which is written from a request, never from a run) applies to runs already
+ * paid for without repeating them.
  */
+
+const defaultFixturePath = fileURLToPath(
+  new URL(
+    "../../packages/integrations/test/fixtures/sourcing-chat-evaluation.json",
+    import.meta.url,
+  ),
+);
+
+const evalKinds: ReadonlySet<string> = new Set<EvalKind>([
+  "checklist",
+  "legacy",
+  "questions",
+  "refused",
+]);
+const evalToolNames: ReadonlySet<string> = new Set<EvalToolName>([
+  "estimate_checklist",
+  "explore_values",
+  "find_companies",
+  "preview_people",
+  "resolve",
+  "web_search",
+]);
 
 export interface EvalRunFile {
   readonly commit: string;
@@ -80,6 +111,68 @@ export function parseEvalRunFile(text: string): EvalRunFile | null {
   return wellFormed ? (parsed as unknown as EvalRunFile) : null;
 }
 
+function parseExpect(value: unknown): EvalExpect | null {
+  if (!isRecord(value)) return null;
+  const kind = value["kind"];
+  const tools = value["tools"];
+  const kindsValid =
+    typeof kind === "string"
+      ? evalKinds.has(kind)
+      : Array.isArray(kind) &&
+        kind.length > 0 &&
+        kind.every(
+          (entry) => typeof entry === "string" && evalKinds.has(entry),
+        );
+  const toolsValid =
+    Array.isArray(tools) &&
+    tools.every(
+      (entry) => typeof entry === "string" && evalToolNames.has(entry),
+    );
+  return kindsValid && toolsValid ? (value as unknown as EvalExpect) : null;
+}
+
+/** The current `expect` of every case in the fixture, by case id, or null when
+ * the text is not a fixture whose every case carries a well-formed one. */
+export function parseFixtureExpectations(
+  text: string,
+): ReadonlyMap<string, EvalExpect> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed["cases"])) return null;
+  const expectations = new Map<string, EvalExpect>();
+  for (const entry of parsed["cases"]) {
+    if (!isRecord(entry) || typeof entry["id"] !== "string") return null;
+    const expectation = parseExpect(entry["expect"]);
+    if (expectation === null) return null;
+    expectations.set(entry["id"], expectation);
+  }
+  return expectations;
+}
+
+/** The run with every turn's stored `expect` replaced by the fixture's current
+ * one for that case. A turn whose case the fixture no longer has cannot be
+ * rescored, so its id is returned instead of a guess. */
+export function rescoreRunFromFixture(
+  run: EvalRunFile,
+  expectations: ReadonlyMap<string, EvalExpect>,
+): EvalRunFile | Readonly<{ missing: readonly string[] }> {
+  const missing = run.results
+    .map((result) => result.caseId)
+    .filter((caseId) => !expectations.has(caseId));
+  if (missing.length > 0) return { missing };
+  return {
+    ...run,
+    results: run.results.map((result) => ({
+      ...result,
+      expect: expectations.get(result.caseId)!,
+    })),
+  };
+}
+
 export function comparisonRows(
   runs: readonly EvalRunFile[],
 ): readonly ComparisonRow[] {
@@ -131,14 +224,29 @@ export function main(
   readFile: (path: string) => string = (file) => readFileSync(file, "utf8"),
   log: (line: string) => void = (line) => console.log(line),
 ): number {
-  const paths = (argv[0] === "--" ? argv.slice(1) : argv).filter(
-    (argument) => !argument.startsWith("--"),
-  );
+  const arguments_ = argv[0] === "--" ? argv.slice(1) : argv;
+  const rescoreFromFixture = arguments_.includes("--rescore-from-fixture");
+  const paths = arguments_.filter((argument) => !argument.startsWith("--"));
   if (paths.length === 0) {
     console.error(
-      "Usage: pnpm local:ai:sourcing-chat:compare -- <result.json> [<result.json> ...]",
+      "Usage: pnpm local:ai:sourcing-chat:compare -- [--rescore-from-fixture] <result.json> [<result.json> ...]",
     );
     return 2;
+  }
+  let expectations: ReadonlyMap<string, EvalExpect> | null = null;
+  if (rescoreFromFixture) {
+    try {
+      expectations = parseFixtureExpectations(readFile(defaultFixturePath));
+    } catch {
+      console.error(`Could not read the fixture at ${defaultFixturePath}.`);
+      return 1;
+    }
+    if (expectations === null) {
+      console.error(
+        "The fixture is not readable as cases that each carry an expect.",
+      );
+      return 1;
+    }
   }
   const runs: EvalRunFile[] = [];
   for (const file of paths) {
@@ -154,11 +262,27 @@ export function main(
       console.error(`${file} is not a sourcing chat eval run result.`);
       return 1;
     }
-    runs.push(run);
+    if (expectations === null) {
+      runs.push(run);
+      continue;
+    }
+    const rescored = rescoreRunFromFixture(run, expectations);
+    if ("missing" in rescored) {
+      console.error(
+        `${file} has cases the fixture no longer has, so it cannot be rescored: ${rescored.missing.join(", ")}.`,
+      );
+      return 1;
+    }
+    runs.push(rescored);
   }
   const rows = comparisonRows(runs);
   log(formatComparisonMarkdown(rows));
   log("");
+  log(
+    expectations === null
+      ? "Scored against the expect each run stored with its turns."
+      : "Scored against the fixture's current expect per case, not the one each run stored.",
+  );
   for (const run of runs) {
     log(
       `${run.model} at ${run.reasoningEffort}: prompt v${run.promptVersion}, commit ${run.commit.slice(0, 12)}, template ${run.templateHash.slice(0, 12)}, recorded ${run.recordedAt}.`,
