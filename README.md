@@ -1596,10 +1596,12 @@ iteration are checked but not yet run live. No attempt has completed the cohort.
 re-record the evaluation fixture from live turns, or run another model and
 effort into a gitignored scratch directory, and
 `pnpm local:ai:sourcing-chat:compare` scores those runs for a
-`gpt-6-luna` / `gpt-6-sol` / `gpt-6-astra` comparison. The fixture is still
-`provisional_hand_authored`, no comparison has been made and no live agent or
-judge call has run, so `gpt-6-sol` at `medium` effort is a default rather than
-a measured choice. `pnpm local:sourcing:latency` now reports the 95th
+`gpt-6-luna` / `gpt-6-sol` / `gpt-6-astra` comparison (`--rescore-from-fixture`
+scores saved runs against the fixture's current `expect` per case). The
+evaluation fixture was recorded live on 2026-09-29 (`gpt-6-sol` at `medium`,
+prompt v14), and its test replays it semantically; no comparison has been
+reported, so `gpt-6-sol` at `medium` effort is a default rather than a
+measured choice. `pnpm local:sourcing:latency` now reports the 95th
 percentile, splits by strategy kind and times the Sourcing tab's reads.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand

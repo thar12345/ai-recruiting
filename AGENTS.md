@@ -1349,8 +1349,7 @@ type. F4 shipped with no tools on purpose, per the delivery plan; F8 added
 the first one, and later features add one general-purpose tool at a time,
 judged against the evaluation corpus in
 `packages/integrations/test/sourcing-chat-evaluation.test.ts` and its
-fixture, which is provisional and hand-authored pending an owner-approved
-`pnpm local:ai:sourcing-chat:record` run against the real account.
+fixture, which S7 (PRO-306) re-recorded live (see the recorder paragraph below).
 
 Neither the request nor the strategy-edit door creates a strategy root by
 itself outside a completed chat turn: `app.strategies` and
@@ -1967,16 +1966,35 @@ live run needs the exact commit, refuses a dirty tree, captures each real tool
 round in the shape the test's fake ports replay, offers `estimate_checklist`,
 aborts before a turn that could pass its 40-credit or per-model USD cap, and
 writes the fixture only when every case completed. The fixture's
-`recording.status` is still `provisional_hand_authored`, because no live
-recording has been made; the evaluation test accepts a future `recorded`
-status, asserts each live case semantically (it completes through
-`runSourcingChatTurn` and meets its data-only `expect` kind and tools) and keeps
-exact assertions for the adversarial cases. `--model`, `--effort` and `--out`
-run the same cases on another model and write only to the gitignored
-`.provena-local-sourcing-eval/`; `pnpm local:ai:sourcing-chat:compare` scores
-those files for the `gpt-6-luna` / `gpt-6-sol` / `gpt-6-astra` comparison at
-the dated prices. None of those runs has been made, so the shipped
-`gpt-6-sol` at `medium` remains a default, not a measured choice.
+`recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
+`gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
+provenance (model, effort, prompt version, template hash, commit). The
+evaluation test replays every case through the real adapter and
+`runSourcingChatTurn` with the recording's own model, effort and date, and
+asserts each live case against what its request exists to prove -- a saved spec
+exactly when the model returned one, only tool-grounded company ids, and the
+invariants of its request whichever valid behaviour the model chose -- while
+the adversarial cases keep exact assertions. The replay sender merges the
+rounds of one wire response by the `exchange` index the capture now records on
+each round (a recording that predates it is merged by a documented rule), so a
+turn's parallel calls do not replay as more tool rounds than the adapter
+allows. The data-only `expect` on each live case is what the comparison scores,
+not something the recording is asserted against: `kind` is one outcome or a set
+of them (`legacy` is met by any saved spec), written from the request's own
+text -- a request that states or implies a recall-safe pool condition accepts a
+saved spec, one that gives none or is ambiguous in a way that changes who is
+found also accepts `questions`, and `tools` lists only what the request cannot
+be answered without (a named company needs `resolve` when only a spec answers
+it, a public-event fact needs `web_search`; `find_companies` is never required,
+because a checklist states a kind of company as a definition). `--model`,
+`--effort` and `--out` run the same cases on another model and write only to
+the gitignored `.provena-local-sourcing-eval/`; `pnpm
+local:ai:sourcing-chat:compare` scores those files for the `gpt-6-luna` /
+`gpt-6-sol` / `gpt-6-astra` comparison at the dated prices, and its
+`--rescore-from-fixture` option scores saved run files against the fixture's
+current `expect` per case instead of the snapshot each run stored. No
+comparison has been reported, so the shipped `gpt-6-sol` at `medium` remains a
+default, not a measured choice.
 `scripts/local/sourcing-latency-report.ts` now reports the 95th percentile
 beside the median, splits job types by strategy kind, includes the scan and
 rescore jobs, and times the workspace and results-page reads against the newest
@@ -2235,10 +2253,10 @@ and `measure_growth_now_followup` -- exercise a first-turn draft, a
 no-growth-floor `minTotalRaisedUsd` definition, and a follow-up that narrows
 an existing definition's growth floor, each replayed through the real adapter
 and `runSourcingChatTurn`'s own schema/grounding/compile checks. Like every
-other corpus case, their `recordedOutput` is provisional and hand-authored
-pending an owner-approved `pnpm local:ai:sourcing-chat:record` run against the
-real account -- no live turn has actually drafted a definition yet, so a human
-edit remains the only way a definition exists against a real Role today.
+other corpus case, they were re-recorded live by S7's recording (below), so the
+model has now drafted a definition in a recorded turn; the product still has no
+hosted evidence of it, and a human edit remains the only way a definition
+exists against a real Role today.
 
 A follow-up (migration `20260927140000`) widens `claim_sourcing_run_page`'s
 credit-cap comparison to include the run's own `company_credits_used_milli`

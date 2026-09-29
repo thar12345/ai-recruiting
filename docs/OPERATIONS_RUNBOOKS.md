@@ -1009,7 +1009,7 @@ sender. Step 4's `attempt` form is how the owner-approved run is retried.
 (`packages/integrations/test/fixtures/sourcing-chat-evaluation.json`) from live
 turns, and with `--model`, `--effort` and `--out` runs the same cases on another
 model without touching the fixture. It needs the same separate authorization as
-the canary and has never been run. Its `preview` prints the thirty-four cases it
+the canary; the owner recorded the fixture live on 2026-09-29. Its `preview` prints the thirty-four cases it
 would record, the five hand-authored adversarial cases it keeps verbatim and the
 caps (40 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
 US$90 for `gpt-6-astra`).
@@ -1023,7 +1023,8 @@ US$90 for `gpt-6-astra`).
 3. For each comparison model, add `--model <id> --effort medium --out
 .provena-local-sourcing-eval/<name>.json`; the output directory is gitignored.
 4. Run `pnpm local:ai:sourcing-chat:compare -- .provena-local-sourcing-eval/*.json`
-   and report the pass rate, median and 95th percentile latency and cost per turn
+   (add `--rescore-from-fixture` to score the saved runs against the fixture's
+   current `expect` per case instead of the one each run stored) and report the pass rate, median and 95th percentile latency and cost per turn
    in the terminal. A change of model is a new prompt-row migration, reviewed on
    its own; do not change the active prompt from a comparison alone.
 

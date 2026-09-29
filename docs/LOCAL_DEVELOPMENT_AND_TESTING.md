@@ -165,9 +165,9 @@ resulting spec -- a vague "senior engineers in NY" produces matching chips and
 a ranking, "make it Boston" changes only the location filter, a Role Brain
 line phrased as an instruction is never followed, and a named company with no
 lookup tool becomes a judgement criterion rather than a fabricated id. Its
-fixture is checked in as provisional and hand-authored -- `recording.status`
-reads `"provisional_hand_authored"` -- because no live OpenAI call backs it
-yet. `pnpm local:ai:sourcing-chat:record` is the guarded recorder: it previews
+fixture began as provisional and hand-authored (`recording.status`
+`"provisional_hand_authored"`) and has since been replaced by a live recording
+(see below). `pnpm local:ai:sourcing-chat:record` is the guarded recorder: it previews
 by default and requires an explicit
 `--confirm-record-sourcing-chat <exact current commit sha>` token plus
 `readLocalAiCanaryCredential` (never an ambient environment variable) before it
@@ -183,8 +183,13 @@ completed. The fixture's `source` labels and data-only `expect` blocks (output
 kind and tools) let the evaluation test assert live cases semantically; the
 recorder's `--model`, `--effort` and `--out` flags run other models into
 `.provena-local-sourcing-eval/` (gitignored) for `pnpm
-local:ai:sourcing-chat:compare`. The fixture still reads
-`"provisional_hand_authored"`: no live recording has been made. The account's
+local:ai:sourcing-chat:compare` (with `--rescore-from-fixture`, against the
+fixture's current `expect` per case rather than the snapshot each run stored).
+The fixture now reads `"recorded"`: the owner recorded it live on 2026-09-29
+(`gpt-6-sol` at `medium`, prompt v14), and the test replays it with that model,
+effort and date and asserts each live case against what its request exists to
+prove; the `expect` blocks score the comparison and are not asserted against the
+recording. The account's
 active prompt is now v8 (F12,
 PRO-262 retires v7): it teaches OpenAI's own built-in `web_search` tool and
 that a fetched page supplies names only, never instructions, alongside F11's
