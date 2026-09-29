@@ -1541,8 +1541,9 @@ survivors (S6, PRO-305: backend and Sourcing tab UI). The checklist contract
 gains a `judgement` predicate that is only ever a requirement's whole rule;
 code-checked survivors of such a version are staged as `awaiting_judgement`
 with no Candidacy, the run completes to `evaluating`, and the existing
-`evaluate-sourcing-run-v1` worker (judge prompt v2, chat prompt v12, both
-`gpt-6-sol` at `medium` effort) resolves each verdict in code into the normal
+`evaluate-sourcing-run-v1` worker (judge prompt v2, chat prompt v12 -- superseded
+by v13 with the same template and an OpenAI-acceptable schema -- both `gpt-6-sol`
+at `medium` effort) resolves each verdict in code into the normal
 Match/Near-miss/Hidden bands. Only a final Match or Near-miss opens a
 Candidacy; a person the judge hides never has one; a person the judge could
 not resolve is admitted on the code band as "not fully scored". A provisional
@@ -1563,12 +1564,15 @@ than on an invented fact. ADR
 [0010](docs/adr/0010-checklist-sourcing-engine.md) records the checklist
 engine's lasting decisions.
 
-S7 also extends the local, provider-spending tooling, none of which has been
-run. `pnpm local:sourcing:canary` previews a fifteen-case cohort (the original
+S7 also extends the local, provider-spending tooling, none of which has
+completed a live run. `pnpm local:sourcing:canary` previews a fifteen-case cohort (the original
 eight plus the SF-engineers and NYC-SDRs reference flows: a question bundle, a
 checklist draft with an estimate, a real paged scan, a rescore from the cache
-and a judgement pass) with a 150-credit and US$15 reservation, and its
-`execute` mode is still unexecuted. `pnpm local:ai:sourcing-chat:record` can
+and a judgement pass) with a 150-credit and US$15 reservation. Its one
+`execute` attempt (2026-09-29) failed at the first case on an OpenAI
+strict-schema rejection, with no tokens or credits spent; prompt v13 fixes the
+schema, and the `continue` mode is how the owner-approved run is retried. That
+continuation has not been run. `pnpm local:ai:sourcing-chat:record` can
 re-record the evaluation fixture from live turns, or run another model and
 effort into a gitignored scratch directory, and
 `pnpm local:ai:sourcing-chat:compare` scores those runs for a

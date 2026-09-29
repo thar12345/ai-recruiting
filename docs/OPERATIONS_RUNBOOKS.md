@@ -886,9 +886,16 @@ the eight F4-F13 cases, then the SF-engineers questions turn, answered turn,
 paged scan and rescore, and the NYC-SDRs turn, paged scan and judgement pass.
 A case that names `dependsOn` receives its predecessor's state in memory, and
 the two scans are held to the 30-credit run cap; the NYC scan must also return
-at least twenty matches. As of September 28, 2026, this canary has never been
-executed; the checked evidence is local/CI only, against fake tool ports and a
-fake sender.
+at least twenty matches. The one live attempt, on September 29, 2026, failed at
+its first case, `simple_turn`, on an OpenAI strict-schema rejection
+(`400 invalid_json_schema`) before any model ran, so it spent zero tokens and
+zero credits; it is recorded in `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` and
+consumed `execute`'s one-shot guard. The defect dates from chat prompt v9 (S1),
+was carried through v12, and is fixed by prompt v13 (migration
+`20261001010000`); `main` (prompt v8) was never affected because the stack is
+unmerged. No case has run against a live model, and the checked evidence is
+otherwise local/CI only, against fake tool ports and a fake sender. Step 4's
+`continue` form is how the owner-approved run is retried.
 
 1. Confirm the workflows environment alone holds both credentials, the
    OpenAI project permits the pinned `gpt-6-sol` model (the chat and judgement
@@ -899,20 +906,26 @@ fake sender.
 3. Run `pnpm local:sourcing:canary -- preview` and review its printed cohort,
    pinned prompt hashes, and exact reservation figures against this
    authorization; a stale or mismatched preview blocks execution.
-4. As the confirmed commit, run the `execute` form once:
+4. As the confirmed commit, run the `continue` form once (the `execute` form
+   is spent: its evidence file exists):
    ```sh
-   pnpm local:sourcing:canary -- execute --confirm-reviewed-f14 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+   pnpm local:sourcing:canary -- continue --confirm-reviewed-s7-continuation "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
    ```
-   Preflight rejects a different commit, tracked source edits, wrong
-   topology, running consumers, prompt/hash drift, a non-empty sourcing
-   job/outbox backlog, a missing credential, prior evidence, or insufficient
-   budget in either reservation before dispatch. The cohort stops at the
+   It re-runs the full fifteen-case cohort under the same caps and
+   reservation and writes
+   `docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json` (format
+   `local-sourcing-canary-continuation-v1`, carrying the first file's path and
+   pinned SHA-256 as `predecessorEvidence`). Preflight rejects a different
+   commit, tracked source edits, wrong topology, running consumers, prompt/hash
+   drift, a non-empty sourcing job/outbox backlog, a missing credential, an
+   existing continuation file, a predecessor that is missing, altered or not
+   `failed`, or insufficient budget in either reservation before dispatch. The cohort stops at the
    first case that errors, returns usage beyond its pinned bound, or fails
    its schema/semantic check. A case whose expected tool never ran is
    recorded as not accepted and the cohort continues; the report still ends
    `failed`.
-5. On completion (pass or stop), inspect
-   `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` by hand: it is metadata only
+5. On completion (pass or stop), inspect the continuation's evidence file by
+   hand: it is metadata only
    (identifiers, timestamps, tool names and counts, token usage, credits,
    match/row counts, tier histogram, safe error category) and must never
    carry message text, a spec, a company or person name, a profile, a URL,
@@ -922,7 +935,9 @@ fake sender.
    telemetry or the evidence file. A failed case is recorded, not retried;
    fix the defect in a separate, reviewed change and record a fresh evidence
    file for a later authorized attempt, following the AI account canary's own
-   continuation precedent.
+   continuation precedent. A continuation that itself fails consumes its own
+   guard too; a further attempt needs another reviewed phase, not an edit to
+   either evidence file.
 
 ### Sourcing evaluation recorder and model comparison
 
@@ -954,9 +969,11 @@ S6 (PRO-305) is additive: function replacements, the `awaiting_judgement`
 eligibility, a nullable `code_checklist_evidence_json` column, a widened
 evaluation check and two prompt activations. Existing evaluations are
 immutable and legacy runs keep F13's branch unchanged. Roll back with a
-forward migration that retires `sourcing_profile_judgement` v2 and
-`sourcing_chat_turn` v12 and re-activates v1 and v11, plus a code revert;
-never edit or drop applied migrations.
+forward migration that retires `sourcing_profile_judgement` v2 and the active
+`sourcing_chat_turn` prompt (v13, which carries v12's template) and
+re-activates v1 and v11, plus a code revert; v11's stored schema carries the
+same OpenAI strict-mode defect v13 fixed, so a rolled-back chat prompt cannot
+draft a checklist live either. Never edit or drop applied migrations.
 
 1. Before the revert, find runs still holding `awaiting_judgement` rows
    (`app.sourcing_run_results.eligibility = 'awaiting_judgement'`, run

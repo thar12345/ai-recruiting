@@ -24,7 +24,8 @@ that run. S7 (PRO-306, `docs/plans/smart-sourcing-search.md`) extended that tool
 engine: the canary cohort is now fifteen cases (the original eight plus the SF-engineers and
 NYC-SDRs reference flows, with the full tool set including `estimate_checklist`), the recorder can
 re-record the fixture and run other models, and a comparison scorer exists. None of those runs has
-been made either.
+been made either; the one canary attempt failed at its first case on an OpenAI
+strict-schema rejection (fixed by prompt v13, retried through the canary's `continue` phase).
 
 ## Outcome
 

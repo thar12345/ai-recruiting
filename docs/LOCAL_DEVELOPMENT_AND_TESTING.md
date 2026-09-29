@@ -352,19 +352,43 @@ expected tool never ran is recorded as not accepted and the cohort continues,
 so one tool choice cannot cost the single permitted execution its latency
 measurements; the report still ends `failed`.
 
-**This canary has not been executed**, including the S7 cases. No `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`
-exists, and none should be created without a separate, explicit owner
-go-ahead reviewing the `preview` output's exact reservation figures
-immediately beforehand -- the same H2/H3/H4 review the AI account canary
-above requires. Once approved, execution follows the identical shape:
+**The one owner-approved live attempt failed before any model ran.** On
+2026-09-29 `execute` stopped at its first case, `simple_turn`, after 1.9
+seconds: OpenAI strict Structured Outputs rejected the chat prompt's output
+schema (`400 invalid_json_schema`), so the attempt spent zero tokens and zero
+Crust credits. `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` records it verbatim
+and, because `execute` treats an existing evidence file as its one-shot guard,
+`execute` can no longer run. The cause was the nullable `values` and
+`companyIds` arrays in the checklist rule definition, written as
+`type: ["array", "null"]`; it dates from prompt v9 (S1) and affected every
+version through v12 and the `estimate_checklist` tool's parameters. `main`
+(prompt v8) was never affected, because the checklist stack is unmerged. Prompt
+v13 (migration `20261001010000`) carries the corrected schema, which a unit
+test now guards.
+
+No cohort case has run against a live model. A new run needs a separate,
+explicit owner go-ahead reviewing the `preview` output's exact reservation
+figures immediately beforehand -- the same H2/H3/H4 review the AI account
+canary above requires. Its form is the continuation phase, which mirrors the AI
+account canary's own `continue`:
 
 ```sh
-pnpm local:sourcing:canary -- execute --confirm-reviewed-f14 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+pnpm local:sourcing:canary -- continue --confirm-reviewed-s7-continuation "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
 ```
+
+The continuation re-runs the full fifteen-case cohort under the same caps and
+the same reservation, and writes its own evidence file,
+`docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json` (format
+`local-sourcing-canary-continuation-v1`, carrying `predecessorEvidence` with the
+first file's path and SHA-256). It is blocked unless the first evidence file is
+present, matches the pinned SHA-256, parses as `local-sourcing-canary-v1` and
+records status `failed`, and unless no continuation file exists yet. `execute`
+keeps its own guard unchanged.
 
 Preflight rejects a different commit, tracked source edits, wrong topology,
 running consumers, prompt/hash drift, a non-empty sourcing job/outbox
-backlog, a missing credential, prior evidence, or insufficient budget in
+backlog, a missing credential, prior evidence for the phase, a continuation
+whose predecessor is missing, altered or not `failed`, or insufficient budget in
 either reservation before dispatch. `pnpm local:sourcing:latency` is a
 separate, always-safe, provider-free, read-only report: it prints queue
 delay for recent sourcing jobs on the local stack from timestamps alone

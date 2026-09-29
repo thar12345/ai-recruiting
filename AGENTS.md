@@ -1850,7 +1850,9 @@ no network, database or credential access, and its `execute` mode -- refused
 without the exact current commit and a two-part operator/project confirmation
 -- would drive the real OpenAI sourcing chat and profile-judgement adapters
 and the real Crust tool adapters end to end against in-memory ports, writing
-metadata-only evidence to `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`. The
+metadata-only evidence to `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`; its
+`continue` mode, which re-runs the same full cohort, caps and reservation once
+that first evidence records a failure, is described below. The
 cohort is the original eight F4-F13 cases (their tool set unchanged, the
 judgement case now priced for `gpt-6-sol` at the prompt row's `medium`
 effort) plus seven that drive the plan's two reference requests through the
@@ -1870,11 +1872,34 @@ from the model of the prompt row it dispatches, at the dated per-million-token
 rates in `scripts/local/openai-model-prices.ts` (`gpt-6-sol` $2/$10,
 `gpt-6-luna` $0.10/$0.50, `gpt-6-astra` $10/$50). Its evidence carries counts,
 tokens, credits, latencies, stop reasons and band and tier histograms only,
-never a name, company, spec or message. As of this change `execute` has never
-been run: there is no live-provider evidence for reasoning-item replay under
-`store: false` across a multi-round tool loop, the `web_search` item shape, a
-live checklist draft, a live paged scan or judge call, or F4-F13's measured
-latency, cost and quality, and none of that is claimed here.
+never a name, company, spec or message. `execute` has been attempted once, on
+2026-09-29, and failed at its first case, `simple_turn`, in 1.9 seconds:
+OpenAI strict Structured Outputs answered the chat prompt's output schema with
+`400 invalid_json_schema`, so no model ran and the attempt cost zero tokens and
+zero Crust credits. `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` records that
+failed attempt verbatim, and its existence consumed `execute`'s one-shot guard.
+The cause was the nullable `values` and `companyIds` arrays written as
+`type: ["array", "null"]` inside the checklist rule definition; it dates from
+prompt v9 (S1) and every version through v12 carried it, and it also made the
+`estimate_checklist` tool's parameters invalid (`invalid_function_parameters`).
+`main` (prompt v8) was never affected, because the checklist stack is unmerged.
+The schema now writes those arrays as `anyOf: [array, null]`, which accepts the
+same instances, and prompt v13 (migration `20261001010000`) retires v12 with the
+identical template and the corrected schema. A unit test walks both JSON
+schemas and fails on a nullable array written as a `type` array.
+`pnpm local:sourcing:canary -- continue --confirm-reviewed-s7-continuation
+<commit> workspace-owner workflows-openai-project` is how the owner-approved
+run is retried, following A14's continuation precedent: it re-runs the full
+fifteen-case cohort under the same caps and reservation, writes
+`docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json` (format
+`local-sourcing-canary-continuation-v1`, carrying `predecessorEvidence` with the
+first file's path and its pinned SHA-256), and is blocked unless that first file
+exists byte-for-byte, parses as `local-sourcing-canary-v1` and records `failed`,
+and no continuation file exists yet. The continuation has not been run. There is
+still no live-provider evidence for reasoning-item replay under `store: false`
+across a multi-round tool loop, the `web_search` item shape, a live checklist
+draft, a live paged scan or judge call, or F4-F13's measured latency, cost and
+quality, and none of that is claimed here.
 `scripts/local/sourcing-local-tools.ts` is the one local (outside
 `apps/workflows`) composition of the Sourcing chat tool ports the canary and
 the eval recorder both depend on, and `sourcing-local-company-facts.ts` is the
@@ -2558,6 +2583,8 @@ through the reviewed retire-then-activate shape (`gpt-6-sol`, effort
 stays 5); v12 routes a condition to a judgement requirement only when no
 catalog field, derived fact or company fact answers it. Three provisional,
 hand-authored corpus cases cover the routing and the nested-`or` refusal.
+S7's prompt v13 later replaced v12 with the same template and a schema OpenAI
+strict mode accepts (see the canary paragraph above).
 The Sourcing tab (S6b): the Checklist card labels a judgement requirement or
 preference "AI-judged", says it is checked only for people who pass everything
 else, and gives a judgement requirement no allowance stepper (an allowance
