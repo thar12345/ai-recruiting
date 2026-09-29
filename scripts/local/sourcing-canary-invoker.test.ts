@@ -518,15 +518,23 @@ describe("canary invoker, SF chain", () => {
     assert.equal(fixture.search.requests.length, 0);
   });
 
-  it("does not answer a bundle the agent never asked: the answered case stops the run", async () => {
-    // The agent saves a checklist straight away, so no bundle exists to answer.
+  it("follows up on a checklist saved without questions by asking for the estimate", async () => {
+    // The agent saves a checklist straight away, so no bundle exists to answer:
+    // the second turn edits that saved version and asks for the estimate.
     const fixture = rig({ askFirst: false, title: "Software Engineer" });
     const invoke = createInvoker(context, fixture.providers);
     const questions = await invoke("sf_engineers_questions_turn");
     assert.equal(questions.observations.specKind, "checklist");
     assert.equal(questions.observations.questionCount, null);
     const answered = await invoke("sf_engineers_answered_turn");
-    assert.equal(answered.errorCategory, "dependency_missing");
+    assert.equal(answered.errorCategory, null);
+    assert.equal(answered.observations.questionCount, 0);
+    const followUp = fixture.agent.requests.at(-1)!;
+    assert.notEqual(followUp.baseSpec, null);
+    assert.equal(followUp.recentTurns.length, 1);
+    assert.equal(followUp.recentTurns[0]!.questions, null);
+    const scan = await invoke("sf_engineers_scan");
+    assert.equal(scan.errorCategory, null);
   });
 });
 

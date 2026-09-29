@@ -231,9 +231,9 @@ function turnClaim(
   return Object.freeze({
     aiRunId: randomUUID(),
     answers: conversation.answers,
-    baseSpec: null,
+    baseSpec: conversation.baseSpec,
     baseVersionEstimated: false,
-    baseVersionId: null,
+    baseVersionId: conversation.baseSpec === null ? null : randomUUID(),
     claimToken: randomUUID(),
     companyId: randomUUID(),
     companyName: fixture.companyName,
@@ -259,15 +259,24 @@ function turnClaim(
  * composes from them. */
 type TurnConversation = Readonly<{
   answers: readonly SourcingChatResolvedAnswer[] | null;
+  /** The saved version a follow-up turn edits, or null for a first turn. */
+  baseSpec: SourcingChecklistSpec | null;
   message: string | null;
   recentTurns: readonly SourcingChatRecentTurn[];
 }>;
 
 const firstTurn: TurnConversation = Object.freeze({
   answers: null,
+  baseSpec: null,
   message: null,
   recentTurns: Object.freeze([]),
 });
+
+/** The SF follow-up sent when the first turn saved a checklist instead of
+ * asking: it asks for the estimate the answered turn would otherwise have
+ * produced, so `estimate_checklist` is still exercised either way. */
+const sfEstimateFollowUpMessage =
+  "Before we run this, estimate how many people we can expect to find and roughly what it will cost.";
 
 /**
  * One real sourcing chat turn for a canary case: the case's claim, run
@@ -791,6 +800,8 @@ interface ChainState {
         questions: readonly SourcingChatQuestion[];
       }>
     | undefined;
+  /** The first turn's reply when it saved a checklist rather than asking. */
+  firstReply: string | undefined;
   scan:
     | Readonly<{ asOfDateUtc: string; rows: readonly InMemoryScanRow[] }>
     | undefined;
@@ -800,6 +811,7 @@ interface ChainState {
 function newChain(growthWindow: SourcingCanaryGrowthWindow): ChainState {
   return {
     bundle: undefined,
+    firstReply: undefined,
     growthWindow,
     scan: undefined,
     spec: undefined,
@@ -904,6 +916,12 @@ async function invokeQuestionsTurnCase(
       message: fixture.message,
       questions,
     });
+  } else {
+    const spec = savedChecklistSpec(completion);
+    if (spec !== undefined && completion !== undefined) {
+      chain.spec = spec;
+      chain.firstReply = completion.agentReply;
+    }
   }
   return turnInvocation(context, execution);
 }
@@ -926,6 +944,7 @@ function answeredConversation(
   return Object.freeze({
     conversation: Object.freeze({
       answers,
+      baseSpec: null,
       message: composeAnsweredMessage(answers),
       recentTurns: Object.freeze([
         Object.freeze({
@@ -947,7 +966,15 @@ async function invokeAnsweredTurnCase(
   fixture: TurnFixture,
   caseId: SourcingCanaryCaseId,
 ): Promise<SourcingCanaryInvocation> {
-  if (chain.bundle === undefined) return missingStateInvocation();
+  if (chain.bundle === undefined) {
+    return invokeEstimateFollowUpCase(
+      context,
+      providers,
+      chain,
+      fixture,
+      caseId,
+    );
+  }
   const { conversation, defaultedCount } = answeredConversation(
     chain.bundle,
     chain.growthWindow,
@@ -972,6 +999,55 @@ async function invokeAnsweredTurnCase(
     turnObservations(execution, {
       defaultedQuestionCount: defaultedCount,
       questionCount: chain.bundle.questions.length,
+    }),
+  );
+}
+
+/** The SF second turn when the first turn saved a checklist without asking:
+ * a follow-up on that saved version asking for the estimate. */
+async function invokeEstimateFollowUpCase(
+  context: SourcingCanaryContext,
+  providers: SourcingCanaryProviders,
+  chain: ChainState,
+  fixture: TurnFixture,
+  caseId: SourcingCanaryCaseId,
+): Promise<SourcingCanaryInvocation> {
+  const base = chain.spec;
+  const firstReply = chain.firstReply;
+  if (base === undefined || firstReply === undefined) {
+    return missingStateInvocation();
+  }
+  const ledger = createSourcingCanaryCreditLedger(
+    planOf(caseId).crustCreditLimit,
+  );
+  const facts = await checklistTurnFacts(context, providers, chain, ledger);
+  const execution = await executeTurn(
+    context,
+    providers,
+    fixture,
+    ledger,
+    facts,
+    Object.freeze({
+      answers: null,
+      baseSpec: base,
+      message: sfEstimateFollowUpMessage,
+      recentTurns: Object.freeze([
+        Object.freeze({
+          agentReply: firstReply,
+          answers: null,
+          memberMessage: fixture.message,
+          questions: null,
+        }),
+      ]),
+    }),
+  );
+  chain.spec = savedChecklistSpec(execution.completion) ?? base;
+  return turnInvocation(
+    context,
+    execution,
+    turnObservations(execution, {
+      defaultedQuestionCount: 0,
+      questionCount: 0,
     }),
   );
 }
@@ -1560,6 +1636,7 @@ export function sourcingCanarySyntheticInputs(): readonly string[] {
     foundingAeMustHave.text,
     softwareEngineerBrainLine.text,
     sdrBrainLine.text,
+    sfEstimateFollowUpMessage,
     nycJudgementRequirementText,
     nycJudgementRequirementLabel,
     nycJudgementRequirementId,
