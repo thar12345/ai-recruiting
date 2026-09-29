@@ -133,9 +133,11 @@ by `supabase/tests/176_sourcing_scan_pages.test.sql`,
 
 The live evidence has not been gathered. As of this record, no live agent turn has drafted
 a checklist, no live judge call has run, no paged scan has run against the provider, and
-the guarded canary (`pnpm local:sourcing:canary`) has never completed a case: its one
-live attempt (2026-09-29) failed at the first, before any model ran, on an OpenAI
-strict-schema rejection that prompt v13 fixes, and its `continue` phase is the retry.
+the guarded canary (`pnpm local:sourcing:canary`) has never completed a cohort. Its first
+live attempt (2026-09-29) failed at the first case, before any model ran, on an OpenAI
+strict-schema rejection that prompt v13 fixes. Its second (the `continue` phase) completed
+`simple_turn` and then failed `vague_resolve` as invalid output, for a reason the evidence
+did not record; later retries go through the `attempt` phase, which now records that reason.
 The evaluation fixture is still hand-authored. S7 (PRO-306) adds the tooling that
 produces the evidence and leaves the runs to the owner: a fifteen-case canary cohort
 that drives the plan's two reference requests through a real paged scan, a rescore and a

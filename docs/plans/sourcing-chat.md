@@ -17,15 +17,18 @@ compiler/diff, the stored-strategy read and chat-driven editing, the tool-augmen
 search run, code-signal ranking and F13's judgement blend. What remains is F14 (PRO-264) itself:
 a guarded, owner-confirmed local canary proving the real provider adapters end to end, a measured
 latency report, an idle-page proof, a recorder-schema fix, and this documentation pass. The canary
-command exists (`pnpm local:sourcing:canary`) but has not been executed; there is no live-provider
-evidence yet for reasoning-item replay under `store: false` across a multi-round tool loop, the
-`web_search` item shape, or F4-F13's measured latency, cost and quality until an owner approves
-that run. S7 (PRO-306, `docs/plans/smart-sourcing-search.md`) extended that tooling to the checklist
+command exists (`pnpm local:sourcing:canary`) and has been executed twice, both attempts failed
+(below); there is no measured live-provider evidence for reasoning-item replay under `store: false`
+across a multi-round tool loop (beyond `simple_turn` completing a three-round loop in the second
+attempt), the `web_search` item shape, or F4-F13's measured latency, cost and quality until an owner
+approves a run that completes. S7 (PRO-306, `docs/plans/smart-sourcing-search.md`) extended that tooling to the checklist
 engine: the canary cohort is now fifteen cases (the original eight plus the SF-engineers and
 NYC-SDRs reference flows, with the full tool set including `estimate_checklist`), the recorder can
 re-record the fixture and run other models, and a comparison scorer exists. None of those runs has
-been made either; the one canary attempt failed at its first case on an OpenAI
-strict-schema rejection (fixed by prompt v13, retried through the canary's `continue` phase).
+been made either; the first canary attempt failed at its first case on an OpenAI
+strict-schema rejection (fixed by prompt v13), and the second, the canary's `continue` phase,
+completed `simple_turn` and then failed `vague_resolve` as invalid output. Later retries use the
+canary's `attempt` phase.
 
 ## Outcome
 
@@ -493,8 +496,8 @@ shared local and provider state.
 ## Completion and archive
 
 - [ ] Outcome and acceptance criteria are evidenced. F1-F13 are checked and shipped; F14's
-      canary has not run, so live-provider proof for reasoning-item replay, `web_search`, and
-      measured latency/cost/quality remains outstanding. The S7 canary cohort, recorder and comparison exist but have not been run.
+      canary has not completed a run (two attempts failed), so live-provider proof for reasoning-item
+      replay, `web_search`, and measured latency/cost/quality remains outstanding. The S7 canary cohort, recorder and comparison exist; the recorder and comparison have not been run.
 - [ ] Every stack branch targets the recorded base and applicable CI is green. F13's PR (#547)
       is open against `main`; F14 targets it and has not yet opened its own PR.
 - [ ] Shared resources are released and temporary flags/data are resolved. No new flag was

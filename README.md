@@ -1568,11 +1568,16 @@ S7 also extends the local, provider-spending tooling, none of which has
 completed a live run. `pnpm local:sourcing:canary` previews a fifteen-case cohort (the original
 eight plus the SF-engineers and NYC-SDRs reference flows: a question bundle, a
 checklist draft with an estimate, a real paged scan, a rescore from the cache
-and a judgement pass) with a 150-credit and US$15 reservation. Its one
+and a judgement pass) with a 150-credit and US$15 reservation. Its
 `execute` attempt (2026-09-29) failed at the first case on an OpenAI
 strict-schema rejection, with no tokens or credits spent; prompt v13 fixes the
-schema, and the `continue` mode is how the owner-approved run is retried. That
-continuation has not been run. `pnpm local:ai:sourcing-chat:record` can
+schema. The second attempt (the `continue` mode) completed `simple_turn` and
+then failed `vague_resolve` as invalid output, for a reason its evidence did not
+record; the canary now records the application's closed failure detail, treats
+an invalid-output turn as a finding (skipping only its dependents) instead of a
+halt, and retries through `attempt --confirm-reviewed-s7-attempt <N>
+<predecessor-sha256> <commit> workspace-owner workflows-openai-project`. No
+attempt has completed the cohort. `pnpm local:ai:sourcing-chat:record` can
 re-record the evaluation fixture from live turns, or run another model and
 effort into a gitignored scratch directory, and
 `pnpm local:ai:sourcing-chat:compare` scores those runs for a

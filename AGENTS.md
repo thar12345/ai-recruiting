@@ -1851,8 +1851,9 @@ without the exact current commit and a two-part operator/project confirmation
 -- would drive the real OpenAI sourcing chat and profile-judgement adapters
 and the real Crust tool adapters end to end against in-memory ports, writing
 metadata-only evidence to `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json`; its
-`continue` mode, which re-runs the same full cohort, caps and reservation once
-that first evidence records a failure, is described below. The
+`continue` and `attempt` modes, which re-run the same full cohort, caps and
+reservation once a predecessor's evidence records a failure, are described
+below. The
 cohort is the original eight F4-F13 cases (their tool set unchanged, the
 judgement case now priced for `gpt-6-sol` at the prompt row's `medium`
 effort) plus seven that drive the plan's two reference requests through the
@@ -1862,7 +1863,7 @@ paged scan, and a rescore from the cache only; then an NYC-SDRs turn, its scan
 (acceptance: at least twenty matches inside the 30-credit run cap) and a
 judgement pass over the survivors. A case may name `dependsOn` another and
 receives its state in memory; cases still run in order and stop on the first
-failure. Answers to a question bundle come from a deterministic keyword policy,
+failure that is not a finding about quality (below). Answers to a question bundle come from a deterministic keyword policy,
 and the evidence records only how many questions were asked and how many took
 the default. The canary composes the same code as production -- the turn claim
 sends `schemaVersion` 5, `runSourcingScanPage` and `ensureCompanyFacts` run
@@ -1888,18 +1889,44 @@ same instances, and prompt v13 (migration `20261001010000`) retires v12 with the
 identical template and the corrected schema. A unit test walks both JSON
 schemas and fails on a nullable array written as a `type` array.
 `pnpm local:sourcing:canary -- continue --confirm-reviewed-s7-continuation
-<commit> workspace-owner workflows-openai-project` is how the owner-approved
-run is retried, following A14's continuation precedent: it re-runs the full
-fifteen-case cohort under the same caps and reservation, writes
+<commit> workspace-owner workflows-openai-project` was the second attempt,
+following A14's continuation precedent: it re-ran the full fifteen-case cohort
+under the same caps and reservation and wrote
 `docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json` (format
 `local-sourcing-canary-continuation-v1`, carrying `predecessorEvidence` with the
-first file's path and its pinned SHA-256), and is blocked unless that first file
-exists byte-for-byte, parses as `local-sourcing-canary-v1` and records `failed`,
-and no continuation file exists yet. The continuation has not been run. There is
-still no live-provider evidence for reasoning-item replay under `store: false`
-across a multi-round tool loop, the `web_search` item shape, a live checklist
-draft, a live paged scan or judge call, or F4-F13's measured latency, cost and
-quality, and none of that is claimed here.
+first file's path and its pinned SHA-256; it was blocked unless that first file
+existed byte-for-byte, parsed as `local-sourcing-canary-v1` and recorded
+`failed`). It got past the schema: `simple_turn` completed in 24.4 seconds on
+37,251 input and 1,208 output tokens (about US$0.087) over three model rounds,
+one `resolve` and four `explore_values` calls, and was marked not accepted only
+because it then expected no tool at all. `vague_resolve` then failed as
+`invalid_output` (a `sourcing_chat_output_invalid` turn) after 9.8 seconds and
+one `resolve` call, and that stopped the cohort. That evidence recorded only the
+coarse category, so the reason is unknown. Every turn case now also records the
+application's closed, content-free failure detail -- `errorCode`,
+`failureReason`, up to ten `failureIssues` of schema `path` and `code`, and an
+`ungroundedCompanyIdCount` that is a count and never the ids -- sanitized to
+that vocabulary. A chat turn refused as `sourcing_chat_output_invalid` is a
+recorded finding rather than a halt, like a wrong tool choice: the cohort
+continues and only the cases that depend on it are recorded `skipped` with
+`skipReason: dependency_failed`, nothing dispatched; every other stop condition
+is unchanged, and the report is `passed` only if every case is accepted and none
+is skipped. `simple_turn` and the two checklist turns now accept the free
+`resolve` and `explore_values` lookups and still reject the paid tools. Every
+later retry is one attempt chain, `pnpm local:sourcing:canary -- attempt
+--confirm-reviewed-s7-attempt <N> <predecessor-sha256> <commit>
+workspace-owner workflows-openai-project` for `N` of three or more: it re-runs
+the same cohort under the same caps and reservation, writes
+`docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json` (format
+`local-sourcing-canary-attempt-v1`, carrying `attempt` and `predecessorEvidence`
+with the path and the SHA-256 the operator pinned, which is also that file's
+own one-shot guard), and is blocked unless the predecessor -- the continuation
+file for attempt 3, attempt `N-1`'s file after that -- exists as a regular,
+single-link, non-symlink file within the size cap, hashes to exactly the given
+digest, parses in the expected format and records `failed`. Attempt 3 has not
+been run. There is still no measured live-provider evidence for a complete
+checklist draft, a live paged scan or judge call, `web_search`, or F4-F13's
+latency, cost and quality, and none of that is claimed here.
 `scripts/local/sourcing-local-tools.ts` is the one local (outside
 `apps/workflows`) composition of the Sourcing chat tool ports the canary and
 the eval recorder both depend on, and `sourcing-local-company-facts.ts` is the

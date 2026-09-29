@@ -886,16 +886,26 @@ the eight F4-F13 cases, then the SF-engineers questions turn, answered turn,
 paged scan and rescore, and the NYC-SDRs turn, paged scan and judgement pass.
 A case that names `dependsOn` receives its predecessor's state in memory, and
 the two scans are held to the 30-credit run cap; the NYC scan must also return
-at least twenty matches. The one live attempt, on September 29, 2026, failed at
-its first case, `simple_turn`, on an OpenAI strict-schema rejection
-(`400 invalid_json_schema`) before any model ran, so it spent zero tokens and
-zero credits; it is recorded in `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` and
-consumed `execute`'s one-shot guard. The defect dates from chat prompt v9 (S1),
-was carried through v12, and is fixed by prompt v13 (migration
-`20261001010000`); `main` (prompt v8) was never affected because the stack is
-unmerged. No case has run against a live model, and the checked evidence is
+at least twenty matches. Two live attempts have run, both on September 29, 2026,
+and both failed. The first failed at its first case, `simple_turn`, on an OpenAI
+strict-schema rejection (`400 invalid_json_schema`) before any model ran, so it
+spent zero tokens and zero credits; it is recorded in
+`docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` and consumed `execute`'s one-shot
+guard. The defect dates from chat prompt v9 (S1), was carried through v12, and
+is fixed by prompt v13 (migration `20261001010000`); `main` (prompt v8) was
+never affected because the stack is unmerged. The second, the `continue` phase
+(`docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json`, SHA-256
+`4a5e4e0e4aa8ef5f7c83b0d2b9609898ce7235379946880be5b61603f1e0fe98`), got past
+the schema: `simple_turn` completed in 24.4 s on 37,251 input and 1,208 output
+tokens (about US$0.087) over three model rounds, one `resolve` and four
+`explore_values` lookups, and was marked not accepted only because its
+expectation was then that no tool would run. `vague_resolve` then failed as
+invalid output (a `sourcing_chat_output_invalid` turn) after 9.8 s and one
+`resolve` call, which stopped the cohort; the evidence recorded only the coarse
+category, so the reason is unknown (the canary now records the closed failure
+detail). No case has completed as a measurement, and the checked evidence is
 otherwise local/CI only, against fake tool ports and a fake sender. Step 4's
-`continue` form is how the owner-approved run is retried.
+`attempt` form is how the owner-approved run is retried.
 
 1. Confirm the workflows environment alone holds both credentials, the
    OpenAI project permits the pinned `gpt-6-sol` model (the chat and judgement
@@ -906,38 +916,57 @@ otherwise local/CI only, against fake tool ports and a fake sender. Step 4's
 3. Run `pnpm local:sourcing:canary -- preview` and review its printed cohort,
    pinned prompt hashes, and exact reservation figures against this
    authorization; a stale or mismatched preview blocks execution.
-4. As the confirmed commit, run the `continue` form once (the `execute` form
-   is spent: its evidence file exists):
+4. As the confirmed commit, run the `attempt` form once (the `execute` and
+   `continue` forms are spent: their evidence files exist). `N` is three for the
+   first retry, and the hash is that of the predecessor's evidence file, which
+   the reviewer has read: the continuation file for attempt 3, attempt `N-1`'s
+   file after that.
    ```sh
-   pnpm local:sourcing:canary -- continue --confirm-reviewed-s7-continuation "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+   pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
    ```
+   For attempt 3 the predecessor is
+   `docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json`, whose SHA-256 is
+   `4a5e4e0e4aa8ef5f7c83b0d2b9609898ce7235379946880be5b61603f1e0fe98`.
    It re-runs the full fifteen-case cohort under the same caps and
-   reservation and writes
-   `docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json` (format
-   `local-sourcing-canary-continuation-v1`, carrying the first file's path and
-   pinned SHA-256 as `predecessorEvidence`). Preflight rejects a different
+   reservation and writes `docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`
+   (format `local-sourcing-canary-attempt-v1`, carrying `attempt` and
+   `predecessorEvidence` with the predecessor's path and the pinned SHA-256);
+   that file is the attempt's own one-shot guard. Preflight rejects a different
    commit, tracked source edits, wrong topology, running consumers, prompt/hash
    drift, a non-empty sourcing job/outbox backlog, a missing credential, an
-   existing continuation file, a predecessor that is missing, altered or not
-   `failed`, or insufficient budget in either reservation before dispatch. The cohort stops at the
-   first case that errors, returns usage beyond its pinned bound, or fails
-   its schema/semantic check. A case whose expected tool never ran is
-   recorded as not accepted and the cohort continues; the report still ends
-   `failed`.
-5. On completion (pass or stop), inspect the continuation's evidence file by
+   existing file for this attempt, a predecessor that is missing, not a
+   regular single-link non-symlink file within the size cap, whose hash differs
+   from the pinned one, of another format, naming another attempt, or not
+   `failed` (a `running` predecessor, left by a crash, never qualifies), or
+   insufficient budget in either reservation before dispatch. The cohort stops
+   at the first case that fails on a provider, credential, rate or timeout
+   error, fails a scan, rescore or judgement, throws, or returns usage or
+   credits beyond its pinned bound. A case whose expected tool never ran (for
+   `simple_turn` and the two checklist turns, one that used a paid tool; the free
+   `resolve` and `explore_values` lookups are expected there), a missed
+   acceptance number, and a chat turn refused as `sourcing_chat_output_invalid`
+   are recorded and the cohort continues: the turn's evidence carries
+   `errorCode`, `failureReason`, up to ten `failureIssues` (`code` and schema
+   `path`) and `ungroundedCompanyIdCount`, and the cases that depend on it are
+   recorded `skipped` (`skipReason: dependency_failed`) without being
+   dispatched. The report ends `passed` only if every case is accepted and none
+   is skipped.
+5. On completion (pass or stop), inspect the attempt's evidence file by
    hand: it is metadata only
    (identifiers, timestamps, tool names and counts, token usage, credits,
-   match/row counts, tier histogram, safe error category) and must never
-   carry message text, a spec, a company or person name, a profile, a URL,
-   or a raw provider error.
+   match/row counts, tier histogram, safe error category, and the closed
+   failure detail: error code, failure reason, schema paths and codes, an
+   ungrounded-company-id count) and must never
+   carry message text, a spec, a company or person name or id, a profile, a
+   URL, or a raw provider error.
 6. Abort immediately if either reservation is exceeded, a second execution is
    attempted against the same evidence file, or sensitive content appears in
    telemetry or the evidence file. A failed case is recorded, not retried;
    fix the defect in a separate, reviewed change and record a fresh evidence
    file for a later authorized attempt, following the AI account canary's own
-   continuation precedent. A continuation that itself fails consumes its own
-   guard too; a further attempt needs another reviewed phase, not an edit to
-   either evidence file.
+   continuation precedent. An attempt that itself fails consumes its own guard
+   too; the next attempt is `N+1`, pinned to that file's hash, and no evidence
+   file is ever edited.
 
 ### Sourcing evaluation recorder and model comparison
 

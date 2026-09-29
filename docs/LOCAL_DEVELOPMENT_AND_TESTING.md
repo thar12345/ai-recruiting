@@ -332,8 +332,8 @@ checks, integration tests, browser tests and CI never invoke the paid
 `execute` form.
 
 The reviewed live cohort drives `runSourcingChatTurn` through seven synthetic
-chat-turn cases (one expecting no tool call, six each expecting exactly one
-of `resolve`/`explore_values`/`find_companies`/`web_search`/`preview_people`,
+chat-turn cases (one expecting at most the free `resolve`/`explore_values`
+lookups, six each expecting exactly one of `resolve`/`explore_values`/`find_companies`/`web_search`/`preview_people`,
 plus a `preview_people` case that must recover from a zero-match remark) and
 one `run_100_with_judgement` case driving `runSourcingRun` and four
 `runSourcingJudgementBatchWithRetries` batches over a fixed, hand-written
@@ -346,50 +346,75 @@ at least twenty matches and a judgement pass over the survivors. Both scans are
 held to the 30-credit run cap. The judge and turns are priced at `gpt-6-sol`'s
 dated rate. Every paid Crust call is gated by the canary's own
 conservative per-call credit ledger immediately in front of the provider
-port. The cohort stops at the first case that errors, fails its schema or
-semantic check, or returns usage beyond its pinned bound. A case whose
-expected tool never ran is recorded as not accepted and the cohort continues,
-so one tool choice cannot cost the single permitted execution its latency
-measurements; the report still ends `failed`.
+port. The cohort stops at the first case that fails on a provider, credential,
+rate or timeout error, fails a scan, rescore or judgement, throws, or returns
+usage or credits beyond its pinned bound. Three kinds of finding about quality
+are recorded and the cohort continues, so one miss cannot cost an authorized
+run its remaining measurements: a case whose expected tool never ran (or, for a
+chat turn expecting no particular tool -- `simple_turn` and the two checklist
+turns -- one that used a paid tool: those turns may use the free `resolve` and
+`explore_values` lookups, which prompts v12 and v13 teach the agent to reach for
+before writing a filter), a missed acceptance number, and a chat turn the
+application refused as `sourcing_chat_output_invalid`. Every turn case also
+records the application's own closed, content-free failure detail beside
+`errorCategory`: `errorCode`, `failureReason`, up to ten `failureIssues` of
+`{code, path}` (a schema field path and a zod or compiler code, never a value)
+and `ungroundedCompanyIdCount` (a count, never the ids). A case that depends on
+a finding is recorded as `skipped` with `skipReason: dependency_failed`: nothing
+is dispatched and its usage is zero. The report is `passed` only when every case
+is accepted and none is skipped.
 
-**The one owner-approved live attempt failed before any model ran.** On
-2026-09-29 `execute` stopped at its first case, `simple_turn`, after 1.9
-seconds: OpenAI strict Structured Outputs rejected the chat prompt's output
-schema (`400 invalid_json_schema`), so the attempt spent zero tokens and zero
-Crust credits. `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` records it verbatim
-and, because `execute` treats an existing evidence file as its one-shot guard,
-`execute` can no longer run. The cause was the nullable `values` and
-`companyIds` arrays in the checklist rule definition, written as
-`type: ["array", "null"]`; it dates from prompt v9 (S1) and affected every
-version through v12 and the `estimate_checklist` tool's parameters. `main`
-(prompt v8) was never affected, because the checklist stack is unmerged. Prompt
-v13 (migration `20261001010000`) carries the corrected schema, which a unit
-test now guards.
+**Two owner-approved live attempts have run; both failed.** The first, on
+2026-09-29, stopped at its first case, `simple_turn`, after 1.9 seconds: OpenAI
+strict Structured Outputs rejected the chat prompt's output schema
+(`400 invalid_json_schema`), so it spent zero tokens and zero Crust credits.
+`docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` records it verbatim and, because
+`execute` treats an existing evidence file as its one-shot guard, `execute` can
+no longer run. The cause was the nullable `values` and `companyIds` arrays in
+the checklist rule definition, written as `type: ["array", "null"]`; it dates
+from prompt v9 (S1) and affected every version through v12 and the
+`estimate_checklist` tool's parameters. `main` (prompt v8) was never affected,
+because the checklist stack is unmerged. Prompt v13 (migration
+`20261001010000`) carries the corrected schema, which a unit test now guards.
 
-No cohort case has run against a live model. A new run needs a separate,
-explicit owner go-ahead reviewing the `preview` output's exact reservation
-figures immediately beforehand -- the same H2/H3/H4 review the AI account
-canary above requires. Its form is the continuation phase, which mirrors the AI
-account canary's own `continue`:
+The second attempt (the `continue` phase, 2026-09-29) got past the schema. `simple_turn` completed live in 24.4 seconds on 37,251 input and 1,208 output tokens, about US$0.087 at `gpt-6-sol`'s dated rate, over three model rounds and five free lookups (one `resolve`, four `explore_values`); it was recorded as not accepted only because its expectation was then that no tool would run, which prompts v12 and v13 make the wrong expectation. `vague_resolve` then failed as `invalid_output` (a `sourcing_chat_output_invalid` turn) after 9.8 seconds and one `resolve` call, and that stopped the cohort. The evidence recorded only the coarse category, so the reason is unknown; the canary now records the application's closed failure detail beside it. No Crust credit was spent and no later case ran. Its file,
+`docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json` (SHA-256
+`4a5e4e0e4aa8ef5f7c83b0d2b9609898ce7235379946880be5b61603f1e0fe98`), is
+committed verbatim.
+
+Only two cases have run against a live model, and neither is a measurement of
+the cohort. A new run needs a separate, explicit owner go-ahead reviewing the
+`preview` output's exact reservation figures immediately beforehand -- the same
+H2/H3/H4 review the AI account canary above requires. `execute` (attempt 1) and
+`continue --confirm-reviewed-s7-continuation` (attempt 2) are spent and stay as
+they are. Every later retry is one attempt chain:
 
 ```sh
-pnpm local:sourcing:canary -- continue --confirm-reviewed-s7-continuation "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
 ```
 
-The continuation re-runs the full fifteen-case cohort under the same caps and
-the same reservation, and writes its own evidence file,
-`docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json` (format
-`local-sourcing-canary-continuation-v1`, carrying `predecessorEvidence` with the
-first file's path and SHA-256). It is blocked unless the first evidence file is
-present, matches the pinned SHA-256, parses as `local-sourcing-canary-v1` and
-records status `failed`, and unless no continuation file exists yet. `execute`
-keeps its own guard unchanged.
+`N` is three or more. Attempt `N` re-runs the full fifteen-case cohort under the
+same caps and reservation and writes
+`docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json` (format
+`local-sourcing-canary-attempt-v1`, carrying `attempt: N` and
+`predecessorEvidence` with the predecessor's path and the SHA-256 the operator
+typed); that file's existence is the attempt's own one-shot guard. The
+predecessor of attempt 3 is the continuation file above and the predecessor of
+attempt `N` (from 4) is attempt `N-1`'s file. The operator reviews the
+predecessor's evidence and pins its hash: preflight blocks unless that file is
+present, is a regular single-link non-symlink file within the size cap, hashes
+to exactly the given SHA-256, parses in the expected format (naming attempt
+`N-1` for an attempt file) and records status `failed`. The attempt-3 form is
+`pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 3
+4a5e4e0e4aa8ef5f7c83b0d2b9609898ce7235379946880be5b61603f1e0fe98 <commit>
+workspace-owner workflows-openai-project`. A `running` predecessor (a crashed
+attempt) never authorizes the next one.
 
 Preflight rejects a different commit, tracked source edits, wrong topology,
 running consumers, prompt/hash drift, a non-empty sourcing job/outbox
-backlog, a missing credential, prior evidence for the phase, a continuation
-whose predecessor is missing, altered or not `failed`, or insufficient budget in
-either reservation before dispatch. `pnpm local:sourcing:latency` is a
+backlog, a missing credential, prior evidence for the phase, a continuation or
+attempt whose predecessor is missing, altered, of another format or not
+`failed`, or insufficient budget in either reservation before dispatch. `pnpm local:sourcing:latency` is a
 separate, always-safe, provider-free, read-only report: it prints queue
 delay for recent sourcing jobs on the local stack from timestamps alone
 (dispatcher publish, Inngest pickup, and work duration) at the median and 95th
