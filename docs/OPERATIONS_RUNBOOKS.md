@@ -879,16 +879,25 @@ This canary (F14, PRO-264, extended by S7, PRO-306) is not part of local/CI
 validation and must not run from ordinary implementation authority. The release
 owner, OpenAI account owner, and Crustdata account owner must authorize the
 exact environment, commit, and the two independent worst-case reservations
-`pnpm local:sourcing:canary -- preview` reports (a fixed 150-credit Crustdata
-cap, previewing a 147.15-credit worst case, and a US$15 OpenAI cap, previewing
+`pnpm local:sourcing:canary -- preview` reports (a fixed 185-credit Crustdata
+cap, previewing a 180.15-credit worst case, and a US$15 OpenAI cap, previewing
 US$12.58 at the dated prices, which include the one repair round each chat turn
-may spend) before it starts. The cohort is fifteen cases:
+may spend) before it starts. The cohort is sixteen cases:
 the eight F4-F13 cases, then the SF-engineers questions turn, answered turn,
-paged scan and rescore, and the NYC-SDRs turn, paged scan and judgement pass.
-A case that names `dependsOn` receives its predecessor's state in memory, and
-the two scans are held to the 30-credit run cap; the NYC scan must also return
-at least twenty matches. Three live attempts have run, all on September 29,
-2026, and all failed. The first failed at its first case, `simple_turn`, on an
+paged scan and rescore, and the NYC-SDRs turn, paged scan, Find more
+continuation and judgement pass. A case that names `dependsOn` receives its
+predecessor's state in memory, and every scan run, the continuation included,
+is held to its own 30-credit run cap. One run cannot reach the NYC reference's
+twenty matches at the density the fourth attempt measured (9 matches and 29
+near-misses in 500 scanned people, about 1.8%), so that criterion is asked of
+the lineage: `nyc_sdr_find_more` continues the scan the way the product's Find
+more does, from its stored provider cursor with its rows carried, its
+company-facts cache shared and a fresh 30-credit cap and page budget, and
+makes no provider call (recording `notApplicableReason`) when the scan cannot be
+continued or already met the target. The 185-credit cap is the three scan
+runs' 30 credits plus one page each, the turns and the legacy run.
+`nyc_sdr_judgement` judges the lineage tip. Four live attempts have run, all on
+September 29, 2026, and all failed. The first failed at its first case, `simple_turn`, on an
 OpenAI strict-schema rejection (`400 invalid_json_schema`) before any model ran,
 so it spent zero tokens and zero credits; it is recorded in
 `docs/LOCAL_SOURCING_CANARY_EVIDENCE.json` and consumed `execute`'s one-shot
@@ -919,7 +928,14 @@ own issues named on a rejection; one bounded repair round in the chat adapter;
 and a canary that records tool choice as a finding, accepts a case by its
 outcome and can rehearse. No attempt has yet completed the cohort, and the
 checked evidence is otherwise local/CI only, against fake tool ports and a fake
-sender. Step 4's `attempt` form is how the owner-approved run is retried.
+sender. The fourth, `attempt 4`
+(`docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json`, SHA-256
+`4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f`), ran every
+case and failed on two: the NYC scan found 9 matches and 29 near-misses in 500
+scanned people and stopped on the credit cap at 27.36 credits, and
+`sf_engineers_questions_turn` was not accepted; the Find more case is the
+response to the first. Step 4's `attempt` form is how the owner-approved run is
+retried.
 
 1. Confirm the workflows environment alone holds both credentials, the
    OpenAI project permits the pinned `gpt-6-sol` model (the chat and judgement
@@ -938,14 +954,14 @@ sender. Step 4's `attempt` form is how the owner-approved run is retried.
    ```sh
    pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
    ```
-   Attempt 3 is spent (its evidence file exists), so the next form is attempt 4,
-   whose predecessor is `docs/LOCAL_SOURCING_CANARY_ATTEMPT_3_EVIDENCE.json`, whose
+   Attempt 4 is spent (its evidence file exists), so the next form is attempt 5,
+   whose predecessor is `docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json`, whose
    SHA-256 is
-   `23d986f72d827248d0e035f237761e07f4a8956f904e380cf6cafd3a3e022027`:
+   `4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f`:
    ```sh
-   pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 4 23d986f72d827248d0e035f237761e07f4a8956f904e380cf6cafd3a3e022027 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+   pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 5 4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
    ```
-   It re-runs the full fifteen-case cohort under the same caps and
+   It re-runs the full sixteen-case cohort under the same caps and
    reservation and writes `docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`
    (format `local-sourcing-canary-attempt-v1`, carrying `attempt` and
    `predecessorEvidence` with the predecessor's path and the pinned SHA-256);
@@ -969,9 +985,11 @@ sender. Step 4's `attempt` form is how the owner-approved run is retried.
    `toolExpectationMet` and never fails a case or the run. The report ends
    `passed` only if every case ran without an error or a skip, inside its
    bounds and meeting its own outcome acceptance: a completed turn (a saved spec
-   or a question bundle), at least twenty NYC matches and at least one SF match
-   each within 30 credits, a rescore with no credit and no provider call, and
-   every judgement survivor judged. Every turn case records `specKind`,
+   or a question bundle), a NYC scan that stops on a named reason within 30
+   credits, at least twenty matches across the NYC lineage (scan plus Find more,
+   each within its own 30 credits), at least one SF match within 30 credits, a
+   rescore with no credit and no provider call, and every judgement survivor
+   judged. Every turn case records `specKind`,
    `questionCount`, `definitionRequirement` and `repairRoundUsed`; the NYC
    request's bundle is answered "today" (the reference method) and the SF
    request's "while there".
@@ -989,7 +1007,7 @@ sender. Step 4's `attempt` form is how the owner-approved run is retried.
    checks; it writes a metadata-only report to a scratch file (never inside
    `docs/`, and never evidence), replacing the previous one:
    ```sh
-   pnpm local:sourcing:canary -- rehearse --cases nyc_sdr_scan --out .canary-rehearsal/nyc.json workspace-owner workflows-openai-project
+   pnpm local:sourcing:canary -- rehearse --cases nyc_sdr_find_more --out .canary-rehearsal/nyc.json workspace-owner workflows-openai-project
    ```
    `.canary-rehearsal/` is ignored by Git. A rehearsal spends real provider
    budget and needs the same explicit go-ahead; it is not a substitute for the

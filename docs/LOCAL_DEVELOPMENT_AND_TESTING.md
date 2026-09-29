@@ -326,13 +326,15 @@ All four A14 capability requests now have passing account evidence.
 ### Bounded local Sourcing canary
 
 `pnpm local:sourcing:canary -- preview` is the provider-free view of the
-fixed fifteen-case cohort (F14's eight cases plus S7's seven checklist
+fixed sixteen-case cohort (F14's eight cases plus S7's eight checklist
 reference cases) and its two independent reservations. Like
 `pnpm local:ai:canary -- preview`, it makes no network, database or
 credential access even when a credential is configured; it prints the cohort,
 the pinned prompt hashes, and the worst-case Crustdata credit and OpenAI USD
-reservation against their fixed 150-credit and US$15 caps (147.15 credits and
-US$12.58 at the dated prices, which include one repair round per chat turn). Routine setup,
+reservation against their fixed 185-credit and US$15 caps (180.15 credits and
+US$12.58 at the dated prices, which include one repair round per chat turn).
+Each of the three 30-credit scan runs reserves its cap plus one page's price,
+which is why the credit cap moved from 150 to 185. Routine setup,
 checks, integration tests, browser tests and CI never invoke the paid
 `execute` form.
 
@@ -342,13 +344,32 @@ lookups, six each expecting exactly one of `resolve`/`explore_values`/`find_comp
 plus a `preview_people` case that must recover from a zero-match remark) and
 one `run_100_with_judgement` case driving `runSourcingRun` and four
 `runSourcingJudgementBatchWithRetries` batches over a fixed, hand-written
-100-row spec. S7 adds seven dependent cases that drive the plan's two
+100-row spec. S7 adds eight dependent cases that drive the plan's two
 reference requests through the checklist engine with the production tool set
 (including `estimate_checklist`): for SF engineers a question-bundle turn, an
 answered turn, a paged scan through the real `runSourcingScanPage` and a
-zero-provider-call rescore; for NYC SDRs a turn, a paged scan that must return
-at least twenty matches and a judgement pass over the survivors. Both scans are
-held to the 30-credit run cap. The judge and turns are priced at `gpt-6-sol`'s
+zero-provider-call rescore; for NYC SDRs a turn, a paged scan, a Find more
+continuation of that scan and a judgement pass over the lineage tip's
+survivors. Every scan run, the continuation included, is held to its own
+30-credit run cap.
+
+The NYC reference scan does not reach twenty matches in one run: attempt 4
+found 9 matches and 29 near-misses among 500 scanned people (about 1.8%) and
+stopped on the credit cap at 27.36 credits. The product's answer to a pool
+whose matches run deeper than one run reaches is Find more, so `nyc_sdr_find_more`
+drives it: it mirrors `private.request_sourcing_run`'s continuation branch by
+carrying every scan row forward, resuming from the scan's stored `more_available`
+provider cursor at its pool date, sharing the company-facts cache and starting a
+fresh 30-credit cap and ten-page budget, through the same real page loop. Its
+target is the lineage-wide count, as the web action's is, and its credits,
+pages and scanned people are its own; only the band counts cover the carried
+rows. It is eligible only when the scan stopped on `target_reached`,
+`credit_cap` or `page_cap` with a real cursor; otherwise, or when the scan's
+matches already meet the target, it makes no provider call and records
+`notApplicableReason` (`pool_exhausted`, `no_cursor` or `target_already_met`),
+which does not stop the cohort, though the twenty-match criterion is then unmet
+unless the scan itself reached it. `nyc_sdr_judgement` judges the lineage tip:
+the continuation's rows when it ran, otherwise the scan's. The judge and turns are priced at `gpt-6-sol`'s
 dated rate. Every paid Crust call is gated by the canary's own
 conservative per-call credit ledger immediately in front of the provider
 port. The cohort stops at the first case that fails on a provider, credential,
@@ -371,13 +392,15 @@ usage its responses carried. A case that depends on a finding is recorded as
 `skipped` with `skipReason: dependency_failed`: nothing is dispatched and its
 usage is zero. The report is `passed` only when every case ran without an error
 or a skip, inside its bounds and meeting its own outcome acceptance: a completed
-turn (a saved spec or a question bundle), at least twenty matches for the NYC
-scan and at least one for the SF scan, each within 30 credits, a rescore with no
-credit and no provider call, and every judgement survivor judged. The answer
+turn (a saved spec or a question bundle), a NYC scan that stops on a named
+reason within 30 credits, at least twenty matches across the NYC lineage (scan
+plus Find more, each run within its own 30 credits), at least one match for the
+SF scan within 30 credits, a rescore with no credit and no provider call, and
+every judgement survivor judged. The answer
 policy settles the growth window per request: NYC "today" (the reference method
 of the plan's section 5.3), SF "while there".
 
-**Three owner-approved live attempts have run; all failed.** The first, on
+**Four owner-approved live attempts have run; all failed.** The first, on
 2026-09-29, stopped at its first case, `simple_turn`, after 1.9 seconds: OpenAI
 strict Structured Outputs rejected the chat prompt's output schema
 (`400 invalid_json_schema`), so it spent zero tokens and zero Crust credits.
@@ -420,17 +443,28 @@ tool choice recorded as a finding; outcome acceptance; per-case growth answers;
 a per-turn request bound of five plus the repair round; and the `rehearse` mode
 below.
 
+The fourth attempt (`attempt 4`, 2026-09-29, commit `47ba97146`) recorded
+`failed`: every case ran, and all but two were accepted. The SF scan reached 25
+matches in 22.14 credits and the rescore made no provider call. The NYC scan
+found 9 matches and 29 near-misses in 500 scanned people over five pages and
+27.36 credits (15 people search, 12.36 company facts), stopping on `credit_cap`;
+and `sf_engineers_questions_turn` was not accepted. Its file,
+`docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json` (SHA-256
+`4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f`), is
+committed verbatim. The change made in response, not yet run live, is the
+`nyc_sdr_find_more` case above.
+
 No attempt has yet completed the cohort as a measurement. A new run needs a separate, explicit owner go-ahead reviewing the
 `preview` output's exact reservation figures immediately beforehand -- the same
 H2/H3/H4 review the AI account canary above requires. `execute` (attempt 1),
-`continue --confirm-reviewed-s7-continuation` (attempt 2) and attempt 3 are
-spent and stay as they are. Every later retry is one attempt chain:
+`continue --confirm-reviewed-s7-continuation` (attempt 2) and attempts 3 and 4
+are spent and stay as they are. Every later retry is one attempt chain:
 
 ```sh
 pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
 ```
 
-`N` is three or more (attempt 3 is spent, so the next is 4). Attempt `N` re-runs the full fifteen-case cohort under the
+`N` is three or more (attempt 4 is spent, so the next is 5). Attempt `N` re-runs the full sixteen-case cohort under the
 same caps and reservation and writes
 `docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json` (format
 `local-sourcing-canary-attempt-v1`, carrying `attempt: N` and
@@ -441,9 +475,9 @@ attempt `N` (from 4) is attempt `N-1`'s file. The operator reviews the
 predecessor's evidence and pins its hash: preflight blocks unless that file is
 present, is a regular single-link non-symlink file within the size cap, hashes
 to exactly the given SHA-256, parses in the expected format (naming attempt
-`N-1` for an attempt file) and records status `failed`. The attempt-4 form is
-`pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 4
-23d986f72d827248d0e035f237761e07f4a8956f904e380cf6cafd3a3e022027 <commit>
+`N-1` for an attempt file) and records status `failed`. The attempt-5 form is
+`pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 5
+4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f <commit>
 workspace-owner workflows-openai-project`. A `running` predecessor (a crashed
 attempt) never authorizes the next one.
 
@@ -453,7 +487,7 @@ any clean commit, with no one-shot guard and no predecessor, and writes a
 metadata-only report to a scratch file it replaces on every write:
 
 ```sh
-pnpm local:sourcing:canary -- rehearse --cases nyc_sdr_scan --out .canary-rehearsal/nyc.json workspace-owner workflows-openai-project
+pnpm local:sourcing:canary -- rehearse --cases nyc_sdr_find_more --out .canary-rehearsal/nyc.json workspace-owner workflows-openai-project
 ```
 
 `--out` must be a `.json` file outside `docs/` (checked again on real paths, so
