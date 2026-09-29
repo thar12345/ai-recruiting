@@ -300,7 +300,10 @@ function claimForCase(
 }
 
 /** The model's own final envelope, read from the last exchange's text: what
- * the replay sender must send back, not the post-processed saved spec. */
+ * the replay sender must send back, not the post-processed saved spec. A turn
+ * that spent its repair round ends on the repair's answer -- the one the
+ * application accepted -- so the replay sends it as the final answer and needs
+ * no repair of its own. */
 function finalEnvelope(
   exchanges: readonly SourcingChatWireExchange[],
 ): FixtureCase["recordedOutput"] | null {

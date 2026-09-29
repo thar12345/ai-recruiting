@@ -27,6 +27,13 @@ export type CapturedToolName =
 
 export interface CapturedToolRound {
   readonly calls: readonly unknown[];
+  /** The zero-based index of the wire exchange whose response carried these
+   * calls. Rounds that share it were one model response (parallel calls, or a
+   * hosted search beside function calls), which the replay must send as one
+   * response: the adapter allows only four tool rounds before it forces the
+   * final answer, so splitting them would replay a turn the live run never
+   * had. */
+  readonly exchange: number;
   readonly results: readonly unknown[];
   readonly tool: CapturedToolName;
 }
@@ -155,9 +162,11 @@ const toolNames: ReadonlySet<string> = new Set([
 // One tool's calls and answers, in the fixture's shape
 // ---------------------------------------------------------------------------
 
+type UnplacedRound = Omit<CapturedToolRound, "exchange">;
+
 function resolveRound(
   calls: readonly (FunctionCall & { answer: Json | undefined })[],
-): CapturedToolRound {
+): UnplacedRound {
   const recorded: unknown[] = [];
   const results: unknown[] = [];
   for (const call of calls) {
@@ -210,7 +219,7 @@ function resolveRound(
 function previewRound(
   calls: readonly (FunctionCall & { answer: Json | undefined })[],
   profilesForAcceptedCall: () => readonly unknown[],
-): CapturedToolRound {
+): UnplacedRound {
   const recorded: unknown[] = [];
   const results: unknown[] = [];
   for (const call of calls) {
@@ -265,7 +274,7 @@ function previewRound(
 
 function exploreRound(
   calls: readonly (FunctionCall & { answer: Json | undefined })[],
-): CapturedToolRound {
+): UnplacedRound {
   const recorded: unknown[] = [];
   const results: unknown[] = [];
   for (const call of calls) {
@@ -305,7 +314,7 @@ function exploreRound(
 
 function findCompaniesRound(
   calls: readonly (FunctionCall & { answer: Json | undefined })[],
-): CapturedToolRound {
+): UnplacedRound {
   const recorded: unknown[] = [];
   const results: unknown[] = [];
   for (const call of calls) {
@@ -339,7 +348,7 @@ function estimateRound(
     peopleCreditsMilli: number;
     scannedCount: number;
   }>[],
-): CapturedToolRound {
+): UnplacedRound {
   const recorded: unknown[] = [];
   const results: unknown[] = [];
   let estimateIndex = 0;
@@ -383,9 +392,10 @@ export interface CaptureInputs {
 /**
  * The `recordedToolRounds` of one turn, in the order the tools ran: within an
  * exchange the hosted web searches come first, then each function tool's
- * calls together, exactly as the replay sender merges them back into wire
- * rounds. A call whose arguments do not parse into its tool's fixture shape is
- * left out rather than recorded wrong.
+ * calls together. Every round carries the index of its exchange, which is how
+ * the replay sender merges rounds of one response back into one wire round. A
+ * call whose arguments do not parse into its tool's fixture shape is left out
+ * rather than recorded wrong.
  */
 export function recordedToolRoundsFromWire(
   exchanges: readonly SourcingChatWireExchange[],
@@ -395,14 +405,20 @@ export function recordedToolRoundsFromWire(
   let previewIndex = 0;
   const rounds: CapturedToolRound[] = [];
 
-  for (const exchange of exchanges) {
+  for (const [exchangeIndex, exchange] of exchanges.entries()) {
+    const placed = (round: UnplacedRound): CapturedToolRound => ({
+      ...round,
+      exchange: exchangeIndex,
+    });
     const searches = webSearchesOf(exchange);
     if (searches.length > 0) {
-      rounds.push({
-        calls: searches.map((search) => ({ query: search.query })),
-        results: searches.map((search) => ({ urls: [...search.urls] })),
-        tool: "web_search",
-      });
+      rounds.push(
+        placed({
+          calls: searches.map((search) => ({ query: search.query })),
+          results: searches.map((search) => ({ urls: [...search.urls] })),
+          tool: "web_search",
+        }),
+      );
     }
 
     const calls = functionCallsOf(exchange)
@@ -417,20 +433,24 @@ export function recordedToolRoundsFromWire(
     }
     for (const name of order) {
       const group = calls.filter((call) => call.name === name);
-      if (name === "resolve") rounds.push(resolveRound(group));
+      if (name === "resolve") rounds.push(placed(resolveRound(group)));
       if (name === "preview_people") {
         rounds.push(
-          previewRound(group, () => {
-            const profiles = inputs.previewProfiles[previewIndex] ?? [];
-            previewIndex += 1;
-            return profiles;
-          }),
+          placed(
+            previewRound(group, () => {
+              const profiles = inputs.previewProfiles[previewIndex] ?? [];
+              previewIndex += 1;
+              return profiles;
+            }),
+          ),
         );
       }
-      if (name === "explore_values") rounds.push(exploreRound(group));
-      if (name === "find_companies") rounds.push(findCompaniesRound(group));
+      if (name === "explore_values") rounds.push(placed(exploreRound(group)));
+      if (name === "find_companies") {
+        rounds.push(placed(findCompaniesRound(group)));
+      }
       if (name === "estimate_checklist") {
-        rounds.push(estimateRound(group, inputs.estimates ?? []));
+        rounds.push(placed(estimateRound(group, inputs.estimates ?? [])));
       }
     }
   }

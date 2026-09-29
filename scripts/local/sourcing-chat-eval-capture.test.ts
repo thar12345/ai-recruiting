@@ -193,6 +193,7 @@ describe("recordedToolRoundsFromWire", () => {
     assert.deepEqual(rounds, [
       {
         calls: [{ kind: "company", queries: ["Ramp", "Nowhere Inc"] }],
+        exchange: 0,
         results: [
           {
             matches: [
@@ -590,6 +591,7 @@ describe("recordedToolRoundsFromWire", () => {
     );
     assert.deepEqual(rounds[0], {
       calls: [{ query: "ones to watch list" }],
+      exchange: 0,
       results: [
         { urls: ["https://example.com/list", "https://example.com/list/2"] },
       ],
@@ -602,6 +604,54 @@ describe("recordedToolRoundsFromWire", () => {
       "explore_values",
       "resolve",
     ]);
+  });
+
+  it("numbers each round by the exchange that carried it, so one response's rounds can be replayed as one", () => {
+    const call = (name: string, args: unknown, id: string) => ({
+      arguments: JSON.stringify(args),
+      call_id: id,
+      name,
+      type: "function_call",
+    });
+    const rounds = recordedToolRoundsFromWire(
+      [
+        {
+          request: { input: [] },
+          response: {
+            output: [
+              call("resolve", { kind: "company", queries: ["Acme"] }, "a"),
+              call(
+                "explore_values",
+                { field: "current_function", query: null },
+                "b",
+              ),
+            ],
+          },
+        },
+        {
+          request: { input: [] },
+          response: {
+            output: [
+              call(
+                "explore_values",
+                { field: "current_seniority", query: null },
+                "c",
+              ),
+            ],
+          },
+        },
+        { request: { input: [] }, response: { output: [] } },
+      ],
+      { previewProfiles: [] },
+    );
+    assert.deepEqual(
+      rounds.map((round) => [round.tool, round.exchange]),
+      [
+        ["resolve", 0],
+        ["explore_values", 0],
+        ["explore_values", 1],
+      ],
+    );
   });
 
   it("records nothing for a turn that called no tool", () => {
@@ -887,17 +937,19 @@ const roundTrippable = fixture.cases.filter(
     ),
 );
 
-describe("round trip over the fixture's hand-authored rounds", () => {
-  it("has hand-authored rounds of every function tool but the estimate to round-trip", () => {
+describe("round trip over the fixture's recorded rounds", () => {
+  it("has recorded rounds of the free and paid company tools to round-trip", () => {
     const tools = new Set(
       roundTrippable.flatMap((testCase) =>
         (testCase.recordedToolRounds ?? []).map((round) => round.tool),
       ),
     );
+    // `preview_people` is unit-tested above; the live recording's model chose
+    // `estimate_checklist` for every sample, which is not round-trippable
+    // here because its answer is measured, not canned.
     assert.deepEqual([...tools].sort(), [
       "explore_values",
       "find_companies",
-      "preview_people",
       "resolve",
     ]);
   });

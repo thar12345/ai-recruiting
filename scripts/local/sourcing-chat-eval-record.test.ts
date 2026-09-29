@@ -431,6 +431,7 @@ describe("recordLive: recording the fixture", () => {
     assert.deepEqual(resolve.recordedToolRounds, [
       {
         calls: [{ kind: "company", queries: ["Ramp"] }],
+        exchange: 0,
         results: [
           {
             matches: [
