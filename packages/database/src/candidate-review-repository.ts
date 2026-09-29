@@ -586,12 +586,15 @@ export function createCandidateReviewRepository(
             ) ||
             (d.evaluation.evaluationKind === "not_ranked"
               ? d.evaluation.score !== null || d.evaluation.tier !== null
-              : num(d.evaluation.score) === null ||
-                num(d.evaluation.score)! < 0 ||
-                num(d.evaluation.score)! > 100 ||
+              : ((d.evaluation.evaluationKind !== "checklist" ||
+                  d.evaluation.score !== null) &&
+                  (num(d.evaluation.score) === null ||
+                    num(d.evaluation.score)! < 0 ||
+                    num(d.evaluation.score)! > 100)) ||
                 !Number.isSafeInteger(d.evaluation.tier) ||
                 (d.evaluation.tier as number) < 1 ||
-                (d.evaluation.tier as number) > 3) ||
+                (d.evaluation.tier as number) >
+                  (d.evaluation.evaluationKind === "checklist" ? 2 : 3)) ||
             string(d.evaluation.rankingReason, 4000) === null ||
             !Array.isArray(d.evaluation.criteria) ||
             d.evaluation.criteria.length > 50

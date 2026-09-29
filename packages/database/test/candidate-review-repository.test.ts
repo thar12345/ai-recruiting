@@ -322,6 +322,66 @@ describe("candidate review detail database boundary", () => {
     });
   });
 
+  it.each([null, "72.5"])(
+    "reads checklist evidence with score %s and its saved tier",
+    async (score) => {
+      const { port } = repository([
+        {
+          outcome: "loaded",
+          detailJson: detail({
+            matchScore: score,
+            evaluation: {
+              id: ids.evaluationId,
+              evaluationKind: "checklist",
+              score,
+              tier: 1,
+              rankingReason: "checklist_match",
+              criteria: [],
+            },
+          }),
+        },
+      ]);
+      await expect(
+        port.loadCandidateReviewDetail(command),
+      ).resolves.toMatchObject({
+        outcome: "loaded",
+        detail: {
+          matchScore: score === null ? null : Number(score),
+          evaluation: {
+            evaluationKind: "checklist",
+            score: score === null ? null : Number(score),
+            tier: 1,
+          },
+        },
+      });
+    },
+  );
+
+  it.each([
+    ["a third tier", null, 3],
+    ["a score above 100", "101", 1],
+  ])("rejects a checklist with %s", async (_label, score, tier) => {
+    const { port } = repository([
+      {
+        outcome: "loaded",
+        detailJson: detail({
+          matchScore: null,
+          evaluation: {
+            id: ids.evaluationId,
+            evaluationKind: "checklist",
+            score,
+            tier,
+            rankingReason: "checklist_match",
+            criteria: [],
+          },
+        }),
+      },
+    ]);
+    await expect(port.loadCandidateReviewDetail(command)).rejects.toThrow(
+      safeError,
+    );
+  });
+
   it("can still render supported legacy profiles", async () => {
     const { port } = repository([
       { outcome: "loaded", detailJson: detail({ profileSchemaVersion: 1 }) },
