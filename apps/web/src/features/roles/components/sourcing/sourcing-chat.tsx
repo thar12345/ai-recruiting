@@ -51,7 +51,8 @@ import { cn } from "@/lib/utils";
 import { currentRoleText } from "./sourcing-current-role-text";
 
 const pollIntervalMilliseconds = 2_000;
-const maximumPollTicks = 90;
+// Three bounded 120-second attempts plus retry scheduling fit in eight minutes.
+const maximumPollTicks = 240;
 // A bare JSX string literal is refused by `react/jsx-no-literals`
 // (`noStrings: true`); referencing this constant keeps the separator an
 // identifier expression rather than a literal child.
@@ -652,9 +653,10 @@ export function SourcingChat({
 
     let ticks = 0;
     const refreshIfVisible = () => {
+      if (document.visibilityState !== "visible") return;
       ticks += 1;
       if (ticks > maximumPollTicks) return;
-      if (document.visibilityState === "visible") router.refresh();
+      router.refresh();
     };
     const timer = setInterval(refreshIfVisible, pollIntervalMilliseconds);
     document.addEventListener("visibilitychange", refreshIfVisible);

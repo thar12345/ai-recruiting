@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -78,6 +78,31 @@ describe("SourcingChat", () => {
     answerSourcingChatQuestionsAction.mockClear();
     answerSourcingChatQuestionsAction.mockResolvedValue({ status: "sent" });
     refresh.mockClear();
+  });
+
+  it("does not spend its polling budget while the tab is hidden", () => {
+    vi.useFakeTimers();
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    try {
+      renderWithIntl(
+        <SourcingChat
+          archived={false}
+          view={baseView({ hasActiveTurn: true })}
+        />,
+      );
+
+      act(() => vi.advanceTimersByTime(10 * 60 * 1_000));
+      expect(refresh).not.toHaveBeenCalled();
+
+      visibility.mockReturnValue("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      expect(refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("shows the empty state and an enabled composer for an approved Brain", () => {
@@ -362,7 +387,10 @@ describe("SourcingChat", () => {
       "sourcing_chat_output_invalid",
       "The sourcing agent's answer couldn't be used.",
     ],
-    ["workflow_retries_exhausted", "The sourcing agent couldn't be reached."],
+    [
+      "workflow_retries_exhausted",
+      "The sourcing agent couldn't finish this request.",
+    ],
     ["sourcing_chat_base_stale", "The sourcing agent couldn't finish."],
   ] as const)(
     "names the failure %s with a Resend control",

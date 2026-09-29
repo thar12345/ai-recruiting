@@ -426,7 +426,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `generate-role-brain-v1`                          | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                  |
 | `generate-role-brain-diff-v1`                     | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                  |
 | `draft-campaign-copy-v1` (live)                   | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
-| `respond-sourcing-chat-v1` (live)                 | sourcing chat turn event                            | interactive | 0       | 4 total; 1 per Role                  |
+| `respond-sourcing-chat-v1` (live)                 | sourcing chat turn event                            | interactive | 2       | 4 total; 1 per Role                  |
 | `execute-sourcing-run-v1` (live)                  | sourcing run event                                  | bulk        | 0       | 2 total; 1 per Role                  |
 | `execute-sourcing-scan-v1` (live, S2, PRO-301)    | checklist scan event                                | bulk        | 3       | 2 total; 1 per Role                  |
 | `evaluate-sourcing-run-v1` (live)                 | sourcing run evaluation event                       | bulk        | 3       | 2 total; 1 per Role                  |
@@ -444,16 +444,21 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `reconcile-sending-v1` (registered)               | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |
 | `recover-stale-work-v1`                           | 5-minute cron                                       | recovery    | 5       | 1 per environment                    |
 
-`respond-sourcing-chat-v1` is the other exception, and deliberately so: it
-carries no Inngest retry budget at all. There is no scheduled recovery sweep
-for a stuck sourcing chat turn; instead, `private.request_sourcing_chat_turn`
-dead-letters a job whose lease expired, or that sat unclaimed for longer than
-one 180-second lease horizon, the next time the Member tries to send another
-message on that Role, inside the same transaction that opens the new turn; a
-younger unclaimed job is still in flight and refuses the new message. A definite failure -- retryable or not --
-is recorded by `fail_sourcing_chat_turn` and then dead-lettered immediately by
-`onFailure`, since there is no next attempt to ask for; this is the only path
-that writes `workflow_retries_exhausted` for this job type.
+`respond-sourcing-chat-v1` has two Inngest retries for transient provider and
+worker failures. Each retry reclaims the same durable job under a fresh
+180-second fence; a failed attempt returns the job to pending before the next
+claim. A recorded retryable provider failure emits a content-free structured
+log with its provider code. Nonretryable provider refusals and invalid output
+still settle directly.
+There is no scheduled recovery sweep for a stuck sourcing chat turn; instead,
+`private.request_sourcing_chat_turn` dead-letters a job whose lease expired, or
+that sat unclaimed for longer than one lease horizon, the next time the Member
+tries to send another message on that Role. The failure handler dead-letters
+only after the retry budget and leaves a live claim owned by another delivery
+alone. The AI run retains the last recorded provider error while the chat turn
+reports `workflow_retries_exhausted`. The Sourcing tab polls for up to eight
+visible minutes so a successful later attempt appears without a manual
+refresh.
 
 `respond-sourcing-chat-v1`'s agent adapter (`packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts`,
 F4/PRO-254) is selected only when the shared `OPENAI_API_KEY` is configured; a
@@ -465,11 +470,12 @@ second, `preview_people`, F10 (PRO-260) added the third, `explore_values`, F11
 and last, OpenAI's own built-in `web_search`, and the adapter still owns only
 two request shapes (tool-free and tool-loop).
 **Tool-free** (`request.tools === null`, when no tool port is
-configured): one strict, unstored (`store: false`), unretried
-(`maxRetries: 0`) OpenAI Responses call with a sixty-second deadline --
-comfortably under both the 180-second worker lease and the Sourcing tab's
-180-second poll budget -- with `input` a plain string, byte-identical to F4's
-original body (no `tools`, `tool_choice`, `parallel_tool_calls` or `include`).
+configured): one strict, unstored (`store: false`), SDK-unretried
+(`maxRetries: 0`) OpenAI Responses call with a sixty-second deadline. Its
+first request retains F4's plain-string body with no `tools`, `tool_choice`,
+`parallel_tool_calls` or `include`. A failed envelope or a parsed answer that
+the application validator rejects can receive one further tool-free repair
+request under the same 180-second claim lease.
 **Tool loop** (any tool port is configured): `input` becomes an item array
 so every round can replay the original user item plus every prior round's
 `reasoning`, `function_call` and (F12, PRO-262) `web_search_call` output
@@ -496,7 +502,11 @@ own `consultedSources` rule), and hands them to
 like a stale `executeRound`. A response that searched but returned no
 `function_call` still takes the existing final-answer path, since the
 built-in search already ran inside the model's own reasoning before it
-produced final output. The adapter owns only the round mechanics --
+produced final output. A final answer with malformed JSON, an invalid
+envelope or an application-rejected spec gets at most one repair request if
+the 120-second turn deadline has at least twenty seconds left. A refusal,
+provider failure or tool protocol violation is not repaired. The adapter
+owns only the round mechanics --
 `max_tool_calls`, up to four tool rounds before a forced final round with
 `tool_choice: "none"` (also forced early when the executor's own per-turn
 caps are hit or fewer than forty-five seconds remain of the 120-second

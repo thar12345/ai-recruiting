@@ -1,4 +1,4 @@
-import { eventType, type Inngest } from "inngest";
+import { eventType, RetryAfterError, type Inngest } from "inngest";
 
 import {
   runSourcingChatTurn,
@@ -40,35 +40,15 @@ export async function deadLetterSourcingChatTurn(
   return database.deadLetterSourcingChatTurn(original.data.recordId);
 }
 
-const afterLease = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
-
-/**
- * A failure handler has one attempt. If its job still has a live claim, wait
- * through each authoritative lease before trying to terminalize it, exactly
- * as `settleCampaignCopyDraftFailure` does.
- */
-export async function settleSourcingChatTurnFailure(
-  deadLetter: (
-    attempt: number,
-  ) => ReturnType<typeof deadLetterSourcingChatTurn>,
-  sleepUntil: (date: Date, attempt: number) => Promise<unknown>,
-) {
-  for (let attempt = 0; ; attempt += 1) {
-    const result = await deadLetter(attempt);
-    if (result.outcome !== "busy") return result;
-    await sleepUntil(afterLease(result.retryAt), attempt);
-  }
-}
-
 /**
  * PRO-253. One attempt to answer a chat message.
  *
- * `retries: 0`: there is no scheduled recovery sweep for sourcing chat, so a
- * job that never reaches this function (the outbox publish failed, or the
- * worker was down) is recovered lazily the next time a Member sends a
- * message, by `request_sourcing_chat_turn` itself. A job that DOES reach this
- * function and fails is dead-lettered immediately by `onFailure` -- there is
- * no next attempt to ask for.
+ * Two retries give a transient provider timeout or unavailable response a
+ * fresh, fenced database claim without asking the Member to resend. Each
+ * attempt has its own 180-second lease; `fail_sourcing_chat_turn` returns a
+ * retryable attempt to pending before Inngest schedules the next one. A job
+ * that never reaches this function is still recovered lazily by the next
+ * Member request, and `onFailure` dead-letters only after the retry budget.
  *
  * The whole answer sits in one `step.run` because it is a single sensitive
  * operation: the claim carries both Brains and the member's message, and
@@ -87,23 +67,14 @@ export function createRespondSourcingChat(
       id: "respond-sourcing-chat-v1",
       name: "Respond to a Role's sourcing message",
       onFailure: async ({ event, step }) => {
-        return settleSourcingChatTurnFailure(
-          (attempt) => {
-            const suffix = attempt === 0 ? "" : `-after-lease-${attempt}`;
-            return step.run(`dead-letter-sourcing-chat-turn${suffix}`, () =>
-              deadLetterSourcingChatTurn(database, event.data.event.data),
-            );
-          },
-          (date, attempt) =>
-            step.sleepUntil(
-              attempt === 0
-                ? "wait-for-sourcing-chat-lease"
-                : `wait-for-sourcing-chat-lease-${attempt}`,
-              date,
-            ),
+        // A duplicate delivery may exhaust its retries while another claim
+        // still owns the turn. Leave that live claim alone; the request door
+        // can recover an abandoned lease if it never finishes.
+        return step.run("dead-letter-sourcing-chat-turn", () =>
+          deadLetterSourcingChatTurn(database, event.data.event.data),
         );
       },
-      retries: 0,
+      retries: 2,
       triggers: [sourcingChatTurnRequestedEvent],
     },
     async ({ event, step }) => {
@@ -118,11 +89,23 @@ export function createRespondSourcingChat(
             event.data.recordId,
             { now: () => new Date() },
           );
-          // A retryable failure has already been recorded; throwing is only
-          // how `onFailure` is invoked, since this function has no retry
-          // budget of its own. A terminal one returns, so nothing is thrown
-          // for a refusal or invalid output.
+          // The failure was recorded under this claim. Throwing makes Inngest
+          // retry with a fresh claim, or run `onFailure` after the final try.
           if (attempt.outcome === "retryable_failure") {
+            if (attempt.retryAt !== null) {
+              throw new RetryAfterError(
+                "sourcing_chat_turn_busy",
+                new Date(Date.parse(attempt.retryAt) + 1_000),
+              );
+            }
+            workflowsLogger.info(
+              sourcingChatTurnFailureTelemetry(
+                event.data.correlationId,
+                attempt,
+                Date.now() - startedAt,
+              ),
+              "sourcing_chat_turn_retrying",
+            );
             throw new Error("sourcing_chat_turn_retryable");
           }
           return attempt;

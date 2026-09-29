@@ -1301,16 +1301,17 @@ version when one exists without waiting on it. A live claim on the Role's one
 active turn refuses a second message as `turn_in_flight`, and so does a
 queued turn younger than one lease horizon, which is only waiting for the
 dispatcher; a job whose lease expired, or that sat unclaimed for longer than
-that horizon, is dead-lettered inside that same request, because
-`respond-sourcing-chat-v1` carries no Inngest retry budget and nothing else
-recovers a delivery that never reached it. `private.claim_sourcing_chat_turn`
+that horizon, is dead-lettered inside that same request. The worker retries
+two transient failures under fresh claims; the next Member request recovers a
+delivery that never reached it. `private.claim_sourcing_chat_turn`
 leases the turn for 180 seconds under an exact claim token and reloads the
 Role Brain's (and, when present, the Company Brain's) item lines the way the
 campaign copy claim reloads its sources, plus up to ten prior succeeded turns
 on the Role, oldest first, as the agent's only memory of a running
 conversation.
 `packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts` is the real
-agent: one strict, tool-free OpenAI Responses call, selected only when the
+agent: one strict, tool-free OpenAI Responses call with one bounded repair
+request for an invalid answer, selected only when the
 shared `OPENAI_API_KEY` is configured -- absent it, the turn fails closed as
 `configuration_unavailable` and nothing is spent. Its instructions teach the
 closed field catalog and a named method for five kinds of request (a named

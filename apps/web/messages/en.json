@@ -662,7 +662,7 @@
             "providerRefused": "The sourcing agent declined to answer that message.",
             "providerTimeout": "The sourcing agent took too long to answer.",
             "outputInvalid": "The sourcing agent's answer couldn't be used.",
-            "workflowRetriesExhausted": "The sourcing agent couldn't be reached.",
+            "workflowRetriesExhausted": "The sourcing agent couldn't finish this request.",
             "unknown": "The sourcing agent couldn't finish."
           },
           "sendError": {

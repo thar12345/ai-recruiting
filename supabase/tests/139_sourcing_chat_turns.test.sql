@@ -3,7 +3,7 @@
 -- read now returning turns.
 begin;
 
-select plan(62);
+select plan(66);
 
 select ok(
   exists (
@@ -834,6 +834,46 @@ select is(
   ),
   'pending:processing:provider_timeout',
   'a retryable failure returns the job to pending and leaves the turn in flight'
+);
+
+create temporary table failing_retry_claim on commit drop as
+select claimed.*
+from failing_turn_request as created
+cross join lateral private.claim_sourcing_chat_turn(created.job_id) as claimed;
+
+select is(
+  (select claimed.outcome from failing_retry_claim as claimed),
+  'claimed',
+  'the next workflow attempt takes a fresh fenced claim'
+);
+
+select isnt(
+  (select claimed.claim_token from failing_retry_claim as claimed),
+  (select claimed.claim_token from failing_claim as claimed),
+  'a retried attempt cannot reuse the previous claim token'
+);
+
+select is(
+  (
+    select job_row.execution_attempt_count
+    from failing_turn_request as created
+    join app.job_runs as job_row on job_row.id = created.job_id
+  ),
+  2,
+  'the retry increments the durable execution attempt count'
+);
+
+select is(
+  (
+    select settled.outcome
+    from failing_retry_claim as claimed
+    cross join lateral private.fail_sourcing_chat_turn(
+      claimed.job_id, claimed.ai_run_id, claimed.claim_token,
+      'provider_timeout', true
+    ) as settled
+  ),
+  'failed',
+  'a second retryable failure returns the job to pending again'
 );
 
 select is(

@@ -1720,13 +1720,14 @@ describe("Sourcing chat evaluation fixtures", () => {
       const { port, result, sender } = await runCase(testCase);
       const refuses = kindsOf(testCase.expect).includes("refused");
 
-      // S7 (PRO-306): at most one repair request per turn. A tool-loop turn
-      // whose recorded answer the guard would reject spends it, and the
-      // replay fake answers it with the same recording.
-      const repairRequests = sender.create.mock.calls.filter(
-        ([body]) =>
-          Array.isArray(body.input) &&
-          String(body.input.at(-1)?.content ?? "").includes("Problems:"),
+      // S7 (PRO-306): at most one repair request per turn. A recorded
+      // invalid answer spends it on either request shape, and the replay
+      // fake answers it with the same recording.
+      const repairRequests = sender.create.mock.calls.filter(([body]) =>
+        (Array.isArray(body.input)
+          ? String(body.input.at(-1)?.content ?? "")
+          : String(body.input)
+        ).includes("Problems:"),
       );
       expect(repairRequests.length).toBe(result.repairRoundUsed ? 1 : 0);
 

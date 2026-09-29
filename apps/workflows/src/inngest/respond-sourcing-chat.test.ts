@@ -22,6 +22,7 @@ import {
   unavailableSourcingFindCompanies,
   unavailableSourcingPeoplePreview,
   unavailableSourcingResolve,
+  type SourcingChatAgentPort,
   type SourcingChatTurnPort,
 } from "@provena/application";
 import {
@@ -33,7 +34,6 @@ import {
 import {
   createRespondSourcingChat,
   deadLetterSourcingChatTurn,
-  settleSourcingChatTurnFailure,
 } from "./respond-sourcing-chat";
 
 const ids = {
@@ -136,6 +136,23 @@ beforeEach(() => {
 });
 
 describe("respond-sourcing-chat-v1", () => {
+  it("allows two fenced retries before the failure handler runs", () => {
+    const fn = createRespondSourcingChat(
+      new Inngest({ id: "respond-sourcing-chat-test", isDev: true }),
+      db,
+      new FakeSourcingChatAgent("canned"),
+      {
+        companyFacts: null,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+    );
+
+    expect(fn.opts.retries).toBe(2);
+  });
+
   it("persists a canned fake-backed answer and returns no message text", async () => {
     const { agent, engine } = workflow(db, "canned");
     const result = await engine.execute({ events: [event()] });
@@ -248,7 +265,7 @@ describe("respond-sourcing-chat-v1", () => {
     });
   });
 
-  it("throws after recording a retryable failure so onFailure dead-letters it", async () => {
+  it("records and logs a retryable failure before scheduling another attempt", async () => {
     const { engine } = workflow(db, {
       errorCode: "provider_timeout",
       kind: "failure",
@@ -266,10 +283,65 @@ describe("respond-sourcing-chat-v1", () => {
       output: null,
       retryable: true,
     });
-    // A retryable failure is not terminal -- the failure log line is for
-    // `onFailure`'s own dead-lettering path once retries are exhausted, not
-    // this one.
-    expect(logged).toEqual([]);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({
+      message: "sourcing_chat_turn_retrying",
+      fields: {
+        correlation_id: ids.correlation,
+        error_code: "provider_timeout",
+        job_id: ids.job,
+        tool_call_count: 0,
+        turn_id: ids.turn,
+      },
+    });
+    assertNoPersonalData("sourcing chat retry log", logged);
+  });
+
+  it("answers the same turn on the next attempt after a timeout", async () => {
+    const canned = new FakeSourcingChatAgent("canned");
+    let attempts = 0;
+    const agent: SourcingChatAgentPort = {
+      respond: async (request) => {
+        attempts += 1;
+        return attempts === 1
+          ? {
+              errorCode: "provider_timeout",
+              outcome: "failed",
+              retryable: true,
+            }
+          : canned.respond(request);
+      },
+    };
+    const fn = createRespondSourcingChat(
+      new Inngest({ id: "respond-sourcing-chat-retry-test", isDev: true }),
+      db,
+      agent,
+      {
+        companyFacts: null,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+    );
+
+    const first = await new InngestTestEngine({ function: fn }).executeStep(
+      "respond-and-persist-sourcing-turn",
+      { events: [event()] },
+    );
+    expect(first.step.error).toMatchObject({
+      message: "sourcing_chat_turn_retryable",
+    });
+
+    const second = await new InngestTestEngine({ function: fn }).execute({
+      events: [event()],
+    });
+    expect(second.error).toBeUndefined();
+    expect(second.result).toMatchObject({ outcome: "completed" });
+    expect(db.claimSourcingChatTurn).toHaveBeenCalledTimes(2);
+    expect(db.failSourcingChatTurn).toHaveBeenCalledTimes(1);
+    expect(db.completeSourcingChatTurn).toHaveBeenCalledTimes(1);
+    expect(db.deadLetterSourcingChatTurn).not.toHaveBeenCalled();
   });
 
   it.each([["already_completed"], ["not_found"], ["stale"]] as const)(
@@ -285,7 +357,7 @@ describe("respond-sourcing-chat-v1", () => {
     },
   );
 
-  it("throws on a busy claim so onFailure recovers it without reaching the agent", async () => {
+  it("retries a busy claim after its lease without reaching the agent", async () => {
     vi.mocked(db.claimSourcingChatTurn).mockResolvedValue({
       outcome: "busy",
       retryAt: "2026-09-18T00:03:00.000Z",
@@ -293,7 +365,10 @@ describe("respond-sourcing-chat-v1", () => {
     const { agent, engine } = workflow(db, "canned");
     const result = await engine.execute({ events: [event()] });
 
-    expect(result.error).toBeDefined();
+    expect(result.error).toMatchObject({
+      message: "sourcing_chat_turn_busy",
+      name: "RetryAfterError",
+    });
     expect(agent.requests).toHaveLength(0);
     expect(db.completeSourcingChatTurn).not.toHaveBeenCalled();
     expect(db.failSourcingChatTurn).not.toHaveBeenCalled();
@@ -317,21 +392,18 @@ describe("respond-sourcing-chat-v1", () => {
     expect(db.deadLetterSourcingChatTurn).toHaveBeenCalledWith(ids.job);
   });
 
-  it("waits out an abandoned final claim before terminalizing retries exhausted", async () => {
+  it("leaves a live claim to its owner after another delivery exhausts retries", async () => {
     const retryAt = "2026-09-18T00:03:00.000Z";
-    const deadLetter = vi
-      .fn()
-      .mockResolvedValueOnce({ outcome: "busy", retryAt })
-      .mockResolvedValueOnce({ outcome: "dead_lettered" });
-    const sleepUntil = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(db.deadLetterSourcingChatTurn).mockResolvedValue({
+      outcome: "busy",
+      retryAt,
+    });
 
     await expect(
-      settleSourcingChatTurnFailure(deadLetter, sleepUntil),
-    ).resolves.toStrictEqual({ outcome: "dead_lettered" });
-    expect(deadLetter).toHaveBeenCalledTimes(2);
-    expect(sleepUntil).toHaveBeenCalledExactlyOnceWith(
-      new Date("2026-09-18T00:03:01.000Z"),
-      0,
+      deadLetterSourcingChatTurn(db, event().data),
+    ).resolves.toStrictEqual({ outcome: "busy", retryAt });
+    expect(db.deadLetterSourcingChatTurn).toHaveBeenCalledExactlyOnceWith(
+      ids.job,
     );
   });
 

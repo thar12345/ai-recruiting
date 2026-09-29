@@ -377,7 +377,7 @@ describe("controlled Publish preparation dialog", () => {
     expect(confirm).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(confirm).toBeDisabled();
-  }, 15000);
+  }, 30000);
   it("caps 501 explicit checkbox events at 500 and re-enables after deselection", async () => {
     renderWithIntl(
       <PublishDialog

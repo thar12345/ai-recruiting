@@ -36,9 +36,8 @@ import {
  * **Tool-free path.** `request.tools === null` (every tool port is
  * unavailable) produces a body byte-identical to F4's: no `tools`,
  * `tool_choice`, `parallel_tool_calls` or `include`, `input` stays a plain
- * string, and the deadline stays a flat sixty seconds. This is the exact
- * case `openai-sourcing-chat.test.ts`'s original "no tools" assertion still
- * covers.
+ * string, and the first request has a sixty-second deadline. One further
+ * tool-free request can repair an invalid answer within the claim lease.
  *
  * **Tool loop.** With tools, this adapter owns the round mechanics only --
  * replay, `max_tool_calls`, the deadline, forcing a final round -- and never
@@ -224,6 +223,39 @@ function repairRequestText(issues: readonly SourcingChatRepairIssue[]): string {
     "Problems:",
     ...issues.map((issue) => `- ${issue.path}: ${issue.message}`),
   ].join("\n");
+}
+
+function repairIssuesForOutcome(
+  request: SourcingChatAgentRequest,
+  outcome: SourcingChatAgentOutcome,
+): readonly SourcingChatRepairIssue[] | null {
+  if (request.validateEnvelope == null) return null;
+  if (outcome.outcome === "drafted") {
+    return request.validateEnvelope({
+      questions: outcome.questions,
+      spec: outcome.spec,
+    });
+  }
+  if (outcome.errorCode !== "sourcing_chat_output_invalid") return null;
+  if (outcome.failureDetail?.reason === "envelope_json_invalid") {
+    return [
+      {
+        code: "invalid_json",
+        message:
+          "Return one complete JSON object matching the supplied output schema.",
+        path: "(root)",
+      },
+    ];
+  }
+  if (outcome.failureDetail?.reason === "envelope_schema_invalid") {
+    return (outcome.failureDetail.issues ?? []).map((issue) => ({
+      code: issue.code,
+      message:
+        "Return a value for this field that satisfies the supplied output schema.",
+      path: issue.path,
+    }));
+  }
+  return null;
 }
 
 function containsRefusal(response: Response): boolean {
@@ -474,11 +506,60 @@ export function createOpenAISourcingChatAgentFromSender(
         ) {
           return failure("provider_unavailable", true);
         }
-        return parsedOutcome(
+        const first = parsedOutcome(
           response,
           response.usage?.input_tokens ?? 0,
           response.usage?.output_tokens ?? 0,
         );
+        const issues = repairIssuesForOutcome(request, first);
+        if (issues === null || issues.length === 0) return first;
+
+        let repairedResponse: Response;
+        try {
+          repairedResponse = await sender.create(
+            {
+              input: [
+                chatInput(request),
+                "Your previous answer:",
+                response.output_text,
+                repairRequestText(issues),
+              ].join("\n\n"),
+              instructions: request.promptTemplate,
+              max_output_tokens: 6_000,
+              model: request.model,
+              reasoning: { effort: reasoningEffortOf(request) },
+              store: false,
+              stream: false,
+              text: textFormatValue,
+            },
+            {
+              maxRetries: 0,
+              signal: AbortSignal.timeout(toolFreeTimeoutMilliseconds),
+              timeout: toolFreeTimeoutMilliseconds,
+            },
+          );
+        } catch {
+          return Object.freeze({ ...first, repairRoundUsed: true });
+        }
+        const original = Object.freeze({ ...first, repairRoundUsed: true });
+        if (
+          containsRefusal(repairedResponse) ||
+          (repairedResponse.error !== null &&
+            repairedResponse.error !== undefined) ||
+          (repairedResponse.incomplete_details !== null &&
+            repairedResponse.incomplete_details !== undefined)
+        ) {
+          return original;
+        }
+        const repaired = parsedOutcome(
+          repairedResponse,
+          (response.usage?.input_tokens ?? 0) +
+            (repairedResponse.usage?.input_tokens ?? 0),
+          (response.usage?.output_tokens ?? 0) +
+            (repairedResponse.usage?.output_tokens ?? 0),
+          true,
+        );
+        return repaired.outcome === "drafted" ? repaired : original;
       }
 
       // --- The bounded tool loop -------------------------------------------
@@ -504,8 +585,8 @@ export function createOpenAISourcingChatAgentFromSender(
       let capsReached = false;
 
       /**
-       * S7 (PRO-306). At most one repair per turn: when the pure validator
-       * the application supplied finds problems in the final answer and
+       * S7 (PRO-306). At most one repair per turn: when the final envelope
+       * fails parsing or the application's pure validator rejects it and
        * enough of the overall deadline remains, one more `tool_choice: "none"`
        * request replays the prior rounds, adds the rejected answer as an
        * assistant message and lists the problems. The final response's own
@@ -517,14 +598,10 @@ export function createOpenAISourcingChatAgentFromSender(
        * application, which stays the authority.
        */
       const repairFinalAnswer = async (
-        first: Extract<SourcingChatAgentOutcome, { outcome: "drafted" }>,
+        first: SourcingChatAgentOutcome,
         finalResponse: Response,
       ): Promise<SourcingChatAgentOutcome> => {
-        const issues =
-          request.validateEnvelope?.({
-            questions: first.questions,
-            spec: first.spec,
-          }) ?? null;
+        const issues = repairIssuesForOutcome(request, first);
         if (issues === null || issues.length === 0) return first;
         const remaining = overallToolLoopDeadlineMs - (Date.now() - startedAt);
         if (remaining < repairMinimumRemainingMs) return first;
@@ -569,15 +646,23 @@ export function createOpenAISourcingChatAgentFromSender(
         }
 
         const inputTokenCount =
-          first.inputTokenCount + (repairResponse.usage?.input_tokens ?? 0);
+          totalInputTokens + (repairResponse.usage?.input_tokens ?? 0);
         const outputTokenCount =
-          first.outputTokenCount + (repairResponse.usage?.output_tokens ?? 0);
-        const original = Object.freeze({
-          ...first,
-          inputTokenCount,
-          outputTokenCount,
-          repairRoundUsed: true,
-        });
+          totalOutputTokens + (repairResponse.usage?.output_tokens ?? 0);
+        const original =
+          first.outcome === "drafted"
+            ? Object.freeze({
+                ...first,
+                inputTokenCount,
+                outputTokenCount,
+                repairRoundUsed: true,
+              })
+            : failure(
+                first.errorCode,
+                first.retryable,
+                first.failureDetail,
+                true,
+              );
         if (
           containsRefusal(repairResponse) ||
           (repairResponse.error !== null &&
@@ -718,9 +803,7 @@ export function createOpenAISourcingChatAgentFromSender(
             totalInputTokens,
             totalOutputTokens,
           );
-          return answer.outcome === "drafted"
-            ? repairFinalAnswer(answer, response)
-            : answer;
+          return repairFinalAnswer(answer, response);
         }
 
         // A forced-final round that still calls a tool is a protocol

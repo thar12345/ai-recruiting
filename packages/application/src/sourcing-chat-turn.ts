@@ -1112,9 +1112,8 @@ function checkAgentQuestions(
  *
  * Every exit records its reason on the turn row before returning, so a
  * Member is shown a named state rather than a thinking bubble that never
- * stops. A retryable failure returns `retryable_failure` and the caller
- * throws to let the worker's own failure handler dead-letter it -- this
- * worker carries no Inngest retry budget of its own.
+ * stops. A retryable failure returns `retryable_failure`; the caller throws
+ * so Inngest can run another fenced attempt before its failure handler acts.
  */
 export async function runSourcingChatTurn(
   port: SourcingChatTurnPort,

@@ -1572,17 +1572,31 @@ describe("the bounded repair round (S7, PRO-306)", () => {
     expect(sender.create).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the tool-free body untouched even when a validator is supplied", async () => {
-    const validate = vi.fn().mockReturnValue([issue]);
-    const sender = { create: vi.fn().mockResolvedValue(envelope(badSpec)) };
+  it("repairs a tool-free invalid spec while keeping the first body unchanged", async () => {
+    const validate = vi.fn().mockImplementation(rejectBad);
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(envelope(badSpec))
+        .mockResolvedValueOnce(envelope(validSpec)),
+    };
 
     const result = await createOpenAISourcingChatAgentFromSender(
       sender,
     ).respond({ ...request, validateEnvelope: validate as never });
 
-    expect(sender.create).toHaveBeenCalledTimes(1);
-    expect(validate).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ outcome: "drafted", spec: badSpec });
+    expect(sender.create).toHaveBeenCalledTimes(2);
+    expect(sender.create.mock.calls[0]?.[0]).not.toHaveProperty("tools");
+    expect(sender.create.mock.calls[1]?.[0]).not.toHaveProperty("tools");
+    expect(sender.create.mock.calls[1]?.[0].input).toContain(
+      "Your previous answer was rejected by validation",
+    );
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      outcome: "drafted",
+      repairRoundUsed: true,
+      spec: validSpec,
+    });
   });
 
   it("falls back to the original answer, flagged, when the repair request fails", async () => {
@@ -1641,21 +1655,57 @@ describe("the bounded repair round (S7, PRO-306)", () => {
     }
   });
 
-  it("does not repair a failed final answer", async () => {
-    const validate = vi.fn().mockReturnValue([issue]);
+  it("repairs a final answer whose JSON envelope cannot be parsed", async () => {
+    const validate = vi.fn().mockReturnValue(null);
     const sender = {
-      create: vi.fn().mockResolvedValue(response({ output_text: "not json" })),
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(response({ output_text: "not json" }))
+        .mockResolvedValueOnce(envelope(validSpec)),
     };
 
     const result = await createOpenAISourcingChatAgentFromSender(
       sender,
     ).respond(withTools(validate));
 
-    expect(sender.create).toHaveBeenCalledTimes(1);
+    expect(sender.create).toHaveBeenCalledTimes(2);
     expect(validate).not.toHaveBeenCalled();
     expect(result).toMatchObject({
-      errorCode: "sourcing_chat_output_invalid",
-      outcome: "failed",
+      outcome: "drafted",
+      repairRoundUsed: true,
+      spec: validSpec,
+    });
+  });
+
+  it("repairs an envelope schema failure once before returning it", async () => {
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(
+          response({
+            output_text: JSON.stringify({
+              assumptions: [],
+              questions: null,
+              reply: "",
+              spec: null,
+            }),
+          }),
+        )
+        .mockResolvedValueOnce(envelope(validSpec)),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond(withTools(() => null));
+
+    expect(sender.create).toHaveBeenCalledTimes(2);
+    expect(sender.create.mock.calls[1]?.[0].input.at(-1).content).toContain(
+      "reply: Return a value for this field",
+    );
+    expect(result).toMatchObject({
+      outcome: "drafted",
+      repairRoundUsed: true,
+      spec: validSpec,
     });
   });
 });
