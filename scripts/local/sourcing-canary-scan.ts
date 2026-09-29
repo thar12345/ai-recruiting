@@ -33,14 +33,30 @@ import type { SourcingScanStopReason } from "@provena/contracts";
  * provider never reported is charged one price. `remainingCreditMilli` is the
  * headroom before that page's own search, exactly as the door returns it.
  *
+ * A continuation ("Find N more") reproduces `private.request_sourcing_run`'s
+ * 13-argument branch the same way: the child starts from the parent's stored
+ * provider cursor, carries every parent row forward, and gets a fresh page
+ * and credit budget -- its own spend and pages only, never the carried ones.
+ * `requestedMatchCount` stays the lineage-wide total the run is asked to
+ * reach, because the run's Match count is derived from every result row it
+ * holds, carried rows included.
+ *
  * Nothing here holds content beyond the rows a scan persists, which the
  * canary keeps in memory only for its own later rescore and judgement cases.
  */
 
 const pagePriceMilliPerResult = 30;
 const maximumPageOrdinal = 10;
+/** `request_sourcing_run` offsets a carried row's provider rank out of the
+ * child's own page range, so the child's first fresh people are not mistaken
+ * for a rank it already holds. */
+const carriedProviderRankOffset = 1_000_000;
+
+type CursorState = "more_available" | "provider_exhausted" | "unreported";
 
 export interface InMemoryScanOptions {
+  /** The parent a "Find N more" continues; null or absent for a root run. */
+  readonly continueFrom?: InMemoryScanContinuationSource | null;
   readonly creditCapMilli: number;
   readonly jobId: string;
   readonly pageSize: number;
@@ -52,21 +68,70 @@ export interface InMemoryScanOptions {
 }
 
 export interface InMemoryScanRow {
+  /** The parent row this one was carried from, or null for a person this run
+   * scanned itself. */
+  readonly carriedFromId: string | null;
   readonly id: string;
+  /** Zero for a carried row: it belongs to none of this run's own pages. */
   readonly pageOrdinal: number;
   readonly row: SourcingRunScoredRow;
 }
 
+/** What a finished scan leaves behind for a continuation to read: the
+ * parent-side operands of `request_sourcing_run`'s continuation checks. */
+export interface InMemoryScanContinuationSource {
+  readonly completed: boolean;
+  /** The provider cursor the newest persisted page stored, or null. */
+  readonly cursor: string | null;
+  readonly cursorState: CursorState | null;
+  readonly matchCount: number;
+  readonly rows: readonly InMemoryScanRow[];
+  readonly stopReason: SourcingScanStopReason | null;
+}
+
+export type InMemoryScanContinuationRefusal =
+  "no_cursor" | "not_completed" | "stop_reason";
+
+/**
+ * Whether a finished scan may be continued, by the rules of the request
+ * door's continuation branch: the parent completed, its newest paged run
+ * stopped `target_reached`, `credit_cap` or `page_cap` (a `pool_exhausted` or
+ * failed one has nothing more to find), and its stored cursor is a real token
+ * whose state is still `more_available`. `null` means it may.
+ */
+export function inMemoryScanContinuationRefusal(
+  source: InMemoryScanContinuationSource,
+): InMemoryScanContinuationRefusal | null {
+  if (!source.completed) return "not_completed";
+  if (
+    source.stopReason !== "target_reached" &&
+    source.stopReason !== "credit_cap" &&
+    source.stopReason !== "page_cap"
+  ) {
+    return "stop_reason";
+  }
+  if (source.cursor === null || source.cursorState !== "more_available") {
+    return "no_cursor";
+  }
+  return null;
+}
+
 export interface InMemoryScanSnapshot {
+  /** Rows carried in from the parent of a continuation; zero for a root run. */
+  readonly carriedCount: number;
   readonly companyCreditsUsedMilli: number;
   readonly completed: boolean;
   /** People-search credits, charging every page whose cost was never
    * reported one conservative page price. */
   readonly peopleCreditsUsedMilli: number;
   readonly failed: boolean;
+  /** Band counts cover every row the run holds, carried rows included -- the
+   * run's own `match_count`, which is what its target is compared with. */
   readonly hiddenCount: number;
   readonly matchCount: number;
   readonly nearMissCount: number;
+  /** Persisted pages of this run alone, as are `scannedCount` and the credit
+   * totals: carried rows and their earlier spend are never counted again. */
   readonly pageCount: number;
   readonly requirementPassCounts: Readonly<Record<string, number>>;
   readonly scannedCount: number;
@@ -74,6 +139,7 @@ export interface InMemoryScanSnapshot {
 }
 
 export interface InMemoryScanRun extends SourcingRunScanPort {
+  readonly continuationSource: () => InMemoryScanContinuationSource;
   readonly persistedRows: () => readonly InMemoryScanRow[];
   readonly snapshot: () => InMemoryScanSnapshot;
 }
@@ -82,7 +148,7 @@ type PageState = {
   readonly ordinal: number;
   readonly id: string;
   creditsUsedMilli: number | null;
-  cursorState: "more_available" | "provider_exhausted" | "unreported" | null;
+  cursorState: CursorState | null;
   returnedCount: number | null;
   status: "ambiguous" | "claimed" | "dispatched" | "failed" | "persisted";
 };
@@ -94,12 +160,32 @@ function personKey(row: SourcingRunScoredRow): string {
 export function createInMemoryScanRun(
   options: InMemoryScanOptions,
 ): InMemoryScanRun {
+  const parent = options.continueFrom ?? null;
+  if (parent !== null && inMemoryScanContinuationRefusal(parent) !== null) {
+    throw new Error("The scan to continue is not continuable.");
+  }
   const pages: PageState[] = [];
   const rows: InMemoryScanRow[] = [];
   const personKeys = new Set<string>();
   const requirementPassCounts = new Map<string, number>();
   let claimToken = randomUUID();
-  let cursor: string | null = null;
+  let cursor: string | null = parent?.cursor ?? null;
+  let cursorState: CursorState | null = parent?.cursorState ?? null;
+  for (const entry of parent?.rows ?? []) {
+    personKeys.add(personKey(entry.row));
+    rows.push(
+      Object.freeze({
+        carriedFromId: entry.id,
+        id: randomUUID(),
+        pageOrdinal: 0,
+        row: Object.freeze({
+          ...entry.row,
+          providerRank: entry.row.providerRank + carriedProviderRankOffset,
+        }),
+      }),
+    );
+  }
+  const carriedCount = rows.length;
   let companyCreditsUsedMilli = 0;
   let completed = false;
   let failed = false;
@@ -197,7 +283,13 @@ export function createInMemoryScanRun(
       }
 
       let computedStop: SourcingScanStopReason | null = null;
-      if (totals().matchCount >= options.requestedMatchCount) {
+      // The run's Match count is null until its first page settles, so a
+      // continuation always issues at least one page of its own, even when
+      // the rows it carried already meet the target.
+      if (
+        pages.some((page) => page.status === "persisted") &&
+        totals().matchCount >= options.requestedMatchCount
+      ) {
         computedStop = "target_reached";
       }
       if (computedStop === null && maxOrdinal > 0) {
@@ -239,6 +331,15 @@ export function createInMemoryScanRun(
       currentPage = page;
       return pageClaim(page);
     },
+    continuationSource: () =>
+      Object.freeze({
+        completed,
+        cursor,
+        cursorState,
+        matchCount: totals().matchCount,
+        rows: Object.freeze([...rows]),
+        stopReason,
+      }),
     completeSourcingRun: async (command) => {
       if (
         command.jobId !== options.jobId ||
@@ -303,6 +404,7 @@ export function createInMemoryScanRun(
         persistedCount += 1;
         rows.push(
           Object.freeze({
+            carriedFromId: null,
             id: randomUUID(),
             pageOrdinal: currentPage.ordinal,
             row,
@@ -356,6 +458,7 @@ export function createInMemoryScanRun(
       page.cursorState = command.cursorState;
       page.returnedCount = command.returnedCount;
       cursor = command.cursorOut;
+      cursorState = command.cursorState;
       for (const entry of command.requirementPassCounts ?? []) {
         requirementPassCounts.set(
           entry.id,
@@ -370,6 +473,7 @@ export function createInMemoryScanRun(
     snapshot: () =>
       Object.freeze({
         ...totals(),
+        carriedCount,
         companyCreditsUsedMilli,
         completed,
         failed,

@@ -11,8 +11,10 @@ import type {
 import {
   createInMemoryRescore,
   createInMemoryScanRun,
+  inMemoryScanContinuationRefusal,
   runInMemoryRescore,
   runInMemoryScan,
+  type InMemoryScanContinuationSource,
 } from "./sourcing-canary-scan.js";
 import {
   composeLocalCompanyFacts,
@@ -478,6 +480,270 @@ describe("in-memory scan port", () => {
     assert.deepEqual(outcome, { outcome: "failed" });
     assert.equal(run.snapshot().failed, true);
     assert.equal(run.snapshot().stopReason, "failed");
+  });
+});
+
+function continuable(
+  overrides: Partial<InMemoryScanContinuationSource> = {},
+): InMemoryScanContinuationSource {
+  return {
+    completed: true,
+    cursor: "c1",
+    cursorState: "more_available",
+    matchCount: 3,
+    rows: [],
+    stopReason: "credit_cap",
+    ...overrides,
+  };
+}
+
+describe("in-memory scan continuation eligibility", () => {
+  it("accepts a completed scan that stopped on target, credit or page cap with a live cursor", () => {
+    for (const stopReason of [
+      "target_reached",
+      "credit_cap",
+      "page_cap",
+    ] as const) {
+      assert.equal(
+        inMemoryScanContinuationRefusal(continuable({ stopReason })),
+        null,
+        stopReason,
+      );
+    }
+  });
+
+  it("refuses an unfinished scan, an exhausted or failed pool and a scan with no live cursor", () => {
+    assert.equal(
+      inMemoryScanContinuationRefusal(continuable({ completed: false })),
+      "not_completed",
+    );
+    for (const stopReason of ["pool_exhausted", "failed", null] as const) {
+      assert.equal(
+        inMemoryScanContinuationRefusal(continuable({ stopReason })),
+        "stop_reason",
+        String(stopReason),
+      );
+    }
+    assert.equal(
+      inMemoryScanContinuationRefusal(continuable({ cursor: null })),
+      "no_cursor",
+    );
+    for (const cursorState of [
+      "provider_exhausted",
+      "unreported",
+      null,
+    ] as const) {
+      assert.equal(
+        inMemoryScanContinuationRefusal(continuable({ cursorState })),
+        "no_cursor",
+        String(cursorState),
+      );
+    }
+  });
+
+  it("will not build a continuation of a scan the door would refuse", () => {
+    assert.throws(() =>
+      scanRun({ continueFrom: continuable({ stopReason: "pool_exhausted" }) }),
+    );
+  });
+});
+
+describe("in-memory scan continuation", () => {
+  // Two 2,000-milli pages leave 1,000 of a 5,000 cap, below one more price:
+  // a scan stopped on `credit_cap` with the provider still offering pages.
+  async function stoppedParent() {
+    const parent = scanRun({
+      creditCapMilli: 5_000,
+      requestedMatchCount: 500,
+    });
+    const outcome = await runInMemoryScan(
+      parent,
+      pagedSearch([
+        {
+          creditsUsedMilli: 2_000,
+          cursorState: "more_available",
+          nextCursor: "c1",
+          people: ["a", "b", "c"],
+        },
+        {
+          creditsUsedMilli: 2_000,
+          cursorState: "more_available",
+          nextCursor: "c2",
+          people: ["d", "e", "f"],
+        },
+      ]),
+      undefined,
+      clock,
+      "job-1",
+    );
+    assert.deepEqual(outcome, {
+      outcome: "completed",
+      stopReason: "credit_cap",
+    });
+    return parent;
+  }
+
+  it("exposes the stored cursor, its state and the persisted rows to continue from", async () => {
+    const source = (await stoppedParent()).continuationSource();
+    assert.equal(source.completed, true);
+    assert.equal(source.cursor, "c2");
+    assert.equal(source.cursorState, "more_available");
+    assert.equal(source.stopReason, "credit_cap");
+    assert.equal(source.matchCount, 6);
+    assert.equal(source.rows.length, 6);
+    assert.equal(inMemoryScanContinuationRefusal(source), null);
+  });
+
+  it("resumes from the parent's cursor with a fresh page and credit budget, carrying its rows", async () => {
+    const parent = await stoppedParent();
+    const parentRows = parent.persistedRows();
+    const child = scanRun({
+      continueFrom: parent.continuationSource(),
+      creditCapMilli: 5_000,
+      jobId: "job-2",
+      requestedMatchCount: 500,
+      runId: "run-2",
+    });
+    const search = pagedSearch([
+      {
+        creditsUsedMilli: 2_000,
+        cursorState: "more_available",
+        nextCursor: "c3",
+        // `c` was scanned by the parent, `g` and `h` are new.
+        people: ["g", "h", "c"],
+      },
+      {
+        creditsUsedMilli: 2_000,
+        cursorState: "more_available",
+        nextCursor: "c4",
+        people: ["i", "j", "k"],
+      },
+      {
+        creditsUsedMilli: 2_000,
+        cursorState: "more_available",
+        nextCursor: "c5",
+        people: ["l", "m", "n"],
+      },
+    ]);
+    const outcome = await runInMemoryScan(
+      child,
+      search,
+      undefined,
+      clock,
+      "job-2",
+    );
+    // The parent stopped at two pages on its own 5,000 cap; the child gets
+    // that budget afresh, so it too stops on the credit cap after two pages.
+    assert.deepEqual(outcome, {
+      outcome: "completed",
+      stopReason: "credit_cap",
+    });
+    assert.equal(search.requests.length, 2);
+    assert.equal(search.requests[0]?.cursor, "c2");
+    assert.equal(search.requests[1]?.cursor, "c3");
+
+    const snapshot = child.snapshot();
+    // Its own pages, scans and spend only: the parent's are never counted again.
+    assert.equal(snapshot.pageCount, 2);
+    assert.equal(snapshot.scannedCount, 6);
+    assert.equal(snapshot.peopleCreditsUsedMilli, 4_000);
+    assert.equal(snapshot.carriedCount, 6);
+    // Band counts cover the lineage: six carried plus five new people (the
+    // repeated `c` is skipped, as any person already in the run is).
+    assert.equal(snapshot.matchCount, 11);
+
+    const rows = child.persistedRows();
+    assert.equal(rows.length, 11);
+    const carried = rows.filter((entry) => entry.carriedFromId !== null);
+    assert.deepEqual(
+      carried.map((entry) => entry.carriedFromId),
+      parentRows.map((entry) => entry.id),
+    );
+    for (const entry of carried) {
+      assert.equal(entry.pageOrdinal, 0);
+      assert(entry.row.providerRank >= 1_000_000);
+      assert(!parentRows.some((parentRow) => parentRow.id === entry.id));
+    }
+    assert(
+      rows
+        .filter((entry) => entry.carriedFromId === null)
+        .every((entry) => entry.pageOrdinal >= 1),
+    );
+  });
+
+  it("issues at least one page of its own even when the carried rows already meet the target", async () => {
+    const parent = await stoppedParent();
+    const child = scanRun({
+      continueFrom: parent.continuationSource(),
+      creditCapMilli: 5_000,
+      jobId: "job-2",
+      requestedMatchCount: 5,
+      runId: "run-2",
+    });
+    const search = pagedSearch([
+      {
+        creditsUsedMilli: 2_000,
+        cursorState: "more_available",
+        nextCursor: "c3",
+        people: ["g", "h", "i"],
+      },
+      {
+        creditsUsedMilli: 2_000,
+        cursorState: "more_available",
+        nextCursor: "c4",
+        people: ["j", "k", "l"],
+      },
+    ]);
+    const outcome = await runInMemoryScan(
+      child,
+      search,
+      undefined,
+      clock,
+      "job-2",
+    );
+    // Six carried Matches already exceed five, but the run's Match count is
+    // null until its first page settles: one page, then the target stops it.
+    assert.deepEqual(outcome, {
+      outcome: "completed",
+      stopReason: "target_reached",
+    });
+    assert.equal(search.requests.length, 1);
+    assert.equal(child.snapshot().matchCount, 9);
+  });
+
+  it("can itself be continued from the cursor it stored", async () => {
+    const parent = await stoppedParent();
+    const child = scanRun({
+      continueFrom: parent.continuationSource(),
+      creditCapMilli: 5_000,
+      jobId: "job-2",
+      requestedMatchCount: 500,
+      runId: "run-2",
+    });
+    await runInMemoryScan(
+      child,
+      pagedSearch([
+        {
+          creditsUsedMilli: 2_000,
+          cursorState: "more_available",
+          nextCursor: "c3",
+          people: ["g", "h", "i"],
+        },
+        {
+          creditsUsedMilli: 2_000,
+          cursorState: "provider_exhausted",
+          nextCursor: null,
+          people: ["j", "k", "l"],
+        },
+      ]),
+      undefined,
+      clock,
+      "job-2",
+    );
+    const source = child.continuationSource();
+    assert.equal(source.stopReason, "pool_exhausted");
+    assert.equal(source.cursor, null);
+    assert.equal(inMemoryScanContinuationRefusal(source), "stop_reason");
   });
 });
 
