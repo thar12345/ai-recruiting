@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, constants, lstat, open } from "node:fs/promises";
+import {
+  access,
+  constants,
+  lstat,
+  mkdir,
+  open,
+  realpath,
+} from "node:fs/promises";
 import path from "node:path";
 
 import { Client, type QueryResultRow } from "pg";
@@ -142,6 +149,50 @@ const maximumSourcingCanaryAttemptNumber = 99;
 export const sourcingCanaryContinuationFormat =
   "local-sourcing-canary-continuation-v1";
 export const sourcingCanaryAttemptFormat = "local-sourcing-canary-attempt-v1";
+export const sourcingCanaryRehearsalFormat =
+  "local-sourcing-canary-rehearsal-v1";
+
+const docsDirectory = path.join(localSupabaseIdentity.workdir, "docs");
+
+function isInside(directory: string, candidate: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return (
+    relative === "" ||
+    (!relative.startsWith("..") && !path.isAbsolute(relative))
+  );
+}
+
+/**
+ * The file a rehearsal writes its report to, or null when the operator's
+ * `--out` is not acceptable: it must name a `.json` file, and it may not sit
+ * inside the repository's `docs/` directory, where the evidence files live.
+ * A rehearsal is never evidence, so it can never be allowed to overwrite one
+ * or to pass for one; the resolved directory is checked again once it exists
+ * (`prepareSourcingCanaryRehearsalOutput`), so a symlink cannot smuggle it in.
+ */
+export function resolveSourcingCanaryRehearsalOutput(
+  out: string,
+): string | null {
+  if (out === "" || out.includes("\0") || !out.endsWith(".json")) return null;
+  const resolved = path.resolve(localSupabaseIdentity.workdir, out);
+  return isInside(docsDirectory, resolved) ? null : resolved;
+}
+
+/** Creates the report's directory and re-checks, on real paths, that it is
+ * still outside `docs/`. Throws when it is not. */
+export async function prepareSourcingCanaryRehearsalOutput(
+  resolvedOut: string,
+): Promise<void> {
+  const directory = path.dirname(resolvedOut);
+  await mkdir(directory, { recursive: true });
+  const [realDirectory, realDocs] = await Promise.all([
+    realpath(directory),
+    realpath(docsDirectory).catch(() => docsDirectory),
+  ]);
+  if (isInside(realDocs, realDirectory)) {
+    throw new Error("A canary rehearsal may not write inside docs/.");
+  }
+}
 
 /** The attempt number an operator typed, or null when it is not a plain
  * integer from the first attempt-chain number up to the ceiling. */
@@ -346,6 +397,9 @@ export function sourcingCanaryOwnEvidencePath(
   phase: SourcingCanaryPhase,
   attempt: SourcingCanaryAttemptTarget | undefined,
 ): string {
+  if (phase === "rehearsal") {
+    throw new Error("A rehearsal writes to its own --out path, not evidence.");
+  }
   if (phase === "attempt") {
     if (attempt === undefined) {
       throw new Error("An attempt phase needs its attempt target.");
@@ -361,7 +415,7 @@ async function sourcingCanaryPredecessorVerified(
   phase: SourcingCanaryPhase,
   attempt: SourcingCanaryAttemptTarget | undefined,
 ): Promise<boolean> {
-  if (phase === "initial") return true;
+  if (phase === "initial" || phase === "rehearsal") return true;
   if (phase === "continuation") {
     return failedPredecessorEvidenceVerified(
       localSourcingCanaryEvidencePath,
@@ -417,6 +471,10 @@ export async function collectSourcingCanaryPreflight(
       cwd: localSupabaseIdentity.workdir,
       encoding: "utf8",
     }).trim();
+    // A rehearsal runs on whatever commit HEAD is, so long as the tracked
+    // tree matches it; every other phase runs only the operator's exact,
+    // reviewed commit.
+    const reviewedCommit = phase === "rehearsal" ? commit : expectedCommit;
     client = new Client({
       connectionString: resolveLocalDatabaseConnectionUrl(),
       connectionTimeoutMillis: 1_000,
@@ -463,16 +521,18 @@ export async function collectSourcingCanaryPreflight(
       "state" in topology &&
       topology.state === "ready" &&
       consumersStopped &&
-      trackedCodeMatches(expectedCommit);
+      trackedCodeMatches(reviewedCommit);
 
     const [priorExecutionFound, predecessorVerified] = await Promise.all([
-      priorEvidence(sourcingCanaryOwnEvidencePath(phase, attempt)),
+      phase === "rehearsal"
+        ? false
+        : priorEvidence(sourcingCanaryOwnEvidencePath(phase, attempt)),
       sourcingCanaryPredecessorVerified(phase, attempt),
     ]);
 
     const safeForCredential =
       targetVerified &&
-      commit === expectedCommit &&
+      commit === reviewedCommit &&
       backlogCount === 0 &&
       promptsVerified &&
       predecessorVerified &&
@@ -511,7 +571,7 @@ export async function collectSourcingCanaryPreflight(
     return {
       backlogCount,
       commit,
-      commitMatches: commit === expectedCommit,
+      commitMatches: commit === reviewedCommit,
       ...(context === undefined ? {} : { context }),
       crustCredentialVerified: crustApiKey !== undefined,
       openAiCredentialVerified: openAiApiKey !== undefined,

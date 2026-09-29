@@ -940,3 +940,215 @@ it("attempt evidence and output carry none of the synthetic inputs, even for a f
     }
   }
 });
+
+const rehearsalArguments = (
+  cases = "nyc_sdr_scan",
+  out = ".canary-rehearsal/nyc.json",
+) => [
+  "rehearse",
+  "--cases",
+  cases,
+  "--out",
+  out,
+  "workspace-owner",
+  "workflows-openai-project",
+];
+
+it("rejects a rehearsal with the wrong shape, unknown cases or an out path inside docs", async (context) => {
+  context.mock.method(console, "error", () => undefined);
+  const bad: readonly (readonly string[])[] = [
+    ["rehearse"],
+    ["rehearse", "--cases", "simple_turn"],
+    rehearsalArguments().slice(0, 6),
+    [...rehearsalArguments(), "extra"],
+    // The flags in the wrong order or the wrong names.
+    [
+      "rehearse",
+      "--out",
+      ".canary-rehearsal/x.json",
+      "--cases",
+      "simple_turn",
+      "workspace-owner",
+      "workflows-openai-project",
+    ],
+    [
+      "rehearse",
+      "--cases",
+      "simple_turn",
+      "--to",
+      ".canary-rehearsal/x.json",
+      "workspace-owner",
+      "workflows-openai-project",
+    ],
+    // The case list: unknown, empty items, repeats.
+    rehearsalArguments("nope"),
+    rehearsalArguments("simple_turn,nope"),
+    rehearsalArguments(""),
+    rehearsalArguments("simple_turn,,vague_resolve"),
+    rehearsalArguments("simple_turn,simple_turn"),
+    // The report path: inside docs/, not a .json file, empty.
+    rehearsalArguments("simple_turn", "docs/rehearsal.json"),
+    rehearsalArguments("simple_turn", "docs/nested/rehearsal.json"),
+    rehearsalArguments("simple_turn", "./docs/../docs/rehearsal.json"),
+    rehearsalArguments("simple_turn", "docs"),
+    rehearsalArguments("simple_turn", ".canary-rehearsal/x.txt"),
+    rehearsalArguments("simple_turn", ""),
+  ];
+  for (const arguments_ of bad) {
+    assert.equal(
+      await runSourcingCanaryCli(arguments_, refusingDependencies),
+      2,
+      arguments_.join(" "),
+    );
+  }
+});
+
+it("rejects the other modes' labels and arity under rehearse", async (context) => {
+  context.mock.method(console, "error", () => undefined);
+  for (const arguments_ of [
+    [
+      "rehearse",
+      "--confirm-reviewed-f14",
+      commit,
+      "workspace-owner",
+      "workflows-openai-project",
+    ],
+    [
+      "execute",
+      "--cases",
+      "simple_turn",
+      "--out",
+      ".canary-rehearsal/x.json",
+      "workspace-owner",
+      "workflows-openai-project",
+    ],
+  ]) {
+    assert.equal(
+      await runSourcingCanaryCli(arguments_, refusingDependencies),
+      2,
+    );
+  }
+});
+
+it("rehearse runs only the named cases and their dependencies, with no commit or predecessor", async (context) => {
+  context.mock.method(console, "log", () => undefined);
+  const caseIds: SourcingCanaryCaseId[] = [];
+  const exitCode = await runSourcingCanaryCli(
+    rehearsalArguments("nyc_sdr_scan"),
+    {
+      createInvoker: async () => async (caseId) => {
+        caseIds.push(caseId);
+        return passingInvocation(caseId);
+      },
+      now: () => new Date(0),
+      // Any clean commit, no predecessor, an earlier execution on record.
+      preflight: async () =>
+        readyPreflight({
+          commit: "e".repeat(40),
+          predecessorVerified: false,
+          priorExecution: true,
+        }),
+      record: async () => undefined,
+    },
+  );
+  assert.equal(exitCode, 0);
+  assert.deepEqual(caseIds, ["nyc_sdr_turn", "nyc_sdr_scan"]);
+});
+
+it("rehearse takes its authorization words after its flags", async (context) => {
+  const printed: string[] = [];
+  context.mock.method(console, "log", (line: string) => {
+    printed.push(line);
+  });
+  const exitCode = await runSourcingCanaryCli(
+    [
+      "rehearse",
+      "--cases",
+      "simple_turn",
+      "--out",
+      ".canary-rehearsal/x.json",
+      "someone-else",
+      "workflows-openai-project",
+    ],
+    {
+      createInvoker: async () => {
+        throw new Error("unreachable");
+      },
+      now: () => new Date(0),
+      preflight: async () => {
+        throw new Error("unreachable");
+      },
+      record: async () => undefined,
+    },
+  );
+  assert.equal(exitCode, 1);
+  assert.deepEqual(JSON.parse(printed[0]!).blockers, ["authorization_missing"]);
+});
+
+it("rehearse still blocks on every non-commit preflight check", async (context) => {
+  context.mock.method(console, "log", () => undefined);
+  for (const preflight of [
+    readyPreflight({ targetVerified: false }),
+    readyPreflight({ backlogCount: 2 }),
+    readyPreflight({ promptsVerified: false }),
+    readyPreflight({ openAiCredentialVerified: false }),
+    readyPreflight({ crustCredentialVerified: false }),
+  ]) {
+    let invoked = 0;
+    const exitCode = await runSourcingCanaryCli(
+      rehearsalArguments("simple_turn"),
+      {
+        createInvoker: async () => {
+          invoked += 1;
+          return async () => passingInvocation("simple_turn");
+        },
+        now: () => new Date(0),
+        preflight: async () => preflight,
+        record: async () => undefined,
+      },
+    );
+    assert.equal(exitCode, 1);
+    assert.equal(invoked, 0);
+  }
+});
+
+it("a rehearsal report names its own format and scope and is never the reviewed evidence format", async (context) => {
+  context.mock.method(console, "log", () => undefined);
+  const recorded: string[] = [];
+  await runSourcingCanaryCli(rehearsalArguments("nyc_sdr_judgement"), {
+    createInvoker: async () => async (caseId) => passingInvocation(caseId),
+    now: () => new Date(0),
+    preflight: async () => readyPreflight(),
+    record: async (report) => {
+      const resolved = sourcingCanaryCases.filter((item) =>
+        ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_judgement"].includes(item.id),
+      );
+      recorded.push(
+        evidenceContents(report, undefined, "rehearsal", undefined, {
+          cases: resolved,
+          requested: ["nyc_sdr_judgement"],
+        }),
+      );
+    },
+  });
+  const last = JSON.parse(recorded.at(-1)!);
+  assert.equal(last.formatVersion, "local-sourcing-canary-rehearsal-v1");
+  assert.deepEqual(last.rehearsal, {
+    ran: ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_judgement"],
+    requested: ["nyc_sdr_judgement"],
+  });
+  assert.deepEqual(
+    last.cohort.map((item: { id: string }) => item.id),
+    ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_judgement"],
+  );
+  assert.equal(last.predecessorEvidence, undefined);
+  assert.equal(last.cases.length, 3);
+  assert.equal(last.reservation.crustCreditsCap, 150);
+  assert(
+    last.reservation.crustCreditsWorstCase <
+      sourcingCanaryReservation.crustCreditsWorstCase,
+  );
+  assert.throws(() =>
+    evidenceContents(JSON.parse("{}"), undefined, "rehearsal"),
+  );
+});

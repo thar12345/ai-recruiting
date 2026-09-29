@@ -126,4 +126,67 @@ describe("canary answer policy", () => {
       "Should high-growth be measured today or while they were there?: While they worked there\nWhat does promoted once mean?: At least once",
     );
   });
+
+  it('answers the growth window "today" for the NYC request, and only that answer changes', () => {
+    const bundle = [growth, tenure, promoted, bayArea, based];
+    const today = answerSourcingChatQuestions(bundle, "today");
+    assert.deepEqual(
+      today.answers.map((answer) => [answer.questionId, answer.label]),
+      [
+        ["growth-window", "As of today"],
+        ["tenure-cap", "4 years"],
+        ["promotions", "At least once"],
+        ["sf-radius", "Bay Area"],
+        ["based", "The candidates themselves"],
+      ],
+    );
+    assert.equal(today.defaultedCount, 0);
+    const whileThere = answerSourcingChatQuestions(bundle, "while_there");
+    assert.deepEqual(
+      whileThere.answers.map((answer) => answer.label).slice(1),
+      today.answers.map((answer) => answer.label).slice(1),
+    );
+    assert.equal(whileThere.answers[0]?.label, "While they worked there");
+  });
+
+  it("defaults to while there when no window is named", () => {
+    assert.deepEqual(
+      answerSourcingChatQuestions([growth]),
+      answerSourcingChatQuestions([growth], "while_there"),
+    );
+  });
+
+  it("recognizes the other ways a growth-today option is worded", () => {
+    for (const label of [
+      "Today's growth figure",
+      "Growth right now",
+      "Currently growing",
+      "As of today",
+    ]) {
+      const wording = question("growth", "How should growth be measured?", [
+        "While they worked there",
+        label,
+      ]);
+      assert.equal(
+        answerSourcingChatQuestions([wording], "today").answers[0]?.label,
+        label,
+        label,
+      );
+    }
+  });
+
+  it("defaults a growth question with no today option when today is asked for", () => {
+    const only = question(
+      "growth-only",
+      "How should growth be measured?",
+      ["While they worked there", "During their tenure"],
+      1,
+    );
+    const { answers, defaultedCount } = answerSourcingChatQuestions(
+      [only],
+      "today",
+    );
+    assert.equal(answers[0]?.label, "During their tenure");
+    assert.equal(defaultedCount, 1);
+  });
 });

@@ -8,8 +8,12 @@ import type {
  * clarifying questions with. It stands in for the recruiter the reference
  * requests (`docs/plans/smart-sourcing-search.md` section 10) assume: the
  * SDR and engineer searches are about candidates who are based there, SF
- * means the Bay Area, growth is measured while the person was there, "too
- * long" is four years and "promoted once" means at least once.
+ * means the Bay Area, "too long" is four years and "promoted once" means at
+ * least once. Growth timing is the one answer that differs per reference
+ * request: the SF engineers request is answered "while there", the NYC SDR
+ * request "today", because "today" reproduces the reference method of plan
+ * section 5.3 (one snapshot per company, no history), which is what the NYC
+ * acceptance criterion of at least twenty Matches was measured against.
  *
  * Keyword rules, not a model: the same questions always get the same
  * answers, so a rerun differs only in what the agent asked. A question no
@@ -23,13 +27,31 @@ interface AnswerRule {
   readonly prompt: RegExp;
 }
 
-// Ordered: the specific career-shape questions first, then place.
-const answerRules: readonly AnswerRule[] = Object.freeze([
+/** When a growth question is answered by the policy: measured across the
+ * person's own time at the company, or as of today. */
+export type SourcingCanaryGrowthWindow = "today" | "while_there";
+
+const growthWindowLabels: Readonly<Record<SourcingCanaryGrowthWindow, RegExp>> =
   Object.freeze({
-    label:
+    today: /\btoday\b|\bnow\b|as of|current(ly)?\b|present/iu,
+    while_there:
       /while (they|there|he|she)|when they|during (their|the)|at the time/iu,
-    prompt: /grow|high-growth/iu,
-  }),
+  });
+
+// Ordered: the specific career-shape questions first, then place.
+function answerRulesFor(
+  growthWindow: SourcingCanaryGrowthWindow,
+): readonly AnswerRule[] {
+  return Object.freeze([
+    Object.freeze({
+      label: growthWindowLabels[growthWindow],
+      prompt: /grow|high-growth/iu,
+    }),
+    ...fixedAnswerRules,
+  ]);
+}
+
+const fixedAnswerRules: readonly AnswerRule[] = Object.freeze([
   Object.freeze({
     label: /at least once|at least one|once or more|one or more/iu,
     prompt: /promot/iu,
@@ -57,7 +79,9 @@ export interface CanaryAnswerResult {
 
 export function answerSourcingChatQuestions(
   questions: readonly SourcingChatQuestion[],
+  growthWindow: SourcingCanaryGrowthWindow = "while_there",
 ): CanaryAnswerResult {
+  const answerRules = answerRulesFor(growthWindow);
   let defaultedCount = 0;
   const answers = questions.map((question) => {
     let chosen: SourcingChatQuestion["options"][number] | undefined;

@@ -38,12 +38,15 @@ import { writeCanaryEvidenceFile } from "./ai-account-canary.js";
 import {
   answerSourcingChatQuestions,
   composeAnsweredMessage,
+  type SourcingCanaryGrowthWindow,
 } from "./sourcing-canary-answers.js";
 import {
   createSourcingCanaryCreditLedger,
   emptySourcingCanaryObservations,
   noSourcingCanaryFailureDetail,
+  resolveSourcingCanaryRehearsalCases,
   runSourcingCanary,
+  sourcingCanaryCaseIds,
   sourcingCanaryCases,
   sourcingCanaryRunSearchWorstCaseCredits,
   sourcingCanaryScanCreditCap,
@@ -77,11 +80,14 @@ import {
   localSourcingCanaryPredecessorEvidenceRepoPath,
   localSourcingCanaryPredecessorEvidenceSha256,
   parseSourcingCanaryAttemptNumber,
+  prepareSourcingCanaryRehearsalOutput,
+  resolveSourcingCanaryRehearsalOutput,
   sourcingCanaryAttemptFormat,
   sourcingCanaryAttemptTarget,
   sourcingCanaryContinuationFormat,
   sourcingCanaryOwnEvidencePath,
   sourcingCanaryPromptPins,
+  sourcingCanaryRehearsalFormat,
   type SourcingCanaryAttemptTarget,
   type SourcingCanaryContext,
   type SourcingCanaryPromptRow,
@@ -285,10 +291,34 @@ async function executeTurn(
   });
 }
 
+/**
+ * What every turn case records about its own answer, whichever case it is:
+ * the kind of spec it saved (`none` for a question or a failure), how many
+ * questions it asked, whether a saved checklist names an employer definition,
+ * and whether the adapter spent its repair round. Counts and closed labels
+ * only.
+ */
+function turnObservations(
+  execution: TurnExecution,
+  extra: Partial<SourcingCanaryObservations> = {},
+): SourcingCanaryObservations {
+  const completion = execution.completion;
+  const spec = savedChecklistSpec(completion);
+  return Object.freeze({
+    ...emptySourcingCanaryObservations(),
+    definitionRequirement:
+      spec === undefined ? null : hasDefinitionRequirement(spec),
+    questionCount: completion?.questions?.length ?? null,
+    repairRoundUsed: execution.repairRoundUsed,
+    specKind: specKindOf(completion) ?? "none",
+    ...extra,
+  });
+}
+
 function turnInvocation(
   context: SourcingCanaryContext,
   execution: TurnExecution,
-  observations: SourcingCanaryObservations = emptySourcingCanaryObservations(),
+  observations: SourcingCanaryObservations = turnObservations(execution),
 ): SourcingCanaryInvocation {
   return Object.freeze({
     crustCreditsUsed: execution.crustCreditsUsedMilli / 1000,
@@ -718,7 +748,11 @@ async function invokeRunCase(
     errorCategory,
     matchCount: scoredCount,
     model: context.profileJudgementPrompt.model,
-    observations: emptySourcingCanaryObservations(),
+    observations: Object.freeze({
+      ...emptySourcingCanaryObservations(),
+      judgedCount: scoredCount,
+      survivorCount: rows.length,
+    }),
     perRoundModelMs: Object.freeze(perRoundModelMs),
     perToolMs: Object.freeze([]),
     schemaAccepted: errorCategory === null && scoredCount === rows.length,
@@ -744,6 +778,9 @@ async function invokeRunCase(
 type ChainName = "nyc" | "sf";
 
 interface ChainState {
+  /** How the answer policy settles a growth-timing question for this
+   * reference request. */
+  readonly growthWindow: SourcingCanaryGrowthWindow;
   /** The company-facts cache, shared so a scan reuses what a turn's estimate
    * already fetched, exactly as the product's PostgreSQL cache is. */
   store: InMemoryCompanyFactsStore | undefined;
@@ -760,9 +797,10 @@ interface ChainState {
   spec: SourcingChecklistSpec | undefined;
 }
 
-function newChain(): ChainState {
+function newChain(growthWindow: SourcingCanaryGrowthWindow): ChainState {
   return {
     bundle: undefined,
+    growthWindow,
     scan: undefined,
     spec: undefined,
     store: undefined,
@@ -867,11 +905,7 @@ async function invokeQuestionsTurnCase(
       questions,
     });
   }
-  return turnInvocation(context, execution, {
-    ...emptySourcingCanaryObservations(),
-    questionCount: questions?.length ?? null,
-    specKind: specKindOf(completion),
-  });
+  return turnInvocation(context, execution);
 }
 
 /** The follow-up turn that answers a question bundle: the deterministic
@@ -880,12 +914,14 @@ async function invokeQuestionsTurnCase(
  * would carry it. */
 function answeredConversation(
   bundle: NonNullable<ChainState["bundle"]>,
+  growthWindow: SourcingCanaryGrowthWindow,
 ): Readonly<{
   conversation: TurnConversation;
   defaultedCount: number;
 }> {
   const { answers, defaultedCount } = answerSourcingChatQuestions(
     bundle.questions,
+    growthWindow,
   );
   return Object.freeze({
     conversation: Object.freeze({
@@ -912,7 +948,10 @@ async function invokeAnsweredTurnCase(
   caseId: SourcingCanaryCaseId,
 ): Promise<SourcingCanaryInvocation> {
   if (chain.bundle === undefined) return missingStateInvocation();
-  const { conversation, defaultedCount } = answeredConversation(chain.bundle);
+  const { conversation, defaultedCount } = answeredConversation(
+    chain.bundle,
+    chain.growthWindow,
+  );
   const ledger = createSourcingCanaryCreditLedger(
     planOf(caseId).crustCreditLimit,
   );
@@ -927,14 +966,14 @@ async function invokeAnsweredTurnCase(
   );
   const spec = savedChecklistSpec(execution.completion);
   chain.spec = spec;
-  return turnInvocation(context, execution, {
-    ...emptySourcingCanaryObservations(),
-    defaultedQuestionCount: defaultedCount,
-    definitionRequirement:
-      spec === undefined ? null : hasDefinitionRequirement(spec),
-    questionCount: chain.bundle.questions.length,
-    specKind: specKindOf(execution.completion),
-  });
+  return turnInvocation(
+    context,
+    execution,
+    turnObservations(execution, {
+      defaultedQuestionCount: defaultedCount,
+      questionCount: chain.bundle.questions.length,
+    }),
+  );
 }
 
 /** The NYC request: one turn, and when the agent answers with a bundle
@@ -973,7 +1012,7 @@ async function invokeNycTurnCase(
       questions: firstCompletion.questions,
     });
     questionCount = bundle.questions.length;
-    const answered = answeredConversation(bundle);
+    const answered = answeredConversation(bundle, chain.growthWindow);
     defaultedCount = answered.defaultedCount;
     execution = mergeExecutions(
       execution,
@@ -989,14 +1028,14 @@ async function invokeNycTurnCase(
   }
   const spec = savedChecklistSpec(execution.completion);
   chain.spec = spec;
-  return turnInvocation(context, execution, {
-    ...emptySourcingCanaryObservations(),
-    defaultedQuestionCount: questionCount === 0 ? null : defaultedCount,
-    definitionRequirement:
-      spec === undefined ? null : hasDefinitionRequirement(spec),
-    questionCount: questionCount === 0 ? null : questionCount,
-    specKind: specKindOf(execution.completion),
-  });
+  return turnInvocation(
+    context,
+    execution,
+    turnObservations(execution, {
+      defaultedQuestionCount: questionCount === 0 ? null : defaultedCount,
+      questionCount: questionCount === 0 ? null : questionCount,
+    }),
+  );
 }
 
 /** Reserves each page's worst case before the paid call and returns the
@@ -1341,7 +1380,9 @@ async function invokeNycJudgementCase(
     observations: Object.freeze({
       ...emptySourcingCanaryObservations(),
       bandHistogram: Object.freeze(bandHistogram),
+      judgedCount: scoredCount,
       scannedCount: scan.rows.length,
+      survivorCount: survivors.length,
     }),
     perRoundModelMs: Object.freeze(perRoundModelMs),
     perToolMs: Object.freeze([]),
@@ -1464,9 +1505,11 @@ export function createInvoker(
 ): (caseId: SourcingCanaryCaseId) => Promise<SourcingCanaryInvocation> {
   // The in-memory state the dependent cases share, one chain per reference
   // request. It lives only as long as this invoker, i.e. one execute run.
+  // The NYC request is answered "today" to reproduce the reference method
+  // (plan section 5.3); the SF request "while there".
   const chains: Record<ChainName, ChainState> = {
-    nyc: newChain(),
-    sf: newChain(),
+    nyc: newChain("today"),
+    sf: newChain("while_there"),
   };
   return async (caseId) => {
     switch (caseId) {
@@ -1539,14 +1582,25 @@ export function sourcingCanarySyntheticInputs(): readonly string[] {
 // CLI
 // ---------------------------------------------------------------------------
 
+/** What a rehearsal report additionally carries: the cases the operator
+ * asked for and the cases that therefore ran. */
+export interface SourcingCanaryRehearsalScope {
+  readonly cases: readonly SourcingCanaryCasePlan[];
+  readonly requested: readonly SourcingCanaryCaseId[];
+}
+
 export function evidenceContents(
   report: SourcingCanaryReport,
   context: SourcingCanaryContext | undefined,
   phase: SourcingCanaryPhase = "initial",
   attempt?: SourcingCanaryAttemptTarget,
+  rehearsal?: SourcingCanaryRehearsalScope,
 ): string {
   if (phase === "attempt" && attempt === undefined) {
     throw new Error("Attempt evidence needs its attempt target.");
+  }
+  if (phase === "rehearsal" && rehearsal === undefined) {
+    throw new Error("A rehearsal report needs its scope.");
   }
   return `${JSON.stringify(
     {
@@ -1554,13 +1608,23 @@ export function evidenceContents(
       ...(phase === "attempt" && attempt !== undefined
         ? { attempt: attempt.attempt }
         : {}),
-      cohort: sourcingCanaryCases,
+      ...(phase === "rehearsal" && rehearsal !== undefined
+        ? {
+            rehearsal: {
+              ran: rehearsal.cases.map((item) => item.id),
+              requested: rehearsal.requested,
+            },
+          }
+        : {}),
+      cohort: rehearsal?.cases ?? sourcingCanaryCases,
       formatVersion:
-        phase === "attempt"
-          ? sourcingCanaryAttemptFormat
-          : phase === "continuation"
-            ? sourcingCanaryContinuationFormat
-            : "local-sourcing-canary-v1",
+        phase === "rehearsal"
+          ? sourcingCanaryRehearsalFormat
+          : phase === "attempt"
+            ? sourcingCanaryAttemptFormat
+            : phase === "continuation"
+              ? sourcingCanaryContinuationFormat
+              : "local-sourcing-canary-v1",
       ...(phase === "continuation"
         ? {
             predecessorEvidence: {
@@ -1589,6 +1653,10 @@ function systemDependencies(
   expectedCommit: string,
   phase: SourcingCanaryPhase,
   attempt?: SourcingCanaryAttemptTarget,
+  rehearsal?: Readonly<{
+    out: string;
+    scope: SourcingCanaryRehearsalScope;
+  }>,
 ): SourcingCanaryDependencies {
   let approvedContext: SourcingCanaryContext | undefined;
   return Object.freeze({
@@ -1608,17 +1676,45 @@ function systemDependencies(
       approvedContext = result.context;
       return result;
     },
-    record: async (report: SourcingCanaryReport, initial: boolean) =>
-      writeCanaryEvidenceFile(
+    record: async (report: SourcingCanaryReport, initial: boolean) => {
+      if (phase === "rehearsal" && rehearsal !== undefined) {
+        // A rehearsal has no one-shot guard: every write replaces the last,
+        // so a report is always the latest state of the latest rehearsal.
+        await prepareSourcingCanaryRehearsalOutput(rehearsal.out);
+        await writeCanaryEvidenceFile(
+          rehearsal.out,
+          evidenceContents(
+            report,
+            approvedContext,
+            phase,
+            undefined,
+            rehearsal.scope,
+          ),
+          false,
+        );
+        return;
+      }
+      await writeCanaryEvidenceFile(
         sourcingCanaryOwnEvidencePath(phase, attempt),
         evidenceContents(report, approvedContext, phase, attempt),
         initial,
-      ),
+      );
+    },
   });
 }
 
 const sourcingCanaryUsage =
-  "Usage: pnpm local:sourcing:canary -- preview | execute --confirm-reviewed-f14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-s7-continuation <commit> workspace-owner workflows-openai-project | attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> <commit> workspace-owner workflows-openai-project";
+  "Usage: pnpm local:sourcing:canary -- preview | execute --confirm-reviewed-f14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-s7-continuation <commit> workspace-owner workflows-openai-project | attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> <commit> workspace-owner workflows-openai-project | rehearse --cases <case-id,case-id,...> --out <path-outside-docs>.json workspace-owner workflows-openai-project";
+
+/** The comma-separated ids an operator typed, or null when the list is empty,
+ * carries an empty item or repeats one. */
+function parseRehearsalCaseIds(value: string): readonly string[] | null {
+  const ids = value.split(",").map((id) => id.trim());
+  if (ids.some((id) => id === "") || new Set(ids).size !== ids.length) {
+    return null;
+  }
+  return Object.freeze(ids);
+}
 
 export async function runSourcingCanaryCli(
   arguments_: readonly string[],
@@ -1628,13 +1724,14 @@ export async function runSourcingCanaryCli(
     arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
   // A zero-argument invocation defaults to `preview` (unlike A14/A15's named
   // phases, this cohort has exactly one always-safe default mode), but an
-  // explicit mode name must otherwise match one of the four forms exactly.
+  // explicit mode name must otherwise match one of the five forms exactly.
   const mode = parsedArguments.length === 0 ? "preview" : parsedArguments[0];
   if (
     (mode !== "preview" &&
       mode !== "execute" &&
       mode !== "continue" &&
-      mode !== "attempt") ||
+      mode !== "attempt" &&
+      mode !== "rehearse") ||
     (mode === "preview" && parsedArguments.length > 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
@@ -1644,7 +1741,11 @@ export async function runSourcingCanaryCli(
         parsedArguments[1] !== "--confirm-reviewed-s7-continuation")) ||
     (mode === "attempt" &&
       (parsedArguments.length !== 7 ||
-        parsedArguments[1] !== "--confirm-reviewed-s7-attempt"))
+        parsedArguments[1] !== "--confirm-reviewed-s7-attempt")) ||
+    (mode === "rehearse" &&
+      (parsedArguments.length !== 7 ||
+        parsedArguments[1] !== "--cases" ||
+        parsedArguments[3] !== "--out"))
   ) {
     console.error(sourcingCanaryUsage);
     return 2;
@@ -1661,17 +1762,63 @@ export async function runSourcingCanaryCli(
     }
     attempt = sourcingCanaryAttemptTarget(attemptNumber, predecessorSha256);
   }
+
+  // A rehearsal runs only the named cases and their dependencies, and writes
+  // its report to a scratch file the operator names, never to `docs/`.
+  let rehearsal:
+    | Readonly<{
+        out: string;
+        scope: SourcingCanaryRehearsalScope;
+      }>
+    | undefined;
+  if (mode === "rehearse") {
+    const requested = parseRehearsalCaseIds(parsedArguments[2] ?? "");
+    const out = resolveSourcingCanaryRehearsalOutput(parsedArguments[4] ?? "");
+    if (requested === null || out === null) {
+      console.error(
+        requested === null
+          ? "A rehearsal needs a non-empty list of distinct case ids."
+          : "A rehearsal's --out must be a .json file outside docs/.",
+      );
+      console.error(sourcingCanaryUsage);
+      return 2;
+    }
+    const resolved = resolveSourcingCanaryRehearsalCases(requested);
+    if ("unknown" in resolved) {
+      console.error(
+        `Unknown case ids: ${resolved.unknown.join(", ")}. Known: ${sourcingCanaryCaseIds.join(", ")}.`,
+      );
+      return 2;
+    }
+    rehearsal = Object.freeze({
+      out,
+      scope: Object.freeze({
+        cases: resolved.cases,
+        requested: Object.freeze(requested as readonly SourcingCanaryCaseId[]),
+      }),
+    });
+  }
+
   const live = mode !== "preview";
   const phase: SourcingCanaryPhase =
     mode === "attempt"
       ? "attempt"
       : mode === "continue"
         ? "continuation"
-        : "initial";
+        : mode === "rehearse"
+          ? "rehearsal"
+          : "initial";
   // An attempt carries its number and the predecessor's hash before the
-  // commit and the two authorization words.
-  const offset = mode === "attempt" ? 2 : 0;
-  const expectedCommit = live ? (parsedArguments[2 + offset] ?? null) : null;
+  // commit and the two authorization words; a rehearsal has no commit, and its
+  // authorization words follow its two flags.
+  const offset = mode === "attempt" || mode === "rehearse" ? 2 : 0;
+  const expectedCommit =
+    mode === "rehearse"
+      ? "HEAD"
+      : live
+        ? (parsedArguments[2 + offset] ?? null)
+        : null;
+  const cases = rehearsal?.scope.cases ?? sourcingCanaryCases;
   const report = await runSourcingCanary(
     live ? "execute" : "preview",
     expectedCommit,
@@ -1679,13 +1826,12 @@ export async function runSourcingCanaryCli(
       operator: parsedArguments[3 + offset] ?? "unconfirmed",
       project: parsedArguments[4 + offset] ?? "unconfirmed",
     }),
-    dependencies ?? systemDependencies(expectedCommit ?? "", phase, attempt),
-    sourcingCanaryCases,
+    dependencies ??
+      systemDependencies(expectedCommit ?? "", phase, attempt, rehearsal),
+    cases,
     phase,
   );
-  console.log(
-    JSON.stringify({ ...report, cohort: sourcingCanaryCases }, null, 2),
-  );
+  console.log(JSON.stringify({ ...report, cohort: cases }, null, 2));
   return report.status === "passed" || report.status === "preview" ? 0 : 1;
 }
 

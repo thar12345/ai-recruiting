@@ -79,6 +79,12 @@ export interface SourcingCanaryAcceptance {
   /** The saved spec has a requirement naming an employer OR a company-class
    * definition. */
   readonly definitionRequirement?: true;
+  /** Every survivor the case staged for the judge came back judged, and there
+   * was at least one. */
+  readonly everySurvivorJudged?: true;
+  /** At most this many Crust credits spent, people search and company facts
+   * together. */
+  readonly maxCrustCredits?: number;
   /** At least this many Matches (a scan) or judged survivors (a judgement
    * pass). */
   readonly minMatchCount?: number;
@@ -89,6 +95,9 @@ export interface SourcingCanaryAcceptance {
   readonly savedSpec?: "checklist";
   /** The scan ended on a named stop reason other than a failure. */
   readonly scanStopped?: true;
+  /** The turn completed: it either saved a spec or asked a question bundle.
+   * A turn that failed, or answered with neither, is not a completed one. */
+  readonly turnCompleted?: true;
   /** Not a single provider call was made. */
   readonly zeroProviderCalls?: true;
 }
@@ -160,10 +169,12 @@ export const sourcingChatTurnSchemaVersion = 5;
 const turnToolCallLimit = 8; // sourcingChatToolMaximumCallsPerTurn
 // Token bounds follow the adapters' own hard maxima rather than an expected
 // figure, because usage is summed across rounds: a turn is at most four tool
-// rounds plus a forced final round, each capped at 6,000 output tokens and
-// replaying every prior round's items as input. A tighter bound would fail a
-// healthy multi-round turn and end the one permitted execution early.
-const turnMaximumRequests = 5;
+// rounds plus a forced final round (5) plus the one bounded repair round the
+// adapter may spend on a final answer the application would reject, each
+// capped at 6,000 output tokens and replaying every prior round's items as
+// input. A tighter bound would fail a healthy multi-round turn and end the one
+// permitted execution early.
+const turnMaximumRequests = 5 + 1;
 const turnInputTokenLimit = turnMaximumRequests * 20_000;
 const turnOutputTokenLimit = turnMaximumRequests * 6_000;
 const turnMaximumWebSearches = 2; // sourcingChatToolMaximumWebSearchesPerTurn
@@ -183,7 +194,11 @@ export const sourcingCanaryFullToolTurnCreditLimit =
 const solModel: PricedOpenAiModel = "gpt-6-sol";
 
 function scanAcceptance(minMatchCount: number): SourcingCanaryAcceptance {
-  return Object.freeze({ minMatchCount, scanStopped: true });
+  return Object.freeze({
+    maxCrustCredits: sourcingCanaryScanCreditCap,
+    minMatchCount,
+    scanStopped: true,
+  });
 }
 
 const rescoreAcceptance: SourcingCanaryAcceptance = Object.freeze({
@@ -193,6 +208,7 @@ const rescoreAcceptance: SourcingCanaryAcceptance = Object.freeze({
 const nycTurnAcceptance: SourcingCanaryAcceptance = Object.freeze({
   definitionRequirement: true,
   savedSpec: "checklist",
+  turnCompleted: true,
 });
 
 function turnCase(
@@ -201,6 +217,7 @@ function turnCase(
   extra: Partial<SourcingCanaryCasePlan> = {},
 ): SourcingCanaryCasePlan {
   return Object.freeze({
+    acceptance: Object.freeze({ turnCompleted: true }),
     capability: "sourcing_chat_turn" as const,
     crustCreditLimit: turnCreditLimit,
     expectedTool,
@@ -250,6 +267,7 @@ export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
     turnCase("vague_preview_people", "preview_people"),
     turnCase("zero_result_repair", "preview_people"),
     Object.freeze({
+      acceptance: Object.freeze({ everySurvivorJudged: true }),
       capability: "sourcing_run_and_judgement" as const,
       crustCreditLimit: sourcingCanaryRunSearchWorstCaseCredits,
       expectedTool: null,
@@ -263,11 +281,11 @@ export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
       webSearchLimit: 0,
     }),
     turnCase("sf_engineers_questions_turn", "free_lookup_only", {
-      acceptance: { questionCount: { max: 3, min: 1 } },
+      acceptance: { questionCount: { max: 3, min: 1 }, turnCompleted: true },
       crustCreditLimit: sourcingCanaryFullToolTurnCreditLimit,
     }),
     turnCase("sf_engineers_answered_turn", "estimate_checklist", {
-      acceptance: { savedSpec: "checklist" },
+      acceptance: { savedSpec: "checklist", turnCompleted: true },
       crustCreditLimit: sourcingCanaryFullToolTurnCreditLimit,
       dependsOn: ["sf_engineers_questions_turn"],
     }),
@@ -308,7 +326,10 @@ export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
       ...noModelTokens,
     }),
     Object.freeze({
-      acceptance: { minMatchCount: 1 },
+      acceptance: Object.freeze({
+        everySurvivorJudged: true as const,
+        minMatchCount: 1,
+      }),
       capability: "sourcing_judgement" as const,
       crustCreditLimit: 0,
       dependsOn: ["nyc_sdr_scan"] as const,
@@ -347,6 +368,42 @@ export function validateSourcingCanaryCohort(
   return Object.freeze(problems);
 }
 
+/** The ids of every case in the cohort, in order. */
+export const sourcingCanaryCaseIds: readonly SourcingCanaryCaseId[] =
+  Object.freeze(sourcingCanaryCases.map((item) => item.id));
+
+/**
+ * The cases a rehearsal of `requested` runs: exactly the requested ones plus
+ * everything they transitively depend on (a dependent reads state its
+ * dependency wrote, so it cannot run alone), in cohort order. Ids this cohort
+ * has no case for are returned instead, and nothing runs.
+ */
+export function resolveSourcingCanaryRehearsalCases(
+  requested: readonly string[],
+):
+  | Readonly<{ cases: readonly SourcingCanaryCasePlan[] }>
+  | Readonly<{
+      unknown: readonly string[];
+    }> {
+  const known = new Map(sourcingCanaryCases.map((item) => [item.id, item]));
+  const unknown = requested.filter(
+    (id) => !known.has(id as SourcingCanaryCaseId),
+  );
+  if (unknown.length > 0) return Object.freeze({ unknown });
+  const wanted = new Set<SourcingCanaryCaseId>();
+  const visit = (id: SourcingCanaryCaseId): void => {
+    if (wanted.has(id)) return;
+    wanted.add(id);
+    for (const dependency of known.get(id)?.dependsOn ?? []) visit(dependency);
+  };
+  for (const id of requested) visit(id as SourcingCanaryCaseId);
+  return Object.freeze({
+    cases: Object.freeze(
+      sourcingCanaryCases.filter((item) => wanted.has(item.id)),
+    ),
+  });
+}
+
 function openAiUsdWorstCase(cases: readonly SourcingCanaryCasePlan[]): number {
   return cases.reduce((sum, item) => {
     const price = openAiModelPrice(item.model);
@@ -381,15 +438,22 @@ export interface SourcingCanaryReservation {
   readonly openAiUsdWorstCase: number;
 }
 
-export const sourcingCanaryReservation: SourcingCanaryReservation =
-  Object.freeze({
+/** The reservation for a set of cases: the whole cohort's for `execute`,
+ * `continue` and `attempt`, a named subset's for a rehearsal. The caps are the
+ * same either way; only the worst case a subset can spend is smaller. */
+export function sourcingCanaryReservationFor(
+  cases: readonly SourcingCanaryCasePlan[],
+): SourcingCanaryReservation {
+  return Object.freeze({
     crustCreditsCap: sourcingCanaryCrustCreditsCap,
-    crustCreditsWorstCase: crustCreditsWorstCase(sourcingCanaryCases),
+    crustCreditsWorstCase: crustCreditsWorstCase(cases),
     openAiUsdCap: sourcingCanaryOpenAiUsdCap,
-    openAiUsdWorstCase: Number(
-      openAiUsdWorstCase(sourcingCanaryCases).toFixed(6),
-    ),
+    openAiUsdWorstCase: Number(openAiUsdWorstCase(cases).toFixed(6)),
   });
+}
+
+export const sourcingCanaryReservation: SourcingCanaryReservation =
+  sourcingCanaryReservationFor(sourcingCanaryCases);
 
 /** The models the cohort's reservation was computed for: a pinned prompt row
  * on any other model would be priced wrongly, so preflight blocks it. */
@@ -483,6 +547,14 @@ export interface SourcingCanaryObservations {
   readonly providerCalls: number | null;
   /** Rows by band after the last scoring pass this case ran. */
   readonly bandHistogram: Readonly<Record<string, number>> | null;
+  /** How many survivors a judgement case staged for the judge, and how many
+   * came back judged; both null for a case that judges nothing. */
+  readonly survivorCount: number | null;
+  readonly judgedCount: number | null;
+  /** Whether the chat adapter spent its one bounded repair round on a turn's
+   * final answer, for a case that runs a turn; null otherwise. A flag, never
+   * the issues or either answer. */
+  readonly repairRoundUsed: boolean | null;
 }
 
 export function emptySourcingCanaryObservations(): SourcingCanaryObservations {
@@ -492,13 +564,16 @@ export function emptySourcingCanaryObservations(): SourcingCanaryObservations {
     defaultedQuestionCount: null,
     definitionRequirement: null,
     hiddenCount: null,
+    judgedCount: null,
     nearMissCount: null,
     pageCount: null,
     providerCalls: null,
     questionCount: null,
+    repairRoundUsed: null,
     scannedCount: null,
     specKind: null,
     stopReason: null,
+    survivorCount: null,
   });
 }
 
@@ -606,6 +681,13 @@ export interface SourcingCanaryReportCase extends SourcingCanaryInvocation {
   readonly caseId: SourcingCanaryCaseId;
   readonly elapsedMs: number;
   readonly estimatedCostUsd: number | null;
+  /** Whether the case's own expected tool ran (or, for a case that expects
+   * none, that none did). A recorded finding about the model's tool choice:
+   * it never fails a case or the run. Null for a skipped case. */
+  readonly toolExpectationMet: boolean | null;
+  /** Whether the case stayed inside its token, tool-call and credit bounds.
+   * Null for a skipped case. */
+  readonly withinBounds: boolean | null;
   /** True for a case that was never dispatched because a case it depends on
    * did not succeed: no provider call, zero usage. */
   readonly skipped: boolean;
@@ -626,8 +708,12 @@ export interface SourcingCanaryReport {
 /** `initial` is `execute`; `continuation` is the retry of the same cohort
  * once a failed first attempt (which consumed `execute`'s one-shot guard)
  * is on record -- mirroring A14's `continue` phase; `attempt` is every later
- * retry, each pinned to the failed evidence of the attempt before it. */
-export type SourcingCanaryPhase = "attempt" | "continuation" | "initial";
+ * retry, each pinned to the failed evidence of the attempt before it;
+ * `rehearsal` is the cheap iteration mode: a named subset of the cohort under
+ * the same caps and ledgers on any clean commit, with no one-shot guard and no
+ * predecessor, whose report is a scratch file and never evidence. */
+export type SourcingCanaryPhase =
+  "attempt" | "continuation" | "initial" | "rehearsal";
 
 export interface SourcingCanaryPreflight {
   readonly backlogCount: number;
@@ -668,6 +754,7 @@ function emptyReport(
   authorization: SourcingCanaryReport["authorization"],
   blockers: readonly string[],
   commit = "preview",
+  reservation: SourcingCanaryReservation = sourcingCanaryReservation,
 ): SourcingCanaryReport {
   return Object.freeze({
     authorization,
@@ -675,7 +762,7 @@ function emptyReport(
     cases: Object.freeze([]),
     commit,
     completedAt: null,
-    reservation: sourcingCanaryReservation,
+    reservation,
     startedAt: null,
     status,
   });
@@ -717,6 +804,8 @@ function skippedCase(caseId: SourcingCanaryCaseId): SourcingCanaryReportCase {
     estimatedCostUsd: 0,
     skipReason: "dependency_failed" as const,
     skipped: true,
+    toolExpectationMet: null,
+    withinBounds: null,
     usage: Object.freeze({
       inputTokens: 0,
       outputTokens: 0,
@@ -790,8 +879,36 @@ export function acceptanceMet(
   ) {
     return false;
   }
+  if (
+    acceptance.maxCrustCredits !== undefined &&
+    invocation.crustCreditsUsed > acceptance.maxCrustCredits
+  ) {
+    return false;
+  }
   if (acceptance.zeroProviderCalls === true) {
     if (observed.providerCalls !== 0 || invocation.crustCreditsUsed !== 0) {
+      return false;
+    }
+  }
+  if (acceptance.turnCompleted === true) {
+    // A turn is complete when it ended without an error and either saved a
+    // spec or asked a question bundle; a null-spec reply with no bundle
+    // decided nothing.
+    if (
+      invocation.errorCategory !== null ||
+      observed.specKind === null ||
+      (observed.specKind === "none" && (observed.questionCount ?? 0) < 1)
+    ) {
+      return false;
+    }
+  }
+  if (acceptance.everySurvivorJudged === true) {
+    if (
+      observed.survivorCount === null ||
+      observed.judgedCount === null ||
+      observed.survivorCount < 1 ||
+      observed.judgedCount !== observed.survivorCount
+    ) {
       return false;
     }
   }
@@ -841,11 +958,16 @@ export async function runSourcingCanary(
     return emptyReport("blocked", authorization, ["authorization_missing"]);
   }
 
+  const rehearsal = phase === "rehearsal";
+  const reservation = sourcingCanaryReservationFor(cases);
   const state = await dependencies.preflight();
   const pricedModels = new Set<string>(cases.map((item) => item.model));
   const blockers = [
     ...(!state.targetVerified ? ["target_unverified"] : []),
-    ...(!state.commitMatches || state.commit !== expectedCommit
+    // A rehearsal runs on whatever clean commit HEAD is (the preflight has
+    // already required the tracked tree to match it); every other phase runs
+    // only the exact commit the operator reviewed.
+    ...(!rehearsal && (!state.commitMatches || state.commit !== expectedCommit)
       ? ["commit_mismatch"]
       : []),
     ...(state.backlogCount !== 0 ? ["sourcing_backlog_present"] : []),
@@ -857,21 +979,27 @@ export async function runSourcingCanary(
       ? ["openai_credential_unavailable"]
       : []),
     ...(!state.crustCredentialVerified ? ["crust_credential_unavailable"] : []),
-    ...(phase !== "initial" && state.predecessorVerified !== true
+    ...(phase !== "initial" && !rehearsal && state.predecessorVerified !== true
       ? ["predecessor_evidence_mismatch"]
       : []),
-    ...(state.priorExecution ? ["cohort_already_attempted"] : []),
+    ...(!rehearsal && state.priorExecution ? ["cohort_already_attempted"] : []),
     ...(state.context === undefined ? ["preflight_incomplete"] : []),
     ...(validateSourcingCanaryCohort(cases).length > 0
       ? ["cohort_malformed"]
       : []),
   ];
   if (blockers.length > 0) {
-    return emptyReport("blocked", authorization, blockers, state.commit);
+    return emptyReport(
+      "blocked",
+      authorization,
+      blockers,
+      state.commit,
+      reservation,
+    );
   }
 
   let current: SourcingCanaryReport = Object.freeze({
-    ...emptyReport("running", authorization, [], state.commit),
+    ...emptyReport("running", authorization, [], state.commit, reservation),
     startedAt: dependencies.now().toISOString(),
   });
   await dependencies.record(current, true);
@@ -957,13 +1085,17 @@ export async function runSourcingCanary(
               invocation.toolCounts["web_search"] ?? 0,
             )
           : null,
+      // The model's tool choice is recorded beside this, never inside it: a
+      // case is accepted for what it produced within its bounds, not for
+      // which lookup the model preferred.
       semanticAccepted:
         invocation.semanticAccepted &&
         withinBounds &&
-        expectationMet &&
         acceptanceMet(item.acceptance, invocation),
       skipReason: null,
       skipped: false,
+      toolExpectationMet: expectationMet,
+      withinBounds,
     });
     // A model that chose a different tool, a run that missed an acceptance
     // number, and a chat turn whose output the application refused as invalid
@@ -995,8 +1127,16 @@ export async function runSourcingCanary(
   current = Object.freeze({
     ...current,
     completedAt: dependencies.now().toISOString(),
+    // `passed` needs every case to have run to a clean, accepted outcome:
+    // no error, no skip, inside its bounds and meeting its own acceptance. A
+    // tool-choice miss alone never fails the run.
     status: current.cases.every(
-      (item) => item.semanticAccepted && !item.skipped,
+      (item) =>
+        !item.skipped &&
+        item.errorCategory === null &&
+        item.schemaAccepted &&
+        item.withinBounds === true &&
+        item.semanticAccepted,
     )
       ? "passed"
       : "failed",

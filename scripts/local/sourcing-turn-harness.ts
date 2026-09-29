@@ -322,10 +322,51 @@ export interface TurnExecution extends SourcingCanaryFailureDetail {
   readonly outputTokens: number;
   readonly perRoundModelMs: readonly number[];
   readonly perToolMs: readonly number[];
+  /** Whether the chat adapter spent its one bounded repair round on the
+   * turn's final answer. A flag only. */
+  readonly repairRoundUsed: boolean;
   readonly toolCallCount: number;
   readonly toolCounts: Readonly<Record<string, number>>;
   /** False when a turn ended without a usage figure to report. */
   readonly usageReported: boolean;
+}
+
+/** The token usage of every model response that crossed the wire, summed. A
+ * turn the application rejected has no completion to read usage from, yet its
+ * requests were billed, so the canary's cost is read from what was actually
+ * returned. */
+function wireUsageTotals(
+  exchanges: readonly SourcingChatWireExchange[],
+): Readonly<{
+  inputTokens: number;
+  outputTokens: number;
+  responses: number;
+}> {
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let responses = 0;
+  for (const exchange of exchanges) {
+    const usage = (exchange.response as { usage?: unknown } | null)?.usage;
+    if (typeof usage !== "object" || usage === null) continue;
+    const { input_tokens: input, output_tokens: output } = usage as {
+      input_tokens?: unknown;
+      output_tokens?: unknown;
+    };
+    if (
+      typeof input !== "number" ||
+      typeof output !== "number" ||
+      !Number.isSafeInteger(input) ||
+      !Number.isSafeInteger(output) ||
+      input < 0 ||
+      output < 0
+    ) {
+      continue;
+    }
+    inputTokens += input;
+    outputTokens += output;
+    responses += 1;
+  }
+  return Object.freeze({ inputTokens, outputTokens, responses });
 }
 
 /**
@@ -375,10 +416,14 @@ export async function runInstrumentedTurn(options: {
   });
 
   const perRoundModelMs: number[] = [];
+  const exchanges: SourcingChatWireExchange[] = [];
   const agent = await providers.chatAgent(
     options.openAiApiKey,
     (ms) => perRoundModelMs.push(ms),
-    options.taps?.onWire,
+    (exchange) => {
+      exchanges.push(exchange);
+      options.taps?.onWire?.(exchange);
+    },
   );
 
   const clock = { now: () => new Date() };
@@ -410,21 +455,28 @@ export async function runInstrumentedTurn(options: {
     ? null
     : safeErrorCategory(failureDetail.errorCode ?? "provider_failure");
 
+  // A completed turn's own usage is authoritative (the adapter summed it
+  // across rounds); a turn that never completed was still billed for the
+  // responses that came back, which only the wire records.
+  const wire = wireUsageTotals(exchanges);
+  const wireOnly = completion === undefined && wire.responses > 0;
+
   return Object.freeze({
     ...failureDetail,
     completion,
     crustCreditsUsedMilli,
     errorCategory,
-    inputTokens: completion?.inputTokenCount ?? 0,
-    outputTokens: completion?.outputTokenCount ?? 0,
+    inputTokens: completion?.inputTokenCount ?? wire.inputTokens,
+    outputTokens: completion?.outputTokenCount ?? wire.outputTokens,
     perRoundModelMs: Object.freeze(perRoundModelMs),
     perToolMs: Object.freeze(instrumentation.perToolMs),
+    repairRoundUsed: result?.repairRoundUsed ?? false,
     toolCallCount: result?.toolCallCount ?? 0,
     toolCounts: toolCountsWithWebSearch(
       instrumentation,
       completion?.webSources.length ?? 0,
     ),
-    usageReported: completion !== undefined,
+    usageReported: completion !== undefined || wireOnly,
   });
 }
 
@@ -455,6 +507,7 @@ export function mergeExecutions(
       ...second.perRoundModelMs,
     ]),
     perToolMs: Object.freeze([...first.perToolMs, ...second.perToolMs]),
+    repairRoundUsed: first.repairRoundUsed || second.repairRoundUsed,
     toolCallCount: first.toolCallCount + second.toolCallCount,
     toolCounts: Object.freeze(toolCounts),
     usageReported: first.usageReported && second.usageReported,

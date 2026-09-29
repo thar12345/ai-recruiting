@@ -5,11 +5,14 @@ import {
   acceptanceMet,
   createSourcingCanaryCreditLedger,
   emptySourcingCanaryObservations,
+  resolveSourcingCanaryRehearsalCases,
   runSourcingCanary,
   sanitizeSourcingCanaryFailureDetail,
+  sourcingCanaryCaseIds,
   sourcingCanaryCases,
   sourcingCanaryCrustCreditsCap,
   sourcingCanaryReservation,
+  sourcingCanaryReservationFor,
   unmetDependencies,
   validateSourcingCanaryCohort,
   type SourcingCanaryCaseId,
@@ -369,7 +372,7 @@ describe("sourcing canary core", () => {
     ]);
   });
 
-  it("records a case whose expected tool never ran and still runs the rest", async () => {
+  it("records a case whose expected tool never ran as a finding and still passes the run", async () => {
     const outcomes = sourcingCanaryCases.map((item) =>
       item.id === "vague_resolve"
         ? Object.freeze({
@@ -385,14 +388,18 @@ describe("sourcing canary core", () => {
       authorization,
       deps.value,
     );
-    assert.equal(report.status, "failed");
+    assert.equal(report.status, "passed");
     assert.equal(report.cases.length, sourcingCanaryCases.length);
     assert.equal(deps.calls(), sourcingCanaryCases.length);
-    const missed = report.cases.filter((item) => !item.semanticAccepted);
     assert.deepEqual(
-      missed.map((item) => item.caseId),
+      report.cases
+        .filter((item) => item.toolExpectationMet === false)
+        .map((item) => item.caseId),
       ["vague_resolve"],
     );
+    const missed = report.cases.find((item) => item.caseId === "vague_resolve");
+    assert.equal(missed?.semanticAccepted, true);
+    assert.equal(missed?.withinBounds, true);
   });
 
   it("accepts simple_turn when only the free lookup tools ran", async () => {
@@ -424,7 +431,7 @@ describe("sourcing canary core", () => {
     }
   });
 
-  it("fails simple_turn if a paid tool ran, alone or beside a free lookup", async () => {
+  it("records a paid tool on simple_turn as a finding without failing it", async () => {
     for (const toolCounts of [
       { preview_people: 1 },
       { find_companies: 1 },
@@ -447,14 +454,15 @@ describe("sourcing canary core", () => {
         authorization,
         deps.value,
       );
-      assert.equal(report.status, "failed", JSON.stringify(toolCounts));
+      assert.equal(report.status, "passed", JSON.stringify(toolCounts));
       assert.equal(report.cases[0]?.caseId, "simple_turn");
-      assert.equal(report.cases[0]?.semanticAccepted, false);
+      assert.equal(report.cases[0]?.toolExpectationMet, false);
+      assert.equal(report.cases[0]?.semanticAccepted, true);
       assert.equal(report.cases.length, sourcingCanaryCases.length);
     }
   });
 
-  it("keeps the no-tool expectation of the cases that are not chat turns", async () => {
+  it("records a tool on a case that expects none as a finding, whatever the capability", async () => {
     const outcomes = sourcingCanaryCases.map((item) =>
       item.id === "run_100_with_judgement"
         ? Object.freeze({
@@ -470,16 +478,16 @@ describe("sourcing canary core", () => {
       authorization,
       deps.value,
     );
-    assert.equal(report.status, "failed");
+    assert.equal(report.status, "passed");
     assert.deepEqual(
       report.cases
-        .filter((item) => !item.semanticAccepted)
+        .filter((item) => item.toolExpectationMet === false)
         .map((item) => item.caseId),
       ["run_100_with_judgement"],
     );
   });
 
-  it("leaves the bounds of the free-lookup turn cases exactly as reviewed", () => {
+  it("leaves the bounds of the free-lookup turn cases at the adapter's request maxima, repair round included", () => {
     for (const id of [
       "simple_turn",
       "sf_engineers_questions_turn",
@@ -491,8 +499,9 @@ describe("sourcing canary core", () => {
     const simple = sourcingCanaryCases.find(
       (item) => item.id === "simple_turn",
     );
-    assert.equal(simple?.inputTokenLimit, 100_000);
-    assert.equal(simple?.outputTokenLimit, 30_000);
+    // Four tool rounds, a forced final round and one repair round.
+    assert.equal(simple?.inputTokenLimit, 6 * 20_000);
+    assert.equal(simple?.outputTokenLimit, 6 * 6_000);
     assert.equal(simple?.toolCallLimit, 8);
     assert.equal(simple?.webSearchLimit, 2);
   });
@@ -553,6 +562,8 @@ describe("sourcing canary core", () => {
         schemaAccepted: false,
         skipReason: null,
         skipped: false,
+        toolExpectationMet: true,
+        withinBounds: true,
       }),
     ];
     assert.deepEqual(unmetDependencies(dependent, recorded), [dependency.id]);
@@ -566,6 +577,8 @@ describe("sourcing canary core", () => {
           estimatedCostUsd: null,
           skipReason: null,
           skipped: false,
+          toolExpectationMet: true,
+          withinBounds: true,
         }),
       ]),
       [],
@@ -580,6 +593,8 @@ describe("sourcing canary core", () => {
           estimatedCostUsd: 0,
           skipReason: "dependency_failed" as const,
           skipped: true,
+          toolExpectationMet: null,
+          withinBounds: null,
         }),
       ]),
       [dependency.id],
@@ -1255,5 +1270,312 @@ describe("sourcing canary failure detail", () => {
     assert.deepEqual(finding?.failureIssues, [
       { code: "invalid_type", path: "(redacted)" },
     ]);
+  });
+});
+
+describe("sourcing canary outcome acceptance (S7 attempt 4)", () => {
+  const base = successFor("simple_turn");
+
+  function planOf(id: SourcingCanaryCaseId): SourcingCanaryCasePlan {
+    const plan = sourcingCanaryCases.find((item) => item.id === id);
+    assert(plan !== undefined);
+    return plan;
+  }
+
+  it("holds every turn case to a completed turn: a saved spec or a question bundle", () => {
+    for (const plan of sourcingCanaryCases) {
+      if (plan.capability !== "sourcing_chat_turn") continue;
+      assert.equal(plan.acceptance?.turnCompleted, true, plan.id);
+    }
+    const acceptance = planOf("simple_turn").acceptance;
+    const turn = (
+      observations: Partial<SourcingCanaryInvocation["observations"]>,
+      errorCategory: string | null = null,
+    ) => ({
+      ...base,
+      errorCategory,
+      observations: { ...emptySourcingCanaryObservations(), ...observations },
+    });
+    assert.equal(
+      acceptanceMet(acceptance, turn({ specKind: "checklist" })),
+      true,
+    );
+    assert.equal(acceptanceMet(acceptance, turn({ specKind: "legacy" })), true);
+    assert.equal(
+      acceptanceMet(acceptance, turn({ questionCount: 2, specKind: "none" })),
+      true,
+    );
+    // A reply with no spec and no bundle decided nothing.
+    assert.equal(acceptanceMet(acceptance, turn({ specKind: "none" })), false);
+    assert.equal(acceptanceMet(acceptance, turn({ specKind: null })), false);
+    assert.equal(
+      acceptanceMet(
+        acceptance,
+        turn({ specKind: "checklist" }, "invalid_output"),
+      ),
+      false,
+    );
+  });
+
+  it("holds both scans to a match count and the 30-credit cap", () => {
+    for (const [id, minimum] of [
+      ["nyc_sdr_scan", 20],
+      ["sf_engineers_scan", 1],
+    ] as const) {
+      const plan = planOf(id);
+      assert.equal(plan.acceptance?.minMatchCount, minimum, id);
+      assert.equal(plan.acceptance?.maxCrustCredits, 30, id);
+      const scan = (matchCount: number, crustCreditsUsed: number) => ({
+        ...base,
+        crustCreditsUsed,
+        matchCount,
+        observations: {
+          ...emptySourcingCanaryObservations(),
+          stopReason: "target_reached",
+        },
+      });
+      assert.equal(acceptanceMet(plan.acceptance, scan(minimum, 30)), true, id);
+      assert.equal(
+        acceptanceMet(plan.acceptance, scan(minimum, 30.03)),
+        false,
+        id,
+      );
+      assert.equal(
+        acceptanceMet(plan.acceptance, scan(minimum - 1, 10)),
+        false,
+        id,
+      );
+    }
+  });
+
+  it("holds both judgement cases to every survivor judged", () => {
+    for (const id of ["run_100_with_judgement", "nyc_sdr_judgement"] as const) {
+      const plan = planOf(id);
+      assert.equal(plan.acceptance?.everySurvivorJudged, true, id);
+      const judged = (
+        survivorCount: number | null,
+        judgedCount: number | null,
+      ) => ({
+        ...base,
+        matchCount: judgedCount,
+        observations: {
+          ...emptySourcingCanaryObservations(),
+          judgedCount,
+          survivorCount,
+        },
+      });
+      assert.equal(acceptanceMet(plan.acceptance, judged(11, 11)), true, id);
+      assert.equal(acceptanceMet(plan.acceptance, judged(11, 10)), false, id);
+      assert.equal(acceptanceMet(plan.acceptance, judged(0, 0)), false, id);
+      assert.equal(
+        acceptanceMet(plan.acceptance, judged(null, null)),
+        false,
+        id,
+      );
+    }
+  });
+
+  it("does not pass a run one case of which produced a turn that decided nothing", async () => {
+    const outcomes = sourcingCanaryCases.map((item) =>
+      item.id === "vague_explore_values"
+        ? Object.freeze({
+            ...successFor(item.id),
+            observations: Object.freeze({
+              ...emptySourcingCanaryObservations(),
+              specKind: "none" as const,
+            }),
+          })
+        : successFor(item.id),
+    );
+    const deps = dependencies(ready(), outcomes);
+    const report = await runSourcingCanary(
+      "execute",
+      commit,
+      authorization,
+      deps.value,
+    );
+    assert.equal(report.status, "failed");
+    assert.deepEqual(
+      report.cases
+        .filter((item) => !item.semanticAccepted)
+        .map((item) => item.caseId),
+      ["vague_explore_values"],
+    );
+  });
+
+  it("does not pass a run whose case errored, even one the invoker called accepted", async () => {
+    const outcomes = sourcingCanaryCases.map((item) =>
+      item.id === "vague_resolve"
+        ? Object.freeze({
+            ...invalidOutputInvocationFor(item.id),
+            schemaAccepted: true,
+            semanticAccepted: true,
+          })
+        : successFor(item.id),
+    );
+    const deps = dependencies(ready(), outcomes);
+    const report = await runSourcingCanary(
+      "execute",
+      commit,
+      authorization,
+      deps.value,
+    );
+    assert.equal(report.status, "failed");
+  });
+
+  it("records the bounds each case stayed inside", async () => {
+    const deps = dependencies(ready());
+    const report = await runSourcingCanary(
+      "execute",
+      commit,
+      authorization,
+      deps.value,
+    );
+    assert.equal(report.status, "passed");
+    for (const item of report.cases) {
+      assert.equal(item.withinBounds, true, item.caseId);
+      assert.equal(typeof item.toolExpectationMet, "boolean", item.caseId);
+    }
+  });
+});
+
+describe("sourcing canary rehearsal", () => {
+  it("resolves the named cases plus their transitive dependencies in cohort order", () => {
+    const resolved = resolveSourcingCanaryRehearsalCases(["nyc_sdr_judgement"]);
+    assert("cases" in resolved);
+    assert.deepEqual(
+      resolved.cases.map((item) => item.id),
+      ["nyc_sdr_turn", "nyc_sdr_scan", "nyc_sdr_judgement"],
+    );
+    const both = resolveSourcingCanaryRehearsalCases([
+      "sf_engineers_rescore",
+      "simple_turn",
+    ]);
+    assert("cases" in both);
+    assert.deepEqual(
+      both.cases.map((item) => item.id),
+      [
+        "simple_turn",
+        "sf_engineers_questions_turn",
+        "sf_engineers_answered_turn",
+        "sf_engineers_scan",
+        "sf_engineers_rescore",
+      ],
+    );
+  });
+
+  it("names cases the cohort has no case for and resolves nothing", () => {
+    assert.deepEqual(
+      resolveSourcingCanaryRehearsalCases(["simple_turn", "nope"]),
+      { unknown: ["nope"] },
+    );
+    assert.deepEqual(
+      sourcingCanaryCaseIds,
+      sourcingCanaryCases.map((item) => item.id),
+    );
+  });
+
+  it("reserves only what the rehearsed subset can spend, under the same caps", () => {
+    const resolved = resolveSourcingCanaryRehearsalCases(["simple_turn"]);
+    assert("cases" in resolved);
+    const reservation = sourcingCanaryReservationFor(resolved.cases);
+    assert.equal(
+      reservation.crustCreditsCap,
+      sourcingCanaryReservation.crustCreditsCap,
+    );
+    assert.equal(
+      reservation.openAiUsdCap,
+      sourcingCanaryReservation.openAiUsdCap,
+    );
+    assert(
+      reservation.openAiUsdWorstCase <
+        sourcingCanaryReservation.openAiUsdWorstCase,
+    );
+    assert(
+      reservation.crustCreditsWorstCase <
+        sourcingCanaryReservation.crustCreditsWorstCase,
+    );
+    assert.deepEqual(
+      sourcingCanaryReservationFor(sourcingCanaryCases),
+      sourcingCanaryReservation,
+    );
+  });
+
+  async function rehearse(
+    state: SourcingCanaryPreflight,
+    ids: readonly string[],
+  ) {
+    const resolved = resolveSourcingCanaryRehearsalCases(ids);
+    assert("cases" in resolved);
+    // An empty outcome list makes every case answer with its own passing
+    // invocation, whatever its position in the subset.
+    const deps = dependencies(state, []);
+    const report = await runSourcingCanary(
+      "execute",
+      "HEAD",
+      authorization,
+      deps.value,
+      resolved.cases,
+      "rehearsal",
+    );
+    return { deps, report, resolved };
+  }
+
+  it("runs only the named cases and their dependencies, under the subset's reservation", async () => {
+    const { deps, report, resolved } = await rehearse(ready(), [
+      "nyc_sdr_scan",
+    ]);
+    assert.equal(report.status, "passed");
+    assert.deepEqual(deps.caseIds, ["nyc_sdr_turn", "nyc_sdr_scan"]);
+    assert.deepEqual(
+      report.reservation,
+      sourcingCanaryReservationFor(resolved.cases),
+    );
+  });
+
+  it("runs on any clean commit: neither the reviewed commit, a predecessor nor a one-shot guard applies", async () => {
+    const { report } = await rehearse(
+      ready({
+        commit: "c".repeat(40),
+        commitMatches: true,
+        predecessorVerified: false,
+        priorExecution: true,
+      }),
+      ["simple_turn"],
+    );
+    assert.equal(report.status, "passed");
+    assert.deepEqual(report.blockers, []);
+  });
+
+  it("keeps every other preflight blocker", async () => {
+    for (const [override, blocker] of [
+      [{ targetVerified: false }, "target_unverified"],
+      [{ backlogCount: 1 }, "sourcing_backlog_present"],
+      [{ promptsVerified: false }, "prompt_mismatch"],
+      [{ pinnedModels: ["gpt-6-astra"] }, "prompt_model_mismatch"],
+      [{ openAiCredentialVerified: false }, "openai_credential_unavailable"],
+      [{ crustCredentialVerified: false }, "crust_credential_unavailable"],
+    ] as const) {
+      const { deps, report } = await rehearse(ready(override), ["simple_turn"]);
+      assert.equal(report.status, "blocked", blocker);
+      assert.deepEqual(report.blockers, [blocker]);
+      assert.equal(deps.calls(), 0);
+    }
+  });
+
+  it("still needs the operator authorization words", async () => {
+    const resolved = resolveSourcingCanaryRehearsalCases(["simple_turn"]);
+    assert("cases" in resolved);
+    const deps = dependencies(ready());
+    const report = await runSourcingCanary(
+      "execute",
+      "HEAD",
+      { operator: "someone", project: "workflows-openai-project" },
+      deps.value,
+      resolved.cases,
+      "rehearsal",
+    );
+    assert.equal(report.status, "blocked");
+    assert.deepEqual(report.blockers, ["authorization_missing"]);
   });
 });

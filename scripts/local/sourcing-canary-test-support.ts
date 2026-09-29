@@ -33,6 +33,16 @@ function observationsFor(caseId: SourcingCanaryCaseId): {
   if (acceptance?.savedSpec !== undefined) {
     observations = { ...observations, specKind: acceptance.savedSpec };
   }
+  if (acceptance?.turnCompleted === true) {
+    observations = {
+      ...observations,
+      repairRoundUsed: false,
+      specKind: observations.specKind ?? "checklist",
+    };
+  }
+  if (acceptance?.everySurvivorJudged === true) {
+    observations = { ...observations, judgedCount: 1, survivorCount: 1 };
+  }
   if (acceptance?.definitionRequirement === true) {
     observations = { ...observations, definitionRequirement: true };
   }

@@ -15,11 +15,16 @@ import {
   localSourcingCanaryPredecessorEvidenceRepoPath,
   localSourcingCanaryPredecessorEvidenceSha256,
   parseSourcingCanaryAttemptNumber,
+  prepareSourcingCanaryRehearsalOutput,
+  resolveSourcingCanaryRehearsalOutput,
   sourcingCanaryAttemptFormat,
   sourcingCanaryAttemptTarget,
   sourcingCanaryContinuationFormat,
   sourcingCanaryOwnEvidencePath,
+  sourcingCanaryRehearsalFormat,
 } from "./sourcing-canary-system.js";
+import { localSupabaseIdentity } from "../database/supabase-identity.js";
+import { writeCanaryEvidenceFile } from "./ai-account-canary.js";
 
 function sha256(contents: string | Buffer): string {
   return createHash("sha256").update(contents).digest("hex");
@@ -368,5 +373,79 @@ describe("sourcing canary attempt chain", () => {
       ),
       true,
     );
+  });
+});
+
+describe("sourcing canary rehearsal output", () => {
+  let directory: string;
+  before(async () => {
+    directory = await mkdtemp(
+      path.join(tmpdir(), "sourcing-canary-rehearsal-"),
+    );
+  });
+  after(async () => {
+    await rm(directory, { force: true, recursive: true });
+  });
+
+  it("names its own report format", () => {
+    assert.equal(
+      sourcingCanaryRehearsalFormat,
+      "local-sourcing-canary-rehearsal-v1",
+    );
+  });
+
+  it("accepts a .json file outside docs/, relative to the repository or absolute", () => {
+    const relative = resolveSourcingCanaryRehearsalOutput(
+      ".canary-rehearsal/nyc.json",
+    );
+    assert.equal(
+      relative,
+      path.join(localSupabaseIdentity.workdir, ".canary-rehearsal", "nyc.json"),
+    );
+    const absolute = path.join(directory, "report.json");
+    assert.equal(resolveSourcingCanaryRehearsalOutput(absolute), absolute);
+    // A name that merely starts like docs is not inside it.
+    assert.notEqual(
+      resolveSourcingCanaryRehearsalOutput("docs-scratch/report.json"),
+      null,
+    );
+  });
+
+  it("refuses anything inside docs/, however it is spelled, and anything not a .json file", () => {
+    for (const out of [
+      "docs/report.json",
+      "docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json",
+      "./docs/report.json",
+      "docs/../docs/report.json",
+      "docs/a/b/report.json",
+      path.join(localSupabaseIdentity.workdir, "docs", "report.json"),
+      ".canary-rehearsal/report.txt",
+      ".canary-rehearsal/report",
+      "docs",
+      "",
+    ]) {
+      assert.equal(resolveSourcingCanaryRehearsalOutput(out), null, out);
+    }
+  });
+
+  it("creates the report directory and lets every write replace the last", async () => {
+    const out = path.join(directory, "nested", "deeper", "report.json");
+    await prepareSourcingCanaryRehearsalOutput(out);
+    await writeCanaryEvidenceFile(out, '{"n":1}\n', false);
+    await writeCanaryEvidenceFile(out, '{"n":2}\n', false);
+    assert.equal(await readFile(out, "utf8"), '{"n":2}\n');
+  });
+
+  it("refuses a directory that reaches docs/ through a symlink", async () => {
+    const link = path.join(directory, "into-docs");
+    await symlink(path.join(localSupabaseIdentity.workdir, "docs"), link);
+    await assert.rejects(
+      prepareSourcingCanaryRehearsalOutput(path.join(link, "report.json")),
+      /docs\//u,
+    );
+  });
+
+  it("gives a rehearsal no evidence file of its own", () => {
+    assert.throws(() => sourcingCanaryOwnEvidencePath("rehearsal", undefined));
   });
 });

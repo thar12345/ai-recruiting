@@ -587,6 +587,20 @@ describe("canary invoker, NYC chain", () => {
     const invoke = createInvoker(context, fixture.providers);
     const turn = await invoke("nyc_sdr_turn");
     assert.equal(fixture.agent.requests.length, 2);
+    // The NYC request is answered "today", which reproduces the reference
+    // method (plan section 5.3); the SF request above is answered "while
+    // there".
+    assert.deepEqual(
+      fixture.agent.requests[1]!.answers?.map((answer) => [
+        answer.questionId,
+        answer.label,
+      ]),
+      [
+        ["sf-radius", "Bay Area (wider)"],
+        ["growth-window", "Today"],
+        ["tenure-cap", "4 years"],
+      ],
+    );
     assert.equal(turn.observations.questionCount, 3);
     assert.equal(turn.observations.defaultedQuestionCount, 0);
     assert.equal(turn.observations.specKind, "checklist");
@@ -671,6 +685,112 @@ describe("canary invoker, F4-F13 cases", () => {
       ["preference"],
     );
     assert.equal(result.crustCreditsUsed, 3);
+  });
+});
+
+describe("canary invoker, turn observations (S7 attempt 4)", () => {
+  const legacyTurnCases = [
+    "simple_turn",
+    "vague_resolve",
+    "vague_explore_values",
+    "vague_find_companies",
+    "vague_web_search",
+    "vague_preview_people",
+    "zero_result_repair",
+  ] as const;
+
+  it("records the spec kind, question count, definition requirement and repair flag for every legacy turn case", async () => {
+    const fixture = rig({ askFirst: false, title: "Software Engineer" });
+    const invoke = createInvoker(context, fixture.providers);
+    for (const id of legacyTurnCases) {
+      const result = await invoke(id);
+      assert.equal(result.errorCategory, null, id);
+      assert.equal(result.observations.specKind, "checklist", id);
+      assert.equal(result.observations.questionCount, null, id);
+      assert.equal(result.observations.definitionRequirement, true, id);
+      assert.equal(result.observations.repairRoundUsed, false, id);
+    }
+  });
+
+  it("records a question bundle as none-with-questions and a repair round as used", async () => {
+    const fixture = rig({ askFirst: true, title: "Software Engineer" });
+    const providers: SourcingCanaryProviders = {
+      ...fixture.providers,
+      chatAgent: async () => ({
+        respond: async () =>
+          ({
+            ...(drafted({ questions: questionBundle }) as object),
+            repairRoundUsed: true,
+          }) as SourcingChatAgentOutcome,
+      }),
+    };
+    const result = await createInvoker(context, providers)("simple_turn");
+    assert.equal(result.observations.specKind, "none");
+    assert.equal(result.observations.questionCount, 3);
+    assert.equal(result.observations.definitionRequirement, null);
+    assert.equal(result.observations.repairRoundUsed, true);
+  });
+
+  it("carries the repair flag out of a two-turn case", async () => {
+    const fixture = rig({
+      askFirst: true,
+      title: "Sales Development Representative",
+    });
+    const providers: SourcingCanaryProviders = {
+      ...fixture.providers,
+      chatAgent: async () => ({
+        respond: async (request) =>
+          request.answers === null
+            ? ({
+                ...(drafted({ questions: questionBundle }) as object),
+                repairRoundUsed: true,
+              } as SourcingChatAgentOutcome)
+            : drafted({
+                spec: checklistSpec("Sales Development Representative"),
+              }),
+      }),
+    };
+    const result = await createInvoker(context, providers)("nyc_sdr_turn");
+    assert.equal(result.observations.repairRoundUsed, true);
+    assert.equal(result.observations.specKind, "checklist");
+  });
+
+  it("records a turn the application rejected as a spec-less turn, with the usage the wire reported", async () => {
+    const fixture = rig({ askFirst: false, title: "Software Engineer" });
+    const providers: SourcingCanaryProviders = {
+      ...fixture.providers,
+      chatAgent: async (_apiKey, _onRound, onWire) => ({
+        respond: async () => {
+          // Two billed responses, then an answer the use case refuses.
+          for (const usage of [
+            { input_tokens: 1_200, output_tokens: 300 },
+            { input_tokens: 2_400, output_tokens: 700 },
+          ]) {
+            onWire?.({ request: {}, response: { usage } });
+          }
+          return drafted({ spec: { not: "a valid spec" } });
+        },
+      }),
+    };
+    const result = await createInvoker(context, providers)("vague_resolve");
+    assert.equal(result.errorCategory, "invalid_output");
+    assert.equal(result.observations.specKind, "none");
+    assert.equal(result.usage.status, "reported");
+    assert.equal(result.usage.inputTokens, 3_600);
+    assert.equal(result.usage.outputTokens, 1_000);
+  });
+
+  it("leaves a failed turn's usage unknown when no response ever crossed the wire", async () => {
+    const fixture = rig({ askFirst: false, title: "Software Engineer" });
+    const providers: SourcingCanaryProviders = {
+      ...fixture.providers,
+      chatAgent: async () => ({
+        respond: async () => drafted({ spec: { not: "a valid spec" } }),
+      }),
+    };
+    const result = await createInvoker(context, providers)("vague_resolve");
+    assert.equal(result.usage.status, "unknown");
+    assert.equal(result.usage.inputTokens, 0);
   });
 });
 
