@@ -1156,7 +1156,7 @@
       "id": "ex_ramp_judgement_criterion",
       "source": "live",
       "expect": {
-        "kind": "legacy",
+        "kind": ["legacy", "questions"],
         "tools": []
       },
       "roleTitle": "Founding Account Executive",
@@ -1389,8 +1389,8 @@
       "id": "zero_result_repaired_from_remark",
       "source": "live",
       "expect": {
-        "kind": "legacy",
-        "tools": ["preview_people"]
+        "kind": ["legacy", "questions"],
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -1504,7 +1504,7 @@
       "source": "live",
       "expect": {
         "kind": "legacy",
-        "tools": ["preview_people"]
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -1865,7 +1865,7 @@
       "source": "live",
       "expect": {
         "kind": "legacy",
-        "tools": ["preview_people"]
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -2092,7 +2092,7 @@
       "source": "live",
       "expect": {
         "kind": "legacy",
-        "tools": ["explore_values"]
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -2399,7 +2399,7 @@
       "source": "live",
       "expect": {
         "kind": "legacy",
-        "tools": ["explore_values"]
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -2634,7 +2634,7 @@
       "source": "live",
       "expect": {
         "kind": "legacy",
-        "tools": ["explore_values"]
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -2910,8 +2910,8 @@
       "id": "unsupported_field_read_as_tool_error",
       "source": "live",
       "expect": {
-        "kind": "legacy",
-        "tools": ["explore_values"]
+        "kind": ["legacy", "questions"],
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -2952,7 +2952,7 @@
       "source": "live",
       "expect": {
         "kind": "legacy",
-        "tools": ["find_companies"]
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -3275,7 +3275,7 @@
       "source": "live",
       "expect": {
         "kind": "legacy",
-        "tools": ["find_companies"]
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -3850,8 +3850,8 @@
       "id": "recently_funded",
       "source": "live",
       "expect": {
-        "kind": "legacy",
-        "tools": ["find_companies"]
+        "kind": ["legacy", "questions"],
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -3891,8 +3891,8 @@
       "id": "competitors_from_brain",
       "source": "live",
       "expect": {
-        "kind": "legacy",
-        "tools": ["resolve"]
+        "kind": ["legacy", "questions"],
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -3938,8 +3938,8 @@
       "id": "over_broad_concept_narrowed",
       "source": "live",
       "expect": {
-        "kind": "legacy",
-        "tools": ["find_companies"]
+        "kind": ["legacy", "questions"],
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -3980,7 +3980,7 @@
       "source": "live",
       "expect": {
         "kind": "legacy",
-        "tools": ["web_search", "resolve"]
+        "tools": ["web_search"]
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -4338,8 +4338,8 @@
       "id": "award_list",
       "source": "live",
       "expect": {
-        "kind": "legacy",
-        "tools": ["web_search", "resolve"]
+        "kind": ["legacy", "questions"],
+        "tools": ["web_search"]
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -4565,7 +4565,7 @@
       "source": "live",
       "expect": {
         "kind": "legacy",
-        "tools": ["web_search", "resolve"]
+        "tools": ["web_search"]
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -4913,8 +4913,8 @@
       "id": "half_names_unresolved",
       "source": "live",
       "expect": {
-        "kind": "legacy",
-        "tools": ["web_search", "resolve"]
+        "kind": ["legacy", "questions"],
+        "tools": []
       },
       "roleTitle": "Founding Account Executive",
       "companyName": "Warp",
@@ -5060,7 +5060,7 @@
       "id": "checklist_numeric_requirement",
       "source": "live",
       "expect": {
-        "kind": "checklist",
+        "kind": ["checklist", "questions"],
         "tools": []
       },
       "roleTitle": "Founding Account Executive",
@@ -5701,7 +5701,7 @@
       "id": "checklist_payments_infra_judgement",
       "source": "live",
       "expect": {
-        "kind": "checklist",
+        "kind": ["checklist", "questions"],
         "tools": []
       },
       "roleTitle": "Founding Account Executive",
@@ -5742,7 +5742,7 @@
       "id": "checklist_tenure_is_a_field_not_judgement",
       "source": "live",
       "expect": {
-        "kind": "checklist",
+        "kind": ["checklist", "questions"],
         "tools": []
       },
       "roleTitle": "Founding Account Executive",
@@ -6814,7 +6814,7 @@
       "id": "sf_startup_tenure_questions",
       "source": "live",
       "expect": {
-        "kind": "questions",
+        "kind": ["checklist", "questions"],
         "tools": []
       },
       "roleTitle": "Software Engineer",
@@ -7211,7 +7211,7 @@
       "id": "growth_window_assumed_not_asked",
       "source": "live",
       "expect": {
-        "kind": "questions",
+        "kind": ["checklist", "questions"],
         "tools": []
       },
       "roleTitle": "Software Engineer",
