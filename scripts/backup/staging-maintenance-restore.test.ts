@@ -83,9 +83,9 @@ async function bundle() {
     mkdir(path.join(root, "storage/objects"), { recursive: true }),
   ]);
   const database = {
-    currentRevision: "20260914020000",
-    minimumRuntimeRevision: "20260908022000",
-    migrationVersions: ["20260914020000"],
+    currentRevision: "20260924060000",
+    minimumRuntimeRevision: "20260923073824",
+    migrationVersions: ["20260924060000"],
     tables: [],
     security: {},
   };

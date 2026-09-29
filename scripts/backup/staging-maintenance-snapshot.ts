@@ -36,8 +36,8 @@ export type StagingSnapshotRequest = Readonly<{
 }>;
 type SourceEnvironment = ReturnType<typeof loadStagingBackupEnvironment>;
 const failure = () => new Error("staging_maintenance_snapshot_failed");
-const sourceHead = "20260914020000";
-const sourceFloor = "20260908022000";
+const sourceHead = "20260924060000";
+const sourceFloor = "20260923073824";
 const maxObjectBytes = 64 * 1024 * 1024;
 
 export function validateStagingSnapshotRequest(

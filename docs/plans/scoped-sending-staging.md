@@ -1,8 +1,8 @@
 # Scoped Sending and TRI-17 staging acceptance
 
-**Status:** Preparing the release; no maintenance cutover, scoped grant or live
-acceptance is claimed by this document. Hosted gate variables last inspected
-September 23, 2026; protected database state still requires a fresh preflight.
+**Status:** Preparing the September 25 to October 1 staging bridge. No new
+maintenance cutover, scoped grant or live acceptance is claimed by this
+document. Protected database state requires a fresh preflight.
 
 The [implementation plan](scoped-sending-acceptance.md) owns the scoped policy.
 This runbook joins its hosted rollout to the existing
@@ -18,51 +18,33 @@ and Inngest environment are both `staging`. Release through
 successful Application and Database push checks for that exact revision.
 
 The latest successful staging release observed in GitHub was
-[34933243129](https://github.com/provena-eng/provena-os/actions/runs/34933243129),
-September 15, source `e37f3063bfc295424b0064fb9940854758ac416e`. Its log records
-head `20260914020000`, floor `20260908022000`, web minimum
-`20260913190100`, and worker minimum `20260914020000`. Public inspection on
-September 19 found both health endpoints returning 200 and both unauthenticated
-readiness endpoints correctly returning 401. This does not establish today's
-protected database state. The release must re-read it before any mutation.
+[36095001922](https://github.com/provena-eng/provena-os/actions/runs/36095001922),
+September 25, source `cc8dd842e4fc8d9ee955953324df9049cd31bbb0`. Its log
+records head `20260924060000`, floor `20260923073824`, web minimum
+`20260924060000`, and worker minimum `20260923140000`. This dated release
+record does not establish today's protected database state. The release must
+re-read it before any mutation.
 
-At that inspection, the staging GitHub variables enabled provider execution
-and inactive campaign creation; Sending release and all Triage variables were
-absent. Required credential names, including the Instantly pair, OpenAI and the
-internal service token, were present. No secret values were inspected. These
-are dated observations, not permission to call a provider or proof the
-credentials remain valid.
+On September 29, a read-only staging variable check found the A4/A5 Sourcing
+and contact-enrichment gates enabled. Instantly, Sending release, and Triage
+reply-send variables were absent. The Instantly credential names were present;
+Slack credential names were absent. No secret values were inspected. These are
+dated observations, not permission to call a provider or proof credentials
+remain valid. The local QA grant and recipients do not carry to staging.
 
-On September 23, a read-only staging variable check found
-`INSTANTLY_PROVIDER_EXECUTION_ENABLED=0` and
-`SND06_INACTIVE_CAMPAIGN_ENABLED=0`; `SENDING_RELEASE_ENABLED` and the scoped
-grant selector were absent. These gates are environment-owned and default off.
-The local QA grant, recipients and temporary Tokyo calendar are private local
-database records and do not carry to staging. The staging release must make its
-own exact grant and activate only the reviewed gates after maintenance.
-
-The prepared combined release ends at schema head `20260925033256`, with web
-minimum `20260924060000`, worker minimum `20260925033256` and global floor
-`20260923073824`. It includes the Sending/Triage QA corrections, current
-Sourcing revisions (including filtered results, the reviewed activation time
-zone, and the sourcing chat failure diagnostics), the Slack channel, delivery,
-recovery, decision and thread revisions and
-guarded UI substrate, and the lasting 09:00–20:00 Toronto weekday
-sending-window change. Slack workers are registered by this source, but
-`SLACK_CLIENT_APPROVAL_ENABLED` stays off and the Slack credentials stay absent
-for this staging deployment. Slack runtime activation is reserved for a later
-release. The existing
-serving apps cannot overlap that floor. An ordinary additive release must
-refuse this upgrade. The historical September 14 bridge has different pins and
-must not be selected as a shortcut. Production has no new exception.
+The prepared release ends at schema head and global floor `20261001020000`.
+Both web and worker minimums equal that head. It includes the current Sourcing
+review decoder for checklist evaluations with no numeric score. Slack workers
+are registered by this source, but Slack runtime activation requires its absent
+credentials. The existing serving apps cannot overlap the new floor. An
+ordinary additive release must refuse this upgrade. Production has no new
+exception.
 
 ## Prepare the exact maintenance transition
 
 The explicit `scoped_sending_contract_bridge` input selects only the reviewed
-`20260914020000` / `20260908022000` to `20260925033256` / `20260923073824`
-transition. The path includes the scoped-Sending, Triage, Sourcing and stored
-Slack revisions, including its registered workers,
-through that head. It defaults off and cannot be combined with either historical
+`20260924060000` / `20260923073824` to `20261001020000` / `20261001020000`
+transition. It defaults off and cannot be combined with either historical
 bridge mode or the bootstrap flag. The provisioner accepts only checked
 migration revisions and the exact intervening floor boundaries for forward
 recovery. It never resets data or runs fixture-writing pgTAP on staging.

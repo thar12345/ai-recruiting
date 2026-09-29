@@ -61,13 +61,13 @@ test("staging inventory assumes the non-inherited migrator role only for schema 
         return {
           rows: [
             {
-              current_revision: "20260914020000",
-              minimum_runtime_revision: "20260908022000",
+              current_revision: "20260924060000",
+              minimum_runtime_revision: "20260923073824",
             },
           ],
         };
       if (sql.includes("from supabase_migrations.schema_migrations"))
-        return { rows: [{ version: "20260914020000" }] };
+        return { rows: [{ version: "20260924060000" }] };
       if (sql.includes("from pg_catalog.pg_class c")) return { rows: [] };
       if (sql.includes("select jsonb_build_object("))
         return { rows: [{ security: {} }] };
@@ -82,7 +82,7 @@ test("staging inventory assumes the non-inherited migrator role only for schema 
     "select * from private.current_schema_state()",
     "reset role",
   ]);
-  assert.equal(inventory.currentRevision, "20260914020000");
+  assert.equal(inventory.currentRevision, "20260924060000");
   assert.deepEqual(inventory.tables, []);
 });
 

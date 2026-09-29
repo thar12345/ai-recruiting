@@ -42,8 +42,8 @@ export interface StagingMaintenancePorts {
   wait: (milliseconds: number) => Promise<unknown>;
 }
 export const stagingMaintenanceProjectRef = "awlmdhtbmdygijyshhyp";
-const sourceHead = "20260914020000";
-const sourceFloor = "20260908022000";
+const sourceHead = "20260924060000";
+const sourceFloor = "20260923073824";
 const failure = () => new Error("staging_maintenance_preparation_failed");
 const asRecord = (value: unknown): Record<string, unknown> => {
   if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -303,7 +303,7 @@ export async function prepareStagingMaintenance(
       projectId: env.VERCEL_WORKFLOWS_PROJECT_ID!,
       bootstrap: env.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID!,
       expected: request.expectedWorkflowDeploymentId,
-      minimum: "20260914020000",
+      minimum: "20260923140000",
       worker: true,
     },
     {
@@ -311,7 +311,7 @@ export async function prepareStagingMaintenance(
       projectId: env.VERCEL_WEB_PROJECT_ID!,
       bootstrap: env.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID!,
       expected: request.expectedWebDeploymentId,
-      minimum: "20260913190100",
+      minimum: "20260924060000",
       worker: false,
     },
   ];
