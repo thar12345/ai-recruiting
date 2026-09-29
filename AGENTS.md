@@ -1992,9 +1992,11 @@ the gitignored `.provena-local-sourcing-eval/`; `pnpm
 local:ai:sourcing-chat:compare` scores those files for the `gpt-6-luna` /
 `gpt-6-sol` / `gpt-6-astra` comparison at the dated prices, and its
 `--rescore-from-fixture` option scores saved run files against the fixture's
-current `expect` per case instead of the snapshot each run stored. No
-comparison has been reported, so the shipped `gpt-6-sol` at `medium` remains a
-default, not a measured choice.
+current `expect` per case instead of the snapshot each run stored. The
+2026-09-29 comparison on the 34 live cases passed 33 on `gpt-6-sol`, 28 on
+`gpt-6-astra` and 27 on `gpt-6-luna`, all at `medium` (US$0.088, 0.356 and
+0.006 a turn); the owner confirmed `gpt-6-sol` at `medium`, so no prompt-row
+migration followed (`docs/plans/smart-sourcing-search.md` section 19).
 `scripts/local/sourcing-latency-report.ts` now reports the 95th percentile
 beside the median, splits job types by strategy kind, includes the scan and
 rescore jobs, and times the workspace and results-page reads against the newest
@@ -2704,10 +2706,8 @@ adding it needs a new stored field. The provider-free browser proof
 (`apps/web/e2e/sourcing-checklist.spec.ts`, S6 cases) drives the real worker
 with `FakeSourcingProfileJudge` through `settleSourcingRunEvaluation`, whose
 options choose a failing scenario or per-batch-ref verdicts. Every checked
-test uses fakes: no live agent turn has drafted a judgement requirement, no
-live judge call has run, and its cost, latency and quality are unmeasured; S7
-(PRO-306) adds the canary cohort, fixture recorder and model comparison
-described above for the owner to run, and none has been. Rollback is a forward migration re-activating judge v1 and chat
+test uses fakes; the live judge calls S7 (PRO-306) measured are the canary
+cases described above. Rollback is a forward migration re-activating judge v1 and chat
 v11 plus a code revert; rows still `awaiting_judgement` must be finalized
 first (see the Operations runbook).
 

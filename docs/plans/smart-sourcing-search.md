@@ -997,19 +997,19 @@ stepper and preference weight `Select`).
 
 ## 16. Open decisions
 
-| Decision                                       | Options / trade-off                                                                                                                                                                                                                                                                   | Needed by |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| Store non-matching profiles?                   | Settled (S1): a Hidden person is recorded with no Candidacy and no rank, and a snapshot referenced only by Hidden rows is redacted thirty days after its newest reference.                                                                                                            | P1        |
-| Default "high-growth" definition               | e.g. private, ≥ $20M raised, ≥ 20%/yr headcount growth; the agents in section 4 used 10–500 or 1–200 employees, ≥ 30%, seed–Series C                                                                                                                                                  | P2        |
-| Default "now" vs "while there" when unanswered | D2 says ask; the default must still exist                                                                                                                                                                                                                                             | P2        |
-| Per-run credit cap and approval threshold      | Settled (S2, S4b, S7): a fixed 30-credit cap covering people and company spend together; a projection above it asks for confirmation before Run submits.                                                                                                                              | P1        |
-| Default allowances per rule type               | Settled (S1): a three-month floor and twelve-month ceiling for the two tenure predicates and years of experience, zero tolerance for promotion count; editable per requirement.                                                                                                       | P1        |
-| Internship weight in preferences by seniority  | 0.6 default, 0.3 for senior roles?                                                                                                                                                                                                                                                    | P3        |
-| "Promoted once" vs "at least once" default     | Exact vs minimum                                                                                                                                                                                                                                                                      | P1        |
-| Existing strategy versions                     | Settled (S1): kept. A legacy version keeps its Filters/Ranking tabs, its batch-size run and its table; only a new checklist draft changes the shape.                                                                                                                                  | P1        |
-| Model for the new agent                        | Open pending owner-approved runs (S7, PRO-306): `gpt-6-sol` at medium effort ships as the default. Luna, Sol and Astra are to be compared at medium effort on the recorded cases; results go in the model comparison table in section 19 and the owner confirms or changes the model. | P3–P4     |
-| Title-family recall check                      | How the agent verifies a title family is broad enough (e.g. sample + autocomplete)                                                                                                                                                                                                    | P3        |
-| Crustdata's first-ten employment entries       | Partly settled (S1): the normalizer records field truncation and collection loss within the first-ten limit, so a shortfall is visible; older stints beyond it are still not read.                                                                                                    | P1        |
+| Decision                                       | Options / trade-off                                                                                                                                                                                                                | Needed by |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| Store non-matching profiles?                   | Settled (S1): a Hidden person is recorded with no Candidacy and no rank, and a snapshot referenced only by Hidden rows is redacted thirty days after its newest reference.                                                         | P1        |
+| Default "high-growth" definition               | e.g. private, ≥ $20M raised, ≥ 20%/yr headcount growth; the agents in section 4 used 10–500 or 1–200 employees, ≥ 30%, seed–Series C                                                                                               | P2        |
+| Default "now" vs "while there" when unanswered | D2 says ask; the default must still exist                                                                                                                                                                                          | P2        |
+| Per-run credit cap and approval threshold      | Settled (S2, S4b, S7): a fixed 30-credit cap covering people and company spend together; a projection above it asks for confirmation before Run submits.                                                                           | P1        |
+| Default allowances per rule type               | Settled (S1): a three-month floor and twelve-month ceiling for the two tenure predicates and years of experience, zero tolerance for promotion count; editable per requirement.                                                    | P1        |
+| Internship weight in preferences by seniority  | 0.6 default, 0.3 for senior roles?                                                                                                                                                                                                 | P3        |
+| "Promoted once" vs "at least once" default     | Exact vs minimum                                                                                                                                                                                                                   | P1        |
+| Existing strategy versions                     | Settled (S1): kept. A legacy version keeps its Filters/Ranking tabs, its batch-size run and its table; only a new checklist draft changes the shape.                                                                               | P1        |
+| Model for the new agent                        | Settled (S7, PRO-306, 2026-09-29): `gpt-6-sol` at medium effort. On the 34 live evaluation cases it passed 33 (97%) against 27 for `gpt-6-luna` and 28 for `gpt-6-astra`, at US$0.088 a turn (section 19); the owner confirmed it. | P3–P4     |
+| Title-family recall check                      | How the agent verifies a title family is broad enough (e.g. sample + autocomplete)                                                                                                                                                 | P3        |
+| Crustdata's first-ten employment entries       | Partly settled (S1): the normalizer records field truncation and collection loss within the first-ten limit, so a shortfall is visible; older stints beyond it are still not read.                                                 | P1        |
 
 ## 17. Risks
 
@@ -1101,18 +1101,25 @@ effort; Crust total 32.93 credits, OpenAI about US$0.81):
 Attempt 4 (the fixes above) is not run. The per-case bounds, reservation and acceptance
 criteria it will be held to are in `scripts/local/sourcing-canary-core.ts`.
 
-Model comparison at medium effort on the recorded evaluation cases (status: not run; the owner
-confirms or changes the model after reading it):
+Model comparison at medium effort on the 34 live evaluation cases, 2026-09-29 (prompt v14, all
+three runs through the real OpenAI and Crust adapters; `pnpm local:ai:sourcing-chat:compare --
+--rescore-from-fixture` over the three run files). The `gpt-6-sol` run is the fixture recording
+itself:
 
-| Model         | Prompt row | Pass rate | Latency p50 | Latency p95 | Cost per turn (USD) | Crust credits per turn | Notes   |
-| ------------- | ---------- | --------- | ----------- | ----------- | ------------------- | ---------------------- | ------- |
-| `gpt-6-luna`  | pending    | pending   | pending     | pending     | pending             | pending                | pending |
-| `gpt-6-sol`   | pending    | pending   | pending     | pending     | pending             | pending                | pending |
-| `gpt-6-astra` | pending    | pending   | pending     | pending     | pending             | pending                | pending |
+| Model         | Prompt row | Pass rate   | Latency p50 | Latency p95 | Cost per turn (USD) | Run total (USD) | Crust credits per turn | Notes                                                             |
+| ------------- | ---------- | ----------- | ----------- | ----------- | ------------------- | --------------- | ---------------------- | ----------------------------------------------------------------- |
+| `gpt-6-luna`  | v14        | 27/34 (79%) | 27.9 s      | 50.2 s      | 0.006               | 0.21            | 0.73                   | 4 kind misses, 3 tool misses                                      |
+| `gpt-6-sol`   | v14        | 33/34 (97%) | 25.9 s      | 54.7 s      | 0.088               | 3.00            | 0.82                   | 1 tool miss: `sf_startup_answered_with_estimate` did not estimate |
+| `gpt-6-astra` | v14        | 28/34 (82%) | 21.0 s      | 59.2 s      | 0.356               | 12.11           | 0.62                   | 6 kind misses                                                     |
 
 Pass rate is the share of cases that completed through `runSourcingChatTurn` and met their own
 data-only `expect` kind and tools. Cost uses the dated per-million-token prices in section 12.
-The plan's Status stays open until these tables are filled and the owner has confirmed a model.
+Each case's `expect` was rewritten from its request text after the `gpt-6-sol` recording existed
+(a request with no recall-safe pool condition, or one ambiguous in a way that changes who is
+found, also accepts a question bundle; `tools` lists only what the request cannot be answered
+without), so the table may slightly favour `gpt-6-sol`; the gap to the next model (six cases) is
+larger than that risk. **Owner decision (2026-09-29): keep `gpt-6-sol` at medium effort.** No
+prompt-row migration is needed.
 
 ## Appendix A. Interim improvements considered for the current engine
 

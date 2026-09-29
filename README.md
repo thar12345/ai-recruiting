@@ -1551,7 +1551,7 @@ not resolve is admitted on the code band as "not fully scored". A provisional
 Match counts toward a scan's N, so the final count can be lower. The Sourcing
 tab labels these criteria "AI-judged", shows each verdict as text with the
 judge's sentence, and says how many survivors are still being checked. All
-checked tests use fakes; no live judge or agent call has run. See `AGENTS.md`'s
+checked tests use fakes; S7's owner-approved canary is the live measurement. See `AGENTS.md`'s
 own Sourcing section for the full detail.
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
@@ -1599,9 +1599,9 @@ effort into a gitignored scratch directory, and
 `gpt-6-luna` / `gpt-6-sol` / `gpt-6-astra` comparison (`--rescore-from-fixture`
 scores saved runs against the fixture's current `expect` per case). The
 evaluation fixture was recorded live on 2026-09-29 (`gpt-6-sol` at `medium`,
-prompt v14), and its test replays it semantically; no comparison has been
-reported, so `gpt-6-sol` at `medium` effort is a default rather than a
-measured choice. `pnpm local:sourcing:latency` now reports the 95th
+prompt v14), and its test replays it semantically. On those 34 cases
+`gpt-6-sol` passed 33, `gpt-6-astra` 28 and `gpt-6-luna` 27 (all at `medium`),
+and the owner confirmed `gpt-6-sol` at `medium` effort. `pnpm local:sourcing:latency` now reports the 95th
 percentile, splits by strategy kind and times the Sourcing tab's reads.
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
