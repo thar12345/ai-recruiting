@@ -4,6 +4,7 @@ import type { SourcingChecklistSpec } from "@provena/contracts";
 
 import {
   collectEmployerCompanyIds,
+  companyHistoryReserveMilli,
   ensureCompanyFacts,
   growthToday,
   growthWhileThere,
@@ -714,6 +715,92 @@ describe("ensureCompanyFacts", () => {
       expect(result.budgetExhausted).toBe(true);
     });
 
+    it("holds history to the surplus beyond the reserve while snapshots keep the whole budget", async () => {
+      const store = fakeStore();
+      const reserveHistory = vi.spyOn(store, "reserveHistory");
+      const provider = fakeProvider(
+        [1, 2, 3].map(snapshot),
+        [1, 2, 3].map((id) => ({
+          history: [{ headcount: 100, observedOn: "2024-01-01" }],
+          providerCompanyId: id,
+          rounds: [],
+        })),
+      );
+
+      const result = await ensureCompanyFacts({
+        // 90 for three snapshots leaves 6,010; holding back 3,000 leaves a
+        // 3,010 surplus, which affords one history at 2,000 and not two.
+        budgetMilli: 6_100,
+        claimToken: "token",
+        clock: fakeClock(0),
+        companyIds: [1, 2, 3],
+        deadline: new Date(60_000),
+        historyReserveMilli: 3_000,
+        jobId: "job",
+        planHistory: () => [1, 2, 3],
+        provider,
+        runId: "run",
+        store,
+      });
+
+      expect(provider.searchCalls).toBe(1);
+      expect([...result.facts.keys()].sort()).toEqual([1, 2, 3]);
+      expect(reserveHistory).toHaveBeenCalledTimes(1);
+      expect(reserveHistory.mock.calls[0]![0].companyIds).toEqual([1]);
+      expect(result.companyCreditsUsedMilli).toBe(90 + 2_000);
+      expect(result.budgetExhausted).toBe(true);
+    });
+
+    it("fetches no history at all when the reserve consumes the whole remaining budget", async () => {
+      const store = fakeStore();
+      const reserveHistory = vi.spyOn(store, "reserveHistory");
+      const provider = fakeProvider([1, 2].map(snapshot), []);
+
+      const result = await ensureCompanyFacts({
+        budgetMilli: 27_000,
+        claimToken: "token",
+        clock: fakeClock(0),
+        companyIds: [1, 2],
+        deadline: new Date(60_000),
+        historyReserveMilli: 27_000,
+        jobId: "job",
+        planHistory: () => [1, 2],
+        provider,
+        runId: "run",
+        store,
+      });
+
+      expect(result.facts.size).toBe(2);
+      expect(reserveHistory).not.toHaveBeenCalled();
+      expect(provider.enrichCalls).toBe(0);
+      expect(result.companyCreditsUsedMilli).toBe(60);
+    });
+
+    it("ignores the reserve when the call carries no budget", async () => {
+      const provider = fakeProvider([1].map(snapshot), [
+        {
+          history: [{ headcount: 100, observedOn: "2024-01-01" }],
+          providerCompanyId: 1,
+          rounds: [],
+        },
+      ]);
+
+      await ensureCompanyFacts({
+        claimToken: "token",
+        clock: fakeClock(0),
+        companyIds: [1],
+        deadline: new Date(60_000),
+        historyReserveMilli: 1_000_000,
+        jobId: "job",
+        planHistory: () => [1],
+        provider,
+        runId: "run",
+        store: fakeStore(),
+      });
+
+      expect(provider.enrichCalls).toBe(1);
+    });
+
     it("never spends more than the budget across both phases", async () => {
       const provider = fakeProvider(
         [1, 2, 3].map(snapshot),
@@ -740,5 +827,32 @@ describe("ensureCompanyFacts", () => {
         expect(result.companyCreditsUsedMilli).toBeLessThanOrEqual(budgetMilli);
       }
     });
+  });
+});
+
+describe("companyHistoryReserveMilli", () => {
+  it("holds the people-search price of every page the run could still claim", () => {
+    // Ten pages at 100 results and 30 milli-credits each: page 1 leaves nine.
+    expect(companyHistoryReserveMilli({ pageOrdinal: 1, pageSize: 100 })).toBe(
+      27_000,
+    );
+    expect(companyHistoryReserveMilli({ pageOrdinal: 4, pageSize: 100 })).toBe(
+      18_000,
+    );
+  });
+
+  it("holds nothing on the last claimable page or beyond it", () => {
+    expect(companyHistoryReserveMilli({ pageOrdinal: 10, pageSize: 100 })).toBe(
+      0,
+    );
+    expect(companyHistoryReserveMilli({ pageOrdinal: 12, pageSize: 100 })).toBe(
+      0,
+    );
+  });
+
+  it("scales with the page size and an explicit page cap", () => {
+    expect(
+      companyHistoryReserveMilli({ pageOrdinal: 1, pageSize: 50 }, 3),
+    ).toBe(3_000);
   });
 });

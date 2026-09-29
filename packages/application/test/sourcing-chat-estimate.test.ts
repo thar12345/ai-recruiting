@@ -67,10 +67,11 @@ function compiledOf(spec: SourcingChecklistSpec) {
 function rawProfile(
   employers: readonly Readonly<{ companyId: number; name: string }>[],
   personId: string,
+  title = "Engineer",
 ) {
   return Object.freeze({
     basic_profile: Object.freeze({
-      current_title: "Engineer",
+      current_title: title,
       headline: "Engineer",
       location: "New York, NY",
       name: `Person ${personId}`,
@@ -85,7 +86,7 @@ function rawProfile(
               crustdata_company_id: employer.companyId,
               name: employer.name,
               start_date: "2024-01",
-              title: "Engineer",
+              title,
             }),
           ),
         ),
@@ -513,6 +514,66 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
     // The two most frequent employers (1 and 2) were the ones fetched.
     const fetchedIds = provider.searchedIds.flat();
     expect(new Set(fetchedIds)).toEqual(new Set([1, 2]));
+  });
+
+  it("prices only the employers of rows the definition can still decide", async () => {
+    const spec = {
+      ...definitionSpec(),
+      requirements: [
+        ...definitionSpec().requirements,
+        requirement({
+          id: "director",
+          rule: { kind: "title_held", scope: "any", values: ["Director"] },
+        }),
+      ],
+    } as SourcingChecklistSpec;
+    // Only the director can still be rescued by the definition; the two
+    // engineers already fail the title, so their employers cost nothing.
+    const profiles = [
+      rawProfile([{ companyId: 1, name: "A" }], "p1", "Director"),
+      rawProfile([{ companyId: 2, name: "B" }], "p2"),
+      rawProfile([{ companyId: 3, name: "C" }], "p3"),
+    ];
+    const provider = fakeCompanyFactsProvider();
+    const result = await runSourcingChecklistEstimate({
+      asOfDateUtc,
+      ceilingMilli: 12_000,
+      claimToken: "claim-1",
+      clock: fakeClock(),
+      compiled: compiledOf(spec),
+      deadline: new Date("2026-01-01T00:05:00.000Z"),
+      jobId: "11111111-1111-4111-8111-111111111111",
+      ports: {
+        companyFactsProvider: provider,
+        companyFactsStore: fakeCompanyFactsStore(),
+        preview: previewingPort({
+          previewPeople: vi.fn().mockResolvedValue({
+            creditsUsedMilli: 3_000,
+            dispatched: true,
+            outcome: "accepted" as const,
+            profiles,
+            remarks: [],
+            totalCount: 300,
+            totalCountRelation: null,
+          }),
+        }),
+      },
+      previewContext: {
+        correlationId: "11111111-1111-4111-8111-111111111111",
+        deadline: new Date("2026-01-01T00:05:00.000Z"),
+      },
+      spec,
+    });
+    expect(result.outcome).toBe("estimated");
+    if (result.outcome !== "estimated") return;
+    expect(result.estimate.companyFacts).toEqual({
+      cached: 0,
+      fetched: 1,
+      needed: 1,
+      unfetched: 0,
+    });
+    expect(provider.searchedIds.flat()).toEqual([1]);
+    expect(result.estimate.companyCreditsMilli).toBe(30);
   });
 
   it("counts an already-cached employer without spending a credit on it", async () => {

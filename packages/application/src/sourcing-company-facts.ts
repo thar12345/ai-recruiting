@@ -521,6 +521,15 @@ export type EnsureCompanyFactsOptions = Readonly<{
   deadline: Date;
   historyBatchSize?: number;
   historyPageCap?: number;
+  /**
+   * Milli-credits of `budgetMilli` that history may never spend, because the
+   * run still needs them to buy its remaining people-search pages. Snapshots
+   * (30 milli each) may use the whole budget; history (2,000 milli each) sees
+   * only `budgetMilli - snapshot spend - historyReserveMilli`, so one page's
+   * history can no longer consume the entire run cap. Ignored when
+   * `budgetMilli` is omitted.
+   */
+  historyReserveMilli?: number;
   jobId: string;
   /** Pure planning over the phase-1 facts, e.g. `planCompanyHistoryNeeds`
    * bound to the run's spec and rows -- injected so this use case never
@@ -549,6 +558,31 @@ export type EnsureCompanyFactsResult = Readonly<{
  * credits (plan §12), a headcount and funding history 2 credits. */
 export const snapshotWorstCaseMilliPerCompany = 30;
 export const historyWorstCaseMilliPerCompany = 2_000;
+
+/** What one people-search result is assumed to cost when the provider never
+ * reported it: 0.03 credits, the price `claim_sourcing_run_page` puts on an
+ * unreported page. */
+export const peopleSearchMilliPerResult = 30 as const;
+
+/** Mirrors `claim_sourcing_run_page`'s own SQL page cap: a paged run claims at
+ * most ten pages. */
+export const sourcingScanPageCap = 10 as const;
+
+/**
+ * What a page's company facts must leave in the run's credit cap so every
+ * further page the run could still claim can buy its own people search: the
+ * per-page search price (`pageSize` results at 30 milli-credits each, the
+ * same conservative price the claim's `credit_cap` stop puts on a page) times
+ * the pages still claimable after this one. Only history is held to it;
+ * snapshots may use whatever the page's budget has left.
+ */
+export function companyHistoryReserveMilli(
+  page: Readonly<{ pageOrdinal: number; pageSize: number }>,
+  pageCap: number = sourcingScanPageCap,
+): number {
+  const furtherPages = Math.max(0, pageCap - page.pageOrdinal);
+  return furtherPages * page.pageSize * peopleSearchMilliPerResult;
+}
 
 const defaultSnapshotBatchSize = 15;
 const defaultHistoryBatchSize = 10;
@@ -678,6 +712,7 @@ export async function ensureCompanyFacts(
     deadline,
     historyBatchSize = defaultHistoryBatchSize,
     historyPageCap = defaultHistoryPageCap,
+    historyReserveMilli = 0,
     jobId,
     planHistory,
     provider,
@@ -753,13 +788,14 @@ export async function ensureCompanyFacts(
     // History is the expensive phase, and reserving stamps the run's own
     // 100-company history budget, so trim what is affordable *before*
     // reserving rather than reserve companies that will never be fetched.
-    const historyAffordable =
+    const historyBudgetMilli =
       budgetMilli === undefined
+        ? undefined
+        : Math.max(0, budgetMilli - budgetChargedMilli - historyReserveMilli);
+    const historyAffordable =
+      historyBudgetMilli === undefined
         ? planned.length
-        : Math.floor(
-            Math.max(0, budgetMilli - budgetChargedMilli) /
-              historyWorstCaseMilliPerCompany,
-          );
+        : Math.floor(historyBudgetMilli / historyWorstCaseMilliPerCompany);
     const needed = planned.slice(0, historyAffordable);
     if (needed.length < planned.length) budgetExhausted = true;
     if (needed.length > 0) {
@@ -796,11 +832,11 @@ export async function ensureCompanyFacts(
             }
             return response.creditsUsedMilli;
           },
-          budgetMilli === undefined
+          historyBudgetMilli === undefined
             ? undefined
             : {
                 perCompanyMilli: historyWorstCaseMilliPerCompany,
-                remainingMilli: budgetMilli - budgetChargedMilli,
+                remainingMilli: historyBudgetMilli,
               },
         );
         historyCalls = phase2.calls;

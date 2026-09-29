@@ -628,7 +628,7 @@ describe("runSourcingScanPage", () => {
       });
     });
 
-    function persistedPagePort(claim: typeof companyFactsPageClaim) {
+    function persistedPagePort(claim: object) {
       return fakePort({
         claimSourcingScanPage: vi.fn().mockResolvedValue(claim),
         markSourcingScanPageDispatched: vi
@@ -757,6 +757,198 @@ describe("runSourcingScanPage", () => {
       expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith(
         expect.objectContaining({ companyCreditsUsedMilli: 30 }),
       );
+    });
+
+    function profileAt(
+      personId: string,
+      companyId: number,
+      companyName: string,
+      title: string,
+    ) {
+      return Object.freeze({
+        ...acceptedProfile,
+        basic_profile: Object.freeze({
+          ...acceptedProfile.basic_profile,
+          current_title: title,
+        }),
+        crustdata_person_id: personId,
+        experience: Object.freeze({
+          employment_details: Object.freeze({
+            current: Object.freeze([
+              Object.freeze({
+                crustdata_company_id: companyId,
+                end_date: null,
+                name: companyName,
+                start_date: "2022-01-01T00:00:00",
+                title,
+              }),
+            ]),
+            past: Object.freeze([]),
+          }),
+        }),
+        social_handles: Object.freeze({
+          professional_network_identifier: Object.freeze({
+            profile_url: `https://www.linkedin.com/in/${personId}`,
+          }),
+        }),
+      });
+    }
+
+    const definitionAndTitleSpec = Object.freeze({
+      ...companyFactsSpec,
+      requirements: Object.freeze([
+        ...companyFactsSpec.requirements,
+        Object.freeze({
+          allowance: { max: null, min: null },
+          id: "title",
+          label: "Held a founding title",
+          origin: "member" as const,
+          rule: Object.freeze({
+            kind: "title_held" as const,
+            scope: "any" as const,
+            values: Object.freeze(["Founding Account Executive"]),
+          }),
+        }),
+      ]),
+    });
+
+    it("looks up company facts only for rows the definition can still decide", async () => {
+      const companyFacts = fakeCompanyFacts();
+      const port = persistedPagePort({
+        ...companyFactsPageClaim,
+        specJson: definitionAndTitleSpec,
+      });
+      const search = fakeSearch({
+        cursorState: "provider_exhausted",
+        dispatched: true,
+        metadata: { creditsUsedMilli: 1_000 },
+        nextCursor: null,
+        outcome: "accepted",
+        profiles: [
+          // Passes the title, so the definition decides its band.
+          profileAt("open", 1, "Ramp", "Founding Account Executive"),
+          // Fails the title outright: hidden whatever its employer is worth.
+          profileAt("hopeless", 2, "Beta", "Barista"),
+        ],
+        totalCount: 2,
+      });
+
+      await runSourcingScanPage(
+        port,
+        search,
+        ids.job,
+        3,
+        clock,
+        undefined,
+        companyFacts,
+      );
+
+      expect(companyFacts.store.reserveSnapshots).toHaveBeenCalledWith({
+        claimToken: ids.claim,
+        companyIds: [1],
+        jobId: ids.job,
+      });
+      expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+      const bands = vi
+        .mocked(port.persistSourcingRunChunk)
+        .mock.calls[0]![0].rows.map((row) => row.band);
+      expect(bands).toEqual(["match", "hidden"]);
+    });
+
+    it("looks up nothing when no row is left for the definition to decide", async () => {
+      const companyFacts = fakeCompanyFacts();
+      const port = persistedPagePort({
+        ...companyFactsPageClaim,
+        specJson: definitionAndTitleSpec,
+      });
+      const search = fakeSearch({
+        cursorState: "provider_exhausted",
+        dispatched: true,
+        metadata: { creditsUsedMilli: 1_000 },
+        nextCursor: null,
+        outcome: "accepted",
+        profiles: [profileAt("hopeless", 2, "Beta", "Barista")],
+        totalCount: 1,
+      });
+
+      await runSourcingScanPage(
+        port,
+        search,
+        ids.job,
+        3,
+        clock,
+        undefined,
+        companyFacts,
+      );
+
+      expect(companyFacts.store.reserveSnapshots).not.toHaveBeenCalled();
+      expect(companyFacts.provider.searchByIds).not.toHaveBeenCalled();
+      expect(port.recordCompanyCreditsUsed).not.toHaveBeenCalled();
+    });
+
+    describe("history budget", () => {
+      const whileThereSpec = Object.freeze({
+        ...companyFactsSpec,
+        definitions: Object.freeze([
+          Object.freeze({
+            ...companyFactsSpec.definitions[0]!,
+            predicate: Object.freeze({
+              ...companyFactsSpec.definitions[0]!.predicate,
+              measured: "while_there" as const,
+            }),
+          }),
+        ]),
+      });
+
+      async function runAtOrdinal(pageOrdinal: number) {
+        const companyFacts = fakeCompanyFacts();
+        const port = persistedPagePort({
+          ...companyFactsPageClaim,
+          pageOrdinal,
+          specJson: whileThereSpec,
+        });
+        const search = fakeSearch({
+          cursorState: "more_available",
+          dispatched: true,
+          metadata: { creditsUsedMilli: 3_000 },
+          nextCursor: "next-cursor",
+          outcome: "accepted",
+          profiles: [acceptedProfile],
+          totalCount: 250,
+        });
+        await runSourcingScanPage(
+          port,
+          search,
+          ids.job,
+          pageOrdinal,
+          clock,
+          undefined,
+          companyFacts,
+        );
+        return { companyFacts, port };
+      }
+
+      it("fetches snapshots but no history on the first page, which must keep the run's remaining searches funded", async () => {
+        // 30,000 headroom - 3,000 search = 27,000, all of it held back for the
+        // nine further pages at 3,000 each.
+        const { companyFacts, port } = await runAtOrdinal(1);
+
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+        expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
+        expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith(
+          expect.objectContaining({ companyCreditsUsedMilli: 30 }),
+        );
+      });
+
+      it("releases the surplus for history once fewer pages remain to fund", async () => {
+        // On page 9 only one more page (3,000) must stay funded, leaving
+        // 27,000 - 30 - 3,000 for history.
+        const { companyFacts } = await runAtOrdinal(9);
+
+        expect(companyFacts.store.reserveHistory).toHaveBeenCalledWith(
+          expect.objectContaining({ companyIds: [1] }),
+        );
+      });
     });
 
     it("makes zero company-facts calls for a spec with no definition or employer_growth preference", async () => {

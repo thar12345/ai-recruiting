@@ -40,7 +40,9 @@ import {
 import { evaluateSourcingChecklist } from "./sourcing-checklist-evaluator.ts";
 import {
   collectEmployerCompanyIds,
+  companyHistoryReserveMilli,
   ensureCompanyFacts,
+  peopleSearchMilliPerResult,
   planCompanyHistoryNeeds,
   type CompanyFactsAdmitEndpoint,
   type CompanyFactsAdmitOutcome,
@@ -49,6 +51,7 @@ import {
   type CompanyFactsStorePort,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
+import { selectRowsNeedingCompanyFacts } from "./sourcing-company-facts-selection.ts";
 import {
   chunk,
   mapSearchErrorCode,
@@ -99,11 +102,6 @@ export type SourcingRunScanCompanyFactsPorts = Readonly<{
  * §6): comfortably inside the 180 s job lease alongside the up-to-30 s
  * search call and persistence. */
 const companyFactsDeadlineMilliseconds = 120_000;
-
-/** What a page's people search is assumed to cost when the provider never
- * reported it: 0.03 credits per result, the same conservative price the
- * claim's `credit_cap` stop puts on an unreported page. */
-const unreportedSearchMilliPerResult = 30;
 
 /**
  * Whether this spec's requirements or ranking need the company-facts cache
@@ -518,13 +516,21 @@ export async function runSourcingScanPage(
     0,
     claim.remainingCreditMilli -
       (searchOutcome.metadata.creditsUsedMilli ??
-        claim.pageSize * unreportedSearchMilliPerResult),
+        claim.pageSize * peopleSearchMilliPerResult),
   );
   if (
     companyFacts !== undefined &&
     sourcingChecklistSpecNeedsCompanyFacts(parsedSpec)
   ) {
-    const companyIds = collectEmployerCompanyIds(inputRows);
+    // Only the rows whose pass/fail company facts can still change need any
+    // (plan 8.2): a row already failing on person facts, or already passing
+    // its named-employer sibling, costs no lookup.
+    const selection = selectRowsNeedingCompanyFacts(
+      parsedSpec,
+      inputRows,
+      asOfDateUtc,
+    );
+    const companyIds = collectEmployerCompanyIds(selection.snapshotRows);
     const asOf: PartialCalendarDate = Object.freeze({
       precision: "day" as const,
       value: asOfDateUtc,
@@ -535,9 +541,15 @@ export async function runSourcingScanPage(
       clock: companyFacts.clock,
       companyIds,
       deadline: new Date(now.getTime() + companyFactsDeadlineMilliseconds),
+      historyReserveMilli: companyHistoryReserveMilli(claim),
       jobId: claim.jobId,
       planHistory: (facts) =>
-        planCompanyHistoryNeeds(parsedSpec, inputRows, facts, asOf),
+        planCompanyHistoryNeeds(
+          parsedSpec,
+          selection.decidingRows,
+          facts,
+          asOf,
+        ),
       provider: companyFacts.provider,
       runId: claim.runId,
       // Binds the store's job-agnostic `admitCompanyFactFetch` to this

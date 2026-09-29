@@ -1,0 +1,116 @@
+/**
+ * S7 (PRO-306). Which of a page's or sample's rows are worth a company-facts
+ * lookup at all (plan 8.2 stage 3: facts, and history above all, are fetched
+ * "only for employers that decide a candidate's pass/fail"). Kept beside, not
+ * inside, `sourcing-company-facts.ts` because it needs the checklist
+ * evaluator, which itself imports that module's arithmetic.
+ *
+ * Pure and deterministic, like the evaluator it calls: no clock, no fetch, no
+ * database.
+ */
+
+import {
+  forEachSourcingChecklistPredicate,
+  type SourcingChecklistSpec,
+} from "@provena/contracts";
+
+import {
+  computeBand,
+  evaluateSourcingChecklist,
+  type RequirementResult,
+  type SourcingChecklistEvaluatorInputRow,
+} from "./sourcing-checklist-evaluator.ts";
+
+export type SourcingCompanyFactsRowSelection<
+  Row extends SourcingChecklistEvaluatorInputRow,
+> = Readonly<{
+  /** Rows whose `employer_definition` outcome can still change their band:
+   * the only rows whose employers may need the expensive weekly history. */
+  decidingRows: readonly Row[];
+  /** Rows whose employers need at least a cheap snapshot: every deciding row,
+   * plus (only when the spec ranks by `employer_growth`) every row that is
+   * not hidden even without company facts. */
+  snapshotRows: readonly Row[];
+}>;
+
+function employerDefinitionRequirementIds(
+  spec: SourcingChecklistSpec,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const requirement of spec.requirements) {
+    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+      if (predicate.kind === "employer_definition") ids.add(requirement.id);
+    });
+  }
+  return ids;
+}
+
+function ranksByEmployerGrowth(spec: SourcingChecklistSpec): boolean {
+  return spec.ranking.some(
+    (criterion) =>
+      criterion.kind === "signal" && criterion.signal === "employer_growth",
+  );
+}
+
+/**
+ * Evaluates every row with no company facts, then keeps the rows facts can
+ * still matter to:
+ *
+ * - A row is **deciding** when some requirement containing an
+ *   `employer_definition` predicate is not already `pass` (a named-employer
+ *   sibling that already passed needs no lookup) and counting every such
+ *   requirement as `pass` would leave the row's band above Hidden. A row two
+ *   other requirements already fail can never be rescued by a definition, so
+ *   it costs nothing.
+ * - When the spec ranks by `employer_growth`, every row not Hidden without
+ *   facts also needs its employers' snapshots, because the score reads them.
+ *
+ * The selection is an over-approximation by construction (a requirement such
+ * as `and[employer_definition, title_held]` is treated as rescuable even when
+ * its title half fails), never an under-approximation: a fetch it plans that a
+ * full evaluation turns out not to need is a cached, reusable cost, whereas a
+ * missing fetch would silently band a real match as unverified.
+ */
+export function selectRowsNeedingCompanyFacts<
+  Row extends SourcingChecklistEvaluatorInputRow,
+>(
+  spec: SourcingChecklistSpec,
+  rows: readonly Row[],
+  asOfDateUtc: string,
+): SourcingCompanyFactsRowSelection<Row> {
+  const definitionRequirementIds = employerDefinitionRequirementIds(spec);
+  const growthRanked = ranksByEmployerGrowth(spec);
+  if (definitionRequirementIds.size === 0 && !growthRanked) {
+    return Object.freeze({ decidingRows: [], snapshotRows: [] });
+  }
+
+  const withoutFacts = evaluateSourcingChecklist(spec, rows, { asOfDateUtc });
+  const deciding: Row[] = [];
+  const snapshot: Row[] = [];
+  rows.forEach((row, index) => {
+    const evaluated = withoutFacts[index]!;
+    const results: readonly RequirementResult[] =
+      evaluated.checklistEvidence.requirements;
+    const hasUnresolvedDefinition = results.some(
+      (result) =>
+        definitionRequirementIds.has(result.id) && result.status !== "pass",
+    );
+    const isDeciding =
+      hasUnresolvedDefinition &&
+      computeBand(
+        results.map((result) =>
+          definitionRequirementIds.has(result.id) && result.status !== "pass"
+            ? { ...result, closeness: 1, status: "pass" as const }
+            : result,
+        ),
+      ).band !== "hidden";
+    if (isDeciding) deciding.push(row);
+    if (isDeciding || (growthRanked && evaluated.band !== "hidden")) {
+      snapshot.push(row);
+    }
+  });
+  return Object.freeze({
+    decidingRows: Object.freeze(deciding),
+    snapshotRows: Object.freeze(snapshot),
+  });
+}

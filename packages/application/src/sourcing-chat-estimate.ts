@@ -28,10 +28,12 @@ import { evaluateSourcingChecklist } from "./sourcing-checklist-evaluator.ts";
 import {
   collectEmployerCompanyIds,
   ensureCompanyFacts,
+  sourcingScanPageCap,
   type CompanyFactsClockPort,
   type CompanyFactsProviderPort,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
+import { selectRowsNeedingCompanyFacts } from "./sourcing-company-facts-selection.ts";
 import { readProfile } from "./sourcing-profile-facts.ts";
 import {
   requirementPassCountsForPage,
@@ -49,7 +51,7 @@ import type { CompiledSourcingSearch } from "./sourcing-search-compiler.ts";
  * hundred profiles each) -- the backstop `projectSourcingChecklistScan` also
  * respects when projecting a requested match count no sample rate could
  * satisfy within it. */
-export const sourcingChecklistScanPageCap = 10 as const;
+export const sourcingChecklistScanPageCap = sourcingScanPageCap;
 
 export type ProjectSourcingChecklistScanOptions = Readonly<{
   /** This page's own observed company-facts spend, reused as a per-page
@@ -218,9 +220,13 @@ export async function runSourcingChecklistEstimate(
     providerRank: row.providerRank,
   }));
 
-  const needsCompanyFacts = sourcingChecklistSpecNeedsCompanyFacts(spec);
-  const neededIds = needsCompanyFacts
-    ? collectEmployerCompanyIds(evaluatorInputRows)
+  // Only rows whose pass/fail company facts can still change are priced, so
+  // the estimate charges what a scan page would actually fetch.
+  const neededIds = sourcingChecklistSpecNeedsCompanyFacts(spec)
+    ? collectEmployerCompanyIds(
+        selectRowsNeedingCompanyFacts(spec, evaluatorInputRows, asOfDateUtc)
+          .snapshotRows,
+      )
     : Object.freeze([] as readonly number[]);
 
   let companyFacts: ReadonlyMap<number, CompanyFactsView> = new Map();
