@@ -25,10 +25,42 @@ export type EvalToolName =
   | "resolve"
   | "web_search";
 
-/** The data-only expectation a fixture case carries. */
+/**
+ * The data-only expectation a fixture case carries.
+ *
+ * `kind` is one acceptable outcome or a set of them, and a turn meets it by
+ * ending as any member. It is written from what the case's request states or
+ * implies, never from what a recorded model happened to do (a fixture that
+ * teaches to the recording measures nothing):
+ *
+ * - a request that states or implies a recall-safe pool condition -- a title,
+ *   a place, a seniority -- accepts a saved spec, so `checklist` (or `legacy`,
+ *   which any saved spec meets) rather than `questions`;
+ * - a request that gives no such condition, or is ambiguous in a way that
+ *   changes who is found, also accepts `questions`, because asking is the
+ *   answer the prompt asks for then;
+ * - `tools` lists only the tools the request cannot be answered without: a
+ *   named company needs `resolve`, a fact tied to a public event needs
+ *   `web_search`. A tool the model may or may not reach for -- `find_companies`
+ *   for "a kind of company", which a checklist states as a `company_class`
+ *   definition -- is never required.
+ *
+ * `refused` stands alone: it is a case whose output the application must
+ * reject.
+ */
 export interface EvalExpect {
-  readonly kind: EvalKind;
+  readonly kind: EvalKind | readonly EvalKind[];
   readonly tools: readonly EvalToolName[];
+}
+
+/** The outcomes an expectation accepts, as a list. */
+export function acceptedKinds(expected: EvalExpect): readonly EvalKind[] {
+  return typeof expected.kind === "string" ? [expected.kind] : expected.kind;
+}
+
+/** An expectation's accepted kinds for a table or a log line. */
+export function describeAcceptedKinds(expected: EvalExpect): string {
+  return acceptedKinds(expected).join(" | ");
 }
 
 /** What a turn actually ended as. `failed` is a turn that did not complete
@@ -45,15 +77,19 @@ export function observedKindOf(
 }
 
 /**
- * Whether an observed kind satisfies an expected one. `legacy` is met by any
- * saved spec, because a checklist answers a request written before checklists
- * existed just as well; `checklist` needs a checklist; `questions` needs no
- * saved spec; `refused` is met only by a turn that failed its own validation.
+ * Whether an observed kind satisfies an expected one, or any of a set of them.
+ * `legacy` is met by any saved spec, because a checklist answers a request
+ * written before checklists existed just as well; `checklist` needs a
+ * checklist; `questions` needs no saved spec; `refused` is met only by a turn
+ * that failed its own validation.
  */
 export function kindMatches(
-  expected: EvalKind,
+  expected: EvalKind | readonly EvalKind[],
   observed: EvalObservedKind,
 ): boolean {
+  if (typeof expected !== "string") {
+    return expected.some((kind) => kindMatches(kind, observed));
+  }
   switch (expected) {
     case "checklist":
       return observed === "checklist";
@@ -93,12 +129,12 @@ export function scoreEvalCase(observation: EvalCaseObservation): EvalCaseScore {
     observation.expect.kind,
     observation.observedKind,
   );
+  const expectsRefusal = acceptedKinds(observation.expect).includes("refused");
   const toolsAreMet = toolsMet(observation.expect.tools, observation.toolsUsed);
   return Object.freeze({
     kindMet,
     passed:
-      (observation.expect.kind === "refused" ||
-        observation.errorCategory === null) &&
+      (expectsRefusal || observation.errorCategory === null) &&
       kindMet &&
       toolsAreMet,
     toolsMet: toolsAreMet,

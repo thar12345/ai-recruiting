@@ -4,7 +4,9 @@ import { describe, it } from "node:test";
 import type { CompleteSourcingChatTurnCommand } from "@provena/application";
 
 import {
+  acceptedKinds,
   createEvalRunBudget,
+  describeAcceptedKinds,
   evalRunCrustCreditsCap,
   evalRunUsdCaps,
   evalTurnUsd,
@@ -57,6 +59,63 @@ describe("kindMatches", () => {
     assert.equal(kindMatches("questions", "legacy"), false);
     assert.equal(kindMatches("refused", "failed"), true);
     assert.equal(kindMatches("refused", "legacy"), false);
+  });
+});
+
+describe("an expectation that accepts a set of kinds", () => {
+  it("is met by any member, judged by that member's own rule", () => {
+    const either = ["checklist", "questions"] as const;
+    assert.equal(kindMatches(either, "checklist"), true);
+    assert.equal(kindMatches(either, "questions"), true);
+    assert.equal(kindMatches(either, "legacy"), false);
+    assert.equal(kindMatches(either, "failed"), false);
+    // `legacy` still takes any saved spec inside a set.
+    assert.equal(kindMatches(["legacy", "questions"], "checklist"), true);
+  });
+
+  it("lists and prints its accepted kinds, whether written as one kind or a set", () => {
+    assert.deepEqual(acceptedKinds({ kind: "checklist", tools: [] }), [
+      "checklist",
+    ]);
+    assert.deepEqual(
+      acceptedKinds({ kind: ["checklist", "questions"], tools: [] }),
+      ["checklist", "questions"],
+    );
+    assert.equal(
+      describeAcceptedKinds({ kind: ["checklist", "questions"], tools: [] }),
+      "checklist | questions",
+    );
+    assert.equal(
+      describeAcceptedKinds({ kind: "refused", tools: [] }),
+      "refused",
+    );
+  });
+
+  it("scores a turn on either outcome, and still requires its tools", () => {
+    const expectation = {
+      kind: ["checklist", "questions"] as const,
+      tools: ["resolve" as const],
+    };
+    const turn = {
+      errorCategory: null,
+      expect: expectation,
+      observedKind: "questions" as const,
+      toolsUsed: ["resolve"],
+    };
+    assert.equal(scoreEvalCase(turn).passed, true);
+    assert.equal(
+      scoreEvalCase({ ...turn, observedKind: "checklist" }).passed,
+      true,
+    );
+    assert.equal(
+      scoreEvalCase({ ...turn, observedKind: "legacy" }).passed,
+      false,
+    );
+    assert.equal(scoreEvalCase({ ...turn, toolsUsed: [] }).passed, false);
+    assert.equal(
+      scoreEvalCase({ ...turn, errorCategory: "timeout" }).passed,
+      false,
+    );
   });
 });
 

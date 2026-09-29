@@ -40,6 +40,7 @@ import {
   observedKindOf,
   scoreEvalCase,
   summarizeEvalRun,
+  describeAcceptedKinds,
   type EvalExpect,
   type EvalRunCaseResult,
   type EvalRunSummary,
@@ -748,7 +749,7 @@ export function previewLines(fixture: Fixture): readonly string[] {
     `Cases a live run would record (${live.length}):`,
     ...live.map(
       (entry) =>
-        `- ${entry.id} [${entry.expect.kind}${entry.expect.tools.length === 0 ? "" : `; ${entry.expect.tools.join(", ")}`}]: "${entry.newMessage}"`,
+        `- ${entry.id} [${describeAcceptedKinds(entry.expect)}${entry.expect.tools.length === 0 ? "" : `; ${entry.expect.tools.join(", ")}`}]: "${entry.newMessage}"`,
     ),
     "",
     `Kept verbatim, never re-recorded (${adversarial.length}):`,
@@ -910,7 +911,7 @@ export async function main(
     console.table(
       report.results.map((entry, index) => ({
         case: entry.caseId,
-        expected: `${entry.expect.kind}`,
+        expected: describeAcceptedKinds(entry.expect),
         observed: entry.observedKind,
         passed: report.cases[index]?.passed ?? false,
         ms: entry.durationMs,
