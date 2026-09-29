@@ -46,4 +46,6 @@ begin
 end
 $patch$;
 
+reset search_path;
+reset role;
 commit;
