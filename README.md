@@ -1574,25 +1574,21 @@ remain, the tool-loop adapter makes one more request listing the problems; the
 application still validates the result, and a rejected spec is now reported
 with the checklist schema's own issues.
 
-S7 also extends the local, provider-spending tooling, none of which has
-completed a live run. `pnpm local:sourcing:canary` previews a fifteen-case cohort (the original
-eight plus the SF-engineers and NYC-SDRs reference flows: a question bundle, a
-checklist draft with an estimate, a real paged scan, a rescore from the cache
-and a judgement pass) with a 150-credit and US$15 reservation. Its
-`execute` attempt (2026-09-29) failed at the first case on an OpenAI
-strict-schema rejection, with no tokens or credits spent; prompt v13 fixes the
-schema. The second attempt (the `continue` mode) completed `simple_turn` and
-then failed `vague_resolve` as invalid output, for a reason its evidence did not
-record; the canary now records the application's closed failure detail, treats
-an invalid-output turn as a finding (skipping only its dependents) instead of a
-halt, and retries through `attempt --confirm-reviewed-s7-attempt <N>
-<predecessor-sha256> <commit> workspace-owner workflows-openai-project`. The
-third attempt ran the whole cohort (15 cases, about US$0.81 and 32.93 credits):
-judgement worked, but the NYC scan found 3 matches after one page spent 26.93
-credits on company facts, and two turns were rejected (an empty search pool, an
-answer only a zod refinement refused). The fixes above, prompt v14, per-case
-outcome acceptance and a `rehearse --cases <ids> --out <path>` mode for cheap
-iteration are checked but not yet run live. No attempt has completed the cohort. `pnpm local:ai:sourcing-chat:record` can
+S7 also extends the local, provider-spending tooling and ran it live on
+2026-09-29. `pnpm local:sourcing:canary` drives a sixteen-case cohort (the
+original eight plus the SF-engineers and NYC-SDRs reference flows: a question
+bundle, a checklist draft with an estimate, a real paged scan, a rescore from
+the cache, a Find more continuation and a judgement pass) with a 185-credit and
+US$15 reservation, retried through a hash-pinned `attempt` chain. The first
+three attempts found and fixed an OpenAI strict-schema rejection (prompt v13),
+an empty search pool (prompt v14), company facts fetched for rows they could
+not decide, and answers only a zod refinement refused (one bounded repair
+round). Attempt 5, the final run, accepted 14 of 16 cases for about US$1.14 and
+38.58 Crust credits: the SF engineers scan reached 26 matches in 23.34 credits,
+the rescore spent nothing and every judgement survivor was judged; the NYC SDR
+scan found 3 matches before its pool exhausted, short of the reference's 20,
+because the agent's pool left out the BDR title family and the NYC-metro
+region strings -- a tracked follow-up. `pnpm local:ai:sourcing-chat:record` can
 re-record the evaluation fixture from live turns, or run another model and
 effort into a gitignored scratch directory, and
 `pnpm local:ai:sourcing-chat:compare` scores those runs for a

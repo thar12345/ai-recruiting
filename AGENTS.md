@@ -1842,9 +1842,9 @@ existing review decisions and published memberships are never rewritten.
 
 `pnpm local:sourcing:canary` (F14, PRO-264; extended by S7, PRO-306) exists as
 a guarded, owner-confirmed local script: `preview` mode prints the closed
-fifteen-case cohort, its pinned per-case token/tool-call/Crust-credit bounds
-and the two independent budget reservations (a 150-credit Crust cap and a
-US$15 OpenAI cap; the worst case previews at 147.15 credits and US$12.58, the
+sixteen-case cohort, its pinned per-case token/tool-call/Crust-credit bounds
+and the two independent budget reservations (a 185-credit Crust cap and a
+US$15 OpenAI cap; the worst case previews at 180.15 credits and US$12.58, the
 per-turn request bound being five plus one repair round) with
 no network, database or credential access, and its `execute` mode -- refused
 without the exact current commit and a two-part operator/project confirmation
@@ -1947,9 +1947,16 @@ canary's outcome acceptance. `rehearse --cases <ids> --out <path>` (path a
 named cases and their dependencies under the same caps and ledgers on any
 clean commit, with no one-shot guard, predecessor or reviewed commit, and
 writes a metadata-only scratch report that is never evidence; `.canary-rehearsal/`
-is ignored. Attempt 4 has not been run. There is still no measured live-provider evidence for a complete
-checklist draft, a live paged scan or judge call, `web_search`, or F4-F13's
-latency, cost and quality, and none of that is claimed here.
+is ignored. Attempts 4 and 5 ran the fixed engine live (13 of 15 and 14 of 16
+cases accepted): every chat turn completed, `web_search` and reasoning-item
+replay under `store: false` worked across multi-round tool loops, the SF
+engineers scan reached 26 matches in two pages for 23.34 credits, its rescore
+spent nothing, and every judgement survivor was judged. The NYC SDR scan did
+not reach the reference's 20 matches (9, then 3 when its pool exhausted after
+297 people), a recall gap in the agent's title and location breadth that is a
+tracked follow-up; `nyc_sdr_find_more` is the product's Find N more
+continuation with its own 30-credit cap. Measured latency, tokens, credits and
+cost per case are in `docs/plans/smart-sourcing-search.md` section 19.
 `scripts/local/sourcing-local-tools.ts` is the one local (outside
 `apps/workflows`) composition of the Sourcing chat tool ports the canary and
 the eval recorder both depend on, and `sourcing-local-company-facts.ts` is the

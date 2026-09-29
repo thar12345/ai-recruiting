@@ -926,16 +926,19 @@ budget left after every further page's search; prompt v14 (migration
 `20261001020000`) with a non-empty pool in its schema; the checklist schema's
 own issues named on a rejection; one bounded repair round in the chat adapter;
 and a canary that records tool choice as a finding, accepts a case by its
-outcome and can rehearse. No attempt has yet completed the cohort, and the
-checked evidence is otherwise local/CI only, against fake tool ports and a fake
-sender. The fourth, `attempt 4`
+outcome and can rehearse. The fourth, `attempt 4`
 (`docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json`, SHA-256
 `4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f`), ran every
 case and failed on two: the NYC scan found 9 matches and 29 near-misses in 500
 scanned people and stopped on the credit cap at 27.36 credits, and
 `sf_engineers_questions_turn` was not accepted; the Find more case is the
-response to the first. Step 4's `attempt` form is how the owner-approved run is
-retried.
+response to the first. The fifth, `attempt 5`
+(`docs/LOCAL_SOURCING_CANARY_ATTEMPT_5_EVIDENCE.json`, SHA-256
+`b1ae2ca002b3d365eca964cee3e0303197c07eaff4c6eb0e29120bb5eefa4f70`), is the
+final S7 measurement: 14 of 16 cases accepted, the SF scan 26 matches in 23.34
+credits, the NYC pool exhausted after 297 people with 3 matches (a recall
+follow-up), for about US$1.14 and 38.58 credits. Step 4's `attempt` form is how
+any later owner-approved run is made.
 
 1. Confirm the workflows environment alone holds both credentials, the
    OpenAI project permits the pinned `gpt-6-sol` model (the chat and judgement
@@ -954,12 +957,12 @@ retried.
    ```sh
    pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
    ```
-   Attempt 4 is spent (its evidence file exists), so the next form is attempt 5,
-   whose predecessor is `docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json`, whose
+   Attempt 5 is spent (its evidence file exists), so the next form is attempt 6,
+   whose predecessor is `docs/LOCAL_SOURCING_CANARY_ATTEMPT_5_EVIDENCE.json`, whose
    SHA-256 is
-   `4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f`:
+   `b1ae2ca002b3d365eca964cee3e0303197c07eaff4c6eb0e29120bb5eefa4f70`:
    ```sh
-   pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 5 4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+   pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 6 b1ae2ca002b3d365eca964cee3e0303197c07eaff4c6eb0e29120bb5eefa4f70 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
    ```
    It re-runs the full sixteen-case cohort under the same caps and
    reservation and writes `docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`

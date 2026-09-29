@@ -131,29 +131,20 @@ by `supabase/tests/176_sourcing_scan_pages.test.sql`,
 `packages/application/test/sourcing-company-facts.test.ts` and
 `packages/application/test/sourcing-run-scan.test.ts`.
 
-The live evidence has not been gathered. As of this record, no live agent turn has drafted
-a checklist, no live judge call has run, no paged scan has run against the provider, and
-the guarded canary (`pnpm local:sourcing:canary`) has never completed a cohort. Its first
-live attempt (2026-09-29) failed at the first case, before any model ran, on an OpenAI
-strict-schema rejection that prompt v13 fixes. Its second (the `continue` phase) completed
-`simple_turn` and then failed `vague_resolve` as invalid output, for a reason the evidence
-did not record; later retries go through the `attempt` phase, which now records that reason.
-Its third (`attempt 3`) ran the whole cohort for the first time (15 cases, about US$0.81 and
-32.93 Crust credits): judgement worked, but the NYC scan found 3 matches because company facts
-and history were fetched for every row (fixed: only rows a definition can still decide are
-looked up, and history keeps every further page's search funded), and two turns were rejected
-(an empty search pool, fixed by prompt v14 and a schema `minItems`; an answer only a zod
-refinement refused, now met by one bounded repair round). None of these fixes has been run
-live.
-The evaluation fixture is still hand-authored. S7 (PRO-306) adds the tooling that
-produces the evidence and leaves the runs to the owner: a fifteen-case canary cohort
-that drives the plan's two reference requests through a real paged scan, a rescore and a
-judgement pass; a recorder that can re-record the fixture from live turns; and a
-comparison of `gpt-6-luna`, `gpt-6-sol` and `gpt-6-astra` at medium effort. The
-shipped model, `gpt-6-sol` at medium effort, therefore stands as a default pending that
-comparison, not as a measured choice. The results and the owner's confirmation belong in
-[the plan](../plans/smart-sourcing-search.md), section 19, when the runs are approved and
-made; changing the model is a new prompt-row migration and, if it changes the
+The live evidence was gathered on 2026-09-29 (S7, PRO-306). Five guarded canary attempts
+ran; the first three found and fixed an OpenAI strict-schema rejection of the checklist
+schema (prompt v13), an empty search pool (prompt v14 and a schema `minItems`), company
+facts fetched for rows they could not decide (now only rows a definition can still decide,
+with history kept to the surplus after every further page's search), and answers only a zod
+refinement refused (one bounded repair round). Attempt 5 accepted 14 of 16 cases: the SF
+engineers request reached 26 matches in 23.34 credits, a rescore re-checked 198 people for
+nothing, and every judgement survivor was judged; the NYC SDR request found 3 matches before
+its pool exhausted, short of the reference's 20, because the agent's pool omitted the BDR
+title family and the NYC-metro region strings (a follow-up). The evaluation fixture was
+re-recorded live on `gpt-6-sol` at medium effort, and on its 34 live cases `gpt-6-sol`
+passed 33, `gpt-6-astra` 28 and `gpt-6-luna` 27; the owner kept `gpt-6-sol` at medium
+effort. The measured results are in [the plan](../plans/smart-sourcing-search.md),
+section 19. Changing the model later is a new prompt-row migration and, if it changes the
 architecture, a new ADR rather than an edit of this one.
 
 See [Database Architecture](../DATABASE_ARCHITECTURE.md),

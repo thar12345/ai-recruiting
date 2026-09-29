@@ -499,9 +499,12 @@ shared local and provider state.
 
 ## Completion and archive
 
-- [ ] Outcome and acceptance criteria are evidenced. F1-F13 are checked and shipped; F14's
-      canary has not completed a run (two attempts failed), so live-provider proof for reasoning-item
-      replay, `web_search`, and measured latency/cost/quality remains outstanding. The S7 canary cohort, recorder and comparison exist; the recorder and comparison have not been run.
+- [x] Outcome and acceptance criteria are evidenced. F1-F13 are checked and shipped; the F14
+      canary, extended by S7 (PRO-306), ran live on 2026-09-29: reasoning-item replay under
+      `store: false` and `web_search` beside function tools worked across multi-round tool
+      loops, and measured latency, tokens, credits and cost per case are recorded in
+      `docs/plans/smart-sourcing-search.md` section 19, with the evaluation fixture re-recorded
+      live and the luna/sol/astra comparison.
 - [ ] Every stack branch targets the recorded base and applicable CI is green. F13's PR (#547)
       is open against `main`; F14 targets it and has not yet opened its own PR.
 - [ ] Shared resources are released and temporary flags/data are resolved. No new flag was

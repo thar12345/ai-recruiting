@@ -451,20 +451,31 @@ found 9 matches and 29 near-misses in 500 scanned people over five pages and
 and `sf_engineers_questions_turn` was not accepted. Its file,
 `docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json` (SHA-256
 `4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f`), is
-committed verbatim. The change made in response, not yet run live, is the
-`nyc_sdr_find_more` case above.
+committed verbatim. The change made in response is the `nyc_sdr_find_more`
+case above.
 
-No attempt has yet completed the cohort as a measurement. A new run needs a separate, explicit owner go-ahead reviewing the
+The fifth attempt (`attempt 5`, 2026-09-29, commit `f711873ac`) is the final
+S7 measurement: 16 cases, about US$1.14 and 38.58 credits, 14 accepted. The SF
+scan reached 26 matches in 23.34 credits, the rescore made no provider call and
+every judgement survivor was judged; the NYC scan's pool exhausted after 297
+people with 3 matches, so `nyc_sdr_find_more` was not applicable, and
+`sf_engineers_questions_turn` drafted a checklist instead of asking. Its file,
+`docs/LOCAL_SOURCING_CANARY_ATTEMPT_5_EVIDENCE.json` (SHA-256
+`b1ae2ca002b3d365eca964cee3e0303197c07eaff4c6eb0e29120bb5eefa4f70`), is
+committed verbatim; the per-case table is in `docs/plans/smart-sourcing-search.md`
+section 19.
+
+A new run needs a separate, explicit owner go-ahead reviewing the
 `preview` output's exact reservation figures immediately beforehand -- the same
 H2/H3/H4 review the AI account canary above requires. `execute` (attempt 1),
-`continue --confirm-reviewed-s7-continuation` (attempt 2) and attempts 3 and 4
+`continue --confirm-reviewed-s7-continuation` (attempt 2) and attempts 3 to 5
 are spent and stay as they are. Every later retry is one attempt chain:
 
 ```sh
 pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt <N> <predecessor-sha256> "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
 ```
 
-`N` is three or more (attempt 4 is spent, so the next is 5). Attempt `N` re-runs the full sixteen-case cohort under the
+`N` is three or more (attempt 5 is spent, so the next is 6). Attempt `N` re-runs the full sixteen-case cohort under the
 same caps and reservation and writes
 `docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json` (format
 `local-sourcing-canary-attempt-v1`, carrying `attempt: N` and
@@ -475,9 +486,9 @@ attempt `N` (from 4) is attempt `N-1`'s file. The operator reviews the
 predecessor's evidence and pins its hash: preflight blocks unless that file is
 present, is a regular single-link non-symlink file within the size cap, hashes
 to exactly the given SHA-256, parses in the expected format (naming attempt
-`N-1` for an attempt file) and records status `failed`. The attempt-5 form is
-`pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 5
-4be5f53a111d2a4eefb9fdcc4d9ec84f1d7a7e1e2824bd692b75fb8cce098b2f <commit>
+`N-1` for an attempt file) and records status `failed`. The next (attempt-6) form is
+`pnpm local:sourcing:canary -- attempt --confirm-reviewed-s7-attempt 6
+b1ae2ca002b3d365eca964cee3e0303197c07eaff4c6eb0e29120bb5eefa4f70 <commit>
 workspace-owner workflows-openai-project`. A `running` predecessor (a crashed
 attempt) never authorizes the next one.
 
