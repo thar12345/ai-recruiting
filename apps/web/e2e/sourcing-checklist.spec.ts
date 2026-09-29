@@ -109,8 +109,11 @@ function monthsAgoMonthYear(months: number): string {
   const date = new Date();
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() - months);
+  // The app names the month in UTC; formatting in the runner's local zone
+  // turns midnight-UTC into the previous month for a runner west of Greenwich.
   return new Intl.DateTimeFormat("en", {
     month: "short",
+    timeZone: "UTC",
     year: "numeric",
   }).format(date);
 }
