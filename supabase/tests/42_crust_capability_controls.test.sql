@@ -37,7 +37,7 @@ create function pg_temp.a5_bundle(p_lease jsonb) returns jsonb language sql immu
   endpoints as (select pg_catalog.jsonb_build_object(
     'search',pg_catalog.jsonb_build_object('capability','search','path','/person/search','access','granted','effectiveRateLimitRpm',30,'fields',pg_temp.a5_fields()),
     'profileEnrich',pg_catalog.jsonb_build_object('capability','profile_enrich','path','/person/enrich','access','granted','effectiveRateLimitRpm',20,'fields',pg_temp.a5_fields()),
-    'contactEnrichment',pg_catalog.jsonb_build_object('capability','contact_enrichment','path','/person/contact/enrich','access','granted','effectiveRateLimitRpm',10,'fields',pg_temp.a5_fields())) as value)
+    'contactEnrichment',pg_catalog.jsonb_build_object('capability','contact_enrichment','path','/person/contact/enrich','access','granted','effectiveRateLimitRpm',null,'fields',pg_temp.a5_fields())) as value)
   select pg_catalog.jsonb_build_object('schemaVersion',1,
     'accountObservation',pg_catalog.jsonb_build_object('schemaVersion',1,'apiVersion','2025-11-01',
       'observedAt',facts.observed,'expiresAt',facts.expires,'globalStatus','connected','globalErrorCode',null,
@@ -52,9 +52,9 @@ create function pg_temp.a5_bundle(p_lease jsonb) returns jsonb language sql immu
     'contactObservation',pg_catalog.jsonb_build_object('schemaVersion',1,'observedAt',facts.observed,
       'status','connected','errorCode',null,'admissionProof',pg_catalog.jsonb_build_object('schemaVersion',1,
         'observedAt',facts.observed,'expiresAt',facts.expires,'endpointGranted',true,'personalEmailGranted',true,
-        'personalEmailStatusGranted',true,'creditsRemaining',100,'effectiveRateLimitRpm',10,'tokenLimitRpm',120),
+        'personalEmailStatusGranted',true,'creditsRemaining',100,'effectiveRateLimitRpm',null,'tokenLimitRpm',120),
       'observedAccess',pg_catalog.jsonb_build_object('personalEmailGranted',true,'personalEmailStatusGranted',true,
-        'effectiveRateLimitRpm',10,'tokenLimitRpm',120),'creditsRemaining',100,'retryAfterMs',null,'billingEvidence',null))
+        'effectiveRateLimitRpm',null,'tokenLimitRpm',120),'creditsRemaining',100,'retryAfterMs',null,'billingEvidence',null))
   from facts,endpoints;
 $fn$;
 
@@ -171,6 +171,8 @@ select ok((select config_json ?& array['contactEnrichmentDiscoveryV1','contactEn
   from app.provider_connections where provider='crust'),'A proofs and exact legacy Contact proof share one canonical connection row');
 select ok((select private.enrichment_admission_proof(config_json->'contactEnrichmentAdmissionV1',clock_timestamp()) is not null
   from app.provider_connections where provider='crust'),'legacy Contact proof remains consumable without a wire change');
+select is((select private.enrichment_admission_proof(config_json->'contactEnrichmentAdmissionV1',clock_timestamp())->>'rateLimitRpm'
+  from app.provider_connections where provider='crust'),'10','unknown provider Contact rate keeps the conservative admission limit');
 select ok((select private.sourcing_search_admission_proof(config_json->'sourcingSearchAdmissionV1',clock_timestamp()) is not null
   and private.sourcing_profile_admission_proof(config_json->'sourcingProfileAdmissionV1',clock_timestamp()) is not null
   from app.provider_connections where provider='crust'),'both A admission proofs are independently consumable');
@@ -188,6 +190,9 @@ set local role provena_migrator;
 select is((select value#>>'{global,status}' from a5_results where name='summary'),'available','fresh global evidence projects as available');
 select is((select value#>>'{capabilities,search,status}' from a5_results where name='summary'),'available','search grant projects independently');
 select is((select value#>>'{capabilities,profileEnrich,effectiveRateLimitRpm}' from a5_results where name='summary'),'20','profile rate projects without provider-private data');
+select ok((select value#>>'{capabilities,contactEnrichment,status}'='available'
+    and value#>'{capabilities,contactEnrichment,effectiveRateLimitRpm}'='null'::jsonb
+  from a5_results where name='summary'),'granted Contact with a valid proof and unknown provider rate is available without an invented cap');
 select is((select value#>>'{health,status}' from a5_results where name='legacy-summary'),'connected','legacy Contact health comes from its exact observation');
 select ok((select value is null from a5_results where name='wrong-actor'),'the summary requires the exact active Member/auth pair');
 

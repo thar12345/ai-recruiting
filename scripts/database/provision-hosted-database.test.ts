@@ -1901,6 +1901,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 268"]),
     version: "20261001020000",
   }),
+  Object.freeze({
+    filename: "20261001030000_crust_contact_unknown_rate_summary.sql",
+    name: "crust_contact_unknown_rate_summary",
+    statements: Object.freeze(["select 269"]),
+    version: "20261001030000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2378,7 +2384,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("scoped staging maintenance accepts only the reviewed September 25 to October 1 transition", async () => {
+test("retired scoped staging bridge refuses the next migration while normal staging remains compatible", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2420,8 +2426,8 @@ test("scoped staging maintenance accepts only the reviewed September 25 to Octob
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The September 25 source and every forward-recovery boundary carry their
-    // exact effective floor. Earlier sources and invented floors are refused.
+    // The maintenance bridge was pinned to the prior checked head. A new
+    // additive migration must use ordinary staging provisioning instead.
     for (const [nextRevision, nextFloor] of [
       ["20260924060000", "20260923073824"],
       ["20260925120000", "20260925120000"],
@@ -2441,10 +2447,13 @@ test("scoped staging maintenance accepts only the reviewed September 25 to Octob
     ]) {
       revision = nextRevision!;
       floor = nextFloor!;
-      await assert.doesNotReject(() =>
+      await assert.rejects(() =>
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory),
+    );
     foundationPresent = false;
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, false, true),
