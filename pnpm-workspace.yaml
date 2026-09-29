@@ -29,6 +29,13 @@ overrides:
   # and the Inngest SDK; no Provena code serves an HTTP request through it.
   "express@5.2.1>qs": "6.16.0"
   "body-parser@2.3.0>qs": "6.16.0"
+  # GHSA advisories published 2026-09-28/29 against transitive tooling only:
+  # fast-uri (through ajv in the Sentry webpack plugin), undici (through jsdom
+  # and the shadcn CLI's dotenvx) and ip-address (through the shadcn CLI).
+  "fast-uri@>=3.0.0 <3.1.7": "3.1.8"
+  "undici@>=7.28.0 <7.29.1": "7.29.1"
+  "undici@>=8.1.0 <8.10.2": "8.10.2"
+  "ip-address@<10.5.1": "10.7.2"
 
 minimumReleaseAgeExclude:
   - "@next/env@16.3.3"
