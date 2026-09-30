@@ -57,8 +57,8 @@
         "toggle": "Open navigation",
         "close": "Close navigation"
       },
-      "tasks": "Tasks",
-      "tasksOpen": "Tasks, {count, number} open"
+      "tasks": "My Tasks",
+      "tasksOpen": "My Tasks, {count, number} open"
     },
     "Auth": {
       "appName": "Provena OS",
@@ -4027,10 +4027,10 @@
       }
     },
     "Tasks": {
-      "title": "Tasks",
+      "title": "My Tasks",
       "emptyTitle": "Nothing needs you right now.",
       "emptyDescription": "Client decisions, deliveries that failed and cards waiting too long show up here.",
-      "unavailable": "Tasks could not be loaded.",
+      "unavailable": "My tasks could not be loaded.",
       "tryAgain": "Try again",
       "dismissed": "Dismissed this week ({count, number})",
       "dismissNamed": "Dismiss: {task}",
