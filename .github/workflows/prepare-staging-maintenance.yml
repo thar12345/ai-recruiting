@@ -3,6 +3,14 @@ name: Prepare staging maintenance
 on:
   workflow_dispatch:
     inputs:
+      source_profile:
+        description: Exact reviewed source contract (sending or Slack current-main)
+        required: true
+        default: sending
+        type: choice
+        options:
+          - sending
+          - slack
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true
@@ -81,6 +89,7 @@ jobs:
           EXPECTED_WORKFLOW_DEPLOYMENT_ID: ${{ inputs.expected_workflow_deployment_id }}
           MAINTENANCE_EVIDENCE: ${{ inputs.maintenance_evidence }}
           WORKERS_DRAINED: ${{ inputs.workers_drained }}
+          SOURCE_PROFILE: ${{ inputs.source_profile }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
@@ -99,9 +108,10 @@ jobs:
           INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
         run: |
           umask 077
-          jq --null-input --arg project "$CONFIRM_PROJECT_REF" --arg web "$EXPECTED_WEB_DEPLOYMENT_ID" --arg workflows "$EXPECTED_WORKFLOW_DEPLOYMENT_ID" --arg evidence "$MAINTENANCE_EVIDENCE" --arg drained "$WORKERS_DRAINED" '{projectRef:$project,expectedWebDeploymentId:$web,expectedWorkflowDeploymentId:$workflows,maintenanceEvidence:$evidence,workersDrained:($drained == "true")}' > maintenance-request.json
+          jq --null-input --arg profile "$SOURCE_PROFILE" --arg project "$CONFIRM_PROJECT_REF" --arg web "$EXPECTED_WEB_DEPLOYMENT_ID" --arg workflows "$EXPECTED_WORKFLOW_DEPLOYMENT_ID" --arg evidence "$MAINTENANCE_EVIDENCE" --arg drained "$WORKERS_DRAINED" '{sourceProfile:$profile,projectRef:$project,expectedWebDeploymentId:$web,expectedWorkflowDeploymentId:$workflows,maintenanceEvidence:$evidence,workersDrained:($drained == "true")}' > maintenance-request.json
           node --import tsx -e '
             const {readFileSync} = require("node:fs");
             const {prepareStagingMaintenance} = require("./scripts/infrastructure/prepare-staging-maintenance.ts");

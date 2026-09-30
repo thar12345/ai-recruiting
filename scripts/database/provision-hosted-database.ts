@@ -63,6 +63,7 @@ interface HostedDatabaseProvisioningDependencies {
     emptyStagingUpgrade?: boolean,
     stagingContractBridge?: boolean,
     scopedSendingContractBridge?: boolean,
+    slackContractBridge?: boolean,
   ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
@@ -362,17 +363,52 @@ function isReviewedScopedSendingContractBridge(
   );
 }
 
+function isReviewedSlackContractBridge(
+  fromCurrent: string | null,
+  fromMinimum: string | null,
+  toCurrent: string,
+  toMinimum: string,
+): boolean {
+  if (
+    toCurrent !== "20261002090000" ||
+    toMinimum !== "20261002070000" ||
+    fromCurrent === null ||
+    fromMinimum === null ||
+    fromCurrent < "20261001030000" ||
+    fromCurrent > toCurrent
+  )
+    return false;
+  // Only the exact reviewed source and forward-recovery boundaries are valid.
+  const boundaries = [
+    ["20261001030000", "20261001020000"],
+    ["20261002020000", "20261001020000"],
+    ["20261002030000", "20261001020000"],
+    ["20261002040000", "20261002040000"],
+    ["20261002050000", "20261002040000"],
+    ["20261002060000", "20261002040000"],
+    ["20261002070000", "20261002070000"],
+    ["20261002080000", "20261002070000"],
+    ["20261002090000", "20261002070000"],
+  ] as const;
+  return boundaries.some(
+    ([revision, minimum]) =>
+      revision === fromCurrent && minimum === fromMinimum,
+  );
+}
+
 export async function verifyHostedReleaseCompatibility(
   config: HostedDatabaseProvisioningConfig,
   inventory: readonly MigrationFile[],
   emptyStagingUpgrade = false,
   stagingContractBridge = false,
   scopedSendingContractBridge = false,
+  slackContractBridge = false,
 ): Promise<void> {
   if (
     (emptyStagingUpgrade ||
       stagingContractBridge ||
-      scopedSendingContractBridge) &&
+      scopedSendingContractBridge ||
+      slackContractBridge) &&
     config.environment !== "staging"
   )
     fail();
@@ -381,6 +417,7 @@ export async function verifyHostedReleaseCompatibility(
       emptyStagingUpgrade,
       stagingContractBridge,
       scopedSendingContractBridge,
+      slackContractBridge,
     ].filter(Boolean).length > 1
   )
     fail();
@@ -393,6 +430,11 @@ export async function verifyHostedReleaseCompatibility(
   if (
     scopedSendingContractBridge &&
     (checkedHead !== "20261001020000" || checkedFloor !== "20261001020000")
+  )
+    fail();
+  if (
+    slackContractBridge &&
+    (checkedHead !== "20261002090000" || checkedFloor !== "20261002070000")
   )
     fail();
   const versions = inventory.map(({ version }) => version);
@@ -424,7 +466,7 @@ export async function verifyHostedReleaseCompatibility(
     const discovered = discovery.rows[0];
     if (discovery.rows.length !== 1 || discovered === undefined) fail();
     if (
-      scopedSendingContractBridge &&
+      (scopedSendingContractBridge || slackContractBridge) &&
       (!discovered.has_migration_ledger ||
         !discovered.has_revision_table ||
         !discovered.has_state_function)
@@ -491,6 +533,13 @@ export async function verifyHostedReleaseCompatibility(
         if (
           state.rows.length !== 1 ||
           row === undefined ||
+          (slackContractBridge &&
+            !isReviewedSlackContractBridge(
+              row.current_revision,
+              row.minimum_runtime_revision,
+              MAX_SCHEMA_REVISION,
+              MINIMUM_RUNTIME_SCHEMA_REVISION,
+            )) ||
           (row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION &&
             !(
               emptyStagingUpgrade &&
@@ -513,6 +562,15 @@ export async function verifyHostedReleaseCompatibility(
             !(
               scopedSendingContractBridge &&
               isReviewedScopedSendingContractBridge(
+                row.current_revision,
+                row.minimum_runtime_revision,
+                MAX_SCHEMA_REVISION,
+                MINIMUM_RUNTIME_SCHEMA_REVISION,
+              )
+            ) &&
+            !(
+              slackContractBridge &&
+              isReviewedSlackContractBridge(
                 row.current_revision,
                 row.minimum_runtime_revision,
                 MAX_SCHEMA_REVISION,
@@ -1501,8 +1559,14 @@ export async function runHostedDatabaseProvisioningCli(
   const scopedSendingContractBridge =
     mode === "--verify-scoped-sending-contract-bridge" ||
     mode === "--apply-scoped-sending-contract-bridge";
+  const slackContractBridge =
+    mode === "--verify-slack-contract-bridge" ||
+    mode === "--apply-slack-contract-bridge";
   const stagingException =
-    emptyStagingUpgrade || stagingContractBridge || scopedSendingContractBridge;
+    emptyStagingUpgrade ||
+    stagingContractBridge ||
+    scopedSendingContractBridge ||
+    slackContractBridge;
   if (
     (normalized.length !== 1 &&
       !(
@@ -1513,7 +1577,7 @@ export async function runHostedDatabaseProvisioningCli(
     (environmentName !== "staging" && environmentName !== "production")
   ) {
     dependencies.stderr(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge]",
     );
     return 2;
   }
@@ -1537,6 +1601,7 @@ export async function runHostedDatabaseProvisioningCli(
       emptyStagingUpgrade,
       stagingContractBridge,
       scopedSendingContractBridge,
+      slackContractBridge,
     );
     if (mode === "--verify-empty-staging-upgrade") {
       dependencies.stdout(
@@ -1553,6 +1618,12 @@ export async function runHostedDatabaseProvisioningCli(
     if (mode === "--verify-staging-contract-bridge") {
       dependencies.stdout(
         "Staging contract bridge preflight passed; no database changes made.",
+      );
+      return 0;
+    }
+    if (mode === "--verify-slack-contract-bridge") {
+      dependencies.stdout(
+        "Slack staging bridge preflight passed; no database changes made.",
       );
       return 0;
     }

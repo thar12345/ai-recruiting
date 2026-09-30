@@ -631,6 +631,7 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
       "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
       "SND06_INACTIVE_CAMPAIGN_ENABLED",
       "TRIAGE_REPLY_SEND_ENABLED",
+      "SLACK_CLIENT_APPROVAL_ENABLED",
     ]),
   ],
   [

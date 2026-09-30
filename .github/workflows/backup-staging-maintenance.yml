@@ -3,6 +3,14 @@ name: Snapshot staging maintenance
 on:
   workflow_dispatch:
     inputs:
+      source_profile:
+        description: Exact reviewed source contract (sending or Slack current-main)
+        required: true
+        default: sending
+        type: choice
+        options:
+          - sending
+          - slack
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true
@@ -80,6 +88,7 @@ jobs:
           AGE_RECIPIENT: ${{ inputs.age_recipient }}
           MAINTENANCE_EVIDENCE: ${{ inputs.maintenance_evidence }}
           WORKERS_DRAINED: ${{ inputs.workers_drained }}
+          SOURCE_PROFILE: ${{ inputs.source_profile }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
@@ -98,12 +107,13 @@ jobs:
           INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
         run: |
           umask 077
           backup_id="$(date --utc +%Y-%m-%d)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           request="${RUNNER_TEMP}/staging-snapshot-request.json"
           destination="${RUNNER_TEMP}/staging-snapshot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          jq --null-input --arg project "$CONFIRM_PROJECT_REF" --arg recipient "$AGE_RECIPIENT" --arg id "$backup_id" --arg evidence "$MAINTENANCE_EVIDENCE" --arg drained "$WORKERS_DRAINED" '{projectRef:$project,recipient:$recipient,backupId:$id,maintenanceEvidence:$evidence,workersDrained:($drained == "true")}' > "$request"
+          jq --null-input --arg profile "$SOURCE_PROFILE" --arg project "$CONFIRM_PROJECT_REF" --arg recipient "$AGE_RECIPIENT" --arg id "$backup_id" --arg evidence "$MAINTENANCE_EVIDENCE" --arg drained "$WORKERS_DRAINED" '{sourceProfile:$profile,projectRef:$project,recipient:$recipient,backupId:$id,maintenanceEvidence:$evidence,workersDrained:($drained == "true")}' > "$request"
           node --import tsx scripts/backup/staging-maintenance-snapshot.ts "$request" "$destination"
           echo "directory=${destination}" >> "${GITHUB_OUTPUT}"
       - name: Retain encrypted snapshot only

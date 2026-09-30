@@ -1687,3 +1687,23 @@ Supabase infrastructure is ready for product code only when a clean clone can ru
   staged-compatibility sequence; floor-advancing contract/drop releases remain
   a separate future capability;
 - restore a backup into a separate test project and reprovision runtime credentials according to [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
+
+## Gated Slack client approval migration sequence
+
+The consolidated Slack client-approval release adds eight append-only migrations
+after the current sourcing head `20261001030000`. In order, they add intro-send
+settlement (`20261002020000`), reconcile its runtime floor (`20261002030000`),
+refuse a new submission after a confirmed intro (`20261002040000`), fence Role
+archive during an uncertain intro (`20261002050000`), project sourced profile
+context into client notes (`20261002060000`), hide Triage actions for inactive
+owners (`20261002070000`), persist a corrected Role scheduling URL
+(`20261002080000`), and count only effective weekly client approvals
+(`20261002090000`). The older Sending migration's ledger row is preserved.
+
+The checked database head is `20261002090000`; its effective minimum runtime
+revision is `20261002070000`. The web minimum is `20261002080000`, and the
+worker minimum is `20261002020000`. A clean private replay and a separate
+normal `supabase db push` from current main's 269 applied revisions both reach
+277 revisions. The hosted release still requires an exact maintenance bridge
+because currently serving runtimes cannot overlap the new database floor.
+Keep Slack's hosted gate off through that cutover and its verification.

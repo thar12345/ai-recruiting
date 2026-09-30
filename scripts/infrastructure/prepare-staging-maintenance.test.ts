@@ -40,9 +40,12 @@ const env = {
   INSTANTLY_PROVIDER_EXECUTION_ENABLED: "0",
   SND06_INACTIVE_CAMPAIGN_ENABLED: "0",
   TRIAGE_REPLY_SEND_ENABLED: "0",
+  SLACK_CLIENT_APPROVAL_ENABLED: "0",
 };
-function fixture(initialFault = "") {
+function fixture(initialFault = "", profile: "sending" | "slack" = "sending") {
   let fault = initialFault;
+  const sourceHead = profile === "slack" ? "20261001030000" : "20260924060000";
+  const sourceFloor = profile === "slack" ? "20261001020000" : "20260923073824";
   const canonical = { web: "dpl_oldweb", worker: "dpl_oldworker" };
   const posts: string[] = [];
   const gets: string[] = [];
@@ -75,13 +78,12 @@ function fixture(initialFault = "") {
         body: { status: "unavailable", reason: "initializing" },
       };
     },
-    checkedSourceVersions: async () => ["20260924060000"],
+    checkedSourceVersions: async () => [sourceHead],
     readSource: async () => ({
-      currentRevision: "20260924060000",
+      currentRevision: sourceHead,
       minimumRuntimeRevision:
-        fault === "floor" ? "20260920010000" : "20260923073824",
-      migrationVersions:
-        fault === "ledger" ? ["unexpected"] : ["20260924060000"],
+        fault === "floor" ? "20260920010000" : sourceFloor,
+      migrationVersions: fault === "ledger" ? ["unexpected"] : [sourceHead],
     }),
     fetchApi: async (input, init) => {
       const url = new URL(String(input));
@@ -184,11 +186,15 @@ function fixture(initialFault = "") {
         } else
           data = {
             status: "ready",
-            schemaRevision: "20260924060000",
-            minimumRuntimeSchemaRevision: "20260923073824",
+            schemaRevision: sourceHead,
+            minimumRuntimeSchemaRevision: sourceFloor,
             runtimeMinimumSchemaRevision:
-              runtime === "worker" ? "20260923140000" : "20260924060000",
-            runtimeMaximumSchemaRevision: "20260924060000",
+              profile === "slack"
+                ? sourceFloor
+                : runtime === "worker"
+                  ? "20260923140000"
+                  : "20260924060000",
+            runtimeMaximumSchemaRevision: sourceHead,
             sendingReleaseEnabled: false,
           };
       } else assert.fail("unexpected hosted destination");
@@ -224,6 +230,29 @@ test("verifies both destinations before restoring workflows then web, and stops 
   assert.ok(
     f.gets.some((url) => url.endsWith("web-bootstrap.vercel.app/api/health")),
   );
+});
+test("prepares only the exact Slack current-main source with the hosted Slack gate off", async () => {
+  const f = fixture("", "slack");
+  const slackRequest = { ...request, sourceProfile: "slack" as const };
+  const result = await prepareStagingMaintenance(slackRequest, env, f.ports);
+  assert.equal(result.sourceHead, "20261001030000");
+  assert.equal(result.sourceFloor, "20261001020000");
+  assert.equal(result.sourceProfile, "slack");
+  assert.equal(f.posts.length, 2);
+  const gated = fixture("", "slack");
+  await assert.rejects(
+    prepareStagingMaintenance(
+      slackRequest,
+      { ...env, SLACK_CLIENT_APPROVAL_ENABLED: "1" },
+      gated.ports,
+    ),
+  );
+  assert.deepEqual(gated.posts, []);
+  const wrongSource = fixture();
+  await assert.rejects(
+    prepareStagingMaintenance(slackRequest, env, wrongSource.ports),
+  );
+  assert.deepEqual(wrongSource.posts, []);
 });
 for (const fault of [
   "floor",

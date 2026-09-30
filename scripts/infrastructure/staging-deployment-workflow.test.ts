@@ -683,7 +683,7 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.match(
     provision,
-    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{SLACK_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-slack-contract-bridge\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
   );
 });
 
@@ -751,7 +751,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     bridge,
-    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \}\}/u,
+    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
   );
   assert.match(bridge, /test "\$\{BOOTSTRAP_FOUNDATION\}" = "false"/u);
   assert.match(bridge, /test "\$\{EMPTY_STAGING_UPGRADE\}" = "false"/u);
@@ -782,7 +782,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     selection,
-    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \}\}/u,
+    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
   );
   assert.match(selection, /web_id=\$\{BRIDGE_WEB_ID\}/u);
   assert.match(selection, /workflow_id=\$\{BRIDGE_WORKFLOW_ID\}/u);
@@ -799,7 +799,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   ]) {
     assert.match(
       source,
-      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \}\}/u,
+      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
     );
   }
 
@@ -809,6 +809,40 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(recovery, /requires forward recovery/u);
   assert.match(recovery, /Preserve every hosted row and applied migration/u);
+});
+
+test("Slack bridge is staging-only, gate-off, pinned, and uses the bootstrap recovery path", () => {
+  assert.match(
+    workflow,
+    /slack_contract_bridge:[\s\S]*?default: false\n\s+type: boolean/u,
+  );
+  const bridge = step(
+    "Prepare reviewed staging contract bridge",
+    "Select staging serving deployments",
+  );
+  for (const source of [
+    'test "${TARGET_SCHEMA_HEAD}" = "20261002090000"',
+    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261002070000"',
+    'test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"',
+    "pnpm db:hosted:provision -- staging --verify-slack-contract-bridge",
+    '.schemaRevision == "20261001030000"',
+    '.minimumRuntimeSchemaRevision == "20261001020000"',
+    ".slackClientApprovalEnabled == false",
+  ])
+    assert.ok(bridge.includes(source), `missing Slack boundary: ${source}`);
+  assert.match(bridge, /[.]data[.]isArchived == true/u);
+  assert.match(bridge, /all\([.] == false\)/u);
+  assert.match(
+    step(
+      "Provision hosted database",
+      "Recheck serving web deployment after migration",
+    ),
+    /pnpm db:hosted:provision -- staging --apply-slack-contract-bridge/u,
+  );
+  assert.match(
+    workflow,
+    /failure\(\) && \(inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge\)/u,
+  );
 });
 
 test("verifies staged production candidates before either canonical cutover", () => {

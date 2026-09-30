@@ -18,11 +18,10 @@ import {
   stagingFileRecord,
   type StagingMaintenanceManifest,
 } from "./staging-maintenance-inventory.js";
+import { stagingMaintenanceSourceFromLedger } from "./staging-maintenance-source-profile.js";
 
 export const stagingRestoreImage =
   "public.ecr.aws/supabase/postgres@sha256:86a2e078779e5bdccda1f6f6c5063aa9779a322d1fface5fb408d051909b230f";
-const sourceHead = "20260924060000";
-const sourceFloor = "20260923073824";
 const database = "staging_restore";
 const administrator = "staging_restore_admin";
 const label = "provena.staging-maintenance-restore";
@@ -139,8 +138,10 @@ export async function verifyStagingRestoreBundle(
   assert.equal(manifest.environment, "staging");
   assert.equal(manifest.projectRef, expectedProjectRef);
   assert.match(manifest.gitSha, /^[0-9a-f]{40}$/);
-  assert.equal(manifest.database.currentRevision, sourceHead);
-  assert.equal(manifest.database.minimumRuntimeRevision, sourceFloor);
+  stagingMaintenanceSourceFromLedger(
+    manifest.database.currentRevision,
+    manifest.database.minimumRuntimeRevision,
+  );
   assert.ok(Array.isArray(manifest.files) && manifest.files.length >= 4);
   assert.ok(Array.isArray(manifest.storageObjects));
   const seen = new Set<string>();
@@ -285,6 +286,7 @@ export async function verifyStagingMaintenanceRestore(
   expectedProjectRef: string,
 ) {
   const manifest = await verifyStagingRestoreBundle(root, expectedProjectRef);
+  const sourceHead = manifest.database.currentRevision;
   const inventory = await readCheckedMigrationInventory();
   const sourceVersions = inventory
     .filter((item) => item.version <= sourceHead)

@@ -2548,6 +2548,108 @@ test("retired scoped staging bridge and prior-floor normal staging stay closed",
   }
 });
 
+test("Slack staging bridge accepts only its exact source and reviewed forward boundaries", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20261001030000";
+  let floor = "20261001020000";
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: true,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              {
+                current_revision: revision,
+                minimum_runtime_revision: floor,
+              },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  try {
+    await assert.rejects(verifyHostedReleaseCompatibility(config, inventory));
+    for (const [head, minimum] of [
+      ["20261001030000", "20261001020000"],
+      ["20261002020000", "20261001020000"],
+      ["20261002030000", "20261001020000"],
+      ["20261002040000", "20261002040000"],
+      ["20261002050000", "20261002040000"],
+      ["20261002060000", "20261002040000"],
+      ["20261002070000", "20261002070000"],
+      ["20261002080000", "20261002070000"],
+      ["20261002090000", "20261002070000"],
+    ]) {
+      revision = head!;
+      floor = minimum!;
+      await assert.doesNotReject(
+        verifyHostedReleaseCompatibility(
+          config,
+          inventory,
+          false,
+          false,
+          false,
+          true,
+        ),
+      );
+    }
+    for (const [head, minimum] of [
+      ["20261001020000", "20261001020000"],
+      ["20261002030000", "20261002040000"],
+      ["20261002070000", "20261002040000"],
+    ]) {
+      revision = head!;
+      floor = minimum!;
+      await assert.rejects(
+        verifyHostedReleaseCompatibility(
+          config,
+          inventory,
+          false,
+          false,
+          false,
+          true,
+        ),
+      );
+    }
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        { ...config, environment: "production" },
+        inventory,
+        false,
+        false,
+        false,
+        true,
+      ),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        config,
+        inventory,
+        false,
+        false,
+        true,
+        true,
+      ),
+    );
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
 test("staging exception previews cannot mutate and production cannot select them", async () => {
   const calls: string[] = [];
   const dependencies = {
@@ -2841,9 +2943,9 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.equal(calls, 9);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
-    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
-    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
-    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
+    ...Array(3).fill(
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge]",
+    ),
   ]);
 });
 

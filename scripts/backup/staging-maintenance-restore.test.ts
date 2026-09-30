@@ -75,7 +75,7 @@ test("recognizes only transaction wrappers after leading SQL comments", () => {
     }),
   );
 });
-async function bundle() {
+async function bundle(profile: "sending" | "slack" = "sending") {
   const root = await mkdtemp(path.join(tmpdir(), "staging-restore-test-"));
   await Promise.all([
     mkdir(path.join(root, "database")),
@@ -83,9 +83,12 @@ async function bundle() {
     mkdir(path.join(root, "storage/objects"), { recursive: true }),
   ]);
   const database = {
-    currentRevision: "20260924060000",
-    minimumRuntimeRevision: "20260923073824",
-    migrationVersions: ["20260924060000"],
+    currentRevision: profile === "slack" ? "20261001030000" : "20260924060000",
+    minimumRuntimeRevision:
+      profile === "slack" ? "20261001020000" : "20260923073824",
+    migrationVersions: [
+      profile === "slack" ? "20261001030000" : "20260924060000",
+    ],
     tables: [],
     security: {},
   };
@@ -128,6 +131,18 @@ test("accepts intact DB/Auth/Storage backup bytes in a private directory", async
   const f = await bundle();
   try {
     assert.deepEqual(await verifyStagingRestoreBundle(f.root, ref), f.manifest);
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+test("accepts the separately pinned Slack source and rejects a mixed source pair", async () => {
+  const f = await bundle("slack");
+  try {
+    assert.deepEqual(await verifyStagingRestoreBundle(f.root, ref), f.manifest);
+    f.manifest.database.minimumRuntimeRevision = "20260923073824";
+    await f.save();
+    await assert.rejects(verifyStagingRestoreBundle(f.root, ref));
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }
