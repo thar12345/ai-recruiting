@@ -24,6 +24,7 @@ export type SlackThreadMessage = Readonly<{
   botId: string | null;
   text: string;
   edited: boolean;
+  editedAt?: string | null;
   threadTs: string | null;
   metadata?: SlackMessageMetadata;
   files: readonly Readonly<{
@@ -104,7 +105,12 @@ export type SlackPort = Readonly<{
     >
   >;
   listThreadReplies(
-    input: Readonly<{ channelId: string; threadTs: string; cursor?: string }>,
+    input: Readonly<{
+      channelId: string;
+      threadTs: string;
+      cursor?: string;
+      oldest?: string;
+    }>,
   ): Promise<
     SlackResult<
       Readonly<{

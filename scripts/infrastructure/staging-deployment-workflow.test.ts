@@ -404,8 +404,8 @@ test("authenticates cloud Inngest registry probes", () => {
   );
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
-  assert.match(candidate, /[.]function_count == 57/u);
-  assert.match(canonical, /[.]function_count == 57/u);
+  assert.match(candidate, /[.]function_count == 59/u);
+  assert.match(canonical, /[.]function_count == 59/u);
   assert.doesNotMatch(
     step(
       "Preflight serving workflow deployment compatibility",
@@ -611,6 +611,35 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
   }
 });
 
+test("passes the three core Slack members only to gated workflows", () => {
+  for (const [name, nextName] of [
+    [
+      "Preflight staging release configuration",
+      "Preflight staging Inngest API",
+    ],
+    ["Deploy staging workflow candidate", "Check staging workflow candidate"],
+  ] as const) {
+    assert.match(
+      step(name, nextName),
+      /SLACK_CORE_MEMBER_USER_IDS: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars[.]SLACK_CORE_MEMBER_USER_IDS \|\| '' \}\}/u,
+    );
+  }
+  assert.match(
+    step(
+      "Deploy staging workflow candidate",
+      "Check staging workflow candidate",
+    ),
+    /--env="SLACK_CORE_MEMBER_USER_IDS=\$\{SLACK_CORE_MEMBER_USER_IDS\}"/u,
+  );
+  assert.doesNotMatch(
+    step(
+      "Deploy staging web candidate",
+      "Check staging web candidate liveness",
+    ),
+    /SLACK_CORE_MEMBER_USER_IDS/u,
+  );
+});
+
 test("migrates once before cutting over workflows and then web", () => {
   const orderedSteps = [
     "Preflight staging release configuration",
@@ -654,7 +683,7 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.match(
     provision,
-    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{SLACK_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-slack-contract-bridge\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
   );
 });
 
@@ -722,7 +751,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     bridge,
-    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \}\}/u,
+    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
   );
   assert.match(bridge, /test "\$\{BOOTSTRAP_FOUNDATION\}" = "false"/u);
   assert.match(bridge, /test "\$\{EMPTY_STAGING_UPGRADE\}" = "false"/u);
@@ -753,7 +782,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     selection,
-    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \}\}/u,
+    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
   );
   assert.match(selection, /web_id=\$\{BRIDGE_WEB_ID\}/u);
   assert.match(selection, /workflow_id=\$\{BRIDGE_WORKFLOW_ID\}/u);
@@ -770,7 +799,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   ]) {
     assert.match(
       source,
-      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \}\}/u,
+      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
     );
   }
 
@@ -780,6 +809,40 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(recovery, /requires forward recovery/u);
   assert.match(recovery, /Preserve every hosted row and applied migration/u);
+});
+
+test("Slack bridge is staging-only, gate-off, pinned, and uses the bootstrap recovery path", () => {
+  assert.match(
+    workflow,
+    /slack_contract_bridge:[\s\S]*?default: false\n\s+type: boolean/u,
+  );
+  const bridge = step(
+    "Prepare reviewed staging contract bridge",
+    "Select staging serving deployments",
+  );
+  for (const source of [
+    'test "${TARGET_SCHEMA_HEAD}" = "20261002090000"',
+    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261002070000"',
+    'test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"',
+    "pnpm db:hosted:provision -- staging --verify-slack-contract-bridge",
+    '.schemaRevision == "20261001030000"',
+    '.minimumRuntimeSchemaRevision == "20261001020000"',
+    ".slackClientApprovalEnabled == false",
+  ])
+    assert.ok(bridge.includes(source), `missing Slack boundary: ${source}`);
+  assert.match(bridge, /[.]data[.]isArchived == true/u);
+  assert.match(bridge, /all\([.] == false\)/u);
+  assert.match(
+    step(
+      "Provision hosted database",
+      "Recheck serving web deployment after migration",
+    ),
+    /pnpm db:hosted:provision -- staging --apply-slack-contract-bridge/u,
+  );
+  assert.match(
+    workflow,
+    /failure\(\) && \(inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge\)/u,
+  );
 });
 
 test("verifies staged production candidates before either canonical cutover", () => {
@@ -863,6 +926,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "SENTRY_DSN",
     "SLACK_BOT_TOKEN",
     "SLACK_CLIENT_APPROVAL_ENABLED",
+    "SLACK_CORE_MEMBER_USER_IDS",
     "SLACK_SIGNING_SECRET",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
@@ -1068,10 +1132,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.doesNotMatch(workflow, /X-Inngest-Env/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 57/u);
+  assert.match(sync, /\.data[.]functionCount == 59/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=57/u);
-  assert.match(sync, /\([.]data \| length\) == 57/u);
+  assert.match(sync, /functions\?limit=59/u);
+  assert.match(sync, /\([.]data \| length\) == 59/u);
   assert.match(sync, /app_verified=false/u);
   assert.match(sync, /test "\$\{app_verified\}" = true/u);
   assert.match(sync, /functions_verified=false/u);
@@ -1090,10 +1154,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
     /\(\[[.]data\[\][.]id\] \| sort\) == \[([\s\S]*?)\n\s+\] and/u,
   )?.[1];
   assert.ok(expectedFunctionIds);
-  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 57);
+  assert.equal(expectedFunctionIds.match(/^\s+"/gmu)?.length, 59);
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"post-submission-card-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1",\s*"update-submission-card-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"post-submission-card-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1",\s*"sync-slack-threads-v1",\s*"update-submission-card-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
@@ -1113,6 +1177,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["launch-campaign-v1-failure", 1\]/u);
   assert.match(sync, /\["process-webhook-inbox-v1", 2\]/u);
   assert.match(sync, /\["provision-role-sending-v1", 2\]/u);
+  assert.match(sync, /\["raise-pending-client-chases-v1", 1\]/u);
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
   assert.match(sync, /\["reconcile-sending-v1", 2\]/u);
   assert.doesNotMatch(sync, /recover-enrollment-controls-v1/u);

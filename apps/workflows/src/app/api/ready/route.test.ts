@@ -618,6 +618,7 @@ function databaseHandle(
     persistSourcingChecklistRescoreChunk: vi.fn(),
     completeSourcingChecklistRescore: vi.fn(),
     deadLetterSourcingChecklistRescore: vi.fn(),
+    updateRoleSchedulingUrl: vi.fn(),
   } satisfies Database;
 }
 

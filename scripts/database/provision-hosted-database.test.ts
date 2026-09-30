@@ -1907,6 +1907,54 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 269"]),
     version: "20261001030000",
   }),
+  Object.freeze({
+    filename: "20261002020000_slack_intro_send.sql",
+    name: "slack_intro_send",
+    statements: Object.freeze(["select 270"]),
+    version: "20261002020000",
+  }),
+  Object.freeze({
+    filename: "20261002030000_reconcile_slack_intro_runtime_floor.sql",
+    name: "reconcile_slack_intro_runtime_floor",
+    statements: Object.freeze(["select 271"]),
+    version: "20261002030000",
+  }),
+  Object.freeze({
+    filename: "20261002040000_block_resubmission_after_intro.sql",
+    name: "block_resubmission_after_intro",
+    statements: Object.freeze(["select 272"]),
+    version: "20261002040000",
+  }),
+  Object.freeze({
+    filename: "20261002050000_fence_intro_during_role_archive.sql",
+    name: "fence_intro_during_role_archive",
+    statements: Object.freeze(["select 273"]),
+    version: "20261002050000",
+  }),
+  Object.freeze({
+    filename: "20261002060000_project_sourced_triage_profile_context.sql",
+    name: "project_sourced_triage_profile_context",
+    statements: Object.freeze(["select 274"]),
+    version: "20261002060000",
+  }),
+  Object.freeze({
+    filename: "20261002070000_hide_triage_actions_for_inactive_owner.sql",
+    name: "hide_triage_actions_for_inactive_owner",
+    statements: Object.freeze(["select 275"]),
+    version: "20261002070000",
+  }),
+  Object.freeze({
+    filename: "20261002080000_update_role_scheduling_url.sql",
+    name: "update_role_scheduling_url",
+    statements: Object.freeze(["select 276"]),
+    version: "20261002080000",
+  }),
+  Object.freeze({
+    filename: "20261002090000_count_effective_weekly_approvals.sql",
+    name: "count_effective_weekly_approvals",
+    statements: Object.freeze(["select 277"]),
+    version: "20261002090000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2384,7 +2432,7 @@ test("refuses historical staging bridges for the unreviewed safety-floor target"
   }
 });
 
-test("retired scoped staging bridge refuses the next migration while normal staging remains compatible", async () => {
+test("retired scoped staging bridge and prior-floor normal staging stay closed", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20260914020000";
   let floor = "20260908022000";
@@ -2426,8 +2474,8 @@ test("retired scoped staging bridge refuses the next migration while normal stag
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, false, true),
     );
-    // The maintenance bridge was pinned to the prior checked head. A new
-    // additive migration must use ordinary staging provisioning instead.
+    // The maintenance bridge was pinned to the prior checked head. The new
+    // contract floor also prevents ordinary provisioning from a prior floor.
     for (const [nextRevision, nextFloor] of [
       ["20260924060000", "20260923073824"],
       ["20260925120000", "20260925120000"],
@@ -2451,6 +2499,11 @@ test("retired scoped staging bridge refuses the next migration while normal stag
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory),
+    );
+    revision = MAX_SCHEMA_REVISION;
+    floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory),
     );
@@ -2490,6 +2543,108 @@ test("retired scoped staging bridge refuses the next migration while normal stag
         verifyHostedReleaseCompatibility(config, inventory, false, false, true),
       );
     }
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
+test("Slack staging bridge accepts only its exact source and reviewed forward boundaries", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20261001030000";
+  let floor = "20261001020000";
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: true,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              {
+                current_revision: revision,
+                minimum_runtime_revision: floor,
+              },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  try {
+    await assert.rejects(verifyHostedReleaseCompatibility(config, inventory));
+    for (const [head, minimum] of [
+      ["20261001030000", "20261001020000"],
+      ["20261002020000", "20261001020000"],
+      ["20261002030000", "20261001020000"],
+      ["20261002040000", "20261002040000"],
+      ["20261002050000", "20261002040000"],
+      ["20261002060000", "20261002040000"],
+      ["20261002070000", "20261002070000"],
+      ["20261002080000", "20261002070000"],
+      ["20261002090000", "20261002070000"],
+    ]) {
+      revision = head!;
+      floor = minimum!;
+      await assert.doesNotReject(
+        verifyHostedReleaseCompatibility(
+          config,
+          inventory,
+          false,
+          false,
+          false,
+          true,
+        ),
+      );
+    }
+    for (const [head, minimum] of [
+      ["20261001020000", "20261001020000"],
+      ["20261002030000", "20261002040000"],
+      ["20261002070000", "20261002040000"],
+    ]) {
+      revision = head!;
+      floor = minimum!;
+      await assert.rejects(
+        verifyHostedReleaseCompatibility(
+          config,
+          inventory,
+          false,
+          false,
+          false,
+          true,
+        ),
+      );
+    }
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        { ...config, environment: "production" },
+        inventory,
+        false,
+        false,
+        false,
+        true,
+      ),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        config,
+        inventory,
+        false,
+        false,
+        true,
+        true,
+      ),
+    );
   } finally {
     Object.defineProperties(Client.prototype, descriptors);
   }
@@ -2788,9 +2943,9 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.equal(calls, 9);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
-    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
-    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
-    "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge]",
+    ...Array(3).fill(
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge]",
+    ),
   ]);
 });
 

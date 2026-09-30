@@ -15,9 +15,15 @@ import { Client } from "pg";
 import { verifiedPostgresConnection } from "@provena/database/transport-security";
 import { loadStagingBackupEnvironment } from "../../packages/config/src/staging-backup.js";
 import { verifyStagingMaintenance } from "../backup/staging-maintenance-snapshot.js";
+import {
+  stagingMaintenanceSourceProfile,
+  stagingMaintenanceSources,
+  type StagingMaintenanceSourceProfile,
+} from "../backup/staging-maintenance-source-profile.js";
 
 type Environment = ReturnType<typeof loadStagingBackupEnvironment>;
 export interface StagingMaintenanceRequest {
+  sourceProfile?: StagingMaintenanceSourceProfile;
   projectRef: string;
   expectedWebDeploymentId: string;
   expectedWorkflowDeploymentId: string;
@@ -38,12 +44,10 @@ export interface StagingMaintenancePorts {
     environment: Environment,
   ) => Promise<{ status: number; body: unknown }>;
   readSource: (url: string) => Promise<SourceState>;
-  checkedSourceVersions: () => Promise<readonly string[]>;
+  checkedSourceVersions: (head: string) => Promise<readonly string[]>;
   wait: (milliseconds: number) => Promise<unknown>;
 }
 export const stagingMaintenanceProjectRef = "awlmdhtbmdygijyshhyp";
-const sourceHead = "20260924060000";
-const sourceFloor = "20260923073824";
 const failure = () => new Error("staging_maintenance_preparation_failed");
 const asRecord = (value: unknown): Record<string, unknown> => {
   if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -162,11 +166,11 @@ const livePorts: StagingMaintenancePorts = {
   fetchApi: fetch,
   probeBootstrap,
   readSource,
-  checkedSourceVersions: async () =>
+  checkedSourceVersions: async (head) =>
     (await readdir(new URL("../../supabase/migrations/", import.meta.url)))
       .filter((name) => /^\d{14}_.+\.sql$/.test(name))
       .map((name) => name.slice(0, 14))
-      .filter((version) => version <= sourceHead)
+      .filter((version) => version <= head)
       .sort(),
   wait: delay,
 };
@@ -178,6 +182,12 @@ export async function prepareStagingMaintenance(
   ports: StagingMaintenancePorts = livePorts,
 ) {
   const env = environment;
+  const profile = stagingMaintenanceSourceProfile(
+    request.sourceProfile ?? "sending",
+  );
+  const source = stagingMaintenanceSources[profile];
+  const sourceHead = source.head;
+  const sourceFloor = source.floor;
   if (
     env.APP_ENV !== "staging" ||
     env.GITHUB_REF !== "refs/heads/main" ||
@@ -195,7 +205,8 @@ export async function prepareStagingMaintenance(
       env.INSTANTLY_PROVIDER_EXECUTION_ENABLED,
       env.SND06_INACTIVE_CAMPAIGN_ENABLED,
       env.TRIAGE_REPLY_SEND_ENABLED,
-    ].some((value) => value === "1")
+    ].some((value) => value === "1") ||
+    (profile === "slack" && env.SLACK_CLIENT_APPROVAL_ENABLED === "1")
   )
     throw failure();
   for (const value of [
@@ -293,7 +304,7 @@ export async function prepareStagingMaintenance(
       source.currentRevision !== sourceHead ||
       source.minimumRuntimeRevision !== sourceFloor ||
       JSON.stringify(source.migrationVersions) !==
-        JSON.stringify(await ports.checkedSourceVersions())
+        JSON.stringify(await ports.checkedSourceVersions(sourceHead))
     )
       throw failure();
   };
@@ -303,7 +314,7 @@ export async function prepareStagingMaintenance(
       projectId: env.VERCEL_WORKFLOWS_PROJECT_ID!,
       bootstrap: env.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID!,
       expected: request.expectedWorkflowDeploymentId,
-      minimum: "20260923140000",
+      minimum: source.workerMinimum,
       worker: true,
     },
     {
@@ -311,7 +322,7 @@ export async function prepareStagingMaintenance(
       projectId: env.VERCEL_WEB_PROJECT_ID!,
       bootstrap: env.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID!,
       expected: request.expectedWebDeploymentId,
-      minimum: "20260924060000",
+      minimum: source.webMinimum,
       worker: false,
     },
   ];
@@ -466,6 +477,7 @@ export async function prepareStagingMaintenance(
     gitSha: env.APP_VERSION,
     sourceHead,
     sourceFloor,
+    sourceProfile: profile,
     previousWorkflowDeploymentId: before[0],
     previousWebDeploymentId: before[1],
     workflowDeploymentId: runtimes[0]!.bootstrap,

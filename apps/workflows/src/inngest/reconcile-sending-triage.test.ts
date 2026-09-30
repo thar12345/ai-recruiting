@@ -136,6 +136,7 @@ function loggedReplySend(): Record<string, unknown> {
 const ambiguousSend = Object.freeze({
   ambiguousAt: "2026-09-17T11:40:00.000Z",
   bodyText: "Synthetic reply: the team is remote-first.",
+  isIntro: false,
   companyName: "Warp",
   expectedProviderThreadId: "00000000-0000-4000-8000-00000000c001",
   mailboxAddress: "sam@warp-talent.example",

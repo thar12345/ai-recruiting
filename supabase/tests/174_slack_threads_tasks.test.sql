@@ -1,6 +1,6 @@
 -- SLK-09 uses real protected Triage and delivery producers for pending-card lineage.
 begin;
-select plan(67);
+select plan(124);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -270,6 +270,20 @@ $$;
 -- withdrawal while waiting, and a second submission after it. Slot 4:
 -- withdrawal while the card is going up. Slot 5: lease fencing.
 select pg_temp.slot(slot) from pg_catalog.generate_series(1, 5) as slot;
+-- The merged Sending contract requires a fresh provider account identity
+-- observation before any Triage reply, including a client intro, can queue.
+set local role provena_worker;
+select private.record_sending_inbox_provisioned(inbox_id, mailbox_address) from ts;
+set local role provena_migrator;
+create temporary table slack_intro_identity_fixture as
+ select id, identity_revision, provider_mapping_id, email::text, first_name, last_name
+ from app.sending_inboxes where id in (select inbox_id from ts);
+grant select on slack_intro_identity_fixture to provena_worker;
+set local role provena_worker;
+select private.record_sending_mailbox_identity_observation(id, identity_revision,
+  provider_mapping_id, email, first_name, last_name, clock_timestamp())
+from slack_intro_identity_fixture;
+set local role provena_migrator;
 set constraints all immediate;
 set constraints all deferred;
 insert into app.person_profile_snapshots(id, person_id, profile_schema_version, full_name,
@@ -569,6 +583,258 @@ select is((select status from app.operator_tasks where id=pg_temp.k('delivery-ta
 set local role provena_web;
 select is(private.restore_operator_task(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('delivery-task'),pg_temp.tid(9323),pg_temp.tid(900))->>'outcome',
   'work_completed','a recovered delivery task cannot be restored');
+
+-- SLK-15: a post-approval intro is still an ordinary fenced reply send until
+-- accepted by the provider or proven sent by the ambiguous-history path.
+set local role provena_migrator;
+select ok(not has_function_privilege('provena_web',
+    'private.request_triage_reply_send_intro_core(uuid,uuid,uuid,bigint,uuid,uuid,text,uuid,boolean,boolean)','EXECUTE')
+  and not has_function_privilege('provena_worker','private.triage_intro_send_eligible(uuid)','EXECUTE'),
+  'the internal intro core and eligibility predicate cannot be called directly');
+update app.roles set scheduling_url='https://cal.example/intro' where id=pg_temp.s(1,'role_id');
+update app.sending_domains set status='warming' where role_id=pg_temp.s(1,'role_id');
+set local role provena_web;
+select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,roleSchedulingUrl}',
+  'https://cal.example/intro','protected thread read projects the current Role scheduling link');
+select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>'{thread,introSentAt}',
+  'null'::jsonb,'an approved candidate has no confirmed intro yet');
+select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,actionRow,introSendEligible}',
+  'true','the protected read exposes exact approved intro eligibility separately');
+set local role provena_migrator;
+update app.conversations set triage_state='handled' where id=pg_temp.k('c1');
+set local role provena_web;
+select ok((private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{thread,actionRow,replyComposer,answerableReplyMessageId}')::uuid is not null,
+  'a handled approved thread still projects the inbound message an intro answers');
+select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{thread,actionRow,replyComposer,subject}', 'Re: Synthetic subject',
+  'a handled approved thread still projects the intro reply subject');
+select pg_temp.keep('intro-lock',pg_temp.k('c1'),
+  (private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,triageLockVersion}')::bigint);
+select is((select outcome from private.request_triage_reply_send(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+  pg_temp.kn('intro-lock'),pg_temp.tid(9400),pg_temp.tid(900),'Ordinary reply',null,true)),
+  'thread_closed','ordinary Reply remains blocked on a handled submission thread');
+insert into tr select 'intro-request',to_jsonb(r) from private.request_triage_reply_send(
+  pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+  pg_temp.kn('intro-lock'),
+  pg_temp.tid(9401),pg_temp.tid(900),'Looking forward to it, Synthetic',null,true,true) r;
+select is(pg_temp.dv('intro-request','outcome'),'queued','approved thread queues an intro send');
+set local role provena_migrator;
+select ok((select is_intro and intro_submission_id=pg_temp.k('sub-1')
+    from app.triage_reply_sends where id=pg_temp.du('intro-request','send_id')),
+  'the intro intent pins its approved submission');
+select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(1,'candidacy_id')),
+  'client_approved','queuing does not introduce the candidate');
+select pg_temp.keep('intro-sub-lock',pg_temp.k('sub-1'),
+  (select lock_version from app.submissions where id=pg_temp.k('sub-1')));
+set local role provena_web;
+select is(private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-1'),
+  'pass','Synthetic Pass while intro is live',pg_temp.kn('intro-sub-lock'),pg_temp.tid(9404),pg_temp.tid(900))->>'outcome',
+  'correction_not_supported','a queued intro fences a racing correction to Pass');
+select is((select outcome from private.request_triage_reply_send(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+  pg_temp.kn('intro-lock'),
+  pg_temp.tid(9401),pg_temp.tid(900),'Looking forward to it, Synthetic',null,true,true)),
+  'replayed','the exact intro request replays after the lock version advances');
+select is((select outcome from private.request_triage_reply_send(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+  pg_temp.kn('intro-lock'),
+  pg_temp.tid(9401),pg_temp.tid(900),'Looking forward to it, Synthetic',null,true,false)),
+  'idempotency_conflict','the same key cannot replay an intro as an ordinary reply');
+set local role provena_worker;
+insert into tr select 'intro-claim',to_jsonb(r) from private.claim_triage_reply_send(
+  pg_temp.du('intro-request','send_id')) r;
+select is(pg_temp.dv('intro-claim','outcome'),'claimed','worker claims the frozen intro send');
+select ok(private.triage_reply_send_is_intro(pg_temp.du('intro-request','send_id')),
+  'worker-only claim fact identifies the intro without changing the old claim signature');
+set local role provena_migrator;
+select throws_ok(pg_catalog.format('update app.roles set status=''archived'',archived_at=now() where id=%L::uuid',
+    pg_temp.s(1,'role_id')),
+  '23514',null,'Role archive refuses a claimed intro before its provider outcome is known');
+select is((select status::text from app.roles where id=pg_temp.s(1,'role_id')),
+  'active','refused archive leaves the Role active');
+set local role provena_worker;
+select is((select outcome from private.settle_triage_reply_send(pg_temp.du('intro-request','send_id'),
+    pg_temp.du('intro-claim','claim_token'),'failed','provider_rate_limited')),
+  'settled','a provider failure settles the intro without claiming delivery');
+set local role provena_migrator;
+select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(1,'candidacy_id')),
+  'client_approved','a failed intro leaves the candidate approved');
+select is((select status from app.operator_tasks where submission_id=pg_temp.k('sub-1')
+    and type='post_approval_intro' order by created_at desc limit 1),'open',
+  'a failed intro keeps the work open');
+savepoint failed_intro_archive_probe;
+update app.roles set status='archived',archived_at=now() where id=pg_temp.s(1,'role_id');
+select is((select status::text from app.roles where id=pg_temp.s(1,'role_id')),
+  'archived','Role archive is allowed after a definite intro failure');
+set local role provena_web;
+select is(private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{triage,thread,availability,submission}',
+  'false','archived Role no longer advertises Submit in the protected Triage read');
+set local role provena_migrator;
+rollback to savepoint failed_intro_archive_probe;
+set local role provena_web;
+select is(private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{triage,thread,availability,submission}',
+  'true','active Role keeps Submit available after the archive probe rolls back');
+set local role provena_migrator;
+savepoint inactive_company_probe;
+update app.companies set status='archived',archived_at=now() where id=pg_temp.tid(20);
+set local role provena_web;
+select is(private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{triage,thread,availability,submission}',
+  'false','inactive Company also removes the protected Triage action offer');
+set local role provena_migrator;
+rollback to savepoint inactive_company_probe;
+set local role provena_web;
+select is(private.load_triage_thread_with_client_state(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))
+    #>>'{triage,thread,availability,submission}',
+  'true','active Company restores Triage availability after the archive probe rolls back');
+select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,actionRow,latestReplySend,bodyText}',
+  'Looking forward to it, Synthetic','a failed intro retains its body for an edited retry');
+insert into tr select 'intro-retry',to_jsonb(r) from private.request_triage_reply_send(
+  pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+  (private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,triageLockVersion}')::bigint,
+  pg_temp.tid(9405),pg_temp.tid(900),'Looking forward to it, Synthetic',null,true,true) r;
+select is(pg_temp.dv('intro-retry','outcome'),'queued','a failed intro permits a new exact send intent');
+set local role provena_worker;
+insert into tr select 'intro-retry-claim',to_jsonb(r) from private.claim_triage_reply_send(
+  pg_temp.du('intro-retry','send_id')) r;
+select is(pg_temp.dv('intro-retry-claim','outcome'),'claimed','worker claims the retried intro');
+select is((select outcome from private.settle_triage_reply_send(pg_temp.du('intro-retry','send_id'),
+    pg_temp.du('intro-retry-claim','claim_token'),'ambiguous','provider_timeout')),
+  'settled','an uncertain provider answer remains ambiguous');
+set local role provena_migrator;
+select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(1,'candidacy_id')),
+  'client_approved','ambiguous is not a confirmed intro');
+select is((select status from app.operator_tasks where submission_id=pg_temp.k('sub-1')
+    and type='post_approval_intro' order by created_at desc limit 1),'open',
+  'the intro task stays open while send outcome is ambiguous');
+select throws_ok(pg_catalog.format('update app.roles set status=''archived'',archived_at=now() where id=%L::uuid',
+    pg_temp.s(1,'role_id')),
+  '23514',null,'Role archive refuses an ambiguous intro until definite settlement');
+select is((select status::text from app.roles where id=pg_temp.s(1,'role_id')),
+  'active','ambiguous-send archive refusal leaves the Role active');
+set local role provena_worker;
+select is((select outcome from private.record_ambiguous_triage_reply_sent(
+  pg_temp.du('intro-retry','send_id'),'Looking forward to it, Synthetic',
+  'intro-email-one','intro-thread-one',now())),'recorded',
+  'a matched ambiguous email confirms the intro through the shared sent path');
+set local role provena_migrator;
+select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(1,'candidacy_id')),
+  'introduced','only the confirmed intro moves the candidate to Introduced');
+select is((select status from app.operator_tasks where submission_id=pg_temp.k('sub-1')
+    and type='post_approval_intro' order by created_at desc limit 1),'completed',
+  'the same send-record transaction completes the intro task');
+-- Bypass only the immutable-intent trigger inside this rolled-back test so the
+-- database index itself proves a second confirmed intro cannot be stored.
+alter table app.triage_reply_sends disable trigger triage_reply_sends_protected;
+select throws_ok('update app.triage_reply_sends failed
+    set status = ''sent'', error_code = null,
+      provider_email_id = sent.provider_email_id,
+      provider_thread_id = sent.provider_thread_id,
+      sent_message_id = sent.sent_message_id,
+      sent_at = sent.sent_at
+    from app.triage_reply_sends sent
+    where failed.is_intro and failed.status = ''failed''
+      and sent.is_intro and sent.status = ''sent''
+      and failed.candidacy_id = sent.candidacy_id',
+  '23505', null, 'a second sent intro for the same candidacy violates the durable unique index');
+alter table app.triage_reply_sends enable trigger triage_reply_sends_protected;
+select ok((select intro_sent_at is not null from (select
+    (private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,introSentAt}')::timestamptz intro_sent_at) x),
+  'thread read retains a durable confirmed intro timestamp');
+set local role provena_web;
+select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,actionRow,introSendEligible}',
+  'false','a confirmed intro closes the protected intro eligibility fact');
+select is((select outcome from private.request_triage_reply_send(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+  (private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,triageLockVersion}')::bigint,
+  pg_temp.tid(9402),pg_temp.tid(900),'A duplicate intro',null,true,true)),
+  'intro_already_sent','a fresh request cannot send a second confirmed intro');
+set local role provena_migrator;
+update app.conversations set triage_state='unread' where id=pg_temp.k('c1');
+select pg_temp.keep('after-intro-sub-count',null::uuid,
+  (select pg_catalog.count(*) from app.submissions where candidacy_id=pg_temp.s(1,'candidacy_id')));
+select pg_temp.keep('after-intro-outbox-count',null::uuid,
+  (select pg_catalog.count(*) from app.outbox_events));
+select pg_temp.keep('after-intro-idempotency-count',null::uuid,
+  (select pg_catalog.count(*) from app.idempotency_records));
+set local role provena_web;
+select is((select outcome from private.submit_from_triage(
+  pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+  (private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'))#>>'{thread,triageLockVersion}')::bigint,
+  pg_temp.tid(9406),pg_temp.tid(900),'Another synthetic client note',null)),
+  'intro_already_sent','a reopened thread cannot submit after a confirmed intro');
+select ok((select outcome='submitted' and was_replayed and submission_id=pg_temp.k('sub-1')
+  from private.submit_from_triage(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c1'),
+    pg_temp.kn('c1'),pg_temp.tid(6101),pg_temp.tid(900),
+    'Synthetic note for sub-1.',null)),
+  'the original completed Submit still replays after the intro');
+set local role provena_migrator;
+select is((select pg_catalog.count(*) from app.submissions where candidacy_id=pg_temp.s(1,'candidacy_id')),
+  pg_temp.kn('after-intro-sub-count'),'a refused post-intro submit adds no submission');
+select is((select pg_catalog.count(*) from app.outbox_events),
+  pg_temp.kn('after-intro-outbox-count'),'a refused post-intro submit adds no outbox event');
+select is((select pg_catalog.count(*) from app.idempotency_records),
+  pg_temp.kn('after-intro-idempotency-count'),'a refused post-intro submit adds no idempotency row');
+select pg_temp.keep('sub2-lock',pg_temp.k('sub-2'),(select lock_version from app.submissions where id=pg_temp.k('sub-2')));
+set local role provena_web;
+select is(private.record_submission_decision_correction(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('sub-2'),
+  'approve','Synthetic correction to Approve',pg_temp.kn('sub2-lock'),
+  pg_temp.tid(9403),pg_temp.tid(900))->>'outcome','recorded',
+  'a Member can correct an original client Pass to Approve');
+set local role provena_migrator;
+select is((select status::text from app.submissions where id=pg_temp.k('sub-2')),
+  'passed','the original client Pass status remains immutable history');
+select ok((select current_pipeline_state='client_approved' from app.candidacies where id=pg_temp.s(2,'candidacy_id'))
+  and exists(select 1 from app.operator_tasks where submission_id=pg_temp.k('sub-2')
+    and type='post_approval_intro' and status='open'),
+  'corrected Approve moves the candidate and opens the intro task');
+set local role provena_web;
+select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c2'))#>>'{thread,actionRow,introSendEligible}',
+  'true','effective corrected Approve opens intro eligibility despite historical submission status Passed');
+set local role provena_migrator;
+update app.sending_domains set status='warming' where role_id=pg_temp.s(2,'role_id');
+insert into app.messages(id,conversation_id,company_id,role_id,candidacy_id,person_id,channel,direction,
+  sender_actor_kind,sender_sending_inbox_id,sender_provider_connection_id,subject,body_text,
+  provider_connection_id,delivery_status,occurred_at)
+select pg_temp.tid(702),pg_temp.k('c2'),slot.company_id,slot.role_id,slot.candidacy_id,
+  slot.person_id,'email','outbound','provider',slot.inbox_id,pg_temp.tid(30),
+  'Synthetic subject','Synthetic outreach body.',pg_temp.tid(30),'delivered',now()-interval '1 day'
+from ts slot where slot.slot=2;
+insert into app.message_participants(message_id,ordinal,role,actor_kind,sending_inbox_id,address_snapshot,display_name_snapshot)
+select pg_temp.tid(702),0,'from','provider',slot.inbox_id,slot.mailbox_address,'Sender Synthetic'
+from ts slot where slot.slot=2;
+set local role provena_web;
+insert into tr select 'archived-intro',to_jsonb(r) from private.request_triage_reply_send(
+  pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c2'),
+  (private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c2'))#>>'{thread,triageLockVersion}')::bigint,
+  pg_temp.tid(9407),pg_temp.tid(900),'Synthetic corrected intro',null,true,true) r;
+select is(pg_temp.dv('archived-intro','outcome'),'queued',
+  'effective corrected Approve can queue the exact intro send');
+set local role provena_migrator;
+update app.roles set status='archived',archived_at=now() where id=pg_temp.s(2,'role_id');
+select is((select status from app.operator_tasks where submission_id=pg_temp.k('sub-2')
+    and type='post_approval_intro' order by created_at desc limit 1),'completed',
+  'Role archive retires outstanding intro work on the historical approved card');
+set local role provena_web;
+select is(private.load_triage_thread(pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('c2'))#>>'{thread,actionRow,introSendEligible}',
+  'false','archive closes the intro composer eligibility before delivery');
+set local role provena_worker;
+insert into tr select 'archived-intro-claim',to_jsonb(r) from private.claim_triage_reply_send(
+  pg_temp.du('archived-intro','send_id')) r;
+select is(pg_temp.dv('archived-intro-claim','outcome'),'refused',
+  'worker refuses a queued intro after its Role is archived');
+select is(pg_temp.dv('archived-intro-claim','refusal_code'),'thread_closed',
+  'archive claim refusal is a terminal send state with no provider call');
+set local role provena_migrator;
+select is((select current_pipeline_state::text from app.candidacies where id=pg_temp.s(2,'candidacy_id')),
+  'client_approved','refused archived intro does not introduce the candidate');
+update app.roles set status='archived',archived_at=now() where id=pg_temp.s(5,'role_id');
+select is((select status::text from app.submissions where id=pg_temp.k('recovery-sub')),
+  'withdrawn','archiving a Role withdraws its still-pending client card');
+select ok(exists(select 1 from app.outbox_events where aggregate_id=pg_temp.k('recovery-sub')
+    and event_type='provena/submission.card.update.requested.v1'
+    and payload_json->>'reason'='withdrawn'),
+  'archive withdrawal asks the card updater to reflect withdrawal');
 
 set local role provena_migrator;
 select * from finish();

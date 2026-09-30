@@ -56,7 +56,9 @@
         "description": "Navigate between Provena OS workspaces.",
         "toggle": "Open navigation",
         "close": "Close navigation"
-      }
+      },
+      "tasks": "Tasks",
+      "tasksOpen": "Tasks, {count, number} open"
     },
     "Auth": {
       "appName": "Provena OS",
@@ -264,7 +266,7 @@
         "properties": {
           "title": "Role properties",
           "description": "Select any field to edit",
-          "persistedDescription": "Role setup captured at intake.",
+          "persistedDescription": "Role setup captured at intake. Update the scheduling link here when it changes.",
           "unavailableDescription": "Only the persisted company is available until role setup is connected.",
           "fields": {
             "company": "Company",
@@ -286,7 +288,13 @@
           "editProperty": "Edit {label}",
           "valueLabel": "{label} value",
           "cancelEdit": "Cancel",
-          "saveProperty": "Save"
+          "saveProperty": "Save",
+          "schedulingErrors": {
+            "invalid": "Enter a Calendly or Cal.com HTTPS link with a booking path.",
+            "conflict": "The scheduling link changed. Reload this Role before saving.",
+            "not_found": "This Role is unavailable or archived.",
+            "unavailable": "The scheduling link could not be saved. Try again."
+          }
         },
         "transcript": {
           "title": "Intake transcript",
@@ -3302,6 +3310,9 @@
             "byAt": "Stopped by {name} · {date} UTC."
           },
           "client": {
+            "approved": "Approved {date}.",
+            "passed": "Passed {date} · {reason}.",
+            "passedNoReason": "Passed {date}.",
             "held": "Submitted {date} · waiting for {company} to join Slack.",
             "failed": "Submitted {date} · could not deliver.",
             "pending": "With {company} · {count}d.",
@@ -3575,6 +3586,7 @@
           "moved": "Moved to {label}.",
           "disabled": {
             "awaiting_content": "Waiting for the message content",
+            "owner_inactive": "This Role or Company is inactive.",
             "conflict": "Changed by {name} just now, reload to continue",
             "conflictUnnamed": "Changed just now, reload to continue",
             "unknown_state": "Labels are off until this thread's state is known."
@@ -3692,10 +3704,12 @@
         "caption": "Labels are guesses. Buttons are decisions.",
         "reason": {
           "not_available_yet": "Not available yet.",
+          "owner_inactive": "Decisions are off: this Role or Company is inactive.",
           "conflict": "Changed by {name} just now. Reload to continue.",
           "conflictUnnamed": "Changed just now. Reload to continue.",
           "unknown_state": "Decisions are off until this thread's state is known.",
           "submission_in_flight": "Submit is off: a submission is already with the client.",
+          "intro_already_sent": "Submit is off: the intro was sent. Reply here to answer a later message.",
           "already_suppressed": "Not interested is off: already suppressed at {company}.",
           "reply_send_disabled": "Reply is off: Provena cannot send replies yet. Reply from {address} by hand to answer them.",
           "reply_send_disabledNoMailbox": "Reply is off: Provena cannot send replies yet. Reply from the mailbox this thread came through by hand to answer them.",
@@ -3869,6 +3883,15 @@
         "pending": "Sending…",
         "draftReplaced": "That draft was already replaced. Your text is kept; send it or write it yourself."
       },
+      "intro": {
+        "template": "Hi {first}, good news — {company} would like to meet you. You can pick a time that suits you here: {schedulingUrl}. Looking forward to it, {senderFirst}",
+        "templatePill": "Intro from the template",
+        "editFreely": "Edit freely",
+        "sendBelow": "Send the intro below.",
+        "noSchedulingLink": "This Role has no scheduling link yet.",
+        "addSchedulingLink": "Add one on the Role overview",
+        "sent": "Intro sent {date}."
+      },
       "unmatched": {
         "header": "{name} · {address}",
         "headerQuoted": "“{name}” · {address}",
@@ -3927,6 +3950,39 @@
       },
       "client": {
         "unavailable": "Client delivery status could not be loaded.",
+        "unknownClientPerson": "a client colleague",
+        "unknownMember": "a Provena member",
+        "approved": "Approved by {actor} on {date}.",
+        "passed": "Passed by {actor} on {date} · {reasons}.",
+        "passedNoReasons": "Passed by {actor} on {date}.",
+        "clientNote": "“{note}”",
+        "alreadyKnown": "{candidate} was added to {company}'s do-not-contact list.",
+        "correction": {
+          "open": "Record a correction",
+          "title": "Record {company}'s correction",
+          "description": "Record what the client said. The original client decision stays in the history.",
+          "decision": "Correct decision",
+          "approve": "Approve",
+          "pass": "Pass",
+          "approveLower": "approve",
+          "passLower": "pass",
+          "passAfterIntro": "An intro is being sent or has already been sent. The decision cannot be changed to Pass.",
+          "noteLabel": "What {company} said",
+          "noteRequired": "Write what the client said.",
+          "cancel": "Cancel",
+          "record": "Record",
+          "recorded": "Correction recorded by {member} on {date} on {company}'s word: {decision}.",
+          "conflict": "This submission changed. Reload it before recording the correction.",
+          "failed": "The correction could not be saved. Try again."
+        },
+        "thread": {
+          "title": "Slack thread",
+          "by": "{actor} · {date}",
+          "bot": "Provena bot",
+          "edited": "Edited",
+          "deleted": "Deleted in Slack · original text retained",
+          "truncated": "Showing the latest 200 Slack messages."
+        },
         "submitted": "Submitted by {member} on {date}",
         "submittedNoMember": "Submitted on {date}",
         "held": "{submitted} · Waiting for {company} to join Slack.",
@@ -3945,6 +4001,8 @@
         "reload": "Reload",
         "withdrawTitle": "Withdraw {candidate}'s card?",
         "withdrawDescription": "The card in Slack will show as withdrawn and lose its buttons. The thread stays. You can submit {candidate} again later.",
+        "withdrawBeforePostingTitle": "Withdraw {candidate}'s submission?",
+        "withdrawBeforePostingDescription": "This stops delivery. If a card is already in flight, Provena will mark it withdrawn. Your email thread stays in Provena, and you can submit {candidate} again later.",
         "conflict": "This submission changed. Reload its current state before trying again.",
         "retryUnhealthy": "Could not retry: {reason}. Fix the channel first.",
         "reasons": {
@@ -3967,6 +4025,70 @@
           "unavailable": "The request could not be saved. Try again."
         }
       }
+    },
+    "Tasks": {
+      "title": "Tasks",
+      "emptyTitle": "Nothing needs you right now.",
+      "emptyDescription": "Client decisions, deliveries that failed and cards waiting too long show up here.",
+      "unavailable": "Tasks could not be loaded.",
+      "tryAgain": "Try again",
+      "dismissed": "Dismissed this week ({count, number})",
+      "dismissNamed": "Dismiss: {task}",
+      "restore": "Restore",
+      "restoreNamed": "Restore: {task}",
+      "openTasks": "Open tasks",
+      "truncated": "Showing the newest 100 tasks.",
+      "unknownCandidate": "This candidate",
+      "linkUnavailable": "The link is not available yet.",
+      "showChase": "Chase template",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Could not copy. Select and copy the message below.",
+      "roleCompany": "{role} · {company}",
+      "age": {
+        "minutes": "{count, number}m",
+        "hours": "{count, number}h",
+        "days": "{count, number}d"
+      },
+      "sentences": {
+        "approved": "{company} approved {candidate} — send the intro",
+        "passed": "{company} passed on {candidate} — {reason}",
+        "passedWithoutReason": "{company} passed on {candidate}",
+        "chase": "{candidate}'s card has waited {days, number} days — chase {company}",
+        "delivery": "Could not deliver {candidate}'s card — {reason}",
+        "channel": "{company}'s Slack channel needs attention — {reason}",
+        "chaseWithoutAge": "{candidate}'s card is waiting for a decision — chase {company}"
+      },
+      "reasons": {
+        "bot_removed": "bot removed",
+        "archived": "channel archived",
+        "client_disconnected": "client disconnected",
+        "token_invalid": "token invalid",
+        "transport_failed": "Slack could not be reached",
+        "rate_limited": "Slack asked us to wait",
+        "retry_budget_exhausted": "delivery retries exhausted",
+        "provider_not_configured": "Slack is not configured",
+        "unknown": "try delivery again"
+      },
+      "chase": {
+        "named": "Hi {first}, {candidate} has been waiting for a decision since {date}. Could you take a look when you get a moment?",
+        "unnamed": "Hi, {candidate} has been waiting for a decision since {date}. Could you take a look when you get a moment?",
+        "dateUnavailable": "The posting date is not available yet."
+      },
+      "errors": {
+        "unavailable": "That change could not be saved. Try again.",
+        "invalid": "That task could not be changed. Reload and try again.",
+        "not_enabled": "Tasks are not available.",
+        "not_found": "That task is no longer available to you.",
+        "not_open": "That task is no longer open.",
+        "not_dismissed": "That task is no longer dismissed.",
+        "restore_expired": "That task was dismissed more than a week ago.",
+        "work_completed": "That work is already complete.",
+        "dedupe_conflict": "An open task already covers this work.",
+        "idempotency_conflict": "That task changed. Reload and try again."
+      },
+      "taskDismissed": "Task dismissed.",
+      "taskRestored": "Task restored."
     }
   },
   "DesignSystem": {

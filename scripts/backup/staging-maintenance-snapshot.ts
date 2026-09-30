@@ -26,8 +26,14 @@ import {
   type StagingMaintenanceManifest,
   type StagingStorageObject,
 } from "./staging-maintenance-inventory.js";
+import {
+  stagingMaintenanceSourceProfile,
+  stagingMaintenanceSources,
+  type StagingMaintenanceSourceProfile,
+} from "./staging-maintenance-source-profile.js";
 
 export type StagingSnapshotRequest = Readonly<{
+  sourceProfile?: StagingMaintenanceSourceProfile;
   projectRef: string;
   recipient: string;
   backupId: string;
@@ -36,14 +42,15 @@ export type StagingSnapshotRequest = Readonly<{
 }>;
 type SourceEnvironment = ReturnType<typeof loadStagingBackupEnvironment>;
 const failure = () => new Error("staging_maintenance_snapshot_failed");
-const sourceHead = "20260924060000";
-const sourceFloor = "20260923073824";
 const maxObjectBytes = 64 * 1024 * 1024;
 
 export function validateStagingSnapshotRequest(
   request: StagingSnapshotRequest,
   env: SourceEnvironment,
 ): void {
+  const profile = stagingMaintenanceSourceProfile(
+    request.sourceProfile ?? "sending",
+  );
   if (
     env.APP_ENV !== "staging" ||
     env.GITHUB_REF !== "refs/heads/main" ||
@@ -60,7 +67,8 @@ export function validateStagingSnapshotRequest(
       env.INSTANTLY_PROVIDER_EXECUTION_ENABLED,
       env.SND06_INACTIVE_CAMPAIGN_ENABLED,
       env.TRIAGE_REPLY_SEND_ENABLED,
-    ].some((value) => value === "1")
+    ].some((value) => value === "1") ||
+    (profile === "slack" && env.SLACK_CLIENT_APPROVAL_ENABLED === "1")
   )
     throw failure();
   for (const value of [
@@ -300,6 +308,9 @@ export async function captureStagingMaintenanceSnapshot(
   env = loadStagingBackupEnvironment(),
 ): Promise<void> {
   validateStagingSnapshotRequest(request, env);
+  const source = stagingMaintenanceSources[request.sourceProfile ?? "sending"];
+  const sourceHead = source.head;
+  const sourceFloor = source.floor;
   if (!path.isAbsolute(outputRoot)) throw failure();
   await mkdir(outputRoot, { mode: 0o700 });
   const privateRoot = path.join(outputRoot, "private");

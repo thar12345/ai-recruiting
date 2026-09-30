@@ -828,6 +828,10 @@ explicitly unavailable without failing the base dashboard. A live Role overview
 shows persisted identity and the persisted
 intake setup facts: hiring manager, successfully parsed or pasted job
 description, scheduling link, Slack-channel presence, and weekly target. Its
+stored scheduling link can be added or corrected after intake by an active Member
+through `private.update_role_scheduling_url`; the protected command validates
+the booking URL, compares the last observed value, and records a redacted audit.
+Other stored setup facts remain read-only on this screen. Its
 publish checklist is exactly JD, Slack channel, and warmed mailbox; JD and Slack
 read those setup facts while warmed-mailbox readiness remains unavailable until
 B-A1-READ. The remaining Role panels are still fixture-backed until their vertical
@@ -1015,7 +1019,7 @@ gate: it reads the global `slack` connection row and every live channel through
 and with the gate off, no probed row or no token reads "Not configured" without
 a read.
 
-### Slack client approval (phase 1 delivery and phase 2 database contracts)
+### Slack client approval (gated local slice)
 
 Client approval runs in Slack Connect: one private channel per Company, created
 by Provena's own bot, with a submission card the client answers. Phase 1 lays
@@ -1048,7 +1052,12 @@ pending and watches connected health, pausing while hidden or a dialog is open.
 Three workers consume the channel events on the generic outbox lane behind the
 exact-`1`, default-off `SLACK_CLIENT_APPROVAL_ENABLED` gate and `SLACK_BOT_TOKEN`:
 `provision-slack-channel-v1` creates the private channel (adopting one it already
-made by name after a crash) and sends the Slack Connect invitation by email,
+made by name after a crash), invites the three configured Provena-side users
+(Thar, Hayk and Shivam) through durable single-user effects, then sends the
+Slack Connect invitation by email. Missing or malformed core-user configuration
+refuses creation before the provider call, and the full trio is pinned to the
+create effect across retries. This also applies with no Company Roles; a member
+who later leaves is not automatically re-added.
 `invite-slack-channel-member-v1` resends it or invites by user id, and
 `check-slack-channels-v1` probes `auth.test` every five minutes, writes the
 `slack` provider connection and installation rows, and observes each live
@@ -1057,13 +1066,17 @@ raises and the held deliveries it re-requests. Without the gate or token every
 Slack call answers `provider_not_configured` and no channel is touched. Slack
 deliveries enter through `POST /api/slack/events` on the web app — exempt from
 the session proxy, signature-verified over the exact bytes, bounded at 64 KiB —
-which answers the URL challenge, stores every `event_callback` through the
-web-role `private.accept_slack_event` into the shared webhook inbox, and answers
-a button press with a "could not record" ephemeral until the decision handler
-lands; window submissions are acknowledged without recording a decision. `process-slack-inbox-v1` claims only Slack rows
+which answers the URL challenge and stores `event_callback` through the
+web-role `private.accept_slack_event` into the shared webhook inbox. The
+interactive path verifies the same signature, opens the Approve/Pass modal
+within Slack's short callback window, validates its submission, and uses the
+protected decision command before acknowledging a valid decision.
+`process-slack-inbox-v1` claims only Slack rows
 through the provider-filtered `claim_webhook_deliveries` and applies the
-invitation and channel-membership events; thread messages finalise as
-informational until phase 2.
+invitation and channel-membership events. Its phase-2 message branch captures
+known card-thread replies, edits and deletions with workspace provenance; a
+revision whose original is missing retries and eventually raises an operator
+task rather than being recorded as complete.
 
 Migration `20260923120000` adds pinned delivery snapshots, transcript-chunk
 receipts, durable retry timing and a versioned Member delivery projection.
@@ -1091,18 +1104,37 @@ because the spike retained summaries rather than raw payloads.
 Migration `20260923140000` and strict application/database adapters add the
 phase-2 protected contracts: external client decisions with immutable feedback,
 append-only Member corrections, Slack thread revisions, and scoped operator
-tasks. The original decision and feedback survive a corrected Approve; corrected
-Pass remains unsupported pending an owner decision. Existing Triage and Members
+tasks. The original decision and feedback survive a correction; an effective
+Approve may become Pass before an intro is queued, but is refused while its
+outcome is uncertain or after the intro was sent. Existing Triage and Members
 readers retain their versioned shapes; new readers expose client state separately.
 The database serializes decisions with withdrawals and suppression, pins Pass
 reasons to the submitted Brain, and records an already-known Pass as an external
 actor’s Company suppression. Chase intent is once per Submission after three
 US-Eastern business days; its policy and dismissal history persist. The checked
 concurrency runner admits only the private disposable rig locally or explicitly
-identified GitHub CI. These database contracts have no new provider consumer yet:
-buttons still return the phase-1 refusal, thread events remain informational,
-and no Tasks page or intro send path is wired. The gate remains off in every
-hosted environment.
+identified GitHub CI. `update-submission-card-v1` now handles original
+decisions, corrections and withdrawals, replacing the card and posting a
+deduped thread notice. `sync-slack-threads-v1` polls selected cards every ten
+minutes from each card's root, including older replies on pending and recently
+decided cards. The hourly client-chase worker raises due tasks from protected
+database policy; the Tasks page reads and dismisses them. An approved, unsent,
+eligible handled Triage thread opens the editable intro template with the Role
+scheduling link, or an empty composer and link guidance when the Role has none.
+The send action passes explicit intro intent to the protected request; ordinary
+Reply stays closed on the handled thread. The worker claim rechecks approval, Role
+and task before delivery, sends the frozen intro body without a composed
+closing, and moves the candidate to Introduced and completes the intro task
+only after a confirmed send. Queued, ambiguous and unknown outcomes do not
+expose a duplicate composer; a proven failure reopens with its saved body. A
+later candidate reply uses ordinary Reply. Submit remains off after a
+confirmed intro, and the protected command refuses a fresh client card while
+preserving completed replay. Slack card, decision and thread
+workers stay behind the exact-`1` Slack gate and their required credentials;
+intro delivery uses the separate Triage reply-send and Instantly execution
+gates plus the Instantly key. Provider calls stay in sensitive steps. The Slack
+gate remains off in every hosted environment; the two-workspace and owner-only
+staging gates are separate from a real client launch.
 
 ### What is still inactive
 
@@ -1180,8 +1212,8 @@ cannot starve controls that can progress. Repairable ineligibility and unavailab
 provider scope remain audit-visible under bounded durable backoff, while direct
 event replay can recheck them immediately after repair. Permanent Resume rejection terminates;
 permanent mandatory Stop rejection stays open with an operator task. Nothing
-sends email, and no HeyReach integration is wired; Slack is limited to the
-phase-1 channels and submission delivery described above. The authenticated
+sends outreach email, and no HeyReach integration is wired; Slack is limited to the
+gated channel, card, decision, thread, task and intro paths described above. The authenticated
 Instantly webhook intake is the exception described above; its checked runtime
 makes no provider call. Contact Enrichment also uses the separate account-discovery
 factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing

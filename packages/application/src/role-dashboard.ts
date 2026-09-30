@@ -1,5 +1,6 @@
 import {
   projectRoleHealthSignals,
+  normalizeRoleSchedulingUrl,
   roleDashboardFilters,
   type RoleDashboardFilter,
   type RoleHealthFacts,
@@ -120,6 +121,24 @@ export type SearchRoleCompaniesPortResult =
   | Readonly<{ outcome: "actor_forbidden" }>;
 
 export interface RoleDashboardPort {
+  readonly updateRoleSchedulingUrl: (
+    command: RoleDashboardActor &
+      Readonly<{
+        roleId: string;
+        expectedSchedulingUrl: string | null;
+        schedulingUrl: string;
+        correlationId: string;
+      }>,
+  ) => Promise<
+    Readonly<{
+      outcome:
+        | "updated"
+        | "actor_forbidden"
+        | "not_found"
+        | "conflict"
+        | "invalid_request";
+    }>
+  >;
   readonly loadRoleActivity: (
     query: RoleDashboardActor &
       Readonly<{ asOf: Date; roleIds: readonly string[] }>,
@@ -134,6 +153,35 @@ export interface RoleDashboardPort {
   readonly searchActiveRoleCompanies: (
     query: RoleDashboardActor & Readonly<{ limit: number; query: string }>,
   ) => Promise<SearchRoleCompaniesPortResult>;
+}
+
+export async function updateRoleSchedulingUrl(
+  port: RoleDashboardPort,
+  command: RoleDashboardActor &
+    Readonly<{
+      roleId: string;
+      expectedSchedulingUrl: string | null;
+      schedulingUrl: string;
+      correlationId: string;
+    }>,
+): Promise<
+  Readonly<{
+    outcome:
+      | "updated"
+      | "actor_forbidden"
+      | "not_found"
+      | "conflict"
+      | "invalid_request";
+  }>
+> {
+  const normalized = normalizeRoleSchedulingUrl(command.schedulingUrl);
+  if (!normalized.ok || normalized.value === null) {
+    return Object.freeze({ outcome: "invalid_request" });
+  }
+  return port.updateRoleSchedulingUrl({
+    ...command,
+    schedulingUrl: normalized.value,
+  });
 }
 
 export type RoleDashboardForbidden = Readonly<{

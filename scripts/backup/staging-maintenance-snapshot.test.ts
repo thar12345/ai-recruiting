@@ -50,6 +50,7 @@ const environment = {
   INSTANTLY_PROVIDER_EXECUTION_ENABLED: "0",
   SND06_INACTIVE_CAMPAIGN_ENABLED: "0",
   TRIAGE_REPLY_SEND_ENABLED: "0",
+  SLACK_CLIENT_APPROVAL_ENABLED: "0",
 };
 
 test("staging inventory assumes the non-inherited migrator role only for schema state", async () => {
@@ -123,6 +124,25 @@ test("capture requires exact staging identity, main, closed positive gates and c
     assert.throws(() =>
       validateStagingSnapshotRequest({ ...request, ...change }, environment),
     );
+});
+
+test("Slack snapshot selection is explicit and the hosted gate must be off", () => {
+  const slackRequest = { ...request, sourceProfile: "slack" as const };
+  assert.doesNotThrow(() =>
+    validateStagingSnapshotRequest(slackRequest, environment),
+  );
+  assert.throws(() =>
+    validateStagingSnapshotRequest(slackRequest, {
+      ...environment,
+      SLACK_CLIENT_APPROVAL_ENABLED: "1",
+    }),
+  );
+  assert.throws(() =>
+    validateStagingSnapshotRequest(
+      { ...request, sourceProfile: "other" as never },
+      environment,
+    ),
+  );
 });
 
 test("full dump retains Auth schemas, owners and grants while roles omit passwords", async () => {

@@ -144,6 +144,7 @@ export {
   isValidRoleCompanyName,
   normalizeRoleCompanySelection,
   normalizeRoleIntake,
+  normalizeRoleSchedulingUrl,
   roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
   roleWeeklyApprovalTargetMaximum,

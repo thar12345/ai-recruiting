@@ -92,6 +92,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "CRUSTDATA_API_KEY",
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "SLACK_BOT_TOKEN",
+  "SLACK_CORE_MEMBER_USER_IDS",
   "SLACK_SIGNING_SECRET",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -156,6 +157,7 @@ const workflowsSchema = z.object({
   CRUSTDATA_API_KEY: optionalStringSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
+  SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
@@ -258,6 +260,8 @@ export interface WorkflowsConfig
    */
   readonly slackClientApprovalEnabled: boolean;
   readonly slackBotToken?: string;
+  /** Ordered Thar, Hayk, Shivam user IDs in the bot's own Slack workspace. */
+  readonly slackCoreMemberUserIds?: readonly string[];
   readonly slackSigningSecret?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
@@ -572,6 +576,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     CRUSTDATA_API_KEY: environment.CRUSTDATA_API_KEY,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
+    SLACK_CORE_MEMBER_USER_IDS: environment.SLACK_CORE_MEMBER_USER_IDS,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
@@ -583,6 +588,23 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
   const scopedSending = parseScopedSendingRuntime(environment);
   const triageReplyDrill = parseTriageReplyDrill(environment);
   const issues: ConfigIssue[] = [];
+
+  const slackCoreMemberUserIds =
+    parsed.SLACK_CORE_MEMBER_USER_IDS?.split(",").map((id) => id.trim()) ?? [];
+  if (
+    (parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1" ||
+      parsed.SLACK_CORE_MEMBER_USER_IDS !== undefined) &&
+    (slackCoreMemberUserIds.length !== 3 ||
+      new Set(slackCoreMemberUserIds).size !== 3 ||
+      slackCoreMemberUserIds.some((id) => !/^[UW][A-Z0-9]{8,}$/u.test(id)))
+  ) {
+    issues.push(
+      configIssue(
+        "SLACK_CORE_MEMBER_USER_IDS",
+        "must contain exactly three distinct Slack user IDs in Thar, Hayk, Shivam order",
+      ),
+    );
+  }
 
   validateCommonRuntime(
     parsed.APP_ENV,
@@ -770,6 +792,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ? {}
       : { crustDataApiKey: parsed.CRUSTDATA_API_KEY }),
     slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
+    slackCoreMemberUserIds: Object.freeze(slackCoreMemberUserIds),
     ...(parsed.SLACK_SIGNING_SECRET === undefined
       ? {}
       : { slackSigningSecret: parsed.SLACK_SIGNING_SECRET }),

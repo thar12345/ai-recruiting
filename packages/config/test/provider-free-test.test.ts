@@ -48,6 +48,7 @@ describe("provider-free test environment", () => {
       SLACK_CLIENT_APPROVAL_ENABLED: "",
       SLACK_SIGNING_SECRET: "",
       SLACK_BOT_TOKEN: "",
+      SLACK_CORE_MEMBER_USER_IDS: "",
     });
     const inherited = createWorkflowsTestEnv({
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
@@ -62,6 +63,7 @@ describe("provider-free test environment", () => {
       OPENAI_API_KEY: "synthetic-openai-key",
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       SLACK_BOT_TOKEN: "synthetic-slack-bot-token",
+      SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1",
       SLACK_SIGNING_SECRET: "synthetic-slack-signing-secret",
     });
     const isolated = providerFreeTestEnvironment({
@@ -85,6 +87,7 @@ describe("provider-free test environment", () => {
     expect(parsed.triageReplySendEnabled).toBe(false);
     expect(parsed.slackClientApprovalEnabled).toBe(false);
     expect(parsed.slackBotToken).toBeUndefined();
+    expect(parsed.slackCoreMemberUserIds).toEqual([]);
     expect(inherited.SLACK_BOT_TOKEN).toBe("synthetic-slack-bot-token");
   });
 });

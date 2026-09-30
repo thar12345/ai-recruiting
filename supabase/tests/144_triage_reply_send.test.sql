@@ -790,6 +790,7 @@ select is(
   pg_temp.d('ar-1-before'),
   pg_catalog.jsonb_build_object(
     'latestReplySend', null,
+    'introSendEligible', false,
     'mailboxUsable', true,
     'providerConnected', true,
     'recipientSuppressed', false,
@@ -805,7 +806,7 @@ select is(
 select ok(
   (private.load_triage_thread(pg_temp.tid(11), pg_temp.tid(1), pg_temp.k('c1')) #> '{thread,availability,replySend}')
     = 'true'::jsonb
-  and pg_temp.d('ar-unmatched') = '{"latestReplySend": null, "mailboxUsable": null, "providerConnected": null,
+  and pg_temp.d('ar-unmatched') = '{"latestReplySend": null, "introSendEligible": false, "mailboxUsable": null, "providerConnected": null,
     "recipientSuppressed": null, "recipientUnverified": null, "replyComposer": null,
     "replySendBlockedBySiblingThread": null, "submissionInFlight": null}'::jsonb,
   'reply sending is available, and an unmatched thread has no reply-send facts');
@@ -834,7 +835,7 @@ set local role provena_migrator;
 select ok(
   pg_temp.d('ar-1-queued') -> 'latestReplySend' = pg_catalog.jsonb_build_object(
     'sendId', pg_temp.k('send-1'), 'status', 'queued', 'errorCode', null, 'live', true,
-    'ambiguous', false, 'onThisThread', true,
+    'ambiguous', false, 'onThisThread', true, 'isIntro', false,
     'createdAt', (select created_at from app.triage_reply_sends where id = pg_temp.k('send-1')),
     'sentAt', null, 'sentByMemberDisplayName', 'Reply synthetic CPL', 'bodyText', null),
   'a queued send reads live on its thread with its requester and no body');

@@ -68,6 +68,29 @@ describe("Role dashboard database repository", () => {
     );
   }
 
+  it("updates a scheduling link only through the protected command and validates its outcome", async () => {
+    execute.mockResolvedValue([{ outcome: "conflict" }]);
+    await expect(
+      repository().updateRoleSchedulingUrl({
+        ...actor,
+        roleId,
+        expectedSchedulingUrl: null,
+        schedulingUrl: "https://cal.com/ari/interview",
+        correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).resolves.toEqual({ outcome: "conflict" });
+    const [query, ...values] = execute.mock.calls[0] ?? [];
+    expect(query?.join("?")).toContain("private.update_role_scheduling_url(");
+    expect(values).toEqual([
+      actor.actorMemberId,
+      actor.actorAuthUserId,
+      roleId,
+      null,
+      "https://cal.com/ari/interview",
+      "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    ]);
+  });
+
   it("loads and strictly maps dashboard rows through only the protected read", async () => {
     execute.mockResolvedValue([dashboardRow]);
 

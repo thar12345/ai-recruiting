@@ -27,6 +27,7 @@ function due(
   return Object.freeze({
     ambiguousAt: "2026-09-17T12:00:10.000Z",
     bodyText: "Happy to share more about the team.",
+    isIntro: false,
     companyName: "Warp",
     expectedProviderThreadId: threadId,
     mailboxAddress: "sam@warp-talent.example",
@@ -586,6 +587,28 @@ describe("settleAmbiguousTriageReplySends", () => {
     });
   });
 
+  it("matches and records an intro verbatim without another sender closing", async () => {
+    const introBody =
+      "Hi Dana,\nBook here: https://cal.example/intro\nLooking forward to it, Sam";
+    const intro = due({ bodyText: introBody, isIntro: true });
+    const { ports, store } = harness({
+      due: [intro],
+      history: [listed([sent({ bodyText: introBody })])],
+    });
+
+    await expect(
+      settleAmbiguousTriageReplySends(ports, {
+        now: () => now,
+        reconcileRunId: runId,
+        deadlineAt,
+        endpointBudget,
+      }),
+    ).resolves.toMatchObject({ recorded: 1 });
+    expect(store.recordAmbiguousTriageReplySent).toHaveBeenCalledWith(
+      expect.objectContaining({ deliveredBodyText: introBody }),
+    );
+  });
+
   it("follows pages to the end before deciding", async () => {
     const { listRequests, ports, store } = harness({
       history: [listed([], "cursor-2"), listed([sent()])],
@@ -904,6 +927,7 @@ describe("recoverStuckTriageReplySends", () => {
               claimToken: "22222222-2222-4222-8222-222222222222",
               companyId: "33333333-3333-4333-8333-333333333333",
               conversationId: "44444444-4444-4444-8444-444444444444",
+              isIntro: false,
               leaseExpiresAt: "2026-09-17T12:32:00.000Z",
               replyToExternalEmailId: "0199a1b2-0000-7000-8000-000000000001",
               roleId: "66666666-6666-4666-8666-666666666666",

@@ -15,6 +15,7 @@ export type JourneyCommand =
   | "gate_off"
   | "fail"
   | "withdraw"
+  | "update_card"
   | "inspect";
 export type JourneyResult = Readonly<{
   status: string | null;
@@ -39,6 +40,27 @@ export function driveSlackJourney(
   fixture: TriageFixture,
   command: JourneyCommand,
 ): JourneyResult {
+  return runSyntheticSlackChild<JourneyResult>(
+    `import {runSlackJourney} from "./apps/workflows/testkit/slack-journey-runner.ts"; let body=""; for await (const chunk of process.stdin) body+=chunk; const result=await runSlackJourney(JSON.parse(body)); process.stdout.write("slack_journey_result:"+JSON.stringify(result)+"\\n");`,
+    "slack_journey_result:",
+    command,
+    {
+      command,
+      companyId: fixture.companyId,
+      conversationId: fixture.threads.interested.conversationId,
+      ownerUrl: resolveLocalDatabaseConnectionUrl(),
+      workerUrl: localWorkerDatabaseUrl,
+    },
+  );
+}
+
+/** Keeps the CI-only child process and its sanitized environment in one reviewed fixture. */
+export function runSyntheticSlackChild<T>(
+  script: string,
+  marker: string,
+  command: string,
+  input: unknown,
+): T {
   const result = spawnSync(
     process.execPath,
     [
@@ -47,32 +69,34 @@ export function driveSlackJourney(
       "tsx",
       "--input-type=module",
       "--eval",
-      `import {runSlackJourney} from "./apps/workflows/testkit/slack-journey-runner.ts"; let body=""; for await (const chunk of process.stdin) body+=chunk; const result=await runSlackJourney(JSON.parse(body)); process.stdout.write("slack_journey_result:"+JSON.stringify(result)+"\\n");`,
+      script,
     ],
     {
       cwd: root,
       env: providerFreeTestEnvironment(),
       encoding: "utf8",
       timeout: 60_000,
-      input: JSON.stringify({
-        command,
-        companyId: fixture.companyId,
-        conversationId: fixture.threads.interested.conversationId,
-        ownerUrl: resolveLocalDatabaseConnectionUrl(),
-        workerUrl: localWorkerDatabaseUrl,
-      }),
+      input: JSON.stringify(input),
     },
   );
-  if (result.status !== 0)
+  if (result.status !== 0) {
+    // Only a deliberately bounded synthetic failure token crosses into CI;
+    // child stderr can include query context and must stay private.
+    const safeFailure = result.stdout
+      .split("\n")
+      .find((line) =>
+        /^slack_phase2_failure:(thread_store|decision_store|payload_invalid|fixture_assertion|unexpected)$/u.test(
+          line,
+        ),
+      );
     throw new Error(
-      `Synthetic Slack journey ${command} failed (${result.status ?? "timeout"}).`,
+      `Synthetic Slack journey ${command} failed (${result.status ?? "timeout"})${safeFailure ? `: ${safeFailure.slice("slack_phase2_failure:".length)}` : ""}.`,
     );
+  }
   const line = result.stdout
     .split("\n")
-    .find((value) => value.startsWith("slack_journey_result:"));
+    .find((value) => value.startsWith(marker));
   if (line === undefined)
     throw new Error("Synthetic Slack journey result missing.");
-  return JSON.parse(
-    line.slice("slack_journey_result:".length),
-  ) as JourneyResult;
+  return JSON.parse(line.slice(marker.length)) as T;
 }

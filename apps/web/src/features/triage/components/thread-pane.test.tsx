@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import type {
+  SubmissionClientState,
   SubmissionDeliveryView,
   TriageThreadMessage,
   TriageThreadView,
@@ -40,6 +41,9 @@ vi.mock("@/features/triage/triage-submit-actions", () => submitActions);
 vi.mock("@/features/triage/submission-delivery-actions", () => ({
   withdrawSubmissionAction: vi.fn(),
   retrySubmissionDeliveryAction: vi.fn(),
+}));
+vi.mock("@/features/triage/submission-correction-actions", () => ({
+  recordSubmissionDecisionCorrectionAction: vi.fn(),
 }));
 const replyActions = vi.hoisted(() => ({
   loadReplyDraftStateAction: vi.fn(),
@@ -147,6 +151,7 @@ function thread(
     acknowledgement: { handoffState: null, outcome: null, refused: false },
     actionRow: {
       latestReplySend: null,
+      introSendEligible: false,
       mailboxUsable: null,
       providerConnected: null,
       recipientSuppressed: null,
@@ -162,6 +167,8 @@ function thread(
       unmatchedLinking: false,
     },
     candidacyId: "c0000000-0000-4000-8000-000000000001",
+    roleSchedulingUrl: null,
+    introSentAt: null,
     candidate: {
       currentCompanyName: "Plaid",
       currentTitle: "SDR II",
@@ -1575,6 +1582,26 @@ describe("phase-2 decisions in the thread (§F, TS25, TS26, TS35)", () => {
     ).not.toHaveAttribute("aria-disabled");
   });
 
+  it("names an inactive owner and turns every decision and the label off", () => {
+    renderPane(
+      ready(thread({}, { availability: { ...phaseTwo, submission: false } })),
+    );
+    for (const name of ["Submit", "Decline", "Reply", "Not interested"]) {
+      expect(
+        within(decisions()).getByRole("button", { name }),
+      ).toHaveAccessibleDescription(
+        "Decisions are off: this Role or Company is inactive.",
+      );
+    }
+    expect(
+      screen.getByRole("combobox", { name: "Label" }),
+    ).toHaveAccessibleDescription("This Role or Company is inactive.");
+    expect(
+      screen.queryByRole("button", { name: "More thread actions" }),
+    ).toBeNull();
+    expect(submitActions.loadSubmitNoteDraftStateAction).not.toHaveBeenCalled();
+  });
+
   it("closes with the reason and shows every recorded reason (TS35)", async () => {
     renderPane(
       ready(
@@ -2087,6 +2114,7 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
       {
         actionRow: {
           latestReplySend: null,
+          introSendEligible: false,
           mailboxUsable: true,
           providerConnected: true,
           recipientSuppressed: false,
@@ -2134,6 +2162,7 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
     return {
       ambiguous: false,
       bodyText: null,
+      isIntro: false,
       createdAt: generatedAt,
       errorCode: null,
       live: false,
@@ -2442,6 +2471,320 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
     expect(replyButton()).toHaveAttribute("aria-disabled", "true");
     expect(replyButton()).toHaveAccessibleDescription(reason);
     expect(within(decisions()).getByText(reason)).toBeVisible();
+  });
+});
+
+describe("approved client intro in Triage (OS24–OS27)", () => {
+  const submissionId = "c0000000-0000-4000-8000-000000000010";
+  const sendId = "c0000000-0000-4000-8000-0000000000bb";
+  const schedulingUrl = "https://synthetic.example.invalid/schedule";
+  const approved: SubmissionClientState = {
+    submissionId,
+    candidacyId: "c0000000-0000-4000-8000-000000000001",
+    conversationId,
+    roleId,
+    companyId: "c0000000-0000-4000-8000-000000000002",
+    companyName: "Warp",
+    candidateName: "Dana Fox",
+    roleTitle: "Sr SDR",
+    status: "approved",
+    lockVersion: 4,
+    postedAt: generatedAt,
+    decidedAt: generatedAt,
+    cardUrl: null,
+    roleBrainVersionId: roleId,
+    decision: {
+      id: "c0000000-0000-4000-8000-000000000011",
+      decision: "approve",
+      externalActorId: "c0000000-0000-4000-8000-000000000012",
+      actorName: "Jane Doe",
+      workspaceId: "T0SYNTH",
+      occurredAt: generatedAt,
+      note: null,
+      reasonCodes: [],
+      reasonLabels: [],
+      roleBrainVersionId: roleId,
+    },
+    correction: null,
+    messages: [],
+    messagesTruncated: false,
+  };
+
+  function introThread(
+    actionOverrides: Partial<TriageThreadView["actionRow"]> = {},
+    overrides: Partial<TriageThreadView> = {},
+  ): TriageThreadView {
+    const base = thread({
+      closeOutcome: "submitted",
+      currentLabelSource: "member",
+      handledAt: generatedAt,
+      triageState: "handled",
+    });
+    return {
+      ...base,
+      actionRow: {
+        ...base.actionRow,
+        introSendEligible: true,
+        mailboxUsable: true,
+        providerConnected: true,
+        recipientSuppressed: false,
+        recipientUnverified: false,
+        replyComposer: {
+          answerableReplyMessageId: reply.messageId,
+          sender: {
+            address: "sarah@warpcareers.example",
+            firstName: "Sarah",
+            lastName: "Chen",
+            title: "Head of Talent",
+          },
+          subject: "Re: Founding sales at Warp",
+        },
+        replySendBlockedBySiblingThread: false,
+        submissionInFlight: false,
+        ...actionOverrides,
+      },
+      availability: {
+        closingDetails: true,
+        replySend: true,
+        submission: true,
+        unmatchedLinking: true,
+      },
+      closing: {
+        ...base.closing,
+        closeOutcome: "submitted",
+        handledAt: generatedAt,
+        handledByDisplayName: "Hayk",
+        submissionId,
+        submissionNote: "Ready for review",
+      },
+      roleSchedulingUrl: schedulingUrl,
+      ...overrides,
+    };
+  }
+
+  function introSend(
+    overrides: Partial<
+      NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>
+    >,
+  ): NonNullable<TriageThreadView["actionRow"]["latestReplySend"]> {
+    return {
+      ambiguous: false,
+      bodyText: null,
+      createdAt: generatedAt,
+      errorCode: null,
+      isIntro: true,
+      live: false,
+      onThisThread: true,
+      sendId,
+      sentAt: null,
+      sentByMemberDisplayName: "Hayk",
+      status: "queued",
+      ...overrides,
+    };
+  }
+
+  function data(view: TriageThreadView) {
+    return {
+      status: "ready" as const,
+      view: toTriageThreadView(view, generatedAt, {
+        clientState: approved,
+        replySendEnabled: true,
+      }),
+    };
+  }
+
+  function composer() {
+    return screen.queryByRole("group", { name: "Reply to Dana Fox" });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    replyActions.loadReplyDraftStateAction.mockResolvedValue({
+      draft: { draft: null, kind: "drafting" },
+      status: "loaded",
+    });
+  });
+
+  it("opens the approved handled thread with the editable intro template and no other decisions", () => {
+    renderPane(data(introThread()));
+    const opened = composer() as HTMLElement;
+    expect(opened).not.toBeNull();
+    expect(
+      within(opened).getByRole("textbox", { name: "Your reply" }),
+    ).toHaveValue(
+      `Hi Dana, good news — Warp would like to meet you. You can pick a time that suits you here: ${schedulingUrl}. Looking forward to it, Sarah`,
+    );
+    expect(within(opened).getByText("Intro from the template")).toBeVisible();
+    expect(within(opened).getByText("Edit freely")).toBeVisible();
+    expect(screen.getByText("Send the intro below.")).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Decisions" })).toBeNull();
+    expect(replyActions.requestReplyDraftAction).not.toHaveBeenCalled();
+  });
+
+  it("does not offer an intro when the submission's Company becomes inactive", () => {
+    renderPane(
+      data(
+        introThread(
+          {},
+          {
+            availability: {
+              closingDetails: true,
+              replySend: true,
+              submission: false,
+              unmatchedLinking: true,
+            },
+          },
+        ),
+      ),
+    );
+    expect(composer()).toBeNull();
+    expect(screen.queryByText("Send the intro below.")).toBeNull();
+  });
+
+  it("opens an empty intro when the Role has no scheduling link", () => {
+    renderPane(data(introThread({}, { roleSchedulingUrl: null })));
+    expect(
+      within(composer() as HTMLElement).getByRole("textbox", {
+        name: "Your reply",
+      }),
+    ).toHaveValue("");
+    expect(
+      screen.getByText("This Role has no scheduling link yet."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Add one on the Role overview" }),
+    ).toHaveAttribute("href", `/roles/${roleId}`);
+  });
+
+  it("queues the intro once and keeps the composer closed while delivery is live", async () => {
+    replyActions.sendTriageReplyAction.mockResolvedValue({ status: "queued" });
+    const view = renderPane(data(introThread()));
+    fireEvent.click(
+      within(composer() as HTMLElement).getByRole("button", {
+        name: "Send reply",
+      }),
+    );
+    await waitFor(() => expect(composer()).toBeNull());
+    expect(replyActions.sendTriageReplyAction).toHaveBeenCalledWith(
+      expect.objectContaining({ intro: true }),
+    );
+    expect(refresher.refreshNow).toHaveBeenCalled();
+    view.rerender(
+      <ThreadPane
+        listHref="/triage"
+        thread={data(
+          introThread({
+            latestReplySend: introSend({ live: true, status: "queued" }),
+          }),
+        )}
+        threadId={conversationId}
+      />,
+    );
+    expect(composer()).toBeNull();
+    expect(screen.getByText("Sending your reply…")).toBeVisible();
+  });
+
+  it.each([
+    [
+      "ambiguous",
+      introSend({ ambiguous: true, live: true, status: "ambiguous" }),
+    ],
+    [
+      "unknown",
+      introSend({ errorCode: "provider_outcome_unknown", status: "failed" }),
+    ],
+  ] as const)(
+    "does not auto-open a second intro for %s outcome",
+    (_kind, send) => {
+      renderPane(data(introThread({ latestReplySend: send })));
+      expect(composer()).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Edit and resend" }),
+      ).toBeNull();
+      expect(screen.queryByRole("group", { name: "Decisions" })).toBeNull();
+    },
+  );
+
+  it("reopens a failed intro with saved text and preserves intro intent on retry", async () => {
+    replyActions.sendTriageReplyAction.mockResolvedValue({ status: "queued" });
+    renderPane(
+      data(
+        introThread({
+          latestReplySend: introSend({
+            bodyText: "Saved approved intro body.",
+            errorCode: "provider_unauthorized",
+            status: "refused",
+          }),
+        }),
+      ),
+    );
+    const opened = composer() as HTMLElement;
+    expect(
+      within(opened).getByRole("textbox", { name: "Your reply" }),
+    ).toHaveValue("Saved approved intro body.");
+    expect(
+      screen.queryByRole("button", { name: "Edit and resend" }),
+    ).toBeNull();
+    expect(within(opened).getByText("Intro from the template")).toBeVisible();
+    fireEvent.click(within(opened).getByRole("button", { name: "Send reply" }));
+    await waitFor(() =>
+      expect(replyActions.sendTriageReplyAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bodyText: "Saved approved intro body.",
+          intro: true,
+        }),
+      ),
+    );
+  });
+
+  it("returns to a plain Reply after the intro was sent and the candidate wrote again", async () => {
+    const later = introThread(
+      {
+        introSendEligible: false,
+        latestReplySend: introSend({ sentAt: generatedAt, status: "sent" }),
+      },
+      {
+        introSentAt: generatedAt,
+        facts: facts({
+          closeOutcome: "submitted",
+          currentLabelSource: "member",
+          handledAt: generatedAt,
+          reopenedAt: "2026-09-16T11:00:00.000Z",
+          triageState: "open",
+        }),
+      },
+    );
+    renderPane(data(later));
+    expect(composer()).toBeNull();
+    expect(
+      within(decisions()).getByRole("button", { name: "Submit" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(decisions()).getByText(
+        "Submit is off: the intro was sent. Reply here to answer a later message.",
+      ),
+    ).toBeVisible();
+    fireEvent.click(within(decisions()).getByRole("button", { name: "Reply" }));
+    const opened = composer() as HTMLElement;
+    expect(opened).not.toBeNull();
+    expect(within(opened).queryByText("Intro from the template")).toBeNull();
+    expect(screen.queryByText("Send the intro below.")).toBeNull();
+    fireEvent.click(
+      await within(opened).findByRole("button", { name: "Write it myself" }),
+    );
+    fireEvent.change(
+      within(opened).getByRole("textbox", { name: "Your reply" }),
+      {
+        target: { value: "Happy to answer your follow-up." },
+      },
+    );
+    replyActions.sendTriageReplyAction.mockResolvedValue({ status: "queued" });
+    fireEvent.click(within(opened).getByRole("button", { name: "Send reply" }));
+    await waitFor(() =>
+      expect(replyActions.sendTriageReplyAction).toHaveBeenCalledWith(
+        expect.objectContaining({ intro: false }),
+      ),
+    );
   });
 });
 

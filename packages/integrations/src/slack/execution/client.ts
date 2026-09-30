@@ -48,6 +48,7 @@ function mapThreadMessage(
     botId: emptyToNull(message.bot_id),
     text: message.text ?? "",
     edited: message.edited !== undefined && message.edited !== null,
+    editedAt: message.edited?.ts ?? null,
     threadTs: emptyToNull(message.thread_ts),
     ...(message.metadata == null
       ? {}
@@ -196,6 +197,9 @@ export function createSlackClient(options: SlackClientOptions): SlackPort {
           {
             channel: input.channelId,
             ts: input.threadTs,
+            ...(input.oldest === undefined
+              ? {}
+              : { oldest: input.oldest, inclusive: true }),
             include_all_metadata: true,
             limit: threadRepliesPageSize,
             ...(input.cursor === undefined ? {} : { cursor: input.cursor }),

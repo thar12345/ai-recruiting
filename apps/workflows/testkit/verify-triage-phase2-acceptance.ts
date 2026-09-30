@@ -16,6 +16,7 @@ import type {
 import { composeTriageReplyDeliveredText } from "@provena/application";
 import {
   messageDraftGenerateRequestedEventName,
+  sourcingProfileV3Schema,
   triageClassificationRunRequestedEventName,
   triageReplySendRequestedEventName,
 } from "@provena/contracts";
@@ -747,6 +748,11 @@ async function submitAndHold(harness: Harness): Promise<void> {
   assert.equal(input?.draftKind, "submission_note");
   if (input?.draftKind === "submission_note") {
     assert.deepEqual(input.candidateMessages, [replyBody]);
+    assert.ok(input.profileSnapshotText.includes("Synthetic Payments Co"));
+    assert.ok(input.profileSnapshotText.includes("Platform Engineer"));
+    assert.ok(input.profileSnapshotText.includes("Synthetic University"));
+    assert.ok(input.profileSnapshotText.includes("Computer Science"));
+    assert.ok(!input.profileSnapshotText.includes("https://"));
   }
 
   const state = await drafts(harness).loadMessageDraftState({
@@ -855,9 +861,58 @@ export async function seedSubmissionInputs(
 ): Promise<void> {
   const brainId = randomUUID();
   const versionId = randomUUID();
-  const profile = JSON.stringify({
-    headline: { value: "Leads platform work today at a payments company" },
-  });
+  const profile = JSON.stringify(
+    sourcingProfileV3Schema.parse({
+      schemaVersion: 3,
+      fullName: "TRI-12 candidate",
+      headline: "Leads platform work today at a payments company",
+      currentTitle: "Platform Engineer",
+      currentCompanyName: "Synthetic Payments Co",
+      location: "Synthetic City",
+      linkedinUrl: `https://www.linkedin.com/in/${linkedinHandle}`,
+      photoUrl: "https://images.example.test/synthetic.png",
+      currentEmployment: [
+        {
+          companyId: null,
+          employerName: "Synthetic Payments Co",
+          title: "Platform Engineer",
+          startDate: { precision: "month", value: "2023-04" },
+          endDate: null,
+        },
+      ],
+      pastEmployment: [],
+      schools: [
+        {
+          name: "Synthetic University",
+          degree: "Computer Science",
+          degreeTruncated: false,
+          description: null,
+          descriptionTruncated: false,
+          location: null,
+          locationTruncated: false,
+          startDate: { precision: "year", value: "2016" },
+          endDate: { precision: "year", value: "2020" },
+        },
+      ],
+      collectionEvidence: {
+        currentEmployment: {
+          receivedCount: 1,
+          omittedByLimitCount: 0,
+          invalidWithinLimitCount: 0,
+        },
+        pastEmployment: {
+          receivedCount: 0,
+          omittedByLimitCount: 0,
+          invalidWithinLimitCount: 0,
+        },
+        schools: {
+          receivedCount: 1,
+          omittedByLimitCount: 0,
+          invalidWithinLimitCount: 0,
+        },
+      },
+    }),
+  );
   await harness.owner.query("begin");
   try {
     await harness.owner.query("set constraints all deferred");
@@ -875,7 +930,7 @@ export async function seedSubmissionInputs(
     await harness.owner.query(
       `insert into app.person_profile_snapshots(id,person_id,profile_schema_version,
          full_name,current_headline,profile_json,content_checksum,observed_at)
-       values($1::uuid,$2::uuid,1,'TRI-12 candidate',
+       values($1::uuid,$2::uuid,3,'TRI-12 candidate',
          'Leads platform work today at a payments company',$3::jsonb,$4,now())`,
       [
         randomUUID(),
@@ -1470,6 +1525,7 @@ async function sentReplySend(harness: Harness): Promise<void> {
       companyId: story.fixture.companyId,
       companyName: expected.company_name,
       conversationId: reply.conversationId,
+      isIntro: false,
       leaseExpiresAt: "…",
       mailboxAddress: expected.mailbox_address,
       replyToExternalEmailId: reply.externalEmailId,

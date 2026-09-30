@@ -54,6 +54,8 @@ export type SlackChannelPorts = Readonly<{
 
 export type ProvisionSlackChannelCommand = Readonly<{
   correlationId: string;
+  /** Exact internal users in the bot's workspace, independent of Role/CPL assignment. */
+  coreMemberUserIds: readonly string[];
   now: () => Date;
   /** The provision event's id: the effects' subject and their idempotency. */
   outboxEventId: string;
@@ -119,6 +121,8 @@ export type InviteSlackChannelMemberResult =
 export const slackChannelCreateEffectName = "slack_channel_create";
 export const slackChannelInviteEmailEffectName = "slack_channel_invite_email";
 export const slackChannelInviteUsersEffectName = "slack_channel_invite_users";
+export const slackChannelInviteCoreMemberEffectName =
+  "slack_channel_invite_core_member";
 /** Stored when every attempt ended retryable: Slack never gave a definite answer. */
 export const slackProviderUnavailableFailureCode = "provider_unavailable";
 
@@ -446,6 +450,27 @@ async function reconcileInviteAbsent(
   return Object.freeze({ observedAt: now(), state: "absent" });
 }
 
+/** A repeated single-user invite reports membership as success after a lost answer. */
+async function performCoreMemberInvite(
+  run: EffectRun,
+  channelId: string,
+  userId: string,
+): Promise<ProviderCallOutcome> {
+  return performSlackCall(
+    run,
+    async () => {
+      const result = await run.ports.slack.inviteMembers({
+        channelId,
+        userIds: [userId],
+      });
+      return !result.ok && result.error === "already_in_channel"
+        ? Object.freeze({ ok: true as const, value: {} })
+        : result;
+    },
+    () => Object.freeze({ externalId: userId, outcome: "accepted" }),
+  );
+}
+
 async function finishProvision(
   run: EffectRun,
   result: ProvisionSlackChannelResult,
@@ -511,6 +536,14 @@ export async function provisionSlackChannel(
     return finishProvision(run, { failureCode, outcome: "failed" });
   };
 
+  if (
+    command.coreMemberUserIds.length !== 3 ||
+    new Set(command.coreMemberUserIds).size !== 3 ||
+    command.coreMemberUserIds.some((id) => !/^[UW][A-Z0-9]{8,}$/u.test(id))
+  ) {
+    return settleFailed("core_members_not_configured");
+  }
+
   // The replaced channel keeps its name until this request settles; its
   // external id is what the by-name lookup must refuse to adopt.
   const replaced =
@@ -523,6 +556,13 @@ export async function provisionSlackChannel(
     fingerprint: fingerprint(
       slackChannelCreateEffectName,
       command.outboxEventId,
+    ),
+    // The first attempt pins the whole trio to this durable request. A
+    // deployment changing the configured users between retries cannot add a
+    // second set to a channel the prior attempt already created.
+    requestFingerprintToken: deriveEffectSubject(
+      provenaEffectSubjectNamespace,
+      [...command.coreMemberUserIds].sort(),
     ),
     perform: () =>
       performCreateChannel(
@@ -544,6 +584,25 @@ export async function provisionSlackChannel(
   if (created.outcome === "retry") return retry(created);
 
   const channelExternalId = created.externalId;
+  let coreMembersReplayed = true;
+  for (const userId of command.coreMemberUserIds) {
+    const member = await runSlackEffect(run, {
+      fingerprint: fingerprint(
+        slackChannelInviteCoreMemberEffectName,
+        deriveEffectSubject(provenaEffectSubjectNamespace, [
+          command.outboxEventId,
+          userId,
+        ]),
+      ),
+      perform: () => performCoreMemberInvite(run, channelExternalId, userId),
+      reconcile: () => reconcileInviteAbsent(command.now),
+      resourceType: inviteResourceType,
+    });
+    if (member.outcome === "failed") return settleFailed(member.failureCode);
+    if (member.outcome === "retry") return retry(member);
+    coreMembersReplayed &&= member.replayed;
+  }
+
   const invited = await runSlackEffect(run, {
     fingerprint: fingerprint(
       slackChannelInviteEmailEffectName,
@@ -594,7 +653,7 @@ export async function provisionSlackChannel(
   return finishProvision(run, {
     outcome: "created",
     reRequestedDeliveryCount: settled.reRequestedDeliveryCount,
-    replayed: created.replayed && invited.replayed,
+    replayed: created.replayed && coreMembersReplayed && invited.replayed,
   });
 }
 

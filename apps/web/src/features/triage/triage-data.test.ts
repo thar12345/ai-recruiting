@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   loadTriageCounts: vi.fn(),
   loadTriageInbox: vi.fn(),
   loadTriageThread: vi.fn(),
+  loadTriageThreadWithClientState: vi.fn(),
+  slackEnabled: vi.fn(),
   requireActiveMember: vi.fn(),
   unstableRethrow: vi.fn(),
   webLogger: { error: vi.fn(), warn: vi.fn() },
@@ -24,6 +26,9 @@ vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: mocks.unstableRethrow }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
+}));
+vi.mock("@/features/companies/company-slack-channel-data", () => ({
+  slackClientApprovalEnabled: mocks.slackEnabled,
 }));
 vi.mock("@/observability", () => ({ webLogger: mocks.webLogger }));
 vi.mock("@/lib/sourcing-read-diagnostics", () => ({
@@ -70,6 +75,7 @@ describe("Triage region loaders", () => {
       loadTriageCounts: mocks.loadTriageCounts,
       loadTriageInbox: mocks.loadTriageInbox,
       loadTriageThread: mocks.loadTriageThread,
+      loadTriageThreadWithClientState: mocks.loadTriageThreadWithClientState,
     });
     mocks.loadConfig.mockReset().mockReturnValue({
       databaseUrl: "postgresql://test-only",
@@ -86,6 +92,8 @@ describe("Triage region loaders", () => {
     mocks.loadTriageCounts.mockReset();
     mocks.loadTriageInbox.mockReset();
     mocks.loadTriageThread.mockReset();
+    mocks.loadTriageThreadWithClientState.mockReset();
+    mocks.slackEnabled.mockReset().mockReturnValue(false);
   });
 
   it("T18 keeps My roles for a Member who owns a Role", async () => {
@@ -222,6 +230,36 @@ describe("Triage region loaders", () => {
       });
     },
   );
+
+  it("keeps the protected base thread read available when the optional client projection throws", async () => {
+    mocks.slackEnabled.mockReturnValue(true);
+    mocks.loadTriageThreadWithClientState.mockRejectedValue(
+      new Error("projection unavailable"),
+    );
+    mocks.loadTriageThread.mockResolvedValue({ outcome: "not_found" });
+    expect(await loadTriageThreadData("thread")).toEqual({
+      status: "not_found",
+    });
+    expect(mocks.loadTriageThreadWithClientState).toHaveBeenCalledWith({
+      ...actor,
+      conversationId: "thread",
+    });
+    expect(mocks.loadTriageThread).toHaveBeenCalledWith({
+      actor,
+      conversationId: "thread",
+    });
+  });
+
+  it("does not retry an explicit client-state authorization refusal through the base read", async () => {
+    mocks.slackEnabled.mockReturnValue(true);
+    mocks.loadTriageThreadWithClientState.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+    expect(await loadTriageThreadData("thread")).toMatchObject({
+      status: "unavailable",
+    });
+    expect(mocks.loadTriageThread).not.toHaveBeenCalled();
+  });
 
   it("maps a loaded badge to its count", async () => {
     mocks.loadTriageBadge.mockResolvedValue({

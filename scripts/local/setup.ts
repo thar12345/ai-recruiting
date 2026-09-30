@@ -18,7 +18,13 @@ function hasState(
 export async function setupLocalInfrastructure(): Promise<void> {
   console.log("Starting the repository-pinned local Supabase stack...");
   const started = await startLocalSupabase();
-  if (!hasState(started, "ready")) throw new Error(setupFailureMessage);
+  if (!hasState(started, "ready")) {
+    // startLocalSupabase returns only a closed, sanitised failure category.
+    // CI needs that category to distinguish a runner/Docker problem from a
+    // repository startup failure without exposing command output or secrets.
+    console.error(`Local Supabase start failure: ${started.failure}.`);
+    throw new Error(setupFailureMessage);
+  }
 
   console.log(
     "Resetting the local database from checked migrations and seeds...",

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
+import { triageReplySendUnknownOutcomeCode } from "@provena/application";
 import type { ReplyLabel } from "@provena/domain";
 import type { Route } from "next";
 import Link from "next/link";
@@ -24,12 +25,19 @@ import {
 } from "../triage-actions";
 import { triageSearchParamNames } from "../triage-search-params";
 import {
+  introSendButton,
+  isTriageOwnerInactive,
+  triageCandidateFirstName,
   toTriageThreadView,
   type TriageDecisionDialogName,
   type TriageThreadConflict,
   type TriageThreadViewModel,
 } from "../view-model";
 import { ActionRow } from "./action-row";
+import {
+  ClientDecisionPanel,
+  ClientSlackThread,
+} from "./client-decision-panel";
 import { DeclineDialog } from "./decline-dialog";
 import { LabelControl, type TriageRelabelConfirmation } from "./label-control";
 import { MessageHistory, ThreadScrollBody } from "./message-history";
@@ -167,6 +175,10 @@ function ReadyThread({
   const [replyOpen, setReplyOpen] = useState<Readonly<{
     kept: Readonly<{ sendId: string; text: string }> | null;
   }> | null>(null);
+  const [introQueuedFor, setIntroQueuedFor] = useState<Readonly<{
+    submissionId: string;
+    priorSendId: string | null;
+  }> | null>(null);
   // TS58's kept texts the Member has already acted on: sent again or discarded.
   const [settledKeptSendIds, setSettledKeptSendIds] = useState<
     ReadonlySet<string>
@@ -192,12 +204,66 @@ function ReadyThread({
           ...(latest.clientDelivery === undefined
             ? {}
             : { clientDelivery: latest.clientDelivery }),
+          ...(latest.clientState === undefined
+            ? {}
+            : { clientState: latest.clientState }),
         });
   const { thread } = model;
+  const ownerInactive = isTriageOwnerInactive(thread);
   const { conversationId, triageLockVersion, triageState } = thread;
+  const effectiveClientDecision =
+    model.clientState?.correction?.decision ??
+    model.clientState?.decision?.decision ??
+    null;
+  const introPending =
+    !ownerInactive &&
+    effectiveClientDecision === "approve" &&
+    thread.introSentAt === null &&
+    thread.actionRow.introSendEligible &&
+    model.clientState?.submissionId !== undefined;
+  const latestIntroSend = thread.actionRow.latestReplySend?.isIntro
+    ? thread.actionRow.latestReplySend
+    : null;
+  const introBusy =
+    latestIntroSend !== null &&
+    (latestIntroSend.live || latestIntroSend.ambiguous);
+  const introUnknown =
+    latestIntroSend?.errorCode === triageReplySendUnknownOutcomeCode;
+  const introFailed =
+    latestIntroSend !== null &&
+    !introBusy &&
+    !introUnknown &&
+    (latestIntroSend.status === "refused" ||
+      latestIntroSend.status === "failed");
+  const introOpen =
+    introPending &&
+    !introBusy &&
+    !introUnknown &&
+    (introQueuedFor?.submissionId !== model.clientState?.submissionId ||
+      (introFailed &&
+        latestIntroSend !== null &&
+        latestIntroSend.sendId !== introQueuedFor?.priorSendId)) &&
+    replyOpen === null;
+  const introSender = thread.actionRow.replyComposer?.sender;
+  const introTemplate =
+    introFailed && latestIntroSend !== null && latestIntroSend.bodyText !== null
+      ? latestIntroSend.bodyText
+      : thread.roleSchedulingUrl === null ||
+          introSender === null ||
+          introSender === undefined
+        ? ""
+        : t("intro.template", {
+            company: thread.companyName ?? t("people.thisCompany"),
+            first:
+              triageCandidateFirstName(thread.candidate?.name ?? null) ??
+              t("people.theCandidate"),
+            schedulingUrl: thread.roleSchedulingUrl,
+            senderFirst: introSender.firstName,
+          });
   const recognised = model.recognition.kind === "recognised";
   const unmatched = thread.status === "unmatched";
-  const tagOffered = recognised && !unmatched && conflict === null;
+  const tagOffered =
+    recognised && !unmatched && conflict === null && !ownerInactive;
 
   useEffect(
     () =>
@@ -401,23 +467,37 @@ function ReadyThread({
   // so a refused send never reopens by itself on a reload.
   const editKeptReply =
     keptReply !== null &&
+    // A failed intro reopens in intro mode with its saved body. The generic
+    // Edit and resend action would lose the intro intent on a handled thread.
+    latestIntroSend === null &&
     replyOpen === null &&
     model.footer.kind === "action_row"
       ? keptReply
       : null;
   const history = (
-    <MessageHistory
-      thread={thread}
-      messageBodies={latest.messageBodies ?? {}}
-    />
+    <>
+      <MessageHistory
+        thread={thread}
+        messageBodies={latest.messageBodies ?? {}}
+      />
+      <ClientSlackThread state={model.clientState} />
+    </>
   );
   const banners = (
     <>
-      <SubmissionDeliveryBanner
-        state={model.clientDelivery}
-        generatedAt={model.generatedAt}
-        submittedByName={model.thread.closing.handledByDisplayName}
-        candidateName={model.thread.candidate?.name ?? null}
+      {model.clientState?.decision || model.clientState?.correction ? null : (
+        <SubmissionDeliveryBanner
+          state={model.clientDelivery}
+          generatedAt={model.generatedAt}
+          submittedByName={model.thread.closing.handledByDisplayName}
+          candidateName={model.thread.candidate?.name ?? null}
+        />
+      )}
+      <ClientDecisionPanel
+        introSentAt={thread.introSentAt}
+        roleId={thread.roleId}
+        schedulingUrl={thread.roleSchedulingUrl}
+        state={model.clientState}
       />
       <ThreadBanners
         banners={model.banners.filter(
@@ -502,7 +582,8 @@ function ReadyThread({
     footer.kind === "action_row" ? footer.buttons.reply : null;
   // §J: Reply opens the composer, and TS58's Edit and resend opens it holding
   // the refused text. Once the thread closes, the composer goes with the row.
-  const composerOpen = footer.kind === "action_row" && replyOpen !== null;
+  const composerOpen =
+    introOpen || (footer.kind === "action_row" && replyOpen !== null);
 
   function openReply(trigger: HTMLElement) {
     replyTrigger.current = trigger;
@@ -510,6 +591,17 @@ function ReadyThread({
   }
 
   function closeReply(result: ReplyComposerClose) {
+    if (
+      introOpen &&
+      result === "queued" &&
+      model.clientState !== undefined &&
+      model.clientState !== null
+    ) {
+      setIntroQueuedFor({
+        submissionId: model.clientState.submissionId,
+        priorSendId: latestIntroSend?.sendId ?? null,
+      });
+    }
     const sendId = replyOpen?.kept?.sendId ?? null;
     if (sendId !== null) {
       setSettledKeptSendIds((current) => new Set(current).add(sendId));
@@ -575,20 +667,41 @@ function ReadyThread({
         {threadErrorLine}
         {composerOpen ? (
           <ReplyComposer
-            key={conversationId}
+            key={
+              introOpen
+                ? JSON.stringify([
+                    conversationId,
+                    thread.roleSchedulingUrl,
+                    latestIntroSend?.sendId ?? null,
+                  ])
+                : conversationId
+            }
+            introTemplate={introOpen ? introTemplate : null}
             keptText={replyOpen?.kept?.text ?? null}
             model={model}
             onClose={closeReply}
             onRefresh={reload}
             sendOff={
-              replyButton === null || replyButton.enabled
-                ? null
-                : replyButton.reason
+              introOpen
+                ? (() => {
+                    const button = introSendButton(
+                      thread,
+                      model.replySendEnabled,
+                    );
+                    return button.enabled ? null : button.reason;
+                  })()
+                : replyButton === null || replyButton.enabled
+                  ? null
+                  : replyButton.reason
             }
           />
         ) : null}
       </ThreadScrollBody>
-      {footer.kind === "unmatched" ? null : (
+      {introOpen ? (
+        <p className="border-t px-4 py-3 type-caption text-muted-foreground">
+          {t("intro.sendBelow")}
+        </p>
+      ) : introPending || footer.kind === "unmatched" ? null : (
         <ActionRow
           footer={footer}
           awaitingClientDelivery={

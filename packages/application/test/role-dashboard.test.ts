@@ -4,6 +4,7 @@ import {
   loadRoleIdentity,
   loadRolesDashboard,
   searchActiveRoleCompanies,
+  updateRoleSchedulingUrl,
   type RoleDashboardPort,
 } from "../src/role-dashboard.js";
 
@@ -95,7 +96,38 @@ describe("Role dashboard application", () => {
       loadRoleDashboard: loadRoleDashboardPort,
       loadRoleIdentity: loadRoleIdentityPort,
       searchActiveRoleCompanies: searchActiveRoleCompaniesPort,
+      updateRoleSchedulingUrl: vi
+        .fn()
+        .mockResolvedValue({ outcome: "updated" }),
     };
+  });
+
+  it("normalizes a scheduling link before its protected update and refuses an invalid host", async () => {
+    const update = vi.mocked(port.updateRoleSchedulingUrl);
+    await expect(
+      updateRoleSchedulingUrl(port, {
+        ...actor,
+        roleId,
+        expectedSchedulingUrl: null,
+        schedulingUrl: " https://cal.com/ari/interview ",
+        correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).resolves.toEqual({ outcome: "updated" });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        schedulingUrl: "https://cal.com/ari/interview",
+      }),
+    );
+    await expect(
+      updateRoleSchedulingUrl(port, {
+        ...actor,
+        roleId,
+        expectedSchedulingUrl: null,
+        schedulingUrl: "https://evil.example/interview",
+        correlationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it("combines stored health with available activity and operator signals", async () => {

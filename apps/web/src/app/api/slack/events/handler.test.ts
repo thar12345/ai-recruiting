@@ -88,7 +88,9 @@ function makeDependencies() {
     slackSigningSecret: secret,
   };
   const dependencies = {
-    createInteractive: vi.fn(() => ({ postEphemeral })),
+    createInteractive: vi.fn(() => ({ postEphemeral, openView: vi.fn() })),
+    scheduleOutboxWake: vi.fn(),
+    createDecisionStore: vi.fn(),
     createStore: vi.fn(() => ({ acceptSlackEvent, close })),
     loadConfig: vi.fn(() => config),
     log: (fields: SlackIngressLogFields) => {
@@ -364,7 +366,7 @@ describe("POST /api/slack/events", () => {
         elapsed_ms: 0,
         event_type: "block_actions",
         outcome: "interaction_refused",
-        reason: "not_available_yet",
+        reason: "bad_reference",
       },
       {
         elapsed_ms: 0,
@@ -424,7 +426,8 @@ describe("POST /api/slack/events", () => {
     expect(harness.scheduled).toHaveLength(0);
     expect(harness.logs[0]).toMatchObject({
       event_type: "view_submission",
-      reason: "no_reply_target",
+      outcome: "interaction_invalid",
+      reason: "approve_note",
     });
   });
 

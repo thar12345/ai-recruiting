@@ -1,6 +1,7 @@
 import type { TriageMessageBodies } from "./message-body-view";
 
 import { triageReplySendUnknownOutcomeCode } from "@provena/application";
+import type { SubmissionClientState } from "@provena/application";
 import type { SubmissionDeliveryState } from "./submission-delivery-state";
 import type {
   ReplyClassificationErrorCode,
@@ -674,7 +675,7 @@ function replySendBanner(thread: TriageThreadView): TriageBanner | null {
       kind: "reply_not_sent",
       reason: toTriageReplyNotSentReason(send.errorCode),
       sendId: send.sendId,
-      textKept: !isTriageThreadClosed(thread.facts),
+      textKept: send.isIntro || !isTriageThreadClosed(thread.facts),
     });
   }
   return null;
@@ -686,9 +687,15 @@ function replySendBanner(thread: TriageThreadView): TriageBanner | null {
  */
 export type TriageKeptReply = Readonly<{ sendId: string; text: string }>;
 
+/** Only the current protected read can fill closing facts while turning Submit off. */
+export function isTriageOwnerInactive(thread: TriageThreadView): boolean {
+  return thread.availability.closingDetails && !thread.availability.submission;
+}
+
 function toKeptReply(thread: TriageThreadView): TriageKeptReply | null {
   const send = thread.actionRow.latestReplySend;
   if (
+    isTriageOwnerInactive(thread) ||
     !thread.availability.replySend ||
     send === null ||
     !send.onThisThread ||
@@ -804,7 +811,11 @@ function isClassifyAgainOffered(
   thread: TriageThreadView,
   conflict: TriageThreadConflict | null,
 ): boolean {
-  return conflict === null && canClassifyAgain(thread.facts);
+  return (
+    conflict === null &&
+    !isTriageOwnerInactive(thread) &&
+    canClassifyAgain(thread.facts)
+  );
 }
 
 export function toTriageBanners(
@@ -854,8 +865,12 @@ export type TriageActionDisabledReason =
    * read marks unavailable.
    */
   | Readonly<{ kind: "not_available_yet" }>
+  /** Protected decisions refuse an inactive Role or Company. */
+  | Readonly<{ kind: "owner_inactive" }>
   /** §F Submit: a submission for this candidacy is already with the client. */
   | Readonly<{ kind: "submission_in_flight" }>
+  /** A confirmed intro ends the client approval path for this candidacy. */
+  | Readonly<{ kind: "intro_already_sent" }>
   /** §F Not interested: the Person is already suppressed at the Company. */
   | Readonly<{ companyName: string | null; kind: "already_suppressed" }>
   /**
@@ -967,11 +982,13 @@ export type TriageLabelControl =
       kind: "disabled";
       reason:
         | Readonly<{ kind: "awaiting_content" }>
+        | Readonly<{ kind: "owner_inactive" }>
         | Readonly<{ kind: "unknown_state" }>
         | Readonly<{ changedByDisplayName: string | null; kind: "conflict" }>;
     }>;
 
 export type TriageThreadViewModel = Readonly<{
+  clientState?: SubmissionClientState | null;
   clientDelivery?: SubmissionDeliveryState;
   /** Sanitized sequence presentation prepared only by the server loader. */
   messageBodies?: TriageMessageBodies;
@@ -1065,12 +1082,20 @@ function toRecordedReasons(
  * confirmed, then what would refuse a new one. A health halt or a paused
  * campaign blocks nothing (T24): the read's `mailboxUsable` already allows both.
  */
-function replyButton(
+function sendButton(
   thread: TriageThreadView,
   replySendEnabled: boolean,
+  kind: "reply" | "intro",
 ): TriageActionButton {
   const { actionRow } = thread;
-  if (!thread.availability.replySend) return notAvailableYet;
+  if (isTriageOwnerInactive(thread)) {
+    return disabled({ kind: "owner_inactive" });
+  }
+  if (kind === "intro") {
+    if (!actionRow.introSendEligible) return notAvailableYet;
+  } else if (!thread.availability.replySend) {
+    return notAvailableYet;
+  }
   if (!replySendEnabled) {
     return disabled({
       kind: "reply_send_disabled",
@@ -1117,6 +1142,21 @@ function replyButton(
   return enabled;
 }
 
+export function replyButton(
+  thread: TriageThreadView,
+  replySendEnabled: boolean,
+): TriageActionButton {
+  return sendButton(thread, replySendEnabled, "reply");
+}
+
+/** The approved intro has its own server-side eligibility on a handled thread. */
+export function introSendButton(
+  thread: TriageThreadView,
+  replySendEnabled: boolean,
+): TriageActionButton {
+  return sendButton(thread, replySendEnabled, "intro");
+}
+
 function toFooter(
   thread: TriageThreadView,
   recognition: TriageStateRecognition,
@@ -1156,6 +1196,11 @@ function toFooter(
     });
   }
   if (conflictReason !== null) return allDisabled(conflictReason);
+  // Current reads fill closing details. The guarded read turns only Submit
+  // off when the owner is inactive; legacy phase-one reads fill neither.
+  if (isTriageOwnerInactive(thread)) {
+    return allDisabled({ kind: "owner_inactive" });
+  }
   return actionRow({
     decline: availability.closingDetails ? enabled : notAvailableYet,
     not_interested: !availability.closingDetails
@@ -1169,9 +1214,11 @@ function toFooter(
     reply: replyButton(thread, replySendEnabled),
     submit: !availability.submission
       ? notAvailableYet
-      : thread.actionRow.submissionInFlight === true
-        ? disabled({ kind: "submission_in_flight" })
-        : enabled,
+      : thread.introSentAt !== null
+        ? disabled({ kind: "intro_already_sent" })
+        : thread.actionRow.submissionInFlight === true
+          ? disabled({ kind: "submission_in_flight" })
+          : enabled,
   });
 }
 
@@ -1199,6 +1246,13 @@ function toLabelControl(
         changedByDisplayName: conflict.changedByDisplayName,
         kind: "conflict",
       }),
+    });
+  }
+  if (isTriageOwnerInactive(thread)) {
+    return Object.freeze({
+      current,
+      kind: "disabled",
+      reason: Object.freeze({ kind: "owner_inactive" }),
     });
   }
   if (!thread.facts.latestInboundContentAvailable) {
@@ -1230,6 +1284,7 @@ export function toTriageThreadView(
     conflict?: TriageThreadConflict | null;
     replySendEnabled?: boolean;
     clientDelivery?: SubmissionDeliveryState;
+    clientState?: SubmissionClientState | null;
   }> = {},
 ): TriageThreadViewModel {
   const conflict = options.conflict ?? null;
@@ -1237,6 +1292,7 @@ export function toTriageThreadView(
   const recognition = recogniseTriageThreadFacts(thread.facts);
   const recognised = recognition.kind === "recognised";
   return Object.freeze({
+    clientState: options.clientState ?? null,
     clientDelivery: options.clientDelivery ?? { status: "disabled" as const },
     banners: recognised ? toTriageBanners(thread, conflict) : Object.freeze([]),
     classifyAgainOffered:

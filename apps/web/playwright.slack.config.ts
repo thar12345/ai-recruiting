@@ -22,6 +22,7 @@ export default createBrowserSuite({
     SLACK_CLIENT_APPROVAL_ENABLED: "1",
     SLACK_SIGNING_SECRET: "fake-local-only",
     TRIAGE_INBOX_ENABLED: "1",
+    TRIAGE_REPLY_SEND_ENABLED: "1",
   },
   readinessPath: "/api/health",
   reportName: "slack",
@@ -29,5 +30,8 @@ export default createBrowserSuite({
     "**/company-slack-channel.spec.ts",
     "**/slack-submission-delivery.spec.ts",
     "**/slack-phase1-journey.spec.ts",
+    "**/slack-phase2-journey.spec.ts",
+    "**/slack-phase3-journey.spec.ts",
+    "**/slack-tasks.spec.ts",
   ],
 });

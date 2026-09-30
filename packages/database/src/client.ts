@@ -293,6 +293,8 @@ export interface CreateDatabaseOptions {
   readonly readDiagnostics?: ReadDiagnosticReporter | undefined;
   readonly onError?: () => void;
   readonly runtime: DatabaseRuntime;
+  /** Fixed short server-enforced bounds for Slack's synchronous interaction ACK. */
+  readonly executionProfile?: "slack-interaction";
   /**
    * The authenticated session the guarded suppression functions verify as a
    * pair. Suppression commands are unavailable without it, because
@@ -435,7 +437,23 @@ export class RuntimeDatabaseError extends Error {
   }
 }
 
-function runtimeSettings(runtime: DatabaseRuntime) {
+function runtimeSettings(
+  runtime: DatabaseRuntime,
+  executionProfile?: "slack-interaction",
+) {
+  if (executionProfile !== undefined) {
+    if (executionProfile !== "slack-interaction" || runtime !== "web")
+      throw new RuntimeDatabaseError();
+    return {
+      applicationName: "provena_web_slack_interaction",
+      connectionTimeout: 500,
+      idleTransactionTimeout: 1_000,
+      maximumConnections: 1,
+      statementTimeout: 1_000,
+      transactionMaxWait: 500,
+      transactionTimeout: 1_500,
+    };
+  }
   if (runtime === "web-readiness" || runtime === "worker-readiness") {
     return {
       applicationName:
@@ -482,8 +500,9 @@ function runtimeMinimumSchemaRevision(runtime: DatabaseRuntime): string {
 export function createDatabasePoolConfig(
   connectionString: string,
   runtime: DatabaseRuntime,
+  executionProfile?: "slack-interaction",
 ): Readonly<PoolConfig> {
-  const settings = runtimeSettings(runtime);
+  const settings = runtimeSettings(runtime, executionProfile);
   const transport = verifiedPostgresConnection(connectionString);
   const poolConfig: PoolConfig = {
     allowExitOnIdle: true,
@@ -498,7 +517,14 @@ export function createDatabasePoolConfig(
     query_timeout: settings.statementTimeout,
     statement_timeout: settings.statementTimeout,
   };
-  if (runtime === "web") poolConfig.lock_timeout = lockTimeoutMilliseconds;
+  if (runtime === "web")
+    poolConfig.lock_timeout =
+      executionProfile === "slack-interaction" ? 500 : lockTimeoutMilliseconds;
+  if (executionProfile === "slack-interaction") {
+    // PostgreSQL17 enforces the transaction deadline even if the client disconnects.
+    poolConfig.options = "-c transaction_timeout=1500";
+    poolConfig.query_timeout = 1_250;
+  }
   return Object.freeze(poolConfig);
 }
 
@@ -521,8 +547,9 @@ export function createDatabase(
   const poolConfig = createDatabasePoolConfig(
     connectionString,
     options.runtime,
+    options.executionProfile,
   );
-  const settings = runtimeSettings(options.runtime);
+  const settings = runtimeSettings(options.runtime, options.executionProfile);
   let client: GeneratedPrismaClient;
   const observedPool =
     options.readDiagnostics === undefined
@@ -3753,6 +3780,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return roleDashboard.loadRoleIdentity(...arguments_);
+    },
+    updateRoleSchedulingUrl: async (
+      ...arguments_: Parameters<RoleDashboardPort["updateRoleSchedulingUrl"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleDashboard.updateRoleSchedulingUrl(...arguments_);
     },
     startCompanyBrainGeneration: async (
       ...arguments_: Parameters<

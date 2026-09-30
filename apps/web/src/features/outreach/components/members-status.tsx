@@ -1,7 +1,13 @@
 "use client";
 
-import type { CampaignMemberSummaryBucket } from "@provena/domain";
-import type { SendingMemberClientDelivery } from "@provena/application";
+import {
+  slackFixedPassReasonLabels,
+  type CampaignMemberSummaryBucket,
+} from "@provena/domain";
+import type {
+  SendingMemberClientDelivery,
+  SendingMemberClientDecisionDelivery,
+} from "@provena/application";
 import type { Route } from "next";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
@@ -209,14 +215,39 @@ function ClientDeliveryLine({
   delivery,
   observedAt,
 }: {
-  delivery: SendingMemberClientDelivery;
+  delivery: SendingMemberClientDelivery | SendingMemberClientDecisionDelivery;
   observedAt: string | undefined;
 }) {
   const t = useTranslations("Product.Outreach.sending.memberRows.client");
   const format = useFormatter();
   const date = (value: string) => format.dateTime(new Date(value), "dayMonth");
   let line: string;
-  if (delivery.status === "withdrawn" && delivery.withdrawnAt !== null)
+  const decision = "decision" in delivery ? delivery.decision : null;
+  const correction = "correction" in delivery ? delivery.correction : null;
+  if (correction !== null && correction !== undefined) {
+    line =
+      correction.decision === "approve"
+        ? t("approved", { date: date(correction.occurredAt) })
+        : t("passedNoReason", { date: date(correction.occurredAt) });
+  } else if (decision !== null && decision !== undefined) {
+    line =
+      decision.decision === "approve"
+        ? t("approved", { date: date(decision.occurredAt) })
+        : decision.reasonLabels[0] === undefined
+          ? t("passedNoReason", { date: date(decision.occurredAt) })
+          : t("passed", {
+              date: date(decision.occurredAt),
+              reason:
+                decision.reasonCodes[0] !== undefined &&
+                Object.hasOwn(
+                  slackFixedPassReasonLabels,
+                  decision.reasonCodes[0],
+                )
+                  ? decision.reasonLabels[0].charAt(0).toLocaleLowerCase("en") +
+                    decision.reasonLabels[0].slice(1)
+                  : decision.reasonLabels[0],
+            });
+  } else if (delivery.status === "withdrawn" && delivery.withdrawnAt !== null)
     line = t("withdrawn", { date: date(delivery.withdrawnAt) });
   else if (delivery.status === "post_failed")
     line = t("failed", { date: date(delivery.postRequestedAt) });

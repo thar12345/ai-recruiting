@@ -5,11 +5,13 @@ import {
   parseSendingMemberFacets,
   type ReadyPoolResult,
   type SendingMemberFacets,
+  type SendingMemberFacetsWithClientDecisions,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
+import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
 import {
   projectEnrichmentFacet,
   type EnrichmentProjection,
@@ -148,15 +150,57 @@ export async function loadMembersData(
       )
         ? parsedSending
         : null;
+    let clientDecisions: SendingMemberFacetsWithClientDecisions | null = null;
+    if (slackClientApprovalEnabled() && base.campaignId !== null) {
+      try {
+        const extra = await database.loadMemberSendingFacetsWithClientDecisions(
+          {
+            actorAuthUserId: query.actorAuthUserId,
+            actorMemberId: query.actorMemberId,
+            campaignId: base.campaignId,
+            pageMembershipIds: base.rows.map((row) => row.membershipId),
+          },
+        );
+        if (
+          extra.kind === "available" &&
+          extra.value.companyId === base.companyId &&
+          extra.value.roleId === base.roleId &&
+          extra.value.members.length === base.rows.length &&
+          extra.value.members.every(
+            (row) => pageRows.get(row.membershipId) === row.baseStatus,
+          )
+        )
+          clientDecisions = extra.value;
+      } catch {
+        // Decision detail is an independent optional read.
+      }
+    }
+    const view = toMembersView(
+      result.snapshot,
+      readyPool,
+      new Date(),
+      enrichment,
+      sending,
+    );
+    const decisionsByMembership = new Map(
+      clientDecisions?.members.map((row) => [
+        row.membershipId,
+        row.clientDelivery,
+      ]) ?? [],
+    );
     return {
       status: "ready",
-      view: toMembersView(
-        result.snapshot,
-        readyPool,
-        new Date(),
-        enrichment,
-        sending,
-      ),
+      view:
+        clientDecisions === null
+          ? view
+          : {
+              ...view,
+              rows: view.rows.map((row) => ({
+                ...row,
+                clientDelivery: decisionsByMembership.get(row.id) ?? null,
+                clientDeliveryObservedAt: clientDecisions.observedAt,
+              })),
+            },
     };
   } catch {
     return { status: "unavailable" };

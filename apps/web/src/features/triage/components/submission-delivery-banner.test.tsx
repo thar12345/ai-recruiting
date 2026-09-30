@@ -52,7 +52,8 @@ describe("submission client delivery", () => {
     vi.clearAllMocks();
   });
 
-  it("names a held channel and shows the Company route without offering a premature retry", () => {
+  it("lets a Member withdraw a held card without offering a premature retry", async () => {
+    mocks.withdraw.mockResolvedValue({ status: "success" });
     draw({
       status: "awaiting_delivery",
       holdReason: "channel_unhealthy",
@@ -72,6 +73,31 @@ describe("submission client delivery", () => {
     expect(
       screen.queryByRole("button", { name: "Retry" }),
     ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText("Withdraw Alex Kim's submission?"),
+    ).toBeVisible();
+    expect(within(dialog).getByText(/This stops delivery/)).toBeVisible();
+    expect(mocks.withdraw).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Withdraw" }));
+    await waitFor(() =>
+      expect(mocks.withdraw).toHaveBeenCalledWith({
+        submissionId: id,
+        expectedLockVersion: 2,
+        idempotencyKey: expect.any(String),
+      }),
+    );
+  });
+
+  it("lets a Member stop a submission while its card is posting", () => {
+    draw({ status: "posting", postedAt: null });
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    expect(
+      within(screen.getByRole("dialog")).getByText(
+        "Withdraw Alex Kim's submission?",
+      ),
+    ).toBeVisible();
   });
 
   it("separates queued posting from an environment hold", () => {

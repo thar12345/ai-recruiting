@@ -67,7 +67,7 @@ type Intent = { discriminator: string; key: string };
  */
 type Composer = Readonly<{
   base: ReplyDraft | null;
-  mode: "draft" | "hand";
+  mode: "draft" | "hand" | "intro";
   text: string;
 }>;
 
@@ -225,12 +225,15 @@ function regenerateRefusalText(
  * the composer into TS57. A kept text (TS58) opens it by hand, with no draft.
  */
 export function ReplyComposer({
+  introTemplate,
   keptText,
   model,
   onClose,
   onRefresh,
   sendOff,
 }: {
+  /** A fixed, editable client-approved introduction; no AI draft is requested. */
+  introTemplate?: string | null;
   /** A refused or failed send's text, opened by Edit and resend (TS58). */
   keptText: string | null;
   model: TriageThreadViewModel;
@@ -262,9 +265,11 @@ export function ReplyComposer({
     useState<ReplyDraftFailureReason | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [composer, setComposer] = useState<Composer>(
-    keptText === null
-      ? { base: null, mode: "draft", text: "" }
-      : { base: null, mode: "hand", text: keptText },
+    introTemplate !== null && introTemplate !== undefined
+      ? { base: null, mode: "intro", text: introTemplate }
+      : keptText === null
+        ? { base: null, mode: "draft", text: "" }
+        : { base: null, mode: "hand", text: keptText },
   );
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [regenerateError, setRegenerateError] = useState<string | null>(null);
@@ -470,7 +475,7 @@ export function ReplyComposer({
   }, [drafts, live, load, loadCount]);
 
   const failure: ReplyDraftFailureReason | null =
-    composer.mode === "hand"
+    composer.mode !== "draft"
       ? null
       : loadFailed
         ? "could_not_finish"
@@ -560,7 +565,12 @@ export function ReplyComposer({
     if (!sanitized.ok) return unavailable;
     const idempotencyKey = intentKey(
       sendIntent,
-      JSON.stringify([sanitized.text, draftId, thread.triageLockVersion]),
+      JSON.stringify([
+        sanitized.text,
+        draftId,
+        thread.triageLockVersion,
+        composer.mode,
+      ]),
     );
     const state = await safely(
       () =>
@@ -570,6 +580,7 @@ export function ReplyComposer({
           draftId,
           expectedLockVersion: thread.triageLockVersion,
           idempotencyKey,
+          intro: composer.mode === "intro",
         }),
       unavailable,
     );
@@ -686,6 +697,14 @@ export function ReplyComposer({
             {assistantDraft ? (
               <Badge variant="info">{t("reply.assistantDraft")}</Badge>
             ) : null}
+            {composer.mode === "intro" ? (
+              <>
+                <Badge variant="info">{t("intro.templatePill")}</Badge>
+                <span className="type-caption text-muted-foreground">
+                  {t("intro.editFreely")}
+                </span>
+              </>
+            ) : null}
           </div>
           {wroteAgain ? (
             <p className="type-caption text-warning" role="status">
@@ -717,7 +736,7 @@ export function ReplyComposer({
               {bodyProblemText(bodyProblem, t)}
             </p>
           )}
-          {sender === null ? null : (
+          {sender === null || composer.mode === "intro" ? null : (
             <p className="type-caption text-muted-foreground">
               {t("reply.closing", {
                 company: thread.companyName ?? t("people.thisCompany"),
@@ -818,14 +837,16 @@ export function ReplyComposer({
           >
             {t("reply.doesNotRestartSequence")} {t("reply.suppressionChecked")}
           </p>
-          <Button
-            disabled={pending}
-            onClick={discard}
-            type="button"
-            variant="outline"
-          >
-            {t("reply.discard")}
-          </Button>
+          {composer.mode === "intro" ? null : (
+            <Button
+              disabled={pending}
+              onClick={discard}
+              type="button"
+              variant="outline"
+            >
+              {t("reply.discard")}
+            </Button>
+          )}
           <Button
             aria-busy={pending ? true : undefined}
             aria-describedby={
