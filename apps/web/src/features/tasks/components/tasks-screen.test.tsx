@@ -158,7 +158,7 @@ describe("TasksScreen", () => {
       mocks.dismiss.mock.calls[1]?.[0],
     );
     expect(screen.getByRole("status")).toHaveTextContent("Task dismissed.");
-    expect(screen.getByText("Tasks", { selector: "span" })).toHaveFocus();
+    expect(screen.getByText("My Tasks", { selector: "span" })).toHaveFocus();
   });
   it("leaves dismissed links available and names a restore refused after completion", async () => {
     mocks.restore.mockResolvedValue({
@@ -186,7 +186,7 @@ describe("TasksScreen", () => {
   it("does not call unavailable an empty inbox and retries the page read", () => {
     renderWithIntl(<TasksScreen state={{ status: "unavailable" }} />);
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Tasks could not be loaded.",
+      "My tasks could not be loaded.",
     );
     expect(
       screen.queryByText("Nothing needs you right now."),

@@ -5,15 +5,15 @@ test("Tasks stays unavailable and absent from navigation with the hosted-default
 }) => {
   await page.goto("/tasks");
   const tasks = await waitForLandmark(
-    page.getByRole("region", { name: "Tasks", exact: true }),
+    page.getByRole("region", { name: "My Tasks", exact: true }),
   );
   await expect(tasks.getByRole("alert")).toHaveText(
-    "Tasks could not be loaded.",
+    "My tasks could not be loaded.",
   );
   await expect(
     page
       .getByRole("navigation", { name: "Primary navigation" })
-      .getByRole("link", { name: /^Tasks/u }),
+      .getByRole("link", { name: /^My Tasks/u }),
   ).toHaveCount(0);
   await expect(tasks.getByRole("list")).toHaveCount(0);
 });

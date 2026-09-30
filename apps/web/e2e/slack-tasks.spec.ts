@@ -12,7 +12,7 @@ test("OS10–14: five stored task kinds, scoped navigation, chase copy and rever
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/tasks");
   const tasks = await waitForLandmark(
-    page.getByRole("region", { name: "Tasks", exact: true }),
+    page.getByRole("region", { name: "My Tasks", exact: true }),
   );
   const open = tasks.getByRole("list", { name: "Open tasks" });
   const intro = `${fixture.approved.companyName} approved ${taskCandidate(fixture.approved)} — send the intro`;
@@ -70,7 +70,7 @@ test("OS10–14: five stored task kinds, scoped navigation, chase copy and rever
   );
   const tasksLink = page
     .getByRole("navigation", { name: "Primary navigation" })
-    .getByRole("link", { name: /^Tasks, \d+ open$/u });
+    .getByRole("link", { name: /^My Tasks, \d+ open$/u });
   await expect(tasksLink).toBeVisible();
   const before = await tasksLink.getAttribute("aria-label");
   await open
@@ -102,7 +102,7 @@ test("OS10–14: five stored task kinds, scoped navigation, chase copy and rever
         document.documentElement.style.fontSize = `${String(value * 100)}%`;
       }, scale);
       await expect(
-        tasks.getByRole("heading", { level: 1, name: "Tasks", exact: true }),
+        tasks.getByRole("heading", { level: 1, name: "My Tasks", exact: true }),
       ).toBeVisible();
       expect(
         await page.evaluate(

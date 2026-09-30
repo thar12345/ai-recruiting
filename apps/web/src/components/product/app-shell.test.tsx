@@ -123,7 +123,7 @@ describe("AppShell Tasks badge", () => {
       </AppShell>,
     );
     expect(
-      navigation().queryByRole("link", { name: /Tasks/u }),
+      navigation().queryByRole("link", { name: /My Tasks/u }),
     ).not.toBeInTheDocument();
     view.rerender(
       <AppShell
@@ -136,7 +136,7 @@ describe("AppShell Tasks badge", () => {
         <p>content</p>
       </AppShell>,
     );
-    const link = navigation().getByRole("link", { name: "Tasks, 4 open" });
+    const link = navigation().getByRole("link", { name: "My Tasks, 4 open" });
     expect(link).toHaveAttribute("href", "/tasks");
     expect(navigation().getAllByRole("link")).toHaveLength(5);
     expect(
@@ -164,17 +164,17 @@ describe("AppShell Tasks badge", () => {
     navigationState.pathname = "/tasks";
     await act(async () => view.rerender(shell(4)));
     expect(
-      navigation().getByRole("link", { name: "Tasks, 2 open" }),
+      navigation().getByRole("link", { name: "My Tasks, 2 open" }),
     ).toBeVisible();
     navigationState.pathname = "/settings";
     await act(async () => view.rerender(shell(4)));
-    expect(navigation().getByRole("link", { name: "Tasks" })).toBeVisible();
+    expect(navigation().getByRole("link", { name: "My Tasks" })).toBeVisible();
     view.rerender(shell(1));
     expect(
-      navigation().getByRole("link", { name: "Tasks, 1 open" }),
+      navigation().getByRole("link", { name: "My Tasks, 1 open" }),
     ).toBeVisible();
     view.rerender(shell(0));
-    expect(navigation().getByRole("link", { name: "Tasks" })).toBeVisible();
+    expect(navigation().getByRole("link", { name: "My Tasks" })).toBeVisible();
   });
   it("replaces a navigation count with a fresh same-count server read", async () => {
     const read = vi.fn<() => Promise<number | null>>().mockResolvedValue(2);
@@ -195,11 +195,11 @@ describe("AppShell Tasks badge", () => {
     navigationState.pathname = "/tasks";
     await act(async () => view.rerender(shell(1)));
     expect(
-      navigation().getByRole("link", { name: "Tasks, 2 open" }),
+      navigation().getByRole("link", { name: "My Tasks, 2 open" }),
     ).toBeVisible();
     view.rerender(shell(2));
     expect(
-      navigation().getByRole("link", { name: "Tasks, 4 open" }),
+      navigation().getByRole("link", { name: "My Tasks, 4 open" }),
     ).toBeVisible();
   });
 });
