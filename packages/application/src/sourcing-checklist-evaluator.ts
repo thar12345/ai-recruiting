@@ -16,6 +16,7 @@
  */
 
 import type { PartialCalendarDate } from "@provena/domain";
+import { inferGenderFromFirstName } from "@provena/domain/first-name-gender";
 import {
   isSourcingChecklistSpec,
   sourcingChecklistDefaultAllowance,
@@ -455,6 +456,22 @@ function evaluatePromotionCountRule(
   return { closeness, evidence: { ...emptyEvidenceDetail, promotions } };
 }
 
+/**
+ * T3 (PRO-310): owner decision D1. Crustdata has no gender field, so this is
+ * an inference from the first name against US name statistics. A name that
+ * does not decide is unverified, never a fail.
+ */
+function evaluateInferredGenderRule(
+  rule: Extract<SourcingChecklistRule, { kind: "inferred_gender" }>,
+  context: RequirementEvaluationContext,
+): LeafOutcome {
+  const inferred = inferGenderFromFirstName(context.profile.fullName);
+  return {
+    closeness: inferred === null ? null : inferred === rule.value ? 1 : 0,
+    evidence: { ...emptyEvidenceDetail, inferredGender: inferred },
+  };
+}
+
 function evaluateTitleHeldRule(
   rule: Extract<SourcingChecklistRule, { kind: "title_held" }>,
   context: RequirementEvaluationContext,
@@ -563,10 +580,7 @@ function evaluateRule(
     case "years_since_graduation":
       return evaluateYearsSinceGraduationRule(context, rule);
     case "inferred_gender":
-      // PRO-308 (T1): contracts only. Gender reads as unverified until the
-      // ticket that computes it replaces this arm; the evidence carries every
-      // new key as null meanwhile.
-      return { closeness: null, evidence: { ...emptyEvidenceDetail } };
+      return evaluateInferredGenderRule(rule, context);
     case "judgement":
       // D15 (S6, PRO-305): the schema refuses a judgement predicate nested
       // inside a group, so this arm exists only for type exhaustiveness --

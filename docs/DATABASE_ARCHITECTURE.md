@@ -1465,6 +1465,19 @@ fully scored" fallback is `ai_run_id` null with `judgement.state =
 'unavailable'`; a version with no judgement criterion still writes the
 immediate `ai_run_id`-null, `state = 'none'` row.
 
+T3 (PRO-310): inside checklist evidence v4, the per-requirement
+`inferredGender` key (`male`, `female` or null) is an inferred attribute
+about a person. It is a statistical inference from the first name on the
+saved profile against U.S. Social Security Administration name counts, not
+something the person or the provider stated, and it is null whenever the
+name does not decide. It is written only for a row that is kept (a Match or
+Near-miss evaluation, or a staged `awaiting_judgement` row); a Hidden row
+stores no evidence. It is never copied to `people`, never placed in an
+event, log, trace, step result or model request, and it is personal data
+with the same class, access and lifetime as the evaluation row that holds
+it. It lives only inside `candidate_evaluations.checklist_evidence_json` and
+the staged `sourcing_run_results.code_checklist_evidence_json`.
+
 #### `criterion_evaluations`
 
 One immutable per-criterion verdict backing a `candidate_evaluations` row:
@@ -2014,6 +2027,7 @@ Provena stores candidate PII, client feedback, private intake material, and outr
 | Company suppression identifiers                    | Retain while necessary to honor opt-out/DNC; restrict access and consider HMAC matching plus encrypted display values                                                                                    |
 | Raw webhooks and provider payloads                 | 30 days on success, up to 90 days for unresolved failures; normalized records live longer                                                                                                                |
 | Filtered (Hidden checklist) profile snapshots      | Implemented (S1, PRO-300): `profile_json` redacted to a content-free marker 30 days after the newest Hidden reference; identity/name/title columns and any other still-referenced snapshot are untouched |
+| Inferred attributes in checklist evidence          | Implemented (T3, PRO-310): `inferredGender` inside checklist evidence JSON; kept and erased with the Person's evaluation rows; an inference, never a recorded fact                                       |
 | Company facts (snapshot and history)               | Implemented (S3, PRO-302): a snapshot refreshes after 30 days; headcount history and funding rounds are permanent, provider-derived, and recreatable -- never personal data                              |
 | Outbound reconciliation evidence copy              | Private address/subject/body columns redact after 90 days; exact identity, disposition, references, and digest remain                                                                                    |
 | Raw JD fetch artifacts and generated exports       | Days, not indefinite; reproducible from normalized data                                                                                                                                                  |

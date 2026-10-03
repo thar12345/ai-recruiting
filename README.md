@@ -1575,8 +1575,8 @@ earliest recorded job; a master's-only profile does not use the master's as
 the undergraduate anchor. Graduation recency reads the same first-degree
 entry's end year, with a default tolerance of 2 years. A profile with no
 usable date is unverified, and years of experience read from truncated job
-history count only as a lower bound. Gender and company stage and size are
-still unverified until their tickets land.
+history count only as a lower bound. Company stage and size are still
+unverified until their ticket lands.
 
 An age ceiling on a checklist also narrows the search pool (PRO-312): code
 derives a loose years-of-experience ceiling (`max - 16 + allowance + 2`) that
@@ -1585,6 +1585,14 @@ narrowing. It is sent as "at most N years, or no recorded figure", a shape
 proven against the provider on 2026-10-03, so people with no recorded
 experience stay in the pool. Graduation recency, gender and company stage or
 size do not narrow the pool.
+
+A checklist's `inferred_gender` requirement is now checked in code (PRO-310)
+by inferring `male` or `female` from the profile's first name against a
+checked-in table built from public-domain U.S. Social Security
+Administration name counts. A name that does not decide leaves the
+requirement unverified (Near-miss at best). The value is an inference with
+weak coverage of non-US names, is stored only inside checklist evidence, and
+never reaches the AI judge.
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups
