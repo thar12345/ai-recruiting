@@ -9,10 +9,8 @@ import {
 } from "@provena/application";
 import {
   isSourcingChecklistSpec,
-  sourcingChecklistEvidenceV4Schema,
   sourcingProfileV3Schema,
   sourcingSearchSpecSchema,
-  type SourcingChecklistEvidence,
 } from "@provena/contracts";
 import type { RoleBrainCoverage, RoleBrainSection } from "@provena/domain";
 import { z } from "zod";
@@ -913,22 +911,6 @@ export type SourcingRunResultFixtureEmploymentEntry = Readonly<{
   title: string;
 }>;
 
-/**
- * Stands in for the evaluators of the people-and-company attribute tickets
- * (PRO-309 age and graduation, PRO-310 gender, PRO-311 stage and size), which
- * are not merged when the Sourcing tab UI (PRO-313) is proven in the browser:
- * on `main` every one of those requirements reads unverified, so a row could
- * never show a populated chip. An override replaces the real evaluator's band
- * and evidence for one provider rank before the unchanged
- * `private.persist_sourcing_run_chunk` call. The evidence is parsed with the
- * v4 schema so a contract change fails here loudly. PRO-314 replaces these
- * with real profiles and deletes this type.
- */
-export type SourcingFixtureEvidenceOverride = Readonly<{
-  band: "match" | "near_miss";
-  checklistEvidence: SourcingChecklistEvidence;
-}>;
-
 export type SourcingRunResultFixtureRow = Readonly<{
   currentCompanyName?: string | null;
   currentTitle?: string | null;
@@ -1118,7 +1100,6 @@ export async function settleQueuedSourcingRun(
   roleId: string,
   rows: readonly SourcingRunResultFixtureRow[],
   companyFacts?: ReadonlyMap<number, CompanyFactsView>,
-  evidenceOverrides?: ReadonlyMap<number, SourcingFixtureEvidenceOverride>,
 ): Promise<Readonly<{ netNewCount: number; runId: string }>> {
   return withWorkerClient("provena_e2e_sourcing_run_settle", async (worker) => {
     await worker.query("begin");
@@ -1148,40 +1129,16 @@ export async function settleQueuedSourcingRun(
         if (score === undefined) {
           fail(new Error("Sourcing run fixture scorer dropped a row."));
         }
-        const override = evidenceOverrides?.get(row.providerRank as number);
         return {
           ...row,
-          band: override === undefined ? score.band : override.band,
-          checklistEvidence:
-            override === undefined
-              ? score.checklistEvidence
-              : sourcingChecklistEvidenceV4Schema.parse(
-                  override.checklistEvidence,
-                ),
+          band: score.band,
+          checklistEvidence: score.checklistEvidence,
           matchRank: score.matchRank,
           matchScore: score.matchScore,
           providerRank: row.providerRank as number,
           signalScores: score.signalScores,
         };
       });
-      if (evidenceOverrides !== undefined && evidenceOverrides.size > 0) {
-        // The evaluator ranked the rows by its own bands, so an overridden
-        // band needs the same dense order the reader expects: Match before
-        // Near-miss, then provider order, with Hidden rows unranked.
-        const ranked = scoredRows
-          .filter((row) => row.band !== "hidden")
-          .sort(
-            (left, right) =>
-              Number(left.band === "near_miss") -
-                Number(right.band === "near_miss") ||
-              left.providerRank - right.providerRank,
-          );
-        for (const row of scoredRows) row.matchRank = null;
-        ranked.forEach((row, index) => {
-          row.matchRank = index + 1;
-        });
-      }
-
       let claimToken: string;
       let pageId: string | null = null;
       if (isChecklist) {

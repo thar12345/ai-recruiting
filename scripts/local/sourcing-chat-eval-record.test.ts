@@ -82,7 +82,12 @@ describe("parseRecorderArguments", () => {
       ),
       {
         commit,
-        comparison: { effort: "medium", model: "gpt-6-luna", outPath: out },
+        comparison: {
+          cases: null,
+          effort: "medium",
+          model: "gpt-6-luna",
+          outPath: out,
+        },
         mode: "record",
       },
     );
@@ -110,6 +115,47 @@ describe("parseRecorderArguments", () => {
         (parsed as { message: string }).message,
         /overwrite the fixture/u,
       );
+    }
+  });
+
+  it("takes named cases only together with an output path", () => {
+    const out = path.join(scratchRoot, "subset.json");
+    assert.deepEqual(
+      parseRecorderArguments(
+        [
+          "--confirm-record-sourcing-chat",
+          commit,
+          "--cases",
+          "resolve_ramp,asks_questions",
+          "--out",
+          out,
+        ],
+        scratchRoot,
+      ),
+      {
+        commit,
+        comparison: {
+          cases: ["resolve_ramp", "asks_questions"],
+          effort: null,
+          model: null,
+          outPath: out,
+        },
+        mode: "record",
+      },
+    );
+    for (const bad of [
+      // No output path: a subset must never overwrite the fixture.
+      ["--cases", "resolve_ramp"],
+      // Empty, a repeated id, an empty item.
+      ["--cases", "", "--out", out],
+      ["--cases", "a,a", "--out", out],
+      ["--cases", "a,,b", "--out", out],
+    ]) {
+      const parsed = parseRecorderArguments(
+        ["--confirm-record-sourcing-chat", commit, ...bad],
+        scratchRoot,
+      );
+      assert.equal(parsed.mode, "usage", bad.join(" "));
     }
   });
 
@@ -613,7 +659,12 @@ describe("recordLive: a comparison run", () => {
   const out = path.join(scratchRoot, "luna-medium.json");
   const comparison = {
     commit,
-    comparison: { effort: "low", model: "gpt-6-luna", outPath: out },
+    comparison: {
+      cases: null,
+      effort: "low",
+      model: "gpt-6-luna",
+      outPath: out,
+    },
     mode: "record",
   } as const;
 
@@ -678,6 +729,44 @@ describe("recordLive: a comparison run", () => {
     assert.deepEqual(outcome.report.summary.failuresByCategory, { timeout: 1 });
   });
 
+  it("runs exactly the named cases through the injected providers", async () => {
+    const rig = harness();
+    const outcome = await recordLive(
+      {
+        ...comparison,
+        comparison: { ...comparison.comparison, cases: ["asks_questions"] },
+      },
+      rig.dependencies,
+    );
+    assert.equal(outcome.outcome, "completed");
+    if (outcome.outcome !== "completed") return;
+    assert.deepEqual(
+      outcome.report.results.map((entry) => entry.caseId),
+      ["asks_questions"],
+    );
+    assert.equal(rig.seen.messages.length, 1);
+    assert.equal(rig.fixtureWrites.length, 0);
+  });
+
+  it("aborts before any call, naming an id that is not a live case", async () => {
+    const rig = harness();
+    const outcome = await recordLive(
+      {
+        ...comparison,
+        comparison: {
+          ...comparison.comparison,
+          cases: ["asks_questions", "hostile", "no_such_case"],
+        },
+      },
+      rig.dependencies,
+    );
+    assert.equal(outcome.outcome, "aborted");
+    const message = (outcome as { message: string }).message;
+    assert.match(message, /hostile, no_such_case are not a live case/u);
+    assert.equal(rig.seen.messages.length, 0);
+    assert.equal(rig.scratch.size, 0);
+  });
+
   it("refuses a turn its own model's worst case could not fit under a smaller cap", async () => {
     const rig = harness({ usdCapOverride: 0.04 }, undefined);
     const outcome = await recordLive(comparison, rig.dependencies);
@@ -740,7 +829,8 @@ describe("previewLines", () => {
     assert.match(text, /- resolve_ramp \[legacy; resolve\]/u);
     assert.match(text, /Kept verbatim, never re-recorded \(1\)/u);
     assert.match(text, /- hostile/u);
-    assert.match(text, /40 Crust credits/u);
+    assert.match(text, /120 Crust credits/u);
+    assert.match(text, /--cases <id,id,...> --out/u);
     assert.match(text, /gpt-6-astra 90 USD/u);
     assert.match(text, /--model gpt-6-luna --effort medium --out/u);
   });

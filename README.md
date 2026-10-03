@@ -1563,8 +1563,8 @@ with no Candidacy, the run completes to `evaluating`, and the existing
 `evaluate-sourcing-run-v1` worker (judge prompt v2, chat prompt v12 -- superseded
 by v13 with the same template and an OpenAI-acceptable schema, then by v14, which
 adds one sentence and a non-empty-pool schema, then by v15, which keeps v14's
-template and admits the PRO-308 age, graduation, gender and company stage/size
-contracts the evaluator still reads as unverified -- all `gpt-6-sol`
+template and admits the PRO-308 contracts, then by v16 (PRO-314), which teaches
+them -- all `gpt-6-sol`
 at `medium` effort) resolves each verdict in code into the normal
 Match/Near-miss/Hidden bands. Only a final Match or Near-miss opens a
 Candidacy; a person the judge hides never has one; a person the judge could
@@ -1606,6 +1606,16 @@ gender requirement "Inferred from first name", tunes years-unit allowances,
 and edits a company definition's funding stages and headcount range; the
 results table's Why chips show the estimate or inference each requirement was
 decided on and read "Not known" when it could not be checked (PRO-313).
+
+The chat agent drafts these requirements from plain requests (PRO-314, prompt
+v16): an age with a number, years worked, graduation recency, gender, and a
+company's funding stage or size while the person worked there. "Young" with no
+number is asked about, with under 30 as the default. Replies say that age is
+estimated, that gender is inferred from first names, and that only an age
+ceiling narrows the search pool. The evaluation fixture was re-recorded live on
+v16 (2026-10-03); it now holds forty-four live cases,
+and the recorder accepts `--cases` with `--out` to run named cases to a scratch
+file.
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups

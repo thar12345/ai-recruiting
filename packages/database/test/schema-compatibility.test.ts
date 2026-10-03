@@ -144,10 +144,13 @@ describe("schema compatibility", () => {
     // last round type and date, and the dated funding rounds) that the worker
     // and the zero-cost rescore read by name. An older worker would also write
     // snapshots without those fields, so the head and every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261004000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261004000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261004000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261004000000");
+    //
+    // T7 (PRO-314, 20261004050000) is the teaching chat prompt v16 and carries
+    // the head and the floors one step further.
+    expect(MAX_SCHEMA_REVISION).toBe("20261004050000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261004050000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261004050000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261004050000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

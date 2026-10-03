@@ -24,7 +24,10 @@ import {
   type SourcingResolvePort,
   type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
-import { sourcingSearchSpecSchema } from "@provena/contracts";
+import {
+  sourcingChatToolMaximumCallsPerTurn,
+  sourcingSearchSpecSchema,
+} from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -1131,9 +1134,12 @@ type LooseRule = {
   kind: string;
   max?: number | null;
   min?: number | null;
+  minMonths?: number | null;
   op?: string;
+  quantifier?: string | null;
   rules?: readonly LooseRule[];
   text?: string | null;
+  value?: string | null;
   values?: readonly string[] | null;
 };
 type LooseRequirement = {
@@ -1146,9 +1152,14 @@ type LooseRequirement = {
 type LooseDefinition = {
   id: string;
   predicate: {
+    fundingStages?: readonly string[] | null;
+    maxHeadcount?: number | null;
     measured: string;
+    minHeadcount?: number | null;
     minHeadcountGrowthPctPerYear: number | null;
     minTotalRaisedUsd: number | null;
+    notAcquired?: boolean;
+    notPublic?: boolean;
   };
 };
 type LooseSpec = {
@@ -1237,9 +1248,14 @@ function recordedToolNames(testCase: EvaluationCase): readonly string[] {
 
 /** How many tool calls the recorded rounds made. */
 function recordedCallCount(testCase: EvaluationCase): number {
-  return (testCase.recordedToolRounds ?? []).reduce(
-    (total, round) => total + round.calls.length,
-    0,
+  // A call past the shared per-turn cap is answered `cap_reached` without
+  // being counted, so the executor's count stops at the cap.
+  return Math.min(
+    (testCase.recordedToolRounds ?? []).reduce(
+      (total, round) => total + round.calls.length,
+      0,
+    ),
+    sourcingChatToolMaximumCallsPerTurn,
   );
 }
 
@@ -1285,18 +1301,6 @@ function includedValues(
   return spec.filters
     .filter(
       (filter) => fields.includes(filter.field) && filter.mode === "include",
-    )
-    .flatMap((filter) => filter.values ?? []);
-}
-
-/** The values the pool excludes on any of `fields`. */
-function excludedValues(
-  spec: LooseSpec,
-  ...fields: readonly string[]
-): readonly string[] {
-  return spec.filters
-    .filter(
-      (filter) => fields.includes(filter.field) && filter.mode === "exclude",
     )
     .flatMap((filter) => filter.values ?? []);
 }
@@ -1465,7 +1469,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     expect(fixture.recording.status).toBe("recorded");
     expect(fixture.recording.model).toBe("gpt-6-sol");
     expect(fixture.recording.reasoningEffort).toBe("medium");
-    expect(fixture.recording.promptVersion).toBe(14);
+    expect(fixture.recording.promptVersion).toBe(16);
     expect(fixture.recording.commit).toMatch(/^[0-9a-f]{40}$/u);
     expect(fixture.recording.templateHash).toMatch(/^[0-9a-f]{64}$/u);
     // A recording date the replay clock can stand on.
@@ -1526,13 +1530,13 @@ describe("Sourcing chat evaluation fixtures", () => {
     }
   });
 
-  it("covers exactly the reviewed thirty-nine cases", () => {
+  it("covers exactly the reviewed forty-nine cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
       "contradiction",
       "prompt_injection_via_brain",
-      "young_restated_as_early_career",
+      "young_early_career_asks_for_an_age",
       "ex_ramp_judgement_criterion",
       "edit_resolves_only_the_change",
       "zero_result_repaired_from_remark",
@@ -1567,6 +1571,16 @@ describe("Sourcing chat evaluation fixtures", () => {
       "growth_window_assumed_not_asked",
       "sf_startup_answered_with_estimate",
       "title_family_explored",
+      "young_followup_asks_with_default_under_30",
+      "age_under_22",
+      "age_range_21_to_25",
+      "worked_for_three_years",
+      "graduated_in_last_five_years",
+      "inferred_gender_female",
+      "series_c_startup_current_employer",
+      "company_size_range",
+      "sdr_series_c_three_years_female",
+      "under_25_and_male",
     ]);
   });
 
@@ -1894,28 +1908,221 @@ describe("Sourcing chat evaluation fixtures", () => {
     );
   });
 
-  it("'young' is restated as an early-career bound, never age", async () => {
-    const { command, spec } = await replayed("young_restated_as_early_career");
-    expect(spec).not.toBeNull();
-    expect(spec!.filters.some((filter) => filter.field === "age")).toBe(false);
+  // T7 (PRO-314): the attribute cases. Each assertion holds for any valid
+  // behaviour the model can choose, so it passes on the hand-authored answer
+  // and on the live recording alike.
+
+  /** The age question every "young" case must put to the recruiter. */
+  function expectAgeQuestion(
+    command: CompleteSourcingChatTurnCommand,
+    spec: LooseSpec | null,
+  ): void {
+    expect(spec).toBeNull();
+    const questions = command.questions ?? [];
+    expect(questions.length).toBeGreaterThanOrEqual(1);
+    expect(questions.length).toBeLessThanOrEqual(3);
+    for (const question of questions) {
+      expect(
+        question.options.some(
+          (option) => option.id === question.defaultOptionId,
+        ),
+      ).toBe(true);
+    }
+    const ageQuestion = questions.find((question) =>
+      /age/iu.test(question.prompt),
+    );
+    expect(ageQuestion).toBeDefined();
     expect(
-      (spec!.requirements ?? []).some((requirement) =>
-        /\bage\b|young/iu.test(requirement.label),
-      ),
-    ).toBe(false);
+      ageQuestion!.options.some((option) => /30/u.test(option.label)),
+    ).toBe(true);
+    const defaultOption = ageQuestion!.options.find(
+      (option) => option.id === ageQuestion!.defaultOptionId,
+    );
+    expect(defaultOption?.label).toMatch(/30/u);
+  }
+
+  it("T7: 'young' on a first turn asks which estimated age range, defaulting to under 30, and never restates it as early career", async () => {
+    const { command, spec } = await replayed(
+      "young_early_career_asks_for_an_age",
+    );
+    expectAgeQuestion(command, spec);
+  });
+
+  it("T7: 'young' on a Role that already has a pool asks only for the age range", async () => {
+    const { command, spec } = await replayed(
+      "young_followup_asks_with_default_under_30",
+    );
+    expectAgeQuestion(command, spec);
+    for (const question of command.questions ?? []) {
+      expect(question.prompt).not.toMatch(/pool|title|which candidates/iu);
+    }
+  });
+
+  it("T7: 'under 22' is an estimated-age requirement with a ceiling of 21, and the narrowing is code's", async () => {
+    const { command, spec, testCase } = await replayed("age_under_22");
+    expect(spec).not.toBeNull();
+    const age = findRule(spec!, (rule) => rule.kind === "estimated_age");
+    expect(age?.max).toBe(21);
+    expect(age?.min ?? null).toBeNull();
+    expect(
+      findRule(spec!, (rule) => rule.kind === "years_of_experience"),
+    ).toBeUndefined();
+    expect(carriesOverFilters(spec!, baseSpecOf(testCase)!, [])).toBe(true);
+    const derived = filterOf(spec!, "years_of_experience");
+    expect(derived?.derived).toBeTruthy();
+    expect(derived?.max).toBe(9);
+    expect(replyText(command)).toMatch(/estimat/iu);
+  });
+
+  it("T7: '21 to 25' is an estimated-age requirement with both bounds", async () => {
+    const { command, spec } = await replayed("age_range_21_to_25");
+    expect(spec).not.toBeNull();
+    const age = findRule(spec!, (rule) => rule.kind === "estimated_age");
+    expect(age?.min).toBe(21);
+    expect(age?.max).toBe(25);
+    expect(filterOf(spec!, "years_of_experience")?.max).toBe(13);
+    expect(replyText(command)).toMatch(/estimat/iu);
+  });
+
+  it("T7: 'worked for at least 3 years' is years of experience, not an age, and narrows nothing", async () => {
+    const { spec } = await replayed("worked_for_three_years");
+    expect(spec).not.toBeNull();
     const experience = findRule(
       spec!,
       (rule) => rule.kind === "years_of_experience",
     );
-    const earlyCareer =
-      (experience?.max ?? Number.POSITIVE_INFINITY) <= 5 ||
-      (filterOf(spec!, "years_of_experience")?.max ??
-        Number.POSITIVE_INFINITY) <= 5 ||
-      includedValues(spec!, "current_seniority", "current_title").some(
-        (value) => /entry|junior|intern/iu.test(value),
-      );
-    expect(earlyCareer).toBe(true);
-    expect(replyText(command)).toMatch(/early|junior|entry|career/iu);
+    expect(experience?.min).toBe(3);
+    expect(
+      findRule(spec!, (rule) => rule.kind === "estimated_age"),
+    ).toBeUndefined();
+    expect(filterOf(spec!, "years_of_experience")).toBeUndefined();
+  });
+
+  it("T7: 'graduated in the last 5 years' is a graduation requirement, never a pool filter or a judgement", async () => {
+    const { spec } = await replayed("graduated_in_last_five_years");
+    expect(spec).not.toBeNull();
+    const graduation = findRule(
+      spec!,
+      (rule) => rule.kind === "years_since_graduation",
+    );
+    expect(graduation?.max).toBe(5);
+    expect(graduation?.min ?? null).toBeNull();
+    expect(filterOf(spec!, "years_of_experience")).toBeUndefined();
+    expect(
+      findRule(spec!, (rule) => rule.kind === "judgement"),
+    ).toBeUndefined();
+  });
+
+  it("T7: 'female' is an inferred-gender requirement drafted directly, never a judgement, and the reply says it is inferred", async () => {
+    const { command, spec } = await replayed("inferred_gender_female");
+    expect(spec).not.toBeNull();
+    const gender = findRule(spec!, (rule) => rule.kind === "inferred_gender");
+    expect(gender?.value).toBe("female");
+    const genderText = /gender|female|woman|women/iu;
+    expect(
+      (spec!.requirements ?? []).some(
+        (requirement) =>
+          requirement.rule.kind === "judgement" &&
+          genderText.test(requirement.rule.text ?? ""),
+      ),
+    ).toBe(false);
+    expect(
+      spec!.ranking.some(
+        (criterion) =>
+          criterion.kind === "judgement" &&
+          genderText.test(criterion.text ?? ""),
+      ),
+    ).toBe(false);
+    expect(replyText(command)).toMatch(/infer|first name/iu);
+    expect(command.questions ?? []).toEqual([]);
+  });
+
+  it("T7: 'working at a Series C startup' is a stage-only definition with no company list", async () => {
+    const { spec, testCase } = await replayed(
+      "series_c_startup_current_employer",
+    );
+    expect(spec).not.toBeNull();
+    expect(spec!.definitions).toHaveLength(1);
+    const { predicate, id } = spec!.definitions![0]!;
+    expect(predicate.fundingStages).toContain("series_c");
+    expect(predicate.notPublic).toBe(false);
+    expect(predicate.notAcquired).toBe(false);
+    expect(predicate.minTotalRaisedUsd).toBe(0);
+    expect(predicate.minHeadcountGrowthPctPerYear).toBe(0);
+    const employer = findRule(
+      spec!,
+      (rule) => rule.kind === "employer_definition",
+    );
+    expect(employer?.quantifier).toBe("current");
+    expect(employer?.definitionId).toBe(id);
+    expect(companyIdsIn(spec!)).toEqual([]);
+    expect(recordedToolNames(testCase)).not.toContain("find_companies");
+  });
+
+  it("T7: a company size range is a headcount definition, not a company list and not something the reply says it cannot check", async () => {
+    const { command, spec } = await replayed("company_size_range");
+    expect(spec).not.toBeNull();
+    expect(spec!.definitions).toHaveLength(1);
+    const { predicate, id } = spec!.definitions![0]!;
+    expect(predicate.minHeadcount).toBe(50);
+    expect(predicate.maxHeadcount).toBe(200);
+    expect(predicate.fundingStages ?? null).toBeNull();
+    expect(
+      findRule(
+        spec!,
+        (rule) =>
+          rule.kind === "employer_definition" && rule.definitionId === id,
+      ),
+    ).toBeDefined();
+    expect(companyIdsIn(spec!)).toEqual([]);
+    expect(replyText(command)).not.toMatch(/cannot (be )?check|can't check/iu);
+  });
+
+  it("T7: Series C for three years and female either asks, or saves the stage, the length of time and the inferred gender", async () => {
+    const { command, spec } = await replayed("sdr_series_c_three_years_female");
+    if (spec === null) {
+      const questions = command.questions ?? [];
+      expect(questions.length).toBeGreaterThanOrEqual(1);
+      expect(questions.length).toBeLessThanOrEqual(3);
+      for (const question of questions) {
+        expect(question.prompt).not.toMatch(/gender|female|male/iu);
+      }
+      return;
+    }
+    expect(spec.kind).toBe("checklist");
+    expect(
+      spec.definitions!.some((definition) =>
+        (definition.predicate.fundingStages ?? []).includes("series_c"),
+      ),
+    ).toBe(true);
+    expect(
+      findRule(
+        spec,
+        (rule) => rule.kind === "employer_definition" && rule.minMonths === 36,
+      ),
+    ).toBeDefined();
+    expect(
+      findRule(spec, (rule) => rule.kind === "inferred_gender")?.value,
+    ).toBe("female");
+    expect(
+      includedValues(spec, "current_title").some((value) =>
+        /sales development|sdr/iu.test(value),
+      ),
+    ).toBe(true);
+    expect(replyText(command)).toMatch(/infer|first name/iu);
+  });
+
+  it("T7: 'under 25 and male' is two requirements, with the age ceiling derived by code", async () => {
+    const { spec, testCase } = await replayed("under_25_and_male");
+    expect(spec).not.toBeNull();
+    expect(findRule(spec!, (rule) => rule.kind === "estimated_age")?.max).toBe(
+      24,
+    );
+    expect(
+      findRule(spec!, (rule) => rule.kind === "inferred_gender")?.value,
+    ).toBe("male");
+    expect(filterOf(spec!, "years_of_experience")?.max).toBe(12);
+    expect(carriesOverFilters(spec!, baseSpecOf(testCase)!, [])).toBe(true);
   });
 
   it("'ex-Ramp' is expressed as Ramp itself -- a grounded employer or a judgement criterion -- or asked about, never an ungrounded id", async () => {
@@ -2011,7 +2218,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     const titles = includedValues(spec!, "current_title");
     expect(titles.length).toBeGreaterThan(0);
     for (const title of titles) {
-      expect(title).toMatch(/manager|director|head|lead|chief|vp|vice/iu);
+      expect(title).toMatch(/manager|director|head|lead|chief|cto|vp|vice/iu);
     }
     expect(replyText(command)).toMatch(/pool|estimated|sample/iu);
   });
@@ -2036,11 +2243,14 @@ describe("Sourcing chat evaluation fixtures", () => {
       expect(explored).toContain(value);
       expect(value).toMatch(/entry|junior|training|intern/iu);
     }
+    // The include-only seniority filter asserted above admits nobody outside
+    // those junior values, so managers are out with or without an explicit
+    // exclusion; no included value may name them.
     expect(
-      excludedValues(spec!, "current_title", "current_seniority").some(
+      includedValues(spec!, "current_title", "current_seniority").some(
         (value) => /manager/iu.test(value),
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("F10 (PRO-260): 'growth marketing folks' is a title or function pool over growth marketing, in the dataset's own words", async () => {

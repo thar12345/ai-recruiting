@@ -1,6 +1,5 @@
 import { expect, type Page } from "@playwright/test";
 import type { CompanyFactsView } from "@provena/application";
-import type { SourcingChecklistEvidence } from "@provena/contracts";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -13,7 +12,6 @@ import {
   settleQueuedSourcingRun,
   settleSourcingRescore,
   settleSourcingRunEvaluation,
-  type SourcingFixtureEvidenceOverride,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 import type { SourcingEvaluationOptions } from "./sourcing-worker-bridge";
@@ -1447,12 +1445,10 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
 
 /**
  * PRO-313 (T6). Age, graduation, gender and stage requirements on one Role, and
- * a "Series C company" definition naming a stage and a headcount range. The
- * evaluators for these kinds are separate tickets (PRO-309, PRO-310,
- * PRO-311), so cases that need a populated chip stand in evidence through
- * `attributeEvidenceOverrides`; the cases that exercise the real evaluator use
- * `yearsRescoreSpec` and `ageUnknownSpec`, which hold before and after those
- * tickets merge.
+ * a "Series C company" definition naming a stage and a headcount range. Every
+ * case runs the real evaluators over fixture profiles and company facts
+ * (PRO-314 removed the injected evidence), so a chip is populated only when the
+ * persisted profile and the cached company facts produce it.
  */
 const attributeFilters = Object.freeze([
   Object.freeze({
@@ -1542,165 +1538,164 @@ const attributesSpec = Object.freeze({
   }),
 });
 
-const emptyEvidenceDetail = Object.freeze({
-  ageBasis: null,
-  companyHeadcount: null,
-  companyStage: null,
-  definitionId: null,
-  employer: null,
-  estimatedAge: null,
-  graduationYear: null,
-  growthMeasured: null,
-  growthPctPerYear: null,
-  inferredGender: null,
-  months: null,
-  promotions: null,
-  stageMeasured: null,
-  truncated: null,
-  years: null,
+const thisYear = new Date().getUTCFullYear();
+
+function yearDate(year: number): Readonly<{
+  precision: "year";
+  value: string;
+}> {
+  return { precision: "year", value: String(year) };
+}
+
+// Company ids no other case in this file uses. 990001 held Series C before the
+// stint began, so its stage reads "while there"; 990002 has no dated stage
+// event, so today's stage decides; 990003 has the same gap and a past stint,
+// which cannot be read; 990004 has dated rounds but no headcount history.
+const seriesCWhileThereCompanyId = 990_001;
+const seriesCTodayCompanyId = 990_002;
+const seriesCUnreadableCompanyId = 990_003;
+const seriesCStageOnlyCompanyId = 990_004;
+
+function companyFacts(
+  providerCompanyId: number,
+  facts: Pick<
+    CompanyFactsView,
+    | "fundingRounds"
+    | "headcountTotal"
+    | "history"
+    | "historyStatus"
+    | "lastFundraiseOn"
+    | "lastRoundType"
+  >,
+): CompanyFactsView {
+  return Object.freeze({
+    acquisitionStatus: null,
+    growthPctTwelveMonthToday: null,
+    ipoOn: null,
+    providerCompanyId,
+    snapshotObservedAt: new Date().toISOString(),
+    totalInvestmentUsd: null,
+    yearFounded: null,
+    ...facts,
+  });
+}
+
+const seriesCRound = Object.freeze({
+  amountUsd: null,
+  announcedOn: monthsAgo(72).value,
+  roundType: "series_c",
 });
 
-function attributeEvidence(
-  requirements: ReadonlyArray<
-    Readonly<{
-      detail: Partial<
-        SourcingChecklistEvidence["requirements"][number]["evidence"]
-      >;
-      id: string;
-      status: "near" | "pass";
-    }>
-  >,
-): SourcingChecklistEvidence {
+function attributeCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
+  return new Map([
+    [
+      seriesCWhileThereCompanyId,
+      companyFacts(seriesCWhileThereCompanyId, {
+        fundingRounds: [seriesCRound],
+        headcountTotal: 400,
+        history: [{ headcount: 120, observedOn: monthsAgo(36).value }],
+        historyStatus: "complete",
+        lastFundraiseOn: monthsAgo(2).value,
+        lastRoundType: "series_e",
+      }),
+    ],
+    [
+      seriesCTodayCompanyId,
+      companyFacts(seriesCTodayCompanyId, {
+        fundingRounds: [],
+        headcountTotal: 120,
+        history: [],
+        historyStatus: "none",
+        lastFundraiseOn: null,
+        lastRoundType: "series_c",
+      }),
+    ],
+  ]);
+}
+
+function attributeRow(
+  fullName: string,
+  providerRank: number,
+  profile: Pick<SourcingRunResultFixtureRow, "employment" | "schools">,
+): SourcingRunResultFixtureRow {
+  return Object.freeze({
+    currentCompanyName: profile.employment?.current?.[0]?.employerName ?? null,
+    currentTitle: "Account Executive",
+    fullName,
+    linkedinUrl: `https://www.linkedin.com/in/${fullName.toLowerCase().replace(" ", "-")}`,
+    profileSchemaVersion: 3,
+    providerRank,
+    ...profile,
+  });
+}
+
+function bachelor(
+  degree: string,
+  startYear: number,
+  endYear: number,
+): NonNullable<SourcingRunResultFixtureRow["schools"]>[number] {
   return {
-    closeness: 1,
-    judgement: { state: "none" },
-    requirements: requirements.map((requirement) => ({
-      closeness: requirement.status === "pass" ? 1 : 0.75,
-      evidence: { ...emptyEvidenceDetail, ...requirement.detail },
-      id: requirement.id,
-      judgement: null,
-      status: requirement.status,
-    })),
-    schemaVersion: 4,
+    degree,
+    name: "State University",
+    startDate: yearDate(startYear),
+    endDate: yearDate(endYear),
   };
 }
 
-const thisYear = new Date().getUTCFullYear();
-
-const attributeRows: readonly SourcingRunResultFixtureRow[] = Object.freeze(
-  [
-    ["Ava Attribute", 1],
-    ["Sam Student", 2],
-    ["Nora Nearmiss", 3],
-  ].map(([fullName, providerRank]) =>
-    Object.freeze({
-      currentCompanyName: "Ramp",
-      currentTitle: "Account Executive",
-      fullName: fullName as string,
-      linkedinUrl: `https://www.linkedin.com/in/${(fullName as string).toLowerCase().replace(" ", "-")}`,
-      providerRank: providerRank as number,
-    }),
-  ),
-);
-
-const attributeEvidenceOverrides: ReadonlyMap<
-  number,
-  SourcingFixtureEvidenceOverride
-> = new Map([
-  [
-    1,
-    {
-      band: "match" as const,
-      checklistEvidence: attributeEvidence([
+// "Ava" and "Sarah" and "Nora" are decided female by the real first-name
+// table; the age and graduation figures come from the degree dates.
+const attributeRows: readonly SourcingRunResultFixtureRow[] = Object.freeze([
+  // Age 24 from the degree start; Series C while at Cedar, 120 people then.
+  attributeRow("Ava Attribute", 1, {
+    schools: [bachelor("Bachelor of Science", thisYear - 6, thisYear - 2)],
+    employment: {
+      current: [
         {
-          id: "age-under-25",
-          status: "pass",
-          detail: { ageBasis: "degree_end", estimatedAge: 24 },
+          employerName: "Ramp",
+          title: "Account Executive",
+          startDate: monthsAgo(12),
         },
+      ],
+      past: [
         {
-          id: "graduated-recently",
-          status: "pass",
-          detail: { graduationYear: thisYear - 2 },
+          companyId: seriesCWhileThereCompanyId,
+          employerName: "Cedar",
+          title: "Account Executive",
+          startDate: monthsAgo(60),
+          endDate: monthsAgo(13),
         },
-        {
-          id: "woman",
-          status: "pass",
-          detail: { inferredGender: "female" },
-        },
-        {
-          id: "series-c-employer",
-          status: "pass",
-          detail: {
-            companyHeadcount: 120,
-            companyStage: "series_c",
-            definitionId: "series-c-company",
-            stageMeasured: "while_there",
-          },
-        },
-      ]),
+      ],
     },
-  ],
-  [
-    2,
-    {
-      band: "match" as const,
-      checklistEvidence: attributeEvidence([
+  }),
+  // Still studying: age 20, graduation counted as 0; today's stage decides.
+  attributeRow("Sarah Student", 2, {
+    schools: [bachelor("Bachelor of Arts", thisYear - 2, thisYear + 2)],
+    employment: {
+      current: [
         {
-          id: "age-under-25",
-          status: "pass",
-          detail: { ageBasis: "degree_start", estimatedAge: 20 },
+          companyId: seriesCTodayCompanyId,
+          employerName: "Birch",
+          title: "Account Executive",
+          startDate: monthsAgo(40),
         },
-        {
-          id: "graduated-recently",
-          status: "pass",
-          detail: { graduationYear: thisYear + 2 },
-        },
-        {
-          id: "woman",
-          status: "pass",
-          detail: { inferredGender: "female" },
-        },
-        {
-          id: "series-c-employer",
-          status: "pass",
-          detail: { definitionId: "series-c-company" },
-        },
-      ]),
+      ],
     },
-  ],
-  [
-    3,
-    {
-      band: "near_miss" as const,
-      checklistEvidence: attributeEvidence([
+  }),
+  // The degree gives 25; a job ten years ago raises the estimate to 26 and the
+  // basis to the first job.
+  attributeRow("Nora Nearmiss", 3, {
+    schools: [bachelor("Bachelor of Science", thisYear - 7, thisYear - 3)],
+    employment: {
+      current: [
         {
-          id: "age-under-25",
-          status: "near",
-          detail: { ageBasis: "first_job", estimatedAge: 27 },
+          companyId: seriesCTodayCompanyId,
+          employerName: "Birch",
+          title: "Account Executive",
+          startDate: monthsAgo(120),
         },
-        {
-          id: "graduated-recently",
-          status: "pass",
-          detail: { graduationYear: thisYear - 3 },
-        },
-        {
-          id: "woman",
-          status: "pass",
-          detail: { inferredGender: "female" },
-        },
-        {
-          id: "series-c-employer",
-          status: "pass",
-          detail: {
-            companyHeadcount: 120,
-            companyStage: "series_c",
-            definitionId: "series-c-company",
-            stageMeasured: "today",
-          },
-        },
-      ]),
+      ],
     },
-  ],
+  }),
 ]);
 
 async function seedAttributesRole(
@@ -1729,8 +1724,7 @@ async function settleAttributeRun(
   await settleQueuedSourcingRun(
     fixture.roleId,
     attributeRows,
-    undefined,
-    attributeEvidenceOverrides,
+    attributeCompanyFacts(),
   );
   await page.reload();
 }
@@ -1825,6 +1819,108 @@ const ageUnknownRow: SourcingRunResultFixtureRow = Object.freeze({
   linkedinUrl: "https://www.linkedin.com/in/una-undated",
   providerRank: 1,
 });
+
+const ageRescoreRows: readonly SourcingRunResultFixtureRow[] = Object.freeze([
+  // Age 24 from the degree start: a Match at the ceiling of 25.
+  attributeRow("Mary Match", 1, {
+    schools: [bachelor("Bachelor of Science", thisYear - 6, thisYear - 2)],
+  }),
+  // Age 27 is two years over the ceiling, which is the whole default
+  // tolerance, so closeness is 0 and the row is Hidden until it is widened.
+  attributeRow("Olivia Older", 2, {
+    schools: [bachelor("Bachelor of Science", thisYear - 9, thisYear - 5)],
+  }),
+]);
+
+const stageSizeSpec = Object.freeze({
+  ...attributesSpec,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "series-c-employer",
+      label: "Worked at a Series C company",
+      rule: Object.freeze({
+        kind: "employer_definition" as const,
+        quantifier: "any" as const,
+        definitionId: "series-c-company",
+        minMonths: null,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+});
+
+function stageSizeCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
+  return new Map([
+    ...attributeCompanyFacts(),
+    // Neither a dated stage event nor a headcount history, and a Series E
+    // dated after the stint ended: the stage at the time cannot be read.
+    [
+      seriesCUnreadableCompanyId,
+      companyFacts(seriesCUnreadableCompanyId, {
+        fundingRounds: [],
+        headcountTotal: 120,
+        history: [],
+        historyStatus: "none",
+        lastFundraiseOn: monthsAgo(2).value,
+        lastRoundType: "series_e",
+      }),
+    ],
+    // A dated Series C before the stint, and no headcount history.
+    [
+      seriesCStageOnlyCompanyId,
+      companyFacts(seriesCStageOnlyCompanyId, {
+        fundingRounds: [seriesCRound],
+        headcountTotal: 120,
+        history: [],
+        historyStatus: "complete",
+        lastFundraiseOn: null,
+        lastRoundType: null,
+      }),
+    ],
+  ]);
+}
+
+const stageSizeRows: readonly SourcingRunResultFixtureRow[] = Object.freeze([
+  attributeRow("Tess Today", 1, {
+    employment: {
+      current: [
+        {
+          companyId: seriesCTodayCompanyId,
+          employerName: "Birch",
+          title: "Account Executive",
+          startDate: monthsAgo(24),
+        },
+      ],
+    },
+  }),
+  attributeRow("Paula Past", 2, {
+    employment: {
+      past: [
+        {
+          companyId: seriesCUnreadableCompanyId,
+          employerName: "Dune",
+          title: "Account Executive",
+          startDate: monthsAgo(60),
+          endDate: monthsAgo(13),
+        },
+      ],
+    },
+  }),
+  attributeRow("Mia Mixed", 3, {
+    employment: {
+      past: [
+        {
+          companyId: seriesCStageOnlyCompanyId,
+          employerName: "Elm",
+          title: "Account Executive",
+          startDate: monthsAgo(60),
+          endDate: monthsAgo(13),
+        },
+      ],
+    },
+  }),
+]);
 
 async function seedAndApprove(
   page: Page,
@@ -2123,14 +2219,109 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
       "Series C while there · 120 people while there",
     );
 
-    const student = page.getByRole("row").filter({ hasText: "Sam Student" });
+    const student = page.getByRole("row").filter({ hasText: "Sarah Student" });
     await expect(student).toContainText(`Graduates ${String(thisYear + 2)}`);
 
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
     const near = page.getByRole("row").filter({ hasText: "Nora Nearmiss" });
     await expect(near).toContainText("Under 25 · Near");
-    await expect(near).toContainText("about 27 · from first job");
+    await expect(near).toContainText("about 26 · from first job");
     await expect(near).toContainText("Series C today · 120 people today");
+  });
+
+  test("raising an age tolerance moves a person from Hidden to Near-miss at zero cost", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, ageUnknownSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, ageRescoreRows);
+    await page.reload();
+
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+    await expect(page.getByText(/Near misses \(1\)/u)).toHaveCount(0);
+
+    const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
+    // 2 -> 4 years of tolerance above the ceiling.
+    await row.getByRole("button", { name: "Increase" }).click();
+    await row.getByRole("button", { name: "Increase" }).click();
+    await saveAllowance(page, "Under 25");
+    await expect(
+      page.getByText("Version 2 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const settled = await settleSourcingRescore(fixture.roleId);
+    expect(settled.matchCount).toBe(1);
+    expect(settled.nearMissCount).toBe(1);
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Re-checked 2 people: 1 still match, 1 near-misses · 0 credits",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await page.getByRole("tab", { name: "Near misses (1)" }).click();
+    const older = page.getByRole("row").filter({ hasText: "Olivia Older" });
+    await expect(older).toContainText("Under 25 · Near");
+    await expect(older).toContainText("about 27 · from degree dates");
+  });
+
+  test("a current stint with no round history reads today and a past stint whose stage cannot be read reads Not known", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, stageSizeSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(
+      fixture.roleId,
+      stageSizeRows,
+      stageSizeCompanyFacts(),
+    );
+    await page.reload();
+
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    const today = page.getByRole("row").filter({ hasText: "Tess Today" });
+    await expect(today).toContainText("Series C today · 120 people today");
+
+    await page.getByRole("tab", { name: "Near misses (1)" }).click();
+    const past = page.getByRole("row").filter({ hasText: "Paula Past" });
+    await expect(past).toContainText(
+      "Worked at a Series C company · Not known",
+    );
+    for (const absent of [
+      "Series E",
+      "Series C today",
+      "Series C while there",
+      "people",
+    ]) {
+      await expect(past).not.toContainText(absent);
+    }
+  });
+
+  test("a stage read while there and a size known only today show the stage alone", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, stageSizeSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(
+      fixture.roleId,
+      stageSizeRows,
+      stageSizeCompanyFacts(),
+    );
+    await page.reload();
+
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    const mixed = page.getByRole("row").filter({ hasText: "Mia Mixed" });
+    await expect(mixed).toContainText("Worked at a Series C company · Met");
+    await expect(mixed).toContainText("Series C while there");
+    await expect(mixed).not.toContainText("people");
   });
 });
 
