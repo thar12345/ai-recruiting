@@ -679,7 +679,7 @@ describe("deriveSafeNarrowing -- the age ceiling arithmetic", () => {
           ]),
         );
         const ceiling = experienceFilterOf(derived)?.max;
-        if (ceiling === undefined) continue;
+        if (ceiling === undefined || ceiling === null) continue;
         for (let age = 16; age <= 110; age += 1) {
           if (ceilingCloseness(age, max, allowance) <= 0) continue;
           // The largest span the age invariant allows: S < A - 15.
