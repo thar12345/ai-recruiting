@@ -47,7 +47,11 @@ describe("createCrustCompanySearchByIds", () => {
     expect(anrok).toMatchObject({
       acquisitionStatus: null,
       growthPctTwelveMonthToday: 42.5,
+      headcountTotal: 180,
       ipoOn: null,
+      lastFundraiseOn: "2024-06-01",
+      lastRoundType: "series_c",
+      name: "Synthetic Anrok",
       providerCompanyId: 900101,
       totalInvestmentUsd: 90_000_000,
       yearFounded: 2019,
@@ -57,6 +61,72 @@ describe("createCrustCompanySearchByIds", () => {
     );
     expect(daloopa?.ipoOn).toBeNull();
     expect(daloopa?.yearFounded).toBe(2018);
+  });
+
+  async function observeFunding(
+    funding: Record<string, unknown>,
+    headcount: Record<string, unknown>,
+    basicInfo: Record<string, unknown>,
+  ) {
+    const fetchApi = vi.fn().mockResolvedValue(
+      json({
+        companies: [
+          {
+            basic_info: basicInfo,
+            crustdata_company_id: 900101,
+            funding,
+            headcount,
+          },
+        ],
+      }),
+    );
+    const port = createCrustCompanySearchByIds({
+      apiKey: "test-key",
+      fetchApi,
+    });
+    const result = await port.searchByIds([900101], context());
+    return result.results[0];
+  }
+
+  it("normalises a display-form round type to its token", async () => {
+    const row = await observeFunding(
+      { last_round_type: "Series C" },
+      { total: 10 },
+      { name: "Name" },
+    );
+    expect(row?.lastRoundType).toBe("series_c");
+  });
+
+  it("cleans a name and bounds it to 500 code points", async () => {
+    const dirty = await observeFunding(
+      {},
+      {},
+      { name: "  Acme\u0000\n Corp  " },
+    );
+    expect(dirty?.name).toBe("Acme Corp");
+    const blank = await observeFunding({}, {}, { name: "   " });
+    expect(blank?.name).toBeNull();
+    const long = await observeFunding({}, {}, { name: "x".repeat(600) });
+    expect(long?.name).toHaveLength(500);
+    const notText = await observeFunding({}, {}, { name: 42 });
+    expect(notText?.name).toBeNull();
+  });
+
+  it("nulls a malformed headcount or date without dropping the row", async () => {
+    const row = await observeFunding(
+      { last_fundraise_date: "last spring", last_round_type: 7 },
+      { total: -4 },
+      { name: "Acme" },
+    );
+    expect(row).toMatchObject({
+      headcountTotal: null,
+      lastFundraiseOn: null,
+      lastRoundType: null,
+      name: "Acme",
+      providerCompanyId: 900101,
+    });
+    const fractional = await observeFunding({}, { total: 12.5 }, {});
+    expect(fractional?.headcountTotal).toBeNull();
   });
 
   it("refuses a batch larger than the pinned maximum without calling the provider", async () => {
