@@ -9,9 +9,11 @@
 //   least 100 recorded births and at least 9 in 10 of them are one sex.
 // Limits: US births only. Coverage of names from other countries is weak, and the
 //   recorded value is sex on a card application, not a person's gender.
-export const firstNameGenderData = Object.freeze({
+// Plain literals on purpose: a bundler can prove them side-effect free and drop
+// the table from any bundle that does not use it.
+export const firstNameGenderData = {
   marker: "provena:first-name-gender-data:v1",
-  source: Object.freeze({
+  source: {
     url: "https://www.ssa.gov/oact/babynames/names.zip",
     firstYear: 1940,
     lastYear: 2010,
@@ -21,7 +23,7 @@ export const firstNameGenderData = Object.freeze({
     inputSha256: null as string | null,
     femaleCount: 0,
     maleCount: 0,
-  }),
+  },
   female: "provena:first-name-gender-data:v1",
   male: "provena:first-name-gender-data:v1",
-});
+};

@@ -16,7 +16,7 @@ const maximumNameLength = 300;
 
 /** Titles that precede a given name. `don`, `dona`, `sir`, `dame`, `major` and
  * `sri` are left out on purpose: they are also given names. */
-export const firstNameGenderTitles: readonly string[] = Object.freeze([
+export const firstNameGenderTitles: readonly string[] = [
   "dr",
   "mr",
   "mrs",
@@ -44,12 +44,10 @@ export const firstNameGenderTitles: readonly string[] = Object.freeze([
   "herr",
   "frau",
   "sheikh",
-]);
-
-const titleSet: ReadonlySet<string> = new Set(firstNameGenderTitles);
+];
 
 /** Letters that Unicode decomposition leaves whole. */
-const undecomposedLetters: Readonly<Record<string, string>> = Object.freeze({
+const undecomposedLetters: Readonly<Record<string, string>> = {
   ß: "ss",
   æ: "ae",
   œ: "oe",
@@ -59,7 +57,7 @@ const undecomposedLetters: Readonly<Record<string, string>> = Object.freeze({
   ł: "l",
   þ: "th",
   ı: "i",
-});
+};
 
 function fold(name: string): string {
   return name
@@ -99,6 +97,7 @@ export function createFirstNameGenderInference(
   table: FirstNameGenderTable,
 ): FirstNameGenderInference {
   let sets: Readonly<{
+    titles: ReadonlySet<string>;
     female: ReadonlySet<string>;
     male: ReadonlySet<string>;
   }> | null = null;
@@ -106,6 +105,7 @@ export function createFirstNameGenderInference(
   // A cache of a constant: the answer for a given name never depends on it.
   function load() {
     sets ??= {
+      titles: new Set(firstNameGenderTitles),
       female: readSet(table.female, table.marker, "female"),
       male: readSet(table.male, table.marker, "male"),
     };
@@ -127,6 +127,7 @@ export function createFirstNameGenderInference(
     if (typeof name !== "string" || name.length > maximumNameLength) {
       return null;
     }
+    const { titles } = load();
     const tokens = fold(name)
       .split(/\s+/u)
       .filter((token) => token !== "");
@@ -143,7 +144,7 @@ export function createFirstNameGenderInference(
         skippedPrefix = true;
         continue;
       }
-      if (titleSet.has(stripped.replace(/[.'-]/g, ""))) {
+      if (titles.has(stripped.replace(/[.'-]/g, ""))) {
         skippedPrefix = true;
         continue;
       }
@@ -187,7 +188,14 @@ export function createFirstNameGenderInference(
   };
 }
 
+// Built on first use, with no top-level call or Object.freeze in this module or
+// the data module: Turbopack then proves the table unused and drops it from web
+// client chunks, which the provider-free build checks.
+let bound: FirstNameGenderInference | null = null;
+
 /** Accepts a bare first name or a whole display name; only the first usable
  * token is read. Returns null whenever the name does not decide. */
-export const inferGenderFromFirstName: FirstNameGenderInference =
-  createFirstNameGenderInference(firstNameGenderData);
+export const inferGenderFromFirstName: FirstNameGenderInference = (name) => {
+  bound ??= createFirstNameGenderInference(firstNameGenderData);
+  return bound(name);
+};

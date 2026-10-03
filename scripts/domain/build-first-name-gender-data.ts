@@ -193,9 +193,11 @@ export async function renderDataModule(
 //   least ${String(firstNameGenderBuild.minimumOccurrences)} recorded births and at least 9 in 10 of them are one sex.
 // Limits: US births only. Coverage of names from other countries is weak, and the
 //   recorded value is sex on a card application, not a person's gender.
-export const firstNameGenderData = Object.freeze({
+// Plain literals on purpose: a bundler can prove them side-effect free and drop
+// the table from any bundle that does not use it.
+export const firstNameGenderData = {
   marker: ${JSON.stringify(firstNameGenderBuild.marker)},
-  source: Object.freeze({
+  source: {
     url: ${JSON.stringify(firstNameGenderBuild.sourceUrl)},
     firstYear: ${String(firstNameGenderBuild.firstYear)},
     lastYear: ${String(firstNameGenderBuild.lastYear)},
@@ -205,10 +207,10 @@ export const firstNameGenderData = Object.freeze({
     inputSha256: ${hash(input.inputSha256)} as string | null,
     femaleCount: ${String(input.female.length)},
     maleCount: ${String(input.male.length)},
-  }),
+  },
   female: ${JSON.stringify(packedString(input.female))},
   male: ${JSON.stringify(packedString(input.male))},
-});
+};
 `;
   const filepath = fileURLToPath(outputUrl);
   const config = (await resolveConfig(filepath)) ?? {};
