@@ -2572,11 +2572,9 @@ test("retired scoped staging bridge and prior-floor normal staging stay closed",
   }
 });
 
-// The Slack bridge is pinned to the release it was reviewed for (head
-// 20261002090000). The checked head has since moved past it (T1, PRO-308), so
-// the bridge is a refusal for every boundary it once accepted -- by design,
-// like the scoped-sending bridge before it. Nothing here edits the pin.
-test("retired Slack staging bridge refuses every boundary it once accepted", async () => {
+// The current staging bridge starts at the exact October 1 source and may
+// recover only from the floor transitions on its way to the October 4 head.
+test("current staging bridge accepts reviewed boundaries only", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261001030000";
   let floor = "20261001020000";
@@ -2621,24 +2619,28 @@ test("retired Slack staging bridge refuses every boundary it once accepted", asy
       ["20261002070000", "20261002070000"],
       ["20261002080000", "20261002070000"],
       ["20261002090000", "20261002070000"],
+      ["20261003000000", "20261003000000"],
+      ["20261003010000", "20261003010000"],
+      ["20261004000000", "20261004000000"],
+      ["20261004050000", "20261004050000"],
     ]) {
       revision = head!;
       floor = minimum!;
-      await assert.rejects(
-        verifyHostedReleaseCompatibility(
-          config,
-          inventory,
-          false,
-          false,
-          false,
-          true,
-        ),
+      await verifyHostedReleaseCompatibility(
+        config,
+        inventory,
+        false,
+        false,
+        false,
+        true,
       );
     }
     for (const [head, minimum] of [
       ["20261001020000", "20261001020000"],
       ["20261002030000", "20261002040000"],
       ["20261002070000", "20261002040000"],
+      ["20261003000000", "20261002070000"],
+      ["20261004000000", "20261003010000"],
     ]) {
       revision = head!;
       floor = minimum!;

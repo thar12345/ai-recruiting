@@ -426,7 +426,7 @@ export async function prepareStagingMaintenance(
         readiness.minimumRuntimeSchemaRevision !== sourceFloor ||
         readiness.runtimeMinimumSchemaRevision !== runtime.minimum ||
         readiness.runtimeMaximumSchemaRevision !== sourceHead ||
-        readiness.sendingReleaseEnabled !== false
+        readiness.sendingReleaseEnabled !== (profile === "slack")
       )
         throw failure();
     }
