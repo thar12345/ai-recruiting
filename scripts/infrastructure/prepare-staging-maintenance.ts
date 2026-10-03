@@ -308,6 +308,16 @@ export async function prepareStagingMaintenance(
     )
       throw failure();
   };
+  const verifyStage = async (
+    name: "platform" | "source",
+    check: () => Promise<void>,
+  ) => {
+    try {
+      await check();
+    } catch {
+      throw new Error(`staging_maintenance_preparation_failed:${name}`);
+    }
+  };
   const runtimes = [
     {
       name: "provena-workflows-staging",
@@ -366,8 +376,8 @@ export async function prepareStagingMaintenance(
     )
       throw failure();
   };
-  await verifyPlatform();
-  await verifySource();
+  await verifyStage("platform", verifyPlatform);
+  await verifyStage("source", verifySource);
   const before: string[] = [];
   // Prove BOTH destinations and source identities before the first traffic mutation.
   for (const runtime of runtimes) {
