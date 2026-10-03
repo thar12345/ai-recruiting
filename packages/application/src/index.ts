@@ -1714,6 +1714,7 @@ export {
   type SetSourcingStrategyApprovalPortCommand,
   type SetSourcingStrategyApprovalPortResult,
   type SetSourcingStrategyApprovalResult,
+  type SourcingChecklistDefinitionEditablePredicate,
   type SourcingChecklistTuningEdit,
   type SourcingRunFindMoreSnapshot,
   type SourcingRunSummarySnapshot,

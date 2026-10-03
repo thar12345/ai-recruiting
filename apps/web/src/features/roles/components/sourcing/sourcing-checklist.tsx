@@ -290,6 +290,17 @@ function describeChecklistRule(
     }
     case "school":
       return t("checklist.rule.school", { values: rule.values.join(", ") });
+    case "estimated_age":
+      return describeBoundedRule(t, "estimatedAge", rule.min, rule.max);
+    case "years_since_graduation":
+      return describeBoundedRule(t, "yearsSinceGraduation", rule.min, rule.max);
+    case "inferred_gender":
+      return t("checklist.rule.inferredGender", {
+        value:
+          rule.value === "male"
+            ? t("checklist.rule.inferredGenderMale")
+            : t("checklist.rule.inferredGenderFemale"),
+      });
     case "judgement":
       return t("checklist.rule.judgement", { text: rule.text });
   }
@@ -298,7 +309,12 @@ function describeChecklistRule(
 function describeBoundedRule(
   t: Translate,
   prefix:
-    "roleTenure" | "companyTenure" | "yearsOfExperience" | "promotionCount",
+    | "roleTenure"
+    | "companyTenure"
+    | "yearsOfExperience"
+    | "promotionCount"
+    | "estimatedAge"
+    | "yearsSinceGraduation",
   min: number | null,
   max: number | null,
 ): string {
@@ -323,6 +339,16 @@ function describeAllowance(
   if (min === null && max === null) return null;
   if (allowanceUnit === "points") {
     return t("checklist.allowance.points", { points: min ?? 0 });
+  }
+  if (allowanceUnit === "years") {
+    if (min !== null && max !== null && min === max) {
+      return t("checklist.allowance.yearsSymmetric", { years: min });
+    }
+    if (min !== null && max !== null) {
+      return t("checklist.allowance.yearsAsymmetric", { max, min });
+    }
+    if (min !== null) return t("checklist.allowance.yearsMinOnly", { min });
+    return t("checklist.allowance.yearsMaxOnly", { max: max ?? 0 });
   }
   if (min !== null && max !== null && min === max) {
     return t("checklist.allowance.symmetric", { months: min });
@@ -642,7 +668,7 @@ function RequirementRow({
             {t("checklist.requirementPassedCount", { passedCount })}
           </p>
         )}
-        {isJudged ? null : (
+        {isJudged || requirement.allowanceUnit === "none" ? null : (
           <AllowanceEditor
             canEdit={canRemove}
             currentVersionId={currentVersionId}

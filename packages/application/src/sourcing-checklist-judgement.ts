@@ -90,7 +90,7 @@ function tierForBand(band: SourcingChecklistBand): 1 | 2 | null {
 
 /**
  * `codeEvidence` is the row's own staged evidence (`code_checklist_evidence_json`,
- * schemaVersion 3, every judgement-kind requirement carrying
+ * schemaVersion 4 once the database reader has upgraded a staged v3 row, every judgement-kind requirement carrying
  * `status: "pending_judgement"`); `assessments` is every judged criterion
  * this batch resolved for this row -- a requirement-role assessment
  * overwrites its matching code entry's status/closeness/judgement, a
@@ -182,7 +182,7 @@ export function resolveSourcingChecklistJudgement(
         status: result.status,
       };
     }),
-    schemaVersion: 3,
+    schemaVersion: 4,
   };
 
   return Object.freeze({

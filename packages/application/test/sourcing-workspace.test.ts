@@ -8,6 +8,7 @@ import {
   removeSourcingSearchChip,
   removeSourcingStrategyFilter,
   renderSourcingStrategyText,
+  replaceSourcingChecklistDefinition,
   saveSourcingChecklistTuning,
   setSourcingChecklistAllowance,
   setSourcingPreferenceWeight,
@@ -1497,5 +1498,115 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
         ok: false,
       }),
     );
+  });
+});
+
+describe("PRO-308 stored audit text and the definition-edit merge", () => {
+  const spec = sourcingSearchSpecSchema.parse({
+    definitions: [
+      {
+        id: "stage",
+        kind: "company_class",
+        name: "Early stage",
+        predicate: {
+          foundedAfter: null,
+          measured: "today",
+          minHeadcountGrowthPctPerYear: 10,
+          minTotalRaisedUsd: 0,
+          notAcquired: false,
+          notPublic: false,
+          fundingStages: ["seed", "series_a"],
+          minHeadcount: 10,
+          maxHeadcount: 200,
+        },
+      },
+    ],
+    filters: specWithTwoTitles.filters,
+    kind: "checklist",
+    notes: { answers: [], assumptions: [] },
+    ranking: [],
+    requirements: [
+      {
+        allowance: { max: null, min: null },
+        id: "yoe",
+        label: "Experienced",
+        origin: "member",
+        rule: { kind: "years_of_experience", min: 5, max: 10 },
+      },
+      {
+        allowance: { max: null, min: null },
+        id: "age",
+        label: "Aged",
+        origin: "member",
+        rule: { kind: "estimated_age", min: 25, max: 35 },
+      },
+      {
+        allowance: { max: null, min: null },
+        id: "grad",
+        label: "Recent grad",
+        origin: "member",
+        rule: { kind: "years_since_graduation", min: null, max: 8 },
+      },
+      {
+        allowance: { max: null, min: null },
+        id: "gender",
+        label: "Woman",
+        origin: "member",
+        rule: { kind: "inferred_gender", value: "female" },
+      },
+      {
+        allowance: { max: null, min: 10 },
+        id: "stage",
+        label: "Early stage employer",
+        origin: "member",
+        rule: {
+          definitionId: "stage",
+          kind: "employer_definition",
+          minMonths: 12,
+          quantifier: "any",
+        },
+      },
+    ],
+    schemaVersion: 1,
+    sort: "stable",
+  });
+
+  it("renders the new rules, the years suffix and the stage and size text", () => {
+    const text = renderSourcingStrategyText(spec);
+    const all = `${text.filtersDisplayText} ${text.criteriaDisplayText}`;
+    expect(all).toContain("5-10 years of experience (±-1yr/+2yr)");
+    expect(all).toContain("25-35 years of estimated age (±-2yr/+2yr)");
+    expect(all).toContain("at most 8 years since graduation (±+1yr)");
+    expect(all).toContain("inferred gender female");
+    expect(all).toContain(
+      'meets definition "Early stage" for at least 12 months',
+    );
+    expect(all).toContain("funding stage in (seed, series_a)");
+    expect(all).toContain("headcount >= 10");
+    expect(all).toContain("headcount <= 200");
+  });
+
+  it("keeps the stage and headcount fields when a definition is edited", () => {
+    if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
+    const result = replaceSourcingChecklistDefinition(spec, "stage", {
+      name: "Early stage",
+      predicate: {
+        foundedAfter: null,
+        measured: "today",
+        minHeadcountGrowthPctPerYear: 30,
+        minTotalRaisedUsd: 0,
+        notAcquired: false,
+        notPublic: false,
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.spec.definitions[0]!.predicate).toMatchObject({
+        fundingStages: ["seed", "series_a"],
+        maxHeadcount: 200,
+        minHeadcount: 10,
+        minHeadcountGrowthPctPerYear: 30,
+      });
+    }
   });
 });

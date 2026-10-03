@@ -1955,6 +1955,18 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 277"]),
     version: "20261002090000",
   }),
+  Object.freeze({
+    filename: "20261003000000_sourcing_checklist_evidence_v4.sql",
+    name: "sourcing_checklist_evidence_v4",
+    statements: Object.freeze(["select 278"]),
+    version: "20261003000000",
+  }),
+  Object.freeze({
+    filename: "20261003010000_sourcing_chat_prompt_v15.sql",
+    name: "sourcing_chat_prompt_v15",
+    statements: Object.freeze(["select 279"]),
+    version: "20261003010000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2548,7 +2560,11 @@ test("retired scoped staging bridge and prior-floor normal staging stay closed",
   }
 });
 
-test("Slack staging bridge accepts only its exact source and reviewed forward boundaries", async () => {
+// The Slack bridge is pinned to the release it was reviewed for (head
+// 20261002090000). The checked head has since moved past it (T1, PRO-308), so
+// the bridge is a refusal for every boundary it once accepted -- by design,
+// like the scoped-sending bridge before it. Nothing here edits the pin.
+test("retired Slack staging bridge refuses every boundary it once accepted", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261001030000";
   let floor = "20261001020000";
@@ -2596,7 +2612,7 @@ test("Slack staging bridge accepts only its exact source and reviewed forward bo
     ]) {
       revision = head!;
       floor = minimum!;
-      await assert.doesNotReject(
+      await assert.rejects(
         verifyHostedReleaseCompatibility(
           config,
           inventory,

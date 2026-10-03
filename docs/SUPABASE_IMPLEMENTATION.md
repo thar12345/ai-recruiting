@@ -1700,10 +1700,17 @@ owners (`20261002070000`), persist a corrected Role scheduling URL
 (`20261002080000`), and count only effective weekly client approvals
 (`20261002090000`). The older Sending migration's ledger row is preserved.
 
-The checked database head is `20261002090000`; its effective minimum runtime
-revision is `20261002070000`. The web minimum is `20261002080000`, and the
-worker minimum is `20261002020000`. A clean private replay and a separate
-normal `supabase db push` from current main's 269 applied revisions both reach
-277 revisions. The hosted release still requires an exact maintenance bridge
+PRO-308 then adds two migrations: checklist evidence schema v4
+(`20261003000000`), which widens the evaluation constraint and two judgement
+functions to admit it, and the schema-only sourcing chat prompt v15
+(`20261003010000`). Both runtime floors and the checked head follow the head,
+because a build that predates the first cannot read a v4 evidence row.
+
+The checked database head is `20261003010000`; its effective minimum runtime
+revision, the web minimum and the worker minimum are all `20261003010000`. A
+clean private replay and a separate normal `supabase db push` from current
+main's 269 applied revisions both reach 279 revisions. The Slack staging bridge
+is pinned to the release it was reviewed for (head `20261002090000`), so it now
+refuses by design; the hosted release still requires a maintenance cutover
 because currently serving runtimes cannot overlap the new database floor.
 Keep Slack's hosted gate off through that cutover and its verification.

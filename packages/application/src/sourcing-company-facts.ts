@@ -223,7 +223,23 @@ function categoricalOutcome(
         : facts.totalInvestmentUsd >= predicate.minTotalRaisedUsd
           ? 1
           : 0;
-  return andTrilean([notAcquired, notPublic, foundedAfter, minRaised]);
+  // PRO-308 (T1): stage and headcount gates are stored but not yet read, so a
+  // definition that sets one has an undecided operand until the company-facts
+  // ticket (T4) evaluates it. A definite fail on the other operands still
+  // decides the stint.
+  const stageAndSize: Trilean =
+    predicate.fundingStages !== null ||
+    predicate.minHeadcount !== null ||
+    predicate.maxHeadcount !== null
+      ? null
+      : 1;
+  return andTrilean([
+    notAcquired,
+    notPublic,
+    foundedAfter,
+    minRaised,
+    stageAndSize,
+  ]);
 }
 
 function numericClosenessAtLeast(

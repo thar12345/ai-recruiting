@@ -112,8 +112,11 @@ export type SourcingChecklistRequirementView = Readonly<{
   /** S3 (PRO-302): what the allowance numbers mean -- every existing
    * predicate tolerates months, an `employer_definition` requirement
    * tolerates growth percentage points. S6 (PRO-305): a judgement
-   * requirement's allowance is fixed at {min:null,max:null} ("none"). */
-  allowanceUnit: "months" | "none" | "points";
+   * requirement's allowance is fixed at {min:null,max:null} ("none").
+   * PRO-308: years of experience, estimated age and years since graduation
+   * tolerate "years" (the `allowance...Months` field names predate it), and
+   * an inferred-gender requirement has no allowance ("none"). */
+  allowanceUnit: "months" | "none" | "points" | "years";
   id: string;
   label: string;
   origin: SourcingChecklistRequirementOrigin;

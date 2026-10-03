@@ -1860,6 +1860,8 @@ describe("normalizeSourcingChecklistPredicateShape (S6, PRO-305, Step 0)", () =>
     min: 12,
     max: 24,
     text: null,
+    minMonths: null,
+    value: null,
   };
 
   it("rejects the model's own flat predicate shape without the normalizer", () => {
@@ -1888,6 +1890,8 @@ describe("normalizeSourcingChecklistPredicateShape (S6, PRO-305, Step 0)", () =>
       min: null,
       max: null,
       text: "has worked on payments infrastructure",
+      minMonths: null,
+      value: null,
     };
     const result = sourcingSearchSpecSchema.safeParse(
       normalizeSourcingChecklistPredicateShape(flatSpec(flatJudgementRule)),
@@ -1910,6 +1914,8 @@ describe("normalizeSourcingChecklistPredicateShape (S6, PRO-305, Step 0)", () =>
           min: null,
           max: null,
           text: null,
+          minMonths: null,
+          value: null,
         },
         flatRoleTenureRule,
       ],
@@ -1929,6 +1935,71 @@ describe("normalizeSourcingChecklistPredicateShape (S6, PRO-305, Step 0)", () =>
     expect(result.success).toBe(false);
   });
 
+  const nullFlatKeys = {
+    quantifier: null,
+    definitionId: null,
+    companyIds: null,
+    values: null,
+    scope: null,
+    min: null,
+    max: null,
+    text: null,
+    minMonths: null,
+    value: null,
+  };
+
+  it.each(["estimated_age", "years_since_graduation", "years_of_experience"])(
+    "strips the null value and minMonths keys from a flat %s predicate",
+    (kind) => {
+      const result = sourcingSearchSpecSchema.safeParse(
+        normalizeSourcingChecklistPredicateShape(
+          flatSpec({ ...nullFlatKeys, kind, min: 25, max: 35 }),
+        ),
+      );
+      expect(result.success).toBe(true);
+    },
+  );
+
+  it("parses a flat inferred_gender predicate", () => {
+    const normalized = normalizeSourcingChecklistPredicateShape(
+      flatSpec({ ...nullFlatKeys, kind: "inferred_gender", value: "female" }),
+    );
+    const result = sourcingSearchSpecSchema.safeParse(normalized);
+    expect(result.success).toBe(true);
+  });
+
+  it.each([null, 12])(
+    "keeps minMonths %p on a flat employer_definition predicate",
+    (minMonths) => {
+      const normalized = normalizeSourcingChecklistPredicateShape(
+        flatSpec({
+          ...nullFlatKeys,
+          kind: "employer_definition",
+          quantifier: "any",
+          definitionId: "high-growth",
+          minMonths,
+        }),
+      ) as { requirements: { rule: Record<string, unknown> }[] };
+      expect(normalized.requirements[0]?.rule).toHaveProperty(
+        "minMonths",
+        minMonths,
+      );
+    },
+  );
+
+  it("leaves a non-null value on a numeric predicate so the schema refuses it", () => {
+    const normalized = normalizeSourcingChecklistPredicateShape(
+      flatSpec({
+        ...nullFlatKeys,
+        kind: "estimated_age",
+        min: 25,
+        max: 35,
+        value: "male",
+      }),
+    );
+    expect(sourcingSearchSpecSchema.safeParse(normalized).success).toBe(false);
+  });
+
   it("leaves an already-clean spec untouched", () => {
     const clean = flatSpec({ kind: "role_tenure_months", min: 12, max: 24 });
     expect(normalizeSourcingChecklistPredicateShape(clean)).toEqual(clean);
@@ -1946,5 +2017,104 @@ describe("normalizeSourcingChecklistPredicateShape (S6, PRO-305, Step 0)", () =>
     const snapshot = JSON.stringify(spec);
     normalizeSourcingChecklistPredicateShape(spec);
     expect(JSON.stringify(spec)).toBe(snapshot);
+  });
+});
+
+describe("estimate_checklist argument normalisation (PRO-308)", () => {
+  const nullFlatKeys = {
+    quantifier: null,
+    definitionId: null,
+    companyIds: null,
+    values: null,
+    scope: null,
+    min: null,
+    max: null,
+    text: null,
+    minMonths: null,
+    value: null,
+  };
+
+  const flatChecklist = {
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        origin: "agent",
+        radiusKm: null,
+        values: ["Engineer"],
+      },
+    ],
+    ranking: [],
+    sort: "stable",
+    requirements: [
+      {
+        id: "age-band",
+        label: "Aged 25 to 35",
+        rule: { ...nullFlatKeys, kind: "estimated_age", min: 25, max: 35 },
+        allowance: { min: null, max: null },
+        origin: "agent",
+      },
+    ],
+    definitions: [],
+    notes: { assumptions: [], answers: [] },
+  };
+
+  it("accepts the model's flat predicate shape (null irrelevant keys) instead of invalid_arguments", async () => {
+    const previewPeople = vi.fn().mockResolvedValue({
+      creditsUsedMilli: 3_000,
+      dispatched: true,
+      outcome: "accepted",
+      profiles: [],
+      remarks: [],
+      totalCount: 0,
+      totalCountRelation: null,
+    });
+    const tools = createSourcingChatToolExecutor({
+      baseSpec: null,
+      baseVersionEstimated: false,
+      claim,
+      clock,
+      companyFacts: {
+        clock: { now: () => clock.now(), sleep: async () => undefined },
+        provider: {
+          enrich: async () => ({ creditsUsedMilli: 0, results: [] }),
+          searchByIds: async () => ({ creditsUsedMilli: 0, results: [] }),
+        },
+        store: {
+          admitCompanyFactFetch: async () => ({ outcome: "admitted" as const }),
+          loadCompanyFacts: async () => new Map(),
+          recordHistory: async () => undefined,
+          recordSnapshots: async () => undefined,
+          reserveHistory: async () => new Map(),
+          reserveSnapshots: async () => new Map(),
+        },
+      } as never,
+      explore: exploringPort(),
+      findCompanies: findCompaniesPort(),
+      port: admittingPort(),
+      preview: previewingPort({ previewPeople }),
+      resolve: resolvingPort(),
+    });
+
+    const result = await tools.toolSet.executeRound([
+      Object.freeze({
+        callId: "estimate-flat-1",
+        name: "estimate_checklist",
+        rawArguments: JSON.stringify({ spec: flatChecklist }),
+      }),
+    ]);
+
+    expect(result.outcome).toBe("completed");
+    if (result.outcome === "completed") {
+      const output = JSON.parse(result.outputs[0]!.output).untrustedToolResult;
+      expect(output.status).toBeUndefined();
+      expect(output.matchCount).toBeDefined();
+    }
+    expect(previewPeople).toHaveBeenCalledTimes(1);
   });
 });

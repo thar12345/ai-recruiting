@@ -1554,7 +1554,9 @@ code-checked survivors of such a version are staged as `awaiting_judgement`
 with no Candidacy, the run completes to `evaluating`, and the existing
 `evaluate-sourcing-run-v1` worker (judge prompt v2, chat prompt v12 -- superseded
 by v13 with the same template and an OpenAI-acceptable schema, then by v14, which
-adds one sentence and a non-empty-pool schema -- both `gpt-6-sol`
+adds one sentence and a non-empty-pool schema, then by v15, which keeps v14's
+template and admits the PRO-308 age, graduation, gender and company stage/size
+contracts the evaluator still reads as unverified -- all `gpt-6-sol`
 at `medium` effort) resolves each verdict in code into the normal
 Match/Near-miss/Hidden bands. Only a final Match or Near-miss opens a
 Candidacy; a person the judge hides never has one; a person the judge could

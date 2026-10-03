@@ -543,6 +543,17 @@ describe("loadSourcingRunResultsPage", () => {
     }
   });
 
+  const v4NullDetail = Object.freeze({
+    ageBasis: null,
+    companyHeadcount: null,
+    companyStage: null,
+    estimatedAge: null,
+    graduationYear: null,
+    inferredGender: null,
+    stageMeasured: null,
+    years: null,
+  });
+
   // S1 (PRO-300): the 10-arg checklist band filter.
   const checklistEvidence = Object.freeze({
     schemaVersion: 1,
@@ -568,19 +579,21 @@ describe("loadSourcingRunResultsPage", () => {
     displayedScore: 60,
     matchScore: 80,
   });
-  // A stored v1 row is upgraded to the current v3 evidence shape on read:
+  // A stored v1 row is upgraded to the current v4 evidence shape on read:
   // each requirement's evidence gains the S3 (PRO-302) company-facts fields
-  // as explicit nulls, and the S6 (PRO-305) judgement fields default to
-  // "none"/null rather than failing to parse.
+  // and the PRO-308 age/graduation/gender/stage fields as explicit nulls, and
+  // the S6 (PRO-305) judgement fields default to "none"/null rather than
+  // failing to parse.
   const expectedChecklistEvidence = Object.freeze({
     ...checklistEvidence,
     judgement: { state: "none" },
-    schemaVersion: 3,
+    schemaVersion: 4,
     requirements: checklistEvidence.requirements.map((requirement) =>
       Object.freeze({
         ...requirement,
         evidence: Object.freeze({
           ...requirement.evidence,
+          ...v4NullDetail,
           definitionId: null,
           growthMeasured: null,
           growthPctPerYear: null,
@@ -624,6 +637,88 @@ describe("loadSourcingRunResultsPage", () => {
       ],
     });
     expect(execute.mock.calls[0]).toContain("near_miss");
+  });
+
+  describe("checklist evidence upgrade to v4 (PRO-308)", () => {
+    const v3Detail = {
+      definitionId: "hg",
+      employer: "Acme",
+      growthMeasured: "today",
+      growthPctPerYear: 31.5,
+      months: 9,
+      promotions: 1,
+      truncated: false,
+    };
+    const stored = (schemaVersion: number, detail: object, extra = {}) =>
+      Object.freeze({
+        ...checklistRow,
+        checklistEvidence: {
+          schemaVersion,
+          closeness: 1,
+          requirements: [
+            {
+              id: "r1",
+              status: "pass",
+              closeness: 1,
+              evidence: detail,
+              ...extra,
+            },
+          ],
+          ...(schemaVersion >= 3 ? { judgement: { state: "complete" } } : {}),
+        },
+      });
+    const loadEvidence = async (sample: unknown) => {
+      const { port } = repository(
+        envelope({ rowsJson: [sample], runJson: checklistRun }),
+      );
+      const result = await port.loadSourcingRunResultsPage({
+        ...command,
+        band: "all",
+      });
+      if (result.outcome !== "loaded") throw new Error("expected loaded");
+      return result.rows[0]!.checklistEvidence;
+    };
+
+    it("upgrades a v2 row, preserving its values and nulling the new keys", async () => {
+      const evidence = await loadEvidence(stored(2, v3Detail));
+      expect(evidence).toMatchObject({
+        judgement: { state: "none" },
+        schemaVersion: 4,
+        requirements: [
+          { evidence: { ...v4NullDetail, ...v3Detail }, judgement: null },
+        ],
+      });
+    });
+
+    it("upgrades a v3 row, keeping its judgement", async () => {
+      const judgement = { explanation: "Led payments.", verdict: "met" };
+      const evidence = await loadEvidence(stored(3, v3Detail, { judgement }));
+      expect(evidence).toMatchObject({
+        judgement: { state: "complete" },
+        schemaVersion: 4,
+        requirements: [
+          { evidence: { ...v4NullDetail, ...v3Detail }, judgement },
+        ],
+      });
+    });
+
+    it("passes a v4 row through unchanged", async () => {
+      const detail = { ...v4NullDetail, ...v3Detail, estimatedAge: 31 };
+      const sample = stored(4, detail, { judgement: null });
+      expect(await loadEvidence(sample)).toEqual(sample.checklistEvidence);
+    });
+
+    it("refuses a v5 row", async () => {
+      const { port } = repository(
+        envelope({
+          rowsJson: [stored(5, { ...v4NullDetail, ...v3Detail })],
+          runJson: checklistRun,
+        }),
+      );
+      await expect(
+        port.loadSourcingRunResultsPage({ ...command, band: "all" }),
+      ).rejects.toThrow(safeDatabaseError);
+    });
   });
 
   // PRO-302 S3 follow-up: `candidate_evaluations_kind_check` explicitly

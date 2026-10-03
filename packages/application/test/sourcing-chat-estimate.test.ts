@@ -423,6 +423,7 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
           id: "high-growth",
           rule: {
             kind: "employer_definition",
+            minMonths: null,
             quantifier: "any",
             definitionId: "high-growth-def",
           },
@@ -441,6 +442,9 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
             minTotalRaisedUsd: 20_000_000,
             notAcquired: true,
             notPublic: true,
+            fundingStages: null,
+            minHeadcount: null,
+            maxHeadcount: null,
           },
         },
       ],

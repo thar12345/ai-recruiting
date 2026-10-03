@@ -30,6 +30,8 @@ import type {
   SourcingChecklistEvidence,
 } from "@provena/application";
 
+import { upgradeChecklistEvidenceToV4 } from "./sourcing-checklist-evidence-upgrade.ts";
+
 /**
  * Adapts the guarded sourcing-run doors in `private` to the application
  * port, following `sourcing-chat-turn-repository.ts`.
@@ -531,20 +533,21 @@ const checklistJudgementStates: ReadonlySet<string> = new Set([
  * `sourcingChecklistEvidenceSchema`, and this JSON already passed that exact
  * schema once, in the application layer, before persistence.
  *
- * S3 (PRO-302): accepts a historical v1 row (schemaVersion 1, no
- * growthPctPerYear/growthMeasured/definitionId) or a v2 row.
- * S6 (PRO-305): accepts the current v3 row (adds a per-requirement
- * `judgement` and a top-level `judgement.state`), and upgrades a v1 or v2
- * row to v3 (every requirement's `judgement` null, top-level state "none")
- * at this one read boundary -- `SourcingChecklistEvidence` denotes v3
- * everywhere else in this codebase, so every other reader sees v3 only.
+ * Accepts a historical v1 row (no growth or definition keys), a v2 row, a v3
+ * row (S6: a per-requirement `judgement` and a top-level `judgement.state`)
+ * or the current v4 row (PRO-308: eight more per-requirement detail keys).
+ * Every older row is upgraded to v4 at this one read boundary -- new detail
+ * keys null, and for v1/v2 every requirement's `judgement` null with
+ * top-level state "none" -- because `SourcingChecklistEvidence` denotes v4
+ * everywhere else in this codebase, so every other reader sees v4 only.
  */
 function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   if (
     !isRecord(value) ||
     (value.schemaVersion !== 1 &&
       value.schemaVersion !== 2 &&
-      value.schemaVersion !== 3) ||
+      value.schemaVersion !== 3 &&
+      value.schemaVersion !== 4) ||
     typeof value.closeness !== "number" ||
     value.closeness < 0 ||
     value.closeness > 1 ||
@@ -561,46 +564,25 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
           (typeof requirement.closeness !== "number" ||
             requirement.closeness < 0 ||
             requirement.closeness > 1)) ||
-        (value.schemaVersion === 3 &&
+        ((value.schemaVersion as number) >= 3 &&
           requirement.judgement !== null &&
           !isRecord(requirement.judgement))
       );
     }) ||
-    (value.schemaVersion === 3 &&
+    ((value.schemaVersion as number) >= 3 &&
       (!isRecord(value.judgement) ||
         typeof value.judgement.state !== "string" ||
         !checklistJudgementStates.has(value.judgement.state)))
   ) {
     throw new Error("Invalid checklist evidence.");
   }
-  if (value.schemaVersion === 3) {
+  if (value.schemaVersion === 4) {
     return value as unknown as SourcingChecklistEvidence;
   }
-  const requirements = (value.requirements as readonly unknown[]).map(
-    (requirement) => {
-      const record = requirement as Record<string, unknown>;
-      const evidence = record.evidence as Record<string, unknown>;
-      return {
-        ...record,
-        evidence:
-          value.schemaVersion === 1
-            ? {
-                ...evidence,
-                definitionId: null,
-                growthMeasured: null,
-                growthPctPerYear: null,
-              }
-            : evidence,
-        judgement: null,
-      };
-    },
-  );
-  return {
-    ...value,
-    judgement: { state: "none" },
-    requirements,
-    schemaVersion: 3,
-  } as unknown as SourcingChecklistEvidence;
+  return upgradeChecklistEvidenceToV4(value, {
+    addJudgement: (value.schemaVersion as number) < 3,
+    addV2Detail: value.schemaVersion === 1,
+  });
 }
 
 function readResultRow(value: unknown): SourcingRunResultRow {

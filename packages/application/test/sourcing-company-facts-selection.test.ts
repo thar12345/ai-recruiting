@@ -22,6 +22,9 @@ const highGrowth = {
     minTotalRaisedUsd: 0,
     notAcquired: true,
     notPublic: true,
+    fundingStages: null,
+    minHeadcount: null,
+    maxHeadcount: null,
   },
 };
 
@@ -53,6 +56,7 @@ const rampOrHighGrowth = requirement({
       {
         definitionId: "high-growth",
         kind: "employer_definition",
+        minMonths: null,
         quantifier: "any",
       },
     ],

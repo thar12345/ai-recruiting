@@ -1,0 +1,281 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  sourcingChecklistEvidenceV4Schema,
+  sourcingSearchSpecSchema,
+  type SourcingChecklistSpec,
+} from "@provena/contracts";
+
+import { evaluateSourcingChecklist } from "../src/sourcing-checklist-evaluator.ts";
+import type { CompanyFactsView } from "../src/sourcing-company-facts.ts";
+import { compileSourcingSearch } from "../src/sourcing-search-compiler.ts";
+
+// PRO-308 (T1): the three new predicate kinds, the employer_definition
+// minMonths floor and the stage/size definition fields are contracts only.
+// Every one reads as unverified until the ticket that computes it lands.
+
+const asOfDateUtc = "2026-01-01";
+const RAMP = 4242;
+
+const allNullDetail = {
+  ageBasis: null,
+  companyHeadcount: null,
+  companyStage: null,
+  definitionId: null,
+  employer: null,
+  estimatedAge: null,
+  graduationYear: null,
+  growthMeasured: null,
+  growthPctPerYear: null,
+  inferredGender: null,
+  months: null,
+  promotions: null,
+  stageMeasured: null,
+  truncated: null,
+  years: null,
+};
+
+function highGrowth(predicate: Record<string, unknown> = {}) {
+  return {
+    id: "high-growth",
+    kind: "company_class" as const,
+    name: "High growth",
+    predicate: {
+      foundedAfter: null,
+      measured: "today" as const,
+      minHeadcountGrowthPctPerYear: 20,
+      minTotalRaisedUsd: 0,
+      notAcquired: true,
+      notPublic: true,
+      fundingStages: null,
+      minHeadcount: null,
+      maxHeadcount: null,
+      ...predicate,
+    },
+  };
+}
+
+function spec(
+  requirements: readonly Record<string, unknown>[],
+  definitions: readonly unknown[] = [],
+): SourcingChecklistSpec {
+  return sourcingSearchSpecSchema.parse({
+    kind: "checklist",
+    schemaVersion: 1,
+    filters: [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        origin: "agent",
+        radiusKm: null,
+        values: ["Engineer"],
+      },
+    ],
+    ranking: [],
+    sort: "stable",
+    requirements: requirements.map((rule, index) => ({
+      id: `req-${String(index)}`,
+      label: `Requirement ${String(index)}`,
+      rule,
+      allowance: { min: null, max: null },
+      origin: "agent",
+    })),
+    definitions,
+    notes: { assumptions: [], answers: [] },
+  }) as SourcingChecklistSpec;
+}
+
+function knownEvidence(receivedCount: number) {
+  return {
+    invalidWithinLimitCount: 0,
+    omittedByLimitCount: 0,
+    receivedCount,
+  };
+}
+
+function row(start = "2024-01-01") {
+  return {
+    profileJson: {
+      collectionEvidence: {
+        currentEmployment: knownEvidence(1),
+        employmentTruncated: false,
+        pastEmployment: knownEvidence(0),
+        schools: knownEvidence(0),
+      },
+      currentEmployment: [
+        {
+          companyId: RAMP,
+          employerName: "Ramp",
+          endDate: null,
+          startDate: { precision: "day", value: start },
+          title: "Engineer",
+        },
+      ],
+      pastEmployment: [],
+      schools: [],
+    },
+    providerRank: 1,
+  };
+}
+
+const passingEmployer = {
+  kind: "employer",
+  quantifier: "any",
+  companyIds: [RAMP],
+  values: ["Ramp"],
+};
+
+function facts(): CompanyFactsView {
+  return {
+    acquisitionStatus: null,
+    growthPctTwelveMonthToday: 80,
+    history: [],
+    historyStatus: "none",
+    ipoOn: null,
+    providerCompanyId: RAMP,
+    snapshotObservedAt: "2025-12-01T00:00:00.000Z",
+    totalInvestmentUsd: null,
+    yearFounded: 2015,
+  };
+}
+
+function only(rules: readonly Record<string, unknown>[], definitions = []) {
+  const [result] = evaluateSourcingChecklist(
+    spec(rules, definitions),
+    [row()],
+    { asOfDateUtc, companyFacts: new Map([[RAMP, facts()]]) },
+  );
+  return result!;
+}
+
+describe("new predicate kinds read as unverified (PRO-308)", () => {
+  it.each([
+    { kind: "estimated_age", min: 25, max: 35 },
+    { kind: "years_since_graduation", min: null, max: 8 },
+    { kind: "inferred_gender", value: "female" },
+  ])("$kind alone is unverified with all-null v4 evidence", (rule) => {
+    const result = only([passingEmployer, rule]);
+    const evidence = result.checklistEvidence;
+    expect(evidence.schemaVersion).toBe(4);
+    const entry = evidence.requirements[1]!;
+    expect(entry.status).toBe("unverified");
+    expect(entry.closeness).toBeNull();
+    expect(entry.evidence).toEqual(allNullDetail);
+    expect(result.band).toBe("near_miss");
+    expect(sourcingChecklistEvidenceV4Schema.safeParse(evidence).success).toBe(
+      true,
+    );
+  });
+
+  it("stays unverified when nested in an and group beside a passing sibling", () => {
+    const result = only([
+      {
+        kind: "group",
+        op: "and",
+        rules: [passingEmployer, { kind: "inferred_gender", value: "male" }],
+      },
+    ]);
+    expect(result.checklistEvidence.requirements[0]!.status).toBe("unverified");
+  });
+});
+
+describe("years of experience default allowance (PRO-308)", () => {
+  it("tolerates one year below a floor, not the old three months scaled over twelve", () => {
+    // 1996-07 to 2026-01 is 354 months: 29.5 years against a floor of 30.
+    const [result] = evaluateSourcingChecklist(
+      spec([{ kind: "years_of_experience", min: 30, max: null }]),
+      [row("1996-07-01")],
+      { asOfDateUtc },
+    );
+    expect(result!.checklistEvidence.requirements[0]!.closeness).toBeCloseTo(
+      0.5,
+      5,
+    );
+  });
+});
+
+describe("no-behaviour guard for the unevaluated company fields (PRO-308)", () => {
+  const definitionRule = {
+    kind: "employer_definition",
+    quantifier: "any",
+    definitionId: "high-growth",
+  };
+
+  it("passes on the old fields when no new field is set", () => {
+    expect(
+      only([definitionRule], [highGrowth()] as never).checklistEvidence
+        .requirements[0]!.status,
+    ).toBe("pass");
+  });
+
+  it("reads unverified when minMonths is set", () => {
+    const result = only([{ ...definitionRule, minMonths: 12 }], [
+      highGrowth(),
+    ] as never);
+    expect(result.checklistEvidence.requirements[0]!.status).toBe("unverified");
+  });
+
+  it.each([
+    { fundingStages: ["series_a"] },
+    { minHeadcount: 10 },
+    { maxHeadcount: 500 },
+  ])("reads unverified when the definition sets %j", (patch) => {
+    const result = only([definitionRule], [highGrowth(patch)] as never);
+    expect(result.checklistEvidence.requirements[0]!.status).toBe("unverified");
+  });
+
+  it("still fails outright on a definite miss in the evaluated fields", () => {
+    const [result] = evaluateSourcingChecklist(
+      spec([definitionRule], [
+        highGrowth({ fundingStages: ["seed"], notAcquired: true }),
+      ] as never),
+      [row()],
+      {
+        asOfDateUtc,
+        companyFacts: new Map([
+          [RAMP, { ...facts(), acquisitionStatus: "acquired" }],
+        ]),
+      },
+    );
+    expect(result!.checklistEvidence.requirements[0]!.status).toBe("fail");
+  });
+});
+
+describe("a spec with every new predicate parses, compiles and evaluates unverified (PRO-308)", () => {
+  it("accepts the flat model shape end to end", () => {
+    const full = spec(
+      [
+        { kind: "estimated_age", min: 25, max: 35 },
+        { kind: "years_since_graduation", min: 1, max: 6 },
+        { kind: "inferred_gender", value: "female" },
+        {
+          kind: "employer_definition",
+          quantifier: "any",
+          definitionId: "high-growth",
+          minMonths: 12,
+        },
+      ],
+      [
+        highGrowth({
+          fundingStages: ["seed", "series_a"],
+          minHeadcount: 10,
+          maxHeadcount: 200,
+        }),
+      ] as never,
+    );
+    const compiled = compileSourcingSearch(full, { asOfDateUtc });
+    expect(compiled.ok).toBe(true);
+
+    const [result] = evaluateSourcingChecklist(full, [row()], {
+      asOfDateUtc,
+      companyFacts: new Map([[RAMP, facts()]]),
+    });
+    expect(
+      result!.checklistEvidence.requirements.map((entry) => entry.status),
+    ).toEqual(["unverified", "unverified", "unverified", "unverified"]);
+    expect(result!.checklistEvidence.schemaVersion).toBe(4);
+  });
+});

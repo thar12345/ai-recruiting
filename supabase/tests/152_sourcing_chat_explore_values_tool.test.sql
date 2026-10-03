@@ -222,9 +222,10 @@ select is(
   ),
   -- S7 (PRO-306) retires v12 and activates v13 (the output schema OpenAI
   -- strict mode accepts), then retires v13 and activates v14 (a non-empty
-  -- pool in the schema and one sentence in the template).
-  '14:openai:gpt-6-sol',
-  'the active prompt is version 14 on the reviewed provider and model, after S7 retires v13'
+  -- pool in the schema and one sentence in the template); T1 (PRO-308)
+  -- retires v14 and activates the schema-only v15.
+  '15:openai:gpt-6-sol',
+  'the active prompt is version 15 on the reviewed provider and model, after T1 retires v14'
 );
 
 select ok(

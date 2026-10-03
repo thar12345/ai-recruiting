@@ -643,6 +643,46 @@ describe("checklist views (S1, PRO-300)", () => {
     ]);
   });
 
+  it("resolves the years unit and defaults for the PRO-308 numeric kinds, and none for gender", () => {
+    const requirements = toSourcingChecklistView({
+      ...checklistSpec,
+      requirements: [
+        {
+          id: "yoe",
+          label: "Experienced",
+          origin: "agent",
+          rule: { kind: "years_of_experience", min: 5, max: 10 },
+          allowance: { min: null, max: null },
+        },
+        {
+          id: "age",
+          label: "Aged",
+          origin: "agent",
+          rule: { kind: "estimated_age", min: 25, max: 35 },
+          allowance: { min: null, max: null },
+        },
+        {
+          id: "gender",
+          label: "Woman",
+          origin: "agent",
+          rule: { kind: "inferred_gender", value: "female" },
+          allowance: { min: null, max: null },
+        },
+      ],
+    });
+    expect(
+      requirements.map((requirement) => [
+        requirement.allowanceUnit,
+        requirement.allowanceMinMonths,
+        requirement.allowanceMaxMonths,
+      ]),
+    ).toEqual([
+      ["years", 1, 2],
+      ["years", 2, 2],
+      ["none", null, null],
+    ]);
+  });
+
   it("toSourcingWorkspaceView flags a checklist version and carries its requirements", () => {
     const view = toSourcingWorkspaceView(
       snapshot({
