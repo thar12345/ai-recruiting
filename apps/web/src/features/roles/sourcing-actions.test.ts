@@ -1682,10 +1682,13 @@ describe("saveSourcingChecklistTuningAction", () => {
       currentVersionId: versionId,
       definitionId: "high-growth",
       foundedAfter: "",
+      fundingStages: "",
       idempotencyKey,
       kind: "definition",
       lockVersion: "1",
+      maxHeadcount: "",
       measured: "while_there",
+      minHeadcount: "",
       minHeadcountGrowthPctPerYear: "25",
       minTotalRaisedUsdMillions: "10",
       name: "High-growth company",
@@ -1724,6 +1727,182 @@ describe("saveSourcingChecklistTuningAction", () => {
         }),
       }),
     );
+  });
+
+  function tuningDefinitionForm(
+    overrides: Readonly<Record<string, string>> = {},
+  ): FormData {
+    const form = new FormData();
+    const fields: Record<string, string> = {
+      currentVersionId: versionId,
+      definitionId: "high-growth",
+      foundedAfter: "",
+      fundingStages: "",
+      idempotencyKey,
+      kind: "definition",
+      lockVersion: "1",
+      maxHeadcount: "",
+      measured: "while_there",
+      minHeadcount: "",
+      minHeadcountGrowthPctPerYear: "0",
+      minTotalRaisedUsdMillions: "0",
+      name: "High-growth company",
+      notAcquired: "false",
+      notPublic: "false",
+      roleId,
+      ...overrides,
+    };
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    return form;
+  }
+
+  it("passes funding stages in contract order and headcount bounds as numbers", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm({
+        fundingStages: "series_c,seed",
+        maxHeadcount: "200",
+        minHeadcount: "50",
+      }),
+    );
+
+    expect(result).toEqual(expect.objectContaining({ status: "success" }));
+    expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          definitions: [
+            expect.objectContaining({
+              predicate: expect.objectContaining({
+                fundingStages: ["seed", "series_c"],
+                maxHeadcount: 200,
+                minHeadcount: 50,
+              }),
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    ["an unknown stage", { fundingStages: "series_z" }],
+    ["a repeated stage", { fundingStages: "seed,seed" }],
+    ["a trailing comma", { fundingStages: "seed," }],
+    ["a zero minimum", { minHeadcount: "0" }],
+    ["a negative minimum", { minHeadcount: "-5" }],
+    ["a fractional maximum", { maxHeadcount: "1.5" }],
+    ["an eight digit maximum", { maxHeadcount: "12345678" }],
+    [
+      "a minimum above the maximum",
+      { maxHeadcount: "50", minHeadcount: "500" },
+    ],
+  ])("refuses %s as invalid-request", async (_name, overrides) => {
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm(overrides),
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a definition form missing a new key", async () => {
+    const form = tuningDefinitionForm();
+    form.delete("fundingStages");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a definition form with an extra key", async () => {
+    const form = tuningDefinitionForm();
+    form.set("notAcquiredCheckbox", "on");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a repeated fundingStages entry", async () => {
+    const form = tuningDefinitionForm({ fundingStages: "seed" });
+    form.append("fundingStages", "series_a");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  describe("a years allowance on an estimated-age requirement", () => {
+    const ageWorkspace = () =>
+      checklistWorkspace({
+        currentVersion: Object.freeze({
+          ...loadedWorkspace().currentVersion,
+          spec: Object.freeze({
+            ...checklistSpec,
+            requirements: Object.freeze([
+              Object.freeze({
+                allowance: Object.freeze({ max: null, min: null }),
+                id: "under-25",
+                label: "Under 25",
+                origin: "agent",
+                rule: Object.freeze({
+                  kind: "estimated_age",
+                  max: 25,
+                  min: null,
+                }),
+              }),
+            ]),
+          }),
+        }),
+      });
+
+    it("is saved with the edited side only", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(ageWorkspace());
+      mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+      const result = await saveSourcingChecklistTuningAction(
+        idleSourcingChecklistTuningActionState,
+        tuningAllowanceForm({
+          allowanceMax: "3",
+          allowanceMin: "",
+          requirementId: "under-25",
+        }),
+      );
+
+      expect(result).toEqual(expect.objectContaining({ status: "success" }));
+      expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+        expect.objectContaining({
+          spec: expect.objectContaining({
+            requirements: [
+              expect.objectContaining({ allowance: { max: 3, min: null } }),
+            ],
+          }),
+        }),
+      );
+    });
+
+    it("is refused as invalid-request above 120", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(ageWorkspace());
+      const result = await saveSourcingChecklistTuningAction(
+        idleSourcingChecklistTuningActionState,
+        tuningAllowanceForm({
+          allowanceMax: "121",
+          allowanceMin: "",
+          requirementId: "under-25",
+        }),
+      );
+      expect(result).toEqual({ code: "invalid-request", status: "error" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    });
   });
 
   it("reports invalid-request for an unrecognized kind", async () => {
