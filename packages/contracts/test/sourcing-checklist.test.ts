@@ -308,14 +308,14 @@ describe("S4 (PRO-304): derived pool filters", () => {
     ).toBe(true);
   });
 
-  it("refuses a derived filter on any field but current_role_tenure_months", () => {
+  it("refuses a derived filter on a field outside the derived-only list", () => {
     const spec = sdrChecklistSpec();
     spec.filters = [
       ...spec.filters,
       {
         companyIds: null,
         derived: { fromRequirementIds: ["role-tenure"] },
-        field: "years_of_experience",
+        field: "current_company_tenure_years",
         max: 10,
         min: null,
         mode: "include",
@@ -324,6 +324,48 @@ describe("S4 (PRO-304): derived pool filters", () => {
       } as unknown as (typeof spec.filters)[number],
     ];
     expect(sourcingChecklistSpecSchema.safeParse(spec).success).toBe(false);
+  });
+
+  describe("derived years_of_experience (T5, PRO-312)", () => {
+    function withExperience(overrides: Partial<Record<string, unknown>> = {}) {
+      const spec = sdrChecklistSpec();
+      spec.filters = [
+        ...spec.filters,
+        {
+          companyIds: null,
+          derived: { fromRequirementIds: ["role-tenure"] },
+          field: "years_of_experience",
+          max: 9,
+          min: null,
+          mode: "include",
+          radiusKm: null,
+          values: null,
+          ...overrides,
+        } as unknown as (typeof spec.filters)[number],
+      ];
+      return spec;
+    }
+
+    it("accepts a derived years_of_experience filter naming a real requirement", () => {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(withExperience()).success,
+      ).toBe(true);
+    });
+
+    it("refuses the same filter without a derived stamp", () => {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(
+          withExperience({ derived: undefined }),
+        ).success,
+      ).toBe(false);
+    });
+
+    it("refuses a derived ceiling above the field's 60-year bound", () => {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(withExperience({ max: 61 }))
+          .success,
+      ).toBe(false);
+    });
   });
 
   it("refuses current_role_tenure_months as a non-derived (Member-authored) pool filter", () => {
