@@ -443,6 +443,18 @@ async function main() {
   assert.match(forbiddenOutput, /apps-use-public-package-exports/);
   assert.match(forbiddenOutput, /contracts-uses-public-package-exports/);
 
+  const nameTableCruise = runDependencyFixture(
+    "apps/web/first-name-gender.ts",
+    "packages/domain/src/first-name-gender.ts",
+  );
+  const nameTableOutput = `${nameTableCruise.stdout}${nameTableCruise.stderr}`;
+  assert.notEqual(
+    nameTableCruise.status,
+    0,
+    "an app importing the first-name table unexpectedly passed",
+  );
+  assert.match(nameTableOutput, /first-name-gender-table-has-one-importer/);
+
   const cycleCruise = runDependencyFixture("packages/domain/src/cycle-a.ts");
   const cycleOutput = `${cycleCruise.stdout}${cycleCruise.stderr}`;
   assert.notEqual(
