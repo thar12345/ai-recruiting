@@ -24,7 +24,7 @@ on:
         default: false
         type: boolean
       slack_contract_bridge:
-        description: Bridge the exact October 1 staging schema to the reviewed October 2 Slack head after snapshot and worker retirement
+        description: Bridge the exact October 1 staging schema to the reviewed October 4 head after snapshot and worker retirement
         required: true
         default: false
         type: boolean
@@ -523,8 +523,8 @@ jobs:
           if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            test "${TARGET_SCHEMA_HEAD}" = "20261002090000"
-            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261002070000"
+            test "${TARGET_SCHEMA_HEAD}" = "20261004050000"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261004050000"
             test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"
             test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
             test "${EXPECTED_SENDING_RELEASE_ENABLED}" != "1"
@@ -604,6 +604,7 @@ jobs:
               fi
               if [[ "${source_id}" == "${bridge_id}" ]]; then continue; fi
               source_file="${RUNNER_TEMP}/slack-staging-source-${runtime}.json"
+              expected_sha="9c720da86309c498af9479ae14d58c3b9006f44f"
               curl --silent --show-error --fail \
                 --connect-timeout 10 --max-time 30 \
                 --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
@@ -614,17 +615,18 @@ jobs:
                 .minimumRuntimeSchemaRevision == "20261001020000" and
                 .runtimeMinimumSchemaRevision == "20261001020000" and
                 .runtimeMaximumSchemaRevision == "20261001030000" and
-                .sendingReleaseEnabled == false and
+                .sendingReleaseEnabled == true and
                 .slackClientApprovalEnabled == false
               ' "${source_file}" > /dev/null; then
                 :
               else
+                expected_sha="${GITHUB_SHA}"
                 jq --exit-status --arg minimum "${target_minimum}" '
                   .status == "ready" and
-                  .schemaRevision == "20261002090000" and
-                  .minimumRuntimeSchemaRevision == "20261002070000" and
+                  .schemaRevision == "20261004050000" and
+                  .minimumRuntimeSchemaRevision == "20261004050000" and
                   .runtimeMinimumSchemaRevision == $minimum and
-                  .runtimeMaximumSchemaRevision == "20261002090000" and
+                  .runtimeMaximumSchemaRevision == "20261004050000" and
                   .sendingReleaseEnabled == false and
                   .slackClientApprovalEnabled == false
                 ' "${source_file}" > /dev/null
@@ -634,10 +636,12 @@ jobs:
                 "/v13/deployments/${source_id}" --raw --token="${VERCEL_TOKEN}" \
                 > "${source_deployment_file}"
               jq --exit-status --arg deployment_id "${source_id}" \
+                --arg sha "${expected_sha}" \
                 --arg project_id "${source_project_id}" '
                 .id == $deployment_id and .projectId == $project_id and
                 .readyState == "READY" and .target == "production" and
-                .meta.githubCommitRef == "main"
+                .meta.githubCommitRef == "main" and
+                .meta.githubCommitSha == $sha
               ' "${source_deployment_file}" > /dev/null
             done
           elif [[ "${SCOPED_SENDING_CONTRACT_BRIDGE}" == "true" ]]; then

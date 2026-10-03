@@ -195,7 +195,8 @@ function fixture(initialFault = "", profile: "sending" | "slack" = "sending") {
                   ? "20260923140000"
                   : "20260924060000",
             runtimeMaximumSchemaRevision: sourceHead,
-            sendingReleaseEnabled: false,
+            sendingReleaseEnabled:
+              fault === "source_gate" ? false : profile === "slack",
           };
       } else assert.fail("unexpected hosted destination");
       return new Response(JSON.stringify(data), {
@@ -253,6 +254,11 @@ test("prepares only the exact Slack current-main source with the hosted Slack ga
     prepareStagingMaintenance(slackRequest, env, wrongSource.ports),
   );
   assert.deepEqual(wrongSource.posts, []);
+  const wrongGate = fixture("source_gate", "slack");
+  await assert.rejects(
+    prepareStagingMaintenance(slackRequest, env, wrongGate.ports),
+  );
+  assert.deepEqual(wrongGate.posts, []);
 });
 for (const fault of [
   "floor",
