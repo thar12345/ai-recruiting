@@ -100,13 +100,29 @@ export type SourcingReadProfile = Readonly<{
    * `unverified` rather than `fail` when an unread older stint could have
    * decided it. */
   employmentTruncated: boolean | null;
+  /** The display name as saved on the snapshot, or null when the snapshot has
+   * none (malformed, or redacted). Read only by the inferred-gender check. */
+  fullName: string | null;
 }>;
+
+const maximumFullNameLength = 300;
+
+function readFullName(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed !== "" && trimmed.length <= maximumFullNameLength
+    ? trimmed
+    : null;
+}
 
 export function readProfile(profileJson: unknown): SourcingReadProfile {
   if (!isRecord(profileJson)) {
     return Object.freeze({
       currentEmployment: Object.freeze([]),
       employmentTruncated: null,
+      fullName: null,
       pastEmployment: Object.freeze([]),
       schools: Object.freeze([]),
     });
@@ -122,6 +138,7 @@ export function readProfile(profileJson: unknown): SourcingReadProfile {
   return Object.freeze({
     currentEmployment: readEmploymentEntries(profileJson.currentEmployment),
     employmentTruncated,
+    fullName: readFullName(profileJson.fullName),
     pastEmployment: readEmploymentEntries(profileJson.pastEmployment),
     schools: readSchools(profileJson.schools),
   });

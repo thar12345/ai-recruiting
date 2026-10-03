@@ -16,6 +16,7 @@
  */
 
 import type { PartialCalendarDate } from "@provena/domain";
+import { inferGenderFromFirstName } from "@provena/domain/first-name-gender";
 import {
   isSourcingChecklistSpec,
   sourcingChecklistDefaultAllowance,
@@ -389,6 +390,22 @@ function evaluatePromotionCountRule(
   return { closeness, evidence: { ...emptyEvidenceDetail, promotions } };
 }
 
+/**
+ * T3 (PRO-310): owner decision D1. Crustdata has no gender field, so this is
+ * an inference from the first name against US name statistics. A name that
+ * does not decide is unverified, never a fail.
+ */
+function evaluateInferredGenderRule(
+  rule: Extract<SourcingChecklistRule, { kind: "inferred_gender" }>,
+  context: RequirementEvaluationContext,
+): LeafOutcome {
+  const inferred = inferGenderFromFirstName(context.profile.fullName);
+  return {
+    closeness: inferred === null ? null : inferred === rule.value ? 1 : 0,
+    evidence: { ...emptyEvidenceDetail, inferredGender: inferred },
+  };
+}
+
 function evaluateTitleHeldRule(
   rule: Extract<SourcingChecklistRule, { kind: "title_held" }>,
   context: RequirementEvaluationContext,
@@ -492,12 +509,13 @@ function evaluateRule(
       return evaluateTitleHeldRule(rule, context);
     case "school":
       return evaluateSchoolRule(rule, context);
+    case "inferred_gender":
+      return evaluateInferredGenderRule(rule, context);
     case "estimated_age":
     case "years_since_graduation":
-    case "inferred_gender":
       // PRO-308 (T1): contracts only. These read as unverified until the
-      // tickets that compute them (age and graduation, then gender) replace
-      // this arm; the evidence carries every new key as null meanwhile.
+      // ticket that computes them replaces this arm; the evidence carries
+      // every new key as null meanwhile.
       return { closeness: null, evidence: { ...emptyEvidenceDetail } };
     case "judgement":
       // D15 (S6, PRO-305): the schema refuses a judgement predicate nested
