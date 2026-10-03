@@ -678,7 +678,7 @@ export function sourcingChecklistAllowanceUnit(
  * 3 months of tolerance below a floor and 12 above a ceiling for the two
  * tenure predicates, 0 (exact) for `promotion_count`, 1 year below a floor and
  * 2 above a ceiling for `years_of_experience`, 2 years either way for
- * `estimated_age`, 1 year either way for `years_since_graduation`, and none
+ * `estimated_age` and `years_since_graduation`, and none
  * for a membership predicate. For a group rule this inspects the first
  * predicate reachable by descending into `not`/single-child groups, since the
  * acceptance examples never nest heterogeneous numeric predicates under one
@@ -725,8 +725,8 @@ export function sourcingChecklistDefaultAllowance(
       };
     case "years_since_graduation":
       return {
-        min: rule.min !== null ? 1 : null,
-        max: rule.max !== null ? 1 : null,
+        min: rule.min !== null ? 2 : null,
+        max: rule.max !== null ? 2 : null,
       };
   }
 }

@@ -1273,7 +1273,7 @@ describe("allowance unit and defaults for the new kinds (PRO-308)", () => {
     ).toEqual({ min: null, max: 2 });
   });
 
-  it("defaults estimated age to 2 years and graduation to 1 year on the bounds present", () => {
+  it("defaults estimated age and graduation to 2 years on the bounds present", () => {
     expect(
       sourcingChecklistDefaultAllowance({
         kind: "estimated_age",
@@ -1294,7 +1294,14 @@ describe("allowance unit and defaults for the new kinds (PRO-308)", () => {
         min: null,
         max: 8,
       }),
-    ).toEqual({ min: null, max: 1 });
+    ).toEqual({ min: null, max: 2 });
+    expect(
+      sourcingChecklistDefaultAllowance({
+        kind: "years_since_graduation",
+        min: 1,
+        max: 6,
+      }),
+    ).toEqual({ min: 2, max: 2 });
   });
 
   it("gives inferred gender no default tolerance", () => {

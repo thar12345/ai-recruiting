@@ -1576,7 +1576,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
     const all = `${text.filtersDisplayText} ${text.criteriaDisplayText}`;
     expect(all).toContain("5-10 years of experience (±-1yr/+2yr)");
     expect(all).toContain("25-35 years of estimated age (±-2yr/+2yr)");
-    expect(all).toContain("at most 8 years since graduation (±+1yr)");
+    expect(all).toContain("at most 8 years since graduation (±+2yr)");
     expect(all).toContain("inferred gender female");
     expect(all).toContain(
       'meets definition "Early stage" for at least 12 months',
