@@ -56,6 +56,10 @@ host sockets whose daemon cannot be proven local. All existing worktree,
 network, port, schema, and reset checks still apply. These scripts provision
 development infrastructure, not hosted Auth or provider accounts.
 
+[Claude cloud setup](./CLAUDE_CLOUD_ENVIRONMENT.md) covers Claude Code on the
+web, whose sandbox is a markerless VM: the preflight treats it as a native
+Linux host, and a `SessionStart` hook starts Docker Engine for each session.
+
 ## Current automated database setup
 
 Supabase remains a separately managed Docker stack so stopping application

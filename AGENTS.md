@@ -2927,6 +2927,12 @@ services use fixed ports and shared Docker state; serialize destructive database
 or server-backed tests when multiple agents share a checkout. Stop only
 processes you started.
 
+For a Claude Code on the web session, follow `docs/CLAUDE_CLOUD_ENVIRONMENT.md`:
+the environment setup script is `scripts/claude-cloud/setup.sh`, and the checked
+`SessionStart` hook in `.claude/settings.json` starts Docker Engine in a cloud
+session (it is a no-op locally). Do not start `dockerd` by hand or touch
+container marker files there; if the hook reported no Docker, use GitHub CI
+for database and browser validation.
 For a Codex cloud checkout, follow `docs/CODEX_CLOUD_ENVIRONMENT.md`.
 The managed environment uses `bash scripts/codex/managed.sh` for setup and
 maintenance. It installs tools without attempting a database reset; the managed

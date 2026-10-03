@@ -136,6 +136,16 @@ for exact settings, CLI inventory, active-task CI repair, authentication, and
 acceptance checks. Installing `gh` does not authenticate it: managed testing
 confirmed that the repository connection alone did not grant it Actions access.
 
+### Claude cloud development
+
+Claude Code on the web runs this repository in a VM-style sandbox where Docker
+Engine does start. `scripts/claude-cloud/setup.sh` is the environment setup
+script (Node 24.19.0, the frozen install, Chromium and a Docker probe), and the
+checked `SessionStart` hook in `.claude/settings.json` starts the daemon at the
+beginning of each cloud session; locally the hook exits at once. Provider keys
+stay blank there. See [Claude cloud setup](./docs/CLAUDE_CLOUD_ENVIRONMENT.md)
+for the settings, the verification sequence and what is still unverified.
+
 ## How development works
 
 Features are implemented vertically: domain rules and any required schema
