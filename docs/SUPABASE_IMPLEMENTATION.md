@@ -1714,10 +1714,14 @@ A T4 worker fails against an older database, and an older worker would write
 snapshots that overwrite the new fields with nulls, so the head and every
 floor follow it.
 
-The checked database head is `20261004000000`; its effective minimum runtime
-revision, the web minimum and the worker minimum are all `20261004000000`. A
+PRO-314 then adds `20261004050000`, the teaching sourcing chat prompt v16
+(v15's schema, a new template). The head and every floor follow it, as they did
+for v13 to v15.
+
+The checked database head is `20261004050000`; its effective minimum runtime
+revision, the web minimum and the worker minimum are all `20261004050000`. A
 clean private replay and a separate normal `supabase db push` from current
-main's 269 applied revisions both reach 280 revisions. The Slack staging bridge
+main's 269 applied revisions both reach 281 revisions. The Slack staging bridge
 is pinned to the release it was reviewed for (head `20261002090000`), so it now
 refuses by design; the hosted release still requires a maintenance cutover
 because currently serving runtimes cannot overlap the new database floor.
