@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  compileSourcingSearch,
   requestSourcingChatTurn,
   runSourcingChatTurn,
   sourcingChatTurnErrorCodes,
@@ -773,6 +774,54 @@ describe("checklist envelopes (S1, PRO-300)", () => {
           ],
         }),
       }),
+    );
+  });
+
+  it("persists the experience ceiling derived from an age requirement the model wrote without one (T5, PRO-312)", async () => {
+    const database = port();
+    const ageChecklist = {
+      ...validChecklistSpec,
+      requirements: [
+        {
+          id: "under-26",
+          label: "Under 26",
+          rule: { kind: "estimated_age" as const, max: 25, min: null },
+          allowance: { min: null, max: null },
+          origin: "agent" as const,
+        },
+      ],
+    };
+    const result = await runSourcingChatTurn(
+      database,
+      agent(drafted(ageChecklist, ["Read under 26 as an age ceiling."])),
+      {
+        companyFacts: null,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      clock,
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(database.failSourcingChatTurn).not.toHaveBeenCalled();
+    const saved = vi.mocked(database.completeSourcingChatTurn).mock.calls[0]![0]
+      .spec;
+    expect(saved).not.toBeNull();
+    const experience = (
+      saved as { filters: readonly Record<string, unknown>[] }
+    ).filters.find((filter) => filter.field === "years_of_experience");
+    // 25 - 16 + the default allowance of 2 + 2 years of margin.
+    expect(experience).toMatchObject({
+      derived: { fromRequirementIds: ["under-26"] },
+      max: 13,
+      min: null,
+      mode: "include",
+    });
+    expect(compileSourcingSearch(saved, { asOfDateUtc: "2026-09-25" }).ok).toBe(
+      true,
     );
   });
 

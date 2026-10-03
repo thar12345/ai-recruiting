@@ -39,9 +39,10 @@ import {
 
 export type SourcingChipView = Readonly<{
   displayGroup: SourcingFilterDisplayGroup;
-  /** S4 (PRO-304). True only for `deriveSafeNarrowing`'s own
-   * `current_role_tenure_months` chip; it has no remove control and renders
-   * a "Safe narrowing" badge instead of an origin one. */
+  /** S4 (PRO-304), T5 (PRO-312). True only for `deriveSafeNarrowing`'s own
+   * `current_role_tenure_months` and `years_of_experience` chips; they have
+   * no remove control and render a "Safe narrowing" badge instead of an
+   * origin one. */
   derived: boolean;
   field: SourcingFieldKey;
   format: SourcingSearchChipFormat;
