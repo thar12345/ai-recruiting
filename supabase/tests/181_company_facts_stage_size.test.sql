@@ -55,6 +55,8 @@ select ok(
 -- point; one with a snapshot only; one with no stage or size fields at all.
 -- ---------------------------------------------------------------------------
 
+set local role provena_migrator;
+
 insert into app.company_facts (
   provider_company_id, name, year_founded, headcount_total, last_round_type,
   last_fundraise_on, snapshot_observed_at, history_status
@@ -76,6 +78,8 @@ insert into app.company_funding_rounds (
 insert into app.company_headcount_history (
   provider_company_id, observed_on, headcount
 ) values (181001, '2023-02-13', 120);
+
+reset role;
 
 grant provena_worker to postgres with inherit false, set true;
 set local role provena_worker;
@@ -159,9 +163,9 @@ select is(
   'selecting only the original ten column names still works for an older worker'
 );
 
-select unlike(
-  pg_catalog.obj_description('app.company_funding_rounds'::regclass, 'pg_class'),
-  '%Not yet read%',
+select ok(
+  pg_catalog.obj_description('app.company_funding_rounds'::regclass, 'pg_class')
+    !~ 'Not yet read',
   'the funding rounds table comment no longer says nothing reads it'
 );
 
@@ -170,6 +174,8 @@ select unlike(
 -- fields is backdated past the 30-day freshness window; one that has any of
 -- them is left alone. The statement is repeated here against fresh rows.
 -- ---------------------------------------------------------------------------
+
+set local role provena_migrator;
 
 insert into app.company_facts (
   provider_company_id, name, snapshot_observed_at
@@ -189,6 +195,8 @@ where provider_company_id in (181010, 181011)
   and last_round_type is null
   and last_fundraise_on is null;
 
+reset role;
+
 select ok(
   (select snapshot_observed_at from app.company_facts where provider_company_id = 181010)
     < pg_catalog.transaction_timestamp() - interval '30 days'
@@ -201,6 +209,8 @@ select ok(
 -- Write side: the existing doors already store the four fields and the
 -- rounds; the read now returns them.
 -- ---------------------------------------------------------------------------
+
+set local role provena_migrator;
 
 insert into app.job_runs (
   id, job_type, workload_lane, subject_type, subject_id, status,
@@ -215,44 +225,45 @@ insert into app.job_runs (
   pg_catalog.transaction_timestamp() + interval '5 minutes'
 );
 
-select is(
-  private.record_company_fact_snapshots(
-    '00000000-0000-4000-8000-000000181100'::uuid,
-    '00000000-0000-4000-8000-000000181103'::uuid,
-    '[{
-      "providerCompanyId": 181020,
-      "name": "Synthetic Written Co",
-      "yearFounded": 2018,
-      "headcountTotal": 75,
-      "lastRoundType": "series_b",
-      "lastFundraiseOn": "2023-09-01",
-      "headcountGrowth12mBp": 1500
-    }]'::jsonb
-  ),
-  1,
-  'record_company_fact_snapshots writes the snapshot'
-);
+reset role;
+
+set local role provena_worker;
+select private.record_company_fact_snapshots(
+  '00000000-0000-4000-8000-000000181100'::uuid,
+  '00000000-0000-4000-8000-000000181103'::uuid,
+  '[{
+    "providerCompanyId": 181020,
+    "name": "Synthetic Written Co",
+    "yearFounded": 2018,
+    "headcountTotal": 75,
+    "lastRoundType": "series_b",
+    "lastFundraiseOn": "2023-09-01",
+    "headcountGrowth12mBp": 1500
+  }]'::jsonb
+) as written_snapshots
+\gset
+select private.record_company_history(
+  '00000000-0000-4000-8000-000000181100'::uuid,
+  '00000000-0000-4000-8000-000000181103'::uuid,
+  181020,
+  '[{"observedOn": "2023-01-02", "headcount": 60}]'::jsonb,
+  '[{"announcedOn": "2021-04-01", "roundType": "series_a", "amountUsd": 5000000}]'::jsonb,
+  'complete'
+) as written_history
+\gset
+select pg_catalog.to_jsonb(loaded) - 'provider_company_id' - 'snapshot_observed_at'
+  - 'year_founded' - 'acquisition_status' - 'ipo_on' - 'total_investment_usd'
+  - 'headcount_growth_12m_bp' - 'history_status' - 'history_points' as written_read
+from private.load_company_facts(array[181020]::bigint[]) as loaded
+\gset
+reset role;
+
+select is(:'written_snapshots'::integer, 1, 'record_company_fact_snapshots writes the snapshot');
+
+select is(:'written_history'::text, 'recorded', 'record_company_history writes the history and the round');
 
 select is(
-  private.record_company_history(
-    '00000000-0000-4000-8000-000000181100'::uuid,
-    '00000000-0000-4000-8000-000000181103'::uuid,
-    181020,
-    '[{"observedOn": "2023-01-02", "headcount": 60}]'::jsonb,
-    '[{"announcedOn": "2021-04-01", "roundType": "series_a", "amountUsd": 5000000}]'::jsonb,
-    'complete'
-  ),
-  'recorded',
-  'record_company_history writes the history and the round'
-);
-
-select is(
-  (
-    select pg_catalog.to_jsonb(loaded) - 'provider_company_id' - 'snapshot_observed_at'
-      - 'year_founded' - 'acquisition_status' - 'ipo_on' - 'total_investment_usd'
-      - 'headcount_growth_12m_bp' - 'history_status' - 'history_points'
-    from private.load_company_facts(array[181020]::bigint[]) as loaded
-  ),
+  :'written_read'::jsonb,
   '{
     "name": "Synthetic Written Co",
     "headcount_total": 75,
