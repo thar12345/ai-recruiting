@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import type { CompanyFactsView } from "@provena/application";
+import type { SourcingChecklistEvidence } from "@provena/contracts";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -10,7 +11,9 @@ import {
   readSourcingResultEligibilityByFullName,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
+  settleSourcingRescore,
   settleSourcingRunEvaluation,
+  type SourcingFixtureEvidenceOverride,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
 import type { SourcingEvaluationOptions } from "./sourcing-worker-bridge";
@@ -1337,6 +1340,764 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
     ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-judged-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+/**
+ * PRO-313 (T6). Age, graduation, gender and stage requirements on one Role, and
+ * a "Series C company" definition naming a stage and a headcount range. The
+ * evaluators for these kinds are separate tickets (PRO-309, PRO-310,
+ * PRO-311), so cases that need a populated chip stand in evidence through
+ * `attributeEvidenceOverrides`; the cases that exercise the real evaluator use
+ * `yearsRescoreSpec` and `ageUnknownSpec`, which hold before and after those
+ * tickets merge.
+ */
+const attributeFilters = Object.freeze([
+  Object.freeze({
+    companyIds: null,
+    field: "current_title",
+    max: null,
+    min: null,
+    mode: "include",
+    radiusKm: null,
+    values: Object.freeze(["Account Executive"]),
+  }),
+]);
+
+const attributesSpec = Object.freeze({
+  kind: "checklist" as const,
+  schemaVersion: 1 as const,
+  filters: attributeFilters,
+  ranking: Object.freeze([]),
+  sort: "stable" as const,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "age-under-25",
+      label: "Under 25",
+      rule: Object.freeze({
+        kind: "estimated_age" as const,
+        min: null,
+        max: 25,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+    Object.freeze({
+      id: "graduated-recently",
+      label: "Graduated within 5 years",
+      rule: Object.freeze({
+        kind: "years_since_graduation" as const,
+        min: null,
+        max: 5,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+    Object.freeze({
+      id: "woman",
+      label: "A woman",
+      rule: Object.freeze({
+        kind: "inferred_gender" as const,
+        value: "female" as const,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+    Object.freeze({
+      id: "series-c-employer",
+      label: "Worked at a Series C company",
+      rule: Object.freeze({
+        kind: "employer_definition" as const,
+        quantifier: "any" as const,
+        definitionId: "series-c-company",
+        minMonths: 36,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  definitions: Object.freeze([
+    Object.freeze({
+      id: "series-c-company",
+      name: "Series C company",
+      kind: "company_class" as const,
+      predicate: Object.freeze({
+        notAcquired: false,
+        notPublic: false,
+        foundedAfter: null,
+        minTotalRaisedUsd: 0,
+        minHeadcountGrowthPctPerYear: 0,
+        measured: "while_there" as const,
+        fundingStages: Object.freeze(["series_c"]),
+        minHeadcount: 50,
+        maxHeadcount: 200,
+      }),
+    }),
+  ]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
+const emptyEvidenceDetail = Object.freeze({
+  ageBasis: null,
+  companyHeadcount: null,
+  companyStage: null,
+  definitionId: null,
+  employer: null,
+  estimatedAge: null,
+  graduationYear: null,
+  growthMeasured: null,
+  growthPctPerYear: null,
+  inferredGender: null,
+  months: null,
+  promotions: null,
+  stageMeasured: null,
+  truncated: null,
+  years: null,
+});
+
+function attributeEvidence(
+  requirements: ReadonlyArray<
+    Readonly<{
+      detail: Partial<
+        SourcingChecklistEvidence["requirements"][number]["evidence"]
+      >;
+      id: string;
+      status: "near" | "pass";
+    }>
+  >,
+): SourcingChecklistEvidence {
+  return {
+    closeness: 1,
+    judgement: { state: "none" },
+    requirements: requirements.map((requirement) => ({
+      closeness: requirement.status === "pass" ? 1 : 0.75,
+      evidence: { ...emptyEvidenceDetail, ...requirement.detail },
+      id: requirement.id,
+      judgement: null,
+      status: requirement.status,
+    })),
+    schemaVersion: 4,
+  };
+}
+
+const thisYear = new Date().getUTCFullYear();
+
+const attributeRows: readonly SourcingRunResultFixtureRow[] = Object.freeze(
+  [
+    ["Ava Attribute", 1],
+    ["Sam Student", 2],
+    ["Nora Nearmiss", 3],
+  ].map(([fullName, providerRank]) =>
+    Object.freeze({
+      currentCompanyName: "Ramp",
+      currentTitle: "Account Executive",
+      fullName: fullName as string,
+      linkedinUrl: `https://www.linkedin.com/in/${(fullName as string).toLowerCase().replace(" ", "-")}`,
+      providerRank: providerRank as number,
+    }),
+  ),
+);
+
+const attributeEvidenceOverrides: ReadonlyMap<
+  number,
+  SourcingFixtureEvidenceOverride
+> = new Map([
+  [
+    1,
+    {
+      band: "match" as const,
+      checklistEvidence: attributeEvidence([
+        {
+          id: "age-under-25",
+          status: "pass",
+          detail: { ageBasis: "degree_end", estimatedAge: 24 },
+        },
+        {
+          id: "graduated-recently",
+          status: "pass",
+          detail: { graduationYear: thisYear - 2 },
+        },
+        {
+          id: "woman",
+          status: "pass",
+          detail: { inferredGender: "female" },
+        },
+        {
+          id: "series-c-employer",
+          status: "pass",
+          detail: {
+            companyHeadcount: 120,
+            companyStage: "series_c",
+            definitionId: "series-c-company",
+            stageMeasured: "while_there",
+          },
+        },
+      ]),
+    },
+  ],
+  [
+    2,
+    {
+      band: "match" as const,
+      checklistEvidence: attributeEvidence([
+        {
+          id: "age-under-25",
+          status: "pass",
+          detail: { ageBasis: "degree_start", estimatedAge: 20 },
+        },
+        {
+          id: "graduated-recently",
+          status: "pass",
+          detail: { graduationYear: thisYear + 2 },
+        },
+        {
+          id: "woman",
+          status: "pass",
+          detail: { inferredGender: "female" },
+        },
+        {
+          id: "series-c-employer",
+          status: "pass",
+          detail: { definitionId: "series-c-company" },
+        },
+      ]),
+    },
+  ],
+  [
+    3,
+    {
+      band: "near_miss" as const,
+      checklistEvidence: attributeEvidence([
+        {
+          id: "age-under-25",
+          status: "near",
+          detail: { ageBasis: "first_job", estimatedAge: 27 },
+        },
+        {
+          id: "graduated-recently",
+          status: "pass",
+          detail: { graduationYear: thisYear - 3 },
+        },
+        {
+          id: "woman",
+          status: "pass",
+          detail: { inferredGender: "female" },
+        },
+        {
+          id: "series-c-employer",
+          status: "pass",
+          detail: {
+            companyHeadcount: 120,
+            companyStage: "series_c",
+            definitionId: "series-c-company",
+            stageMeasured: "today",
+          },
+        },
+      ]),
+    },
+  ],
+]);
+
+async function seedAttributesRole(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+): Promise<void> {
+  await seedSourcingStrategy(
+    fixture.roleId,
+    fixture.memberId,
+    attributesSpec,
+    "Current title includes Account Executive",
+    "Requirements: under 25; graduated within 5 years; a woman; worked at a Series C company",
+  );
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+}
+
+async function settleAttributeRun(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+): Promise<void> {
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+  await requestRun(page);
+  await settleQueuedSourcingRun(
+    fixture.roleId,
+    attributeRows,
+    undefined,
+    attributeEvidenceOverrides,
+  );
+  await page.reload();
+}
+
+/** Seeds, approves and runs the real evaluator over `rows` for a spec of one
+ * `years_of_experience` or `estimated_age` requirement. */
+function singleRequirementSpec(
+  requirement: Readonly<{
+    id: string;
+    label: string;
+    rule: Readonly<Record<string, unknown>>;
+  }>,
+) {
+  return Object.freeze({
+    kind: "checklist" as const,
+    schemaVersion: 1 as const,
+    filters: attributeFilters,
+    ranking: Object.freeze([]),
+    sort: "stable" as const,
+    requirements: Object.freeze([
+      Object.freeze({
+        ...requirement,
+        allowance: Object.freeze({ min: null, max: null }),
+        origin: "agent" as const,
+      }),
+    ]),
+    definitions: Object.freeze([]),
+    notes: Object.freeze({
+      assumptions: Object.freeze([]),
+      answers: Object.freeze([]),
+    }),
+  });
+}
+
+// "At least 5 years of experience" at the default 1-year tolerance below the
+// floor: 8 years is a Match, 3 years is two years short and bands Hidden.
+// Raising "Min (yr)" to 5 widens the tolerance until 3 years reads near.
+const yearsRescoreSpec = singleRequirementSpec({
+  id: "years-experience",
+  label: "At least 5 years of experience",
+  rule: { kind: "years_of_experience", min: 5, max: null },
+});
+
+const yearsRescoreRows: readonly SourcingRunResultFixtureRow[] = Object.freeze([
+  Object.freeze({
+    currentCompanyName: "Ramp",
+    currentTitle: "Account Executive",
+    fullName: "Eli Eightyears",
+    linkedinUrl: "https://www.linkedin.com/in/eli-eightyears",
+    providerRank: 1,
+    employment: Object.freeze({
+      current: Object.freeze([
+        Object.freeze({
+          employerName: "Ramp",
+          title: "Account Executive",
+          startDate: monthsAgo(96),
+        }),
+      ]),
+    }),
+  }),
+  Object.freeze({
+    currentCompanyName: "Ramp",
+    currentTitle: "Account Executive",
+    fullName: "Tess Threeyears",
+    linkedinUrl: "https://www.linkedin.com/in/tess-threeyears",
+    providerRank: 2,
+    employment: Object.freeze({
+      current: Object.freeze([
+        Object.freeze({
+          employerName: "Ramp",
+          title: "Account Executive",
+          startDate: monthsAgo(36),
+        }),
+      ]),
+    }),
+  }),
+]);
+
+// A person with no school and no job dates has nothing an age can be
+// estimated from, so the requirement reads unverified: Near-miss with
+// "Not known", before and after the age evaluator merges.
+const ageUnknownSpec = singleRequirementSpec({
+  id: "age-under-25",
+  label: "Under 25",
+  rule: { kind: "estimated_age", min: null, max: 25 },
+});
+
+const ageUnknownRow: SourcingRunResultFixtureRow = Object.freeze({
+  currentCompanyName: "Ramp",
+  currentTitle: "Account Executive",
+  fullName: "Una Undated",
+  linkedinUrl: "https://www.linkedin.com/in/una-undated",
+  providerRank: 1,
+});
+
+async function seedAndApprove(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+  spec: unknown,
+): Promise<void> {
+  await seedSourcingStrategy(
+    fixture.roleId,
+    fixture.memberId,
+    spec,
+    "Current title includes Account Executive",
+    "Requirements: one",
+  );
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+}
+
+async function saveAllowance(page: Page, label: string): Promise<void> {
+  const saveResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/sourcing"),
+  );
+  await page.getByRole("button", { name: `Save allowance: ${label}` }).click();
+  expect((await saveResponse).ok()).toBe(true);
+}
+
+test.describe("people and company attribute requirements (T6, PRO-313)", () => {
+  test("renders age, graduation, gender and stage requirements with badges and helper text", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+
+    const age = page.getByRole("listitem").filter({ hasText: "Under 25" });
+    await expect(age.getByText("Estimated", { exact: true })).toBeVisible();
+    await expect(age).toContainText("at most 25 years old (estimated)");
+    await expect(age).toContainText("Age is estimated from education dates");
+    await expect(age.getByText("Max (yr)", { exact: true })).toBeVisible();
+    await expect(age.getByText("Min (yr)", { exact: true })).toHaveCount(0);
+    await expect(age.getByRole("textbox")).toHaveAttribute(
+      "aria-describedby",
+      "age-under-25-estimate-note",
+    );
+
+    const graduation = page
+      .getByRole("listitem")
+      .filter({ hasText: "Graduated within 5 years" });
+    await expect(graduation).toContainText("at most 5 years since graduating");
+    await expect(graduation.getByText("Estimated")).toHaveCount(0);
+    await expect(graduation.getByText("Inferred from first name")).toHaveCount(
+      0,
+    );
+
+    const gender = page.getByRole("listitem").filter({ hasText: "A woman" });
+    await expect(
+      gender.getByText("Inferred from first name", { exact: true }),
+    ).toBeVisible();
+    await expect(gender).toContainText(
+      "Gender is inferred from the first name",
+    );
+    await expect(gender.getByRole("textbox")).toHaveCount(0);
+    await expect(
+      gender.getByRole("button", { name: /Save allowance/u }),
+    ).toHaveCount(0);
+
+    const stage = page
+      .getByRole("listitem")
+      .filter({ hasText: "Worked at a Series C company" });
+    await expect(stage).toContainText("for at least 3 years");
+    await expect(
+      page.getByText("Series C stage · 50–200 people · measured while there", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-card-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("edits a definition's stage and headcount with the keyboard", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+
+    // Open the form from the keyboard, tick Series D, widen the ceiling and
+    // submit with Enter.
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("checkbox", { name: "Series D" }).focus();
+    await page.keyboard.press("Space");
+    await expect(
+      page.getByRole("checkbox", { name: "Series D" }),
+    ).toBeChecked();
+    const maximum = page.getByLabel("Maximum headcount", { exact: true });
+    await maximum.fill("300");
+    await maximum.press("Enter");
+
+    await expect(
+      page.getByRole("alert").getByText(/Version 2 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Series C or Series D stage · 50–300 people · measured while there",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Series C or Series D stage · 50–300 people · measured while there",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    // Untick every stage and clear both bounds: all three store null.
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await page.getByRole("checkbox", { name: "Series C", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Series D" }).click();
+    await page.getByLabel("Minimum headcount", { exact: true }).fill("");
+    await page.getByLabel("Maximum headcount", { exact: true }).fill("");
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+    await expect(
+      page.getByRole("alert").getByText(/Version 3 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText("headcount growth >= 0%/yr, measured while there", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // The Not acquired checkbox used to post a stray key and be refused.
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await page.getByRole("checkbox", { name: "Not acquired" }).click();
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+    await expect(
+      page.getByRole("alert").getByText(/Version 4 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "not acquired · headcount growth >= 0%/yr, measured while there",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test("refuses an inverted headcount range before anything is sent", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    const posts: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST") posts.push(request.url());
+    });
+
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await page.getByLabel("Minimum headcount", { exact: true }).fill("500");
+    await page.getByLabel("Maximum headcount", { exact: true }).fill("50");
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+
+    await expect(
+      page.getByText("Minimum headcount can't be more than the maximum."),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Minimum headcount", { exact: true }),
+    ).toHaveAttribute("aria-invalid", "true");
+    expect(posts).toEqual([]);
+    await expect(page.getByText(/Version 2 saved/u)).toHaveCount(0);
+  });
+
+  test("tunes a years allowance and re-checks at zero cost", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, yearsRescoreSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, yearsRescoreRows);
+    await page.reload();
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+
+    const row = page
+      .getByRole("listitem")
+      .filter({ hasText: "At least 5 years of experience" });
+    await expect(row.getByText("Min (yr)", { exact: true })).toBeVisible();
+    await expect(row.getByText("Max (yr)", { exact: true })).toHaveCount(0);
+    // 1 -> 5 years of tolerance below the floor.
+    for (let step = 0; step < 4; step += 1) {
+      await row.getByRole("button", { name: "Increase" }).click();
+    }
+    await saveAllowance(page, "At least 5 years of experience");
+    await expect(
+      page.getByText("Version 2 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const settled = await settleSourcingRescore(fixture.roleId);
+    expect(settled.matchCount).toBe(1);
+    expect(settled.nearMissCount).toBe(1);
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Re-checked 2 people: 1 still match, 1 near-misses · 0 credits",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test("an age requirement with no dates reads Not known and re-checks", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, ageUnknownSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [ageUnknownRow]);
+    await page.reload();
+
+    await page.getByRole("tab", { name: "Near misses (1)" }).click();
+    await expect(page.getByText("Una Undated", { exact: true })).toBeVisible();
+    await expect(page.getByText("Under 25 · Not known")).toBeVisible();
+    await expect(page.getByText("Under 25 · Unverified")).toHaveCount(0);
+    await testInfo.attach("not-known-chip-ready", { body: "ok" });
+
+    const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
+    await row.getByRole("button", { name: "Increase" }).click();
+    await saveAllowance(page, "Under 25");
+    await expect(
+      page.getByText("Version 2 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const settled = await settleSourcingRescore(fixture.roleId);
+    expect(settled.nearMissCount).toBe(1);
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Re-checked 1 people: 0 still match, 1 near-misses · 0 credits",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test("shows the figures each requirement was decided on", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    await settleAttributeRun(page, fixture);
+
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    const first = page.getByRole("row").filter({ hasText: "Ava Attribute" });
+    await expect(first).toContainText("Under 25 · Met");
+    await expect(first).toContainText("about 24 · from degree dates");
+    await expect(first).toContainText(`Graduated ${String(thisYear - 2)}`);
+    await expect(first).toContainText("Likely female · from first name");
+    await expect(first).toContainText(
+      "Series C while there · 120 people while there",
+    );
+
+    const student = page.getByRole("row").filter({ hasText: "Sam Student" });
+    await expect(student).toContainText(`Graduates ${String(thisYear + 2)}`);
+
+    await page.getByRole("tab", { name: "Near misses (1)" }).click();
+    const near = page.getByRole("row").filter({ hasText: "Nora Nearmiss" });
+    await expect(near).toContainText("Under 25 · Near");
+    await expect(near).toContainText("about 27 · from first job");
+    await expect(near).toContainText("Series C today · 120 people today");
+  });
+});
+
+test.describe("people and company attribute requirements at phone width (T6, PRO-313)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("renders the card, the edit form and populated chips without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    await settleAttributeRun(page, fixture);
+
+    await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await expect(
+      page.getByRole("group", { name: "Funding stage" }),
+    ).toBeVisible();
+    await page.getByLabel("Minimum headcount", { exact: true }).fill("500");
+    await page.getByLabel("Maximum headcount", { exact: true }).fill("50");
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+    await expect(
+      page.getByText("Minimum headcount can't be more than the maximum."),
+    ).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("people and company attribute requirements in dark mode (T6, PRO-313)", () => {
+  test("renders badges, notes and captions without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    await settleAttributeRun(page, fixture);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+
+    await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
+    await expect(
+      page.getByText("Inferred from first name", { exact: true }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-dark-mode-axe-results",
       page,
       testInfo,
     });
