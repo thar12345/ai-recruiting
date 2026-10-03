@@ -1305,18 +1305,6 @@ function includedValues(
     .flatMap((filter) => filter.values ?? []);
 }
 
-/** The values the pool excludes on any of `fields`. */
-function excludedValues(
-  spec: LooseSpec,
-  ...fields: readonly string[]
-): readonly string[] {
-  return spec.filters
-    .filter(
-      (filter) => fields.includes(filter.field) && filter.mode === "exclude",
-    )
-    .flatMap((filter) => filter.values ?? []);
-}
-
 function filterOf(spec: LooseSpec, field: string): LooseFilter | undefined {
   return spec.filters.find((filter) => filter.field === field);
 }
