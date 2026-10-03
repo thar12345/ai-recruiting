@@ -2765,6 +2765,31 @@ cases described above. Rollback is a forward migration re-activating judge v1 an
 v11 plus a code revert; rows still `awaiting_judgement` must be finalized
 first (see the Operations runbook).
 
+Company stage and size are evaluated now (T4, PRO-311; migration `20261004000000`). The snapshot
+adapter keeps the company's name, headcount, last round type and last round date it was already
+paying for, `private.load_company_facts` returns them with the company's dated funding rounds
+(dropped and recreated; the head and all three floors move to `20261004000000`), and a
+`company_class` definition's `fundingStages`, `minHeadcount` and `maxHeadcount` and an
+`employer_definition`'s `minMonths` are code-checked per stint instead of leaving the requirement
+undecided. A provider round type maps to the closed stage set by exact token; any other token is
+an unknown round, never a guessed stage. For a `while_there` definition the stage passes when a
+named stage was held at some point in the stint, read from the cached rounds, the IPO date, or the
+snapshot's own dated last round when that date alone proves it; size is the cached weekly
+headcount nearest the stint's midpoint, within 90 days. When size cannot be measured that way the
+requirement uses today's headcount and the evidence says `today`. Today's stage stands in only for
+a stint with no end date or when no dated round is known; once a dated round is known and the
+stint's own stage still cannot be read, the requirement is unverified (an owner-approved
+refinement of D3). `stageMeasured` labels whichever of the stage and size figures is written, and
+a figure with a different provenance is left null. `minMonths` is the whole-company stint length
+with a fixed three-month tolerance, and a growth floor of 0 no longer requires a growth figure. A
+while-there stage or size the snapshot cannot decide also plans the 2-credit history fetch, inside
+the same page budget, history reserve, 25-per-page and 100-per-run limits; with the default
+30-credit cap that reserve leaves no history budget on a full page, so most while-there readings
+come from the snapshot or an earlier cache. Snapshots cached before this change are aged once so
+the next scan re-fetches them. `estimate_checklist` still fetches no history and the rescore still
+reads the cache only. Nothing here calls the AI judge, and no hosted run or live provider call has
+exercised it. This supersedes the earlier statement that these fields read as unverified.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.

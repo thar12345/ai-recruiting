@@ -1591,7 +1591,10 @@ a reservation has expired; it reserves history only from `history_status =
 and 25 per page. `private.record_company_fact_snapshots` and
 `private.record_company_history` upsert the fetched facts and clear the
 reservation; `private.load_company_facts(ids)` is the cache-only read both the
-worker and (later, S5) a re-score consume. `private.admit_company_fact_fetch`
+worker and (later, S5) a re-score consume. The snapshot stores `name`,
+`headcount_total`, `last_round_type` and `last_fundraise_on`, and since PRO-311
+the read also returns them with the company's dated funding rounds, which the
+checklist evaluator's funding-stage and headcount checks read. `private.admit_company_fact_fetch`
 wraps the existing shared `private.admit_crust_token_rate` gate, widened with
 the `company_search`/`company_enrich` endpoints.
 
@@ -1601,7 +1604,10 @@ Append-only (`private.guard_company_facts_history_immutable()` raises on any
 update or delete): `company_headcount_history` is unique on
 `(provider_company_id, observed_on)`; `company_funding_rounds` is unique on
 `(provider_company_id, announced_on, round_type)`. Provider-derived and
-recreatable -- neither table is ever backfilled by a migration.
+recreatable -- neither table is ever backfilled by a migration. Since PRO-311
+`company_funding_rounds` is read by the stage check, through
+`private.load_company_facts`, together with the snapshot's own dated last
+round.
 
 #### Credit accounting and evidence
 

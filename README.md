@@ -1501,6 +1501,14 @@ still need before evaluating a definition or an `employer_growth` preference;
 a spec with neither makes no company-facts call. See `AGENTS.md`'s own
 Sourcing section for the full detail.
 
+A definition can also require a funding stage and a headcount range, and a
+requirement a minimum stint length at a qualifying company (PRO-311). Both are
+checked in code per employer stint, while the person worked there when the
+cached rounds, headcount history or the snapshot's dated last round allow it.
+Otherwise size uses today's headcount, labelled as such, and stage uses
+today's only when nothing dates it; a stage that cannot be read for the stint
+is "not known". See `AGENTS.md`.
+
 The chat agent can bundle up to three clarifying questions and estimate a
 checklist scan's rough size and cost before a Member commits to it (S4,
 PRO-304). The checked backend -- widened `sourcing_chat_turns` columns, the
