@@ -1042,7 +1042,8 @@ any later owner-approved run is made.
 (`packages/integrations/test/fixtures/sourcing-chat-evaluation.json`) from live
 turns, and with `--model`, `--effort` and `--out` runs the same cases on another
 model without touching the fixture. It needs the same separate authorization as
-the canary; the owner recorded the fixture live on 2026-09-29. Its `preview` prints the thirty-four cases it
+the canary; the owner recorded the fixture live on 2026-09-29, and it was re-recorded on prompt v16
+for PRO-314 on {date, filled after the live run}. Its `preview` prints the forty-four cases it
 would record, the five hand-authored adversarial cases it keeps verbatim and the
 caps (70 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
 US$90 for `gpt-6-astra`).
@@ -1052,7 +1053,12 @@ US$90 for `gpt-6-astra`).
    `pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat "$(git rev-parse HEAD)"`.
    It refuses a dirty tree and aborts before a turn that could pass either cap.
    It writes the fixture only when every case completed, and the fixture's
-   `recording.status` then becomes `recorded`.
+   `recording.status` then becomes `recorded`. The Crust key is read from the
+   process environment and the OpenAI key from the worktree's
+   `apps/workflows/.env.local`.
+   2a. To run named cases only, add
+   `--cases <id,id,…> --out .provena-local-sourcing-eval/<name>.json`; a subset
+   run never writes the fixture.
 3. For each comparison model, add `--model <id> --effort medium --out
 .provena-local-sourcing-eval/<name>.json`; the output directory is gitignored.
 4. Run `pnpm local:ai:sourcing-chat:compare -- .provena-local-sourcing-eval/*.json`
@@ -1083,6 +1089,34 @@ draft a checklist live either. Never edit or drop applied migrations.
 3. Confirm no run is `evaluating` and no row is `awaiting_judgement`, then
    deploy the forward migration and revert. Saved judged and not-fully-scored
    evaluations stay readable.
+
+## Runbook: rolling back the people-and-company-attribute chat prompt
+
+Prompt v16 (PRO-314) changes only the template. Roll back with a forward
+migration that retires v16 and re-activates v15 in one transaction, moving the
+head, floors and pgTAP pins as every prompt migration does; if the
+prompt-lifecycle checks refuse clearing `retired_at`, ship a v17 that carries
+v15's template and schema byte for byte instead. To withdraw only the gender
+teaching, ship a new version whose template is v16's without the paragraph that
+starts "Inferred gender."; the drift test shows nothing else mentions it.
+Checklist versions already saved keep their requirements and are still
+evaluated in code; the evaluation fixture then needs re-recording. Never edit an
+applied migration.
+
+### Live attribute check
+
+`apps/web/e2e/sourcing-attributes.live.spec.ts` drives the real chat and scan
+workers and reads back the Checklist card and Why chips. It spends provider
+budget (OpenAI for every turn, Crustdata for each pool estimate and two scans of
+at most 30 credits), so it needs the same separate go-ahead as the canary, and
+no default suite runs it. With the local stack up and `apps/workflows/.env.local`
+holding the provider keys, start `pnpm dev:inngest` and `pnpm dev:workflows`
+(ports 8288 and 3001), wait for both to answer, run `pnpm build:test`, then
+`pnpm --filter @provena/web exec playwright test --config=playwright.live-sourcing.config.ts`.
+Do not use `pnpm test:e2e`: it refuses to run while those ports are open. The
+spec skips when either worker is down and writes
+`apps/web/test-results/live-sourcing/report.json` (counts, captions, requirement
+ids, statuses and stage tokens; no names). Stop the two processes afterwards.
 
 ## Runbook: unintended or unsettled domain order
 

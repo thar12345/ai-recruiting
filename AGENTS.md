@@ -1999,7 +1999,7 @@ cursor exactly as `apps/workflows/src/lib/sourcing-run-search.ts` does; before
 S7 every page after the first would have re-fetched page one.
 
 `pnpm local:ai:sourcing-chat:record` can now re-record the evaluation fixture
-from live turns (S7): `preview` lists the thirty-four cases it would record and
+from live turns (S7): `preview` lists the forty-four cases it would record and
 the five it keeps verbatim (the adversarial refusal cases and the
 pipe-named-company case, marked `source: "adversarial_hand_authored"`), and a
 live run needs the exact commit, refuses a dirty tree, captures each real tool
@@ -2008,7 +2008,8 @@ aborts before a turn that could pass its 70-credit or per-model USD cap, and
 writes the fixture only when every case completed. The fixture's
 `recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
 `gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
-provenance (model, effort, prompt version, template hash, commit). The
+provenance (model, effort, prompt version, template hash, commit; re-recorded on prompt
+v16 for PRO-314, below). The
 evaluation test replays every case through the real adapter and
 `runSourcingChatTurn` with the recording's own model, effort and date, and
 asserts each live case against what its request exists to prove -- a saved spec
@@ -2721,15 +2722,11 @@ byte for byte and a schema that admits three new checklist predicate kinds
 (`estimated_age`, `years_since_graduation`, `inferred_gender`), an
 `employer_definition` `minMonths`, and `fundingStages`/`minHeadcount`/
 `maxHeadcount` on a `company_class` definition, all nullable and defaulting to
-null so stored specs still parse. Nothing evaluates them yet: the evaluator
-reads every one as unverified, a definition that sets a stage or headcount
-field leaves its requirement undecided rather than passing on the older
-fields, and stored checklist evidence moved to schema v4 (eight more nullable
+null so stored specs still parse. T1 itself evaluated none of them (T2, T3 and T4, below, do); stored checklist evidence moved to schema v4 (eight more nullable
 per-requirement keys; migration `20261003000000` admits it beside v1-v3, which
 the database repositories upgrade on read). `years_of_experience` now defaults
 to a 1-year-under/2-year-over allowance in the new `years` unit instead of the
-tenure months figures. The teaching prompt, the real evaluation, the UI and the
-docs are the later tickets of that project. A rejected spec that claims `kind: "checklist"` is now
+tenure months figures. Prompt v16 (T7, below) teaches them. A rejected spec that claims `kind: "checklist"` is now
 reported with the checklist schema's own issues rather than one `invalid_union`.
 `runSourcingChatTurn` also gives the tool-loop adapter a pure envelope validator
 (the same schema, grounding, safe-narrowing and compile checks it applies
@@ -2766,8 +2763,7 @@ v11 plus a code revert; rows still `awaiting_judgement` must be finalized
 first (see the Operations runbook).
 
 Estimated age, graduation recency and years of experience are code-checked
-now (T2, PRO-309), which supersedes the T1 sentence above for
-`estimated_age` and `years_since_graduation`.
+now (T2, PRO-309).
 `packages/application/src/sourcing-age-estimate.ts` is the one pure reading,
 with `asOf` injected: a person's first-degree school entry (a degree text
 that reads as a bachelor's, or, when none does, an entry with no degree text
@@ -2850,8 +2846,8 @@ judge stays name-stripped. The table is exported only as
 `@provena/domain/first-name-gender`, not from the domain barrel; a
 dependency-cruiser rule limits its importers to the checklist evaluator, and
 the provider-free web build fails if the table's marker appears in a client
-chunk. No migration, prompt or schema-floor change; the chat prompt does not
-teach the requirement until T7, which waits on legal review.
+chunk. No migration, prompt or schema-floor change; prompt v16 (T7)
+teaches the requirement in one paragraph of its own.
 
 The Sourcing tab renders and tunes the people-and-company attribute
 requirements (T6, PRO-313). On the Checklist card an estimated-age
@@ -2874,7 +2870,8 @@ name", "Series C while there", "120 people today". The chips render whatever
 checklist evidence v4 carries and compute nothing: a figure appears only when
 its evidence key is set, and a stage or headcount carries the evidence's own
 "while there" or "today" label. A row stored with older evidence shows no
-figure. This slice added no migration, prompt version or provider call.
+figure. This slice added no migration, prompt version or provider call. The browser proof runs the real evaluators over fixture
+profiles and company facts (PRO-314 removed the injected evidence).
 
 Company stage and size are evaluated now (T4, PRO-311; migration `20261004000000`). The snapshot
 adapter keeps the company's name, headcount, last round type and last round date it was already
@@ -2899,7 +2896,34 @@ the same page budget, history reserve, 25-per-page and 100-per-run limits; with 
 come from the snapshot or an earlier cache. Snapshots cached before this change are aged once so
 the next scan re-fetches them. `estimate_checklist` still fetches no history and the rescore still
 reads the cache only. Nothing here calls the AI judge, and no hosted run or live provider call has
-exercised it. This supersedes the earlier statement that these fields read as unverified.
+exercised it.
+
+The chat agent drafts these requirements now (T7, PRO-314; migration `20261004050000`).
+Prompt v16 retires v15 through the same retire-then-activate shape, on `gpt-6-sol` at
+`medium` effort with v15's schema byte for byte and `schema_version` 5; the head and all
+three floors move to `20261004050000`. Its template differs from v15's in five paragraphs
+and one new one, which the schema-drift test pins: an age with a number is an
+`estimated_age` requirement drafted directly ("under 22" is max 21), "young" with no number
+is a bundled question whose default is "Under 30" and is never restated as early-career
+(the F4 decision, reversed by owner decision D2), "worked for N years" is
+`years_of_experience`, "graduated in the last N years" is `years_since_graduation`, a
+funding stage or company size is a `company_class` definition with every as-of-today bar set
+to no condition and `measured: "while_there"`, and a length of time at such a company is the
+predicate's `minMonths`. The inferred-gender teaching is one paragraph of the template that
+a later version can drop without touching the rest. The template tells the model that only
+an age ceiling narrows the pool ("at most N years of experience, or none recorded"), that
+age is an estimate that can be off by two to four years, that gender is inferred from first
+names and not known for some people, and that stage and size are read while the person
+worked there, with today's headcount or "not known" where they cannot be. The evaluation
+fixture holds forty-nine cases, forty-four of them recorded live on v16 ({date, filled after
+the live run}, commit {sha, filled after the live run}); {N, filled after the live run} of
+the thirty-three carried-over cases pass their `expect`, against thirty-three of thirty-four
+on v14. The recorder accepts `--cases` with `--out` to run named cases to a scratch file, and
+its per-run Crustdata cap is 70 credits. `apps/web/e2e/sourcing-attributes.live.spec.ts`, run
+only through `playwright.live-sourcing.config.ts` against a locally running workflows app and
+Inngest Dev Server, drove the real worker on {date, filled after the live run}: {one sentence
+of measured results, filled after the live run}. No hosted environment has run v16. Rollback
+is a forward migration (Operations runbook).
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
