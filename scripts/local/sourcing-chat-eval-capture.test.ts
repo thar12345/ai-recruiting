@@ -431,7 +431,11 @@ describe("recordedToolRoundsFromWire", () => {
           results: ids.map((id) => ({
             acquisitionStatus: null,
             growthPctTwelveMonthToday: 25,
+            headcountTotal: null,
             ipoOn: null,
+            lastFundraiseOn: null,
+            lastRoundType: null,
+            name: null,
             providerCompanyId: id,
             totalInvestmentUsd: 30_000_000,
             yearFounded: 2015,

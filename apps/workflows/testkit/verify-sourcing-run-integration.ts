@@ -2729,7 +2729,11 @@ async function exerciseCompanyFacts(
       Object.freeze({
         acquisitionStatus: null,
         growthPctTwelveMonthToday: null,
+        headcountTotal: 5_000,
         ipoOn: null,
+        lastFundraiseOn: "2022-03-15",
+        lastRoundType: "series_b",
+        name: "Synthetic Ramp",
         providerCompanyId: companyFactsCompanyId,
         totalInvestmentUsd: null,
         yearFounded: null,
@@ -2740,7 +2744,11 @@ async function exerciseCompanyFacts(
       Object.freeze({
         acquisitionStatus: null,
         growthPctTwelveMonthToday: null,
+        headcountTotal: null,
         ipoOn: null,
+        lastFundraiseOn: null,
+        lastRoundType: null,
+        name: null,
         providerCompanyId: companyFactsPastCompanyId,
         totalInvestmentUsd: null,
         yearFounded: null,
@@ -2765,7 +2773,13 @@ async function exerciseCompanyFacts(
           Object.freeze({ headcount: 5_000, observedOn: todayIso }),
         ]),
         providerCompanyId: companyFactsCompanyId,
-        rounds: Object.freeze([]),
+        rounds: Object.freeze([
+          Object.freeze({
+            amountUsd: 10_000_000,
+            announcedOn: "2020-06-15",
+            roundType: "series_a",
+          }),
+        ]),
       }),
     ],
     [
@@ -2846,7 +2860,7 @@ async function exerciseCompanyFacts(
     firstResult.rows[0]?.checklist_evidence_json.requirements[0];
   if (
     firstResult.rows[0]?.band !== "match" ||
-    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 3 ||
+    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 4 ||
     firstRequirement?.status !== "pass" ||
     firstRequirement.evidence.definitionId !== "high-growth" ||
     firstRequirement.evidence.growthMeasured !== "while_there" ||
@@ -2861,6 +2875,35 @@ async function exerciseCompanyFacts(
     [companyFactsCompanyId],
   );
   if (cachedSnapshot.rows[0]?.count !== "1") fail();
+
+  // PRO-311: the snapshot's name, headcount, last round type and date, and the
+  // history fetch's dated round, are stored and read back through the doors.
+  const storedStage = await owner.query<{
+    headcount_total: string | null;
+    last_fundraise_on: string | null;
+    last_round_type: string | null;
+    name: string | null;
+    round_count: string;
+  }>(
+    `select f.name, f.headcount_total::text as headcount_total,
+            f.last_round_type, f.last_fundraise_on::text as last_fundraise_on,
+            (select count(*)::text from app.company_funding_rounds r
+             where r.provider_company_id = f.provider_company_id
+               and r.announced_on = '2020-06-15'::date
+               and r.round_type = 'series_a') as round_count
+     from app.company_facts f where f.provider_company_id = $1::bigint`,
+    [companyFactsCompanyId],
+  );
+  const stage = storedStage.rows[0];
+  if (
+    stage?.name !== "Synthetic Ramp" ||
+    stage.headcount_total !== "5000" ||
+    stage.last_round_type !== "series_b" ||
+    stage.last_fundraise_on !== "2022-03-15" ||
+    stage.round_count !== "1"
+  ) {
+    fail();
+  }
 
   // A second run over the same employer, on a fresh Role (so persistence
   // does not read the first run's Candidacy as a duplicate), spends zero

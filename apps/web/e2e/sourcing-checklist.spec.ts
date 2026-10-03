@@ -325,7 +325,9 @@ function companyDefinitionFacts(): ReadonlyMap<number, CompanyFactsView> {
       highGrowthCompanyId,
       Object.freeze({
         acquisitionStatus: null,
+        fundingRounds: Object.freeze([]),
         growthPctTwelveMonthToday: null,
+        headcountTotal: null,
         history: Object.freeze([
           Object.freeze({
             headcount: 1000,
@@ -338,6 +340,8 @@ function companyDefinitionFacts(): ReadonlyMap<number, CompanyFactsView> {
         ]),
         historyStatus: "complete" as const,
         ipoOn: null,
+        lastFundraiseOn: null,
+        lastRoundType: null,
         providerCompanyId: highGrowthCompanyId,
         snapshotObservedAt: new Date().toISOString(),
         totalInvestmentUsd: null,

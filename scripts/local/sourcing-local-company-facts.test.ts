@@ -27,7 +27,11 @@ function snapshot(id: number): CompanySnapshotWrite {
   return {
     acquisitionStatus: null,
     growthPctTwelveMonthToday: 30,
+    headcountTotal: 120,
     ipoOn: null,
+    lastFundraiseOn: "2024-03-01",
+    lastRoundType: "series_b",
+    name: null,
     providerCompanyId: id,
     totalInvestmentUsd: 25_000_000,
     yearFounded: 2019,
@@ -38,7 +42,14 @@ function history(id: number) {
   return {
     history: [{ headcount: 10, observedOn: "2024-01-01" }],
     providerCompanyId: id,
-    rounds: [],
+    rounds: [
+      { amountUsd: null, announcedOn: "2023-05-01", roundType: "series_b" },
+      {
+        amountUsd: 5_000_000,
+        announcedOn: "2021-02-01",
+        roundType: "series_a",
+      },
+    ],
   };
 }
 
@@ -182,6 +193,30 @@ describe("local company facts", () => {
       [[7, "fresh"]],
     );
     assert.equal((await store.loadCompanyFacts([7])).get(7)?.history.length, 1);
+  });
+
+  it("serves a snapshot's stage and size fields and the recorded rounds, ascending", async () => {
+    const store = createInMemoryCompanyFactsStore(fakeClock());
+    const args = { claimToken: "claim", jobId: "job", runId: "run" };
+    await store.recordSnapshots({ ...args, snapshots: [snapshot(9)] });
+    const beforeHistory = (await store.loadCompanyFacts([9])).get(9);
+    assert.equal(beforeHistory?.headcountTotal, 120);
+    assert.equal(beforeHistory?.lastRoundType, "series_b");
+    assert.equal(beforeHistory?.lastFundraiseOn, "2024-03-01");
+    assert.deepEqual(beforeHistory?.fundingRounds, []);
+
+    await store.recordHistory({
+      ...args,
+      companyId: 9,
+      status: "complete",
+      write: history(9),
+    });
+    const loaded = (await store.loadCompanyFacts([9])).get(9);
+    assert.deepEqual(
+      loaded?.fundingRounds.map((round) => round.announcedOn),
+      ["2021-02-01", "2023-05-01"],
+    );
+    assert.equal(loaded?.headcountTotal, 120);
   });
 
   it("holds a run to its own 100-company history budget", async () => {
