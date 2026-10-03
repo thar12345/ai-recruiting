@@ -9,6 +9,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  FieldDescription,
+  FieldError,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -45,13 +51,19 @@ import type {
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
 import {
+  sourcingChecklistFundingStages,
   sourcingSearchCriterionWeights,
+  type SourcingChecklistFundingStage,
   type SourcingChecklistRule,
   type SourcingSearchCriterionWeight,
 } from "@provena/contracts";
 import { cn } from "@/lib/utils";
 
 const maximumAllowanceMonths = 120;
+/** The years stepper stops at ten: a tolerance wider than a decade stops
+ * meaning anything for an age or an experience figure. The contract and the
+ * action still accept 0-120, so a stored wider value is shown, not clipped. */
+const maximumAllowanceYears = 10;
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -272,7 +284,18 @@ function describeChecklistRule(
           : rule.quantifier === "past"
             ? "checklist.rule.employerDefinitionPast"
             : "checklist.rule.employerDefinitionAny";
-      return t(key, { name });
+      const base = t(key, { name });
+      // Display only: the stored audit text keeps the months figure.
+      if (rule.minMonths === null) return base;
+      return rule.minMonths % 12 === 0
+        ? t("checklist.rule.withMinYears", {
+            rule: base,
+            years: rule.minMonths / 12,
+          })
+        : t("checklist.rule.withMinMonths", {
+            months: rule.minMonths,
+            rule: base,
+          });
     }
     case "role_tenure_months":
       return describeBoundedRule(t, "roleTenure", rule.min, rule.max);
@@ -325,6 +348,57 @@ function describeBoundedRule(
   return t(`checklist.rule.${prefix}Max`, { max: max ?? 0 });
 }
 
+/** Whether a requirement's rule tree contains a predicate of this kind, so a
+ * group that nests an age or gender predicate still carries the inference
+ * label. */
+function ruleUsesKind(
+  rule: SourcingChecklistRule,
+  kind: "estimated_age" | "inferred_gender",
+): boolean {
+  if (rule.kind === "group") {
+    return rule.rules.some((child) => ruleUsesKind(child, kind));
+  }
+  return rule.kind === kind;
+}
+
+/** Which allowance sides mean something. `allowance.min` is tolerance below
+ * a floor and `allowance.max` tolerance above a ceiling, so on a rule that
+ * sets only one bound the other side edits nothing -- unless a value is
+ * already stored for it, which stays visible and editable. A group keeps
+ * both sides because its nested bounds are not one requirement's own. */
+function allowanceSides(
+  requirement: SourcingChecklistRequirementView,
+): Readonly<{ max: boolean; min: boolean }> {
+  const rule = requirement.rule;
+  switch (rule.kind) {
+    case "role_tenure_months":
+    case "company_tenure_months":
+    case "years_of_experience":
+    case "promotion_count":
+    case "estimated_age":
+    case "years_since_graduation":
+      return {
+        max: rule.max !== null || requirement.allowanceMaxMonths !== null,
+        min: rule.min !== null || requirement.allowanceMinMonths !== null,
+      };
+    default:
+      return { max: true, min: true };
+  }
+}
+
+/** Looked up rather than written as a ternary inside `t()`: the lint rule
+ * guarding catalog-backed copy flags two key literals in one call. */
+const allowanceLabelKeys = {
+  months: {
+    max: "checklist.allowanceEditor.maxLabel",
+    min: "checklist.allowanceEditor.minLabel",
+  },
+  years: {
+    max: "checklist.allowanceEditor.maxLabelYears",
+    min: "checklist.allowanceEditor.minLabelYears",
+  },
+} as const satisfies Record<"months" | "years", { max: string; min: string }>;
+
 /** S3 (PRO-302): `allowanceUnit` picks the "mo"/"pts" copy family; every
  * predicate before `employer_definition` only ever used months. */
 function describeAllowance(
@@ -337,6 +411,9 @@ function describeAllowance(
     allowanceUnit,
   } = requirement;
   if (min === null && max === null) return null;
+  // A "none" requirement has no tolerance, so a stray stored value is never
+  // read back as months.
+  if (allowanceUnit === "none") return null;
   if (allowanceUnit === "points") {
     return t("checklist.allowance.points", { points: min ?? 0 });
   }
@@ -484,6 +561,7 @@ function requirementPassedCount(
 function AllowanceEditor({
   canEdit,
   currentVersionId,
+  describedBy,
   lockVersion,
   requirement,
   roleId,
@@ -491,6 +569,8 @@ function AllowanceEditor({
 }: {
   canEdit: boolean;
   currentVersionId: string | null;
+  /** Ids of the inference notes that qualify the value being tuned. */
+  describedBy: string | undefined;
   lockVersion: string | null;
   requirement: SourcingChecklistRequirementView;
   roleId: string;
@@ -506,6 +586,17 @@ function AllowanceEditor({
   const [min, setMin] = useState<number | null>(requirement.allowanceMinMonths);
   const [max, setMax] = useState<number | null>(requirement.allowanceMaxMonths);
   const isPoints = requirement.allowanceUnit === "points";
+  const sides = isPoints
+    ? { max: false, min: true }
+    : allowanceSides(requirement);
+  const labelKeys =
+    requirement.allowanceUnit === "years"
+      ? allowanceLabelKeys.years
+      : allowanceLabelKeys.months;
+  const unitCeiling =
+    requirement.allowanceUnit === "years"
+      ? maximumAllowanceYears
+      : maximumAllowanceMonths;
   const dirty =
     min !== requirement.allowanceMinMonths ||
     (!isPoints && max !== requirement.allowanceMaxMonths);
@@ -538,48 +629,50 @@ function AllowanceEditor({
 
   return (
     <div className="flex flex-wrap items-end gap-3 pt-1.5">
-      <div className="flex flex-col gap-1">
-        <label className="type-caption text-muted-foreground" htmlFor={minId}>
-          {isPoints
-            ? t("checklist.allowanceEditor.pointsLabel")
-            : t("checklist.allowanceEditor.minLabel")}
-        </label>
-        <NumberField
-          id={minId}
-          disabled={isPending}
-          max={maximumAllowanceMonths}
-          min={0}
-          onValueChange={setMin}
-          value={min}
-        >
-          <NumberFieldGroup>
-            <NumberFieldDecrement />
-            <NumberFieldInput />
-            <NumberFieldIncrement />
-          </NumberFieldGroup>
-        </NumberField>
-      </div>
-      {isPoints ? null : (
+      {sides.min ? (
+        <div className="flex flex-col gap-1">
+          <label className="type-caption text-muted-foreground" htmlFor={minId}>
+            {isPoints
+              ? t("checklist.allowanceEditor.pointsLabel")
+              : t(labelKeys.min)}
+          </label>
+          <NumberField
+            id={minId}
+            disabled={isPending}
+            max={Math.max(unitCeiling, requirement.allowanceMinMonths ?? 0)}
+            min={0}
+            onValueChange={setMin}
+            value={min}
+          >
+            <NumberFieldGroup>
+              <NumberFieldDecrement />
+              <NumberFieldInput aria-describedby={describedBy} />
+              <NumberFieldIncrement />
+            </NumberFieldGroup>
+          </NumberField>
+        </div>
+      ) : null}
+      {sides.max ? (
         <div className="flex flex-col gap-1">
           <label className="type-caption text-muted-foreground" htmlFor={maxId}>
-            {t("checklist.allowanceEditor.maxLabel")}
+            {t(labelKeys.max)}
           </label>
           <NumberField
             id={maxId}
             disabled={isPending}
-            max={maximumAllowanceMonths}
+            max={Math.max(unitCeiling, requirement.allowanceMaxMonths ?? 0)}
             min={0}
             onValueChange={setMax}
             value={max}
           >
             <NumberFieldGroup>
               <NumberFieldDecrement />
-              <NumberFieldInput />
+              <NumberFieldInput aria-describedby={describedBy} />
               <NumberFieldIncrement />
             </NumberFieldGroup>
           </NumberField>
         </div>
-      )}
+      ) : null}
       <Button
         aria-label={t("checklist.allowanceEditor.saveLabel", {
           label: requirement.label,
@@ -638,6 +731,14 @@ function RequirementRow({
           allowance: allowanceText,
           rule: ruleText,
         });
+  const usesEstimatedAge = ruleUsesKind(requirement.rule, "estimated_age");
+  const usesInferredGender = ruleUsesKind(requirement.rule, "inferred_gender");
+  const estimateNoteId = `${requirement.id}-estimate-note`;
+  const genderNoteId = `${requirement.id}-gender-note`;
+  const noteIds = [
+    usesEstimatedAge ? estimateNoteId : null,
+    usesInferredGender ? genderNoteId : null,
+  ].filter((id) => id !== null);
   const originBadge =
     requirement.origin === "assumed"
       ? t("checklist.origin.assumed")
@@ -653,11 +754,29 @@ function RequirementRow({
           {isJudged ? (
             <Badge variant="info">{t("checklist.aiJudged")}</Badge>
           ) : null}
+          {usesEstimatedAge ? (
+            <Badge variant="info">
+              {t("checklist.inference.estimatedBadge")}
+            </Badge>
+          ) : null}
+          {usesInferredGender ? (
+            <Badge variant="info">{t("checklist.inference.genderBadge")}</Badge>
+          ) : null}
           {originBadge === null ? null : (
             <Badge variant="outline">{originBadge}</Badge>
           )}
         </p>
         <p className="type-caption text-muted-foreground">{ruleLine}</p>
+        {usesEstimatedAge ? (
+          <p className="type-caption text-muted-foreground" id={estimateNoteId}>
+            {t("checklist.inference.estimatedNote")}
+          </p>
+        ) : null}
+        {usesInferredGender ? (
+          <p className="type-caption text-muted-foreground" id={genderNoteId}>
+            {t("checklist.inference.genderNote")}
+          </p>
+        ) : null}
         {isJudged ? (
           <p className="type-caption text-muted-foreground">
             {t("checklist.judgementSurvivorsNote")}
@@ -672,6 +791,7 @@ function RequirementRow({
           <AllowanceEditor
             canEdit={canRemove}
             currentVersionId={currentVersionId}
+            describedBy={noteIds.length === 0 ? undefined : noteIds.join(" ")}
             lockVersion={lockVersion}
             requirement={requirement}
             roleId={roleId}
@@ -854,9 +974,11 @@ function PreferenceRow({
 
 /** S3 (PRO-302): plain-text rendering of a definition's structured
  * predicate, e.g. "Private (no IPO, not acquired) · raised >= $20M ·
- * headcount growth >= 20 %/yr, measured while there". */
+ * Series C stage · 50–200 people · headcount growth >= 20 %/yr, measured
+ * while there". PRO-313 adds the stage and headcount parts. */
 function describeDefinitionPredicate(
   t: Translate,
+  format: Format,
   predicate: SourcingChecklistDefinitionView["predicate"],
 ): string {
   const parts: string[] = [];
@@ -867,9 +989,10 @@ function describeDefinitionPredicate(
     parts.push(t("checklist.definitions.predicate.notPublic"));
   }
   if (predicate.foundedAfter !== null) {
+    // A string, so a year is never digit-grouped ("2,015").
     parts.push(
       t("checklist.definitions.predicate.foundedAfter", {
-        year: predicate.foundedAfter,
+        year: String(predicate.foundedAfter),
       }),
     );
   }
@@ -880,12 +1003,52 @@ function describeDefinitionPredicate(
       }),
     );
   }
-  parts.push(
-    t("checklist.definitions.predicate.growth", {
-      measured: t(`checklist.definitions.measured.${predicate.measured}`),
-      percent: predicate.minHeadcountGrowthPctPerYear,
-    }),
+  const stages = sourcingChecklistFundingStages.filter((stage) =>
+    (predicate.fundingStages ?? []).includes(stage),
   );
+  if (stages.length > 0) {
+    parts.push(
+      t("checklist.definitions.predicate.fundingStages", {
+        stages: format.list(
+          stages.map((stage) => t(`checklist.definitions.stages.${stage}`)),
+          { type: "disjunction" },
+        ),
+      }),
+    );
+  }
+  const { maxHeadcount, minHeadcount } = predicate;
+  if (minHeadcount !== null && maxHeadcount !== null) {
+    parts.push(
+      t("checklist.definitions.predicate.headcountBoth", {
+        max: maxHeadcount,
+        min: minHeadcount,
+      }),
+    );
+  } else if (minHeadcount !== null) {
+    parts.push(
+      t("checklist.definitions.predicate.headcountMin", { min: minHeadcount }),
+    );
+  } else if (maxHeadcount !== null) {
+    parts.push(
+      t("checklist.definitions.predicate.headcountMax", { max: maxHeadcount }),
+    );
+  }
+  const measured = t(`checklist.definitions.measured.${predicate.measured}`);
+  // A growth floor of 0 filters nothing, so beside a stage or headcount the
+  // definition ends in how those were measured, not in "growth >= 0%/yr".
+  if (
+    predicate.minHeadcountGrowthPctPerYear === 0 &&
+    (stages.length > 0 || minHeadcount !== null || maxHeadcount !== null)
+  ) {
+    parts.push(t("checklist.definitions.predicate.measuredOnly", { measured }));
+  } else {
+    parts.push(
+      t("checklist.definitions.predicate.growth", {
+        measured,
+        percent: predicate.minHeadcountGrowthPctPerYear,
+      }),
+    );
+  }
   return parts.join(" · ");
 }
 
@@ -893,6 +1056,7 @@ function DefinitionRow({
   canEdit,
   currentVersionId,
   definition,
+  format,
   lockVersion,
   roleId,
   t,
@@ -900,11 +1064,19 @@ function DefinitionRow({
   canEdit: boolean;
   currentVersionId: string | null;
   definition: SourcingChecklistDefinitionView;
+  format: Format;
   lockVersion: string | null;
   roleId: string;
   t: Translate;
 }) {
   const [editing, setEditing] = useState(false);
+  // The ticked stages live in state so one hidden field can post them joined
+  // and in contract order: `exactFormData` admits each key exactly once, so a
+  // checkbox group cannot post a repeated name.
+  const [stages, setStages] = useState<
+    ReadonlySet<SourcingChecklistFundingStage>
+  >(new Set(definition.predicate.fundingStages ?? []));
+  const [headcountRangeInvalid, setHeadcountRangeInvalid] = useState(false);
   const [state, formAction, isPending] = useActionState(
     (previousState: SourcingChecklistTuningActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
@@ -941,14 +1113,18 @@ function DefinitionRow({
               aria-label={t("checklist.definitions.edit", {
                 name: definition.name,
               })}
-              onClick={() => setEditing(true)}
+              onClick={() => {
+                setStages(new Set(definition.predicate.fundingStages ?? []));
+                setHeadcountRangeInvalid(false);
+                setEditing(true);
+              }}
             >
               <PencilIcon aria-hidden="true" />
             </Button>
           ) : null}
         </div>
         <p className="type-caption text-muted-foreground">
-          {describeDefinitionPredicate(t, definition.predicate)}
+          {describeDefinitionPredicate(t, format, definition.predicate)}
         </p>
         <p className="type-caption text-muted-foreground">
           {t("checklist.definitions.usedBy", { count: definition.usedByCount })}
@@ -958,9 +1134,31 @@ function DefinitionRow({
   }
 
   const predicate = definition.predicate;
+  const headcountErrorId = `${definition.id}-headcount-error`;
+  const headcountDescribedBy = headcountRangeInvalid
+    ? headcountErrorId
+    : undefined;
+  const orderedStages = sourcingChecklistFundingStages.filter((stage) =>
+    stages.has(stage),
+  );
+  // Both bounds are checked here so a wrong range never leaves the browser;
+  // the action and the contract refuse it again.
+  const checkHeadcountRange = (event: React.FormEvent<HTMLFormElement>) => {
+    const data = new FormData(event.currentTarget);
+    const min = String(data.get("minHeadcount") ?? "");
+    const max = String(data.get("maxHeadcount") ?? "");
+    if (min !== "" && max !== "" && Number(min) > Number(max)) {
+      event.preventDefault();
+      setHeadcountRangeInvalid(true);
+    }
+  };
   return (
     <li className="rounded-lg border border-border bg-background p-3">
-      <form action={formAction} className="flex flex-col gap-3">
+      <form
+        action={formAction}
+        className="flex flex-col gap-3"
+        onSubmit={checkHeadcountRange}
+      >
         <input type="hidden" name="kind" value="definition" />
         <input type="hidden" name="roleId" value={roleId} />
         <input
@@ -1036,7 +1234,10 @@ function DefinitionRow({
               {t("checklist.definitions.fields.measured")}
             </Label>
             <Select name="measured" defaultValue={predicate.measured}>
-              <SelectTrigger id={`${definition.id}-measured`}>
+              <SelectTrigger
+                aria-describedby={`${definition.id}-measured-hint`}
+                id={`${definition.id}-measured`}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1048,48 +1249,108 @@ function DefinitionRow({
                 </SelectItem>
               </SelectContent>
             </Select>
+            <FieldDescription id={`${definition.id}-measured-hint`}>
+              {t("checklist.definitions.fields.measuredHint")}
+            </FieldDescription>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${definition.id}-min-headcount`}>
+              {t("checklist.definitions.fields.minHeadcount")}
+            </Label>
+            <Input
+              aria-describedby={headcountDescribedBy}
+              aria-invalid={headcountRangeInvalid ? true : undefined}
+              defaultValue={predicate.minHeadcount ?? ""}
+              id={`${definition.id}-min-headcount`}
+              inputMode="numeric"
+              min={1}
+              name="minHeadcount"
+              onChange={() => setHeadcountRangeInvalid(false)}
+              placeholder={t(
+                "checklist.definitions.fields.headcountPlaceholder",
+              )}
+              step={1}
+              type="number"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${definition.id}-max-headcount`}>
+              {t("checklist.definitions.fields.maxHeadcount")}
+            </Label>
+            <Input
+              aria-describedby={headcountDescribedBy}
+              aria-invalid={headcountRangeInvalid ? true : undefined}
+              defaultValue={predicate.maxHeadcount ?? ""}
+              id={`${definition.id}-max-headcount`}
+              inputMode="numeric"
+              min={1}
+              name="maxHeadcount"
+              onChange={() => setHeadcountRangeInvalid(false)}
+              placeholder={t(
+                "checklist.definitions.fields.headcountPlaceholder",
+              )}
+              step={1}
+              type="number"
+            />
           </div>
         </div>
+        {headcountRangeInvalid ? (
+          <FieldError id={headcountErrorId}>
+            {t("checklist.definitions.fields.headcountRangeError")}
+          </FieldError>
+        ) : null}
+
+        <FieldSet className="gap-1.5">
+          <FieldLegend variant="label">
+            {t("checklist.definitions.fields.fundingStages")}
+          </FieldLegend>
+          <FieldDescription>
+            {t("checklist.definitions.fields.fundingStagesHint")}
+          </FieldDescription>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {sourcingChecklistFundingStages.map((stage) => (
+              <label key={stage} className="flex items-center gap-2 type-body">
+                <Checkbox
+                  checked={stages.has(stage)}
+                  onCheckedChange={(checked) =>
+                    setStages((previous) => {
+                      const next = new Set(previous);
+                      if (checked) next.add(stage);
+                      else next.delete(stage);
+                      return next;
+                    })
+                  }
+                />
+                {t(`checklist.definitions.stages.${stage}`)}
+              </label>
+            ))}
+          </div>
+          <input
+            type="hidden"
+            name="fundingStages"
+            value={orderedStages.join(",")}
+          />
+        </FieldSet>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:gap-4">
           <label className="flex items-center gap-2 type-body">
             <Checkbox
-              name="notAcquiredCheckbox"
               defaultChecked={predicate.notAcquired}
-              onCheckedChange={(checked) => {
-                const input = document.getElementById(
-                  `${definition.id}-notAcquired`,
-                ) as HTMLInputElement | null;
-                if (input !== null) input.value = checked ? "true" : "false";
-              }}
+              name="notAcquired"
+              uncheckedValue="false"
+              value="true"
             />
             {t("checklist.definitions.fields.notAcquired")}
           </label>
           <label className="flex items-center gap-2 type-body">
             <Checkbox
-              name="notPublicCheckbox"
               defaultChecked={predicate.notPublic}
-              onCheckedChange={(checked) => {
-                const input = document.getElementById(
-                  `${definition.id}-notPublic`,
-                ) as HTMLInputElement | null;
-                if (input !== null) input.value = checked ? "true" : "false";
-              }}
+              name="notPublic"
+              uncheckedValue="false"
+              value="true"
             />
             {t("checklist.definitions.fields.notPublic")}
           </label>
-          <input
-            type="hidden"
-            id={`${definition.id}-notAcquired`}
-            name="notAcquired"
-            defaultValue={predicate.notAcquired ? "true" : "false"}
-          />
-          <input
-            type="hidden"
-            id={`${definition.id}-notPublic`}
-            name="notPublic"
-            defaultValue={predicate.notPublic ? "true" : "false"}
-          />
         </div>
 
         <div className="flex justify-end gap-2">
@@ -1280,6 +1541,7 @@ export function SourcingChecklist({
                 key={definition.id}
                 canEdit={canRemove}
                 definition={definition}
+                format={format}
                 roleId={view.roleId}
                 currentVersionId={view.currentVersionId}
                 lockVersion={view.lockVersion}
