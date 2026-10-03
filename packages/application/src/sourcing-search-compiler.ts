@@ -105,44 +105,61 @@ export function sourcingCompiledFiltersEqual(
   );
 }
 
-/**
- * S4 (PRO-304): a checklist spec's own `derived` filter (at most one --
- * `current_role_tenure_months` is the only derived-only pool key, and
- * `validateSourcingFilterSet` refuses two filters on the same `(field, mode)`
- * pair) must equal what `deriveSafeNarrowing` would compute fresh right now,
- * or the compile fails closed as stale narrowing rather than silently
- * running a pool bound nobody re-derived after an edit. A spec carrying no
- * derived filter at all compiles unnarrowed: every S4 write path derives, so
- * only a version saved before S4 lacks one, and a wider pool never drops a
- * match. Compared field by
- * field, with `fromRequirementIds` order-independent, rather than by a whole-
- * array serialization: a spec round-tripped through `jsonb` can reorder an
- * object's own keys, which a naive `JSON.stringify` comparison would treat as
- * a spurious mismatch.
- */
-function checklistDerivedFilterIsFresh(
-  spec: Extract<SourcingSearchSpec, { kind: "checklist" }>,
+function isDerivedChecklistFilter(
+  filter: SourcingSearchFilter | SourcingChecklistFilter,
 ): boolean {
-  const isDerived = (filter: SourcingChecklistFilter): boolean =>
-    filter.derived !== null && filter.derived !== undefined;
-  const stored = spec.filters.find(isDerived);
-  const fresh = deriveSafeNarrowing(spec).filters.find(isDerived);
-  if (stored === undefined) return true;
-  if (fresh === undefined) return false;
-  if (
-    stored.field !== fresh.field ||
-    stored.mode !== fresh.mode ||
-    stored.min !== fresh.min ||
-    stored.max !== fresh.max
-  ) {
-    return false;
-  }
+  return (
+    "derived" in filter &&
+    filter.derived !== null &&
+    filter.derived !== undefined
+  );
+}
+
+/**
+ * Compared field by field, with `fromRequirementIds` order-independent, rather
+ * than by a whole-array serialization: a spec round-tripped through `jsonb`
+ * can reorder an object's own keys, which a naive `JSON.stringify` comparison
+ * would treat as a spurious mismatch.
+ */
+function sameBoundsAndRequirementIds(
+  stored: SourcingChecklistFilter,
+  fresh: SourcingChecklistFilter,
+): boolean {
+  if (stored.min !== fresh.min || stored.max !== fresh.max) return false;
   const storedIds = [...(stored.derived?.fromRequirementIds ?? [])].sort();
   const freshIds = [...(fresh.derived?.fromRequirementIds ?? [])].sort();
   return (
     storedIds.length === freshIds.length &&
     storedIds.every((id, index) => id === freshIds[index])
   );
+}
+
+/**
+ * S4 (PRO-304), extended by T5 (PRO-312): every `derived` filter a checklist
+ * spec stores (at most one per derived-only pool key, since
+ * `validateSourcingFilterSet` refuses two filters on the same `(field, mode)`
+ * pair) must equal what `deriveSafeNarrowing` would compute fresh right now
+ * for that field, or the compile fails closed as stale narrowing rather than
+ * silently running a pool bound nobody re-derived after an edit. A fresh
+ * filter with no stored counterpart is allowed: every write path derives, so
+ * only a version saved before a derived key existed lacks it, and a wider
+ * pool never drops a match.
+ */
+function checklistDerivedFiltersAreFresh(
+  spec: Extract<SourcingSearchSpec, { kind: "checklist" }>,
+): boolean {
+  const stored = spec.filters.filter(isDerivedChecklistFilter);
+  if (stored.length === 0) return true;
+  const fresh = deriveSafeNarrowing(spec).filters.filter(
+    isDerivedChecklistFilter,
+  );
+  return stored.every((candidate) => {
+    const match = fresh.find(
+      (entry) =>
+        entry.field === candidate.field && entry.mode === candidate.mode,
+    );
+    return match !== undefined && sameBoundsAndRequirementIds(candidate, match);
+  });
 }
 
 function isUtcCalendarDate(value: string): boolean {
@@ -414,7 +431,7 @@ export function compileSourcingSearch(
 
   if (
     isSourcingChecklistSpec(parsed.data) &&
-    !checklistDerivedFilterIsFresh(parsed.data)
+    !checklistDerivedFiltersAreFresh(parsed.data)
   ) {
     return {
       error: { code: "invalid_spec", path: "filters" },
@@ -439,7 +456,21 @@ export function compileSourcingSearch(
         (candidate) => candidate.field === row.key && candidate.mode === mode,
       );
       if (filter === undefined) continue;
-      const node = compileFilterNode(filter, row, options.asOfDateUtc);
+      const compiled = compileFilterNode(filter, row, options.asOfDateUtc);
+      // A derived ceiling keeps people the provider has no figure for: the
+      // row's `missing` operator pairs with the `=<` leaf (probe P3,
+      // 2026-10-03). An authored legacy filter on the same row is not derived
+      // and stays a single leaf. A derived filter never has a minimum, so
+      // `compiled` is always the one `=<` leaf.
+      const node =
+        row.valueType === "range" &&
+        "missing" in row.operators &&
+        isDerivedChecklistFilter(filter)
+          ? group("or", [
+              compiled,
+              leaf(row.providerPath, row.operators.missing, null),
+            ])
+          : compiled;
       const nodes =
         mode === "exclude" && "op" in node && node.op === "and"
           ? node.conditions
@@ -475,10 +506,10 @@ export type SourcingSearchChipFormat =
 
 export type SourcingSearchChip = Readonly<{
   displayGroup: SourcingFilterDisplayGroup;
-  /** S4 (PRO-304). True exactly for `deriveSafeNarrowing`'s own
-   * `current_role_tenure_months` filter — a checklist spec's only
-   * derived-only pool key. Never true for a legacy spec, whose filters
-   * carry no `derived` field at all. */
+  /** S4 (PRO-304), T5 (PRO-312). True exactly for `deriveSafeNarrowing`'s
+   * own `current_role_tenure_months` and `years_of_experience` filters — a
+   * checklist spec's two derived-only pool keys. Never true for a legacy
+   * spec, whose filters carry no `derived` field at all. */
   derived: boolean;
   field: SourcingFieldKey;
   format: SourcingSearchChipFormat;

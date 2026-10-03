@@ -2765,6 +2765,95 @@ cases described above. Rollback is a forward migration re-activating judge v1 an
 v11 plus a code revert; rows still `awaiting_judgement` must be finalized
 first (see the Operations runbook).
 
+Estimated age, graduation recency and years of experience are code-checked
+now (T2, PRO-309), which supersedes the T1 sentence above for
+`estimated_age` and `years_since_graduation`; the company stage and size
+fields are still unverified until their own ticket.
+`packages/application/src/sourcing-age-estimate.ts` is the one pure reading,
+with `asOf` injected: a person's first-degree school entry (a degree text
+that reads as a bachelor's, or, when none does, an entry with no degree text
+dated before every postgraduate entry) gives a birth year of start year
+minus 18, else end year minus 22; failing that a high-school entry's end
+year minus 18; failing that the earliest job's start year minus 22. A
+master's-only profile never uses the master's as the undergraduate anchor,
+and no estimate implies the person was under 16 at their earliest recorded
+job. `graduationYear` is that same first-degree entry's end year; a current
+or future year counts as zero years since graduation, and the default
+graduation allowance is now 2 years, because at whole-year precision 1 year
+never produced a Near-miss. No dated school or job leaves the requirement
+unverified, and an empty job history is never read as zero years.
+`years_of_experience` writes `years` beside `months`, and when
+`collectionEvidence.employmentTruncated` is true the read span is a lower
+bound: it can prove a floor met or a ceiling exceeded and is otherwise
+unverified. The evidence keys are `estimatedAge`, `ageBasis`,
+`graduationYear` and `years`. `careerSpanMonths` now lives in
+`sourcing-profile-facts.ts`, shared with the signal scorer, whose output is
+unchanged. No JSON-schema, prompt, migration or schema-floor change; nothing
+here reaches the AI judge or a provider. The fixed ages live in
+`sourcing-age-estimate-rules.ts`.
+
+Safe narrowing has a second derived-only pool key (T5, PRO-312).
+`sourcingChecklistDerivedPoolFieldKeys` lists `years_of_experience` beside
+`current_role_tenure_months`; the model-facing schema and the prompt row did
+not change, because a derived key was never in the pool-field enum.
+`deriveSafeNarrowing` turns an `estimated_age` ceiling reached through the top
+level or an `and` group into `years_of_experience <= max - 16 + allowance + 2`,
+where 16 is `sourcingAgeEstimateRules.minimumAgeAtFirstJob`, the same floor the
+age estimate applies, so anyone banded Match or Near-miss with an estimable age
+has a career span more than a year inside the ceiling. A minimum-only age rule,
+an age rule inside `or` or `not`, `years_since_graduation`, `inferred_gender`
+and company stage or size derive nothing: a graduation year has no fixed
+relation to career length, so no experience ceiling is a superset for it. A
+ceiling above the field's 60-year bound is dropped. The compiler sends the
+ceiling as `or[years_of_experience_raw =< N, years_of_experience_raw is_null]`,
+the `missing` operator on the catalog row, so a person with no such figure
+stays in the pool; an authored legacy `years_of_experience` filter still
+compiles to a single leaf. That shape was proven by bounded provider probes on
+2026-10-03: a plain range filter dropped 11% of a title pool for having no
+figure, the `is_null` leaf matched exactly those people, and the `or` group
+returned their exact union. Because nobody is dropped for a missing figure, the
+ceiling is derived whatever fields the pool uses. The same probes found
+Crustdata's figure (employed months with overlaps merged and gaps excluded,
+floored to whole years) never above our own career span; it is still the
+provider's figure, not ours, and a person whose age cannot be estimated is
+outside the guarantee, as a current role with no start date already is for the
+tenure bound. The probe record is in
+`docs/plans/people-company-attributes/pro-312-t5-safe-pool-narrowing.md`.
+`compileSourcingSearch` compares each stored derived filter with a fresh
+derivation and refuses a mismatch as `invalid_spec`; a version saved before this
+change lacks the new filter and still compiles unnarrowed. The Checklist card
+shows "Up to N years of experience, or none recorded" with the Safe narrowing
+badge and no remove control. Removing a requirement now re-derives narrowing
+before the spec is validated, so the filter that requirement produced is dropped
+with it instead of failing the save.
+
+The `inferred_gender` checklist requirement is evaluated in code now (T3,
+PRO-310). Crustdata has no gender field, so `inferGenderFromFirstName` in
+`packages/domain/src/first-name-gender.ts` infers `male`, `female` or
+nothing from the first usable token of the saved profile's `fullName` --
+lowercased, diacritics folded, a leading title or initial skipped -- against
+a checked-in table built from the U.S. Social Security Administration's
+public-domain national baby-name files for births 1940-2010
+(`packages/domain/src/first-name-gender-data.ts`, generated by
+`scripts/domain/build-first-name-gender-data.ts` from an archive the owner
+supplies; nothing fetches it): a name decides only with at least 100
+recorded births and a 90% share for one sex, and a name that is also in the
+title list (for example `sheikh`) is left out. A decided name passes or fails
+outright, with no allowance. An ambiguous, unknown, non-Latin or missing
+name is unverified, so the person bands Near-miss when everything else
+passes, never Match and never Hidden. The inferred value is stored only as
+`inferredGender` inside checklist evidence v4 for rows that are kept. It is
+an inference from US name statistics, not a fact about the person: coverage
+of names from other countries is weak, and a name written family-name-first
+or used differently in another language can be inferred wrongly. It is never
+written to a Person, an event, a log or a model request, and the profile
+judge stays name-stripped. The table is exported only as
+`@provena/domain/first-name-gender`, not from the domain barrel; a
+dependency-cruiser rule limits its importers to the checklist evaluator, and
+the provider-free web build fails if the table's marker appears in a client
+chunk. No migration, prompt or schema-floor change; the chat prompt does not
+teach the requirement until T7, which waits on legal review.
+
 The Sourcing tab renders and tunes the people-and-company attribute
 requirements (T6, PRO-313). On the Checklist card an estimated-age
 requirement carries an "Estimated" badge and a gender requirement an

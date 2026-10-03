@@ -736,6 +736,44 @@ describe("SourcingChecklist", () => {
     ).toBeNull();
   });
 
+  it("shows a derived experience chip's text, Safe narrowing badge and no remove control (T5, PRO-312)", () => {
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          filterGroups: Object.freeze([
+            Object.freeze({
+              chips: Object.freeze([
+                Object.freeze({
+                  derived: true,
+                  displayGroup: "experience" as const,
+                  field: "years_of_experience" as const,
+                  format: "range" as const,
+                  key: "years_of_experience|include|",
+                  max: 9,
+                  min: null,
+                  mode: "include" as const,
+                  origin: null,
+                  radiusKm: null,
+                  value: null,
+                }),
+              ]),
+              group: "experience" as const,
+            }),
+          ]),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Up to 9 years of experience, or none recorded"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Safe narrowing")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Remove Up to 9 years/u }),
+    ).toBeNull();
+  });
+
   it("shows a min-only derived pool chip's before-date text (S4, PRO-304)", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-27T00:00:00.000Z"));

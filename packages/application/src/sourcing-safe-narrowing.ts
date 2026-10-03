@@ -1,11 +1,13 @@
 /**
- * S4 (PRO-304). Safe narrowing turns a checklist's own `role_tenure_months`/
- * `company_tenure_months` requirements into one recall-safe pool filter on
- * `current_role_tenure_months` -- the one derived-only pool key
- * (`sourcingChecklistDerivedPoolFieldKeys`, `@provena/contracts`) that lets
- * the checklist's recall-safe pool shrink from a tenure requirement without
- * ever dropping someone the checklist evaluator would still show as a Match
- * or a Near-miss.
+ * Safe narrowing turns a checklist's own requirements into recall-safe pool
+ * filters on the derived-only pool keys
+ * (`sourcingChecklistDerivedPoolFieldKeys`, `@provena/contracts`), so the
+ * pool can shrink from a requirement without dropping someone the checklist
+ * evaluator would still show as a Match or a Near-miss. There are two keys:
+ * `current_role_tenure_months` (S4, PRO-304) from the tenure requirements,
+ * and `years_of_experience` (T5, PRO-312) from an `estimated_age` ceiling.
+ *
+ * S4, the tenure key.
  *
  * The safety argument: `evaluateSourcingChecklist`'s own near-miss threshold
  * (`sourcing-checklist-evaluator.ts`) only requires a numeric predicate's
@@ -46,15 +48,49 @@
  * `complete_sourcing_chat_turn`'s "spec identical to base" comparison stable
  * from one day to the next; only the *display* of a derived bound ("started
  * after Sep 2021") needs today's date, and that is a view concern.
+ *
+ * T5 (PRO-312), the experience key. An `estimated_age` maximum `M`, reached
+ * through the top level or an `and` group, derives
+ * `years_of_experience <= M - 16 + allowance + 2`, where 16 is
+ * `sourcingAgeEstimateRules.minimumAgeAtFirstJob`. The proof rests on the age
+ * estimate never implying an age under 16 in the year of the earliest dated
+ * job (the work-history floor in `estimateAge`): then an estimable age `A`
+ * gives a career span `S < A - 15` years. A decided age leaf that is not an
+ * outright failure has `A <= M` (no allowance) or `A <= M + allowance - 1`,
+ * so `S < M + max(allowance - 1, 0) - 15`, and the ceiling is more than a
+ * year above that. One of the two extra years is required because the span is
+ * month-precise and the age year-precise; the other is slack for the
+ * provider's own figure, which bounded probes on 2026-10-03 found to be a
+ * floored count of employed months (overlaps merged, gaps excluded) and never
+ * above our span. Only a ceiling narrows: a minimum says nothing about
+ * career length. `years_since_graduation` derives nothing, because a graduation
+ * year has no fixed relation to career length (a mature or part-time graduate
+ * has worked for years before the degree), so no experience ceiling is a
+ * superset for it. A ceiling above the field's 60-year bound narrows nothing
+ * and is dropped. The compiler sends this filter as "at most N, or no
+ * figure" (the catalog row's `missing` operator), so a person Crustdata has
+ * no figure for stays in the pool and no pool guard is needed.
+ *
+ * Stated limits: the provider's figure is not ours, though it was never above
+ * ours on any probed profile; and a person whose age cannot be estimated is
+ * outside the guarantee, as a current role with no start date already is for
+ * the tenure bound.
  */
 
 import {
   sourcingChecklistDefaultAllowance,
+  sourcingFieldCatalogRow,
   type SourcingChecklistFilter,
   type SourcingChecklistRequirement,
   type SourcingChecklistRule,
   type SourcingChecklistSpec,
 } from "@provena/contracts";
+
+import { sourcingAgeEstimateRules } from "./sourcing-age-estimate-rules.ts";
+
+/** One year the proof needs (a month-precise span against a year-precise
+ * age) plus one year of slack for the provider's own figure. */
+export const sourcingExperienceNarrowingMarginYears = 2;
 
 type NarrowingContribution = Readonly<{ requirementId: string; value: number }>;
 
@@ -64,30 +100,29 @@ function isDerivedFilter(filter: SourcingChecklistFilter): boolean {
 
 /**
  * Descends into a requirement's rule tree, collecting one contribution per
- * `role_tenure_months`/`company_tenure_months` predicate reached through the
- * top level or a nested `and` group -- never through `or` or `not`. `allowance`
- * is the requirement's own effective allowance (explicit value, or the rule's
- * own default), computed once per requirement by the caller exactly the way
- * `evaluateRequirement` (`sourcing-checklist-evaluator.ts`) computes it, so
- * the two stay in lockstep.
+ * `role_tenure_months`/`company_tenure_months` predicate and one experience
+ * ceiling per `estimated_age` maximum reached through the top level or a
+ * nested `and` group -- never through `or` or `not`, so the "top level and
+ * `and` only" rule lives in one place. `allowance` is the requirement's own
+ * effective allowance (explicit value, or the rule's own default), computed
+ * once per requirement by the caller exactly the way `evaluateRequirement`
+ * (`sourcing-checklist-evaluator.ts`) computes it, so the two stay in
+ * lockstep.
  */
-function collectRoleTenureContributions(
+function collectContributions(
   rule: SourcingChecklistRule,
   allowance: Readonly<{ max: number | null; min: number | null }>,
   requirementId: string,
-  mins: NarrowingContribution[],
-  maxes: NarrowingContribution[],
+  collected: Readonly<{
+    experienceCeilings: NarrowingContribution[];
+    maxes: NarrowingContribution[];
+    mins: NarrowingContribution[];
+  }>,
 ): void {
   if (rule.kind === "group") {
     if (rule.op !== "and") return;
     for (const child of rule.rules) {
-      collectRoleTenureContributions(
-        child,
-        allowance,
-        requirementId,
-        mins,
-        maxes,
-      );
+      collectContributions(child, allowance, requirementId, collected);
     }
     return;
   }
@@ -95,10 +130,11 @@ function collectRoleTenureContributions(
   if (rule.kind === "role_tenure_months") {
     if (rule.min !== null) {
       const widenedMin = rule.min - (allowance.min ?? 0);
-      if (widenedMin > 0) mins.push({ requirementId, value: widenedMin });
+      if (widenedMin > 0)
+        collected.mins.push({ requirementId, value: widenedMin });
     }
     if (rule.max !== null) {
-      maxes.push({
+      collected.maxes.push({
         requirementId,
         value: rule.max + (allowance.max ?? 0),
       });
@@ -113,7 +149,7 @@ function collectRoleTenureContributions(
     // promotion restarts the role's own start date, so a long company
     // tenure carries no lower bound on role tenure at all.
     if (rule.max !== null) {
-      maxes.push({
+      collected.maxes.push({
         requirementId,
         value: rule.max + (allowance.max ?? 0),
       });
@@ -121,8 +157,24 @@ function collectRoleTenureContributions(
     return;
   }
 
-  // employer, employer_definition, promotion_count, title_held, school and
-  // years_of_experience never narrow the pool.
+  if (rule.kind === "estimated_age") {
+    // Only a ceiling narrows; a minimum says nothing about career length.
+    if (rule.max !== null) {
+      collected.experienceCeilings.push({
+        requirementId,
+        value:
+          rule.max -
+          sourcingAgeEstimateRules.minimumAgeAtFirstJob +
+          (allowance.max ?? 0) +
+          sourcingExperienceNarrowingMarginYears,
+      });
+    }
+    return;
+  }
+
+  // employer, employer_definition, promotion_count, title_held, school,
+  // years_of_experience, years_since_graduation and inferred_gender never
+  // narrow the pool.
 }
 
 function effectiveAllowance(
@@ -151,11 +203,13 @@ function dedupedRequirementIds(
 }
 
 /**
- * Recomputes the checklist's one safe `current_role_tenure_months` pool
- * filter from its `role_tenure_months`/`company_tenure_months` requirements,
- * dropping every existing `derived` filter first: this is a pure recompute,
- * never an incremental patch, and calling it twice in a row is a no-op (an
- * unchanged spec reference is returned when nothing changed).
+ * Recomputes the checklist's safe `current_role_tenure_months` and
+ * `years_of_experience` pool filters from its requirements, dropping every
+ * existing `derived` filter first: this is a pure recompute, never an
+ * incremental patch, and calling it twice in a row is a no-op (an unchanged
+ * spec reference is returned when nothing changed). The tenure filter comes
+ * first so a spec with only tenure requirements is byte-identical to what it
+ * was before the experience key existed.
  */
 export function deriveSafeNarrowing(
   spec: SourcingChecklistSpec,
@@ -164,19 +218,38 @@ export function deriveSafeNarrowing(
     (filter) => !isDerivedFilter(filter),
   );
 
-  const mins: NarrowingContribution[] = [];
-  const maxes: NarrowingContribution[] = [];
+  const collected = {
+    experienceCeilings: [] as NarrowingContribution[],
+    maxes: [] as NarrowingContribution[],
+    mins: [] as NarrowingContribution[],
+  };
   for (const requirement of spec.requirements) {
-    collectRoleTenureContributions(
+    collectContributions(
       requirement.rule,
       effectiveAllowance(requirement),
       requirement.id,
-      mins,
-      maxes,
+      collected,
     );
   }
+  const { maxes, mins } = collected;
 
-  if (mins.length === 0 && maxes.length === 0) {
+  // A ceiling above the field's own bound narrows nothing and would fail the
+  // row's bounds check, so it is dropped rather than clamped.
+  const experienceBounds = sourcingFieldCatalogRow(
+    "years_of_experience",
+  ).bounds;
+  const experienceCeilings = collected.experienceCeilings
+    .map((entry) => ({ ...entry, value: Math.max(0, entry.value) }))
+    .filter(
+      (entry) =>
+        experienceBounds === null || entry.value <= experienceBounds.max,
+    );
+
+  if (
+    mins.length === 0 &&
+    maxes.length === 0 &&
+    experienceCeilings.length === 0
+  ) {
     if (withoutDerived.length === spec.filters.length) return spec;
     return Object.freeze({
       ...spec,
@@ -184,36 +257,57 @@ export function deriveSafeNarrowing(
     }) as SourcingChecklistSpec;
   }
 
-  const min =
-    mins.length === 0
-      ? null
-      : mins.reduce(
-          (widest, entry) => Math.max(widest, entry.value),
-          -Infinity,
-        );
-  const max =
-    maxes.length === 0
-      ? null
-      : maxes.reduce(
-          (narrowest, entry) => Math.min(narrowest, entry.value),
-          Infinity,
-        );
+  const derivedFilters: SourcingChecklistFilter[] = [];
 
-  const derivedFilter = {
-    companyIds: null,
-    derived: {
-      fromRequirementIds: dedupedRequirementIds([...mins, ...maxes]),
-    },
-    field: "current_role_tenure_months",
-    max,
-    min,
-    mode: "include",
-    radiusKm: null,
-    values: null,
-  } as SourcingChecklistFilter;
+  if (mins.length > 0 || maxes.length > 0) {
+    const min =
+      mins.length === 0
+        ? null
+        : mins.reduce(
+            (widest, entry) => Math.max(widest, entry.value),
+            -Infinity,
+          );
+    const max =
+      maxes.length === 0
+        ? null
+        : maxes.reduce(
+            (narrowest, entry) => Math.min(narrowest, entry.value),
+            Infinity,
+          );
+    derivedFilters.push({
+      companyIds: null,
+      derived: {
+        fromRequirementIds: dedupedRequirementIds([...mins, ...maxes]),
+      },
+      field: "current_role_tenure_months",
+      max,
+      min,
+      mode: "include",
+      radiusKm: null,
+      values: null,
+    } as SourcingChecklistFilter);
+  }
+
+  if (experienceCeilings.length > 0) {
+    derivedFilters.push({
+      companyIds: null,
+      derived: {
+        fromRequirementIds: dedupedRequirementIds(experienceCeilings),
+      },
+      field: "years_of_experience",
+      max: experienceCeilings.reduce(
+        (narrowest, entry) => Math.min(narrowest, entry.value),
+        Infinity,
+      ),
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: null,
+    } as SourcingChecklistFilter);
+  }
 
   return Object.freeze({
     ...spec,
-    filters: [...withoutDerived, derivedFilter],
+    filters: [...withoutDerived, ...derivedFilters],
   }) as SourcingChecklistSpec;
 }

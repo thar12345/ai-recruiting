@@ -114,6 +114,22 @@ const config = {
         ],
       },
     },
+    {
+      name: "first-name-gender-table-has-one-importer",
+      severity: "error",
+      comment:
+        "The first-name table is large and holds an inference about people. Only the checklist evaluator may import it; the domain barrel and both apps may not.",
+      from: {
+        path: "^(apps|packages)/",
+        pathNot: [
+          "^packages/domain/src/first-name-gender[.]ts$",
+          "^packages/domain/test/first-name-gender(-table)?[.]test[.]ts$",
+          "^packages/application/src/sourcing-checklist-evaluator[.]ts$",
+          "^packages/application/test/sourcing-checklist-evaluator-inferred-gender[.]test[.]ts$",
+        ],
+      },
+      to: { path: "^packages/domain/src/first-name-gender(-data)?[.]ts$" },
+    },
     packageBoundary("domain", ["domain"]),
     packageBoundary("contracts", ["contracts", "domain"]),
     packageBoundary("application", ["application", "contracts", "domain"]),
