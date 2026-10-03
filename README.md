@@ -1567,6 +1567,12 @@ judge's sentence, and says how many survivors are still being checked. All
 checked tests use fakes; S7's owner-approved canary is the live measurement. See `AGENTS.md`'s
 own Sourcing section for the full detail.
 
+The Checklist card labels an estimated-age requirement "Estimated" and a
+gender requirement "Inferred from first name", tunes years-unit allowances,
+and edits a company definition's funding stages and headcount range; the
+results table's Why chips show the estimate or inference each requirement was
+decided on and read "Not known" when it could not be checked (PRO-313).
+
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups
 could overshoot it. `private.claim_sourcing_run_page` returns the headroom the

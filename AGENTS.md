@@ -2765,6 +2765,29 @@ cases described above. Rollback is a forward migration re-activating judge v1 an
 v11 plus a code revert; rows still `awaiting_judgement` must be finalized
 first (see the Operations runbook).
 
+The Sourcing tab renders and tunes the people-and-company attribute
+requirements (T6, PRO-313). On the Checklist card an estimated-age
+requirement carries an "Estimated" badge and a gender requirement an
+"Inferred from first name" badge, each with one line saying how the value is
+derived; a years-unit allowance (years of experience, estimated age, years
+since graduation) has its own "Min (yr)" / "Max (yr)" stepper, shown only for
+the bound the rule sets; a gender requirement has no allowance and
+`setSourcingChecklistAllowance` refuses one; an `employer_definition` rule
+names its minimum stint. The definition edit form adds a funding-stage
+checkbox group and minimum and maximum headcount, posted through the same
+strict `saveSourcingChecklistTuningAction` (`fundingStages` as one
+comma-joined field) and saved by `replaceSourcingChecklistDefinition`, so an
+edit appends a `human_edit` version and requests the zero-cost rescore like
+any other tuning edit. In the results table a requirement's Why chip keeps
+its status as a word, an unverified requirement reads "Not known", and the
+figure it was decided on sits beneath the chip: "about 24 · from degree
+dates", "Graduated 2023", "Graduates 2028", "Likely female · from first
+name", "Series C while there", "120 people today". The chips render whatever
+checklist evidence v4 carries and compute nothing: a figure appears only when
+its evidence key is set, and a stage or headcount carries the evidence's own
+"while there" or "today" label. A row stored with older evidence shows no
+figure. This slice added no migration, prompt version or provider call.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.
