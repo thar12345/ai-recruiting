@@ -982,6 +982,26 @@ const evidenceDetailV4Nulls = {
   stageMeasured: null,
 };
 
+const v4OnlyDetailKeys = [
+  "years",
+  "estimatedAge",
+  "graduationYear",
+  "companyHeadcount",
+  "ageBasis",
+  "inferredGender",
+  "companyStage",
+  "stageMeasured",
+];
+
+function withoutKeys(
+  detail: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(detail).filter(([key]) => !keys.includes(key)),
+  );
+}
+
 function specWithRule(rule: unknown, allowance = { min: null, max: null }) {
   return {
     ...sdrChecklistSpec(),
@@ -1382,24 +1402,14 @@ describe("evidence v4 and the reader union (PRO-308)", () => {
   });
 
   it("refuses a v4 row missing one of the new keys", () => {
-    const { estimatedAge: _omitted, ...missing } = evidenceDetailV4Nulls;
+    const missing = withoutKeys(evidenceDetailV4Nulls, ["estimatedAge"]);
     expect(sourcingChecklistEvidenceSchema.safeParse(v4(missing)).success).toBe(
       false,
     );
   });
 
   it("refuses a v3-shaped detail under schemaVersion 4", () => {
-    const {
-      years: _a,
-      estimatedAge: _b,
-      graduationYear: _c,
-      companyHeadcount: _d,
-      ageBasis: _e,
-      inferredGender: _f,
-      companyStage: _g,
-      stageMeasured: _h,
-      ...v3Detail
-    } = evidenceDetailV4Nulls;
+    const v3Detail = withoutKeys(evidenceDetailV4Nulls, v4OnlyDetailKeys);
     expect(
       sourcingChecklistEvidenceSchema.safeParse(v4(v3Detail)).success,
     ).toBe(false);
@@ -1421,17 +1431,7 @@ describe("evidence v4 and the reader union (PRO-308)", () => {
   });
 
   it("still accepts a historical v3 row", () => {
-    const {
-      years: _a,
-      estimatedAge: _b,
-      graduationYear: _c,
-      companyHeadcount: _d,
-      ageBasis: _e,
-      inferredGender: _f,
-      companyStage: _g,
-      stageMeasured: _h,
-      ...v3Detail
-    } = evidenceDetailV4Nulls;
+    const v3Detail = withoutKeys(evidenceDetailV4Nulls, v4OnlyDetailKeys);
     expect(
       sourcingChecklistEvidenceSchema.safeParse({
         schemaVersion: 3,

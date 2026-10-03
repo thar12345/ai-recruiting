@@ -24,6 +24,7 @@ import {
   type SourcingResolvePort,
   type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
+import { sourcingSearchSpecSchema } from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -2403,13 +2404,17 @@ describe("Sourcing chat evaluation fixtures", () => {
     expect(
       (spec!.requirements ?? []).map((requirement) => requirement.id),
     ).toEqual((base.requirements ?? []).map((requirement) => requirement.id));
+    // The saved spec is zod output, so a stored rule that predates a nullable
+    // key (PRO-308's minMonths) reads back with it null; read the recorded base
+    // the same way before comparing.
+    const parsedBase = sourcingSearchSpecSchema.parse(base) as LooseSpec;
     expect(
       canonicalJson(
         (spec!.requirements ?? []).map((requirement) => requirement.rule),
       ),
     ).toBe(
       canonicalJson(
-        (base.requirements ?? []).map((requirement) => requirement.rule),
+        (parsedBase.requirements ?? []).map((requirement) => requirement.rule),
       ),
     );
     expect(carriesOverFilters(spec!, base, [])).toBe(true);
