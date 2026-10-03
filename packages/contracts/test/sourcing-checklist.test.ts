@@ -3,8 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   estimateChecklistToolJsonSchema,
   isSourcingChecklistSpec,
+  sourcingChecklistAllowanceUnit,
   sourcingChecklistDefaultAllowance,
   sourcingChecklistEvidenceSchema,
+  sourcingChecklistEvidenceV4Schema,
+  sourcingChecklistFundingStages,
+  sourcingChecklistInferredGenders,
   sourcingChecklistJudgementCriteria,
   sourcingChecklistPoolFieldKeys,
   sourcingChecklistRuleDepth,
@@ -956,5 +960,535 @@ describe("evidence v3 and the reader union (S6, PRO-305)", () => {
       requirements: [],
     });
     expect(result.success).toBe(false);
+  });
+});
+
+// PRO-308 (T1): age, graduation, gender and company stage/size contracts.
+const evidenceDetailV4Nulls = {
+  employer: null,
+  months: null,
+  promotions: null,
+  truncated: null,
+  growthPctPerYear: null,
+  growthMeasured: null,
+  definitionId: null,
+  years: null,
+  estimatedAge: null,
+  graduationYear: null,
+  companyHeadcount: null,
+  ageBasis: null,
+  inferredGender: null,
+  companyStage: null,
+  stageMeasured: null,
+};
+
+function specWithRule(rule: unknown, allowance = { min: null, max: null }) {
+  return {
+    ...sdrChecklistSpec(),
+    requirements: [
+      baseRequirement({
+        id: "new-kind",
+        label: "A new kind",
+        rule: rule as never,
+        allowance,
+      }),
+    ],
+  };
+}
+
+function definitionSpec(
+  predicate: Record<string, unknown>,
+  rule: Record<string, unknown> = {
+    kind: "employer_definition",
+    quantifier: "any",
+    definitionId: "high-growth",
+  },
+) {
+  return {
+    ...sdrChecklistSpec(),
+    requirements: [
+      baseRequirement({
+        id: "worked-at-class",
+        label: "Worked at a company of the class",
+        rule: rule as never,
+      }),
+    ],
+    definitions: [
+      {
+        id: "high-growth",
+        name: "High growth",
+        kind: "company_class",
+        predicate: {
+          notAcquired: true,
+          notPublic: false,
+          foundedAfter: null,
+          minTotalRaisedUsd: 0,
+          minHeadcountGrowthPctPerYear: 20,
+          measured: "while_there",
+          ...predicate,
+        },
+      },
+    ],
+  };
+}
+
+describe("estimated age, graduation and inferred gender predicates (PRO-308)", () => {
+  it.each(["estimated_age", "years_since_graduation"] as const)(
+    "accepts %s with either or both bounds",
+    (kind) => {
+      for (const bounds of [
+        { min: 25, max: 35 },
+        { min: 25, max: null },
+        { min: null, max: 35 },
+      ]) {
+        expect(
+          sourcingChecklistSpecSchema.safeParse(
+            specWithRule({ kind, ...bounds }),
+          ).success,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it.each(["estimated_age", "years_since_graduation"] as const)(
+    "refuses %s with no bound, an inverted range or an extra key",
+    (kind) => {
+      for (const rule of [
+        { kind, min: null, max: null },
+        { kind, min: 40, max: 30 },
+        { kind, min: 30, max: null, value: "male" },
+      ]) {
+        expect(
+          sourcingChecklistSpecSchema.safeParse(specWithRule(rule)).success,
+        ).toBe(false);
+      }
+    },
+  );
+
+  it.each(sourcingChecklistInferredGenders)(
+    "accepts inferred_gender %s",
+    (value) => {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(
+          specWithRule({ kind: "inferred_gender", value }),
+        ).success,
+      ).toBe(true);
+    },
+  );
+
+  it("refuses inferred_gender with a bad, null or missing value or an extra key", () => {
+    for (const rule of [
+      { kind: "inferred_gender", value: "other" },
+      { kind: "inferred_gender", value: null },
+      { kind: "inferred_gender" },
+      { kind: "inferred_gender", value: "male", min: 1 },
+    ]) {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(specWithRule(rule)).success,
+      ).toBe(false);
+    }
+  });
+
+  it("accepts the new kinds nested in a group", () => {
+    expect(
+      sourcingChecklistSpecSchema.safeParse(
+        specWithRule({
+          kind: "group",
+          op: "and",
+          rules: [
+            { kind: "estimated_age", min: 25, max: 35 },
+            { kind: "inferred_gender", value: "female" },
+          ],
+        }),
+      ).success,
+    ).toBe(true);
+  });
+});
+
+describe("employer_definition minMonths and company-class stage/size (PRO-308)", () => {
+  function parsedRule(spec: unknown) {
+    const result = sourcingChecklistSpecSchema.parse(spec);
+    return result.requirements[0]?.rule;
+  }
+
+  it("reads a stored employer_definition without minMonths back as null", () => {
+    expect(parsedRule(definitionSpec({}))).toMatchObject({ minMonths: null });
+  });
+
+  it("keeps a positive minMonths and refuses zero, negative or fractional", () => {
+    const rule = {
+      kind: "employer_definition",
+      quantifier: "any",
+      definitionId: "high-growth",
+    };
+    expect(
+      parsedRule(definitionSpec({}, { ...rule, minMonths: 12 })),
+    ).toMatchObject({
+      minMonths: 12,
+    });
+    for (const minMonths of [0, -3, 1.5]) {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(
+          definitionSpec({}, { ...rule, minMonths }),
+        ).success,
+      ).toBe(false);
+    }
+  });
+
+  it("reads an old six-key definition back with three null fields", () => {
+    const parsed = sourcingChecklistSpecSchema.parse(definitionSpec({}));
+    expect(parsed.definitions[0]?.predicate).toMatchObject({
+      fundingStages: null,
+      minHeadcount: null,
+      maxHeadcount: null,
+    });
+  });
+
+  it("accepts stages and headcount bounds", () => {
+    const parsed = sourcingChecklistSpecSchema.parse(
+      definitionSpec({
+        fundingStages: ["seed", "series_a"],
+        minHeadcount: 10,
+        maxHeadcount: 200,
+      }),
+    );
+    expect(parsed.definitions[0]?.predicate).toMatchObject({
+      fundingStages: ["seed", "series_a"],
+      minHeadcount: 10,
+      maxHeadcount: 200,
+    });
+  });
+
+  it("refuses empty, unknown and duplicate funding stages", () => {
+    for (const fundingStages of [[], ["series_z"], ["seed", "seed"]]) {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(definitionSpec({ fundingStages }))
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  it("refuses a headcount range whose minimum exceeds its maximum", () => {
+    expect(
+      sourcingChecklistSpecSchema.safeParse(
+        definitionSpec({ minHeadcount: 500, maxHeadcount: 100 }),
+      ).success,
+    ).toBe(false);
+    expect(
+      sourcingChecklistSpecSchema.safeParse(
+        definitionSpec({ minHeadcount: 100, maxHeadcount: 100 }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("refuses a negative or fractional headcount", () => {
+    for (const predicate of [{ minHeadcount: -1 }, { maxHeadcount: 1.5 }]) {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(definitionSpec(predicate))
+          .success,
+      ).toBe(false);
+    }
+  });
+});
+
+describe("allowance unit and defaults for the new kinds (PRO-308)", () => {
+  it("names the unit per kind and descends into a group", () => {
+    expect(
+      sourcingChecklistAllowanceUnit({
+        kind: "years_of_experience",
+        min: 5,
+        max: null,
+      }),
+    ).toBe("years");
+    expect(
+      sourcingChecklistAllowanceUnit({
+        kind: "estimated_age",
+        min: 25,
+        max: 35,
+      }),
+    ).toBe("years");
+    expect(
+      sourcingChecklistAllowanceUnit({
+        kind: "years_since_graduation",
+        min: 1,
+        max: null,
+      }),
+    ).toBe("years");
+    expect(
+      sourcingChecklistAllowanceUnit({
+        kind: "inferred_gender",
+        value: "male",
+      }),
+    ).toBe("none");
+    expect(
+      sourcingChecklistAllowanceUnit({
+        kind: "role_tenure_months",
+        min: 1,
+        max: null,
+      }),
+    ).toBe("months");
+    expect(
+      sourcingChecklistAllowanceUnit({
+        kind: "group",
+        op: "and",
+        rules: [{ kind: "estimated_age", min: 25, max: null }],
+      }),
+    ).toBe("years");
+  });
+
+  it("defaults years of experience to 1 below a floor and 2 above a ceiling", () => {
+    expect(
+      sourcingChecklistDefaultAllowance({
+        kind: "years_of_experience",
+        min: 5,
+        max: 10,
+      }),
+    ).toEqual({ min: 1, max: 2 });
+    expect(
+      sourcingChecklistDefaultAllowance({
+        kind: "years_of_experience",
+        min: null,
+        max: 10,
+      }),
+    ).toEqual({ min: null, max: 2 });
+  });
+
+  it("defaults estimated age to 2 years and graduation to 1 year on the bounds present", () => {
+    expect(
+      sourcingChecklistDefaultAllowance({
+        kind: "estimated_age",
+        min: 25,
+        max: 35,
+      }),
+    ).toEqual({ min: 2, max: 2 });
+    expect(
+      sourcingChecklistDefaultAllowance({
+        kind: "estimated_age",
+        min: 25,
+        max: null,
+      }),
+    ).toEqual({ min: 2, max: null });
+    expect(
+      sourcingChecklistDefaultAllowance({
+        kind: "years_since_graduation",
+        min: null,
+        max: 8,
+      }),
+    ).toEqual({ min: null, max: 1 });
+  });
+
+  it("gives inferred gender no default tolerance", () => {
+    expect(
+      sourcingChecklistDefaultAllowance({
+        kind: "inferred_gender",
+        value: "male",
+      }),
+    ).toEqual({ min: null, max: null });
+  });
+});
+
+describe("Zod and JSON Schema agreement for the PRO-308 additions", () => {
+  const predicateDef =
+    sourcingChecklistSpecJsonSchema.$defs.checklistRulePredicate;
+  const definitionDef =
+    sourcingChecklistSpecJsonSchema.$defs.checklistDefinition;
+
+  it("requires every predicate key, including the two new ones, and offers the new kinds", () => {
+    expect(predicateDef.required).toEqual(
+      expect.arrayContaining(["minMonths", "value"]),
+    );
+    expect(Object.keys(predicateDef.properties).sort()).toEqual(
+      predicateDef.required.slice().sort(),
+    );
+    expect(predicateDef.properties.kind.enum).toEqual(
+      expect.arrayContaining([
+        "estimated_age",
+        "years_since_graduation",
+        "inferred_gender",
+      ]),
+    );
+  });
+
+  it("lets the value parameter be a gender or null", () => {
+    expect(predicateDef.properties.value.enum).toEqual([
+      ...sourcingChecklistInferredGenders,
+      null,
+    ]);
+    expect(predicateDef.properties.value.type).toEqual(["string", "null"]);
+  });
+
+  it("requires exactly the keys the definition predicate zod schema knows", () => {
+    const parsed = sourcingChecklistSpecSchema.parse(definitionSpec({}));
+    const zodKeys = Object.keys(parsed.definitions[0]?.predicate ?? {}).sort();
+    expect(definitionDef.properties.predicate.required.slice().sort()).toEqual(
+      zodKeys,
+    );
+    expect(
+      Object.keys(definitionDef.properties.predicate.properties).sort(),
+    ).toEqual(zodKeys);
+  });
+
+  it("enumerates the funding stages as a non-empty nullable array in anyOf", () => {
+    const stages = definitionDef.properties.predicate.properties.fundingStages;
+    expect(stages.anyOf[0]).toMatchObject({
+      items: { enum: [...sourcingChecklistFundingStages], type: "string" },
+      maxItems: sourcingChecklistFundingStages.length,
+      minItems: 1,
+      type: "array",
+    });
+    expect(stages.anyOf[1]).toEqual({ type: "null" });
+  });
+});
+
+describe("evidence v4 and the reader union (PRO-308)", () => {
+  const v4 = (detail: Record<string, unknown> = evidenceDetailV4Nulls) => ({
+    schemaVersion: 4,
+    closeness: 1,
+    judgement: { state: "none" },
+    requirements: [
+      {
+        id: "new-kind",
+        status: "unverified",
+        closeness: null,
+        evidence: detail,
+        judgement: null,
+      },
+    ],
+  });
+
+  it("accepts a v4 row with all eight new keys", () => {
+    expect(sourcingChecklistEvidenceV4Schema.safeParse(v4()).success).toBe(
+      true,
+    );
+    expect(sourcingChecklistEvidenceSchema.safeParse(v4()).success).toBe(true);
+  });
+
+  it("accepts populated v4 figures", () => {
+    expect(
+      sourcingChecklistEvidenceSchema.safeParse(
+        v4({
+          ...evidenceDetailV4Nulls,
+          years: 7.5,
+          estimatedAge: 31,
+          graduationYear: 2016,
+          companyHeadcount: 120,
+          ageBasis: "degree_start",
+          inferredGender: "female",
+          companyStage: "series_b",
+          stageMeasured: "while_there",
+        }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("refuses a v4 row missing one of the new keys", () => {
+    const { estimatedAge: _omitted, ...missing } = evidenceDetailV4Nulls;
+    expect(sourcingChecklistEvidenceSchema.safeParse(v4(missing)).success).toBe(
+      false,
+    );
+  });
+
+  it("refuses a v3-shaped detail under schemaVersion 4", () => {
+    const {
+      years: _a,
+      estimatedAge: _b,
+      graduationYear: _c,
+      companyHeadcount: _d,
+      ageBasis: _e,
+      inferredGender: _f,
+      companyStage: _g,
+      stageMeasured: _h,
+      ...v3Detail
+    } = evidenceDetailV4Nulls;
+    expect(
+      sourcingChecklistEvidenceSchema.safeParse(v4(v3Detail)).success,
+    ).toBe(false);
+  });
+
+  it("refuses an unknown age basis, gender or stage", () => {
+    for (const patch of [
+      { ageBasis: "birthday" },
+      { inferredGender: "other" },
+      { companyStage: "series_z" },
+      { stageMeasured: "yesterday" },
+    ]) {
+      expect(
+        sourcingChecklistEvidenceSchema.safeParse(
+          v4({ ...evidenceDetailV4Nulls, ...patch }),
+        ).success,
+      ).toBe(false);
+    }
+  });
+
+  it("still accepts a historical v3 row", () => {
+    const {
+      years: _a,
+      estimatedAge: _b,
+      graduationYear: _c,
+      companyHeadcount: _d,
+      ageBasis: _e,
+      inferredGender: _f,
+      companyStage: _g,
+      stageMeasured: _h,
+      ...v3Detail
+    } = evidenceDetailV4Nulls;
+    expect(
+      sourcingChecklistEvidenceSchema.safeParse({
+        schemaVersion: 3,
+        closeness: 1,
+        judgement: { state: "complete" },
+        requirements: [
+          {
+            id: "worked-at-ramp",
+            status: "pass",
+            closeness: 1,
+            evidence: v3Detail,
+            judgement: null,
+          },
+        ],
+      }).success,
+    ).toBe(true);
+  });
+
+  it("fits twelve fully populated requirements with the longest strings inside the byte limit", () => {
+    const requirement = (index: number) => ({
+      id: `${String(index).padStart(2, "0")}${"x".repeat(62)}`,
+      status: "pass",
+      closeness: 0.123456789012345,
+      evidence: {
+        employer: "e".repeat(300),
+        months: 1234,
+        promotions: 12,
+        truncated: true,
+        growthPctPerYear: -123.456789012345,
+        growthMeasured: "while_there",
+        definitionId: "d".repeat(64),
+        years: -12.345678901234567,
+        estimatedAge: 120,
+        graduationYear: 2030,
+        companyHeadcount: 1_000_000,
+        ageBasis: "high_school",
+        inferredGender: "female",
+        companyStage: "series_h",
+        stageMeasured: "while_there",
+      },
+      judgement: {
+        verdict: "not_enough_evidence",
+        explanation: "j".repeat(400),
+      },
+    });
+    const evidence = {
+      schemaVersion: 4,
+      closeness: 0.123456789012345,
+      judgement: { state: "complete" },
+      requirements: Array.from({ length: 12 }, (_, index) =>
+        requirement(index),
+      ),
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(evidence)).length;
+    expect(bytes).toBeLessThanOrEqual(16_384);
+    expect(sourcingChecklistEvidenceV4Schema.safeParse(evidence).success).toBe(
+      true,
+    );
   });
 });

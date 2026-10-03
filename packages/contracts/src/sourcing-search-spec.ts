@@ -852,10 +852,11 @@ export const sourcingChatQuestionsJsonSchema = Object.freeze({
   },
   maxItems: maximumQuestionsPerTurn,
   minItems: 1,
-  // Nullable at this level (not via an envelope-level anyOf) -- the same
-  // `type: ["array", "null"]` convention `sourcingChecklistSpecJsonSchema`'s
-  // own optional arrays already use, since a plain nullable array needs no
-  // `anyOf` the way `spec`'s legacy/checklist/null three-way union does.
+  // Nullable at this level (not via an envelope-level anyOf), since a plain
+  // nullable array needs no `anyOf` the way `spec`'s legacy/checklist/null
+  // three-way union does. `sourcingChecklistSpecJsonSchema` writes its own
+  // nullable arrays as `anyOf: [array, null]` instead, because OpenAI strict
+  // mode rejected the `type` array form inside its recursive rule definition.
   type: ["array", "null"],
 } as const);
 
