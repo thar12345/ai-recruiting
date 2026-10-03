@@ -650,8 +650,204 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     // A requirement id the current strategy no longer carries falls back to
     // the raw id, never colour alone.
     expect(
-      screen.getByText("unknown-requirement · Unverified"),
+      screen.getByText("unknown-requirement · Not known"),
     ).toBeInTheDocument();
+  });
+
+  describe("figures each requirement was decided on (PRO-313)", () => {
+    const emptyDetail = {
+      ageBasis: null,
+      companyHeadcount: null,
+      companyStage: null,
+      definitionId: null,
+      employer: null,
+      estimatedAge: null,
+      graduationYear: null,
+      growthMeasured: null,
+      growthPctPerYear: null,
+      inferredGender: null,
+      months: null,
+      promotions: null,
+      stageMeasured: null,
+      truncated: null,
+      years: null,
+    };
+    const evidenceDetail = (overrides: Record<string, unknown>) => ({
+      ...emptyDetail,
+      ...overrides,
+    });
+    const renderChip = (
+      detail: Record<string, unknown>,
+      status: "fail" | "near" | "pass" | "unverified" = "pass",
+    ) => {
+      const evidenceRow = {
+        ...checklistRow,
+        checklistEvidence: {
+          ...checklistRow.checklistEvidence,
+          requirements: [
+            {
+              closeness: status === "unverified" ? null : 1,
+              evidence: evidenceDetail(detail),
+              id: "attribute",
+              judgement: null,
+              status,
+            },
+          ],
+        },
+      };
+      return render(
+        data(
+          { rows: [evidenceRow], run: checklistRun },
+          { attribute: "Attribute" },
+        ),
+      );
+    };
+
+    it.each([
+      [
+        "a lower bound from the first job",
+        { ageBasis: "first_job", estimatedAge: 29, truncated: true },
+        "at least 29 · from first job",
+      ],
+      [
+        "an age from a graduation already past",
+        { ageBasis: "degree_end", estimatedAge: 24, graduationYear: 2020 },
+        "about 24 · graduated 2020",
+      ],
+      [
+        "an age from a graduation still ahead",
+        { ageBasis: "degree_start", estimatedAge: 20, graduationYear: 2099 },
+        "about 20 · graduates 2099",
+      ],
+      [
+        "an age from degree dates alone",
+        { ageBasis: "degree_end", estimatedAge: 24 },
+        "about 24 · from degree dates",
+      ],
+      [
+        "an age from high school dates",
+        { ageBasis: "high_school", estimatedAge: 24 },
+        "about 24 · from high school dates",
+      ],
+      [
+        "an age from the first job",
+        { ageBasis: "first_job", estimatedAge: 29 },
+        "about 29 · from first job",
+      ],
+      ["an age with no stated basis", { estimatedAge: 24 }, "about 24"],
+      [
+        "a graduation year already past",
+        { graduationYear: 2020 },
+        "Graduated 2020",
+      ],
+      [
+        "a graduation year still ahead",
+        { graduationYear: 2099 },
+        "Graduates 2099",
+      ],
+      [
+        "a female inference",
+        { inferredGender: "female" },
+        "Likely female · from first name",
+      ],
+      [
+        "a male inference",
+        { inferredGender: "male" },
+        "Likely male · from first name",
+      ],
+      [
+        "a stage and headcount read while there",
+        {
+          companyHeadcount: 120,
+          companyStage: "series_c",
+          stageMeasured: "while_there",
+        },
+        "Series C while there · 120 people while there",
+      ],
+      [
+        "a stage and headcount read today",
+        {
+          companyHeadcount: 120,
+          companyStage: "series_c",
+          stageMeasured: "today",
+        },
+        "Series C today · 120 people today",
+      ],
+      [
+        "a stage alone",
+        { companyStage: "series_c", stageMeasured: "while_there" },
+        "Series C while there",
+      ],
+      [
+        "a headcount alone",
+        { companyHeadcount: 120, stageMeasured: "today" },
+        "120 people today",
+      ],
+      [
+        "both figures with no provenance",
+        { companyHeadcount: 120, companyStage: "series_c" },
+        "Series C · 120 people",
+      ],
+      [
+        "an age and a gender together",
+        {
+          ageBasis: "degree_end",
+          estimatedAge: 24,
+          inferredGender: "female",
+        },
+        "about 24 · from degree dates · Likely female · from first name",
+      ],
+    ])("shows %s", (_name, detail, caption) => {
+      renderChip(detail);
+      expect(screen.getByText("Attribute · Met")).toBeInTheDocument();
+      expect(screen.getByText(caption)).toBeInTheDocument();
+    });
+
+    it("keeps the figures beside a failing gender requirement and a near age", () => {
+      renderChip({ inferredGender: "male" }, "fail");
+      expect(screen.getByText("Attribute · Not met")).toBeInTheDocument();
+      expect(
+        screen.getByText("Likely male · from first name"),
+      ).toBeInTheDocument();
+    });
+
+    it("shows a lower bound beside an unverified requirement as Not known", () => {
+      renderChip(
+        { ageBasis: "first_job", estimatedAge: 29, truncated: true },
+        "unverified",
+      );
+      expect(screen.getByText("Attribute · Not known")).toBeInTheDocument();
+      expect(
+        screen.getByText("at least 29 · from first job"),
+      ).toBeInTheDocument();
+    });
+
+    it("shows no caption when every figure is null", () => {
+      renderChip({}, "unverified");
+      expect(screen.getByText("Attribute · Not known")).toBeInTheDocument();
+      expect(document.querySelectorAll("li > p.type-caption")).toHaveLength(0);
+    });
+
+    it("keeps today's growth text and adds the stage beneath it", () => {
+      renderChip({
+        companyStage: "series_c",
+        growthMeasured: "while_there",
+        growthPctPerYear: 30,
+        stageMeasured: "while_there",
+      });
+      expect(
+        screen.getByText("Attribute · Met · +30%/yr while there"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Series C while there")).toBeInTheDocument();
+    });
+
+    it("renders a growth-only detail exactly as before", () => {
+      renderChip({ growthMeasured: "today", growthPctPerYear: 12 });
+      expect(
+        screen.getByText("Attribute · Met · +12%/yr measured today"),
+      ).toBeInTheDocument();
+      expect(document.querySelectorAll("li > p.type-caption")).toHaveLength(0);
+    });
   });
 
   it("navigates to the near_miss band and clears any stale tier on tab click", () => {

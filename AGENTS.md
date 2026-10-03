@@ -2767,8 +2767,7 @@ first (see the Operations runbook).
 
 Estimated age, graduation recency and years of experience are code-checked
 now (T2, PRO-309), which supersedes the T1 sentence above for
-`estimated_age` and `years_since_graduation`; the company stage and size
-fields are still unverified until their own ticket.
+`estimated_age` and `years_since_graduation`.
 `packages/application/src/sourcing-age-estimate.ts` is the one pure reading,
 with `asOf` injected: a person's first-degree school entry (a degree text
 that reads as a bachelor's, or, when none does, an entry with no degree text
@@ -2852,8 +2851,55 @@ judge stays name-stripped. The table is exported only as
 dependency-cruiser rule limits its importers to the checklist evaluator, and
 the provider-free web build fails if the table's marker appears in a client
 chunk. No migration, prompt or schema-floor change; the chat prompt does not
-teach the requirement until T7, which waits on legal review, and the
-Sourcing tab does not show the inferred value until T6.
+teach the requirement until T7, which waits on legal review.
+
+The Sourcing tab renders and tunes the people-and-company attribute
+requirements (T6, PRO-313). On the Checklist card an estimated-age
+requirement carries an "Estimated" badge and a gender requirement an
+"Inferred from first name" badge, each with one line saying how the value is
+derived; a years-unit allowance (years of experience, estimated age, years
+since graduation) has its own "Min (yr)" / "Max (yr)" stepper, shown only for
+the bound the rule sets; a gender requirement has no allowance and
+`setSourcingChecklistAllowance` refuses one; an `employer_definition` rule
+names its minimum stint. The definition edit form adds a funding-stage
+checkbox group and minimum and maximum headcount, posted through the same
+strict `saveSourcingChecklistTuningAction` (`fundingStages` as one
+comma-joined field) and saved by `replaceSourcingChecklistDefinition`, so an
+edit appends a `human_edit` version and requests the zero-cost rescore like
+any other tuning edit. In the results table a requirement's Why chip keeps
+its status as a word, an unverified requirement reads "Not known", and the
+figure it was decided on sits beneath the chip: "about 24 · from degree
+dates", "Graduated 2023", "Graduates 2028", "Likely female · from first
+name", "Series C while there", "120 people today". The chips render whatever
+checklist evidence v4 carries and compute nothing: a figure appears only when
+its evidence key is set, and a stage or headcount carries the evidence's own
+"while there" or "today" label. A row stored with older evidence shows no
+figure. This slice added no migration, prompt version or provider call.
+
+Company stage and size are evaluated now (T4, PRO-311; migration `20261004000000`). The snapshot
+adapter keeps the company's name, headcount, last round type and last round date it was already
+paying for, `private.load_company_facts` returns them with the company's dated funding rounds
+(dropped and recreated; the head and all three floors move to `20261004000000`), and a
+`company_class` definition's `fundingStages`, `minHeadcount` and `maxHeadcount` and an
+`employer_definition`'s `minMonths` are code-checked per stint instead of leaving the requirement
+undecided. A provider round type maps to the closed stage set by exact token; any other token is
+an unknown round, never a guessed stage. For a `while_there` definition the stage passes when a
+named stage was held at some point in the stint, read from the cached rounds, the IPO date, or the
+snapshot's own dated last round when that date alone proves it; size is the cached weekly
+headcount nearest the stint's midpoint, within 90 days. When size cannot be measured that way the
+requirement uses today's headcount and the evidence says `today`. Today's stage stands in only for
+a stint with no end date or when no dated round is known; once a dated round is known and the
+stint's own stage still cannot be read, the requirement is unverified (an owner-approved
+refinement of D3). `stageMeasured` labels whichever of the stage and size figures is written, and
+a figure with a different provenance is left null. `minMonths` is the whole-company stint length
+with a fixed three-month tolerance, and a growth floor of 0 no longer requires a growth figure. A
+while-there stage or size the snapshot cannot decide also plans the 2-credit history fetch, inside
+the same page budget, history reserve, 25-per-page and 100-per-run limits; with the default
+30-credit cap that reserve leaves no history budget on a full page, so most while-there readings
+come from the snapshot or an earlier cache. Snapshots cached before this change are aged once so
+the next scan re-fetches them. `estimate_checklist` still fetches no history and the rescore still
+reads the cache only. Nothing here calls the AI judge, and no hosted run or live provider call has
+exercised it. This supersedes the earlier statement that these fields read as unverified.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

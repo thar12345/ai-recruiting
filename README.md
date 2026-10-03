@@ -1501,6 +1501,14 @@ still need before evaluating a definition or an `employer_growth` preference;
 a spec with neither makes no company-facts call. See `AGENTS.md`'s own
 Sourcing section for the full detail.
 
+A definition can also require a funding stage and a headcount range, and a
+requirement a minimum stint length at a qualifying company (PRO-311). Both are
+checked in code per employer stint, while the person worked there when the
+cached rounds, headcount history or the snapshot's dated last round allow it.
+Otherwise size uses today's headcount, labelled as such, and stage uses
+today's only when nothing dates it; a stage that cannot be read for the stint
+is "not known". See `AGENTS.md`.
+
 The chat agent can bundle up to three clarifying questions and estimate a
 checklist scan's rough size and cost before a Member commits to it (S4,
 PRO-304). The checked backend -- widened `sourcing_chat_turns` columns, the
@@ -1575,8 +1583,7 @@ earliest recorded job; a master's-only profile does not use the master's as
 the undergraduate anchor. Graduation recency reads the same first-degree
 entry's end year, with a default tolerance of 2 years. A profile with no
 usable date is unverified, and years of experience read from truncated job
-history count only as a lower bound. Company stage and size are still
-unverified until their ticket lands.
+history count only as a lower bound.
 
 An age ceiling on a checklist also narrows the search pool (PRO-312): code
 derives a loose years-of-experience ceiling (`max - 16 + allowance + 2`) that
@@ -1593,6 +1600,12 @@ Administration name counts. A name that does not decide leaves the
 requirement unverified (Near-miss at best). The value is an inference with
 weak coverage of non-US names, is stored only inside checklist evidence, and
 never reaches the AI judge.
+
+The Checklist card labels an estimated-age requirement "Estimated" and a
+gender requirement "Inferred from first name", tunes years-unit allowances,
+and edits a company definition's funding stages and headcount range; the
+results table's Why chips show the estimate or inference each requirement was
+decided on and read "Not known" when it could not be checked (PRO-313).
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups

@@ -8,6 +8,7 @@ import type {
 import { sourcingSearchSpecSchema } from "@provena/contracts";
 
 import {
+  toSourcingChecklistDefinitionsView,
   toSourcingChecklistView,
   toSourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
@@ -681,6 +682,78 @@ describe("checklist views (S1, PRO-300)", () => {
       ["years", 2, 2],
       ["none", null, null],
     ]);
+  });
+
+  it("passes a definition's stage and headcount range through unchanged (PRO-313)", () => {
+    const definitions = toSourcingChecklistDefinitionsView({
+      ...checklistSpec,
+      definitions: [
+        {
+          id: "series-c",
+          kind: "company_class",
+          name: "Series C company",
+          predicate: {
+            foundedAfter: null,
+            fundingStages: ["series_c", "series_d"],
+            maxHeadcount: 200,
+            measured: "while_there",
+            minHeadcount: 50,
+            minHeadcountGrowthPctPerYear: 0,
+            minTotalRaisedUsd: 0,
+            notAcquired: false,
+            notPublic: false,
+          },
+        },
+      ],
+    });
+    expect(definitions[0]!.predicate).toMatchObject({
+      fundingStages: ["series_c", "series_d"],
+      maxHeadcount: 200,
+      minHeadcount: 50,
+    });
+  });
+
+  it("passes an employer_definition minimum stint through with the points unit (PRO-313)", () => {
+    const requirements = toSourcingChecklistView({
+      ...checklistSpec,
+      definitions: [
+        {
+          id: "series-c",
+          kind: "company_class",
+          name: "Series C company",
+          predicate: {
+            foundedAfter: null,
+            fundingStages: ["series_c"],
+            maxHeadcount: null,
+            measured: "while_there",
+            minHeadcount: null,
+            minHeadcountGrowthPctPerYear: 0,
+            minTotalRaisedUsd: 0,
+            notAcquired: false,
+            notPublic: false,
+          },
+        },
+      ],
+      requirements: [
+        {
+          id: "series-c-employer",
+          label: "Series C company",
+          origin: "agent",
+          rule: {
+            definitionId: "series-c",
+            kind: "employer_definition",
+            minMonths: 36,
+            quantifier: "any",
+          },
+          allowance: { min: null, max: null },
+        },
+      ],
+    });
+    expect(requirements[0]!.allowanceUnit).toBe("points");
+    expect(requirements[0]!.rule).toMatchObject({
+      kind: "employer_definition",
+      minMonths: 36,
+    });
   });
 
   it("toSourcingWorkspaceView flags a checklist version and carries its requirements", () => {

@@ -786,10 +786,14 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
   ): CompanyFactsView {
     return {
       acquisitionStatus: null,
+      fundingRounds: [],
       growthPctTwelveMonthToday: null,
+      headcountTotal: null,
       history: [],
       historyStatus: "none",
       ipoOn: null,
+      lastFundraiseOn: null,
+      lastRoundType: null,
       providerCompanyId: 0,
       snapshotObservedAt: "2025-12-01T00:00:00.000Z",
       totalInvestmentUsd: null,
@@ -1200,6 +1204,65 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
     expect(evidence.status).toBe("fail");
     expect(evidence.evidence.growthPctPerYear).toBeNull();
     expect(evidence.evidence.growthMeasured).toBeNull();
+  });
+
+  it("carries the best failing stint's stage and provenance in the evidence (PRO-311)", () => {
+    const stageDefinition = {
+      ...highGrowthDefinition,
+      predicate: {
+        ...highGrowthDefinition.predicate,
+        fundingStages: ["series_c" as const],
+        minHeadcountGrowthPctPerYear: 0,
+      },
+    };
+    const specWithDefinition: SourcingChecklistSpec = {
+      ...checklistSpec([
+        requirement({
+          id: "stage-any",
+          rule: {
+            definitionId: "high-growth",
+            kind: "employer_definition",
+            minMonths: null,
+            quantifier: "any",
+          },
+        }),
+      ]),
+      definitions: [stageDefinition],
+    };
+    const row = {
+      profileJson: profileJson({
+        currentEmployment: [
+          {
+            companyId: RAMP,
+            employerName: "Ramp",
+            endDate: null,
+            startDate: { precision: "day", value: "2024-01-01" },
+            title: "Software Engineer",
+          },
+        ],
+      }),
+      providerRank: 1,
+    };
+    const facts = new Map([
+      [
+        RAMP,
+        companyFacts({
+          lastFundraiseOn: "2023-05-15",
+          lastRoundType: "series_d",
+          providerCompanyId: RAMP,
+        }),
+      ],
+    ]);
+
+    const [result] = evaluateSourcingChecklist(specWithDefinition, [row], {
+      asOfDateUtc,
+      companyFacts: facts,
+    });
+
+    const evidence = requirementEvidence(result!, "stage-any");
+    expect(evidence.status).toBe("fail");
+    expect(evidence.evidence.companyStage).toBe("series_d");
+    expect(evidence.evidence.stageMeasured).toBe("while_there");
   });
 
   it("or/and fix: a passing named-employer branch outweighs an unresolved definition sibling (was forced unverified pre-S3)", () => {

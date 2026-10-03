@@ -321,3 +321,114 @@ describe("selectRowsNeedingCompanyFacts", () => {
     });
   });
 });
+
+describe("selectRowsNeedingCompanyFacts with stage and size definitions (PRO-311)", () => {
+  const seriesC = {
+    ...highGrowth,
+    id: "series-c",
+    predicate: {
+      ...highGrowth.predicate,
+      fundingStages: ["series_c" as const],
+      minHeadcountGrowthPctPerYear: 0,
+    },
+  };
+  const midSize = {
+    ...highGrowth,
+    id: "mid-size",
+    predicate: {
+      ...highGrowth.predicate,
+      maxHeadcount: 200,
+      minHeadcount: 50,
+      minHeadcountGrowthPctPerYear: 0,
+    },
+  };
+  const stageRule = (definitionId: string, minMonths: number | null) =>
+    requirement({
+      id: "defn",
+      rule: {
+        definitionId,
+        kind: "employer_definition",
+        minMonths,
+        quantifier: "any",
+      },
+    });
+
+  it("selects a row whose only undecided requirement is a stage definition", () => {
+    const row = {
+      profileJson: profile(ACME, "Acme", inWindow, "SDR"),
+      providerRank: 1,
+    };
+    const selection = selectRowsNeedingCompanyFacts(
+      spec([stageRule("series-c", null), roleTenure, promoted], {
+        definitions: [seriesC],
+      }),
+      [row],
+      asOfDateUtc,
+    );
+    expect(selection.decidingRows).toEqual([row]);
+  });
+
+  it("selects a row whose only undecided requirement is a size definition with a minimum stint", () => {
+    const row = {
+      profileJson: profile(ACME, "Acme", inWindow, "SDR"),
+      providerRank: 1,
+    };
+    const selection = selectRowsNeedingCompanyFacts(
+      spec([stageRule("mid-size", 6), roleTenure, promoted], {
+        definitions: [midSize],
+      }),
+      [row],
+      asOfDateUtc,
+    );
+    expect(selection.decidingRows).toEqual([row]);
+  });
+
+  it("skips a row two other requirements already fail", () => {
+    const row = {
+      profileJson: profile(ACME, "Acme", farOutside, null),
+      providerRank: 1,
+    };
+    const selection = selectRowsNeedingCompanyFacts(
+      spec([stageRule("series-c", null), roleTenure, promoted], {
+        definitions: [seriesC],
+      }),
+      [row],
+      asOfDateUtc,
+    );
+    expect(selection.decidingRows).toEqual([]);
+  });
+
+  it("needs no lookup when a named employer in an or group already passes", () => {
+    const row = {
+      profileJson: profile(RAMP, "Ramp", inWindow, "SDR"),
+      providerRank: 1,
+    };
+    const orGroup = requirement({
+      id: "employer",
+      rule: {
+        kind: "group",
+        op: "or",
+        rules: [
+          {
+            companyIds: [RAMP],
+            kind: "employer",
+            quantifier: "any",
+            values: ["Ramp"],
+          },
+          {
+            definitionId: "series-c",
+            kind: "employer_definition",
+            minMonths: null,
+            quantifier: "any",
+          },
+        ],
+      },
+    });
+    const selection = selectRowsNeedingCompanyFacts(
+      spec([orGroup, roleTenure, promoted], { definitions: [seriesC] }),
+      [row],
+      asOfDateUtc,
+    );
+    expect(selection.decidingRows).toEqual([]);
+  });
+});

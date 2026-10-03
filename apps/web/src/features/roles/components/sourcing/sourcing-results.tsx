@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/table";
 
 import type {
+  SourcingChecklistEvidenceDetail,
   SourcingChecklistRequirementStatus,
   SourcingProfileJudgementVerdict,
 } from "@provena/contracts";
@@ -181,6 +182,92 @@ const growthMeasuredKey = {
   while_there: "results.why.growthWhileThere",
 } as const satisfies Record<"today" | "while_there", string>;
 
+/** PRO-313: the same two-label lookup for a company stage and a headcount, so
+ * the label is whatever `stageMeasured` says and never an assumption. */
+const stageMeasuredKey = {
+  today: "results.why.stageToday",
+  while_there: "results.why.stageWhileThere",
+} as const satisfies Record<"today" | "while_there", string>;
+
+const headcountMeasuredKey = {
+  today: "results.why.headcountToday",
+  while_there: "results.why.headcountWhileThere",
+} as const satisfies Record<"today" | "while_there", string>;
+
+const genderKey = {
+  female: "results.why.genderFemale",
+  male: "results.why.genderMale",
+} as const satisfies Record<"female" | "male", string>;
+
+/**
+ * PRO-313. The figures a requirement was decided on, in a fixed order, read
+ * from evidence keys only: a figure appears when its own key is set, a stage
+ * or headcount carries the evidence's `stageMeasured` label and nothing when
+ * that is null, and an estimate or inference is never shown without saying so
+ * ("about", "at least", "Likely ... from first name"). Nothing is computed
+ * here beyond comparing a graduation year with `currentYear`.
+ */
+function whyDetails(
+  t: Translate,
+  evidence: SourcingChecklistEvidenceDetail,
+  currentYear: number,
+): string[] {
+  const details: string[] = [];
+  const measured = evidence.stageMeasured;
+  if (evidence.companyStage !== null) {
+    const stage = t(`checklist.definitions.stages.${evidence.companyStage}`);
+    details.push(
+      measured === null ? stage : t(stageMeasuredKey[measured], { stage }),
+    );
+  }
+  if (evidence.companyHeadcount !== null) {
+    const count = evidence.companyHeadcount;
+    details.push(
+      measured === null
+        ? t("results.why.headcount", { count })
+        : t(headcountMeasuredKey[measured], { count }),
+    );
+  }
+  const age = evidence.estimatedAge;
+  const graduationYear = evidence.graduationYear;
+  if (age !== null) {
+    const basis = evidence.ageBasis;
+    if (evidence.truncated === true && basis === "first_job") {
+      details.push(t("results.why.ageAtLeastFromFirstJob", { age }));
+    } else if (basis === "degree_start" || basis === "degree_end") {
+      details.push(
+        graduationYear === null
+          ? t("results.why.ageFromDegree", { age })
+          : graduationYear <= currentYear
+            ? t("results.why.ageGraduated", {
+                age,
+                year: String(graduationYear),
+              })
+            : t("results.why.ageGraduates", {
+                age,
+                year: String(graduationYear),
+              }),
+      );
+    } else if (basis === "high_school") {
+      details.push(t("results.why.ageFromHighSchool", { age }));
+    } else if (basis === "first_job") {
+      details.push(t("results.why.ageFromFirstJob", { age }));
+    } else {
+      details.push(t("results.why.age", { age }));
+    }
+  } else if (graduationYear !== null) {
+    details.push(
+      graduationYear <= currentYear
+        ? t("results.why.graduated", { year: String(graduationYear) })
+        : t("results.why.graduates", { year: String(graduationYear) }),
+    );
+  }
+  if (evidence.inferredGender !== null) {
+    details.push(t(genderKey[evidence.inferredGender]));
+  }
+  return details;
+}
+
 /** S1 (PRO-300). One chip per requirement, never colour alone: the badge
  * variant is a supplementary visual cue, but the label and status word are
  * both plain text a screen reader announces the same way a sighted Member
@@ -207,6 +294,7 @@ function WhyChips({
       </ul>
     ) : null;
   }
+  const currentYear = new Date().getUTCFullYear();
   return (
     <ul className="flex flex-wrap gap-1.5">
       {row.checklistEvidence.requirements.map((item) => {
@@ -247,9 +335,15 @@ function WhyChips({
                 label,
                 status,
               });
+        const details = whyDetails(t, item.evidence, currentYear);
         return (
-          <li key={item.id}>
+          <li className="max-w-full space-y-0.5" key={item.id}>
             <Badge variant={whyBadgeVariant[item.status]}>{text}</Badge>
+            {details.length === 0 ? null : (
+              <p className="type-caption text-muted-foreground">
+                {details.join(" · ")}
+              </p>
+            )}
           </li>
         );
       })}

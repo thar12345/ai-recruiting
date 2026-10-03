@@ -4,6 +4,7 @@ import type {
   CompanyFactsReserveOutcome,
   CompanyFactsStorePort,
   CompanyFactsView,
+  CompanyFundingRound,
   CompanyHistoryWrite,
   CompanySnapshotWrite,
 } from "@provena/application";
@@ -72,6 +73,42 @@ function toDateString(value: unknown): string | null {
   return null;
 }
 
+/** A bigint column arrives as a number, a bigint or a numeric string depending
+ * on the driver; anything else (or a non-finite value) is null. */
+function toNullableNumber(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function toFundingRounds(value: unknown): readonly CompanyFundingRound[] {
+  if (!Array.isArray(value)) return Object.freeze([]);
+  const rounds: CompanyFundingRound[] = [];
+  for (const entry of value as readonly Record<string, unknown>[]) {
+    const announcedOn = toDateString(entry?.announcedOn);
+    const roundType = entry?.roundType;
+    if (
+      announcedOn === null ||
+      typeof roundType !== "string" ||
+      roundType === ""
+    ) {
+      continue;
+    }
+    rounds.push(
+      Object.freeze({
+        amountUsd: toNullableNumber(entry.amountUsd),
+        announcedOn,
+        roundType,
+      }),
+    );
+  }
+  return Object.freeze(rounds);
+}
+
 function rowToFactsView(row: Record<string, unknown>): CompanyFactsView {
   const historyPoints = Array.isArray(row.historyPoints)
     ? (row.historyPoints as readonly Record<string, unknown>[])
@@ -79,7 +116,9 @@ function rowToFactsView(row: Record<string, unknown>): CompanyFactsView {
   return Object.freeze({
     acquisitionStatus:
       typeof row.acquisitionStatus === "string" ? row.acquisitionStatus : null,
+    fundingRounds: toFundingRounds(row.fundingRounds),
     growthPctTwelveMonthToday: bpToPercent(row.headcountGrowth12mBp),
+    headcountTotal: toNullableNumber(row.headcountTotal),
     history: Object.freeze(
       historyPoints
         .map((point) => {
@@ -97,6 +136,11 @@ function rowToFactsView(row: Record<string, unknown>): CompanyFactsView {
         ? row.historyStatus
         : "none",
     ipoOn: toDateString(row.ipoOn),
+    lastFundraiseOn: toDateString(row.lastFundraiseOn),
+    lastRoundType:
+      typeof row.lastRoundType === "string" && row.lastRoundType !== ""
+        ? row.lastRoundType
+        : null,
     providerCompanyId: Number(row.providerCompanyId),
     snapshotObservedAt:
       row.snapshotObservedAt instanceof Date
@@ -123,10 +167,11 @@ function snapshotToWireRow(
   return Object.freeze({
     acquisitionStatus: snapshot.acquisitionStatus,
     headcountGrowth12mBp: toBp(snapshot.growthPctTwelveMonthToday),
+    headcountTotal: snapshot.headcountTotal,
     ipoOn: snapshot.ipoOn,
-    lastFundraiseOn: null,
-    lastRoundType: null,
-    name: null,
+    lastFundraiseOn: snapshot.lastFundraiseOn,
+    lastRoundType: snapshot.lastRoundType,
+    name: snapshot.name,
     providerCompanyId: snapshot.providerCompanyId,
     totalInvestmentUsd: snapshot.totalInvestmentUsd,
     yearFounded: snapshot.yearFounded,
@@ -186,7 +231,11 @@ export function createCompanyFactsRepository(
             headcount_growth_12m_bp as "headcountGrowth12mBp",
             snapshot_observed_at as "snapshotObservedAt",
             history_status as "historyStatus",
-            history_points as "historyPoints"
+            history_points as "historyPoints",
+            headcount_total as "headcountTotal",
+            last_round_type as "lastRoundType",
+            last_fundraise_on as "lastFundraiseOn",
+            funding_rounds as "fundingRounds"
           from private.load_company_facts(${companyIds}::pg_catalog.int8[])
         `,
         );

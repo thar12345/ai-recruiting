@@ -16,8 +16,11 @@ import type { PartialCalendarDate } from "@provena/domain";
 import { partialDateDayBounds } from "@provena/domain";
 import {
   forEachSourcingChecklistPredicate,
+  sourcingChecklistFundingStages,
   type SourcingChecklistCompanyClassPredicate,
   type SourcingChecklistDefinition,
+  type SourcingChecklistEvidenceDetail,
+  type SourcingChecklistFundingStage,
   type SourcingChecklistSpec,
 } from "@provena/contracts";
 import {
@@ -34,17 +37,34 @@ export type CompanyHeadcountPoint = Readonly<{
   observedOn: string;
 }>;
 
+/** One dated funding round from the cached history fetch. */
+export type CompanyFundingRound = Readonly<{
+  amountUsd: number | null;
+  announcedOn: string;
+  roundType: string;
+}>;
+
 /** What the checklist evaluator and signal scorer need about one company,
  * assembled by `packages/database/src/company-facts-repository.ts` from
- * `app.company_facts`/`app.company_headcount_history`. `snapshotObservedAt`
- * null means the snapshot itself was never fetched (phase 1 has not run for
- * this company yet); every other field is only meaningful once it is set. */
+ * `app.company_facts`/`app.company_headcount_history`/
+ * `app.company_funding_rounds`. `snapshotObservedAt` null means the snapshot
+ * itself was never fetched (phase 1 has not run for this company yet); every
+ * other field is only meaningful once it is set. */
 export type CompanyFactsView = Readonly<{
   acquisitionStatus: string | null;
+  /** Dated rounds from the history fetch, ascending by `announcedOn`. Empty
+   * until history is cached. */
+  fundingRounds: readonly CompanyFundingRound[];
   growthPctTwelveMonthToday: number | null;
+  /** Today's headcount from the snapshot. */
+  headcountTotal: number | null;
   history: readonly CompanyHeadcountPoint[];
   historyStatus: "none" | "pending" | "complete" | "unavailable";
   ipoOn: string | null;
+  /** Date of the snapshot's last round; null when the provider gave none. */
+  lastFundraiseOn: string | null;
+  /** The snapshot's last round, as the provider's normalised token. */
+  lastRoundType: string | null;
   providerCompanyId: number;
   snapshotObservedAt: string | null;
   totalInvestmentUsd: number | null;
@@ -81,6 +101,11 @@ export function collectEmployerCompanyIds(
 
 const growthMinimumStintMonths = 6;
 const growthHistoryAnchorToleranceDays = 90;
+const headcountHistoryAnchorToleranceDays = 90;
+/** PRO-311 (R3): the fixed shortfall `minMonths` tolerates before a stint
+ * fails outright. It is not the requirement's allowance, which is in growth
+ * points. */
+const minimumStintToleranceMonths = 3;
 
 function daysSinceEpoch(
   day: Readonly<{ day: number; month: number; year: number }>,
@@ -105,14 +130,18 @@ function partialDateToDays(date: PartialCalendarDate): number | null {
   return bounds === null ? null : daysSinceEpoch(bounds.earliest);
 }
 
-/** The history point nearest `anchor`, within `toleranceDays`, or `null` when
- * no point is that close (plan §6: "each within 90 days of its anchor"). */
+function partialDateLatestDays(date: PartialCalendarDate): number | null {
+  const bounds = partialDateDayBounds(date);
+  return bounds === null ? null : daysSinceEpoch(bounds.latest);
+}
+
+/** The history point nearest `anchorDays`, within `toleranceDays`, or `null`
+ * when no point is that close (plan §6: "each within 90 days of its anchor"). */
 function nearestHistoryPoint(
   history: readonly CompanyHeadcountPoint[],
-  anchor: PartialCalendarDate,
+  anchorDays: number | null,
   toleranceDays: number,
 ): CompanyHeadcountPoint | null {
-  const anchorDays = partialDateToDays(anchor);
   if (anchorDays === null) return null;
   let best: CompanyHeadcountPoint | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
@@ -128,6 +157,11 @@ function nearestHistoryPoint(
   return best;
 }
 
+type StintWindow = Pick<
+  SourcingEmployerStint,
+  "earliestStart" | "isCurrent" | "latestEnd"
+>;
+
 /**
  * CAGR between the history points nearest a stint's start and end (end = the
  * as-of date for a current stint), rounded to one decimal percent. `null`
@@ -137,10 +171,7 @@ function nearestHistoryPoint(
  */
 export function growthWhileThere(
   history: readonly CompanyHeadcountPoint[],
-  stint: Pick<
-    SourcingEmployerStint,
-    "earliestStart" | "isCurrent" | "latestEnd"
-  >,
+  stint: StintWindow,
   asOf: PartialCalendarDate,
 ): number | null {
   if (history.length === 0 || stint.earliestStart === null) return null;
@@ -151,12 +182,12 @@ export function growthWhileThere(
 
   const startPoint = nearestHistoryPoint(
     history,
-    stint.earliestStart,
+    partialDateToDays(stint.earliestStart),
     growthHistoryAnchorToleranceDays,
   );
   const endPoint = nearestHistoryPoint(
     history,
-    endAnchor,
+    partialDateToDays(endAnchor),
     growthHistoryAnchorToleranceDays,
   );
   if (startPoint === null || endPoint === null) return null;
@@ -174,15 +205,226 @@ export function growthToday(facts: CompanyFactsView): number | null {
   return facts.growthPctTwelveMonthToday;
 }
 
+/**
+ * PRO-311: the cached weekly headcount nearest the stint's midpoint, within
+ * ninety days. The anchors are the ones `growthWhileThere` uses. `null` when
+ * either anchor is missing or no point is that close.
+ */
+export function headcountWhileThere(
+  history: readonly CompanyHeadcountPoint[],
+  stint: StintWindow,
+  asOf: PartialCalendarDate,
+): number | null {
+  if (stint.earliestStart === null) return null;
+  const endAnchor = stint.isCurrent ? asOf : stint.latestEnd;
+  if (endAnchor === null) return null;
+  const startDays = partialDateToDays(stint.earliestStart);
+  const endDays = partialDateToDays(endAnchor);
+  if (startDays === null || endDays === null) return null;
+  const point = nearestHistoryPoint(
+    history,
+    Math.floor((startDays + endDays) / 2),
+    headcountHistoryAnchorToleranceDays,
+  );
+  return point === null ? null : point.headcount;
+}
+
+// ---------------------------------------------------------------------------
+// Funding stage
+// ---------------------------------------------------------------------------
+
+const stageByToken: ReadonlyMap<string, SourcingChecklistFundingStage> =
+  new Map<string, SourcingChecklistFundingStage>([
+    ...sourcingChecklistFundingStages.map((stage) => [stage, stage] as const),
+    ["post_ipo_debt", "ipo"],
+    ["post_ipo_equity", "ipo"],
+    ["post_ipo_secondary", "ipo"],
+  ]);
+
+/** Rounds that are not an equity stage: the company's stage does not change. */
+const neutralRoundTokens: ReadonlySet<string> = new Set([
+  "convertible_note",
+  "debt_financing",
+  "grant",
+  "non_equity_assistance",
+  "secondary_market",
+]);
+
+type RoundClass = SourcingChecklistFundingStage | "neutral" | "unknown";
+
+function classifyRound(token: string | null): RoundClass {
+  if (token === null) return "unknown";
+  const stage = stageByToken.get(token);
+  if (stage !== undefined) return stage;
+  return neutralRoundTokens.has(token) ? "neutral" : "unknown";
+}
+
+/**
+ * Exact provider token -> closed stage. Anything absent, including a token
+ * that names a non-equity round, is `null`: the stage is never guessed.
+ */
+export function normalizeFundingStage(
+  roundType: string | null,
+): SourcingChecklistFundingStage | null {
+  const classified = classifyRound(roundType);
+  return classified === "neutral" || classified === "unknown"
+    ? null
+    : classified;
+}
+
+type StageEvent = Readonly<{
+  day: number;
+  /** `null` is a round whose type maps to no stage. */
+  stage: SourcingChecklistFundingStage | null;
+}>;
+
+function stageRank(stage: SourcingChecklistFundingStage | null): number {
+  return stage === null ? -1 : sourcingChecklistFundingStages.indexOf(stage);
+}
+
+/** Dated stage changes, ascending; a same-day tie puts an unknown round first
+ * and then the later stage, so the latest stage wins. */
+function stageEvents(facts: CompanyFactsView): readonly StageEvent[] {
+  const events: StageEvent[] = [];
+  const push = (date: string | null, token: string | null): void => {
+    if (date === null) return;
+    const day = isoDateToDays(date);
+    if (day === null) return;
+    const classified = classifyRound(token);
+    if (classified === "neutral") return;
+    events.push({ day, stage: classified === "unknown" ? null : classified });
+  };
+  for (const round of facts.fundingRounds) {
+    push(round.announcedOn, round.roundType);
+  }
+  if (facts.lastRoundType !== null) {
+    push(facts.lastFundraiseOn, facts.lastRoundType);
+  }
+  push(facts.ipoOn, "ipo");
+  events.sort(
+    (left, right) =>
+      left.day - right.day || stageRank(left.stage) - stageRank(right.stage),
+  );
+  return events.filter(
+    (event, index) =>
+      index === 0 ||
+      event.day !== events[index - 1]!.day ||
+      event.stage !== events[index - 1]!.stage,
+  );
+}
+
+/** The stage of the last event on or before `day`; `null` when that event is
+ * an unknown round or none precedes it. "No earlier round" is never read as
+ * "unfunded", because the provider can return only the newest rounds. */
+function stageAt(
+  events: readonly StageEvent[],
+  day: number,
+): SourcingChecklistFundingStage | null {
+  let stage: SourcingChecklistFundingStage | null = null;
+  for (const event of events) {
+    if (event.day > day) break;
+    stage = event.stage;
+  }
+  return stage;
+}
+
+export type StageReading = Readonly<{
+  /** The known stage at the window's end, or null. */
+  atEnd: SourcingChecklistFundingStage | null;
+  /** True when a known stage covers every part of the window. */
+  complete: boolean;
+  /** Known stages held inside the window, in order. */
+  held: readonly SourcingChecklistFundingStage[];
+}>;
+
+function stageReadingFromEvents(
+  events: readonly StageEvent[],
+  stint: StintWindow,
+  asOf: PartialCalendarDate,
+): StageReading | null {
+  const endDay = stint.isCurrent
+    ? partialDateLatestDays(asOf)
+    : stint.latestEnd === null
+      ? null
+      : partialDateLatestDays(stint.latestEnd);
+  if (endDay === null) return null;
+  const startDay =
+    stint.earliestStart === null
+      ? null
+      : partialDateToDays(stint.earliestStart);
+  const atEnd = stageAt(events, endDay);
+  const states =
+    startDay === null
+      ? [atEnd]
+      : [
+          stageAt(events, startDay),
+          ...events
+            .filter((event) => event.day > startDay && event.day <= endDay)
+            .map((event) => event.stage),
+        ];
+  return Object.freeze({
+    atEnd,
+    complete: startDay !== null && states.every((state) => state !== null),
+    held: Object.freeze(
+      states.filter(
+        (state): state is SourcingChecklistFundingStage => state !== null,
+      ),
+    ),
+  });
+}
+
+/**
+ * The stages a company held between a stint's earliest start and its end (the
+ * as-of date for a current stint), read from the cached rounds, the IPO date
+ * and the snapshot's dated last round. The widest window the dates allow is
+ * used, so a round announced in the month someone left counts as held.
+ * `null` when the stint has no end date.
+ */
+export function stageWhileThere(
+  stint: StintWindow,
+  facts: CompanyFactsView,
+  asOf: PartialCalendarDate,
+): StageReading | null {
+  return stageReadingFromEvents(stageEvents(facts), stint, asOf);
+}
+
+function stageTodayFromEvents(
+  events: readonly StageEvent[],
+  facts: CompanyFactsView,
+  asOf: PartialCalendarDate,
+): SourcingChecklistFundingStage | null {
+  if (events.length === 0) return normalizeFundingStage(facts.lastRoundType);
+  const asOfDay = partialDateLatestDays(asOf);
+  return asOfDay === null ? null : stageAt(events, asOfDay);
+}
+
+/** Today's stage: the timeline's state at the as-of date, or, when the
+ * timeline has no dated event at all, the snapshot's undated last round. */
+export function stageToday(
+  facts: CompanyFactsView,
+  asOf: PartialCalendarDate,
+): SourcingChecklistFundingStage | null {
+  return stageTodayFromEvents(stageEvents(facts), facts, asOf);
+}
+
 // ---------------------------------------------------------------------------
 // `employer_definition` requirement evaluation
 // ---------------------------------------------------------------------------
 
+type Measured = "today" | "while_there";
+
 export type EmployerDefinitionOutcome = Readonly<{
   closeness: number | null;
+  companyHeadcount: number | null;
+  companyStage: SourcingChecklistFundingStage | null;
   definitionId: string;
-  growthMeasured: "today" | "while_there" | null;
+  growthMeasured: Measured | null;
   growthPctPerYear: number | null;
+  /** The stint's whole-company months, set only when the rule has `minMonths`. */
+  months: number | null;
+  /** The provenance of whichever of `companyStage` and `companyHeadcount` is
+   * written. A figure with a different provenance is left null. */
+  stageMeasured: Measured | null;
 }>;
 
 type Trilean = 0 | 1 | null;
@@ -223,23 +465,7 @@ function categoricalOutcome(
         : facts.totalInvestmentUsd >= predicate.minTotalRaisedUsd
           ? 1
           : 0;
-  // PRO-308 (T1): stage and headcount gates are stored but not yet read, so a
-  // definition that sets one has an undecided operand until the company-facts
-  // ticket (T4) evaluates it. A definite fail on the other operands still
-  // decides the stint.
-  const stageAndSize: Trilean =
-    predicate.fundingStages !== null ||
-    predicate.minHeadcount !== null ||
-    predicate.maxHeadcount !== null
-      ? null
-      : 1;
-  return andTrilean([
-    notAcquired,
-    notPublic,
-    foundedAfter,
-    minRaised,
-    stageAndSize,
-  ]);
+  return andTrilean([notAcquired, notPublic, foundedAfter, minRaised]);
 }
 
 function numericClosenessAtLeast(
@@ -255,17 +481,348 @@ function numericClosenessAtLeast(
 const unresolvedOutcome = (definitionId: string): EmployerDefinitionOutcome =>
   Object.freeze({
     closeness: null,
+    companyHeadcount: null,
+    companyStage: null,
     definitionId,
     growthMeasured: null,
     growthPctPerYear: null,
+    months: null,
+    stageMeasured: null,
   });
+
+type StageOperand = Readonly<{
+  measured: Measured | null;
+  /** True when the round history could still settle a stint this operand
+   * could not read while the person was there. */
+  pendingWhileThere: boolean;
+  required: boolean;
+  stage: SourcingChecklistFundingStage | null;
+  trilean: Trilean;
+}>;
+
+const notRequiredStage: StageOperand = Object.freeze({
+  measured: null,
+  pendingWhileThere: false,
+  required: false,
+  stage: null,
+  trilean: 1,
+});
+
+function stageOperand(
+  predicate: SourcingChecklistCompanyClassPredicate,
+  facts: CompanyFactsView,
+  stint: StintWindow,
+  asOf: PartialCalendarDate,
+): StageOperand {
+  const wanted = predicate.fundingStages;
+  if (wanted === null) return notRequiredStage;
+  const events = stageEvents(facts);
+  const reading = stageReadingFromEvents(events, stint, asOf);
+  const whileThere = predicate.measured === "while_there";
+
+  const decided = (
+    stage: SourcingChecklistFundingStage,
+    trilean: Trilean,
+    measured: Measured,
+  ): StageOperand =>
+    Object.freeze({
+      measured,
+      pendingWhileThere:
+        whileThere &&
+        measured !== "while_there" &&
+        reading !== null &&
+        (stint.earliestStart !== null || reading.atEnd === null),
+      required: true,
+      stage,
+      trilean,
+    });
+
+  if (whileThere && reading !== null) {
+    const heldWanted = reading.held.filter((stage) => wanted.includes(stage));
+    if (heldWanted.length > 0) {
+      return decided(heldWanted[heldWanted.length - 1]!, 1, "while_there");
+    }
+    if (reading.complete && reading.atEnd !== null) {
+      return decided(reading.atEnd, 0, "while_there");
+    }
+  }
+  const today = stageTodayFromEvents(events, facts, asOf);
+  if (
+    today !== null &&
+    (!whileThere || reading === null || events.length === 0)
+  ) {
+    return decided(today, wanted.includes(today) ? 1 : 0, "today");
+  }
+  return Object.freeze({
+    measured: null,
+    pendingWhileThere:
+      whileThere &&
+      reading !== null &&
+      (stint.earliestStart !== null || reading.atEnd === null),
+    required: true,
+    stage: null,
+    trilean: null,
+  });
+}
+
+type HeadcountOperand = Readonly<{
+  headcount: number | null;
+  measured: Measured | null;
+  pendingWhileThere: boolean;
+  required: boolean;
+  trilean: Trilean;
+}>;
+
+function headcountOperand(
+  predicate: SourcingChecklistCompanyClassPredicate,
+  facts: CompanyFactsView,
+  stint: StintWindow,
+  asOf: PartialCalendarDate,
+): HeadcountOperand {
+  const { maxHeadcount, minHeadcount } = predicate;
+  if (minHeadcount === null && maxHeadcount === null) {
+    return {
+      headcount: null,
+      measured: null,
+      pendingWhileThere: false,
+      required: false,
+      trilean: 1,
+    };
+  }
+  const inRange = (value: number): Trilean =>
+    (minHeadcount === null || value >= minHeadcount) &&
+    (maxHeadcount === null || value <= maxHeadcount)
+      ? 1
+      : 0;
+  const whileThere = predicate.measured === "while_there";
+  const measuredHeadcount = whileThere
+    ? headcountWhileThere(facts.history, stint, asOf)
+    : null;
+  const anchorsKnown =
+    stint.earliestStart !== null &&
+    (stint.isCurrent || stint.latestEnd !== null);
+  if (measuredHeadcount !== null) {
+    return {
+      headcount: measuredHeadcount,
+      measured: "while_there",
+      pendingWhileThere: false,
+      required: true,
+      trilean: inRange(measuredHeadcount),
+    };
+  }
+  const pendingWhileThere = whileThere && anchorsKnown;
+  if (facts.headcountTotal !== null) {
+    return {
+      headcount: facts.headcountTotal,
+      measured: "today",
+      pendingWhileThere,
+      required: true,
+      trilean: inRange(facts.headcountTotal),
+    };
+  }
+  return {
+    headcount: null,
+    measured: null,
+    pendingWhileThere,
+    required: true,
+    trilean: null,
+  };
+}
+
+type GrowthOperand = Readonly<{
+  closeness: number | null;
+  growth: number | null;
+  measured: Measured | null;
+  pendingWhileThere: boolean;
+}>;
+
+function growthOperand(
+  predicate: SourcingChecklistCompanyClassPredicate,
+  facts: CompanyFactsView,
+  stint: Pick<
+    SourcingEmployerStint,
+    "earliestStart" | "isCurrent" | "knownSpanMonths" | "latestEnd"
+  >,
+  allowanceMin: number | null,
+  asOf: PartialCalendarDate,
+): GrowthOperand {
+  const floor = predicate.minHeadcountGrowthPctPerYear;
+  // R5: a floor of 0 places no growth condition.
+  if (floor === 0) {
+    return {
+      closeness: 1,
+      growth: null,
+      measured: null,
+      pendingWhileThere: false,
+    };
+  }
+  let growth: number | null = null;
+  let measured: Measured | null = null;
+  const whileThere = predicate.measured === "while_there";
+  if (whileThere) {
+    growth = growthWhileThere(facts.history, stint, asOf);
+    measured = growth === null ? null : "while_there";
+  }
+  const pendingWhileThere =
+    whileThere &&
+    measured !== "while_there" &&
+    stint.earliestStart !== null &&
+    stint.knownSpanMonths !== null &&
+    stint.knownSpanMonths >= growthMinimumStintMonths;
+  if (growth === null) {
+    growth = growthToday(facts);
+    measured = growth === null ? null : "today";
+  }
+  return {
+    closeness:
+      growth === null
+        ? null
+        : numericClosenessAtLeast(growth, floor, allowanceMin ?? 0),
+    growth,
+    measured,
+    pendingWhileThere,
+  };
+}
+
+function durationCloseness(
+  minMonths: number | null,
+  stint: Pick<SourcingEmployerStint, "knownSpanMonths">,
+): Readonly<{ closeness: number | null; months: number | null }> {
+  if (minMonths === null) return { closeness: 1, months: null };
+  if (stint.knownSpanMonths === null) return { closeness: null, months: null };
+  return {
+    closeness: numericClosenessAtLeast(
+      stint.knownSpanMonths,
+      minMonths,
+      minimumStintToleranceMonths,
+    ),
+    months: stint.knownSpanMonths,
+  };
+}
+
+/** The stage and size figures that may be written together (plan §4.10): a
+ * figure is written only under its own provenance, so the single
+ * `stageMeasured` label is never wrong. */
+function stageAndSizeEvidence(
+  stage: StageOperand,
+  headcount: HeadcountOperand,
+): Pick<
+  EmployerDefinitionOutcome,
+  "companyHeadcount" | "companyStage" | "stageMeasured"
+> {
+  const stageMeasured = stage.required ? stage.measured : null;
+  const headcountMeasured = headcount.required ? headcount.measured : null;
+  let kept: Measured | null;
+  if (stageMeasured === null || headcountMeasured === null) {
+    kept = stageMeasured ?? headcountMeasured;
+  } else if (stageMeasured === headcountMeasured) {
+    kept = stageMeasured;
+  } else if ((stage.trilean === 0) !== (headcount.trilean === 0)) {
+    kept = stage.trilean === 0 ? stageMeasured : headcountMeasured;
+  } else {
+    kept = "while_there";
+  }
+  return {
+    companyHeadcount:
+      headcountMeasured !== null && headcountMeasured === kept
+        ? headcount.headcount
+        : null,
+    companyStage:
+      stageMeasured !== null && stageMeasured === kept ? stage.stage : null,
+    stageMeasured: kept,
+  };
+}
+
+type EmployerDefinitionAssessment = Readonly<{
+  needsHistory: boolean;
+  outcome: EmployerDefinitionOutcome;
+}>;
+
+function assessEmployerDefinitionStint(
+  definition: SourcingChecklistDefinition,
+  facts: CompanyFactsView | undefined,
+  stint: Pick<
+    SourcingEmployerStint,
+    "earliestStart" | "isCurrent" | "knownSpanMonths" | "latestEnd"
+  >,
+  allowanceMin: number | null,
+  asOf: PartialCalendarDate,
+  minMonths: number | null,
+): EmployerDefinitionAssessment {
+  if (facts === undefined || facts.snapshotObservedAt === null) {
+    return {
+      needsHistory: false,
+      outcome: unresolvedOutcome(definition.id),
+    };
+  }
+  const predicate = definition.predicate;
+  const categorical = categoricalOutcome(predicate, facts);
+  if (categorical === 0) {
+    return {
+      needsHistory: false,
+      outcome: Object.freeze({
+        ...unresolvedOutcome(definition.id),
+        closeness: 0,
+      }),
+    };
+  }
+  if (categorical === null) {
+    return {
+      needsHistory: false,
+      outcome: unresolvedOutcome(definition.id),
+    };
+  }
+
+  const stage = stageOperand(predicate, facts, stint, asOf);
+  const headcount = headcountOperand(predicate, facts, stint, asOf);
+  const duration = durationCloseness(minMonths, stint);
+  const growth = growthOperand(predicate, facts, stint, allowanceMin, asOf);
+
+  const closenesses = [
+    stage.trilean,
+    headcount.trilean,
+    duration.closeness,
+    growth.closeness,
+  ];
+  const closeness = closenesses.some((value) => value === 0)
+    ? 0
+    : closenesses.some((value) => value === null)
+      ? null
+      : Math.min(duration.closeness!, growth.closeness!);
+
+  const needsHistory =
+    predicate.measured === "while_there" &&
+    facts.historyStatus !== "complete" &&
+    duration.closeness !== null &&
+    duration.closeness >= 0.5 &&
+    !(stage.trilean === 0 && stage.measured === "while_there") &&
+    !(headcount.trilean === 0 && headcount.measured === "while_there") &&
+    (stage.pendingWhileThere ||
+      headcount.pendingWhileThere ||
+      growth.pendingWhileThere);
+
+  return {
+    needsHistory,
+    outcome: Object.freeze({
+      closeness,
+      definitionId: definition.id,
+      growthMeasured: growth.measured,
+      growthPctPerYear: growth.growth,
+      months: duration.months,
+      ...stageAndSizeEvidence(stage, headcount),
+    }),
+  };
+}
 
 /**
  * One stint against one company-class definition: categorical parts are
- * 0/1/unverified and a definite 0 (or unresolved) short-circuits before
- * growth is ever read; growth uses the definition's own `measured` choice,
- * falling back to today's snapshot figure exactly like S3-3's run-wide
- * fallback whenever "while there" cannot be measured for this stint.
+ * 0/1/unverified and a definite 0 (or unresolved) short-circuits before the
+ * stint-level operands are ever read. Stage, size, minimum stint length and
+ * growth are then read per stint, each by the definition's own `measured`
+ * choice (plan §4.3 to §4.6): stage and size while the person worked there
+ * when the cached rounds, headcount history or the snapshot's dated last
+ * round allow it; growth falls back to today's snapshot figure exactly like
+ * S3-3's run-wide fallback.
  */
 export function employerDefinitionCloseness(
   definition: SourcingChecklistDefinition,
@@ -276,45 +833,41 @@ export function employerDefinitionCloseness(
   >,
   allowanceMin: number | null,
   asOf: PartialCalendarDate,
+  minMonths: number | null,
 ): EmployerDefinitionOutcome {
-  if (facts === undefined || facts.snapshotObservedAt === null) {
-    return unresolvedOutcome(definition.id);
-  }
+  return assessEmployerDefinitionStint(
+    definition,
+    facts,
+    stint,
+    allowanceMin,
+    asOf,
+    minMonths,
+  ).outcome;
+}
 
-  const categorical = categoricalOutcome(definition.predicate, facts);
-  if (categorical === 0) {
-    return Object.freeze({
-      closeness: 0,
-      definitionId: definition.id,
-      growthMeasured: null,
-      growthPctPerYear: null,
-    });
-  }
-  if (categorical === null) return unresolvedOutcome(definition.id);
-
-  let growth: number | null = null;
-  let measured: "today" | "while_there" | null = null;
-  if (definition.predicate.measured === "while_there") {
-    growth = growthWhileThere(facts.history, stint, asOf);
-    measured = growth === null ? null : "while_there";
-  }
-  if (growth === null) {
-    growth = growthToday(facts);
-    measured = growth === null ? null : "today";
-  }
-  if (growth === null) return unresolvedOutcome(definition.id);
-
-  const closeness = numericClosenessAtLeast(
-    growth,
-    definition.predicate.minHeadcountGrowthPctPerYear,
-    allowanceMin ?? 0,
-  );
-  return Object.freeze({
-    closeness,
-    definitionId: definition.id,
-    growthMeasured: measured,
-    growthPctPerYear: growth,
-  });
+/** The evidence keys an outcome fills, for the evaluator to spread into a
+ * requirement's evidence detail. */
+export function employerDefinitionEvidence(
+  outcome: EmployerDefinitionOutcome,
+): Pick<
+  SourcingChecklistEvidenceDetail,
+  | "companyHeadcount"
+  | "companyStage"
+  | "definitionId"
+  | "growthMeasured"
+  | "growthPctPerYear"
+  | "months"
+  | "stageMeasured"
+> {
+  return {
+    companyHeadcount: outcome.companyHeadcount,
+    companyStage: outcome.companyStage,
+    definitionId: outcome.definitionId,
+    growthMeasured: outcome.growthMeasured,
+    growthPctPerYear: outcome.growthPctPerYear,
+    months: outcome.months,
+    stageMeasured: outcome.stageMeasured,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -322,19 +875,21 @@ export function employerDefinitionCloseness(
 // ---------------------------------------------------------------------------
 
 /**
- * Prioritised distinct company ids whose weekly history is worth fetching
- * before this run's `employer_definition` requirements are evaluated: a
- * stint needs it only when it has a `companyId`, spans at least six months,
- * its snapshot's categorical parts already pass, and the requirement that
- * reads it names a `while_there`-measured definition (a `today`-measured
- * definition never needs history). Deciding stints (a definite yes/no on
- * their own requirement) sort first, then the most recent stint by
- * `earliestStart`. This is a bounded planning pass, not a full replay of
- * `evaluateSourcingChecklist`'s own and/or/not combinators: it does not try
- * to prove a sibling branch already decided the requirement, so it can plan a
- * history fetch a full evaluation turns out not to need -- never the
- * reverse. Extra cached history is a sunk (and permanently reusable) cost,
- * never a correctness issue.
+ * Prioritised distinct company ids whose weekly history and dated rounds are
+ * worth fetching before this run's `employer_definition` requirements are
+ * evaluated: a stint needs it only when it has a `companyId`, its snapshot's
+ * categorical parts already pass, the history is not already cached, the
+ * stint is not too short for `minMonths`, no stage or size operand has
+ * already failed while the person was there, and the requirement that reads
+ * it names a `while_there`-measured definition with some stage, size or
+ * growth operand the snapshot alone could not measure for that stint (a
+ * `today`-measured definition never needs history). The most recent stint by
+ * `earliestStart` sorts first; a stint without a start date sorts last. This
+ * is a bounded planning pass, not a full replay of `evaluateSourcingChecklist`'s
+ * own and/or/not combinators: it does not try to prove a sibling branch
+ * already decided the requirement, so it can plan a history fetch a full
+ * evaluation turns out not to need -- never the reverse. Extra cached history
+ * is a sunk (and permanently reusable) cost, never a correctness issue.
  */
 export function planCompanyHistoryNeeds(
   spec: SourcingChecklistSpec,
@@ -356,6 +911,7 @@ export function planCompanyHistoryNeeds(
   const relevantPredicates: Array<
     Readonly<{
       definition: SourcingChecklistDefinition;
+      minMonths: number | null;
       quantifier: "any" | "current" | "past";
     }>
   > = [];
@@ -365,17 +921,24 @@ export function planCompanyHistoryNeeds(
       if (!whileThereDefinitionIds.has(predicate.definitionId)) return;
       const definition = definitionsById.get(predicate.definitionId);
       if (definition === undefined) return;
-      relevantPredicates.push({ definition, quantifier: predicate.quantifier });
+      relevantPredicates.push({
+        definition,
+        minMonths: predicate.minMonths,
+        quantifier: predicate.quantifier,
+      });
     });
   }
   if (relevantPredicates.length === 0) return [];
 
-  const bestEarliestStartByCompany = new Map<number, PartialCalendarDate>();
+  const bestEarliestStartByCompany = new Map<
+    number,
+    PartialCalendarDate | null
+  >();
 
   for (const row of rows) {
     const profile = readProfile(row.profileJson);
     const stints = buildEmployerStints(profile, asOf);
-    for (const { definition, quantifier } of relevantPredicates) {
+    for (const { definition, minMonths, quantifier } of relevantPredicates) {
       const scope =
         quantifier === "current"
           ? stints.filter((stint) => stint.isCurrent)
@@ -384,22 +947,29 @@ export function planCompanyHistoryNeeds(
             : stints;
       for (const stint of scope) {
         if (stint.companyId === null) continue;
-        if (
-          stint.knownSpanMonths === null ||
-          stint.knownSpanMonths < growthMinimumStintMonths
-        ) {
-          continue;
-        }
         const snapshot = facts.get(stint.companyId);
         if (snapshot === undefined || snapshot.snapshotObservedAt === null)
           continue;
-        if (categoricalOutcome(definition.predicate, snapshot) !== 1) continue;
-        if (stint.earliestStart === null) continue;
+        if (
+          !assessEmployerDefinitionStint(
+            definition,
+            snapshot,
+            stint,
+            null,
+            asOf,
+            minMonths,
+          ).needsHistory
+        ) {
+          continue;
+        }
 
         const existing = bestEarliestStartByCompany.get(stint.companyId);
-        if (
-          existing === undefined ||
-          earlierDate(existing, stint.earliestStart) === existing
+        if (existing === undefined) {
+          bestEarliestStartByCompany.set(stint.companyId, stint.earliestStart);
+        } else if (
+          stint.earliestStart !== null &&
+          (existing === null ||
+            earlierDate(existing, stint.earliestStart) === existing)
         ) {
           bestEarliestStartByCompany.set(stint.companyId, stint.earliestStart);
         }
@@ -409,9 +979,11 @@ export function planCompanyHistoryNeeds(
 
   return Object.freeze(
     [...bestEarliestStartByCompany.entries()]
-      .sort(([, left], [, right]) =>
-        earlierDate(left, right) === left ? 1 : -1,
-      )
+      .sort(([, left], [, right]) => {
+        if (left === null) return right === null ? 0 : 1;
+        if (right === null) return -1;
+        return earlierDate(left, right) === left ? 1 : -1;
+      })
       .map(([companyId]) => companyId),
   );
 }
@@ -423,16 +995,14 @@ export function planCompanyHistoryNeeds(
 // behind an injected port so it stays unit-testable with fakes.
 // ---------------------------------------------------------------------------
 
-export type CompanyFundingRound = Readonly<{
-  amountUsd: number | null;
-  announcedOn: string;
-  roundType: string;
-}>;
-
 export type CompanySnapshotWrite = Readonly<{
   acquisitionStatus: string | null;
   growthPctTwelveMonthToday: number | null;
+  headcountTotal: number | null;
   ipoOn: string | null;
+  lastFundraiseOn: string | null;
+  lastRoundType: string | null;
+  name: string | null;
   providerCompanyId: number;
   totalInvestmentUsd: number | null;
   yearFounded: number | null;

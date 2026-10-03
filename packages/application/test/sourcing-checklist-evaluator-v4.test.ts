@@ -10,9 +10,10 @@ import { evaluateSourcingChecklist } from "../src/sourcing-checklist-evaluator.t
 import type { CompanyFactsView } from "../src/sourcing-company-facts.ts";
 import { compileSourcingSearch } from "../src/sourcing-search-compiler.ts";
 
-// PRO-308 (T1): the three new predicate kinds, the employer_definition
-// minMonths floor and the stage/size definition fields are contracts only.
-// Every one reads as unverified until the ticket that computes it lands.
+// PRO-308 (T1): the three new predicate kinds are contracts only and read as
+// unverified until the tickets that compute them land. PRO-311 (T4) evaluates
+// the employer_definition minMonths floor and the stage/size definition
+// fields.
 
 const asOfDateUtc = "2026-01-01";
 const RAMP = 4242;
@@ -131,10 +132,14 @@ const passingEmployer = {
 function facts(): CompanyFactsView {
   return {
     acquisitionStatus: null,
+    fundingRounds: [],
     growthPctTwelveMonthToday: 80,
+    headcountTotal: null,
     history: [],
     historyStatus: "none",
     ipoOn: null,
+    lastFundraiseOn: null,
+    lastRoundType: null,
     providerCompanyId: RAMP,
     snapshotObservedAt: "2025-12-01T00:00:00.000Z",
     totalInvestmentUsd: null,
@@ -196,34 +201,82 @@ describe("years of experience default allowance (PRO-308)", () => {
   });
 });
 
-describe("no-behaviour guard for the unevaluated company fields (PRO-308)", () => {
+describe("company stage, size and minimum stint (PRO-311)", () => {
   const definitionRule = {
     kind: "employer_definition",
     quantifier: "any",
     definitionId: "high-growth",
   };
 
+  function evaluate(
+    rule: Record<string, unknown>,
+    predicate: Record<string, unknown>,
+    overrides: Partial<CompanyFactsView> = {},
+  ) {
+    const [result] = evaluateSourcingChecklist(
+      spec([rule], [highGrowth(predicate)] as never),
+      [row()],
+      {
+        asOfDateUtc,
+        companyFacts: new Map([[RAMP, { ...facts(), ...overrides }]]),
+      },
+    );
+    return result!.checklistEvidence.requirements[0]!;
+  }
+
   it("passes on the old fields when no new field is set", () => {
+    expect(evaluate(definitionRule, {}).status).toBe("pass");
+  });
+
+  it("passes minMonths 12 over a 24-month stint and writes the length", () => {
+    const entry = evaluate({ ...definitionRule, minMonths: 12 }, {});
+    expect(entry.status).toBe("pass");
+    expect(entry.evidence.months).toBe(24);
+  });
+
+  it("fails minMonths 36 over a 24-month stint", () => {
+    expect(evaluate({ ...definitionRule, minMonths: 36 }, {}).status).toBe(
+      "fail",
+    );
+  });
+
+  it("passes a stage the snapshot's dated last round proves for the whole stint", () => {
+    const entry = evaluate(
+      definitionRule,
+      { fundingStages: ["series_a"], measured: "while_there" },
+      { lastFundraiseOn: "2023-06-01", lastRoundType: "series_a" },
+    );
+    expect(entry.status).toBe("pass");
+    expect(entry.evidence.companyStage).toBe("series_a");
+    expect(entry.evidence.stageMeasured).toBe("while_there");
+  });
+
+  it("reads a stage with no last round as unverified", () => {
+    const entry = evaluate(
+      definitionRule,
+      { fundingStages: ["series_a"], measured: "while_there" },
+      { lastFundraiseOn: null, lastRoundType: null },
+    );
+    expect(entry.status).toBe("unverified");
+    expect(entry.evidence.companyStage).toBeNull();
+  });
+
+  it("passes a headcount range on today's headcount and labels it today", () => {
+    const entry = evaluate(
+      definitionRule,
+      { minHeadcount: 10 },
+      { headcountTotal: 50 },
+    );
+    expect(entry.status).toBe("pass");
+    expect(entry.evidence.companyHeadcount).toBe(50);
+    expect(entry.evidence.stageMeasured).toBe("today");
+  });
+
+  it("reads a headcount bound with no headcount as unverified", () => {
     expect(
-      only([definitionRule], [highGrowth()] as never).checklistEvidence
-        .requirements[0]!.status,
-    ).toBe("pass");
-  });
-
-  it("reads unverified when minMonths is set", () => {
-    const result = only([{ ...definitionRule, minMonths: 12 }], [
-      highGrowth(),
-    ] as never);
-    expect(result.checklistEvidence.requirements[0]!.status).toBe("unverified");
-  });
-
-  it.each([
-    { fundingStages: ["series_a"] },
-    { minHeadcount: 10 },
-    { maxHeadcount: 500 },
-  ])("reads unverified when the definition sets %j", (patch) => {
-    const result = only([definitionRule], [highGrowth(patch)] as never);
-    expect(result.checklistEvidence.requirements[0]!.status).toBe("unverified");
+      evaluate(definitionRule, { maxHeadcount: 500 }, { headcountTotal: null })
+        .status,
+    ).toBe("unverified");
   });
 
   it("still fails outright on a definite miss in the evaluated fields", () => {
@@ -240,6 +293,23 @@ describe("no-behaviour guard for the unevaluated company fields (PRO-308)", () =
       },
     );
     expect(result!.checklistEvidence.requirements[0]!.status).toBe("fail");
+  });
+
+  it("writes evidence that parses under the v4 schema", () => {
+    const [result] = evaluateSourcingChecklist(
+      spec([{ ...definitionRule, minMonths: 12 }], [
+        highGrowth({ minHeadcount: 10 }),
+      ] as never),
+      [row()],
+      {
+        asOfDateUtc,
+        companyFacts: new Map([[RAMP, { ...facts(), headcountTotal: 50 }]]),
+      },
+    );
+    expect(
+      sourcingChecklistEvidenceV4Schema.safeParse(result!.checklistEvidence)
+        .success,
+    ).toBe(true);
   });
 });
 

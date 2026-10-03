@@ -1616,10 +1616,15 @@ export {
 export {
   collectEmployerCompanyIds,
   employerDefinitionCloseness,
+  employerDefinitionEvidence,
   ensureCompanyFacts,
   growthToday,
   growthWhileThere,
+  headcountWhileThere,
+  normalizeFundingStage,
   planCompanyHistoryNeeds,
+  stageToday,
+  stageWhileThere,
   type CompanyFactsAdmitEndpoint,
   type CompanyFactsAdmitOutcome,
   type CompanyFactsClockPort,
@@ -1635,6 +1640,7 @@ export {
   type EnsureCompanyFactsOptions,
   type EnsureCompanyFactsResult,
   type SourcingCompanyFactsInputRow,
+  type StageReading,
 } from "./sourcing-company-facts.ts";
 export {
   blendSourcingJudgement,
