@@ -1385,18 +1385,12 @@ export async function removeSourcingStrategyFilter(
   }
 }
 
-/** The predicate fields the definition edit form can change. The stage and
- * headcount fields (PRO-308) are deliberately absent so an edit never nulls
- * them; the UI ticket widens this when it adds those inputs. */
-export type SourcingChecklistDefinitionEditablePredicate = Pick<
-  SourcingChecklistDefinition["predicate"],
-  | "foundedAfter"
-  | "measured"
-  | "minHeadcountGrowthPctPerYear"
-  | "minTotalRaisedUsd"
-  | "notAcquired"
-  | "notPublic"
->;
+/** The whole predicate the definition edit form posts. Every field is
+ * required, so an edit states the stage and headcount range explicitly:
+ * `null` clears one, and a field the form omits is a type error rather than a
+ * silent keep. */
+export type SourcingChecklistDefinitionEditablePredicate =
+  SourcingChecklistDefinition["predicate"];
 
 /**
  * S3 (PRO-302): replace one stored definition's name and predicate in pure
@@ -1425,9 +1419,8 @@ export function replaceSourcingChecklistDefinition(
       ? {
           ...definition,
           name: next.name,
-          // Merge rather than replace: the edit form carries only the six
-          // fields a Member can change today, and the stage and headcount
-          // fields it does not carry must survive the save.
+          // Merge rather than replace, so a predicate field added to the
+          // contract later survives an edit that does not yet carry it.
           predicate: { ...definition.predicate, ...next.predicate },
         }
       : definition,
@@ -1463,11 +1456,12 @@ export function setSourcingChecklistAllowance(
   );
   if (index === -1) return Object.freeze({ ok: false, reason: "not_found" });
   const requirement = spec.requirements[index]!;
-  // S6 (PRO-305): a judgement requirement's allowance is fixed at
-  // {min:null,max:null} -- the schema itself refuses any other value -- so
-  // an allowance stepper edit against one is refused rather than silently
-  // writing a value the next save would fail on.
-  if (requirement.rule.kind === "judgement") {
+  // S6 (PRO-305), PRO-313: a judgement requirement's allowance is fixed at
+  // {min:null,max:null} -- the schema itself refuses any other value -- and
+  // an inferred-gender requirement has none to tune. Either unit is "none",
+  // so an allowance edit against one is refused rather than silently writing
+  // a value the next save would fail on or one the evaluator ignores.
+  if (sourcingChecklistAllowanceUnit(requirement.rule) === "none") {
     return Object.freeze({ ok: false, reason: "not_allowed" });
   }
   const requirements = spec.requirements.map((candidate, position) =>

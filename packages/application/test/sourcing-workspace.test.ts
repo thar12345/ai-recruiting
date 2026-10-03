@@ -16,6 +16,7 @@ import {
   type LoadSourcingWorkspacePortResult,
   type SaveSourcingChecklistTuningPortResult,
   type SaveSourcingStrategyEditPortResult,
+  type SourcingChecklistTuningEdit,
   type SetSourcingStrategyApprovalPortResult,
   type SourcingWorkspacePort,
 } from "../src/index.ts";
@@ -1426,7 +1427,10 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
         name: "Very high growth",
         predicate: {
           foundedAfter: null,
+          fundingStages: null,
+          maxHeadcount: null,
           measured: "today",
+          minHeadcount: null,
           minHeadcountGrowthPctPerYear: 25,
           minTotalRaisedUsd: 0,
           notAcquired: false,
@@ -1480,7 +1484,10 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
         name: "Very high growth",
         predicate: {
           foundedAfter: null,
+          fundingStages: null,
+          maxHeadcount: null,
           measured: "today",
+          minHeadcount: null,
           minHeadcountGrowthPctPerYear: 25,
           minTotalRaisedUsd: 0,
           notAcquired: false,
@@ -1586,27 +1593,203 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
     expect(all).toContain("headcount <= 200");
   });
 
-  it("keeps the stage and headcount fields when a definition is edited", () => {
+  it("stores the stage and headcount fields an edit carries and clears them with null", () => {
     if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
-    const result = replaceSourcingChecklistDefinition(spec, "stage", {
+    const stored = replaceSourcingChecklistDefinition(spec, "stage", {
       name: "Early stage",
       predicate: {
         foundedAfter: null,
+        fundingStages: ["series_c"],
+        maxHeadcount: 400,
         measured: "today",
+        minHeadcount: 50,
         minHeadcountGrowthPctPerYear: 30,
         minTotalRaisedUsd: 0,
         notAcquired: false,
         notPublic: false,
       },
     });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.spec.definitions[0]!.predicate).toMatchObject({
-        fundingStages: ["seed", "series_a"],
-        maxHeadcount: 200,
-        minHeadcount: 10,
+    expect(stored.ok).toBe(true);
+    if (stored.ok) {
+      expect(stored.spec.definitions[0]!.predicate).toMatchObject({
+        fundingStages: ["series_c"],
+        maxHeadcount: 400,
+        minHeadcount: 50,
         minHeadcountGrowthPctPerYear: 30,
       });
     }
+
+    const cleared = replaceSourcingChecklistDefinition(spec, "stage", {
+      name: "Early stage",
+      predicate: {
+        foundedAfter: null,
+        fundingStages: null,
+        maxHeadcount: null,
+        measured: "today",
+        minHeadcount: null,
+        minHeadcountGrowthPctPerYear: 30,
+        minTotalRaisedUsd: 0,
+        notAcquired: false,
+        notPublic: false,
+      },
+    });
+    expect(cleared.ok).toBe(true);
+    if (cleared.ok) {
+      expect(cleared.spec.definitions[0]!.predicate).toMatchObject({
+        fundingStages: null,
+        maxHeadcount: null,
+        minHeadcount: null,
+      });
+    }
+  });
+
+  function tuningCommand(edit: SourcingChecklistTuningEdit) {
+    return {
+      actorAuthUserId: actor.actorAuthUserId,
+      actorMemberId: actor.actorMemberId,
+      correlationId: "88888888-8888-4888-8888-888888888888",
+      edit,
+      expectedCurrentVersionId: versionId,
+      expectedLockVersion: BigInt(1),
+      idempotencyKey: "pro-313-idem-key",
+      roleId,
+    };
+  }
+
+  function savedPort() {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    return {
+      save,
+      workspacePort: port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(spec)),
+        saveSourcingChecklistTuning: save,
+      }),
+    };
+  }
+
+  it("saves a stage and headcount definition edit through the tuning door", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        definitionId: "stage",
+        kind: "definition",
+        name: "Early stage",
+        predicate: {
+          foundedAfter: null,
+          fundingStages: ["series_c", "series_d"],
+          maxHeadcount: 200,
+          measured: "while_there",
+          minHeadcount: 50,
+          minHeadcountGrowthPctPerYear: 0,
+          minTotalRaisedUsd: 0,
+          notAcquired: false,
+          notPublic: false,
+        },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const savedSpec = save.mock.calls[0]![0].spec;
+    if (!isSourcingChecklistSpec(savedSpec))
+      throw new Error("expected a checklist");
+    expect(savedSpec.definitions[0]!.predicate).toMatchObject({
+      fundingStages: ["series_c", "series_d"],
+      maxHeadcount: 200,
+      minHeadcount: 50,
+    });
+  });
+
+  it("refuses an inverted headcount range as an invalid spec and does not save", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        definitionId: "stage",
+        kind: "definition",
+        name: "Early stage",
+        predicate: {
+          foundedAfter: null,
+          fundingStages: null,
+          maxHeadcount: 50,
+          measured: "today",
+          minHeadcount: 500,
+          minHeadcountGrowthPctPerYear: 10,
+          minTotalRaisedUsd: 0,
+          notAcquired: false,
+          notPublic: false,
+        },
+      }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_invalid_spec",
+          kind: "validation",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("refuses an allowance on an inferred-gender requirement and does not save", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        kind: "allowance",
+        max: 3,
+        min: null,
+        requirementId: "gender",
+      }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_invalid_spec",
+          kind: "validation",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves a years allowance on an estimated-age requirement", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        kind: "allowance",
+        max: 3,
+        min: null,
+        requirementId: "age",
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const call = save.mock.calls[0]![0];
+    if (!isSourcingChecklistSpec(call.spec))
+      throw new Error("expected a checklist");
+    expect(
+      call.spec.requirements.find((requirement) => requirement.id === "age")!
+        .allowance,
+    ).toEqual({ max: 3, min: null });
+    expect(call.criteriaDisplayText).toContain(
+      "25-35 years of estimated age (±-2yr/+3yr)",
+    );
   });
 });
