@@ -228,6 +228,11 @@ by its owning full-stack feature. Local health and CI fail if any `app` table is
 unclassified; an exported RLS table must also grant the backup group `SELECT`
 and an explicit read-all backup policy.
 
+The classification is per table. A key added inside an existing exported
+JSON column needs no entry: PRO-310's `inferredGender` inside checklist
+evidence is exported, restored and erased with `app.candidate_evaluations`
+and `app.sourcing_run_results`, both already `exported`.
+
 Recovery verification downloads the exact versioned completion record and each
 recorded bundle object, then rechecks object sizes, version IDs, SSE-KMS key
 evidence, the manifest digest, and every file digest. It recreates the checked

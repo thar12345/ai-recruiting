@@ -162,7 +162,9 @@ export type SourcingEnumFieldRow = SourcingFieldRowBase<"enum", "include"> &
 export type SourcingRangeFieldRow = SourcingFieldRowBase<"range", "include"> &
   Readonly<{
     bounds: SourcingFieldBounds;
-    operators: Readonly<{ max: "=<"; min: "=>" }>;
+    /** `missing` is the operator a derived ceiling pairs with `max` so a
+     * person with no value stays in the pool. Set on one row only. */
+    operators: Readonly<{ max: "=<"; min: "=>"; missing?: "is_null" }>;
     providerPath: string;
     vocabulary: "none";
   }>;
@@ -465,7 +467,10 @@ export const sourcingFieldCatalog = Object.freeze([
     displayGroup: "experience",
     key: "years_of_experience",
     modes: ["include"],
-    operators: { max: "=<", min: "=>" },
+    // Probe P3 (2026-10-03): a plain range filter drops people with no
+    // figure, an `is_null` leaf matches exactly them, and an `or` of the
+    // two returned their exact union. A derived ceiling compiles with it.
+    operators: { max: "=<", min: "=>", missing: "is_null" },
     providerPath: "years_of_experience_raw",
     scope: "person",
     valueType: "range",

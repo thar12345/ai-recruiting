@@ -824,7 +824,8 @@
           "narrowing": {
             "after": "Current role started after {date}",
             "before": "Current role started before {date}",
-            "between": "Current role started after {after} and before {before}"
+            "between": "Current role started after {after} and before {before}",
+            "experienceMax": "Up to {max, number} years of experience, or none recorded"
           },
           "removeRequirement": "Remove requirement: {label}",
           "removingRequirement": "Removing {label}…",
@@ -876,10 +877,18 @@
             "titleHeldAny": "has held the title {values}",
             "school": "attended {values}",
             "judgement": "judged from the profile: {text}",
-            "withAllowance": "{rule} ({allowance})"
+            "withAllowance": "{rule} ({allowance})",
+            "withMinMonths": "{rule} for at least {months, plural, one {# month} other {# months}}",
+            "withMinYears": "{rule} for at least {years, plural, one {# year} other {# years}}"
           },
           "aiJudged": "AI-judged",
           "judgementSurvivorsNote": "Checked by AI only for people who pass everything else.",
+          "inference": {
+            "estimatedBadge": "Estimated",
+            "estimatedNote": "Age is estimated from education dates, or from the first job when there are none. It can be off by 2–4 years.",
+            "genderBadge": "Inferred from first name",
+            "genderNote": "Gender is inferred from the first name. Ambiguous or unfamiliar names read as Not known, and coverage is uneven outside the US."
+          },
           "requirementPassedCount": "{passedCount, number} scanned so far passed",
           "definitions": {
             "title": "Definitions",
@@ -898,23 +907,51 @@
               "foundedAfterPlaceholder": "Any year",
               "notAcquired": "Not acquired",
               "notPublic": "Not public",
-              "measured": "Growth measured"
+              "measured": "Measured",
+              "fundingStages": "Funding stage",
+              "fundingStagesHint": "Any of the ticked stages. Leave all unticked for any stage.",
+              "minHeadcount": "Minimum headcount",
+              "maxHeadcount": "Maximum headcount",
+              "headcountPlaceholder": "Any size",
+              "headcountRangeError": "Minimum headcount can't be more than the maximum.",
+              "measuredHint": "Applies to stage, size and growth. Results mark any figure read as of today."
             },
             "measured": {
               "while_there": "while there",
               "today": "today"
             },
+            "stages": {
+              "pre_seed": "Pre-seed",
+              "seed": "Seed",
+              "series_a": "Series A",
+              "series_b": "Series B",
+              "series_c": "Series C",
+              "series_d": "Series D",
+              "series_e": "Series E",
+              "series_f": "Series F",
+              "series_g": "Series G",
+              "series_h": "Series H",
+              "growth": "Growth",
+              "ipo": "IPO"
+            },
             "predicate": {
               "notAcquired": "not acquired",
               "notPublic": "not public",
-              "foundedAfter": "founded after {year, number}",
+              "foundedAfter": "founded after {year}",
               "minRaised": "raised >= ${millions, number}M",
-              "growth": "headcount growth >= {percent, number}%/yr, measured {measured}"
+              "growth": "headcount growth >= {percent, number}%/yr, measured {measured}",
+              "fundingStages": "{stages} stage",
+              "headcountBoth": "{min, number}–{max, number} people",
+              "headcountMin": "at least {min, number} people",
+              "headcountMax": "at most {max, number} people",
+              "measuredOnly": "measured {measured}"
             }
           },
           "allowanceEditor": {
             "minLabel": "Min (mo)",
             "maxLabel": "Max (mo)",
+            "minLabelYears": "Min (yr)",
+            "maxLabelYears": "Max (yr)",
             "pointsLabel": "Tolerance (pts)",
             "save": "Save",
             "saving": "Saving…",
@@ -1150,7 +1187,7 @@
             "met": "Met",
             "near": "Near",
             "notMet": "Not met",
-            "unverified": "Unverified",
+            "unverified": "Not known",
             "pending": "Scoring…",
             "notJudged": "Not judged",
             "verdict": {
@@ -1160,7 +1197,23 @@
               "notEnoughEvidence": "Not enough evidence"
             },
             "growthWhileThere": "+{percent, number}%/yr while there",
-            "growthToday": "+{percent, number}%/yr measured today"
+            "growthToday": "+{percent, number}%/yr measured today",
+            "age": "about {age, number}",
+            "ageGraduated": "about {age, number} · graduated {year}",
+            "ageGraduates": "about {age, number} · graduates {year}",
+            "ageFromDegree": "about {age, number} · from degree dates",
+            "ageFromHighSchool": "about {age, number} · from high school dates",
+            "ageFromFirstJob": "about {age, number} · from first job",
+            "ageAtLeastFromFirstJob": "at least {age, number} · from first job",
+            "graduated": "Graduated {year}",
+            "graduates": "Graduates {year}",
+            "genderFemale": "Likely female · from first name",
+            "genderMale": "Likely male · from first name",
+            "stageWhileThere": "{stage} while there",
+            "stageToday": "{stage} today",
+            "headcount": "{count, number} people",
+            "headcountWhileThere": "{count, number} people while there",
+            "headcountToday": "{count, number} people today"
           },
           "match": {
             "score": "{score}",

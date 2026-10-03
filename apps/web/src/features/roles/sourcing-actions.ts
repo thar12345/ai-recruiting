@@ -21,6 +21,7 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import {
   isSourcingChecklistSpec,
   sourcingChatAnswersSchema,
+  sourcingChecklistFundingStages,
   sourcingChatEstimatePeoplePagePriceMilli,
   sourcingRunBatchSizeSchema,
   sourcingRunDefaultCreditCapMilli,
@@ -350,12 +351,42 @@ const tuningWeightKeys = new Set([
   "weight",
 ]);
 
+/** A headcount bound is a positive integer of at most seven digits; empty
+ * means no limit. The contract allows 0, but a company with no people is never
+ * what a recruiter means, so the form does not offer it. */
+const headcountFieldSchema = z.union([
+  z.literal(""),
+  z.string().regex(/^[1-9][0-9]{0,6}$/u),
+]);
+
+/** The ticked funding stages as one comma-joined field, because
+ * `exactFormData` admits each key exactly once. Empty means any stage; an
+ * unknown, repeated or empty-segment stage is refused. */
+const fundingStagesFieldSchema = z.union([
+  z.literal(""),
+  z
+    .string()
+    .max(160)
+    .refine((value) => {
+      const parts = value.split(",");
+      return (
+        new Set(parts).size === parts.length &&
+        parts.every((part) =>
+          (sourcingChecklistFundingStages as readonly string[]).includes(part),
+        )
+      );
+    }),
+]);
+
 const tuningDefinitionSchema = tuningCommonSchema
   .extend({
     definitionId: definitionIdSchema,
     foundedAfter: z.union([z.literal(""), z.string().regex(/^[0-9]{4}$/u)]),
+    fundingStages: fundingStagesFieldSchema,
     kind: z.literal("definition"),
+    maxHeadcount: headcountFieldSchema,
     measured: z.enum(["while_there", "today"]),
+    minHeadcount: headcountFieldSchema,
     minHeadcountGrowthPctPerYear: z
       .string()
       .regex(/^[0-9]{1,3}$/u)
@@ -365,15 +396,24 @@ const tuningDefinitionSchema = tuningCommonSchema
     notAcquired: z.enum(["false", "true"]),
     notPublic: z.enum(["false", "true"]),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) =>
+      value.minHeadcount === "" ||
+      value.maxHeadcount === "" ||
+      Number(value.minHeadcount) <= Number(value.maxHeadcount),
+  );
 const tuningDefinitionKeys = new Set([
   "currentVersionId",
   "definitionId",
   "foundedAfter",
+  "fundingStages",
   "idempotencyKey",
   "kind",
   "lockVersion",
+  "maxHeadcount",
   "measured",
+  "minHeadcount",
   "minHeadcountGrowthPctPerYear",
   "minTotalRaisedUsdMillions",
   "name",
@@ -455,7 +495,17 @@ export async function saveSourcingChecklistTuningAction(
             predicate: {
               foundedAfter:
                 data.foundedAfter === "" ? null : Number(data.foundedAfter),
+              fundingStages:
+                data.fundingStages === ""
+                  ? null
+                  : sourcingChecklistFundingStages.filter((stage) =>
+                      data.fundingStages.split(",").includes(stage),
+                    ),
+              maxHeadcount:
+                data.maxHeadcount === "" ? null : Number(data.maxHeadcount),
               measured: data.measured,
+              minHeadcount:
+                data.minHeadcount === "" ? null : Number(data.minHeadcount),
               minHeadcountGrowthPctPerYear: Number(
                 data.minHeadcountGrowthPctPerYear,
               ),

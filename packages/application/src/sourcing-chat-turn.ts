@@ -1014,10 +1014,11 @@ function checkAgentSpec(
       repairIssues: zodIssuesToRepairIssues(regrounded.issues),
     });
   }
-  // S4 (PRO-304): the model never authors safe narrowing itself -- its own
-  // structured-output schema has no `derived` property at all -- so this
-  // recomputes the checklist's one `current_role_tenure_months` pool filter
-  // fresh from whatever `role_tenure_months`/`company_tenure_months`
+  // S4 (PRO-304), T5 (PRO-312): the model never authors safe narrowing
+  // itself -- its own structured-output schema has no `derived` property at
+  // all -- so this recomputes the checklist's derived pool filters
+  // (`current_role_tenure_months` from the tenure requirements,
+  // `years_of_experience` from an `estimated_age` ceiling) fresh from the
   // requirements the grounded spec now carries, before the spec is ever
   // compiled or persisted. A legacy spec has no requirements to derive from
   // and passes through unchanged.
