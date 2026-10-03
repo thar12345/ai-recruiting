@@ -942,20 +942,17 @@ const roundTrippable = fixture.cases.filter(
 );
 
 describe("round trip over the fixture's recorded rounds", () => {
-  it("has recorded rounds of the free and paid company tools to round-trip", () => {
+  it("has recorded rounds of the lookup tools to round-trip", () => {
     const tools = new Set(
       roundTrippable.flatMap((testCase) =>
         (testCase.recordedToolRounds ?? []).map((round) => round.tool),
       ),
     );
-    // `preview_people` is unit-tested above; the live recording's model chose
-    // `estimate_checklist` for every sample, which is not round-trippable
-    // here because its answer is measured, not canned.
-    assert.deepEqual([...tools].sort(), [
-      "explore_values",
-      "find_companies",
-      "resolve",
-    ]);
+    // `preview_people` and `find_companies` are unit-tested above. The v16
+    // recording's model chose `estimate_checklist` for every sample and used
+    // `find_companies` only in a turn that also estimated; an estimate is not
+    // round-trippable here because its answer is measured, not canned.
+    assert.deepEqual([...tools].sort(), ["explore_values", "resolve"]);
   });
 
   for (const testCase of roundTrippable) {
