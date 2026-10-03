@@ -1578,6 +1578,14 @@ usable date is unverified, and years of experience read from truncated job
 history count only as a lower bound. Gender and company stage and size are
 still unverified until their tickets land.
 
+An age ceiling on a checklist also narrows the search pool (PRO-312): code
+derives a loose years-of-experience ceiling (`max - 16 + allowance + 2`) that
+the compiler re-checks on every run and the Checklist card shows as Safe
+narrowing. It is sent as "at most N years, or no recorded figure", a shape
+proven against the provider on 2026-10-03, so people with no recorded
+experience stay in the pool. Graduation recency, gender and company stage or
+size do not narrow the pool.
+
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups
 could overshoot it. `private.claim_sourcing_run_page` returns the headroom the

@@ -2792,6 +2792,41 @@ unchanged. No JSON-schema, prompt, migration or schema-floor change; nothing
 here reaches the AI judge or a provider. The fixed ages live in
 `sourcing-age-estimate-rules.ts`.
 
+Safe narrowing has a second derived-only pool key (T5, PRO-312).
+`sourcingChecklistDerivedPoolFieldKeys` lists `years_of_experience` beside
+`current_role_tenure_months`; the model-facing schema and the prompt row did
+not change, because a derived key was never in the pool-field enum.
+`deriveSafeNarrowing` turns an `estimated_age` ceiling reached through the top
+level or an `and` group into `years_of_experience <= max - 16 + allowance + 2`,
+where 16 is `sourcingAgeEstimateRules.minimumAgeAtFirstJob`, the same floor the
+age estimate applies, so anyone banded Match or Near-miss with an estimable age
+has a career span more than a year inside the ceiling. A minimum-only age rule,
+an age rule inside `or` or `not`, `years_since_graduation`, `inferred_gender`
+and company stage or size derive nothing: a graduation year has no fixed
+relation to career length, so no experience ceiling is a superset for it. A
+ceiling above the field's 60-year bound is dropped. The compiler sends the
+ceiling as `or[years_of_experience_raw =< N, years_of_experience_raw is_null]`,
+the `missing` operator on the catalog row, so a person with no such figure
+stays in the pool; an authored legacy `years_of_experience` filter still
+compiles to a single leaf. That shape was proven by bounded provider probes on
+2026-10-03: a plain range filter dropped 11% of a title pool for having no
+figure, the `is_null` leaf matched exactly those people, and the `or` group
+returned their exact union. Because nobody is dropped for a missing figure, the
+ceiling is derived whatever fields the pool uses. The same probes found
+Crustdata's figure (employed months with overlaps merged and gaps excluded,
+floored to whole years) never above our own career span; it is still the
+provider's figure, not ours, and a person whose age cannot be estimated is
+outside the guarantee, as a current role with no start date already is for the
+tenure bound. The probe record is in
+`docs/plans/people-company-attributes/pro-312-t5-safe-pool-narrowing.md`.
+`compileSourcingSearch` compares each stored derived filter with a fresh
+derivation and refuses a mismatch as `invalid_spec`; a version saved before this
+change lacks the new filter and still compiles unnarrowed. The Checklist card
+shows "Up to N years of experience, or none recorded" with the Safe narrowing
+badge and no remove control. Removing a requirement now re-derives narrowing
+before the spec is validated, so the filter that requirement produced is dropped
+with it instead of failing the save.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.
