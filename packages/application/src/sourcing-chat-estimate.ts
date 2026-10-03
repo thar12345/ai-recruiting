@@ -269,7 +269,10 @@ export async function runSourcingChecklistEstimate(
         // The estimate never fetches company history: it only ever needs a
         // snapshot's categorical/growth-today fields, never the "while
         // there" figure a `preview_people`-style sample cannot ground in a
-        // dated stint the same way a full scan's persisted rows can.
+        // dated stint the same way a full scan's persisted rows can. Stage
+        // and size are read from the same snapshot: while the person was
+        // there only when its dated last round proves it, otherwise a stage
+        // is not known and a size is today's.
         planHistory: () => [],
         provider: ports.companyFactsProvider,
         // Never read: `planHistory` always returns `[]`, so

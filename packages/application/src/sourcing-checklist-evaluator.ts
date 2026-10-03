@@ -42,6 +42,7 @@ import {
 } from "./sourcing-profile-facts.ts";
 import {
   employerDefinitionCloseness,
+  employerDefinitionEvidence,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
 import {
@@ -209,15 +210,6 @@ function evaluateEmployerDefinitionRule(
   if (definition === undefined) {
     return { closeness: null, evidence: { ...emptyEvidenceDetail } };
   }
-  // PRO-308 (T1): `minMonths` is not evaluated until T4 supplies the stint
-  // duration reading; until then a rule that sets it is undecidable rather than
-  // silently passing on the stints alone.
-  if (rule.minMonths !== null) {
-    return {
-      closeness: null,
-      evidence: { ...emptyEvidenceDetail, definitionId: rule.definitionId },
-    };
-  }
   const scope =
     rule.quantifier === "current"
       ? context.stints.filter((stint) => stint.isCurrent)
@@ -234,6 +226,7 @@ function evaluateEmployerDefinitionRule(
       stint,
       context.allowance.min,
       context.asOf,
+      rule.minMonths,
     ),
   );
 
@@ -243,9 +236,7 @@ function evaluateEmployerDefinitionRule(
       closeness: 1,
       evidence: {
         ...emptyEvidenceDetail,
-        definitionId: passing.definitionId,
-        growthMeasured: passing.growthMeasured,
-        growthPctPerYear: passing.growthPctPerYear,
+        ...employerDefinitionEvidence(passing),
       },
     };
   }
@@ -271,9 +262,7 @@ function evaluateEmployerDefinitionRule(
     closeness: best.closeness ?? 0,
     evidence: {
       ...emptyEvidenceDetail,
-      definitionId: best.definitionId,
-      growthMeasured: best.growthMeasured,
-      growthPctPerYear: best.growthPctPerYear,
+      ...employerDefinitionEvidence(best),
     },
   };
 }
