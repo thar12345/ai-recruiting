@@ -1077,6 +1077,8 @@ function DefinitionRow({
     ReadonlySet<SourcingChecklistFundingStage>
   >(new Set(definition.predicate.fundingStages ?? []));
   const [headcountRangeInvalid, setHeadcountRangeInvalid] = useState(false);
+  const [closedState, setClosedState] =
+    useState<SourcingChecklistTuningActionState | null>(null);
   const [state, formAction, isPending] = useActionState(
     (previousState: SourcingChecklistTuningActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
@@ -1086,7 +1088,13 @@ function DefinitionRow({
   );
   const feedback = tuningActionFeedback(t, state);
 
-  if (state.status === "success" && editing) setEditing(false);
+  // Close once per saved result. Closing on every render where the state is a
+  // success would shut the form again the moment it is reopened, because a
+  // success stays in the action state until the next save.
+  if (state.status === "success" && editing && closedState !== state) {
+    setClosedState(state);
+    setEditing(false);
+  }
 
   // Rendered in both branches below: closing the form on success (above)
   // must not also discard the very feedback that success produced.

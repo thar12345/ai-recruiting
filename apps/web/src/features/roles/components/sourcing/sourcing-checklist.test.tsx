@@ -1279,6 +1279,25 @@ describe("SourcingChecklist", () => {
       );
     });
 
+    it("stays open when reopened after a save", async () => {
+      saveSourcingChecklistTuningAction.mockResolvedValueOnce({
+        lockVersion: "2",
+        rescoreTriggered: false,
+        status: "success",
+        versionId: "33333333-3333-4333-8333-333333333333",
+        versionNumber: 2,
+      });
+      renderDefinition();
+      openForm();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(screen.queryByLabelText("Measured")).not.toBeInTheDocument(),
+      );
+
+      openForm();
+      expect(screen.getByLabelText("Measured")).toBeInTheDocument();
+    });
+
     it("explains that Measured also governs stage and size", () => {
       renderDefinition();
       openForm();
