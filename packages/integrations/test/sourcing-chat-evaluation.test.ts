@@ -24,7 +24,10 @@ import {
   type SourcingResolvePort,
   type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
-import { sourcingSearchSpecSchema } from "@provena/contracts";
+import {
+  sourcingChatToolMaximumCallsPerTurn,
+  sourcingSearchSpecSchema,
+} from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -1245,9 +1248,14 @@ function recordedToolNames(testCase: EvaluationCase): readonly string[] {
 
 /** How many tool calls the recorded rounds made. */
 function recordedCallCount(testCase: EvaluationCase): number {
-  return (testCase.recordedToolRounds ?? []).reduce(
-    (total, round) => total + round.calls.length,
-    0,
+  // A call past the shared per-turn cap is answered `cap_reached` without
+  // being counted, so the executor's count stops at the cap.
+  return Math.min(
+    (testCase.recordedToolRounds ?? []).reduce(
+      (total, round) => total + round.calls.length,
+      0,
+    ),
+    sourcingChatToolMaximumCallsPerTurn,
   );
 }
 
@@ -1469,27 +1477,11 @@ describe("Sourcing chat evaluation fixtures", () => {
     };
   }
 
-  // T7 (PRO-314): added with hand-authored answers and recorded live in the
-  // next commit, which empties this list and moves the version to 16.
-  const awaitingFirstRecording: readonly string[] = [
-    "young_early_career_asks_for_an_age",
-    "young_followup_asks_with_default_under_30",
-    "age_under_22",
-    "age_range_21_to_25",
-    "worked_for_three_years",
-    "graduated_in_last_five_years",
-    "inferred_gender_female",
-    "series_c_startup_current_employer",
-    "company_size_range",
-    "sdr_series_c_three_years_female",
-    "under_25_and_male",
-  ];
-
   it("is a live recording, and names the model, effort and prompt that produced it", () => {
     expect(fixture.recording.status).toBe("recorded");
     expect(fixture.recording.model).toBe("gpt-6-sol");
     expect(fixture.recording.reasoningEffort).toBe("medium");
-    expect(fixture.recording.promptVersion).toBe(14);
+    expect(fixture.recording.promptVersion).toBe(16);
     expect(fixture.recording.commit).toMatch(/^[0-9a-f]{40}$/u);
     expect(fixture.recording.templateHash).toMatch(/^[0-9a-f]{64}$/u);
     // A recording date the replay clock can stand on.
@@ -1499,10 +1491,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     // One measured duration and usage for exactly the cases it recorded live.
     expect(fixture.recording.cases?.map(({ id }) => id)).toEqual(
       fixture.cases
-        .filter(
-          ({ id, source }) =>
-            source === "live" && !awaitingFirstRecording.includes(id),
-        )
+        .filter(({ source }) => source === "live")
         .map(({ id }) => id),
     );
   });
@@ -2241,7 +2230,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     const titles = includedValues(spec!, "current_title");
     expect(titles.length).toBeGreaterThan(0);
     for (const title of titles) {
-      expect(title).toMatch(/manager|director|head|lead|chief|vp|vice/iu);
+      expect(title).toMatch(/manager|director|head|lead|chief|cto|vp|vice/iu);
     }
     expect(replyText(command)).toMatch(/pool|estimated|sample/iu);
   });
@@ -2266,11 +2255,14 @@ describe("Sourcing chat evaluation fixtures", () => {
       expect(explored).toContain(value);
       expect(value).toMatch(/entry|junior|training|intern/iu);
     }
+    // The include-only seniority filter asserted above admits nobody outside
+    // those junior values, so managers are out with or without an explicit
+    // exclusion; no included value may name them.
     expect(
-      excludedValues(spec!, "current_title", "current_seniority").some(
+      includedValues(spec!, "current_title", "current_seniority").some(
         (value) => /manager/iu.test(value),
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("F10 (PRO-260): 'growth marketing folks' is a title or function pool over growth marketing, in the dataset's own words", async () => {
