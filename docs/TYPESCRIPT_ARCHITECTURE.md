@@ -100,6 +100,11 @@ access to workflow/provider credentials.
 
 - Keep Node.js and pnpm at the exact repository-pinned versions. Do not use a global package manager to mutate the lockfile.
 - Workspace packages are source-export private packages: package `exports` point at reviewed `.ts` entry points, and both Next.js apps list them in `transpilePackages`. There is no checked-in `dist/`, package build pipeline, or project-reference emit graph.
+- `@provena/domain/first-name-gender` is the one domain subpath. It carries
+  a large generated name table and is deliberately absent from the domain
+  barrel, which Client Components import. A dependency-cruiser rule allows
+  only the checklist evaluator to import it, and the provider-free web build
+  fails if the table's marker appears in a client chunk.
 - Every package has a `tsconfig.json` extending the appropriate root config and a `typecheck` script that runs `tsc --noEmit`. Root typecheck runs all package/app checks. Repository scripts execute TypeScript through pinned `tsx`.
 - `tsconfig.base.json` enables `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `useUnknownInCatchVariables`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `isolatedModules`, and `verbatimModuleSyntax`.
 - `tsconfig.next.json` owns Next.js/DOM/bundler settings. `tsconfig.node.json` targets the repository's Node runtime and has no DOM library.

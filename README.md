@@ -1567,6 +1567,14 @@ judge's sentence, and says how many survivors are still being checked. All
 checked tests use fakes; S7's owner-approved canary is the live measurement. See `AGENTS.md`'s
 own Sourcing section for the full detail.
 
+A checklist's `inferred_gender` requirement is now checked in code (PRO-310)
+by inferring `male` or `female` from the profile's first name against a
+checked-in table built from public-domain U.S. Social Security
+Administration name counts. A name that does not decide leaves the
+requirement unverified (Near-miss at best). The value is an inference with
+weak coverage of non-US names, is stored only inside checklist evidence, and
+never reaches the AI judge.
+
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups
 could overshoot it. `private.claim_sourcing_run_page` returns the headroom the
