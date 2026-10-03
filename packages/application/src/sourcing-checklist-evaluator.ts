@@ -32,7 +32,7 @@ import {
 } from "@provena/contracts";
 import {
   buildEmployerStints,
-  earlierDate,
+  careerSpanMonths,
   monthsBetween,
   readProfile,
   selectCurrentRoleEntry,
@@ -318,23 +318,6 @@ function evaluateCompanyTenureRule(
     ),
     evidence: { ...emptyEvidenceDetail, months: currentStint.knownSpanMonths },
   };
-}
-
-function careerSpanMonths(
-  stints: readonly SourcingEmployerStint[],
-  asOf: PartialCalendarDate,
-): number | null {
-  let earliest: PartialCalendarDate | null = null;
-  for (const stint of stints) {
-    if (stint.earliestStart === null) continue;
-    earliest =
-      earliest === null
-        ? stint.earliestStart
-        : earlierDate(earliest, stint.earliestStart);
-  }
-  if (earliest === null) return null;
-  const span = monthsBetween(earliest, asOf);
-  return span === null ? null : Math.max(0, span);
 }
 
 function evaluateYearsOfExperienceRule(

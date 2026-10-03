@@ -35,6 +35,7 @@ import type {
 } from "@provena/contracts";
 import {
   buildEmployerStints,
+  careerSpanMonths,
   earlierDate,
   monthsBetween,
   readProfile,
@@ -86,18 +87,7 @@ function computeFacts(
     0,
   );
 
-  let earliestCareerStart: PartialCalendarDate | null = null;
-  for (const stint of stints) {
-    if (stint.earliestStart === null) continue;
-    earliestCareerStart =
-      earliestCareerStart === null
-        ? stint.earliestStart
-        : earlierDate(earliestCareerStart, stint.earliestStart);
-  }
-  const spanMonths =
-    earliestCareerStart === null
-      ? null
-      : monthsBetween(earliestCareerStart, asOf);
+  const spanMonths = careerSpanMonths(stints, asOf);
 
   let label: SourcingSignalTrajectoryLabel;
   if (spanMonths === null || employers === 0) {
@@ -131,7 +121,7 @@ function computeFacts(
     trajectory: Object.freeze({
       label,
       promotions,
-      spanMonths: spanMonths === null ? null : Math.max(0, spanMonths),
+      spanMonths,
     }),
   });
 }

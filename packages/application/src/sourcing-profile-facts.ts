@@ -75,7 +75,12 @@ function readEmploymentEntries(
   return Object.freeze(entries);
 }
 
-export type SourcingProfileSchoolEntry = Readonly<{ name: string }>;
+export type SourcingProfileSchoolEntry = Readonly<{
+  degree: string | null;
+  endDate: PartialCalendarDate | null;
+  name: string;
+  startDate: PartialCalendarDate | null;
+}>;
 
 function readSchools(value: unknown): readonly SourcingProfileSchoolEntry[] {
   if (!Array.isArray(value)) return [];
@@ -83,7 +88,17 @@ function readSchools(value: unknown): readonly SourcingProfileSchoolEntry[] {
   for (const raw of value) {
     if (!isRecord(raw)) continue;
     if (typeof raw.name === "string" && raw.name.trim() !== "") {
-      schools.push(Object.freeze({ name: raw.name }));
+      schools.push(
+        Object.freeze({
+          degree:
+            typeof raw.degree === "string" && raw.degree.trim() !== ""
+              ? raw.degree
+              : null,
+          endDate: readPartialCalendarDate(raw.endDate),
+          name: raw.name,
+          startDate: readPartialCalendarDate(raw.startDate),
+        }),
+      );
     }
   }
   return Object.freeze(schools);
@@ -418,4 +433,28 @@ export function wasPromotedIntoCurrentRole(
   const toRank = titleSeniorityRank(current.title);
   if (fromRank === null || toRank === null) return false;
   return isPromotionTransition(fromRank, toRank);
+}
+
+// ---------------------------------------------------------------------------
+// Career span
+// ---------------------------------------------------------------------------
+
+/** Whole months from the earliest dated stint start to `asOf`, or null when
+ * no stint carries a start date. Shared by the checklist evaluator and the F7
+ * signal scorer so both read the same span. */
+export function careerSpanMonths(
+  stints: readonly SourcingEmployerStint[],
+  asOf: PartialCalendarDate,
+): number | null {
+  let earliest: PartialCalendarDate | null = null;
+  for (const stint of stints) {
+    if (stint.earliestStart === null) continue;
+    earliest =
+      earliest === null
+        ? stint.earliestStart
+        : earlierDate(earliest, stint.earliestStart);
+  }
+  if (earliest === null) return null;
+  const span = monthsBetween(earliest, asOf);
+  return span === null ? null : Math.max(0, span);
 }
