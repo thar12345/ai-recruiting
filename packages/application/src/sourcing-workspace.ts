@@ -23,6 +23,7 @@ import {
   sourcingChatTurnEstimateSchema,
   sourcingChatTurnPreviewSchema,
   sourcingChatWebSourcesSchema,
+  sourcingChecklistAllowanceUnit,
   sourcingChecklistDefaultAllowance,
   sourcingRunFailureCodes,
   sourcingRunFindMoreUnavailableReasons,
@@ -1060,7 +1061,11 @@ function describeChecklistRule(
             : "any employer";
       const name =
         definitionsById.get(rule.definitionId)?.name ?? rule.definitionId;
-      return `${scope} meets definition "${name}"`;
+      const duration =
+        rule.minMonths === null
+          ? ""
+          : ` for at least ${String(rule.minMonths)} months`;
+      return `${scope} meets definition "${name}"${duration}`;
     }
     case "role_tenure_months":
       return describeBound("months in current role", rule.min, rule.max);
@@ -1068,6 +1073,12 @@ function describeChecklistRule(
       return describeBound("months at current company", rule.min, rule.max);
     case "years_of_experience":
       return describeBound("years of experience", rule.min, rule.max);
+    case "estimated_age":
+      return describeBound("years of estimated age", rule.min, rule.max);
+    case "years_since_graduation":
+      return describeBound("years since graduation", rule.min, rule.max);
+    case "inferred_gender":
+      return `inferred gender ${rule.value}`;
     case "promotion_count":
       return describeBound("promotions", rule.min, rule.max);
     case "title_held":
@@ -1097,9 +1108,12 @@ function describeRequirementAllowance(
   const defaults = sourcingChecklistDefaultAllowance(requirement.rule);
   const min = requirement.allowance.min ?? defaults.min;
   const max = requirement.allowance.max ?? defaults.max;
+  const unit = sourcingChecklistAllowanceUnit(requirement.rule);
+  if (unit === "none") return "";
+  const suffix = unit === "years" ? "yr" : unit === "points" ? "pts" : "mo";
   const parts: string[] = [];
-  if (min !== null) parts.push(`-${String(min)}mo`);
-  if (max !== null) parts.push(`+${String(max)}mo`);
+  if (min !== null) parts.push(`-${String(min)}${suffix}`);
+  if (max !== null) parts.push(`+${String(max)}${suffix}`);
   return parts.length === 0 ? "" : ` (±${parts.join("/")})`;
 }
 
@@ -1132,6 +1146,15 @@ function describeChecklistDefinition(
     parts.push(
       `raised >= $${String(Math.round(predicate.minTotalRaisedUsd / 1_000_000))}M`,
     );
+  }
+  if (predicate.fundingStages !== null) {
+    parts.push(`funding stage in (${predicate.fundingStages.join(", ")})`);
+  }
+  if (predicate.minHeadcount !== null) {
+    parts.push(`headcount >= ${String(predicate.minHeadcount)}`);
+  }
+  if (predicate.maxHeadcount !== null) {
+    parts.push(`headcount <= ${String(predicate.maxHeadcount)}`);
   }
   parts.push(
     `headcount growth >= ${String(predicate.minHeadcountGrowthPctPerYear)}%/yr (${predicate.measured === "while_there" ? "measured while there" : "measured today"})`,
@@ -1362,6 +1385,19 @@ export async function removeSourcingStrategyFilter(
   }
 }
 
+/** The predicate fields the definition edit form can change. The stage and
+ * headcount fields (PRO-308) are deliberately absent so an edit never nulls
+ * them; the UI ticket widens this when it adds those inputs. */
+export type SourcingChecklistDefinitionEditablePredicate = Pick<
+  SourcingChecklistDefinition["predicate"],
+  | "foundedAfter"
+  | "measured"
+  | "minHeadcountGrowthPctPerYear"
+  | "minTotalRaisedUsd"
+  | "notAcquired"
+  | "notPublic"
+>;
+
 /**
  * S3 (PRO-302): replace one stored definition's name and predicate in pure
  * code, leaving every requirement referencing it and every other definition
@@ -1375,7 +1411,7 @@ export function replaceSourcingChecklistDefinition(
   definitionId: string,
   next: Readonly<{
     name: string;
-    predicate: SourcingChecklistDefinition["predicate"];
+    predicate: SourcingChecklistDefinitionEditablePredicate;
   }>,
 ):
   | Readonly<{ error?: undefined; ok: true; spec: SourcingChecklistSpec }>
@@ -1386,7 +1422,14 @@ export function replaceSourcingChecklistDefinition(
   if (index === -1) return Object.freeze({ ok: false });
   const definitions = spec.definitions.map((definition, position) =>
     position === index
-      ? { ...definition, name: next.name, predicate: next.predicate }
+      ? {
+          ...definition,
+          name: next.name,
+          // Merge rather than replace: the edit form carries only the six
+          // fields a Member can change today, and the stage and headcount
+          // fields it does not carry must survive the save.
+          predicate: { ...definition.predicate, ...next.predicate },
+        }
       : definition,
   );
   return Object.freeze({
@@ -1477,7 +1520,7 @@ export type SourcingChecklistTuningEdit =
       kind: "definition";
       definitionId: string;
       name: string;
-      predicate: SourcingChecklistDefinition["predicate"];
+      predicate: SourcingChecklistDefinitionEditablePredicate;
     }>
   | Readonly<{
       kind: "preference_weight";
@@ -1723,7 +1766,7 @@ export type EditSourcingChecklistDefinitionCommand = SourcingWorkspaceActor &
     expectedLockVersion: bigint | null;
     idempotencyKey: string;
     name: string;
-    predicate: SourcingChecklistDefinition["predicate"];
+    predicate: SourcingChecklistDefinitionEditablePredicate;
     roleId: string;
   }>;
 

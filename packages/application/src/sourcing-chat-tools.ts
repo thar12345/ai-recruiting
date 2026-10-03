@@ -609,7 +609,7 @@ function filledSourcingSpecCompanyNameItem(
  * S6 (PRO-305), Step 0. The model-facing `checklistRulePredicate` JSON
  * Schema sends every predicate as one flat object where every sibling key
  * (`quantifier`, `definitionId`, `companyIds`, `values`, `scope`, `min`,
- * `max`, `text`) is required and nullable, because OpenAI Structured
+ * `max`, `text`, `minMonths`, `value`) is required and nullable, because OpenAI Structured
  * Outputs' strict mode cannot express a discriminated union the way this
  * file's own per-kind zod schemas do -- each of those is its own narrow
  * `.strict()` object declaring only the keys its kind actually uses, so a
@@ -625,10 +625,13 @@ const sourcingChecklistPredicateKeysByKind: Readonly<
   Record<string, readonly string[]>
 > = Object.freeze({
   employer: ["kind", "quantifier", "companyIds", "values"],
-  employer_definition: ["kind", "quantifier", "definitionId"],
+  employer_definition: ["kind", "quantifier", "definitionId", "minMonths"],
   role_tenure_months: ["kind", "min", "max"],
   company_tenure_months: ["kind", "min", "max"],
   years_of_experience: ["kind", "min", "max"],
+  estimated_age: ["kind", "min", "max"],
+  years_since_graduation: ["kind", "min", "max"],
+  inferred_gender: ["kind", "value"],
   promotion_count: ["kind", "min", "max"],
   title_held: ["kind", "values", "scope"],
   school: ["kind", "values"],
@@ -1097,7 +1100,9 @@ export function createSourcingChatToolExecutor(config: {
   /** Fills an `estimate_checklist` draft's `companyIds`-bearing, `values`-less
    * filters/requirements from this turn's grounded map (or the base spec)
    * before the strict tool-argument schema ever sees them, mirroring
-   * `normalizedPreviewArguments` exactly. */
+   * `normalizedPreviewArguments`. The tool reuses the chat envelope's flat
+   * predicate `$defs`, so a predicate also arrives with every sibling key
+   * null and goes through the same normalisation the final spec does. */
   function normalizedEstimateArguments(rawArguments: string): unknown {
     const raw = safeJsonParse(rawArguments);
     if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
@@ -1108,7 +1113,7 @@ export function createSourcingChatToolExecutor(config: {
     return {
       ...record,
       spec: fillGroundedSourcingSpecCompanyNames(
-        record.spec,
+        normalizeSourcingChecklistPredicateShape(record.spec),
         groundedCompanies,
         config.baseSpec,
       ),

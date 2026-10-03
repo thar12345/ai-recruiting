@@ -775,6 +775,9 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       minTotalRaisedUsd: 0,
       notAcquired: true,
       notPublic: true,
+      fundingStages: null,
+      minHeadcount: null,
+      maxHeadcount: null,
     },
   };
 
@@ -810,6 +813,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
         {
           definitionId: "high-growth",
           kind: "employer_definition",
+          minMonths: null,
           quantifier: "any",
         },
       ],
@@ -1099,6 +1103,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
         rule: {
           definitionId: "high-growth",
           kind: "employer_definition",
+          minMonths: null,
           quantifier: "any",
         },
       }),
@@ -1153,6 +1158,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
         rule: {
           definitionId: "high-growth",
           kind: "employer_definition",
+          minMonths: null,
           quantifier: "any",
         },
       }),

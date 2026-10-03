@@ -84,13 +84,21 @@ type LeafOutcome = Readonly<{
 }>;
 
 const emptyEvidenceDetail: SourcingChecklistEvidenceDetail = Object.freeze({
+  ageBasis: null,
+  companyHeadcount: null,
+  companyStage: null,
   definitionId: null,
   employer: null,
+  estimatedAge: null,
+  graduationYear: null,
   growthMeasured: null,
   growthPctPerYear: null,
+  inferredGender: null,
   months: null,
   promotions: null,
+  stageMeasured: null,
   truncated: null,
+  years: null,
 });
 
 function normalizedText(value: string): string {
@@ -200,6 +208,15 @@ function evaluateEmployerDefinitionRule(
   const definition = context.definitionsById.get(rule.definitionId);
   if (definition === undefined) {
     return { closeness: null, evidence: { ...emptyEvidenceDetail } };
+  }
+  // PRO-308 (T1): `minMonths` is not evaluated until T4 supplies the stint
+  // duration reading; until then a rule that sets it is undecidable rather than
+  // silently passing on the stints alone.
+  if (rule.minMonths !== null) {
+    return {
+      closeness: null,
+      evidence: { ...emptyEvidenceDetail, definitionId: rule.definitionId },
+    };
   }
   const scope =
     rule.quantifier === "current"
@@ -328,9 +345,9 @@ function evaluateYearsOfExperienceRule(
   if (spanMonths === null) {
     return { closeness: null, evidence: { ...emptyEvidenceDetail } };
   }
-  // The predicate's bounds are years; the allowance is stored in the same
-  // unit as the bound it tolerates, which this rule also treats as years
-  // (see `sourcingChecklistDefaultAllowance`'s own doc comment on this gap).
+  // The predicate's bounds are years and so is its allowance (the "years"
+  // unit of `sourcingChecklistAllowanceUnit`; default 1 below a floor, 2
+  // above a ceiling).
   const years = spanMonths / 12;
   return {
     closeness: numericCloseness(
@@ -475,6 +492,13 @@ function evaluateRule(
       return evaluateTitleHeldRule(rule, context);
     case "school":
       return evaluateSchoolRule(rule, context);
+    case "estimated_age":
+    case "years_since_graduation":
+    case "inferred_gender":
+      // PRO-308 (T1): contracts only. These read as unverified until the
+      // tickets that compute them (age and graduation, then gender) replace
+      // this arm; the evidence carries every new key as null meanwhile.
+      return { closeness: null, evidence: { ...emptyEvidenceDetail } };
     case "judgement":
       // D15 (S6, PRO-305): the schema refuses a judgement predicate nested
       // inside a group, so this arm exists only for type exhaustiveness --
@@ -637,7 +661,7 @@ export function evaluateSourcingChecklist(
         judgement: null,
         status: result.status,
       })),
-      schemaVersion: 3,
+      schemaVersion: 4,
     };
 
     const displayedScore =
