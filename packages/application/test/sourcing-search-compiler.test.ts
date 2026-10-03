@@ -7,6 +7,7 @@ import {
 
 import {
   compileSourcingSearch,
+  sourcingCompiledFiltersEqual,
   describeSourcingSearchChips,
   diffSourcingSearchSpecs,
 } from "../src/sourcing-search-compiler.ts";
@@ -187,6 +188,88 @@ describe("checklist safe narrowing at compile", () => {
     if (!compiled.ok) return;
     expect(JSON.stringify(compiled.value.filters)).not.toContain(
       "experience.employment_details.current.start_date",
+    );
+  });
+});
+
+describe("derived experience ceiling keeps people with no figure (probe P3, 2026-10-03)", () => {
+  const experienceNode = {
+    conditions: [
+      { field: "years_of_experience_raw", type: "=<", value: 13 },
+      { field: "years_of_experience_raw", type: "is_null", value: null },
+    ],
+    op: "or",
+  };
+
+  function vectorSpec(name: string): unknown {
+    const found = vectors.cases.find((item) => item.name.includes(name));
+    if (found === undefined) throw new Error(`missing vector: ${name}`);
+    return found.spec;
+  }
+
+  const ceilingSpec = vectorSpec("an age ceiling of 25 derives 13");
+  const bothSpec = vectorSpec("both derived filters compile");
+
+  it("compiles to an or group of the ceiling leaf then the is_null leaf, first under the root", () => {
+    const compiled = compileSourcingSearch(ceilingSpec, {
+      asOfDateUtc: "2026-09-25",
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    const root = compiled.value.filters as {
+      conditions: unknown[];
+      op: string;
+    };
+    expect(root.op).toBe("and");
+    expect(root.conditions[0]).toEqual(experienceNode);
+    const node = root.conditions[0] as { conditions: object[] };
+    expect(Object.keys(node.conditions[0]!)).toEqual([
+      "field",
+      "type",
+      "value",
+    ]);
+    expect(node.conditions[1]).toStrictEqual({
+      field: "years_of_experience_raw",
+      type: "is_null",
+      value: null,
+    });
+  });
+
+  it("wraps only the experience node when both derived filters are present", () => {
+    const compiled = compileSourcingSearch(bothSpec, {
+      asOfDateUtc: "2026-09-25",
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    const json = JSON.stringify(compiled.value.filters);
+    expect(json.match(/"is_null"/gu)).toHaveLength(1);
+    expect(json).toContain(
+      '{"field":"experience.employment_details.current.start_date","type":"=>","value":"2021-09-25"}',
+    );
+  });
+
+  it("treats two compiles of one spec as equal and a plain leaf as different from the group", () => {
+    const first = compileSourcingSearch(ceilingSpec, {
+      asOfDateUtc: "2026-09-25",
+    });
+    const second = compileSourcingSearch(ceilingSpec, {
+      asOfDateUtc: "2026-09-25",
+    });
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    expect(
+      sourcingCompiledFiltersEqual(first.value.filters, second.value.filters),
+    ).toBe(true);
+    const root = first.value.filters as { conditions: readonly object[] };
+    const plain = {
+      conditions: [
+        { field: "years_of_experience_raw", type: "=<", value: 13 },
+        root.conditions[1]!,
+      ],
+      op: "and",
+    } as unknown as typeof first.value.filters;
+    expect(sourcingCompiledFiltersEqual(first.value.filters, plain)).toBe(
+      false,
     );
   });
 });
