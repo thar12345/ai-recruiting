@@ -315,7 +315,9 @@ describe("SourcingChecklist", () => {
 
     it("renders a years allowance and a plain description for each new kind", () => {
       renderWithIntl(<SourcingChecklist archived={false} view={stubView} />);
-      expect(screen.getByText(/years of experience.*±2 yr/u)).toBeInTheDocument();
+      expect(
+        screen.getByText(/years of experience.*±2 yr/u),
+      ).toBeInTheDocument();
       expect(
         screen.getByText("25–35 years old (estimated)"),
       ).toBeInTheDocument();
