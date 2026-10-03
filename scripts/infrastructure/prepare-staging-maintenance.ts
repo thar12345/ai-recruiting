@@ -381,64 +381,95 @@ export async function prepareStagingMaintenance(
   const before: string[] = [];
   // Prove BOTH destinations and source identities before the first traffic mutation.
   for (const runtime of runtimes) {
-    const project = await get(
-      vercel(`/v9/projects/${encodeURIComponent(runtime.projectId)}`),
-      env.VERCEL_TOKEN!,
-    );
-    if (
-      project.id !== runtime.projectId ||
-      project.name !== runtime.name ||
-      project.accountId !== env.VERCEL_ORG_ID
-    )
-      throw failure();
-    const domainList = await get(
-      vercel(`/v9/projects/${encodeURIComponent(runtime.projectId)}/domains`),
-      env.VERCEL_TOKEN!,
-    );
-    if (!Array.isArray(domainList.domains) || domainList.domains.length !== 1)
-      throw failure();
-    const domain = asRecord(domainList.domains[0]);
-    if (
-      domain.name !== `${runtime.name}.vercel.app` ||
-      domain.verified !== true ||
-      domain.redirect !== null
-    )
-      throw failure();
-    const bootstrap = await deployment(runtime.bootstrap);
-    checkIdentity(bootstrap, runtime, runtime.bootstrap);
-    if (
-      typeof bootstrap.url !== "string" ||
-      !/^[a-zA-Z0-9-]+[.]vercel[.]app$/.test(bootstrap.url)
-    )
-      throw failure();
-    await probe(runtime, bootstrap.url, "/api/health", 200, { status: "ok" });
-    await probe(runtime, bootstrap.url, "/api/ready", 503, {
-      reason: "initializing",
-      status: "unavailable",
-    });
-    if (runtime.worker)
-      await probe(runtime, bootstrap.url, "/api/inngest", 503, {
-        status: "unavailable",
-      });
-    const source = await canonical(runtime);
-    if (source.id !== runtime.bootstrap && source.id !== runtime.expected)
-      throw failure();
-    checkIdentity(source, runtime, String(source.id));
-    before.push(String(source.id));
-    if (source.id !== runtime.bootstrap) {
-      const readiness = await get(
-        `https://${runtime.name}.vercel.app/api/ready`,
-        env.HEALTHCHECK_TOKEN!,
+    const runtimeName = runtime.worker ? "workflow" : "web";
+    let stage = "project";
+    try {
+      const project = await get(
+        vercel(`/v9/projects/${encodeURIComponent(runtime.projectId)}`),
+        env.VERCEL_TOKEN!,
       );
       if (
-        readiness.status !== "ready" ||
-        readiness.schemaRevision !== sourceHead ||
-        readiness.minimumRuntimeSchemaRevision !== sourceFloor ||
-        readiness.runtimeMinimumSchemaRevision !== runtime.minimum ||
-        readiness.runtimeMaximumSchemaRevision !== sourceHead ||
-        readiness.sendingReleaseEnabled !== (profile === "slack")
+        project.id !== runtime.projectId ||
+        project.name !== runtime.name ||
+        project.accountId !== env.VERCEL_ORG_ID
       )
         throw failure();
+      stage = "domain";
+      const domainList = await get(
+        vercel(`/v9/projects/${encodeURIComponent(runtime.projectId)}/domains`),
+        env.VERCEL_TOKEN!,
+      );
+      if (!Array.isArray(domainList.domains) || domainList.domains.length !== 1)
+        throw failure();
+      const domain = asRecord(domainList.domains[0]);
+      if (
+        domain.name !== `${runtime.name}.vercel.app` ||
+        domain.verified !== true ||
+        domain.redirect !== null
+      )
+        throw failure();
+      stage = "bootstrap_identity";
+      const bootstrap = await deployment(runtime.bootstrap);
+      checkIdentity(bootstrap, runtime, runtime.bootstrap);
+      if (
+        typeof bootstrap.url !== "string" ||
+        !/^[a-zA-Z0-9-]+[.]vercel[.]app$/.test(bootstrap.url)
+      )
+        throw failure();
+      stage = "bootstrap_health";
+      await probe(runtime, bootstrap.url, "/api/health", 200, { status: "ok" });
+      stage = "bootstrap_readiness";
+      await probe(runtime, bootstrap.url, "/api/ready", 503, {
+        reason: "initializing",
+        status: "unavailable",
+      });
+      stage = "bootstrap_registry";
+      if (runtime.worker)
+        await probe(runtime, bootstrap.url, "/api/inngest", 503, {
+          status: "unavailable",
+        });
+      stage = "canonical_identity";
+      const source = await canonical(runtime);
+      if (source.id !== runtime.bootstrap && source.id !== runtime.expected)
+        throw failure();
+      checkIdentity(source, runtime, String(source.id));
+      before.push(String(source.id));
+      if (source.id !== runtime.bootstrap) {
+        stage = "source_readiness_fetch";
+        const response = await ports.fetchApi(
+          `https://${runtime.name}.vercel.app/api/ready`,
+          {
+            headers: { Authorization: `Bearer ${env.HEALTHCHECK_TOKEN}` },
+            signal: AbortSignal.timeout(30_000),
+            redirect: "error",
+          },
+        );
+        if (!response.ok) {
+          stage = `source_readiness_http_${response.status}`;
+          throw failure();
+        }
+        const readiness = asRecord(await response.json());
+        stage = "source_readiness_status";
+        if (readiness.status !== "ready") throw failure();
+        stage = "source_readiness_schema";
+        if (readiness.schemaRevision !== sourceHead) throw failure();
+        stage = "source_readiness_floor";
+        if (readiness.minimumRuntimeSchemaRevision !== sourceFloor)
+          throw failure();
+        stage = "source_readiness_runtime_minimum";
+        if (readiness.runtimeMinimumSchemaRevision !== runtime.minimum)
+          throw failure();
+        stage = "source_readiness_runtime_maximum";
+        if (readiness.runtimeMaximumSchemaRevision !== sourceHead)
+          throw failure();
+        stage = "source_readiness_sending_release";
+        if (readiness.sendingReleaseEnabled !== (profile === "slack"))
+          throw failure();
+      }
+    } catch {
+      throw new Error(
+        `staging_maintenance_preparation_failed:${runtimeName}_${stage}`,
+      );
     }
   }
   for (const [index, runtime] of runtimes.entries()) {
