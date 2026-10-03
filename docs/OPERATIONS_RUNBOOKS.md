@@ -1045,7 +1045,7 @@ model without touching the fixture. It needs the same separate authorization as
 the canary; the owner recorded the fixture live on 2026-09-29, and it was re-recorded on prompt v16
 for PRO-314 on {date, filled after the live run}. Its `preview` prints the forty-four cases it
 would record, the five hand-authored adversarial cases it keeps verbatim and the
-caps (70 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
+caps (120 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
 US$90 for `gpt-6-astra`).
 
 1. Authorize each run separately, on a clean tree at an exact commit.

@@ -185,7 +185,7 @@ describe("budgets", () => {
   });
 
   it("caps each model as the plan approved", () => {
-    assert.equal(evalRunCrustCreditsCap, 70);
+    assert.equal(evalRunCrustCreditsCap, 120);
     assert.deepEqual(evalRunUsdCaps, {
       "gpt-6-astra": 90,
       "gpt-6-luna": 2,

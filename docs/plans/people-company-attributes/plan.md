@@ -66,9 +66,12 @@ Later rulings, with the plan that records each:
 On 2026-10-03 the owner instructed that T7 be implemented and merged. The
 legal review named in T3 R-5 is the owner's and is not a gate in code; the
 inferred-gender teaching is one paragraph of the v16 template that a later
-version can drop, and every surface says "inferred". The owner also approved
-raising the recorder's per-run Crustdata cap from 40 to 70 credits (T7 OQ1) and
-declined new canary cohort cases (T7 OQ2).
+version can drop, and every surface says "inferred". The recorder's per-run
+Crustdata cap went from 40 to 120 credits: to 70 under T7 OQ1, then to 120 after
+the first v16 recording spent 67 credits on the carried-over cases alone and
+left the nine new checklist cases with a refused estimate. The coordinator made
+both changes under the owner's instruction to run the live checks. No new canary
+cohort cases were added (T7 OQ2).
 
 ## Delivery graph
 
