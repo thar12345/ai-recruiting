@@ -132,6 +132,11 @@ const cardLinePatterns: readonly RegExp[] = [
 ];
 
 async function cardLines(page: Page): Promise<readonly string[]> {
+  // The card streams in after a reload; without this the text is read empty.
+  await page
+    .getByRole("heading", { name: sourcing.checklist.title })
+    .waitFor({ state: "visible", timeout: 15_000 })
+    .catch(() => undefined);
   const text = await page.locator("main").innerText();
   return cardLinePatterns
     .flatMap((pattern) => [...text.matchAll(pattern)])
@@ -317,10 +322,26 @@ async function readCaptions(page: Page): Promise<{
   const gender: string[] = [];
   const stage: string[] = [];
   let notKnown = 0;
-  for (const tabName of [/^Matches \(/u, /^Near misses \(/u]) {
+  // Each band is loaded by address, not by clicking its tab: a click swaps the
+  // rows in a transition, and reading straight after it finds the table empty
+  // or still showing the other band.
+  const bands = [
+    { band: "match", tabName: /^Matches \(/u },
+    { band: "near_miss", tabName: /^Near misses \(/u },
+  ] as const;
+  for (const { band, tabName } of bands) {
+    const address = new URL(page.url());
+    address.searchParams.set("resultsBand", band);
+    address.searchParams.set("resultsPageSize", "100");
+    await page.goto(address.toString());
     const tab = page.getByRole("tab", { name: tabName }).first();
-    if (!(await tab.isVisible().catch(() => false))) continue;
-    await tab.click();
+    await tab.waitFor({ state: "visible", timeout: 30_000 });
+    const listed = /\((\d+)\)/u.exec(await tab.innerText());
+    if (listed === null || Number.parseInt(listed[1]!, 10) === 0) continue;
+    // The header row plus at least one person.
+    await expect
+      .poll(async () => page.getByRole("row").count(), { timeout: 30_000 })
+      .toBeGreaterThan(1);
     const text = (await page.getByRole("row").allInnerTexts()).join("\n");
     age.push(
       ...[
@@ -360,12 +381,14 @@ async function readKeptRequirementStatuses(
               count(*)::text as count
        from app.sourcing_run_results as result_row
        join app.sourcing_runs as run_row on run_row.id = result_row.sourcing_run_id
+       join app.candidate_evaluations as evaluation
+         on evaluation.sourcing_run_result_id = result_row.id
        cross join lateral jsonb_array_elements(
-         result_row.checklist_evidence_json -> 'requirements'
+         evaluation.checklist_evidence_json -> 'requirements'
        ) as requirement
        where run_row.role_id = $1::uuid
          and result_row.eligibility <> 'filtered'
-         and result_row.checklist_evidence_json is not null
+         and evaluation.checklist_evidence_json is not null
        group by 1, 2
        order by 1, 2`,
       [roleId],
