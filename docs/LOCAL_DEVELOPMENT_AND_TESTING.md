@@ -178,7 +178,7 @@ It is never invoked by CI. S7 (PRO-306) reworked it: a live run now captures eac
 real tool round, keeps each case's `questions`, offers `estimate_checklist`,
 sends the same `schemaVersion` 5 as production, keeps the five
 `adversarial_hand_authored` cases verbatim, stops before a turn that could pass
-its 40-credit or per-model USD cap and writes the fixture only when every case
+its 70-credit or per-model USD cap and writes the fixture only when every case
 completed. The fixture's `source` labels and data-only `expect` blocks (output
 kind and tools) let the evaluation test assert live cases semantically; the
 recorder's `--model`, `--effort` and `--out` flags run other models into

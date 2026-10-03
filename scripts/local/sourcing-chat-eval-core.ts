@@ -147,8 +147,10 @@ export function scoreEvalCase(observation: EvalCaseObservation): EvalCaseScore {
 
 /** The caps a recording or comparison run is approved under (plan 2026-09-28):
  * 40 Crust credits for any one run, and a USD cap per model sized from the
- * dated prices at the adapter's own per-turn maxima. */
-export const evalRunCrustCreditsCap = 40;
+ * dated prices at the adapter's own per-turn maxima. The Crust cap is 70 since
+ * PRO-314 (owner-approved 2026-10-03): the fixture grew from 34 to 44 live
+ * cases, and at 40 the last cases could not afford their pool-size estimate. */
+export const evalRunCrustCreditsCap = 70;
 
 export const evalRunUsdCaps: Readonly<Record<PricedOpenAiModel, number>> =
   Object.freeze({

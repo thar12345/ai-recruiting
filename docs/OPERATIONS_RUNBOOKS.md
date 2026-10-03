@@ -1044,7 +1044,7 @@ turns, and with `--model`, `--effort` and `--out` runs the same cases on another
 model without touching the fixture. It needs the same separate authorization as
 the canary; the owner recorded the fixture live on 2026-09-29. Its `preview` prints the thirty-four cases it
 would record, the five hand-authored adversarial cases it keeps verbatim and the
-caps (40 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
+caps (70 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
 US$90 for `gpt-6-astra`).
 
 1. Authorize each run separately, on a clean tree at an exact commit.

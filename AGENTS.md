@@ -2004,7 +2004,7 @@ the five it keeps verbatim (the adversarial refusal cases and the
 pipe-named-company case, marked `source: "adversarial_hand_authored"`), and a
 live run needs the exact commit, refuses a dirty tree, captures each real tool
 round in the shape the test's fake ports replay, offers `estimate_checklist`,
-aborts before a turn that could pass its 40-credit or per-model USD cap, and
+aborts before a turn that could pass its 70-credit or per-model USD cap, and
 writes the fixture only when every case completed. The fixture's
 `recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
 `gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
