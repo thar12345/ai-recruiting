@@ -132,10 +132,16 @@ describe("schema compatibility", () => {
     // floor, then the inactive-owner read raises it again. The Role
     // scheduling command is the newest web door; the worker requires the
     // intro-send migration. Weekly approval counting is additive.
-    expect(MAX_SCHEMA_REVISION).toBe("20261002090000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261002080000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261002020000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261002070000");
+    //
+    // T1 (PRO-308, 20261003000000) widens the checklist evidence constraint to
+    // admit schema v4 and patches two judgement functions to accept it. A
+    // build that predates it cannot read a v4 row, so both floors and the
+    // checked head raise to it; 20261003010000 is the schema-only chat v15
+    // prompt migration and carries the head and both floors one step further.
+    expect(MAX_SCHEMA_REVISION).toBe("20261003010000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261003010000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261003010000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261003010000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
