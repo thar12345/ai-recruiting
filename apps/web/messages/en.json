@@ -835,7 +835,11 @@
             "asymmetric": "-{min, number}/+{max, number} mo",
             "minOnly": "-{min, number} mo",
             "maxOnly": "+{max, number} mo",
-            "points": "±{points, number} pts"
+            "points": "±{points, number} pts",
+            "yearsSymmetric": "±{years, number} yr",
+            "yearsAsymmetric": "-{min, number}/+{max, number} yr",
+            "yearsMinOnly": "-{min, number} yr",
+            "yearsMaxOnly": "+{max, number} yr"
           },
           "rule": {
             "groupNot": "not ({rule})",
@@ -856,6 +860,15 @@
             "yearsOfExperienceBoth": "{min, number}–{max, number} years of experience",
             "yearsOfExperienceMin": "at least {min, number} years of experience",
             "yearsOfExperienceMax": "at most {max, number} years of experience",
+            "estimatedAgeBoth": "{min, number}–{max, number} years old (estimated)",
+            "estimatedAgeMin": "at least {min, number} years old (estimated)",
+            "estimatedAgeMax": "at most {max, number} years old (estimated)",
+            "yearsSinceGraduationBoth": "{min, number}–{max, number} years since graduating",
+            "yearsSinceGraduationMin": "at least {min, number} years since graduating",
+            "yearsSinceGraduationMax": "at most {max, number} years since graduating",
+            "inferredGender": "inferred gender from the name: {value}",
+            "inferredGenderMale": "male",
+            "inferredGenderFemale": "female",
             "promotionCountBoth": "{min, number}–{max, number} promotions",
             "promotionCountMin": "at least {min, number} promotions",
             "promotionCountMax": "at most {max, number} promotions",

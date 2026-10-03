@@ -255,6 +255,87 @@ describe("SourcingChecklist", () => {
     });
   });
 
+  describe("age, graduation and gender requirements (PRO-308)", () => {
+    const stubView: SourcingWorkspaceView = Object.freeze({
+      ...view,
+      checklistRequirements: Object.freeze([
+        Object.freeze({
+          id: "years",
+          label: "Experienced",
+          origin: "agent" as const,
+          rule: Object.freeze({
+            kind: "years_of_experience" as const,
+            min: 5,
+            max: 10,
+          }),
+          allowanceMinMonths: 2,
+          allowanceMaxMonths: 2,
+          allowanceUnit: "years" as const,
+        }),
+        Object.freeze({
+          id: "age",
+          label: "Of an age",
+          origin: "agent" as const,
+          rule: Object.freeze({
+            kind: "estimated_age" as const,
+            min: 25,
+            max: 35,
+          }),
+          allowanceMinMonths: null,
+          allowanceMaxMonths: null,
+          allowanceUnit: "years" as const,
+        }),
+        Object.freeze({
+          id: "grad",
+          label: "Recent graduate",
+          origin: "agent" as const,
+          rule: Object.freeze({
+            kind: "years_since_graduation" as const,
+            min: null,
+            max: 8,
+          }),
+          allowanceMinMonths: null,
+          allowanceMaxMonths: null,
+          allowanceUnit: "years" as const,
+        }),
+        Object.freeze({
+          id: "gender",
+          label: "A woman",
+          origin: "agent" as const,
+          rule: Object.freeze({
+            kind: "inferred_gender" as const,
+            value: "female" as const,
+          }),
+          allowanceMinMonths: null,
+          allowanceMaxMonths: null,
+          allowanceUnit: "none" as const,
+        }),
+      ]),
+    });
+
+    it("renders a years allowance and a plain description for each new kind", () => {
+      renderWithIntl(<SourcingChecklist archived={false} view={stubView} />);
+      expect(screen.getByText(/years of experience.*±2 yr/u)).toBeInTheDocument();
+      expect(
+        screen.getByText("25–35 years old (estimated)"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("at most 8 years since graduating"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("inferred gender from the name: female"),
+      ).toBeInTheDocument();
+    });
+
+    it("offers no allowance editor on the gender requirement", () => {
+      renderWithIntl(<SourcingChecklist archived={false} view={stubView} />);
+      const row = screen.getByText("A woman").closest("li") as HTMLElement;
+      expect(
+        within(row).queryByRole("button", { name: /Save allowance/u }),
+      ).toBeNull();
+    });
+  });
+
   it("names each requirement's origin, but only for assumed/chosen", () => {
     renderWithIntl(<SourcingChecklist archived={false} view={view} />);
     expect(screen.getByText("Assumed")).toBeInTheDocument();
@@ -618,6 +699,9 @@ describe("SourcingChecklist", () => {
                 minTotalRaisedUsd: 0,
                 minHeadcountGrowthPctPerYear: 20,
                 measured: "while_there" as const,
+                fundingStages: null,
+                minHeadcount: null,
+                maxHeadcount: null,
               }),
               usedByCount: 1,
             }),
@@ -713,6 +797,7 @@ describe("SourcingChecklist", () => {
                 kind: "employer_definition" as const,
                 quantifier: "any" as const,
                 definitionId: "high-growth",
+                minMonths: null,
               }),
               allowanceMinMonths: 10,
               allowanceMaxMonths: null,
