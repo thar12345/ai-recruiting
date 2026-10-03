@@ -2715,7 +2715,21 @@ strict mode accepts (see the canary paragraph above), and prompt v14
 -- a checklist pool needs at least one recall-safe condition, and a request that
 implies none is asked about instead -- and a schema whose pool `filters` array
 and nullable `values`/`companyIds` arrays carry `minItems: 1`, because zod
-refuses an empty one. A rejected spec that claims `kind: "checklist"` is now
+refuses an empty one. T1 of the people-and-company-attributes work (PRO-308)
+then replaced v14 with prompt v15 (migration `20261003010000`): v14's template
+byte for byte and a schema that admits three new checklist predicate kinds
+(`estimated_age`, `years_since_graduation`, `inferred_gender`), an
+`employer_definition` `minMonths`, and `fundingStages`/`minHeadcount`/
+`maxHeadcount` on a `company_class` definition, all nullable and defaulting to
+null so stored specs still parse. Nothing evaluates them yet: the evaluator
+reads every one as unverified, a definition that sets a stage or headcount
+field leaves its requirement undecided rather than passing on the older
+fields, and stored checklist evidence moved to schema v4 (eight more nullable
+per-requirement keys; migration `20261003000000` admits it beside v1-v3, which
+the database repositories upgrade on read). `years_of_experience` now defaults
+to a 1-year-under/2-year-over allowance in the new `years` unit instead of the
+tenure months figures. The teaching prompt, the real evaluation, the UI and the
+docs are the later tickets of that project. A rejected spec that claims `kind: "checklist"` is now
 reported with the checklist schema's own issues rather than one `invalid_union`.
 `runSourcingChatTurn` also gives the tool-loop adapter a pure envelope validator
 (the same schema, grounding, safe-narrowing and compile checks it applies
