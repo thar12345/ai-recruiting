@@ -109,9 +109,11 @@ function chipLabel(t: Translate, chip: SourcingChipView): string {
 }
 
 /**
- * S4 (PRO-304). A derived `current_role_tenure_months` chip's own text,
- * computed from its stored month bounds and today's date rather than shown
- * as a raw month range: "Current role started after Sep 2021" (a `max`
+ * S4 (PRO-304), T5 (PRO-312). A derived chip's own text. A
+ * `years_of_experience` chip reads its stored ceiling and says people with no
+ * recorded figure are kept. A `current_role_tenure_months` chip is computed
+ * from its stored month bounds and today's date rather than shown as a raw
+ * month range: "Current role started after Sep 2021" (a `max`
  * bound narrows how long ago the role could have started -- a *larger*
  * `max` moves the "after" date earlier, admitting more of the pool, which is
  * exactly `deriveSafeNarrowing`'s own widening direction) and/or "...before
@@ -123,6 +125,9 @@ function describeSafeNarrowingChipText(
   format: Format,
   chip: SourcingChipView,
 ): string {
+  if (chip.field === "years_of_experience") {
+    return t("checklist.narrowing.experienceMax", { max: chip.max ?? 0 });
+  }
   const monthsAgo = (months: number): Date => {
     const date = new Date();
     date.setUTCDate(1);

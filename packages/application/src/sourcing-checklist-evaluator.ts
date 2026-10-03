@@ -32,7 +32,7 @@ import {
 } from "@provena/contracts";
 import {
   buildEmployerStints,
-  earlierDate,
+  careerSpanMonths,
   monthsBetween,
   readProfile,
   selectCurrentRoleEntry,
@@ -40,6 +40,11 @@ import {
   type SourcingProfileEmploymentEntry,
   type SourcingReadProfile,
 } from "./sourcing-profile-facts.ts";
+import {
+  calendarYearOf,
+  estimateAge,
+  graduationYear,
+} from "./sourcing-age-estimate.ts";
 import {
   employerDefinitionCloseness,
   type CompanyFactsView,
@@ -320,21 +325,25 @@ function evaluateCompanyTenureRule(
   };
 }
 
-function careerSpanMonths(
-  stints: readonly SourcingEmployerStint[],
-  asOf: PartialCalendarDate,
+/**
+ * A figure read from truncated employment history is a lower bound on the
+ * true figure: it can prove a floor is met or a ceiling is exceeded, and
+ * nothing else.
+ */
+function lowerBoundCloseness(
+  value: number,
+  bounds: Readonly<{ min: number | null; max: number | null }>,
+  allowance: SourcingChecklistAllowance,
+  lowerBoundOnly: boolean,
 ): number | null {
-  let earliest: PartialCalendarDate | null = null;
-  for (const stint of stints) {
-    if (stint.earliestStart === null) continue;
-    earliest =
-      earliest === null
-        ? stint.earliestStart
-        : earlierDate(earliest, stint.earliestStart);
+  if (bounds.max !== null && value > bounds.max) {
+    return numericCloseness(value, bounds.min, bounds.max, allowance);
   }
-  if (earliest === null) return null;
-  const span = monthsBetween(earliest, asOf);
-  return span === null ? null : Math.max(0, span);
+  if (!lowerBoundOnly) {
+    return numericCloseness(value, bounds.min, bounds.max, allowance);
+  }
+  if (bounds.min !== null && value < bounds.min) return null;
+  return bounds.max === null ? 1 : null;
 }
 
 function evaluateYearsOfExperienceRule(
@@ -349,6 +358,63 @@ function evaluateYearsOfExperienceRule(
   // unit of `sourcingChecklistAllowanceUnit`; default 1 below a floor, 2
   // above a ceiling).
   const years = spanMonths / 12;
+  // `=== true`, unlike the employer and promotion rules' `!== false`: a null
+  // (pre-v4 snapshot or unknown collection evidence) is not read as lost
+  // history here.
+  const closeness = lowerBoundCloseness(
+    years,
+    bounds,
+    context.allowance,
+    context.employmentTruncated === true,
+  );
+  return {
+    closeness,
+    evidence: {
+      ...emptyEvidenceDetail,
+      months: spanMonths,
+      truncated: closeness === null ? true : null,
+      years: Math.round(years * 10) / 10,
+    },
+  };
+}
+
+function evaluateEstimatedAgeRule(
+  context: RequirementEvaluationContext,
+  bounds: Readonly<{ min: number | null; max: number | null }>,
+): LeafOutcome {
+  const estimate = estimateAge(context.profile, context.asOf);
+  if (estimate === null) {
+    return { closeness: null, evidence: { ...emptyEvidenceDetail } };
+  }
+  // An unread older job would make a first-job estimate older.
+  const closeness = lowerBoundCloseness(
+    estimate.age,
+    bounds,
+    context.allowance,
+    estimate.basis === "first_job" && context.employmentTruncated === true,
+  );
+  return {
+    closeness,
+    evidence: {
+      ...emptyEvidenceDetail,
+      ageBasis: estimate.basis,
+      estimatedAge: estimate.age,
+      truncated: closeness === null ? true : null,
+    },
+  };
+}
+
+function evaluateYearsSinceGraduationRule(
+  context: RequirementEvaluationContext,
+  bounds: Readonly<{ min: number | null; max: number | null }>,
+): LeafOutcome {
+  const year = graduationYear(context.profile);
+  const asOfYear = calendarYearOf(context.asOf);
+  if (year === null || asOfYear === null) {
+    return { closeness: null, evidence: { ...emptyEvidenceDetail } };
+  }
+  // A still-enrolled student (current or future end year) is zero years out.
+  const years = Math.max(0, asOfYear - year);
   return {
     closeness: numericCloseness(
       years,
@@ -356,7 +422,7 @@ function evaluateYearsOfExperienceRule(
       bounds.max,
       context.allowance,
     ),
-    evidence: { ...emptyEvidenceDetail, months: spanMonths },
+    evidence: { ...emptyEvidenceDetail, graduationYear: year },
   };
 }
 
@@ -493,11 +559,13 @@ function evaluateRule(
     case "school":
       return evaluateSchoolRule(rule, context);
     case "estimated_age":
+      return evaluateEstimatedAgeRule(context, rule);
     case "years_since_graduation":
+      return evaluateYearsSinceGraduationRule(context, rule);
     case "inferred_gender":
-      // PRO-308 (T1): contracts only. These read as unverified until the
-      // tickets that compute them (age and graduation, then gender) replace
-      // this arm; the evidence carries every new key as null meanwhile.
+      // PRO-308 (T1): contracts only. Gender reads as unverified until the
+      // ticket that computes it replaces this arm; the evidence carries every
+      // new key as null meanwhile.
       return { closeness: null, evidence: { ...emptyEvidenceDetail } };
     case "judgement":
       // D15 (S6, PRO-305): the schema refuses a judgement predicate nested

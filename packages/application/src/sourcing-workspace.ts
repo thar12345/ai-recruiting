@@ -842,11 +842,13 @@ function pruneUnreferencedDefinitions(
   return remaining.length === definitions.length ? definitions : remaining;
 }
 
-/** S4 (PRO-304): every human-edit save path re-derives the checklist's one
- * safe `current_role_tenure_months` filter before saving, rather than
- * trusting whatever the edit itself left behind -- removing a tenure
- * requirement must remove its now-orphaned derived filter, and any other
- * edit must keep it in lockstep with the requirements that produced it. A
+/** S4 (PRO-304), T5 (PRO-312): every human-edit save path re-derives the
+ * checklist's safe `current_role_tenure_months` and `years_of_experience`
+ * filters before saving, rather than trusting whatever the edit itself left
+ * behind -- removing a tenure or age requirement must remove its now-orphaned
+ * derived filter, and any other edit (an allowance change moves the age
+ * ceiling) must keep them in lockstep with the requirements that produced
+ * them. A
  * legacy spec has no requirements to derive from and is returned unchanged. */
 function withFreshSafeNarrowing(spec: SourcingSearchSpec): SourcingSearchSpec {
   return isSourcingChecklistSpec(spec) ? deriveSafeNarrowing(spec) : spec;
@@ -938,7 +940,8 @@ export function removeSourcingSearchChip(
   const target = chips.find((chip) => chip.key === chipKey);
   if (target === undefined) return chipNotFound;
 
-  // S4 (PRO-304): a derived filter (`current_role_tenure_months`) is safe
+  // S4 (PRO-304), T5 (PRO-312): a derived filter
+  // (`current_role_tenure_months` or `years_of_experience`) is safe
   // narrowing `deriveSafeNarrowing` computed from the requirements, not a
   // Member's own choice -- it carries no remove control, and refuses here as
   // a backstop against a stale or hand-crafted chip key.
@@ -1316,12 +1319,11 @@ export async function removeSourcingStrategyFilter(
     });
   }
 
-  const parsedRemoval = sourcingSearchSpecSchema.safeParse(removed.spec);
-  if (!parsedRemoval.success) {
-    return Object.freeze({ error: workspaceInvalidSpec, ok: false });
-  }
+  // Derive before the one validation: removing the requirement a derived
+  // filter came from would otherwise fail the schema's check that a derived
+  // filter names an existing requirement, before the orphan could be dropped.
   const parsed = sourcingSearchSpecSchema.safeParse(
-    withFreshSafeNarrowing(parsedRemoval.data),
+    withFreshSafeNarrowing(removed.spec),
   );
   if (!parsed.success) {
     return Object.freeze({ error: workspaceInvalidSpec, ok: false });

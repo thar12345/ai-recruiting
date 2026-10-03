@@ -153,7 +153,6 @@ function only(rules: readonly Record<string, unknown>[], definitions = []) {
 
 describe("new predicate kinds read as unverified (PRO-308)", () => {
   it.each([
-    { kind: "estimated_age", min: 25, max: 35 },
     { kind: "years_since_graduation", min: null, max: 8 },
     { kind: "inferred_gender", value: "female" },
   ])("$kind alone is unverified with all-null v4 evidence", (rule) => {
@@ -275,7 +274,7 @@ describe("a spec with every new predicate parses, compiles and evaluates unverif
     });
     expect(
       result!.checklistEvidence.requirements.map((entry) => entry.status),
-    ).toEqual(["unverified", "unverified", "unverified", "unverified"]);
+    ).toEqual(["near", "unverified", "unverified", "unverified"]);
     expect(result!.checklistEvidence.schemaVersion).toBe(4);
   });
 });

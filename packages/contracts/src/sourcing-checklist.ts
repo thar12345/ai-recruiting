@@ -77,17 +77,25 @@ export const sourcingChecklistPoolFieldKeys = Object.freeze([
 ] as const satisfies readonly SourcingFieldKey[]);
 
 /**
- * S4 (PRO-304): the one derived-only pool key `deriveSafeNarrowing`
- * (`@provena/application`) may write. A widened bound on the person's
- * *current* role start date is the sole safe way code can narrow the
- * recall-safe pool from a tenure requirement -- it can only ever admit more
- * of the pool than the requirement alone would pass, never fewer, because
- * every bound is widened by the requirement's own allowance before it is
- * ever sent (see that module's own doc comment for the proof). No other
- * field may carry a `derived` filter.
+ * The derived-only pool keys `deriveSafeNarrowing` (`@provena/application`)
+ * may write, each one a loose, recall-safe bound computed from a checklist
+ * requirement and never authored by the model or a Member:
+ *
+ * - `current_role_tenure_months` (S4, PRO-304): a widened bound on the
+ *   person's *current* role start date, from a tenure requirement.
+ * - `years_of_experience` (T5, PRO-312): a ceiling on career length, from an
+ *   `estimated_age` maximum. It is a derived key only; the model-facing
+ *   schema's pool-field enum is `sourcingChecklistPoolFieldKeys`, which never
+ *   listed it.
+ *
+ * Every bound is widened before it is sent, so the filter can only admit more
+ * of the pool than the requirement alone would pass, never fewer (see that
+ * module's own doc comment for the proofs). No other field may carry a
+ * `derived` filter.
  */
 export const sourcingChecklistDerivedPoolFieldKeys = Object.freeze([
   "current_role_tenure_months",
+  "years_of_experience",
 ] as const satisfies readonly SourcingFieldKey[]);
 
 /** `member` is reserved for a human edit; the model-facing JSON schema below
@@ -119,8 +127,9 @@ const requirementIdSchema = z
 const maximumDerivedFromRequirementIds = 12;
 
 /**
- * S4 (PRO-304): what `deriveSafeNarrowing` stamps on the one filter it
- * writes, naming the requirement(s) whose bounds it merged. Never authored
+ * S4 (PRO-304): what `deriveSafeNarrowing` stamps on each filter it
+ * writes (at most one per derived key), naming the requirement(s) whose
+ * bounds it merged. Never authored
  * by the model -- `sourcingChecklistSpecJsonSchema`'s `checklistFilter` `$def`
  * has no `derived` property at all, so the Structured Outputs contract cannot
  * produce one; `runSourcingChatTurn` also strips any `derived` a model or a
@@ -678,7 +687,7 @@ export function sourcingChecklistAllowanceUnit(
  * 3 months of tolerance below a floor and 12 above a ceiling for the two
  * tenure predicates, 0 (exact) for `promotion_count`, 1 year below a floor and
  * 2 above a ceiling for `years_of_experience`, 2 years either way for
- * `estimated_age`, 1 year either way for `years_since_graduation`, and none
+ * `estimated_age` and `years_since_graduation`, and none
  * for a membership predicate. For a group rule this inspects the first
  * predicate reachable by descending into `not`/single-child groups, since the
  * acceptance examples never nest heterogeneous numeric predicates under one
@@ -725,8 +734,8 @@ export function sourcingChecklistDefaultAllowance(
       };
     case "years_since_graduation":
       return {
-        min: rule.min !== null ? 1 : null,
-        max: rule.max !== null ? 1 : null,
+        min: rule.min !== null ? 2 : null,
+        max: rule.max !== null ? 2 : null,
       };
   }
 }
