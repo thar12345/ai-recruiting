@@ -1613,7 +1613,7 @@ company's funding stage or size while the person worked there. "Young" with no
 number is asked about, with under 30 as the default. Replies say that age is
 estimated, that gender is inferred from first names, and that only an age
 ceiling narrows the search pool. The evaluation fixture was re-recorded live on
-v16 ({date, filled after the live run}); it now holds forty-four live cases,
+v16 (2026-10-03); it now holds forty-four live cases,
 and the recorder accepts `--cases` with `--out` to run named cases to a scratch
 file.
 

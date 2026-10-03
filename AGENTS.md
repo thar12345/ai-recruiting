@@ -2915,14 +2915,22 @@ an age ceiling narrows the pool ("at most N years of experience, or none recorde
 age is an estimate that can be off by two to four years, that gender is inferred from first
 names and not known for some people, and that stage and size are read while the person
 worked there, with today's headcount or "not known" where they cannot be. The evaluation
-fixture holds forty-nine cases, forty-four of them recorded live on v16 ({date, filled after
-the live run}, commit {sha, filled after the live run}); {N, filled after the live run} of
-the thirty-three carried-over cases pass their `expect`, against thirty-three of thirty-four
-on v14. The recorder accepts `--cases` with `--out` to run named cases to a scratch file, and
+fixture holds forty-nine cases, forty-four of them recorded live on v16 (2026-10-03, commit
+`f9c6f2747`); all thirty-three carried-over cases and all eleven new ones pass their
+`expect`, against thirty-three of thirty-four on v14. A first recording the same day passed
+forty-two of forty-four: one carried-over case drafted a checklist where it had asked a
+question, and asked again on three re-runs, so it was read as variance and the corpus was
+recorded a second time. The recorder accepts `--cases` with `--out` to run named cases to a scratch file, and
 its per-run Crustdata cap is 120 credits. `apps/web/e2e/sourcing-attributes.live.spec.ts`, run
 only through `playwright.live-sourcing.config.ts` against a locally running workflows app and
-Inngest Dev Server, drove the real worker on {date, filled after the live run}: {one sentence
-of measured results, filled after the live run}. No hosted environment has run v16. Rollback
+Inngest Dev Server, drove the real worker on 2026-10-03: nine sentences on one Role each
+produced the expected Checklist card text; "SDRs who have worked at Series C startups for the
+last 3 years and they should be female" scanned 700 of about 75,500 people to the 30-credit
+cap for 2 matches and 75 near misses, with gender decided for 76 of 77 kept people and the
+stage for 4 of 77 (the rest "Not known"); and "SDRs in New York who are under 25 and male"
+scanned 300 of 872 for 29 matches and 47 near misses at 9 credits, with an age estimate for 60
+of 76 kept people. Most company snapshots in those scans carried no last-round type, which is
+why the stage requirement was rarely decided. No hosted environment has run v16. Rollback
 is a forward migration (Operations runbook).
 
 Verify this boundary in the code and `README.md`; update this section and the
