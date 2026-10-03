@@ -43,10 +43,17 @@ import {
  * v13 is `minItems: 1` on the checklist pool `filters` array and on every
  * nullable array's array branch (canary attempt 3: an empty pool passed strict
  * mode and failed zod), and whose template is v13's plus one sentence.
+ *
+ * T1 (PRO-308) repoints this to prompt v15, a schema-only prompt whose
+ * template is v14's byte for byte and whose only schema change is the
+ * checklist branch's new predicate kinds and nullable keys (`minMonths`,
+ * `value`, and the definition's `fundingStages`/`minHeadcount`/`maxHeadcount`).
+ * The teaching template is v16's, so the template test below asserts identity
+ * with v14 rather than a sentence of difference.
  */
 
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261001020000_sourcing_chat_prompt_v14.sql",
+  "../../supabase/migrations/20261003010000_sourcing_chat_prompt_v15.sql",
   import.meta.url,
 );
 
@@ -58,12 +65,12 @@ async function readEmbeddedSchema(): Promise<unknown> {
     );
   assert.ok(
     match,
-    "prompt v14 migration must embed a $schema$-delimited schema",
+    "prompt v15 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v14's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v15's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -87,7 +94,7 @@ test("prompt v14's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v14's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v15's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -114,42 +121,41 @@ async function readMigration(name: string): Promise<string> {
   );
 }
 
-// S7 (PRO-306): v14's only schema change from v13 is `minItems: 1` inside the
-// checklist branch and its hoisted definitions -- assumptions, reply,
-// questions and the legacy branch stay byte-identical, so this compares
-// against v13.
-test("prompt v14's legacy branch and envelope shape are unchanged from v13", async () => {
-  const v13Match =
+// T1 (PRO-308): v15's only schema change from v14 is inside the checklist
+// branch and its hoisted definitions -- assumptions, reply, questions and the
+// legacy branch stay byte-identical, so this compares against v14.
+test("prompt v15's legacy branch and envelope shape are unchanged from v14", async () => {
+  const v14Match =
     /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(
-      await readMigration("20261001010000_sourcing_chat_prompt_v13.sql"),
+      await readMigration("20261001020000_sourcing_chat_prompt_v14.sql"),
     );
   assert.ok(
-    v13Match,
-    "prompt v13 migration must embed a $schema$-delimited schema",
+    v14Match,
+    "prompt v14 migration must embed a $schema$-delimited schema",
   );
-  const v13Schema = JSON.parse(v13Match[1]!) as EnvelopeSchema;
-  const v14Schema = (await readEmbeddedSchema()) as EnvelopeSchema;
+  const v14Schema = JSON.parse(v14Match[1]!) as EnvelopeSchema;
+  const v15Schema = (await readEmbeddedSchema()) as EnvelopeSchema;
 
   assert.deepEqual(
+    v15Schema.properties.assumptions,
     v14Schema.properties.assumptions,
-    v13Schema.properties.assumptions,
   );
-  assert.deepEqual(v14Schema.properties.reply, v13Schema.properties.reply);
+  assert.deepEqual(v15Schema.properties.reply, v14Schema.properties.reply);
   assert.deepEqual(
+    v15Schema.properties.questions,
     v14Schema.properties.questions,
-    v13Schema.properties.questions,
   );
   assert.deepEqual(
+    v15Schema.properties.spec.anyOf[0],
     v14Schema.properties.spec.anyOf[0],
-    v13Schema.properties.spec.anyOf[0],
   );
-  assert.deepEqual(v14Schema.properties.spec.anyOf[2], { type: "null" });
+  assert.deepEqual(v15Schema.properties.spec.anyOf[2], { type: "null" });
 });
 
 // Canary attempt 3 (2026-09-29): a checklist with an empty search pool passed
 // strict mode and failed zod. The stored schema holds the model to a non-empty
 // pool and to null rather than `[]` wherever a nullable array is used.
-test("prompt v14's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
+test("prompt v15's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
   const embedded = (await readEmbeddedSchema()) as EnvelopeSchema & {
     readonly $defs: unknown;
   };
@@ -193,27 +199,25 @@ test("prompt v14's checklist branch requires a non-empty pool and non-empty null
   assert.ok(nullableArrays >= 6, "the walk must reach the nullable arrays");
 });
 
-// v14's template is v13's plus one sentence about an empty pool.
-test("prompt v14's template is v13's plus the empty-pool sentence", async () => {
+// v15 is schema-only: its template is v14's byte for byte. T7 supplies the
+// teaching template as v16.
+test("prompt v15's template is identical to v14's", async () => {
   const templatePattern = /\$prompt\$(.*?)\$prompt\$;/s;
-  const v13 = templatePattern.exec(
-    await readMigration("20261001010000_sourcing_chat_prompt_v13.sql"),
-  );
   const v14 = templatePattern.exec(
     await readMigration("20261001020000_sourcing_chat_prompt_v14.sql"),
   );
-  assert.ok(v13 && v14);
-  const sentence =
-    " A checklist search pool must contain at least one recall-safe condition (a title family, a location or similar): when the request implies none, ask one clarifying question instead of returning an empty pool.";
-  assert.notEqual(v14[1], v13[1]);
-  assert.equal(v14[1]!.replace(sentence, ""), v13[1]);
+  const v15 = templatePattern.exec(
+    await readMigration("20261003010000_sourcing_chat_prompt_v15.sql"),
+  );
+  assert.ok(v14 && v15);
+  assert.equal(v15[1], v14[1]);
 });
 
 // 2026-09-29 live finding: OpenAI strict Structured Outputs rejects a nullable
 // array written as `type: ["array", "null"]` inside the recursive rule
 // definition (`400 invalid_json_schema`). The stored schema must never carry
 // that form anywhere in the checklist branch or its hoisted definitions.
-test("prompt v14's embedded schema writes no nullable array as a type array", async () => {
+test("prompt v15's embedded schema writes no nullable array as a type array", async () => {
   const embedded = await readEmbeddedSchema();
   const offenders: string[] = [];
   const walk = (node: unknown, path: string): void => {
