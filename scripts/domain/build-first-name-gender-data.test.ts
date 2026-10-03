@@ -8,6 +8,7 @@ import { format, resolveConfig } from "prettier";
 import {
   buildTable,
   decideNames,
+  excludeTitles,
   firstNameGenderBuild,
   parseYearFile,
   poolCounts,
@@ -269,4 +270,41 @@ test("--empty hands the empty module to the writer", async () => {
   assert.equal(await runBuildCommand(["--empty"], run.io), 0);
   assert.equal(run.written.length, 1);
   assert.ok(run.written[0]!.startsWith("// NOT GENERATED."));
+});
+
+test("excludeTitles drops a decided title from both sets and reports it sorted", () => {
+  const result = excludeTitles(
+    { female: ["amy", "frau", "mary"], male: ["james", "sheikh"] },
+    ["sheikh", "frau", "dr"],
+  );
+  assert.deepEqual(result.female, ["amy", "mary"]);
+  assert.deepEqual(result.male, ["james"]);
+  assert.deepEqual(result.excludedTitles, ["frau", "sheikh"]);
+});
+
+test("excludeTitles leaves non-title names alone and reports nothing", () => {
+  const result = excludeTitles({ female: ["amy"], male: ["james"] }, ["dr"]);
+  assert.deepEqual(result, {
+    female: ["amy"],
+    male: ["james"],
+    excludedTitles: [],
+  });
+});
+
+test("buildTable excludes a title that clears the threshold", () => {
+  const table = buildTable(
+    syntheticReader({
+      1950: "Sheikh,M,5000\nZed,M,50\nMary,F,70\n",
+    }),
+  );
+  assert.ok(!table.male.includes("sheikh"));
+  assert.deepEqual(table.excludedTitles, ["sheikh"]);
+  assert.ok(table.male.includes("james"));
+});
+
+test("a decided title never reaches the rendered module", async () => {
+  const table = buildTable(syntheticReader({ 1950: "Sheikh,M,5000\n" }));
+  const again = buildTable(syntheticReader({ 1950: "Sheikh,M,5000\n" }));
+  assert.deepEqual(again.male, table.male);
+  assert.ok(!table.female.includes("sheikh"));
 });

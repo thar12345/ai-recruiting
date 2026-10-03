@@ -7,6 +7,8 @@ import { gzipSync } from "node:zlib";
 
 import { format, resolveConfig } from "prettier";
 
+import { firstNameGenderTitles } from "../../packages/domain/src/first-name-gender.js";
+
 /**
  * Builds `packages/domain/src/first-name-gender-data.ts` from the U.S. Social
  * Security Administration national baby-name archive that the owner places by
@@ -124,10 +126,43 @@ export function decideNames(
   });
 }
 
+/** A decided name that is also a title ("sheikh") is dropped from both sets:
+ * the inference skips titles, and such a word is not a reliable given name.
+ * The dropped names are returned sorted so the build can report them. */
+export function excludeTitles(
+  decided: Readonly<{ female: readonly string[]; male: readonly string[] }>,
+  titles: readonly string[] = firstNameGenderTitles,
+): Readonly<{
+  female: readonly string[];
+  male: readonly string[];
+  excludedTitles: readonly string[];
+}> {
+  const titleSet = new Set(titles);
+  const excluded = new Set<string>();
+  const keep = (names: readonly string[]) =>
+    Object.freeze(
+      names.filter((name) => {
+        if (titleSet.has(name)) {
+          excluded.add(name);
+          return false;
+        }
+        return true;
+      }),
+    );
+  const female = keep(decided.female);
+  const male = keep(decided.male);
+  return Object.freeze({
+    female,
+    male,
+    excludedTitles: Object.freeze([...excluded].sort(compareCodeUnits)),
+  });
+}
+
 /** `readYear` returns one year file's bytes; throws if the file is missing. */
 export function buildTable(readYear: (year: number) => Uint8Array): Readonly<{
   female: readonly string[];
   male: readonly string[];
+  excludedTitles: readonly string[];
   inputSha256: string;
   pooled: ReadonlyMap<string, NameCounts>;
 }> {
@@ -155,8 +190,11 @@ export function buildTable(readYear: (year: number) => Uint8Array): Readonly<{
     hashLines.push(`${yearFileName(year)}:${sha256(bytes)}`);
   }
   const pooled = poolCounts(parsedYears);
-  const decided = decideNames(pooled, firstNameGenderBuild.minimumOccurrences);
+  const decided = excludeTitles(
+    decideNames(pooled, firstNameGenderBuild.minimumOccurrences),
+  );
   return Object.freeze({
+    excludedTitles: decided.excludedTitles,
     female: decided.female,
     male: decided.male,
     inputSha256: sha256(hashLines.join("\n")),
@@ -191,6 +229,8 @@ export async function renderDataModule(
 //   catalogued on data.gov under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
 // Method: counts pooled across the years above; a name is listed when it has at
 //   least ${String(firstNameGenderBuild.minimumOccurrences)} recorded births and at least 9 in 10 of them are one sex.
+//   A name that is also an entry of firstNameGenderTitles (for example "sheikh")
+//   is left out, because the inference skips titles.
 // Limits: US births only. Coverage of names from other countries is weak, and the
 //   recorded value is sex on a card application, not a person's gender.
 // Plain literals on purpose: a bundler can prove them side-effect free and drop
@@ -298,7 +338,7 @@ export async function runBuildCommand(
   });
   io.writeModule(text);
   const comparison = firstNameGenderBuild.comparisonFloors.map((floor) => {
-    const decided = decideNames(table.pooled, floor);
+    const decided = excludeTitles(decideNames(table.pooled, floor));
     return {
       floor,
       femaleNames: decided.female.length,
@@ -312,6 +352,7 @@ export async function runBuildCommand(
       inputSha256: table.inputSha256,
       femaleCount: table.female.length,
       maleCount: table.male.length,
+      excludedTitles: table.excludedTitles,
       bytes: Buffer.byteLength(text),
       gzipBytes: gzipSync(text).length,
       comparison,
