@@ -138,10 +138,16 @@ describe("schema compatibility", () => {
     // build that predates it cannot read a v4 row, so both floors and the
     // checked head raise to it; 20261003010000 is the schema-only chat v15
     // prompt migration and carries the head and both floors one step further.
-    expect(MAX_SCHEMA_REVISION).toBe("20261003010000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261003010000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261003010000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261003010000");
+    //
+    // T4 (PRO-311, 20261004000000) drops and recreates
+    // `private.load_company_facts` with four more output columns (headcount,
+    // last round type and date, and the dated funding rounds) that the worker
+    // and the zero-cost rescore read by name. An older worker would also write
+    // snapshots without those fields, so the head and every floor raise to it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261004000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261004000000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261004000000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261004000000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
