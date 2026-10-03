@@ -2765,6 +2765,33 @@ cases described above. Rollback is a forward migration re-activating judge v1 an
 v11 plus a code revert; rows still `awaiting_judgement` must be finalized
 first (see the Operations runbook).
 
+Estimated age, graduation recency and years of experience are code-checked
+now (T2, PRO-309), which supersedes the T1 sentence above for
+`estimated_age` and `years_since_graduation`; `inferred_gender` and the
+company stage and size fields are still unverified until their own tickets.
+`packages/application/src/sourcing-age-estimate.ts` is the one pure reading,
+with `asOf` injected: a person's first-degree school entry (a degree text
+that reads as a bachelor's, or, when none does, an entry with no degree text
+dated before every postgraduate entry) gives a birth year of start year
+minus 18, else end year minus 22; failing that a high-school entry's end
+year minus 18; failing that the earliest job's start year minus 22. A
+master's-only profile never uses the master's as the undergraduate anchor,
+and no estimate implies the person was under 16 at their earliest recorded
+job. `graduationYear` is that same first-degree entry's end year; a current
+or future year counts as zero years since graduation, and the default
+graduation allowance is now 2 years, because at whole-year precision 1 year
+never produced a Near-miss. No dated school or job leaves the requirement
+unverified, and an empty job history is never read as zero years.
+`years_of_experience` writes `years` beside `months`, and when
+`collectionEvidence.employmentTruncated` is true the read span is a lower
+bound: it can prove a floor met or a ceiling exceeded and is otherwise
+unverified. The evidence keys are `estimatedAge`, `ageBasis`,
+`graduationYear` and `years`. `careerSpanMonths` now lives in
+`sourcing-profile-facts.ts`, shared with the signal scorer, whose output is
+unchanged. No JSON-schema, prompt, migration or schema-floor change; nothing
+here reaches the AI judge or a provider. The fixed ages live in
+`sourcing-age-estimate-rules.ts`.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.

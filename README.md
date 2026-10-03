@@ -1567,6 +1567,17 @@ judge's sentence, and says how many survivors are still being checked. All
 checked tests use fakes; S7's owner-approved canary is the live measurement. See `AGENTS.md`'s
 own Sourcing section for the full detail.
 
+Estimated age, graduation recency and years of experience are checked in
+code (PRO-309). Age is estimated from the first degree (start year minus 18,
+else end year minus 22), else a high-school end year minus 18, else the
+first job's start year minus 22, and is never younger than 16 at the
+earliest recorded job; a master's-only profile does not use the master's as
+the undergraduate anchor. Graduation recency reads the same first-degree
+entry's end year, with a default tolerance of 2 years. A profile with no
+usable date is unverified, and years of experience read from truncated job
+history count only as a lower bound. Gender and company stage and size are
+still unverified until their tickets land.
+
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups
 could overshoot it. `private.claim_sourcing_run_page` returns the headroom the
