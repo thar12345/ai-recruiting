@@ -824,7 +824,8 @@
           "narrowing": {
             "after": "Current role started after {date}",
             "before": "Current role started before {date}",
-            "between": "Current role started after {after} and before {before}"
+            "between": "Current role started after {after} and before {before}",
+            "experienceMax": "Up to {max, number} years of experience, or none recorded"
           },
           "removeRequirement": "Remove requirement: {label}",
           "removingRequirement": "Removing {label}…",

@@ -6,7 +6,11 @@ import type {
   SourcingChecklistSpec,
 } from "@provena/contracts";
 
-import { deriveSafeNarrowing } from "../src/sourcing-safe-narrowing.ts";
+import { sourcingAgeEstimateRules } from "../src/sourcing-age-estimate-rules.ts";
+import {
+  deriveSafeNarrowing,
+  sourcingExperienceNarrowingMarginYears,
+} from "../src/sourcing-safe-narrowing.ts";
 import {
   buildEmployerStints,
   monthsBetween,
@@ -58,6 +62,25 @@ function derivedFilterOf(spec: SourcingChecklistSpec) {
   return spec.filters.find(
     (filter) => filter.field === "current_role_tenure_months",
   );
+}
+
+function experienceFilterOf(spec: SourcingChecklistSpec) {
+  return spec.filters.find((filter) => filter.field === "years_of_experience");
+}
+
+const floorYears = sourcingAgeEstimateRules.minimumAgeAtFirstJob;
+const marginYears = sourcingExperienceNarrowingMarginYears;
+
+function ageRequirement(
+  id: string,
+  max: number | null,
+  options: { allowanceMax?: number | null; min?: number | null } = {},
+): SourcingChecklistRequirement {
+  return requirement({
+    allowance: { min: null, max: options.allowanceMax ?? null },
+    id,
+    rule: { kind: "estimated_age", max, min: options.min ?? null },
+  });
 }
 
 describe("deriveSafeNarrowing -- role_tenure_months", () => {
@@ -386,5 +409,295 @@ describe("deriveSafeNarrowing -- safety under concurrent current positions", () 
     const profile = profileWithConcurrentCurrentPositions();
     const stints = buildEmployerStints(profile, asOf);
     expect(stints.some((stint) => stint.isCurrent)).toBe(true);
+  });
+});
+
+describe("deriveSafeNarrowing -- estimated_age (T5, PRO-312)", () => {
+  it("pins the age floor to 16 and the margin to 2", () => {
+    expect(floorYears).toBe(16);
+    expect(marginYears).toBe(2);
+  });
+
+  it("derives max - 16 + default allowance + 2 from a ceiling", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([ageRequirement("under-22", 21)]),
+    );
+    const filter = experienceFilterOf(derived);
+    expect(filter?.max).toBe(21 - floorYears + 2 + marginYears);
+    expect(filter?.max).toBe(9);
+    expect(filter?.min).toBeNull();
+    expect(filter?.mode).toBe("include");
+    expect(filter?.derived).toEqual({ fromRequirementIds: ["under-22"] });
+  });
+
+  it("ignores the minimum of a two-sided range", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([ageRequirement("range", 25, { min: 21 })]),
+    );
+    expect(experienceFilterOf(derived)?.max).toBe(13);
+    expect(experienceFilterOf(derived)?.min).toBeNull();
+  });
+
+  it("derives nothing from a minimum-only rule", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([ageRequirement("over-30", null, { min: 30 })]),
+    );
+    expect(experienceFilterOf(derived)).toBeUndefined();
+  });
+
+  it("uses an explicit zero allowance", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([ageRequirement("strict", 25, { allowanceMax: 0 })]),
+    );
+    expect(experienceFilterOf(derived)?.max).toBe(11);
+  });
+
+  it("clamps a negative ceiling to zero", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([ageRequirement("tiny", 12, { allowanceMax: 0 })]),
+    );
+    expect(experienceFilterOf(derived)?.max).toBe(0);
+  });
+
+  it("drops a ceiling above the field's 60-year bound", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([ageRequirement("old", 80)]),
+    );
+    expect(experienceFilterOf(derived)).toBeUndefined();
+  });
+
+  it("uses the group's resolved default allowance inside an `and` group", () => {
+    // The first child resolves the group's defaults, exactly as the
+    // evaluator does: role_tenure_months with a max gives allowance 12.
+    const rule: SourcingChecklistRule = {
+      kind: "group",
+      op: "and",
+      rules: [
+        { kind: "role_tenure_months", min: null, max: 24 },
+        { kind: "estimated_age", min: null, max: 25 },
+      ],
+    };
+    const derived = deriveSafeNarrowing(
+      checklistSpec([requirement({ id: "tenure-and-age", rule })]),
+    );
+    expect(experienceFilterOf(derived)?.max).toBe(
+      25 - floorYears + 12 + marginYears,
+    );
+  });
+
+  it.each(["or", "not"] as const)(
+    "derives nothing from an age rule inside `%s`",
+    (op) => {
+      const rule: SourcingChecklistRule = {
+        kind: "group",
+        op,
+        rules: [{ kind: "estimated_age", min: null, max: 25 }],
+      };
+      const derived = deriveSafeNarrowing(
+        checklistSpec([requirement({ id: "grouped-age", rule })]),
+      );
+      expect(experienceFilterOf(derived)).toBeUndefined();
+    },
+  );
+
+  it("takes the smallest of several ceilings and names both requirements", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([ageRequirement("a", 25), ageRequirement("b", 30)]),
+    );
+    const filter = experienceFilterOf(derived);
+    expect(filter?.max).toBe(13);
+    expect(filter?.derived).toEqual({ fromRequirementIds: ["a", "b"] });
+  });
+
+  it("names only the contributors that survive the bound", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([ageRequirement("a", 25), ageRequirement("b", 80)]),
+    );
+    const filter = experienceFilterOf(derived);
+    expect(filter?.max).toBe(13);
+    expect(filter?.derived).toEqual({ fromRequirementIds: ["a"] });
+  });
+
+  it("derives whatever fields the pool uses", () => {
+    const cityOnly = {
+      ...checklistSpec([ageRequirement("under-22", 21)]),
+      filters: [
+        {
+          companyIds: null,
+          field: "person_city" as const,
+          max: null,
+          min: null,
+          mode: "include" as const,
+          radiusKm: null,
+          values: ["Austin"],
+        },
+      ],
+    } as SourcingChecklistSpec;
+    expect(experienceFilterOf(deriveSafeNarrowing(cityOnly))?.max).toBe(9);
+
+    const excludeTitleOnly = {
+      ...cityOnly,
+      filters: [
+        { ...poolFilter(), mode: "exclude" as const },
+        ...cityOnly.filters,
+      ],
+    } as SourcingChecklistSpec;
+    expect(experienceFilterOf(deriveSafeNarrowing(excludeTitleOnly))?.max).toBe(
+      9,
+    );
+  });
+
+  it("writes both derived filters, tenure first", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([
+        requirement({
+          id: "role-tenure",
+          rule: { kind: "role_tenure_months", min: null, max: 48 },
+        }),
+        ageRequirement("under-26", 25),
+      ]),
+    );
+    expect(derived.filters.map((filter) => filter.field)).toEqual([
+      "current_title",
+      "current_role_tenure_months",
+      "years_of_experience",
+    ]);
+    expect(derivedFilterOf(derived)?.derived).toEqual({
+      fromRequirementIds: ["role-tenure"],
+    });
+    expect(experienceFilterOf(derived)?.derived).toEqual({
+      fromRequirementIds: ["under-26"],
+    });
+  });
+
+  it("leaves a tenure-only spec exactly as before the experience key existed", () => {
+    const derived = deriveSafeNarrowing(
+      checklistSpec([
+        requirement({
+          id: "role-tenure",
+          rule: { kind: "role_tenure_months", min: 12, max: 48 },
+        }),
+      ]),
+    );
+    expect(derived.filters).toHaveLength(2);
+    expect(derived.filters[1]).toEqual({
+      companyIds: null,
+      derived: { fromRequirementIds: ["role-tenure"] },
+      field: "current_role_tenure_months",
+      max: 60,
+      min: 9,
+      mode: "include",
+      radiusKm: null,
+      values: null,
+    });
+  });
+
+  it("is idempotent with both derived filters", () => {
+    const once = deriveSafeNarrowing(
+      checklistSpec([
+        requirement({
+          id: "role-tenure",
+          rule: { kind: "role_tenure_months", min: null, max: 48 },
+        }),
+        ageRequirement("under-26", 25),
+      ]),
+    );
+    expect(deriveSafeNarrowing(once)).toEqual(once);
+  });
+
+  it("drops a stale derived experience filter once the age requirement is gone", () => {
+    const withAge = deriveSafeNarrowing(
+      checklistSpec([ageRequirement("under-26", 25)]),
+    );
+    const without = deriveSafeNarrowing({ ...withAge, requirements: [] });
+    expect(experienceFilterOf(without)).toBeUndefined();
+    expect(without.filters).toHaveLength(1);
+  });
+
+  it("derives nothing from graduation, alone or beside an age minimum", () => {
+    const graduation = requirement({
+      id: "recent-grad",
+      rule: { kind: "years_since_graduation", min: null, max: 5 },
+    });
+    expect(
+      experienceFilterOf(deriveSafeNarrowing(checklistSpec([graduation]))),
+    ).toBeUndefined();
+    expect(
+      experienceFilterOf(
+        deriveSafeNarrowing(
+          checklistSpec([
+            graduation,
+            ageRequirement("over-30", null, { min: 30 }),
+          ]),
+        ),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("derives nothing from gender, an employer definition or an experience requirement", () => {
+    const spec = {
+      ...checklistSpec([
+        requirement({
+          id: "gender",
+          rule: { kind: "inferred_gender", value: "female" },
+        }),
+        requirement({
+          id: "defined",
+          rule: {
+            definitionId: "high-growth",
+            kind: "employer_definition",
+            minMonths: null,
+            quantifier: "any",
+          },
+        }),
+        requirement({
+          id: "experience",
+          rule: { kind: "years_of_experience", min: null, max: 5 },
+        }),
+      ]),
+    } as SourcingChecklistSpec;
+    expect(experienceFilterOf(deriveSafeNarrowing(spec))).toBeUndefined();
+  });
+});
+
+describe("deriveSafeNarrowing -- the age ceiling arithmetic", () => {
+  // Mirrors the evaluator's ceiling-side closeness: full credit up to the
+  // maximum, then a linear fall to zero across the allowance.
+  function ceilingCloseness(age: number, max: number, allowance: number) {
+    if (age <= max) return 1;
+    if (allowance === 0) return 0;
+    return 1 - (age - max) / allowance;
+  }
+
+  it("keeps every age that is not an outright failure inside the ceiling", () => {
+    let checked = 0;
+    for (let max = 16; max <= 70; max += 1) {
+      for (const allowance of [0, 1, 2, 3, 5, 12]) {
+        const derived = deriveSafeNarrowing(
+          checklistSpec([
+            ageRequirement("age", max, { allowanceMax: allowance }),
+          ]),
+        );
+        const ceiling = experienceFilterOf(derived)?.max;
+        if (ceiling === undefined || ceiling === null) continue;
+        for (let age = 16; age <= 110; age += 1) {
+          if (ceilingCloseness(age, max, allowance) <= 0) continue;
+          // The largest span the age invariant allows: S < A - 15.
+          const spanMonths = 12 * (age - 15) - 1;
+          expect(spanMonths / 12 + 1).toBeLessThanOrEqual(ceiling);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+  });
+
+  it("shows the ticket's own formula is one year short at a zero allowance", () => {
+    const max = 25;
+    const ticketCeiling = max - floorYears + 0;
+    // A decided age of 25 (not a failure) with a span just under 10 years.
+    const spanMonths = 12 * (25 - 15) - 1;
+    expect(spanMonths / 12).toBeGreaterThan(ticketCeiling - 1);
+    expect(spanMonths / 12 + 1).toBeGreaterThan(ticketCeiling);
   });
 });

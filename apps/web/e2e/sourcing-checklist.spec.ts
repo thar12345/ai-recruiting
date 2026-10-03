@@ -175,6 +175,60 @@ const originAndNarrowingSpec = Object.freeze({
   }),
 });
 
+/**
+ * T5 (PRO-312). An "under 26" age requirement and the
+ * `deriveSafeNarrowing`-shaped `years_of_experience` ceiling it derives
+ * (25 - 16 + the default 2-year allowance + 2 years of margin = 13).
+ */
+const ageCeilingSpec = Object.freeze({
+  kind: "checklist" as const,
+  schemaVersion: 1 as const,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      origin: "chosen" as const,
+      radiusKm: null,
+      values: Object.freeze(["Account Executive"]),
+    }),
+    Object.freeze({
+      companyIds: null,
+      derived: Object.freeze({
+        fromRequirementIds: Object.freeze(["under-26"]),
+      }),
+      field: "years_of_experience",
+      max: 13,
+      min: null,
+      mode: "include" as const,
+      radiusKm: null,
+      values: null,
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable" as const,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "under-26",
+      label: "Under 26",
+      rule: Object.freeze({
+        kind: "estimated_age" as const,
+        min: null,
+        max: 25,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
 const matchRow: SourcingRunResultFixtureRow = Object.freeze({
   currentCompanyName: "Ramp",
   currentTitle: "Account Executive",
@@ -587,6 +641,47 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(
       page.getByRole("button", { name: `Remove ${narrowingText}` }),
     ).toHaveCount(0);
+  });
+
+  test("shows the derived experience ceiling as Safe narrowing and drops it when the age requirement is removed (T5, PRO-312)", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      ageCeilingSpec,
+      "Current title includes Account Executive; years of experience at most 13",
+      "Requirements: under 26",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    const ceilingText = "Up to 13 years of experience, or none recorded";
+    await expect(page.getByText(ceilingText, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: `Remove ${ceilingText}` }),
+    ).toHaveCount(0);
+
+    // Removing the requirement the ceiling came from re-derives, so the
+    // orphaned ceiling goes with it instead of failing the save.
+    await page
+      .getByRole("button", { name: "Remove requirement: Under 26" })
+      .click();
+    await expect(
+      page.getByRole("alert").getByText(/Version 2 saved/u),
+    ).toBeVisible();
+    await expect(page.getByText(ceilingText, { exact: true })).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByText(ceilingText, { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText("Account Executive", { exact: true }),
+    ).toBeVisible();
   });
 });
 
