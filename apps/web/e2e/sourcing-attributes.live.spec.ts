@@ -32,9 +32,6 @@ const inngestUrl = "http://127.0.0.1:8288";
 const turnDeadlineMs = 240_000;
 const scanDeadlineMs = 12 * 60_000;
 
-const reportDirectory = path.join(process.cwd(), "test-results/live-sourcing");
-const reportPath = path.join(reportDirectory, "report.json");
-
 type TurnRecord = Readonly<{
   answeredBundles: number;
   cardLines: readonly string[];
@@ -71,9 +68,18 @@ const report: {
   roles: Record<string, RoleReport>;
 } = { companyFactRoundTypes: [], roles: {} };
 
+/** The report lands beside the other Playwright output, under the config's
+ * own directory: `test-results/live-sourcing/report.json`. */
 function writeReport(): void {
+  const reportDirectory = path.join(
+    test.info().config.rootDir,
+    "test-results/live-sourcing",
+  );
   mkdirSync(reportDirectory, { recursive: true });
-  writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(
+    path.join(reportDirectory, "report.json"),
+    `${JSON.stringify(report, null, 2)}\n`,
+  );
 }
 
 async function reachable(url: string, requireOk: boolean): Promise<boolean> {
