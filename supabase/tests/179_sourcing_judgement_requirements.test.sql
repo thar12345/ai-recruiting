@@ -469,8 +469,8 @@ select throws_ok(
     $sql$select * from private.settle_sourcing_judgement_batch(
       %L::uuid, 0, %L::uuid, %L::uuid,
       '[{"resultId":"%s","band":"hidden","checklistEvidenceJson":{"schemaVersion":5,"closeness":0,"judgement":{"state":"complete"},"requirements":[]},"score":null,"tier":null,"assessments":[]}]'::jsonb,
-      '{"expectedCount":1,"validCount":1,"missingCount":0,"invalidCount":0,"reasons":{}}'::jsonb,
-      null, false, 0, 0, 0)$sql$,
+      '{"expectedCount":5,"validCount":1,"missingCount":4,"invalidCount":0,"reasons":{"response_incomplete":4}}'::jsonb,
+      'provider_refused', false, 0, 0, 0)$sql$,
     :'eval_evaluation_job_id', :'batch_ai_run_id', :'batch_claim_token', :'eligible_id'
   ),
   '22023',

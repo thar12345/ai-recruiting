@@ -19,7 +19,7 @@ select ok(
 select ok(
   (
     select pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ARRAY[1, 2, 3, 4]%'
-      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%IN (3, 4)%'
+      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ANY (ARRAY[3, 4])%'
     from pg_catalog.pg_constraint as constraint_row
     where constraint_row.conrelid = 'app.candidate_evaluations'::regclass
       and constraint_row.conname = 'candidate_evaluations_kind_check'
