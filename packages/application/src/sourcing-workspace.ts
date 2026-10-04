@@ -1150,7 +1150,13 @@ function describeChecklistDefinition(
       `raised >= $${String(Math.round(predicate.minTotalRaisedUsd / 1_000_000))}M`,
     );
   }
-  if (predicate.fundingStages !== null) {
+  if (predicate.raisedWithinMonths !== null) {
+    parts.push(
+      predicate.fundingStages === null
+        ? `raised an equity round in the last ${String(predicate.raisedWithinMonths)} months`
+        : `raised a round at (${predicate.fundingStages.join(", ")}) in the last ${String(predicate.raisedWithinMonths)} months`,
+    );
+  } else if (predicate.fundingStages !== null) {
     parts.push(`funding stage in (${predicate.fundingStages.join(", ")})`);
   }
   if (predicate.minHeadcount !== null) {

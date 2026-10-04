@@ -1833,7 +1833,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
   });
 
   // PRO-316 (M1): the edit form posts no `raisedWithinMonths`, so a stored
-  // window must survive an edit and the stored audit text must not change.
+  // window must survive an edit.
   const windowedSpec = (() => {
     if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
     const definition = spec.definitions[0]!;
@@ -1910,9 +1910,39 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
     expect(savedSpec.definitions[0]!.predicate.raisedWithinMonths).toBe(12);
   });
 
-  it("leaves the stored audit text for a definition unchanged by the window", () => {
-    expect(renderSourcingStrategyText(windowedSpec)).toEqual(
-      renderSourcingStrategyText(spec),
+  it("names the raised-within condition in the stored audit text (PRO-317)", () => {
+    const text = renderSourcingStrategyText(windowedSpec);
+    const all = `${text.filtersDisplayText} ${text.criteriaDisplayText}`;
+    // The stage list moves into the milestone; it is no longer a held stage.
+    expect(all).toContain(
+      "raised a round at (seed, series_a) in the last 12 months",
+    );
+    expect(all).not.toContain("funding stage in");
+
+    if (!isSourcingChecklistSpec(windowedSpec))
+      throw new Error("expected a checklist");
+    const anyEquity = sourcingSearchSpecSchema.parse({
+      ...windowedSpec,
+      definitions: [
+        {
+          ...windowedSpec.definitions[0]!,
+          predicate: {
+            ...windowedSpec.definitions[0]!.predicate,
+            fundingStages: null,
+          },
+        },
+      ],
+    });
+    const anyText = renderSourcingStrategyText(anyEquity);
+    expect(
+      `${anyText.filtersDisplayText} ${anyText.criteriaDisplayText}`,
+    ).toContain("raised an equity round in the last 12 months");
+  });
+
+  it("keeps the held-stage text when the window is not set", () => {
+    const text = renderSourcingStrategyText(spec);
+    expect(`${text.filtersDisplayText} ${text.criteriaDisplayText}`).toContain(
+      "funding stage in (seed, series_a)",
     );
   });
 
