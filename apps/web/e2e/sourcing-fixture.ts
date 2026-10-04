@@ -10,6 +10,7 @@ import {
 import {
   isSourcingChecklistSpec,
   sourcingProfileV3Schema,
+  sourcingProfileV4Schema,
   sourcingSearchSpecSchema,
 } from "@provena/contracts";
 import type { RoleBrainCoverage, RoleBrainSection } from "@provena/domain";
@@ -928,7 +929,10 @@ export type SourcingRunResultFixtureRow = Readonly<{
   location?: string | null;
   photoUrl?: string | null;
   providerRank: number;
-  profileSchemaVersion?: 1 | 2 | 3;
+  /** 4 is v3's shape plus `collectionEvidence.employmentTruncated: false`:
+   * the evaluator reads a requirement no stint passes as Hidden only when it
+   * knows the employment history was not cut short. */
+  profileSchemaVersion?: 1 | 2 | 3 | 4;
   schools?: readonly Readonly<{
     degree?: string | null;
     degreeTruncated?: boolean;
@@ -967,7 +971,7 @@ function fixtureProfileJson(
     title: entry.title,
   }));
   const schools = (row.schools ?? []).map((school) => ({
-    ...(schemaVersion === 3
+    ...(schemaVersion >= 3
       ? {
           degree: school.degree ?? null,
           degreeTruncated: school.degreeTruncated ?? false,
@@ -993,7 +997,7 @@ function fixtureProfileJson(
     location: row.location ?? null,
     photoUrl: row.photoUrl ?? null,
     schools,
-    ...(schemaVersion === 3
+    ...(schemaVersion >= 3
       ? {
           collectionEvidence: {
             currentEmployment: {
@@ -1011,11 +1015,13 @@ function fixtureProfileJson(
               omittedByLimitCount: 0,
               receivedCount: schools.length,
             },
+            ...(schemaVersion === 4 ? { employmentTruncated: false } : {}),
           },
         }
       : {}),
   };
   if (schemaVersion === 3) sourcingProfileV3Schema.parse(profile);
+  if (schemaVersion === 4) sourcingProfileV4Schema.parse(profile);
   return profile;
 }
 
@@ -1552,9 +1558,15 @@ export async function finishSourcingScanRun(
  * Settles the newest rescore through the real worker-only doors. A rescore of a
  * judgement-bearing version stages its survivors for the AI pass, so the
  * database answers `evaluating` instead of `completed`; both are a settled
- * rescore, and the caller settles the evaluation next.
+ * rescore, and the caller settles the evaluation next. `companyFacts` stands
+ * in for the cache the real rescore reads through
+ * `CompanyFactsStorePort.loadCompanyFacts`; the fixture still makes no
+ * provider or company-facts call.
  */
-export async function settleSourcingRescore(roleId: string): Promise<
+export async function settleSourcingRescore(
+  roleId: string,
+  companyFacts?: ReadonlyMap<number, CompanyFactsView>,
+): Promise<
   Readonly<{
     hiddenCount: number;
     matchCount: number;
@@ -1631,7 +1643,10 @@ export async function settleSourcingRescore(roleId: string): Promise<
                     profileJson: row.profileJson as Record<string, unknown>,
                     providerRank: row.providerRank ?? 0,
                   })),
-                  { asOfDateUtc },
+                  {
+                    asOfDateUtc,
+                    ...(companyFacts === undefined ? {} : { companyFacts }),
+                  },
                 );
           const evaluatedChunkRows = toEvaluate.map((row, index) => {
             const score = evaluated[index];

@@ -1566,7 +1566,8 @@ function companyFacts(
     | "historyStatus"
     | "lastFundraiseOn"
     | "lastRoundType"
-  >,
+  > &
+    Partial<Pick<CompanyFactsView, "ipoOn">>,
 ): CompanyFactsView {
   return Object.freeze({
     acquisitionStatus: null,
@@ -2787,6 +2788,374 @@ test.describe("funding milestone definitions in dark mode (M3, PRO-318)", () => 
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-milestone-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+// The months a milestone fixture's round sits from the as-of date are day
+// offsets, not month arithmetic, so no case depends on how a month is clamped.
+// With a 12 month window the as-of date's window starts 365 or 366 days back
+// and its three-month grace band reaches 454 to 458 days back; with 18 months
+// the window starts 546 to 549 days back. Every offset below sits at least 34
+// days inside its region, so crossing UTC midnight changes nothing.
+const raisedRecentlyDays = 120;
+const raisedInBandDays = 400;
+const raisedLongAgoDays = 1_200;
+const wentPublicDays = 180;
+
+/** The ISO day `days` days before today's UTC date, which is the as-of date
+ * the fixture evaluates with and the pool date a same-day rescore inherits. */
+function daysBeforeAsOf(days: number): string {
+  const day = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - days);
+  return day.toISOString().slice(0, 10);
+}
+
+/** "Mar 2026", the app's own month and year in UTC. */
+function monthYearOf(isoDay: string): string {
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    timeZone: "UTC",
+    year: "numeric",
+  }).format(new Date(`${isoDay}T00:00:00Z`));
+}
+
+const milestoneRecentId = 990_101;
+const milestoneInBandId = 990_102;
+const milestoneLongAgoId = 990_103;
+const milestoneNoRecordId = 990_104;
+const milestoneWentPublicId = 990_105;
+const milestoneSeriesCLongAgoId = 990_106;
+
+function milestoneFacts(
+  providerCompanyId: number,
+  round: Readonly<{
+    ipoOn?: string | null;
+    lastFundraiseOn: string | null;
+    lastRoundType: string | null;
+  }>,
+): CompanyFactsView {
+  return companyFacts(providerCompanyId, {
+    fundingRounds: [],
+    headcountTotal: 300,
+    history: [],
+    historyStatus: "none",
+    ...round,
+  });
+}
+
+function milestoneCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
+  return new Map([
+    [
+      milestoneRecentId,
+      milestoneFacts(milestoneRecentId, {
+        lastFundraiseOn: daysBeforeAsOf(raisedRecentlyDays),
+        lastRoundType: "series_c",
+      }),
+    ],
+    [
+      milestoneInBandId,
+      milestoneFacts(milestoneInBandId, {
+        lastFundraiseOn: daysBeforeAsOf(raisedInBandDays),
+        lastRoundType: "series_c",
+      }),
+    ],
+    [
+      milestoneLongAgoId,
+      milestoneFacts(milestoneLongAgoId, {
+        lastFundraiseOn: daysBeforeAsOf(raisedLongAgoDays),
+        lastRoundType: "series_b",
+      }),
+    ],
+    [
+      milestoneNoRecordId,
+      milestoneFacts(milestoneNoRecordId, {
+        lastFundraiseOn: null,
+        lastRoundType: null,
+      }),
+    ],
+    [
+      milestoneWentPublicId,
+      milestoneFacts(milestoneWentPublicId, {
+        ipoOn: daysBeforeAsOf(wentPublicDays),
+        lastFundraiseOn: null,
+        lastRoundType: null,
+      }),
+    ],
+    [
+      milestoneSeriesCLongAgoId,
+      milestoneFacts(milestoneSeriesCLongAgoId, {
+        lastFundraiseOn: daysBeforeAsOf(raisedLongAgoDays),
+        lastRoundType: "series_c",
+      }),
+    ],
+  ]);
+}
+
+// One current stint each, on a profile schema v4 row: `employmentTruncated:
+// false` is what lets the evaluator band a stint that fails or nearly passes as
+// Hidden or a Near-miss; with that unknown (schema v3) it reads Not known.
+function milestoneRow(
+  fullName: string,
+  providerRank: number,
+  providerCompanyId: number,
+): SourcingRunResultFixtureRow {
+  return {
+    ...attributeRow(fullName, providerRank, {
+      employment: {
+        current: [
+          {
+            companyId: providerCompanyId,
+            employerName: `${fullName.split(" ")[0]} Co`,
+            title: "Account Executive",
+            startDate: monthsAgo(24),
+          },
+        ],
+      },
+    }),
+    profileSchemaVersion: 4,
+  };
+}
+
+const milestoneRows = Object.freeze([
+  milestoneRow("Pia Pass", 1, milestoneRecentId),
+  milestoneRow("Nia Near", 2, milestoneInBandId),
+  milestoneRow("Fay Fail", 3, milestoneLongAgoId),
+  milestoneRow("Una Unknown", 4, milestoneNoRecordId),
+]);
+const ipoRow = milestoneRow("Ian Ipo", 1, milestoneWentPublicId);
+const heldStageRows = Object.freeze([
+  milestoneRow("Pia Pass", 1, milestoneRecentId),
+  milestoneRow("Olga Old", 2, milestoneSeriesCLongAgoId),
+]);
+
+const milestoneSpec = milestoneRequirementSpec(
+  {
+    definitionId: "raised-series-c",
+    id: "raised-series-c-employer",
+    label: "Works at a company that raised Series C in the past year",
+  },
+  [
+    milestoneDefinition("raised-series-c", "Raised Series C recently", {
+      fundingStages: ["series_c"],
+      raisedWithinMonths: 12,
+    }),
+  ],
+);
+
+const ipoMilestoneSpec = milestoneRequirementSpec(
+  {
+    definitionId: "went-public",
+    id: "went-public-employer",
+    label: "Works at a company that went public recently",
+  },
+  [
+    milestoneDefinition("went-public", "Went public recently", {
+      fundingStages: ["ipo"],
+      raisedWithinMonths: 18,
+    }),
+  ],
+);
+
+const milestoneLabel =
+  "Works at a company that raised Series C in the past year";
+
+/** Seeds, approves, requests and settles a run of the real evaluator over the
+ * milestone fixture rows, then reloads. */
+async function settleMilestoneRun(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+  spec: unknown,
+  rows: readonly SourcingRunResultFixtureRow[],
+): Promise<void> {
+  await seedAndApprove(page, fixture, spec);
+  await requestRun(page);
+  await settleQueuedSourcingRun(fixture.roleId, rows, milestoneCompanyFacts());
+  await page.reload();
+}
+
+test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
+  test("bands people by when their employer raised and shows the round and its date", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, milestoneSpec, milestoneRows);
+
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: "Near misses (2)" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/1 matches · 2 near misses · 1 hidden/u),
+    ).toBeVisible();
+
+    const pia = page.getByRole("row").filter({ hasText: "Pia Pass" });
+    await expect(pia).toContainText(`${milestoneLabel} · Met`);
+    await expect(pia).toContainText(
+      `Raised Series C · ${monthYearOf(daysBeforeAsOf(raisedRecentlyDays))}`,
+    );
+
+    await page.getByRole("tab", { name: "Near misses (2)" }).click();
+    const nia = page.getByRole("row").filter({ hasText: "Nia Near" });
+    await expect(nia).toContainText(`${milestoneLabel} · Near`);
+    await expect(nia).toContainText(
+      `Raised Series C · ${monthYearOf(daysBeforeAsOf(raisedInBandDays))}`,
+    );
+    const una = page.getByRole("row").filter({ hasText: "Una Unknown" });
+    await expect(una).toContainText(`${milestoneLabel} · Not known`);
+    // Capital R: the requirement label itself says "raised" in lower case.
+    await expect(una).not.toContainText("Raised ");
+    await expect(una).not.toContainText("Last raised");
+
+    // A failing requirement bands the person Hidden, so no row anywhere shows
+    // a "Last raised" caption: that text is proven in the component tests.
+    await expect(page.getByText("Fay Fail")).toHaveCount(0);
+    await page.getByRole("tab", { name: "Matches (1)" }).click();
+    await expect(page.getByText("Fay Fail")).toHaveCount(0);
+    await expect(page.getByText(/Last raised/u)).toHaveCount(0);
+  });
+
+  test("an IPO window reads Went public and its date", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, ipoMilestoneSpec, [ipoRow]);
+
+    await expect(
+      page.getByText("went public in the last 18 months", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+    const ian = page.getByRole("row").filter({ hasText: "Ian Ipo" });
+    await expect(ian).toContainText(
+      `Went public · ${monthYearOf(daysBeforeAsOf(wentPublicDays))}`,
+    );
+    await expect(ian).not.toContainText("Raised ");
+  });
+
+  test("setting a window re-checks scanned people at zero cost and clearing it returns to the stage reading", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, stageThenWindowSpec, heldStageRows);
+
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    for (const name of ["Pia Pass", "Olga Old"]) {
+      await expect(
+        page.getByRole("row").filter({ hasText: name }),
+      ).toContainText("Series C today");
+    }
+
+    const editButton = page.getByRole("button", {
+      name: "Edit definition: Series C company",
+    });
+    const windowField = page.getByLabel(raisedWithinLabel, { exact: true });
+    const save = page.getByRole("button", {
+      exact: true,
+      name: sourcing.checklist.definitions.save,
+    });
+
+    await editButton.click();
+    await windowField.fill("12");
+    await save.click();
+    await expect(
+      page.getByText("Version 2 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const windowed = await settleSourcingRescore(
+      fixture.roleId,
+      milestoneCompanyFacts(),
+    );
+    expect(windowed.matchCount).toBe(1);
+    expect(windowed.hiddenCount).toBe(1);
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Re-checked 2 people: 1 still match, 0 near-misses · 0 credits",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("row").filter({ hasText: "Pia Pass" }),
+    ).toContainText("Raised Series C ·");
+
+    await editButton.click();
+    await windowField.fill("");
+    await save.click();
+    await expect(
+      page.getByText("Version 3 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const cleared = await settleSourcingRescore(
+      fixture.roleId,
+      milestoneCompanyFacts(),
+    );
+    expect(cleared.matchCount).toBe(2);
+    await page.reload();
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    for (const name of ["Pia Pass", "Olga Old"]) {
+      const row = page.getByRole("row").filter({ hasText: name });
+      await expect(row).toContainText("Series C today");
+      await expect(row).not.toContainText("Raised");
+    }
+  });
+});
+
+test.describe("funding milestone round chips at phone width (M3, PRO-318)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("renders round chips without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, milestoneSpec, milestoneRows);
+
+    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+    await page.getByRole("tab", { name: "Near misses (2)" }).click();
+    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-chips-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("funding milestone round chips in dark mode (M3, PRO-318)", () => {
+  test("renders round chips without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, milestoneSpec, milestoneRows);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+
+    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-chips-dark-axe-results-matches",
+      page,
+      testInfo,
+    });
+    await page.getByRole("tab", { name: "Near misses (2)" }).click();
+    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-chips-dark-axe-results-near",
       page,
       testInfo,
     });
