@@ -5,7 +5,7 @@ import { useActionState, useEffect, useMemo, useTransition } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { CircleAlertIcon, UsersIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -66,6 +66,7 @@ import { currentRoleText } from "./sourcing-current-role-text";
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
 // against the whole message tree, following `sourcing-controls.tsx`.
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
+type Format = ReturnType<typeof useFormatter>;
 
 const eligibilityKeys = {
   duplicate: "duplicate",
@@ -199,6 +200,19 @@ const genderKey = {
   male: "results.why.genderMale",
 } as const satisfies Record<"female" | "male", string>;
 
+const isoDayPattern = /^\d{4}-\d{2}-\d{2}$/u;
+
+/** PRO-318: "Mar 2026" from an evidence ISO day, in UTC like every date the
+ * app formats. Null for a value that is not a calendar day, so the caption is
+ * dropped rather than printed as "Invalid Date". */
+function roundMonthYear(format: Format, isoDay: string): string | null {
+  if (!isoDayPattern.test(isoDay)) return null;
+  const date = new Date(`${isoDay}T00:00:00Z`);
+  return Number.isNaN(date.getTime())
+    ? null
+    : format.dateTime(date, "monthYear");
+}
+
 /**
  * PRO-313. The figures a requirement was decided on, in a fixed order, read
  * from evidence keys only: a figure appears when its own key is set, a stage
@@ -206,15 +220,49 @@ const genderKey = {
  * that is null, and an estimate or inference is never shown without saying so
  * ("about", "at least", "Likely ... from first name"). Nothing is computed
  * here beyond comparing a graduation year with `currentYear`.
+ *
+ * PRO-318: a funding round (`companyRoundOn`) takes the stage slot. Its
+ * `companyStage` is the round's own stage, never a held stage, so it is not
+ * labelled "while there" or "today". A failing requirement carries the newest
+ * round on record ("Last raised ..."); the date is printed as given and never
+ * compared with the clock or the window.
  */
 function whyDetails(
   t: Translate,
+  format: Format,
   evidence: SourcingChecklistEvidenceDetail,
+  status: SourcingChecklistRequirementStatus,
   currentYear: number,
 ): string[] {
   const details: string[] = [];
   const measured = evidence.stageMeasured;
-  if (evidence.companyStage !== null) {
+  if (evidence.companyRoundOn !== null) {
+    const date = roundMonthYear(format, evidence.companyRoundOn);
+    const roundStage = evidence.companyStage;
+    if (date === null) {
+      // Nothing honest to say about a round whose date cannot be read.
+    } else if (roundStage === "ipo") {
+      details.push(t("results.why.wentPublic", { date }));
+    } else if (status === "fail") {
+      details.push(
+        roundStage === null
+          ? t("results.why.lastRaisedUntyped", { date })
+          : t("results.why.lastRaisedStage", {
+              date,
+              stage: t(`checklist.definitions.stages.${roundStage}`),
+            }),
+      );
+    } else {
+      details.push(
+        roundStage === null
+          ? t("results.why.raisedUntyped", { date })
+          : t("results.why.raisedStage", {
+              date,
+              stage: t(`checklist.definitions.stages.${roundStage}`),
+            }),
+      );
+    }
+  } else if (evidence.companyStage !== null) {
     const stage = t(`checklist.definitions.stages.${evidence.companyStage}`);
     details.push(
       measured === null ? stage : t(stageMeasuredKey[measured], { stage }),
@@ -283,6 +331,7 @@ function WhyChips({
   row: SourcingResultsRowView;
   t: Translate;
 }>) {
+  const format = useFormatter();
   // S6 (PRO-305): a survivor awaiting the AI judge carries no stored
   // evidence yet -- one "Scoring…" chip stands in for the whole row.
   if (row.checklistEvidence === null) {
@@ -335,7 +384,13 @@ function WhyChips({
                 label,
                 status,
               });
-        const details = whyDetails(t, item.evidence, currentYear);
+        const details = whyDetails(
+          t,
+          format,
+          item.evidence,
+          item.status,
+          currentYear,
+        );
         return (
           <li className="max-w-full space-y-0.5" key={item.id}>
             <Badge variant={whyBadgeVariant[item.status]}>{text}</Badge>

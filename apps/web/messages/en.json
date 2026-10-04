@@ -1222,7 +1222,12 @@
             "stageToday": "{stage} today",
             "headcount": "{count, number} people",
             "headcountWhileThere": "{count, number} people while there",
-            "headcountToday": "{count, number} people today"
+            "headcountToday": "{count, number} people today",
+            "raisedStage": "Raised {stage} · {date}",
+            "raisedUntyped": "Raised {date}",
+            "lastRaisedStage": "Last raised {stage} · {date}",
+            "lastRaisedUntyped": "Last raised {date}",
+            "wentPublic": "Went public · {date}"
           },
           "match": {
             "score": "{score}",
