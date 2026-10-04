@@ -156,8 +156,8 @@ const maximumWebSearchCallStatuses = 20;
 /** Every hosted `web_search_call` item a turn's responses carried, in wire
  * order, as `<exchange index>:<action type>:<status>`. `webSearchesOf` keeps
  * only completed searches, which is what the fixture holds; this keeps what
- * the adapter's own completed-or-fail check reads, so a turn refused as
- * `web_search_call_incomplete` shows which call did not complete. Closed
+ * the adapter's own completed-only check reads, so a run file shows a
+ * search the provider did not finish, whether the turn failed or went on. Closed
  * tokens only: anything that is not lowercase snake_case reads `unknown`. */
 export function webSearchCallStatuses(
   exchanges: readonly SourcingChatWireExchange[],

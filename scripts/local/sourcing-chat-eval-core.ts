@@ -256,7 +256,8 @@ export interface EvalRunCaseResult {
   readonly failureIssues?: readonly SourcingCanaryFailureIssue[];
   readonly failureReason?: string | null;
   readonly ungroundedCompanyIdCount?: number | null;
-  /** Present only on a failed turn: each hosted search item as
+  /** Present on a failed turn, and on a completed turn in which a hosted search
+   * did not complete: each hosted search item as
    * `<exchange>:<action type>:<status>`. Never written to the fixture. */
   readonly webSearchCallStatuses?: readonly string[];
   readonly errorCategory: string | null;

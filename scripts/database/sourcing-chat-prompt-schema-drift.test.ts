@@ -64,10 +64,14 @@ import {
  * M4 (PRO-319) repoints this to prompt v18, the teaching template for
  * `raisedWithinMonths`: its schema is v17's byte for byte, and its template
  * differs from v17's (which is v16's) in four paragraphs and adds none.
+ *
+ * M7 (PRO-322) repoints this to prompt v19: its schema is v18's byte for
+ * byte, and its template differs from v18's in one paragraph, the `web_search`
+ * one, and adds none.
  */
 
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261005030000_sourcing_chat_prompt_v18.sql",
+  "../../supabase/migrations/20261007000000_sourcing_chat_prompt_v19.sql",
   import.meta.url,
 );
 
@@ -79,12 +83,12 @@ async function readEmbeddedSchema(): Promise<unknown> {
     );
   assert.ok(
     match,
-    "prompt v18 migration must embed a $schema$-delimited schema",
+    "prompt v19 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v18's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v19's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -108,7 +112,7 @@ test("prompt v18's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v18's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v19's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -138,7 +142,7 @@ async function readMigration(name: string): Promise<string> {
 // Canary attempt 3 (2026-09-29): a checklist with an empty search pool passed
 // strict mode and failed zod. The stored schema holds the model to a non-empty
 // pool and to null rather than `[]` wherever a nullable array is used.
-test("prompt v18's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
+test("prompt v19's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
   const embedded = (await readEmbeddedSchema()) as EnvelopeSchema & {
     readonly $defs: unknown;
   };
@@ -192,58 +196,73 @@ async function readParagraphs(name: string): Promise<readonly string[]> {
   return match[1]!.split("\n\n");
 }
 
-const v17File = "20261005020000_sourcing_chat_prompt_v17.sql";
 const v18File = "20261005030000_sourcing_chat_prompt_v18.sql";
+const v19File = "20261007000000_sourcing_chat_prompt_v19.sql";
 
-// M4 (PRO-319): v18 changes the template only, so its embedded schema is v17's
+// M7 (PRO-322): v19 changes the template only, so its embedded schema is v18's
 // string, byte for byte.
-test("prompt v18's embedded schema is v17's, byte for byte", async () => {
-  const v17 = schemaPattern.exec(await readMigration(v17File));
+test("prompt v19's embedded schema is v18's, byte for byte", async () => {
   const v18 = schemaPattern.exec(await readMigration(v18File));
-  assert.ok(v17 && v18);
-  assert.equal(v18[1], v17[1]);
+  const v19 = schemaPattern.exec(await readMigration(v19File));
+  assert.ok(v18 && v19);
+  assert.equal(v19[1], v18[1]);
 });
 
-test("prompt v18's template has v17's paragraph count", async () => {
-  const v17 = await readParagraphs(v17File);
+test("prompt v19's template has v18's paragraph count", async () => {
   const v18 = await readParagraphs(v18File);
-  assert.equal(v17.length, 20);
+  const v19 = await readParagraphs(v19File);
   assert.equal(v18.length, 20);
+  assert.equal(v19.length, 20);
 });
 
-// The definitions, the find_companies example list, the routing list and the
-// reply rule change in place; every other paragraph is byte-identical.
-const changedV17Paragraphs = [6, 12, 14, 17];
+// The web_search paragraph changes in place; every other paragraph is
+// byte-identical.
+const changedV18Paragraphs = [13];
 
-test("prompt v18 changes exactly four v17 paragraphs, in place", async () => {
-  const v17 = await readParagraphs(v17File);
+test("prompt v19 changes exactly one v18 paragraph, in place", async () => {
   const v18 = await readParagraphs(v18File);
-  v17.forEach((paragraph, index) => {
-    const unchanged = v18[index] === paragraph;
+  const v19 = await readParagraphs(v19File);
+  v18.forEach((paragraph, index) => {
+    const unchanged = v19[index] === paragraph;
     assert.equal(
       unchanged,
-      !changedV17Paragraphs.includes(index),
-      `paragraph ${index} ${unchanged ? "is unchanged" : "changed"} in v18`,
+      !changedV18Paragraphs.includes(index),
+      `paragraph ${index} ${unchanged ? "is unchanged" : "changed"} in v19`,
     );
   });
 });
 
 const genderPattern = /gender|\bmale\b|female/iu;
 
-test("prompt v18 keeps inferred gender in exactly one removable paragraph", async () => {
-  const v18 = await readParagraphs(v18File);
-  const matching = v18
+test("prompt v19 keeps inferred gender in exactly one removable paragraph", async () => {
+  const v19 = await readParagraphs(v19File);
+  const matching = v19
     .map((paragraph, index) => ({ index, paragraph }))
     .filter(({ paragraph }) => genderPattern.test(paragraph));
   assert.equal(matching.length, 1);
   assert.equal(matching[0]!.index, 5);
   assert.ok(matching[0]!.paragraph.startsWith("Inferred gender."));
-  const without = v18.filter((_, index) => index !== 5).join("\n\n");
+  const without = v19.filter((_, index) => index !== 5).join("\n\n");
   assert.equal(genderPattern.test(without), false);
 });
 
-test("prompt v18 teaches a round in a stated time and keeps what v16 taught", async () => {
-  const template = (await readParagraphs(v18File)).join("\n\n");
+test("prompt v19 keeps web search for public facts and off the message's own wording", async () => {
+  const paragraphs = await readParagraphs(v19File);
+  const search = paragraphs[13]!;
+  for (const required of [
+    "When a `web_search` tool is offered",
+    "an accelerator batch or cohort",
+    "a funding round or a layoff reported in the news",
+    "Never search the web to decode the message itself",
+    "never for what a word in the message means",
+    "You may search at most twice in one turn.",
+  ]) {
+    assert.ok(
+      search.includes(required),
+      `v19's search paragraph needs ${required}`,
+    );
+  }
+  const template = paragraphs.join("\n\n");
   for (const required of [
     "raisedWithinMonths",
     '["ipo"]',
@@ -260,9 +279,12 @@ test("prompt v18 teaches a round in a stated time and keeps what v16 taught", as
     '"Under 30"',
     "or none recorded",
   ]) {
-    assert.ok(template.includes(required), `v18 must contain ${required}`);
+    assert.ok(template.includes(required), `v19 must contain ${required}`);
   }
+  // The corpus sentence's own misspelling is never the template's example, so
+  // the corpus case tests the rule and not recall of the example.
   for (const forbidden of [
+    "serias",
     '"recently funded", "top fintechs"',
     "the last three are null",
     "company headcount, current_company_tenure_years",
@@ -270,7 +292,7 @@ test("prompt v18 teaches a round in a stated time and keeps what v16 taught", as
   ]) {
     assert.ok(
       !template.includes(forbidden),
-      `v18 must not contain ${forbidden}`,
+      `v19 must not contain ${forbidden}`,
     );
   }
 });
@@ -279,7 +301,7 @@ test("prompt v18 teaches a round in a stated time and keeps what v16 taught", as
 // array written as `type: ["array", "null"]` inside the recursive rule
 // definition (`400 invalid_json_schema`). The stored schema must never carry
 // that form anywhere in the checklist branch or its hoisted definitions.
-test("prompt v18's embedded schema writes no nullable array as a type array", async () => {
+test("prompt v19's embedded schema writes no nullable array as a type array", async () => {
   const embedded = await readEmbeddedSchema();
   const offenders: string[] = [];
   const walk = (node: unknown, path: string): void => {

@@ -1043,9 +1043,9 @@ any later owner-approved run is made.
 turns, and with `--model`, `--effort` and `--out` runs the same cases on another
 model without touching the fixture. It needs the same separate authorization as
 the canary; the owner recorded the fixture live on 2026-09-29, and it was re-recorded on prompt v16
-for PRO-314 on 2026-10-03. A v18 recording for PRO-319 was started on 2026-10-04 and stopped on a
-provider failure before writing the fixture. Two more attempts for PRO-321 the same day stopped at
-`yc_batch_resolved` on an invalid answer; the recording is still owed. Its `preview` prints the
+for PRO-314 on 2026-10-03. Four v18 recordings on 2026-10-04 were not committed (three stopped; the fourth
+held an answer its assertion forbids). The fixture was recorded on v19 for PRO-322 on 2026-10-04,
+spending 163.7 of the 200 credits. Its `preview` prints the
 fifty-one cases it would record, the five hand-authored adversarial cases it keeps verbatim and the
 caps (200 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
 US$90 for `gpt-6-astra`).
@@ -1066,7 +1066,8 @@ US$90 for `gpt-6-astra`).
    with nothing written to the fixture. A stopped run cannot be resumed: its scratch
    file keeps the answers it captured and each failed turn's closed error code, closed failure reason, issue paths and
    codes (at most ten), ungrounded-company-id count and the status of each hosted
-   search call, with no message text or ids, and the
+   search call, with no message text or ids, and the same statuses for a completed
+   turn in which a hosted search did not finish, and the
    next recording starts from the first case on a fresh ledger. A recorder run
    needs a tree with no tracked change, so set a recorded fixture aside before
    running named cases. The Crust key is read from the
@@ -1144,6 +1145,15 @@ tab still shows and edits it. Only the agent stops being taught to draft it; the
 still lets it set the key, so an untaught answer can. Checklist versions already saved
 keep their definitions. The evaluation fixture then needs re-recording. Never edit an
 applied migration.
+
+Prompt v19 (PRO-322) changes one paragraph of v18's template, the `web_search` one, and keeps
+its schema. A retired prompt row cannot be re-activated, so to withdraw it ship a forward
+migration that retires v19 and activates a new version carrying v18's template and schema byte
+for byte, moving the head, floors, the staging bridge's target and the pgTAP pins as every
+prompt migration does. The agent may then search the web for a misspelling again; nothing else
+changes. The evaluation fixture then needs re-recording. The change that lets a turn go on past
+an unfinished web search is code, not this prompt: reverting that commit brings back the
+terminal `sourcing_chat_output_invalid` failure and is not part of a prompt rollback.
 
 ### Live attribute check
 

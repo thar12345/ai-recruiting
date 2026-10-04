@@ -124,15 +124,14 @@ export type SourcingChatTurnFailureCode = Exclude<
  * failure, one per adapter/application call site, so an operator can tell
  * which rule the model or the tool loop violated without ever seeing model
  * output. `envelope_json_invalid` and `envelope_schema_invalid` are the
- * OpenAI adapter's own envelope checks; `web_search_call_incomplete` and
- * `forced_final_returned_function_call` are its tool-loop protocol checks;
+ * OpenAI adapter's own envelope checks; `forced_final_returned_function_call`
+ * is its tool-loop protocol check;
  * the `spec_*` reasons are `runSourcingChatTurn`'s own grounding, schema and
  * compile checks below.
  */
 export const sourcingChatTurnFailureReasons = [
   "envelope_json_invalid",
   "envelope_schema_invalid",
-  "web_search_call_incomplete",
   "forced_final_returned_function_call",
   "spec_schema_invalid",
   "spec_company_ungrounded",

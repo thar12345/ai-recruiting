@@ -494,8 +494,9 @@ sends), widens `include` to add `web_search_call.action.sources`, and sets
 `max_tool_calls` bounds only built-in tool calls, never function calls, so a
 round offering no search sends a body byte-identical to F11's own. A
 built-in call never reaches the executor's `executeRound`: the adapter
-collects each response's `web_search_call` items itself (requiring
-`status: "completed"`, else `sourcing_chat_output_invalid`), reads
+collects each response's `web_search_call` items itself (counting
+only those with `status: "completed"`; a search the provider did not finish, one attempted past
+`max_tool_calls` or one that failed, is ignored and replayed as it came, PRO-322), reads
 `action.sources[].url` only for `action.type === "search"` calls
 (`open_page`/`find` contribute none, mirroring `openai-company-brain.ts`'s
 own `consultedSources` rule), and hands them to

@@ -280,6 +280,8 @@ const resolvePort: SourcingResolvePort = {
   suggestValues: async () => ({ outcome: "answered" as const, results: [] }),
 };
 
+type Behaviour = "fail" | "invalid" | "ok" | "refuse" | "unfinished_search";
+
 interface Seen {
   readonly efforts: (string | null)[];
   readonly messages: string[];
@@ -289,8 +291,7 @@ interface Seen {
 
 function providers(
   seen: Seen,
-  behaviour: (message: string) => "fail" | "invalid" | "ok" | "refuse" = () =>
-    "ok",
+  behaviour: (message: string) => Behaviour = () => "ok",
 ): SourcingCanaryProviders {
   const agent = (
     onWire: ((exchange: SourcingChatWireExchange) => void) | undefined,
@@ -356,6 +357,17 @@ function providers(
             reply: "live reply",
             spec: rampSpec,
           };
+      // A hosted search the provider ignored: the response is otherwise whole.
+      const unfinishedSearch =
+        behaved === "unfinished_search"
+          ? [
+              {
+                action: { type: "search" },
+                status: "searching",
+                type: "web_search_call",
+              },
+            ]
+          : [];
       const userItem = { content: "user message", role: "user" };
       const exchanges: SourcingChatWireExchange[] = [];
       if (!asksQuestions && request.tools !== null) {
@@ -384,13 +396,19 @@ function providers(
                 })),
               ],
             },
-            response: { output: [], output_text: JSON.stringify(envelope) },
+            response: {
+              output: unfinishedSearch,
+              output_text: JSON.stringify(envelope),
+            },
           },
         );
       } else {
         exchanges.push({
           request: { input: [userItem] },
-          response: { output: [], output_text: JSON.stringify(envelope) },
+          response: {
+            output: unfinishedSearch,
+            output_text: JSON.stringify(envelope),
+          },
         });
       }
       for (const exchange of exchanges) onWire?.(exchange);
@@ -440,7 +458,7 @@ interface Harness {
 
 function harness(
   overrides: Partial<RecorderDependencies> = {},
-  behaviour?: (message: string) => "fail" | "invalid" | "ok" | "refuse",
+  behaviour?: (message: string) => Behaviour,
   fixture: Fixture = baseFixture(),
 ): Harness {
   const seen: Seen = {
@@ -673,6 +691,39 @@ describe("recordLive: recording the fixture", () => {
       [["asks_questions", "timeout", "provider_timeout"]],
     );
     assert.ok(parsed.results.every((entry) => entry.errorCategory === null));
+  });
+
+  it("keeps the statuses of a completed turn whose hosted search did not finish", async () => {
+    const lines: string[] = [];
+    const rig = harness({ log: (line) => lines.push(line) }, (message) =>
+      message.includes("resolve_ramp") ? "unfinished_search" : "ok",
+    );
+    const outcome = await recordLive(record, rig.dependencies);
+    assert.equal(outcome.outcome, "completed");
+    assert.equal(rig.fixtureWrites.length, 1);
+    assert.doesNotMatch(
+      JSON.stringify(rig.fixtureWrites[0]),
+      /webSearchCallStatuses/u,
+    );
+    const contents = [...rig.scratch.values()].at(-1)!;
+    const parsed = JSON.parse(contents) as {
+      results: { caseId: string; webSearchCallStatuses?: string[] }[];
+    };
+    const [unfinished, other] = parsed.results;
+    assert.equal(unfinished?.caseId, "resolve_ramp");
+    assert.match(
+      unfinished?.webSearchCallStatuses?.at(-1) ?? "",
+      /:search:searching$/u,
+    );
+    assert.equal(other?.webSearchCallStatuses, undefined);
+    const noted = lines.filter((entry) =>
+      entry.startsWith("Hosted search not completed"),
+    );
+    assert.equal(noted.length, 1);
+    assert.match(
+      noted[0]!,
+      /^Hosted search not completed in resolve_ramp; the turn went on: webSearchCalls=.*:search:searching$/u,
+    );
   });
 
   it("keeps the closed failure detail of a failed turn, bounded and content-free, and prints one line", async () => {

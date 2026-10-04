@@ -1012,10 +1012,10 @@ describe("round trip over the fixture's recorded rounds", () => {
         (testCase.recordedToolRounds ?? []).map((round) => round.tool),
       ),
     );
-    // `preview_people` and `find_companies` are unit-tested above. The v16
-    // recording's model chose `estimate_checklist` for every sample and used
-    // `find_companies` only in a turn that also estimated; an estimate is not
-    // round-trippable here because its answer is measured, not canned.
+    // `preview_people` and `find_companies` are unit-tested above. The v19
+    // recording's model chose `estimate_checklist` for every sample and never
+    // called `find_companies`; an estimate is not round-trippable here
+    // because its answer is measured, not canned.
     assert.deepEqual([...tools].sort(), ["explore_values", "resolve"]);
   });
 

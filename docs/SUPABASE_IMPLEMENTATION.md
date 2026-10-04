@@ -1740,13 +1740,16 @@ checklist scan stops at forty pages instead of twenty. Grants are untouched.
 The head and every floor follow it; here the floor also keeps a worker whose
 page loop ends at ordinal 25 off a database that claims past it.
 
-The checked database head is `20261006000000`; its effective minimum runtime
-revision, the web minimum and the worker minimum are all `20261006000000`. A
+PRO-322 then adds `20261007000000`, sourcing chat prompt v19 (v18's schema, one changed
+template paragraph). The head and every floor follow it, as they did for v13 to v18.
+
+The checked database head is `20261007000000`; its effective minimum runtime
+revision, the web minimum and the worker minimum are all `20261007000000`. A
 clean private replay and a separate normal `supabase db push` from current
-main's 269 applied revisions both reach 286 revisions. The current staging
+main's 269 applied revisions both reach 287 revisions. The current staging
 bridge is pinned to this head: it accepts the exact October 1 source
 (`20261001030000` / `20261001020000`) and the reviewed forward-recovery
-boundaries up to `20261006000000`; the hosted release still requires a
+boundaries up to `20261007000000`; the hosted release still requires a
 maintenance cutover because currently serving runtimes cannot overlap the new
 database floor. Keep Slack's hosted gate off through that cutover and its
 verification.

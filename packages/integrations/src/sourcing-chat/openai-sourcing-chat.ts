@@ -72,9 +72,10 @@ import {
  * `max_tool_calls` bounds only built-in tool calls, never function calls, so
  * it is otherwise left at the shared eight-call constant exactly as every
  * F8-F11 round already sent, and a round offering no web search is
- * byte-identical to today's F11 body. Every `web_search_call` item the
- * response carries must be `status: "completed"`, else
- * `sourcing_chat_output_invalid`; only an `action.type === "search"` call's
+ * byte-identical to today's F11 body. Only a `web_search_call` item with
+ * `status: "completed"` counts; one the provider did not finish (a call past
+ * `max_tool_calls`, or a failed search) supplies no source, spends no call and
+ * does not fail the turn (PRO-322). Only an `action.type === "search"` call's
  * `action.sources[].url` entries are consulted sources -- `open_page`/`find`
  * contribute none, mirroring `openai-company-brain.ts`'s own
  * `consultedSources` rule -- and the collected sources are handed to
@@ -267,21 +268,21 @@ function containsRefusal(response: Response): boolean {
 }
 
 /**
- * F12 (PRO-262). This round's `web_search_call` items, or `null` when any of
- * them is not `status: "completed"` -- a protocol violation this adapter
- * reports as `sourcing_chat_output_invalid`, mirroring
- * `openai-company-brain.ts`'s own strict `consultedSources` check.
+ * F12 (PRO-262), PRO-322. The hosted searches of this response that ran to
+ * completion. A `web_search_call` item in any other status is a search the
+ * provider did not finish: OpenAI ignores a built-in call the model attempts
+ * past `max_tool_calls` and returns its item still `searching` (observed on
+ * 2026-10-04, in a response that was itself complete), and a search can also
+ * fail. Such an item found nothing, so it supplies no source and spends none
+ * of the turn's two searches or eight calls, and the loop goes on.
  */
 function completedWebSearchCalls(
   response: Response,
-):
-  readonly (Response["output"][number] & { type: "web_search_call" })[] | null {
-  const calls = response.output.filter(
+): readonly (Response["output"][number] & { type: "web_search_call" })[] {
+  return response.output.filter(
     (item): item is Response["output"][number] & { type: "web_search_call" } =>
-      item.type === "web_search_call",
+      item.type === "web_search_call" && item.status === "completed",
   );
-  if (calls.some((call) => call.status !== "completed")) return null;
-  return calls;
 }
 
 /**
@@ -763,17 +764,10 @@ export function createOpenAISourcingChatAgentFromSender(
           return failure("provider_unavailable", true);
         }
 
-        // F12 (PRO-262). A round with no `web_search_call` item at all is
-        // the common case and costs nothing extra; one whose search never
-        // settled is a protocol violation, not a retry -- the same
-        // `sourcing_chat_output_invalid` a malformed function-call round
-        // would report.
+        // F12 (PRO-262). A round with no completed `web_search_call` item is
+        // the common case and costs nothing extra. A search the provider did
+        // not finish is not counted and is not a failure (PRO-322).
         const webSearchCalls = completedWebSearchCalls(response);
-        if (webSearchCalls === null) {
-          return failure("sourcing_chat_output_invalid", false, {
-            reason: "web_search_call_incomplete",
-          });
-        }
         if (webSearchCalls.length > 0) {
           const hostedResult = await tools.recordHostedRound({
             sources: consultedWebSearchSources(webSearchCalls),
@@ -816,7 +810,9 @@ export function createOpenAISourcingChatAgentFromSender(
         }
 
         // F12 (PRO-262) adds `web_search_call` so a mixed round's encrypted
-        // reasoning never replays without the tool call it followed.
+        // reasoning never replays without the tool call it followed. An
+        // unfinished search is replayed as it came for the same reason
+        // (PRO-322): the output is passed back whole, never edited.
         const replayableOutputItems = response.output.filter(
           (item) =>
             item.type === "reasoning" ||
