@@ -1058,9 +1058,12 @@ US$90 for `gpt-6-astra`).
    that turn is recorded without it.
    It writes the fixture only when every case completed, and the fixture's
    `recording.status` then becomes `recorded`. A turn that fails on the
-   provider's side (unavailable, timeout or rate limit) is tried once more on
-   the same ledger; a second failure, or any other failure, stops the run with
-   nothing written to the fixture. A stopped run cannot be resumed: its scratch
+   provider's side (unavailable, timeout or rate limit), or whose answer is
+   refused as invalid output, is tried once more on the same ledger. The first
+   attempt's spend counts, and its closed failure detail is kept under
+   `retried` and printed as a `Failure detail:` line. A second failure, a
+   provider refusal, exhausted credits or missing configuration stops the run
+   with nothing written to the fixture. A stopped run cannot be resumed: its scratch
    file keeps the answers it captured and each failed turn's closed error code, closed failure reason, issue paths and
    codes (at most ten) and ungrounded-company-id count, with no message text or
    ids, and the
