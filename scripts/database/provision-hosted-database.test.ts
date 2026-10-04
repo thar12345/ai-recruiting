@@ -2003,6 +2003,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 285"]),
     version: "20261005030000",
   }),
+  Object.freeze({
+    filename: "20261006000000_sourcing_scan_page_cap_40.sql",
+    name: "sourcing_scan_page_cap_40",
+    statements: Object.freeze(["select 286"]),
+    version: "20261006000000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2597,7 +2603,7 @@ test("retired scoped staging bridge and prior-floor normal staging stay closed",
 });
 
 // The current staging bridge starts at the exact October 1 source and may
-// recover only from the floor transitions on its way to the October 5 head.
+// recover only from the floor transitions on its way to the October 6 head.
 test("current staging bridge accepts reviewed boundaries only", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261001030000";
@@ -2651,6 +2657,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261005010000", "20261005010000"],
       ["20261005020000", "20261005020000"],
       ["20261005030000", "20261005030000"],
+      ["20261006000000", "20261006000000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2673,6 +2680,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261005010000", "20261005000000"],
       ["20261005020000", "20261005010000"],
       ["20261005030000", "20261005020000"],
+      ["20261006000000", "20261005030000"],
     ]) {
       revision = head!;
       floor = minimum!;

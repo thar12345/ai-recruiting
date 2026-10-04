@@ -27,7 +27,7 @@ import type { SourcingScanStopReason } from "@provena/contracts";
  * the product would prove nothing: a fresh page is stopped, in this order, on
  * `target_reached` (Matches only), `pool_exhausted` (the previous page's
  * cursor state, or a short page), `page_cap` (ordinal above the product's
- * page cap, twenty) and `credit_cap`. The credit check uses the same
+ * page cap, forty) and `credit_cap`. The credit check uses the same
  * projection the migration `20261001000000` shares between the stop decision
  * and the company-facts budget: the price of a page is the largest reported
  * page cost floored at `page_size x 30` milli-credits, and every persisted
@@ -492,6 +492,11 @@ export type InMemoryScanOutcome =
   | Readonly<{ outcome: "completed"; stopReason: SourcingScanStopReason }>
   | Readonly<{ outcome: "failed" }>;
 
+/** Twice the claims a full scan makes (one per page and the stop claim), so
+ * every claim may wait on the rate gate once. A backstop, not a product
+ * limit. */
+const maximumScanIterations = (sourcingChecklistScanPageCap + 1) * 2;
+
 /**
  * Drives `runSourcingScanPage` page by page exactly as
  * `execute-sourcing-scan-v1` does -- one call per ordinal, sleeping out a
@@ -511,7 +516,7 @@ export async function runInMemoryScan(
   jobId: string,
 ): Promise<InMemoryScanOutcome> {
   let ordinal = 1;
-  for (let iteration = 0; iteration < 40; iteration += 1) {
+  for (let iteration = 0; iteration < maximumScanIterations; iteration += 1) {
     const result = await runSourcingScanPage(
       port,
       search,

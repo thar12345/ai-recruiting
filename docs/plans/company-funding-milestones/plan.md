@@ -4,8 +4,8 @@
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Status                   | `Active`                                                                                                                           |
 | Owner                    | Shivam Suri                                                                                                                        |
-| Tracking                 | [PRO-315](https://linear.app/provena-os/issue/PRO-315) to [PRO-319](https://linear.app/provena-os/issue/PRO-319), project P-PRO-16 |
-| Target                   | Checklist sourcing: "raised a round within the last N months", and run caps of 100 credits/20 pages                                |
+| Tracking                 | [PRO-315](https://linear.app/provena-os/issue/PRO-315) to [PRO-320](https://linear.app/provena-os/issue/PRO-320), project P-PRO-16 |
+| Target                   | Checklist sourcing: "raised a round within the last N months", and run caps of 250 credits/40 pages                                |
 | Target branch            | `main`                                                                                                                             |
 | Verified repository base | `5e73c7bdacf47c5fae60786c72d7e2083559a8fb`                                                                                         |
 | Last verified            | 2026-10-03                                                                                                                         |
@@ -17,8 +17,8 @@ A recruiter can say "SDRs in NYC working at companies that raised Series C in
 the past year", "a company that hit Series A in the last year", "a Series C
 company that raised in the last 2 years" or "went public in the last 18 months"
 to the Sourcing chat agent and get a code-checked requirement on the Checklist
-card. The Why chip shows the round and its date. One run can scan up to 2,000
-people inside a 100-credit cap.
+card. The Why chip shows the round and its date. One run can scan up to 4,000
+people inside a 250-credit cap.
 
 Today the agent drafts such a request as "reached Series C while they worked
 there" and says it cannot verify the timeframe: the stage check
@@ -99,13 +99,14 @@ The probes spent about 0.4 Crustdata credits.
 
 Owner decisions, asked on 2026-10-03:
 
-| ID   | Decision                                                                                                                                            |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M-D1 | Scope is funding rounds and IPO. Headcount milestones are out.                                                                                      |
-| M-D2 | An employer with no funding record reads **Not known** (Near-miss), the same rule as the stage check. Never "not met".                              |
-| M-D3 | A wanted round up to 3 months outside the window is a Near-miss (a fixed grace, like `minMonths`).                                                  |
-| M-D4 | No pool narrowing in this plan. Company-first narrowing is a recorded follow-up.                                                                    |
-| M-D5 | The checklist run's credit cap goes from 30 to 100 and its page cap from 10 to 20 pages, so one run can reach about 100 matches at a 5% match rate. |
+| ID   | Decision                                                                                                                                                                                                                                                                                      |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M-D1 | Scope is funding rounds and IPO. Headcount milestones are out.                                                                                                                                                                                                                                |
+| M-D2 | An employer with no funding record reads **Not known** (Near-miss), the same rule as the stage check. Never "not met".                                                                                                                                                                        |
+| M-D3 | A wanted round up to 3 months outside the window is a Near-miss (a fixed grace, like `minMonths`).                                                                                                                                                                                            |
+| M-D4 | No pool narrowing in this plan. Company-first narrowing is a recorded follow-up.                                                                                                                                                                                                              |
+| M-D5 | The checklist run's credit cap goes from 30 to 100 and its page cap from 10 to 20 pages, so one run can reach about 100 matches at a 5% match rate.                                                                                                                                           |
+| M-D6 | The checklist run's credit cap goes from 100 to 250 and its page cap from 20 to 40 pages (owner, 2026-10-04), so a run with no company requirement can reach 200 matches at a 5% match rate. Accepted: a run with a company requirement still stops early on company-lookup cost until M2 F4. |
 
 Defaults taken by the planner and accepted with the plan:
 
@@ -171,14 +172,15 @@ M0 (caps) ──► M1 (contracts, evidence v5, prompt v17) ──┬──► M
                                                          └──► M3 (Sourcing tab) ┴──► M4 (prompt v18, corpus, docs, live check)
 ```
 
-| ID  | Outcome                                                           | Branch                                  | Base branch/PR | Depends on | Status                        | PR                                                         |
-| --- | ----------------------------------------------------------------- | --------------------------------------- | -------------- | ---------- | ----------------------------- | ---------------------------------------------------------- |
-| M0  | Run caps of 100 credits and 20 pages                              | `feat/pro-315-m0-run-caps`              | `main`         | N/A        | In review                     | [#649](https://github.com/provena-eng/provena-os/pull/649) |
-| M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only)    | `feat/pro-316-m1-contracts-evidence-v5` | M0             | M0         | In review                     | [#651](https://github.com/provena-eng/provena-os/pull/651) |
-| M2  | The milestone is evaluated from company facts                     | `feat/pro-317-m2-milestone-evaluation`  | M1             | M1         | In review                     | [#652](https://github.com/provena-eng/provena-os/pull/652) |
-| M3  | The Sourcing tab shows and edits the milestone                    | `feat/pro-318-m3-sourcing-tab`          | M2             | M1         | In review                     | [#653](https://github.com/provena-eng/provena-os/pull/653) |
-| M4  | Prompt v18, corpus, docs and the live check                       | `feat/pro-319-m4-prompt-corpus-docs`    | M3             | M2, M3     | In review; v18 recording owed | [#654](https://github.com/provena-eng/provena-os/pull/654) |
-| M6  | The fixture is recorded on v18; the recorder's cap is 200 credits | `feat/pro-321-m6-v18-recording`         | `main`         | M4, M5     | In progress                   | N/A                                                        |
+| ID  | Outcome                                                           | Branch                                          | Base branch/PR | Depends on | Status                            | PR                                                         |
+| --- | ----------------------------------------------------------------- | ----------------------------------------------- | -------------- | ---------- | --------------------------------- | ---------------------------------------------------------- |
+| M0  | Run caps of 100 credits and 20 pages                              | `feat/pro-315-m0-run-caps`                      | `main`         | N/A        | Merged                            | [#649](https://github.com/provena-eng/provena-os/pull/649) |
+| M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only)    | `feat/pro-316-m1-contracts-evidence-v5`         | M0             | M0         | Merged                            | [#651](https://github.com/provena-eng/provena-os/pull/651) |
+| M2  | The milestone is evaluated from company facts                     | `feat/pro-317-m2-milestone-evaluation`          | M1             | M1         | Merged                            | [#652](https://github.com/provena-eng/provena-os/pull/652) |
+| M3  | The Sourcing tab shows and edits the milestone                    | `feat/pro-318-m3-sourcing-tab`                  | M2             | M1         | Merged                            | [#653](https://github.com/provena-eng/provena-os/pull/653) |
+| M4  | Prompt v18, corpus, docs and the live check                       | `feat/pro-319-m4-prompt-corpus-docs`            | M3             | M2, M3     | Merged (v18 recording done in M6) | [#654](https://github.com/provena-eng/provena-os/pull/654) |
+| M5  | Run caps of 250 credits and 40 pages                              | `feat/pro-320-m5-run-caps-250-credits-40-pages` | `main`         | M0         | Merged                            | [#655](https://github.com/provena-eng/provena-os/pull/655) |
+| M6  | The fixture is recorded on v18; the recorder's cap is 200 credits | `feat/pro-321-m6-v18-recording`                 | `main`         | M4, M5     | In progress                       | N/A                                                        |
 
 ### Stack rules
 
@@ -321,6 +323,19 @@ check`, both CI workflows.
 
 **Rollback:** a forward migration activating a new version with v17's template and schema (runbook entry).
 
+### M5 — Run caps: 250 credits, 40 pages
+
+**Outcome:** a checklist run and a Find N more continuation stop at 250 credits
+or 40 pages, whichever comes first, so a run with no company requirement can
+reach 200 matches at a 5% match rate (M-D6).
+
+**Behavior and boundaries:** see [the M5 plan](pro-320-m5-run-caps.md). The
+constants and migration `20261006000000` move the caps and every pin; the
+results reader no longer refuses a run that keeps more than 500 people.
+
+**Rollback:** revert the TypeScript constants and add a forward migration
+restoring 20 pages (the M5 plan, section 10).
+
 ## Validation evidence
 
 | Scope                   | Command or evidence                                                                                            | Result                                                                                                                                                                                                                                                         | SHA/date                             |
@@ -329,6 +344,7 @@ check`, both CI workflows.
 | Repository              | `pnpm check`                                                                                                   | M1: green locally at both feature commits                                                                                                                                                                                                                      | `f29b20ac4`, `5725bfd07`, 2026-10-03 |
 | Repository              | `pnpm check`                                                                                                   | M2: green locally at both feature commits                                                                                                                                                                                                                      | `3bf7c2d0f`, `10063acad`, 2026-10-04 |
 | Repository              | `pnpm check`                                                                                                   | M3 and M4 part A: green locally at each commit                                                                                                                                                                                                                 | 2026-10-04                           |
+| Repository              | `pnpm check`                                                                                                   | M5: green locally at each of the four commits                                                                                                                                                                                                                  |
 | Database                | `pnpm check:database:core`                                                                                     | M0, M1 and M4: pgTAP passed (143, 144 and 144 files); every other step passed except `test:slack-decision-concurrency`, which runs only in GitHub CI. On M4 the Outreach acceptance concurrency step failed twice and then passed twice with no change         | 2026-10-04                           |
 | Integration and browser | `pnpm test:integration`; Playwright `sourcing-checklist`, `sourcing-scan`, `sourcing-lineage`, `sourcing-chat` | M0, M1 and M3 (which contains M2): integration passed; browser 14 of 14 (M0), 61 of 62 with the one timeout passing alone (M1), 73 of 73 (M3)                                                                                                                  | 2026-10-04                           |
 | Remote CI               | `CI` and `Database`                                                                                            | Green on #648, #649, #651, #652 and #653, and on #654's part A head                                                                                                                                                                                            | 2026-10-04                           |
@@ -357,15 +373,20 @@ check`, both CI workflows.
 | M2 F4  | Fetch company snapshots only for the employers a requirement's quantifier reads. The live scan looked up 2,197 companies for 600 people (82 of 100 credits) although "works at" reads only the current employer, and stopped at 600 of 933.  |
 | M3     | A milestone-only definition requirement still shows the growth tolerance stepper, which does nothing for it.                                                                                                                                 |
 | M0     | `test:local-outreach-acceptance-concurrency` failed twice and passed twice locally on 2026-10-04 with no code change; unrelated to sourcing.                                                                                                 |
+| M5     | Measure the results read, a Find N more carry and the judgement fallback on a run of 4,000 rows; batch the fallback admission if it nears the worker's 60 s statement timeout.                                                               |
+| M5     | Make the results company filter searchable or cap its options server-side; it now lists every distinct current company of a run.                                                                                                             |
+| M5     | Run one live scan at the new caps and record scanned people, the credit split and the wall time (needs the owner's go-ahead; Crustdata was out of credit on 2026-10-04).                                                                     |
+| M5     | The carry comment in `20260929000000_sourcing_run_lineage.sql` still says "10 x 100"; correct it the next time that function is replaced.                                                                                                    |
 
 ## Progress log
 
-| Date       | SHA         | Change or evidence                                                                                                                                                                                                                                                                   | Next step                            |
-| ---------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
-| 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded.                                                                                                                                                                                                                                 | M0                                   |
-| 2026-10-03 | `7592cced7` | M0 implemented ([plan](pro-315-m0-run-caps.md)): caps, migration `20261005000000`, pins and docs.                                                                                                                                                                                    | M0 review                            |
-| 2026-10-03 | `5725bfd07` | M1 implemented ([plan](pro-316-m1-contracts-evidence-v5.md)): evidence v5, `raisedWithinMonths`, migrations `20261005010000` and `20261005020000`, pins and docs.                                                                                                                    | M1 review                            |
-| 2026-10-04 | `10063acad` | M2 implemented ([plan](pro-317-m2-milestone-evaluation.md)): round operand, milestone history planning, evidence `companyRoundOn`, audit text, tests and docs.                                                                                                                       | M2 review                            |
-| 2026-10-04 | `9ee64cb84` | M3 implemented ([plan](pro-318-m3-sourcing-tab.md)): raised-within field, card sentence and note, Why-chip round captions, whole-card scroll fix, browser cases.                                                                                                                     | M3 review                            |
-| 2026-10-04 | `ce9d27d74` | M4 part A implemented ([plan](pro-319-m4-prompt-corpus-docs.md)): migration `20261005030000` (prompt v18), pins, drift test, recorder captured answers, live spec Roles D and E, docs, and the corpus cases awaiting their recording. Part B (smoke, live check, recording) pending. | M4 part B                            |
-| 2026-10-04 | `85a5bd7c9` | M4 part B: the seven-case run and the live check passed; the full v18 recording stopped on a provider failure and is owed. Docs state the measured results.                                                                                                                          | Owner: top up Crustdata, then record |
+| Date       | SHA         | Change or evidence                                                                                                                                                                                                                                                                   | Next step                                             |
+| ---------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded.                                                                                                                                                                                                                                 | M0                                                    |
+| 2026-10-03 | `7592cced7` | M0 implemented ([plan](pro-315-m0-run-caps.md)): caps, migration `20261005000000`, pins and docs.                                                                                                                                                                                    | M0 review                                             |
+| 2026-10-03 | `5725bfd07` | M1 implemented ([plan](pro-316-m1-contracts-evidence-v5.md)): evidence v5, `raisedWithinMonths`, migrations `20261005010000` and `20261005020000`, pins and docs.                                                                                                                    | M1 review                                             |
+| 2026-10-04 | `10063acad` | M2 implemented ([plan](pro-317-m2-milestone-evaluation.md)): round operand, milestone history planning, evidence `companyRoundOn`, audit text, tests and docs.                                                                                                                       | M2 review                                             |
+| 2026-10-04 | `9ee64cb84` | M3 implemented ([plan](pro-318-m3-sourcing-tab.md)): raised-within field, card sentence and note, Why-chip round captions, whole-card scroll fix, browser cases.                                                                                                                     | M3 review                                             |
+| 2026-10-04 | `ce9d27d74` | M4 part A implemented ([plan](pro-319-m4-prompt-corpus-docs.md)): migration `20261005030000` (prompt v18), pins, drift test, recorder captured answers, live spec Roles D and E, docs, and the corpus cases awaiting their recording. Part B (smoke, live check, recording) pending. | M4 part B                                             |
+| 2026-10-04 | `85a5bd7c9` | M4 part B: the seven-case run and the live check passed; the full v18 recording stopped on a provider failure and is owed. Docs state the measured results.                                                                                                                          | Owner: top up Crustdata, then record                  |
+| 2026-10-04 | `90a556124` | M5 implemented ([plan](pro-320-m5-run-caps.md)): results reader bound, caps of 250 credits and 40 pages, migration `20261006000000`, pins and docs. Local `pnpm check` green at each commit; database, integration and browser validation pending.                                   | Orchestrator: database, integration and browser runs. |

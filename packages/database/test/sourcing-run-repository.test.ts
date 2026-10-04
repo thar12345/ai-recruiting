@@ -476,6 +476,67 @@ describe("loadSourcingRunResultsPage", () => {
     });
   });
 
+  it("loads the last page of a run that keeps more than 500 people", async () => {
+    const { port } = repository(
+      envelope({
+        paginationJson: {
+          page: 124,
+          pageSize: 25,
+          totalCount: 3_076,
+          totalPages: 124,
+          rangeStart: 3_076,
+          rangeEnd: 3_076,
+          hasPrevious: true,
+          hasNext: false,
+        },
+      }),
+    );
+    const result = await port.loadSourcingRunResultsPage({
+      ...command,
+      page: 124,
+    });
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      pagination: { page: 124, totalCount: 3_076 },
+    });
+  });
+
+  it("loads more than 500 company filter options", async () => {
+    const { port } = repository(
+      envelope({
+        companyOptionsJson: Array.from({ length: 501 }, (_, index) => ({
+          value: `name:company ${index}`,
+          label: `Company ${index}`,
+        })),
+      }),
+    );
+    const result = await port.loadSourcingRunResultsPage(command);
+    expect(result).toMatchObject({ outcome: "loaded" });
+    expect(
+      result.outcome === "loaded" ? result.companyOptions : [],
+    ).toHaveLength(501);
+  });
+
+  it("refuses a row total above the sanity bound", async () => {
+    const { port } = repository(
+      envelope({
+        paginationJson: {
+          page: 4_001,
+          pageSize: 25,
+          totalCount: 100_001,
+          totalPages: 4_001,
+          rangeStart: 100_001,
+          rangeEnd: 100_001,
+          hasPrevious: true,
+          hasNext: false,
+        },
+      }),
+    );
+    await expect(
+      port.loadSourcingRunResultsPage({ ...command, page: 4_001 }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
   it("maps a no-run refusal from a single exact envelope", async () => {
     const { port } = repository([
       {

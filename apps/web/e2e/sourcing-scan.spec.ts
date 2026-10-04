@@ -151,7 +151,7 @@ async function requestRun(page: Page): Promise<void> {
 
 // S4 (PRO-304). matchCount 50 / sampleSize 100 -> a 50% rate; projected for
 // the default 50 "Matches to find": pages = ceil(50 / 50) = 1, well under
-// the 100-credit cap.
+// the 250-credit cap.
 const underCapEstimate = Object.freeze({
   companyCreditsMilli: 0,
   companyFacts: Object.freeze({
@@ -171,14 +171,14 @@ const underCapEstimate = Object.freeze({
   totalCountRelation: null,
 });
 
-// matchCount 2 / sampleSize 100 -> a 2% rate; projected for 50 matches:
-// pages = ceil(50 / 2) = 25, capped at the page cap of 20 -> creditsMilli
-// = 20 * (3,000 + 2,100) = 102,000 (102 credits), over the fixed 100-credit
+// matchCount 1 / sampleSize 100 -> a 1% rate; projected for 50 matches:
+// pages = ceil(50 / 1) = 50, capped at the page cap of 40 -> creditsMilli
+// = 40 * (3,000 + 3,300) = 252,000 (252 credits), over the fixed 250-credit
 // cap.
 const overCapEstimate = Object.freeze({
   ...underCapEstimate,
-  companyCreditsMilli: 2_100,
-  matchCount: 2,
+  companyCreditsMilli: 3_300,
+  matchCount: 1,
   nearMissCount: 1,
 });
 
@@ -383,14 +383,14 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
     ).toBeVisible();
   });
 
-  test("starts a 100-match run without the confirmation that the old caps would have forced", async ({
+  test("starts a 200-match run at a 5% rate without the confirmation", async ({
     page,
     syntheticSession,
   }) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    // matchCount 5 / sampleSize 100 -> a 5% rate; for 100 matches pages =
-    // ceil(100 / 5) = 20 -> 20 * (3,000 + 1,500) = 90,000 (90 credits). Under
-    // the old caps this was 45,000 against 30,000 and opened the dialog.
+    // matchCount 5 / sampleSize 100 -> a 5% rate; for 200 matches pages =
+    // ceil(200 / 5) = 40, exactly the page cap -> 40 * 3,000 = 120,000 (120
+    // credits), under the 250-credit cap.
     await seedApprovedChecklistRoleWithEstimate(
       page,
       fixture.roleId,
@@ -398,16 +398,15 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
       fixture.memberId,
       {
         ...underCapEstimate,
-        companyCreditsMilli: 1_500,
         matchCount: 5,
         nearMissCount: 2,
       },
     );
 
-    await selectMatchesToFind(page, "100");
+    await selectMatchesToFind(page, "200");
     await expect(
       page.getByText(
-        "~18,500 in pool · 5% of a 100-person sample passed · about 90 credits for 100 matches",
+        "~18,500 in pool · 5% of a 100-person sample passed · about 120 credits for 200 matches",
         { exact: true },
       ),
     ).toBeVisible();
@@ -440,7 +439,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
     ).toBeVisible();
     await expect(
       page.getByText(
-        "Based on the last estimate, finding 50 matches would use about 102 credits — more than the 100-credit cap. The search will likely stop early once it reaches the cap.",
+        "Based on the last estimate, finding 50 matches would use about 252 credits — more than the 250-credit cap. The search will likely stop early once it reaches the cap.",
         { exact: true },
       ),
     ).toBeVisible();

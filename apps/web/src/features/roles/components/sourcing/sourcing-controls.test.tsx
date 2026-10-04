@@ -492,19 +492,19 @@ const approvedView: SourcingWorkspaceView = Object.freeze({
   runBlockedReason: null,
 });
 
-// S4 (PRO-304). matchCount 2 / sampleSize 100 -> a 2% rate; projected for
-// the default 50 "Matches to find": pages = ceil(50 / 2) = 25, capped at
-// the page cap of 20 -> creditsMilli = 20 * (3,000 + 2,100) = 102,000
-// (102 credits), over the fixed 100-credit cap.
+// S4 (PRO-304). matchCount 1 / sampleSize 100 -> a 1% rate; projected for
+// the default 50 "Matches to find": pages = ceil(50 / 1) = 50, capped at
+// the page cap of 40 -> creditsMilli = 40 * (3,000 + 3,300) = 252,000
+// (252 credits), over the fixed 250-credit cap.
 const overCapEstimate = Object.freeze({
-  companyCreditsMilli: 2100,
+  companyCreditsMilli: 3300,
   companyFacts: Object.freeze({
     cached: 0,
     fetched: 0,
     needed: 0,
     unfetched: 0,
   }),
-  matchCount: 2,
+  matchCount: 1,
   nearMissCount: 1,
   peopleCreditsMilli: 3000,
   projection: null,
@@ -1148,7 +1148,7 @@ describe("SourcingControls Run", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Based on the last estimate, finding 50 matches would use about 102 credits — more than the 100-credit cap. The search will likely stop early once it reaches the cap.",
+        "Based on the last estimate, finding 50 matches would use about 252 credits — more than the 250-credit cap. The search will likely stop early once it reaches the cap.",
       ),
     ).toBeInTheDocument();
 
@@ -1188,7 +1188,7 @@ describe("SourcingControls Run", () => {
     await waitFor(() => expect(runButton).toHaveFocus());
   });
 
-  it("submits directly at exactly 100 credits", async () => {
+  it("submits directly at exactly 250 credits", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
       <SourcingControls
@@ -1197,7 +1197,7 @@ describe("SourcingControls Run", () => {
         view={{
           ...approvedView,
           isChecklist: true,
-          latestEstimate: { ...overCapEstimate, companyCreditsMilli: 2000 },
+          latestEstimate: { ...overCapEstimate, companyCreditsMilli: 3250 },
         }}
       />,
     );
@@ -1210,7 +1210,7 @@ describe("SourcingControls Run", () => {
     expect(formData.get("acknowledgeCreditCap")).toBeNull();
   });
 
-  it("submits directly for a projection the 30-credit cap used to stop", async () => {
+  it("submits directly for a projection the 100-credit cap used to stop", async () => {
     runSourcingSearchAction.mockResolvedValueOnce({ status: "idle" });
     renderWithIntl(
       <SourcingControls
@@ -1219,7 +1219,11 @@ describe("SourcingControls Run", () => {
         view={{
           ...approvedView,
           isChecklist: true,
-          latestEstimate: { ...overCapEstimate, companyCreditsMilli: 100 },
+          latestEstimate: {
+            ...overCapEstimate,
+            companyCreditsMilli: 2100,
+            matchCount: 2,
+          },
         }}
       />,
     );
@@ -1337,7 +1341,7 @@ describe("SourcingControls Find N more (S5a, PRO-303)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Based on the last estimate, finding 50 matches would use about 102 credits — more than the 100-credit cap. The search will likely stop early once it reaches the cap.",
+        "Based on the last estimate, finding 50 matches would use about 252 credits — more than the 250-credit cap. The search will likely stop early once it reaches the cap.",
       ),
     ).toBeInTheDocument();
 
