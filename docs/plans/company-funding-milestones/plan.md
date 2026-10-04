@@ -1,0 +1,336 @@
+# Sourcing Search: company funding milestones in a timeframe implementation plan
+
+| Field                    | Value                                                                                                                              |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Active`                                                                                                                           |
+| Owner                    | Shivam Suri                                                                                                                        |
+| Tracking                 | [PRO-315](https://linear.app/provena-os/issue/PRO-315) to [PRO-319](https://linear.app/provena-os/issue/PRO-319), project P-PRO-16 |
+| Target                   | Checklist sourcing: "raised a round within the last N months", and run caps of 100 credits/20 pages                                |
+| Target branch            | `main`                                                                                                                             |
+| Verified repository base | `5e73c7bdacf47c5fae60786c72d7e2083559a8fb`                                                                                         |
+| Last verified            | 2026-10-03                                                                                                                         |
+| Review cadence           | Re-verify when a prompt version, the evidence schema or a `company_class` predicate field changes                                  |
+
+## Outcome
+
+A recruiter can say "SDRs in NYC working at companies that raised Series C in
+the past year", "a company that hit Series A in the last year", "a Series C
+company that raised in the last 2 years" or "went public in the last 18 months"
+to the Sourcing chat agent and get a code-checked requirement on the Checklist
+card. The Why chip shows the round and its date. One run can scan up to 2,000
+people inside a 100-credit cap.
+
+Today the agent drafts such a request as "reached Series C while they worked
+there" and says it cannot verify the timeframe: the stage check
+([People & Company Attributes](../people-company-attributes/plan.md), T4)
+answers which stage a company held, not when a round happened.
+
+### Success measures
+
+- A1 The owner's sentence produces a Checklist card that reads "raised Series C
+  in the last 12 months", through the real worker in the local app.
+- A2 In that run, at least one Match shows a Series C round dated inside the
+  window and no Match shows a round outside it.
+- A3 An employer with no funding record reads **Not known**, never "not met",
+  and plans no history fetch.
+- A4 A spec that does not set the new field evaluates exactly as before.
+- A5 A checklist run asked for 100 matches at a 5% sample rate starts without
+  the over-cap dialog and can claim an eleventh page.
+- A6 `pnpm check` is green at every commit and `CI` and `Database` are green on
+  each pull request head.
+
+## Current evidence
+
+| Claim                                                                                                                      | Evidence or reproduction                                                                                                                       | Source/path                                                  | Verified at             |
+| -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------- |
+| The company snapshot already stores the last round's type and date                                                         | `lastRoundType`, `lastFundraiseOn` on `CompanyFactsView`                                                                                       | `packages/application/src/sourcing-company-facts.ts`         | `5e73c7bda`, 2026-10-03 |
+| Nothing reads a round date as a condition                                                                                  | `stageOperand` reads held stages per stint only                                                                                                | same file                                                    | `5e73c7bda`, 2026-10-03 |
+| The person search has no employer-funding filter                                                                           | A probe filter on a current-employer funding path was refused: 162 valid paths, none for funding                                               | Crustdata `/person/search`, via the vendor's MCP wrapper     | 2026-10-03              |
+| The company search can filter on round type and date                                                                       | `funding.last_round_type = series_c` and `funding.last_fundraise_date => 2025-10-03`: 533 companies                                            | Crustdata `/company/search`, via the vendor's MCP wrapper    | 2026-10-03              |
+| The recall-safe company superset is large                                                                                  | Last round in the window, typed Series C or later or untyped: 12,141 companies; any round in the past year: 35,353                             | same                                                         | 2026-10-03              |
+| Most companies have no dated round on record                                                                               | 32,656 of 257,904 US companies with 50 or more staff have a `last_fundraise_date`                                                              | same                                                         | 2026-10-03              |
+| The round-type vocabulary is wider than the closed stage set                                                               | Autocomplete lists `series_i`, `series_j`, `angel`, `private_equity`, `corporate_round`, `undisclosed`, `series_unknown`, crowdfunding and ICO | Crustdata `/company/search/autocomplete` (free)              | 2026-10-03              |
+| The run cap is one constant; SQL accepts 1,000 to 1,000,000 milli-credits                                                  | `sourcingRunDefaultCreditCapMilli = 30_000`; `p_credit_cap_milli not between 1000 and 1000000`                                                 | `packages/contracts/src/sourcing-run.ts`, lineage migration  | `5e73c7bda`, 2026-10-03 |
+| The page cap is ten, in TypeScript and SQL                                                                                 | `sourcingScanPageCap = 10`; `p_page_ordinal > 10`                                                                                              | `sourcing-company-facts.ts`, `20261001000000` migration      | `5e73c7bda`, 2026-10-03 |
+| A stage requirement was decided for about one kept person in twenty, because six in ten snapshots carry no last-round type | Live check of 2026-10-03                                                                                                                       | [attributes plan](../people-company-attributes/plan.md), FU2 | 2026-10-03              |
+
+The probes spent about 0.4 Crustdata credits.
+
+### Known gaps and assumptions
+
+- The probes went through the vendor's MCP wrapper, not this repository's
+  adapters. M4's live check is the proof through our own code.
+- A snapshot is refreshed every 30 days, so a round announced in the last month
+  can be missed. Stated in the docs and in the agent's reply; not fixed here.
+- Near-misses will be large for these requests (M-D2). The live check reports
+  the split.
+- Round history keeps the 20 newest rounds and is cached permanently; a window
+  ending today reads the newest rounds, so this does not bite.
+
+## Scope
+
+### In scope
+
+- A "raised a round within the last N months" condition on the `company_class`
+  definition, for funding rounds and IPO.
+- Its evaluation from cached company facts, its Checklist card and Why chip
+  rendering, and the chat prompt, corpus and docs that teach it.
+- Raising the checklist run's credit cap to 100 and its page cap to 20.
+
+### Non-goals
+
+- Company-first pool narrowing (M-D4).
+- Headcount milestones such as "crossed 100 employees" (M-D1).
+- "Was employed there when the round happened".
+- Widening the stage normaliser (attributes plan T4 FU2) and releasing the
+  history reserve on an exhausted pool (T4 FU1).
+
+### Constraints
+
+- No new flag, table or provider endpoint. The scan's page budget, history
+  reserve, 25-companies-per-page and 100-per-run history limits keep their rules.
+- A stage or a round is never guessed: an untyped round is unknown.
+- Stored specs and stored evidence must keep loading.
+- Paid live runs stay inside the recorder's 120-credit cap and one scan's cap.
+
+## Sources and decisions
+
+Owner decisions, asked on 2026-10-03:
+
+| ID   | Decision                                                                                                                                            |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M-D1 | Scope is funding rounds and IPO. Headcount milestones are out.                                                                                      |
+| M-D2 | An employer with no funding record reads **Not known** (Near-miss), the same rule as the stage check. Never "not met".                              |
+| M-D3 | A wanted round up to 3 months outside the window is a Near-miss (a fixed grace, like `minMonths`).                                                  |
+| M-D4 | No pool narrowing in this plan. Company-first narrowing is a recorded follow-up.                                                                    |
+| M-D5 | The checklist run's credit cap goes from 30 to 100 and its page cap from 10 to 20 pages, so one run can reach about 100 matches at a 5% match rate. |
+
+Defaults taken by the planner and accepted with the plan:
+
+- The window is calendar time before the run's pool as-of date. It does not
+  depend on when the person joined; the `employer_definition` quantifier
+  (`current` for "works at") picks the employer.
+- "Series C company that raised in the last 2 years" is drafted as "raised a
+  Series C round in the last 24 months".
+- With no stage named, any equity round counts, including an untyped one
+  (`series_unknown`, `private_equity`, `corporate_round` and the like). Debt,
+  grants, secondaries and convertible notes do not.
+
+## Architecture and contract impact
+
+| Surface                  | Current behavior                                                    | Intended change                                                                                      | Compatibility or failure concern                                                              |
+| ------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Product/domain           | A definition names stages held while there or today                 | `raisedWithinMonths` (1 to 120, nullable, default null) on the `company_class` predicate             | Null keeps today's behavior; stored specs parse                                               |
+| Data/migrations          | Checklist evidence v4; ten-page cap in `claim_sourcing_run_page`    | Evidence v5 adds `companyRoundOn`; page cap 20; prompt rows v17 (schema) and v18 (teaching)          | The head and floors move with each migration; v1 to v4 evidence is upgraded on read           |
+| API/events/serialization | Chat output schema has nine predicate keys                          | A tenth required nullable key                                                                        | OpenAI strict mode: a nullable integer is `type: ["integer", "null"]`                         |
+| UI/copy/accessibility    | Definition form has stage and size fields; Why chip shows the stage | A "Raised within (months)" field; chip captions "Raised Series C · Mar 2026", "Last raised Jun 2023" | Status stays a word; copy from `apps/web/messages/en.json`                                    |
+| Providers/workflows      | Snapshot at 0.03 credits; history at 2 credits, rarely affordable   | No new call. History is planned for a milestone only when the snapshot cannot settle it              | With the 100-credit cap the history reserve leaves budget, so history fetches will now happen |
+| Config/security/privacy  | No change                                                           | N/A                                                                                                  | Company facts are not personal data                                                           |
+| Operations/observability | Rollback runbook for prompt v16                                     | A v18 rollback entry                                                                                 | Rollback is a forward migration                                                               |
+
+### Evaluation rule
+
+`windowStart` is the as-of date less N months and `graceStart` is three months
+before that. The round list is the cached rounds, the snapshot's dated last
+round and the IPO date, classified by the existing exact-token rule.
+
+| Evidence                                                                               | Result                                         |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| A wanted round dated from `windowStart` to the as-of date                              | Pass                                           |
+| A wanted round dated from `graceStart` up to `windowStart`                             | Near, closeness scaled across the three months |
+| The snapshot's last round, of any type, is dated before `graceStart`                   | Fail: the newest round is too old              |
+| The newest round is in the window with a known stage below every wanted stage          | Fail                                           |
+| The newest round is in the window but later than the wanted stages, neutral or untyped | Not known; round history can settle it         |
+| A last-round type with no date                                                         | Not known; round history can settle it         |
+| No funding record at all                                                               | Not known (M-D2); no history fetch is planned  |
+
+When the field is set, the stage condition ignores `measured`; headcount and
+growth still follow it. `companyStage` carries the round's stage,
+`companyRoundOn` its date, and `stageMeasured` stays null.
+
+### Invariants
+
+- A spec with `raisedWithinMonths` null evaluates byte for byte as before.
+- A round is counted only on a date the provider gave; no date is inferred.
+- A scan never exceeds its credit cap because of a milestone's history need.
+- The rescore and `estimate_checklist` read the cache only, as today.
+
+### Failure and degraded behavior
+
+- No snapshot, or a snapshot with no funding record: the requirement is
+  unverified and the person bands Near-miss when everything else passes.
+- History that is unaffordable or settles `unavailable`: the requirement stays
+  unverified for the employers the snapshot could not settle.
+
+## Delivery graph
+
+```text
+M0 (caps) ──► M1 (contracts, evidence v5, prompt v17) ──┬──► M2 (evaluation) ──┐
+                                                         └──► M3 (Sourcing tab) ┴──► M4 (prompt v18, corpus, docs, live check)
+```
+
+| ID  | Outcome                                                        | Branch                                  | Base branch/PR | Depends on | Status      | PR  |
+| --- | -------------------------------------------------------------- | --------------------------------------- | -------------- | ---------- | ----------- | --- |
+| M0  | Run caps of 100 credits and 20 pages                           | `feat/pro-315-m0-run-caps`              | `main`         | N/A        | In progress | N/A |
+| M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only) | `feat/pro-316-m1-contracts-evidence-v5` | M0             | M0         | Planned     | N/A |
+| M2  | The milestone is evaluated from company facts                  | `feat/pro-317-m2-milestone-evaluation`  | M1             | M1         | Planned     | N/A |
+| M3  | The Sourcing tab shows and edits the milestone                 | `feat/pro-318-m3-sourcing-tab`          | M2             | M1         | Planned     | N/A |
+| M4  | Prompt v18, corpus, docs and the live check                    | `feat/pro-319-m4-prompt-corpus-docs`    | M3             | M2, M3     | Planned     | N/A |
+
+### Stack rules
+
+- M1 stacks on M0 because both move the schema head and floors. M2 and M3 are
+  developed in parallel on M1; M3 is rebased onto M2 before review so the stack
+  is linear.
+- Each slice carries its own tests and docs and is green on its own.
+
+## Concurrency and conflict map
+
+| Path or resource                                                    | Writers/users | Conflict or side effect                           | Coordination rule                                                                        |
+| ------------------------------------------------------------------- | ------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Schema head and floor pins (`schema-compatibility.ts` and its pins) | M0, M1, M4    | Every migration moves the same lines              | Serialize: M0, then M1, then M4                                                          |
+| `packages/contracts/src/sourcing-checklist.ts`                      | M1            | The contract every later slice reads              | M2 and M3 start only from M1's tip                                                       |
+| `packages/application/src/sourcing-company-facts.ts`                | M0, M2        | M0 changes the page-cap constant, M2 the operands | M2 starts from M1, which contains M0                                                     |
+| The local Supabase stack (fixed ports)                              | every slice   | One stack per machine, bound to one checkout      | One slice at a time holds it; the owner released the main checkout.s stack on 2026-10-03 |
+| Crustdata and OpenAI spend                                          | M4            | Paid recording and live scan                      | One run at a time, inside the stated caps                                                |
+
+## Slice details
+
+### M0 — Run caps: 100 credits, 20 pages
+
+**Outcome:** a checklist run and a Find N more continuation stop at 100 credits
+or 20 pages, whichever comes first.
+
+**Behavior and boundaries:**
+
+- `sourcingRunDefaultCreditCapMilli` becomes 100,000. SQL already accepts it.
+- `sourcingScanPageCap` and `private.claim_sourcing_run_page` move to 20 in
+  migration `20261005000000_sourcing_scan_page_cap.sql`; the head and floors
+  follow. The local canary keeps its own pinned caps.
+- Accepted side effect: the history reserve on page 1 becomes 57 credits, which
+  leaves about 40 credits for round and headcount history. History fetches,
+  almost never affordable at 30 credits, will now run.
+
+**Acceptance criteria:**
+
+- [ ] A5 above.
+- [ ] pgTAP: page 11 is claimable and ordinal 21 stops on `page_cap`.
+- [ ] The over-cap dialog opens only for a projection above 100 credits.
+
+**Validation:** the narrow tests of the touched packages, `pnpm check`, and the
+`Database` workflow for pgTAP.
+
+**Rollback:** revert the constants and add a forward migration restoring 10.
+
+### M1 — Contracts, evidence v5, prompt v17 (schema only)
+
+**Outcome:** the field and the evidence key exist everywhere and nothing sets
+them, so behavior is unchanged.
+
+**Behavior and boundaries:**
+
+- `raisedWithinMonths` on `companyClassPredicateSchema` and in the strict JSON
+  Schema; evidence detail and envelope v5 with `companyRoundOn`; v4 kept as a
+  historical reader and upgraded on read.
+- Migrations `20261005010000_sourcing_checklist_evidence_v5.sql` and
+  `20261005020000_sourcing_chat_prompt_v17.sql` (v16's template byte for byte,
+  the new schema, `schema_version` 5).
+
+**Acceptance criteria:**
+
+- [ ] A stored v16-era spec and a stored v4 evidence row both load.
+- [ ] The schema-drift test proves v17's template equals v16's and its schema
+      equals the application's.
+- [ ] A4 above.
+
+**Validation:** `packages/contracts` and `packages/database` tests, the drift
+test, `pnpm check`, the `Database` workflow.
+
+**Rollback:** a forward migration re-activating v16; v5 evidence rows remain
+readable by a build that knows v5 only, so revert code and prompt together.
+
+### M2 — Evaluate the milestone
+
+**Outcome:** a definition with `raisedWithinMonths` is decided per employer by
+the evaluation rule above.
+
+**Behavior and boundaries:**
+
+- A `roundOperand` in `sourcing-company-facts.ts` replaces the stage operand
+  when the field is set; `needsHistory` and `planCompanyHistoryNeeds` also plan
+  history for a milestone the snapshot could not settle.
+- `describeChecklistDefinition` names the condition in the audit text.
+
+**Acceptance criteria:**
+
+- [ ] One unit case per row of the evaluation table.
+- [ ] A3 above, proven in `sourcing-run-scan.test.ts`.
+
+**Validation:** `packages/application` tests, `pnpm check`.
+
+### M3 — Sourcing tab
+
+**Outcome:** the Checklist card states and edits the condition and the Why chip
+shows the round and its date.
+
+**Behavior and boundaries:**
+
+- `DefinitionRow` gains a "Raised within (months)" field posted through
+  `saveSourcingChecklistTuningAction`; an edit appends a `human_edit` version
+  and requests the zero-cost rescore like any tuning edit.
+- `whyDetails` renders whatever evidence v5 carries and computes nothing.
+
+**Acceptance criteria:**
+
+- [ ] Browser cases over the real evaluator and fixture company facts: pass,
+      near, fail and not known, at phone width and in dark mode.
+
+**Validation:** component tests, `apps/web/e2e/sourcing-checklist.spec.ts` in
+CI, `pnpm check`.
+
+### M4 — Prompt v18, corpus, docs, live check
+
+**Outcome:** the agent drafts the requirement from plain requests and the docs
+say what is live.
+
+**Behavior and boundaries:**
+
+- Migration `20261005030000_sourcing_chat_prompt_v18.sql`: v17's schema byte
+  for byte; the template changes only the Definitions paragraph, the stage
+  routing bullet and the reply rule.
+- New corpus cases for the four example sentences and for a stage with no
+  timeframe; `recently_funded` also accepts a checklist.
+
+**Acceptance criteria:**
+
+- [ ] A1 and A2 above.
+- [ ] Every carried-over live corpus case still passes its `expect`, bar
+      recorded variance.
+
+**Validation:** the recorder and `compare`, the live Playwright run, `pnpm
+check`, both CI workflows.
+
+**Rollback:** a forward migration re-activating v17 (runbook entry).
+
+## Validation evidence
+
+| Scope      | Command or evidence | Result  | SHA/date |
+| ---------- | ------------------- | ------- | -------- |
+| Repository | `pnpm check`        | Planned |          |
+| Remote CI  | `CI` and `Database` | Planned |          |
+| Live       | M4 recording, check | Planned |          |
+
+## Follow-ups
+
+| Source | Follow-up                                                                                                             |
+| ------ | --------------------------------------------------------------------------------------------------------------------- |
+| M-D4   | Company-first pool narrowing: the exact-match cohort was 533 companies and the recall-safe superset 12,141.           |
+| M-D1   | Headcount milestones.                                                                                                 |
+| M2     | "Was employed there when the round happened".                                                                         |
+| T4     | FU1 and FU2 of the attributes plan (history reserve on an exhausted pool; a wider stage normaliser, `series_i`/`_j`). |
+
+## Progress log
+
+| Date       | SHA         | Change or evidence                                   | Next step |
+| ---------- | ----------- | ---------------------------------------------------- | --------- |
+| 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded. | M0        |
