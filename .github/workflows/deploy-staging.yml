@@ -24,7 +24,7 @@ on:
         default: false
         type: boolean
       slack_contract_bridge:
-        description: Bridge the exact October 1 staging schema to the reviewed October 7 head after snapshot and worker retirement
+        description: Bridge the exact October 4 staging schema to the reviewed October 7 head after snapshot and worker retirement
         required: true
         default: false
         type: boolean
@@ -604,17 +604,17 @@ jobs:
               fi
               if [[ "${source_id}" == "${bridge_id}" ]]; then continue; fi
               source_file="${RUNNER_TEMP}/slack-staging-source-${runtime}.json"
-              expected_sha="9c720da86309c498af9479ae14d58c3b9006f44f"
+              expected_sha="5e73c7bdacf47c5fae60786c72d7e2083559a8fb"
               curl --silent --show-error --fail \
                 --connect-timeout 10 --max-time 30 \
                 --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
                 --output "${source_file}" "${source_origin}/api/ready"
               if jq --exit-status '
                 .status == "ready" and
-                .schemaRevision == "20261001030000" and
-                .minimumRuntimeSchemaRevision == "20261001020000" and
-                .runtimeMinimumSchemaRevision == "20261001020000" and
-                .runtimeMaximumSchemaRevision == "20261001030000" and
+                .schemaRevision == "20261004050000" and
+                .minimumRuntimeSchemaRevision == "20261004050000" and
+                .runtimeMinimumSchemaRevision == "20261004050000" and
+                .runtimeMaximumSchemaRevision == "20261004050000" and
                 .sendingReleaseEnabled == true and
                 .slackClientApprovalEnabled == false
               ' "${source_file}" > /dev/null; then
