@@ -1387,12 +1387,16 @@ export async function removeSourcingStrategyFilter(
   }
 }
 
-/** The whole predicate the definition edit form posts. Every field is
+/** The predicate the definition edit form posts. Every field it carries is
  * required, so an edit states the stage and headcount range explicitly:
  * `null` clears one, and a field the form omits is a type error rather than a
- * silent keep. */
-export type SourcingChecklistDefinitionEditablePredicate =
-  SourcingChecklistDefinition["predicate"];
+ * silent keep. `raisedWithinMonths` (PRO-316) is absent until the form gains
+ * its input (PRO-318): the merge in `replaceSourcingChecklistDefinition` keeps
+ * the stored value. */
+export type SourcingChecklistDefinitionEditablePredicate = Omit<
+  SourcingChecklistDefinition["predicate"],
+  "raisedWithinMonths"
+>;
 
 /**
  * S3 (PRO-302): replace one stored definition's name and predicate in pure

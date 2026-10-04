@@ -25,6 +25,7 @@ const highGrowth = {
     fundingStages: null,
     minHeadcount: null,
     maxHeadcount: null,
+    raisedWithinMonths: null,
   },
 };
 

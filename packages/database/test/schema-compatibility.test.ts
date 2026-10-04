@@ -160,10 +160,15 @@ describe("schema compatibility", () => {
     // the two judgement functions to admit schema v5 (`companyRoundOn`). A
     // build that predates it cannot read a v5 row, so the head and every
     // floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261005010000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261005010000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261005010000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261005010000");
+    //
+    // 20261005020000 is the schema-only chat prompt v17, whose output schema
+    // makes `raisedWithinMonths` a required key of a definition predicate. An
+    // older build's strict predicate rejects that key, so the head and every
+    // floor follow it, as they did for v13 to v16.
+    expect(MAX_SCHEMA_REVISION).toBe("20261005020000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261005020000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261005020000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261005020000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

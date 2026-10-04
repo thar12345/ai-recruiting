@@ -780,6 +780,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       fundingStages: null,
       minHeadcount: null,
       maxHeadcount: null,
+      raisedWithinMonths: null,
     },
   };
 

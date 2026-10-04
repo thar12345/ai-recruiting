@@ -45,6 +45,7 @@ const maximumEvidenceBytes = 16_384;
 const maximumDefinitionNameLength = 80;
 const maximumDefinitions = 6;
 const maximumHeadcountGrowthPctPerYear = 500;
+const maximumRaisedWithinMonths = 120;
 const defaultEmployerDefinitionAllowanceMin = 10;
 /** S6 (PRO-305): the judge's output schema addresses a criterion by a 0..11
  * index (`sourcingProfileJudgementAssessmentSchema.criterion`), so
@@ -597,6 +598,17 @@ const companyClassPredicateSchema = z
       .default(null),
     minHeadcount: z.number().int().nonnegative().nullable().default(null),
     maxHeadcount: z.number().int().nonnegative().nullable().default(null),
+    // PRO-316 (M1): "raised a round within the last N months". `null` places
+    // no condition. Set with `fundingStages`, a round at one of those stages;
+    // with `fundingStages` null, any equity round; `fundingStages: ["ipo"]`
+    // reads the IPO date. Nothing evaluates it until PRO-317.
+    raisedWithinMonths: z
+      .number()
+      .int()
+      .min(1)
+      .max(maximumRaisedWithinMonths)
+      .nullable()
+      .default(null),
   })
   .strict()
   .superRefine((predicate, context) => {
@@ -1547,6 +1559,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
             fundingStages: nullableFundingStagesJsonSchema,
             minHeadcount: { type: ["integer", "null"] },
             maxHeadcount: { type: ["integer", "null"] },
+            raisedWithinMonths: { type: ["integer", "null"] },
           },
           required: [
             "notAcquired",
@@ -1558,6 +1571,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
             "fundingStages",
             "minHeadcount",
             "maxHeadcount",
+            "raisedWithinMonths",
           ],
           type: "object",
         },

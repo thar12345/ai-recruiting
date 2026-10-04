@@ -465,7 +465,18 @@ function categoricalOutcome(
         : facts.totalInvestmentUsd >= predicate.minTotalRaisedUsd
           ? 1
           : 0;
-  return andTrilean([notAcquired, notPublic, foundedAfter, minRaised]);
+  // PRO-316 (M1): `raisedWithinMonths` is stored but not read until PRO-317.
+  // A definition that sets it has an undecided operand, so a requirement
+  // never passes on the other fields alone. A definite fail still decides.
+  const raisedWithin: Trilean =
+    predicate.raisedWithinMonths === null ? 1 : null;
+  return andTrilean([
+    notAcquired,
+    notPublic,
+    foundedAfter,
+    minRaised,
+    raisedWithin,
+  ]);
 }
 
 function numericClosenessAtLeast(

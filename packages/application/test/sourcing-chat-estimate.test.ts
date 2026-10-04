@@ -470,6 +470,7 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
             fundingStages: null,
             minHeadcount: null,
             maxHeadcount: null,
+            raisedWithinMonths: null,
           },
         },
       ],

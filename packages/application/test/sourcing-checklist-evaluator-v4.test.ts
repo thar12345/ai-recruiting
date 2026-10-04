@@ -296,6 +296,33 @@ describe("company stage, size and minimum stint (PRO-311)", () => {
     expect(result!.checklistEvidence.requirements[0]!.status).toBe("fail");
   });
 
+  it("reads a definition that sets raisedWithinMonths as unverified until PRO-317", () => {
+    const [result] = evaluateSourcingChecklist(
+      spec([definitionRule], [
+        highGrowth({ fundingStages: ["series_a"], raisedWithinMonths: 12 }),
+      ] as never),
+      [row()],
+      {
+        asOfDateUtc,
+        companyFacts: new Map([
+          [
+            RAMP,
+            {
+              ...facts(),
+              lastFundraiseOn: "2025-06-01",
+              lastRoundType: "series_a",
+            },
+          ],
+        ]),
+      },
+    );
+    const entry = result!.checklistEvidence.requirements[0]!;
+    expect(entry.status).toBe("unverified");
+    expect(entry.evidence.companyRoundOn).toBeNull();
+    expect(entry.evidence.companyStage).toBeNull();
+    expect(result!.band).toBe("near_miss");
+  });
+
   it("writes evidence that parses under the v5 schema", () => {
     const [result] = evaluateSourcingChecklist(
       spec([{ ...definitionRule, minMonths: 12 }], [

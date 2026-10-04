@@ -161,6 +161,7 @@ function checklistSpecWithDefinition(
           fundingStages: null,
           minHeadcount: null,
           maxHeadcount: null,
+          raisedWithinMonths: null,
         },
       },
     ],
@@ -292,6 +293,7 @@ describe("planCompanyHistoryNeeds", () => {
             fundingStages: null,
             minHeadcount: null,
             maxHeadcount: null,
+            raisedWithinMonths: null,
           },
         },
       ],
@@ -324,6 +326,7 @@ function definition(
       minTotalRaisedUsd: 0,
       notAcquired: false,
       notPublic: false,
+      raisedWithinMonths: null,
       ...predicate,
     },
   };
@@ -993,6 +996,50 @@ describe("employerDefinitionCloseness: combinations", () => {
   });
 });
 
+describe("employerDefinitionCloseness: raisedWithinMonths is undecided until PRO-317", () => {
+  const seriesC = { fundingStages: ["series_c" as const] };
+  const decided = facts({ fundingRounds: ladder, historyStatus: "complete" });
+
+  it("leaves a stint that would pass undecided once a window is set", () => {
+    const stored = close(seriesC, decided, pastStint("2020", "2022"));
+    expect(stored.closeness).toBe(1);
+    const windowed = close(
+      { ...seriesC, raisedWithinMonths: 12 },
+      decided,
+      pastStint("2020", "2022"),
+    );
+    expect(windowed.closeness).toBeNull();
+  });
+
+  it("is undecided with no stages too, since any equity round is not read yet", () => {
+    const outcome = close(
+      { raisedWithinMonths: 12 },
+      decided,
+      pastStint("2020", "2022"),
+    );
+    expect(outcome.closeness).toBeNull();
+  });
+
+  it("still fails a definite fail from another operand", () => {
+    const outcome = close(
+      { notAcquired: true, raisedWithinMonths: 12 },
+      facts({ acquisitionStatus: "acquired", fundingRounds: ladder }),
+      pastStint("2020", "2022"),
+    );
+    expect(outcome.closeness).toBe(0);
+  });
+
+  it("reads a null window exactly as before", () => {
+    expect(
+      close(
+        { ...seriesC, raisedWithinMonths: null },
+        decided,
+        pastStint("2020", "2022"),
+      ),
+    ).toEqual(close(seriesC, decided, pastStint("2020", "2022")));
+  });
+});
+
 describe("employerDefinitionCloseness: evidence provenance (R8)", () => {
   // A stint from 2022 to 2023 at a company whose round history is cached
   // (so the stage is read while there) and whose size is today's.
@@ -1172,6 +1219,21 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
         asOf,
       ),
     ).toEqual([1]);
+  });
+
+  it("plans no history for a definition that sets raisedWithinMonths (PRO-316)", () => {
+    const view = facts({
+      lastFundraiseOn: "2025-02-15",
+      lastRoundType: "series_e",
+    });
+    expect(
+      planCompanyHistoryNeeds(
+        specFor({ ...stage, raisedWithinMonths: 12 }),
+        [rowFor("2022-01")],
+        e(view),
+        asOf,
+      ),
+    ).toEqual([]);
   });
 
   it("plans nothing when the snapshot already decides", () => {

@@ -1198,12 +1198,13 @@ describe("employer_definition minMonths and company-class stage/size (PRO-308)",
     }
   });
 
-  it("reads an old six-key definition back with three null fields", () => {
+  it("reads an old six-key definition back with four null fields", () => {
     const parsed = sourcingChecklistSpecSchema.parse(definitionSpec({}));
     expect(parsed.definitions[0]?.predicate).toMatchObject({
       fundingStages: null,
       minHeadcount: null,
       maxHeadcount: null,
+      raisedWithinMonths: null,
     });
   });
 
@@ -1250,6 +1251,54 @@ describe("employer_definition minMonths and company-class stage/size (PRO-308)",
         sourcingChecklistSpecSchema.safeParse(definitionSpec(predicate))
           .success,
       ).toBe(false);
+    }
+  });
+});
+
+describe("company-class raisedWithinMonths (PRO-316)", () => {
+  const nineKeyPredicate = {
+    fundingStages: ["series_c"],
+    maxHeadcount: null,
+    minHeadcount: null,
+  };
+
+  it("reads a nine-key stored predicate back with raisedWithinMonths null", () => {
+    const parsed = sourcingChecklistSpecSchema.parse(
+      definitionSpec(nineKeyPredicate),
+    );
+    expect(parsed.definitions[0]?.predicate).toMatchObject({
+      fundingStages: ["series_c"],
+      raisedWithinMonths: null,
+    });
+  });
+
+  it.each([1, 12, 120])("keeps a window of %s months", (raisedWithinMonths) => {
+    const parsed = sourcingChecklistSpecSchema.parse(
+      definitionSpec({ ...nineKeyPredicate, raisedWithinMonths }),
+    );
+    expect(parsed.definitions[0]?.predicate.raisedWithinMonths).toBe(
+      raisedWithinMonths,
+    );
+  });
+
+  it.each([0, 121, -1, 1.5, "12"])(
+    "refuses a window of %s",
+    (raisedWithinMonths) => {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(
+          definitionSpec({ ...nineKeyPredicate, raisedWithinMonths }),
+        ).success,
+      ).toBe(false);
+    },
+  );
+
+  it("accepts a window with no funding stages and with the ipo stage alone", () => {
+    for (const fundingStages of [null, ["ipo"]]) {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(
+          definitionSpec({ fundingStages, raisedWithinMonths: 12 }),
+        ).success,
+      ).toBe(true);
     }
   });
 });
@@ -1396,6 +1445,14 @@ describe("Zod and JSON Schema agreement for the PRO-308 additions", () => {
     expect(
       Object.keys(definitionDef.properties.predicate.properties).sort(),
     ).toEqual(zodKeys);
+  });
+
+  it("declares raisedWithinMonths as a nullable integer, last in the required keys", () => {
+    const { properties, required } = definitionDef.properties.predicate;
+    expect(properties.raisedWithinMonths).toEqual({
+      type: ["integer", "null"],
+    });
+    expect(required.at(-1)).toBe("raisedWithinMonths");
   });
 
   it("enumerates the funding stages as a non-empty nullable array in anyOf", () => {

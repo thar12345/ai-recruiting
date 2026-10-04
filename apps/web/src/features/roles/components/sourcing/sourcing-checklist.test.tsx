@@ -1018,6 +1018,7 @@ describe("SourcingChecklist", () => {
                 fundingStages: null,
                 minHeadcount: null,
                 maxHeadcount: null,
+                raisedWithinMonths: null,
               }),
               usedByCount: 1,
             }),
@@ -1074,6 +1075,7 @@ describe("SourcingChecklist", () => {
                   fundingStages: null,
                   minHeadcount: null,
                   maxHeadcount: null,
+                  raisedWithinMonths: null,
                 }),
                 usedByCount: 1,
               }),
@@ -1123,6 +1125,7 @@ describe("SourcingChecklist", () => {
       minTotalRaisedUsd: number;
       notAcquired: boolean;
       notPublic: boolean;
+      raisedWithinMonths: number | null;
     };
     const renderDefinition = (overrides: Partial<Predicate> = {}) =>
       renderWithIntl(
@@ -1145,6 +1148,7 @@ describe("SourcingChecklist", () => {
                     minTotalRaisedUsd: 0,
                     notAcquired: false,
                     notPublic: false,
+                    raisedWithinMonths: null,
                     ...overrides,
                   }),
                   usedByCount: 1,

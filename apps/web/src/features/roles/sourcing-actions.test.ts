@@ -1775,6 +1775,7 @@ describe("saveSourcingChecklistTuningAction", () => {
                 fundingStages: null,
                 minHeadcount: null,
                 maxHeadcount: null,
+                raisedWithinMonths: null,
               },
             }),
           ],
@@ -1857,6 +1858,57 @@ describe("saveSourcingChecklistTuningAction", () => {
     const result = await saveSourcingChecklistTuningAction(
       idleSourcingChecklistTuningActionState,
       tuningDefinitionForm(overrides),
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("keeps a stored raisedWithinMonths the form does not post", async () => {
+    const stored = checklistSpec.definitions[0]!;
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({
+        currentVersion: Object.freeze({
+          ...loadedWorkspace().currentVersion,
+          spec: Object.freeze({
+            ...checklistSpec,
+            definitions: Object.freeze([
+              Object.freeze({
+                ...stored,
+                predicate: Object.freeze({
+                  ...stored.predicate,
+                  raisedWithinMonths: 12,
+                }),
+              }),
+            ]),
+          }),
+        }),
+      }),
+    );
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm(),
+    );
+
+    expect(result).toEqual(expect.objectContaining({ status: "success" }));
+    expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          definitions: [
+            expect.objectContaining({
+              predicate: expect.objectContaining({ raisedWithinMonths: 12 }),
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("refuses a definition form that posts raisedWithinMonths", async () => {
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm({ raisedWithinMonths: "12" }),
     );
     expect(result).toEqual({ code: "invalid-request", status: "error" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();

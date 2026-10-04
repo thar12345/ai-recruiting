@@ -56,10 +56,14 @@ import {
  * paragraphs plus one new paragraph that holds all of the inferred-gender
  * teaching, so a later version can drop that paragraph and change nothing
  * else.
+ *
+ * M1 (PRO-316) repoints this to prompt v17, a schema-only prompt whose
+ * template is v16's byte for byte and whose only schema change is the
+ * definition predicate's `raisedWithinMonths`. The teaching template is v18's.
  */
 
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261004050000_sourcing_chat_prompt_v16.sql",
+  "../../supabase/migrations/20261005020000_sourcing_chat_prompt_v17.sql",
   import.meta.url,
 );
 
@@ -71,12 +75,12 @@ async function readEmbeddedSchema(): Promise<unknown> {
     );
   assert.ok(
     match,
-    "prompt v16 migration must embed a $schema$-delimited schema",
+    "prompt v17 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v16's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v17's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -100,7 +104,7 @@ test("prompt v16's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v16's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v17's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -142,10 +146,57 @@ test("prompt v16's embedded schema is v15's, byte for byte", async () => {
   assert.equal(v16[1], v15[1]);
 });
 
+// M1 (PRO-316): v17 is schema-only. Its template is v16's, and its schema is
+// v16's with `raisedWithinMonths` appended to the definition predicate's
+// `properties` and `required`, and nothing else.
+test("prompt v17's template is identical to v16's", async () => {
+  const templates = /\$prompt\$(.*?)\$prompt\$;/s;
+  const v16 = templates.exec(
+    await readMigration("20261004050000_sourcing_chat_prompt_v16.sql"),
+  );
+  const v17 = templates.exec(
+    await readMigration("20261005020000_sourcing_chat_prompt_v17.sql"),
+  );
+  assert.ok(v16 && v17);
+  assert.equal(v17[1], v16[1]);
+});
+
+test("prompt v17's schema is v16's plus raisedWithinMonths, byte for byte", async () => {
+  const schemaPattern =
+    /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s;
+  const v16 = schemaPattern.exec(
+    await readMigration("20261004050000_sourcing_chat_prompt_v16.sql"),
+  );
+  const v17 = schemaPattern.exec(
+    await readMigration("20261005020000_sourcing_chat_prompt_v17.sql"),
+  );
+  assert.ok(v16 && v17);
+  const insertions: readonly (readonly [string, string])[] = [
+    [
+      '"maxHeadcount":{"type":["integer","null"]}},"required":["notAcquired"',
+      '"maxHeadcount":{"type":["integer","null"]},"raisedWithinMonths":{"type":["integer","null"]}},"required":["notAcquired"',
+    ],
+    [
+      '"minHeadcount","maxHeadcount"],"type":"object"}}',
+      '"minHeadcount","maxHeadcount","raisedWithinMonths"],"type":"object"}}',
+    ],
+  ];
+  let expected = v16[1]!;
+  for (const [find, replacement] of insertions) {
+    assert.equal(
+      expected.split(find).length - 1,
+      1,
+      `v16's schema must hold ${find} exactly once`,
+    );
+    expected = expected.replace(find, () => replacement);
+  }
+  assert.equal(v17[1], expected);
+});
+
 // Canary attempt 3 (2026-09-29): a checklist with an empty search pool passed
 // strict mode and failed zod. The stored schema holds the model to a non-empty
 // pool and to null rather than `[]` wherever a nullable array is used.
-test("prompt v16's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
+test("prompt v17's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
   const embedded = (await readEmbeddedSchema()) as EnvelopeSchema & {
     readonly $defs: unknown;
   };
@@ -281,7 +332,7 @@ test("prompt v16 teaches the new contracts and drops the old wording", async () 
 // array written as `type: ["array", "null"]` inside the recursive rule
 // definition (`400 invalid_json_schema`). The stored schema must never carry
 // that form anywhere in the checklist branch or its hoisted definitions.
-test("prompt v16's embedded schema writes no nullable array as a type array", async () => {
+test("prompt v17's embedded schema writes no nullable array as a type array", async () => {
   const embedded = await readEmbeddedSchema();
   const offenders: string[] = [];
   const walk = (node: unknown, path: string): void => {

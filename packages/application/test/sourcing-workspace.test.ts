@@ -1832,6 +1832,90 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
     }
   });
 
+  // PRO-316 (M1): the edit form posts no `raisedWithinMonths`, so a stored
+  // window must survive an edit and the stored audit text must not change.
+  const windowedSpec = (() => {
+    if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
+    const definition = spec.definitions[0]!;
+    return sourcingSearchSpecSchema.parse({
+      ...spec,
+      definitions: [
+        {
+          ...definition,
+          predicate: { ...definition.predicate, raisedWithinMonths: 12 },
+        },
+      ],
+    });
+  })();
+  const editedPredicate = {
+    foundedAfter: null,
+    fundingStages: ["series_c" as const],
+    maxHeadcount: 400,
+    measured: "today" as const,
+    minHeadcount: 50,
+    minHeadcountGrowthPctPerYear: 30,
+    minTotalRaisedUsd: 0,
+    notAcquired: false,
+    notPublic: false,
+  };
+
+  it("keeps a stored raisedWithinMonths through a definition edit", () => {
+    if (!isSourcingChecklistSpec(windowedSpec))
+      throw new Error("expected a checklist");
+    const stored = replaceSourcingChecklistDefinition(windowedSpec, "stage", {
+      name: "Early stage",
+      predicate: editedPredicate,
+    });
+    expect(stored.ok).toBe(true);
+    if (stored.ok) {
+      expect(stored.spec.definitions[0]!.predicate).toMatchObject({
+        fundingStages: ["series_c"],
+        raisedWithinMonths: 12,
+      });
+    }
+  });
+
+  it("saves a spec that still carries the stored raisedWithinMonths", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    const result = await saveSourcingChecklistTuning(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(windowedSpec)),
+        saveSourcingChecklistTuning: save,
+      }),
+      tuningCommand({
+        definitionId: "stage",
+        kind: "definition",
+        name: "Early stage",
+        predicate: editedPredicate,
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const savedSpec = save.mock.calls[0]![0].spec;
+    if (!isSourcingChecklistSpec(savedSpec))
+      throw new Error("expected a checklist");
+    expect(savedSpec.definitions[0]!.predicate.raisedWithinMonths).toBe(12);
+  });
+
+  it("leaves the stored audit text for a definition unchanged by the window", () => {
+    expect(renderSourcingStrategyText(windowedSpec)).toEqual(
+      renderSourcingStrategyText(spec),
+    );
+  });
+
   function tuningCommand(edit: SourcingChecklistTuningEdit) {
     return {
       actorAuthUserId: actor.actorAuthUserId,
