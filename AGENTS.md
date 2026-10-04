@@ -1999,7 +1999,7 @@ cursor exactly as `apps/workflows/src/lib/sourcing-run-search.ts` does; before
 S7 every page after the first would have re-fetched page one.
 
 `pnpm local:ai:sourcing-chat:record` can now re-record the evaluation fixture
-from live turns (S7): `preview` lists the forty-four cases it would record and
+from live turns (S7): `preview` lists the fifty-one cases it would record and
 the five it keeps verbatim (the adversarial refusal cases and the
 pipe-named-company case, marked `source: "adversarial_hand_authored"`), and a
 live run needs the exact commit, refuses a dirty tree, captures each real tool
@@ -2009,7 +2009,7 @@ writes the fixture only when every case completed. The fixture's
 `recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
 `gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
 provenance (model, effort, prompt version, template hash, commit; re-recorded on prompt
-v16 for PRO-314, below). The
+v16 for PRO-314 and on v18 for PRO-319, below). The
 evaluation test replays every case through the real adapter and
 `runSourcingChatTurn` with the recording's own model, effort and date, and
 asserts each live case against what its request exists to prove -- a saved spec
@@ -2915,7 +2915,7 @@ an age ceiling narrows the pool ("at most N years of experience, or none recorde
 age is an estimate that can be off by two to four years, that gender is inferred from first
 names and not known for some people, and that stage and size are read while the person
 worked there, with today's headcount or "not known" where they cannot be. The evaluation
-fixture holds forty-nine cases, forty-four of them recorded live on v16 (2026-10-03, commit
+fixture then held forty-nine cases, forty-four of them recorded live on v16 (2026-10-03, commit
 `f9c6f2747`); all thirty-three carried-over cases and all eleven new ones pass their
 `expect`, against thirty-three of thirty-four on v14. A first recording the same day passed
 forty-two of forty-four: one carried-over case drafted a checklist where it had asked a
@@ -2967,10 +2967,10 @@ schema that adds the key, on `gpt-6-sol` at `medium` effort and
 and the staging bridge's target follows. Stored checklist evidence moves to
 schema v5, one more nullable per-requirement key, `companyRoundOn` (an ISO
 day), written as null; migration `20261005010000` admits it beside v1 to v4,
-which the database repositories upgrade on read. No template teaches the
-field. The first completed chat turn on a Role whose stored definition
-lacks the key appends one version. The evaluation fixture stays as recorded on
-v16 and still replays. The teaching prompt is PRO-319.
+which the database repositories upgrade on read. Prompt v18 (M4, below) teaches
+the field. The first completed chat turn on a Role whose stored definition
+lacks the key appends one version. The evaluation fixture stayed as recorded on
+v16 until M4 re-recorded it.
 
 A definition that sets `raisedWithinMonths` is evaluated now (M2, PRO-317; no
 migration). The window is calendar time before the run's as-of date (the
@@ -2999,7 +2999,7 @@ never a round beside a headcount figure. Limits: a snapshot can be 30 days old,
 so a round announced since is unseen; cached round history is permanent, so a
 company whose cache predates its last round stays "Not known";
 `estimate_checklist` and the rescore read the cache only. The stored audit text
-names the condition. The teaching prompt is PRO-319.
+names the condition.
 
 The Sourcing tab shows and edits the funding-milestone condition (M3,
 PRO-318; no migration, prompt version or provider call). A definition whose
@@ -3035,6 +3035,38 @@ section are reachable by mouse on desktop instead of being clipped. The browser
 proof runs the real evaluator over fixture company facts and profile schema v4
 rows (v3 leaves employment completeness unknown, which reads a near or failing
 stint as Not known).
+
+The chat agent drafts the funding-milestone condition now (M4, PRO-319; migration
+`20261005030000`). Prompt v18 retires v17 through the same retire-then-activate shape, on
+`gpt-6-sol` at `medium` effort with v17's schema byte for byte and `schema_version` 5; the
+head and all three floors move to `20261005030000` and the staging bridge's target follows.
+Its template differs from v17's (which is v16's) in four paragraphs, which the schema-drift
+test pins. The definitions paragraph names `raisedWithinMonths` and teaches a round raised
+in a stated time: "raised", "hit" or "closed Series C in the past year" is
+`fundingStages: ["series_c"]` with `raisedWithinMonths` 12, a year counted as twelve months;
+no stage named is any equity round; "went public in the last 18 months" is `["ipo"]`; "a
+Series C company that raised in the last 2 years" is read as a Series C round in the last 24
+months and stated as an assumption; every other bar is set to no condition and `measured` to
+`today`. A stage with no time given keeps the while-there reading and leaves the field null,
+as every other definition does. The routing list gains a bullet for it: quantifier `current`
+for "works at", never `find_companies`, `web_search` or a pool filter, and how to tell a
+person's time at a company (`minMonths`) from the time of a round. "Recently funded" with no
+number is one bundled question (within 3, 6 or 12 months, default 6) and is no longer an
+example of what `find_companies` is for. The reply rule adds that round dates come from the
+company data and can lag an announcement by about a month, that a round up to three months
+outside the window is a near miss, and that an employer with no funding round on record
+reads not known, so near misses may be many. The evaluation fixture holds fifty-six cases,
+fifty-one of them recorded live on v18 ({date}, commit {sha}); {N} of the forty-four
+carried-over cases pass their `expect`, against forty-four of forty-four on v16, and {M} of
+the seven new ones. The recorder's 120-credit Crustdata cap was reached before the new
+cases, so their recorded estimates were refused; a seven-case run on its own ledger gave
+them their estimates ({credits} credits). A named-case recorder run on the prompt row's own
+model now keeps the captured answers in its scratch file.
+`apps/web/e2e/sourcing-attributes.live.spec.ts` gained a Role D that sends "find me an sdr in
+NYC thar are working at companies that have raised serias C in the past year" through the
+real chat and scan workers; on {date} {one sentence: card text, scanned, matches, near
+misses, decided against not known, credits}. No hosted environment has run v18. Rollback is
+a forward migration (Operations runbook).
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

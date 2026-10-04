@@ -1043,8 +1043,8 @@ any later owner-approved run is made.
 turns, and with `--model`, `--effort` and `--out` runs the same cases on another
 model without touching the fixture. It needs the same separate authorization as
 the canary; the owner recorded the fixture live on 2026-09-29, and it was re-recorded on prompt v16
-for PRO-314 on 2026-10-03. Its `preview` prints the forty-four cases it
-would record, the five hand-authored adversarial cases it keeps verbatim and the
+for PRO-314 on 2026-10-03, and on prompt v18 for PRO-319 on {date}. Its `preview` prints the
+fifty-one cases it would record, the five hand-authored adversarial cases it keeps verbatim and the
 caps (120 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
 US$90 for `gpt-6-astra`).
 
@@ -1058,7 +1058,11 @@ US$90 for `gpt-6-astra`).
    `apps/workflows/.env.local`.
    2a. To run named cases only, add
    `--cases <id,id,…> --out .provena-local-sourcing-eval/<name>.json`; a subset
-   run never writes the fixture.
+   run never writes the fixture, and on the prompt row's own model its scratch
+   file keeps the captured answers.
+   A full recording spends close to the whole 120-credit cap. Cases at the end
+   of the fixture then record a refused pool-size estimate; a named-case run on
+   its own ledger shows their estimates.
 3. For each comparison model, add `--model <id> --effort medium --out
 .provena-local-sourcing-eval/<name>.json`; the output directory is gitignored.
 4. Run `pnpm local:ai:sourcing-chat:compare -- .provena-local-sourcing-eval/*.json`
@@ -1112,12 +1116,28 @@ once the release has served traffic. Checklist versions saved since then
 carry the key and evaluations are schema v5, and the earlier build can parse
 neither.
 
+## Runbook: rolling back the funding-milestone chat prompt
+
+Prompt v18 (PRO-319) changes only the template: its schema is v17's byte for byte. A
+retired prompt row cannot be re-activated, so roll back with a forward migration that
+retires v18 and activates a new version carrying v17's template and schema byte for byte
+(v17's template is v16's), moving the head, floors, the staging bridge's target and the
+pgTAP pins as every prompt migration does. Keep the PRO-316 to PRO-318 code: the field
+stays in the contract, a definition that carries it is still evaluated, and the Sourcing
+tab still shows and edits it. Only the agent stops being taught to draft it; the schema
+still lets it set the key, so an untaught answer can. Checklist versions already saved
+keep their definitions. The evaluation fixture then needs re-recording. Never edit an
+applied migration.
+
 ### Live attribute check
 
 `apps/web/e2e/sourcing-attributes.live.spec.ts` drives the real chat and scan
-workers and reads back the Checklist card and Why chips. It spends provider
-budget (OpenAI for every turn, Crustdata for each pool estimate and two scans of
-at most 100 credits each, the run cap since PRO-315), so it needs the same separate go-ahead as the canary, and
+workers and reads back the Checklist card and Why chips. Role D (PRO-319) sends the owner's
+funding-milestone sentence and runs one scan; Role E is the same request without a city, for
+when Role D finds no Match. Select a Role with `--grep "Role D"`; running every Role spends up
+to four scans of 100 credits each. It spends provider
+budget (OpenAI for every turn, Crustdata for each pool estimate and each scan of
+at most 100 credits, the run cap since PRO-315), so it needs the same separate go-ahead as the canary, and
 no default suite runs it. With the local stack up and `apps/workflows/.env.local`
 holding the provider keys, start `pnpm dev:inngest` and `pnpm dev:workflows`
 (ports 8288 and 3001), wait for both to answer, run `pnpm build:test`, then
@@ -1125,7 +1145,7 @@ holding the provider keys, start `pnpm dev:inngest` and `pnpm dev:workflows`
 Do not use `pnpm test:e2e`: it refuses to run while those ports are open. The
 spec skips when either worker is down and writes
 `apps/web/test-results/live-sourcing/report.json` (counts, captions, requirement
-ids, statuses and stage tokens; no names). Stop the two processes afterwards.
+ids, statuses, stage tokens and round dates; no names). Stop the two processes afterwards.
 
 ## Runbook: unintended or unsettled domain order
 

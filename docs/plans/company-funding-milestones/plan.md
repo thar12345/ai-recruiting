@@ -177,7 +177,7 @@ M0 (caps) ──► M1 (contracts, evidence v5, prompt v17) ──┬──► M
 | M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only) | `feat/pro-316-m1-contracts-evidence-v5` | M0             | M0         | In progress | N/A |
 | M2  | The milestone is evaluated from company facts                  | `feat/pro-317-m2-milestone-evaluation`  | M1             | M1         | In progress | N/A |
 | M3  | The Sourcing tab shows and edits the milestone                 | `feat/pro-318-m3-sourcing-tab`          | M2             | M1         | In progress | N/A |
-| M4  | Prompt v18, corpus, docs and the live check                    | `feat/pro-319-m4-prompt-corpus-docs`    | M3             | M2, M3     | Planned     | N/A |
+| M4  | Prompt v18, corpus, docs and the live check                    | `feat/pro-319-m4-prompt-corpus-docs`    | M3             | M2, M3     | In progress | N/A |
 
 ### Stack rules
 
@@ -303,10 +303,11 @@ say what is live.
 **Behavior and boundaries:**
 
 - Migration `20261005030000_sourcing_chat_prompt_v18.sql`: v17's schema byte
-  for byte; the template changes only the Definitions paragraph, the stage
-  routing bullet and the reply rule.
-- New corpus cases for the four example sentences and for a stage with no
-  timeframe; `recently_funded` also accepts a checklist.
+  for byte; the template changes four paragraphs: definitions, the
+  `find_companies` example list, routing and the reply rule.
+- Seven new corpus cases: the owner's sentence, four timeframe sentences, a
+  stage with no timeframe and a recency question; `recently_funded` is asserted
+  as a question or a checklist definition, never a company list.
 
 **Acceptance criteria:**
 
@@ -317,7 +318,7 @@ say what is live.
 **Validation:** the recorder and `compare`, the live Playwright run, `pnpm
 check`, both CI workflows.
 
-**Rollback:** a forward migration re-activating v17 (runbook entry).
+**Rollback:** a forward migration activating a new version with v17's template and schema (runbook entry).
 
 ## Validation evidence
 
@@ -342,13 +343,18 @@ check`, both CI workflows.
 | M3     | Under a `not` group a milestone shows the newest round as "Raised ..." even when it is debt, a grant or a secondary sale, because evidence carries no round kind and the chip cannot see the rule; fix with an evidence key (M2's contract). |
 | M3     | The Measured select shows the raw `while_there` value (give `SelectValue` an `items` list).                                                                                                                                                  |
 | T4     | FU1 and FU2 of the attributes plan (history reserve on an exhausted pool; a wider stage normaliser, `series_i`/`_j`).                                                                                                                        |
+| M4     | The recorder's 120-credit cap no longer covers the corpus: seven trailing cases record a refused estimate. Raising it needs the owner.                                                                                                       |
+| M4     | A corpus case for an answered recency bundle: fixture `recentTurns` cannot carry questions and answers, so the recorder cannot replay one.                                                                                                   |
+| M4     | The unsent `find_companies` tool description and a contracts comment still list "recently funded" as an example.                                                                                                                             |
+| M4     | A round's amount or investors in a window is said to be uncheckable; `funding.investors` and round amounts exist in the provider's data.                                                                                                     |
 
 ## Progress log
 
-| Date       | SHA         | Change or evidence                                                                                                                                                | Next step |
-| ---------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded.                                                                                                              | M0        |
-| 2026-10-03 | `7592cced7` | M0 implemented ([plan](pro-315-m0-run-caps.md)): caps, migration `20261005000000`, pins and docs.                                                                 | M0 review |
-| 2026-10-03 | `5725bfd07` | M1 implemented ([plan](pro-316-m1-contracts-evidence-v5.md)): evidence v5, `raisedWithinMonths`, migrations `20261005010000` and `20261005020000`, pins and docs. | M1 review |
-| 2026-10-04 | `10063acad` | M2 implemented ([plan](pro-317-m2-milestone-evaluation.md)): round operand, milestone history planning, evidence `companyRoundOn`, audit text, tests and docs.    | M2 review |
-| 2026-10-04 | `9ee64cb84` | M3 implemented ([plan](pro-318-m3-sourcing-tab.md)): raised-within field, card sentence and note, Why-chip round captions, whole-card scroll fix, browser cases.  | M3 review |
+| Date       | SHA         | Change or evidence                                                                                                                                                                                                                                                                   | Next step |
+| ---------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded.                                                                                                                                                                                                                                 | M0        |
+| 2026-10-03 | `7592cced7` | M0 implemented ([plan](pro-315-m0-run-caps.md)): caps, migration `20261005000000`, pins and docs.                                                                                                                                                                                    | M0 review |
+| 2026-10-03 | `5725bfd07` | M1 implemented ([plan](pro-316-m1-contracts-evidence-v5.md)): evidence v5, `raisedWithinMonths`, migrations `20261005010000` and `20261005020000`, pins and docs.                                                                                                                    | M1 review |
+| 2026-10-04 | `10063acad` | M2 implemented ([plan](pro-317-m2-milestone-evaluation.md)): round operand, milestone history planning, evidence `companyRoundOn`, audit text, tests and docs.                                                                                                                       | M2 review |
+| 2026-10-04 | `9ee64cb84` | M3 implemented ([plan](pro-318-m3-sourcing-tab.md)): raised-within field, card sentence and note, Why-chip round captions, whole-card scroll fix, browser cases.                                                                                                                     | M3 review |
+| 2026-10-04 | `ce9d27d74` | M4 part A implemented ([plan](pro-319-m4-prompt-corpus-docs.md)): migration `20261005030000` (prompt v18), pins, drift test, recorder captured answers, live spec Roles D and E, docs, and the corpus cases awaiting their recording. Part B (smoke, live check, recording) pending. | M4 part B |
