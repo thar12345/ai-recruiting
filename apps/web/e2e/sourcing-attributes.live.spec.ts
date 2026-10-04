@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 
 import { sourcingRunDefaultCreditCapMilli } from "@provena/contracts";
@@ -23,8 +23,15 @@ import { createSourcingFixture } from "./sourcing-fixture";
  * skips; no environment variable is read. The web server keeps the
  * provider-free overrides because only the worker needs provider keys.
  *
- * The report it writes holds counts, captions, requirement ids, statuses and
- * stage tokens only: no person or company name.
+ * PRO-319 (M4) adds Role D: the owner's funding-milestone sentence goes through
+ * the same workers and one scan, and the stored evidence is read back to check
+ * that every Match carries a Series C round dated inside the window. Role E is
+ * the same request without a city, for when Role D finds no Match; select a
+ * Role with `--grep "Role D"`, because running every Role spends up to four
+ * scans of 100 credits each.
+ *
+ * The report it writes holds counts, captions, requirement ids, statuses,
+ * stage tokens and round dates and stages only: no person or company name.
  */
 
 const sourcing = englishMessages.Product.Role.sourcing;
@@ -41,8 +48,48 @@ type TurnRecord = Readonly<{
   sentence: string;
 }>;
 
+type RoundEvidenceRow = Readonly<{
+  band: string;
+  companyRoundOn: string | null;
+  companyStage: string | null;
+  inWindow: boolean | null;
+  poolAsOfDate: string;
+  status: string;
+  windowStart: string;
+}>;
+
+type MilestoneRecord = Readonly<{
+  decided: number;
+  kept: number;
+  notKnown: number;
+  poolAsOfDate: string | null;
+  rounds: readonly Pick<
+    RoundEvidenceRow,
+    "band" | "companyRoundOn" | "companyStage" | "inWindow" | "status"
+  >[];
+  windowStart: string | null;
+}>;
+
+type SpendRecord = Readonly<{
+  companyFactsByHistoryStatus: readonly Readonly<{
+    count: number;
+    historyStatus: string;
+  }>[];
+  runs: readonly Readonly<{
+    companyCreditsUsedMilli: number | null;
+    creditsUsedMilli: number | null;
+    pages: number;
+    scannedCount: number | null;
+    stopReason: string | null;
+  }>[];
+}>;
+
 type ScanRecord = Readonly<{
   creditsLine: string | null;
+  definitionPredicates?: readonly unknown[];
+  milestone?: MilestoneRecord;
+  roundCaptions: Readonly<{ match: string[]; nearMiss: string[] }>;
+  spend?: SpendRecord;
   keptRequirementStatuses: readonly Readonly<{
     count: number;
     requirementId: string;
@@ -131,6 +178,8 @@ const cardLinePatterns: readonly RegExp[] = [
   /(?:Pre-seed|Seed|Series [A-H]|Growth|IPO)(?: or (?:Pre-seed|Seed|Series [A-H]|Growth|IPO))* stage/gu,
   /\d+–\d+ people/gu,
   /for at least \d+ (?:years?|months?)/gu,
+  /raised [A-Za-z -]{1,60} in the last (?:month|\d+ months)/gu,
+  /went public in the last (?:month|\d+ months)/gu,
 ];
 
 async function cardLines(page: Page): Promise<readonly string[]> {
@@ -275,8 +324,11 @@ async function approveAndRun(page: Page): Promise<void> {
 const runCardTerminalPattern =
   /Scanned \d+.*(?:stopped: |before the search failed)/u;
 
-async function waitForScanLine(page: Page): Promise<string> {
-  const deadline = Date.now() + scanDeadlineMs;
+async function waitForScanLine(
+  page: Page,
+  deadlineMs: number = scanDeadlineMs,
+): Promise<string> {
+  const deadline = Date.now() + deadlineMs;
   while (Date.now() < deadline) {
     await page.waitForTimeout(10_000);
     await page.reload();
@@ -290,7 +342,7 @@ async function waitForScanLine(page: Page): Promise<string> {
     }
   }
   throw new Error(
-    `The scan did not finish within ${scanDeadlineMs / 60_000} minutes.`,
+    `The scan did not finish within ${deadlineMs / 60_000} minutes.`,
   );
 }
 
@@ -314,15 +366,25 @@ async function tabCount(page: Page, prefix: RegExp): Promise<number | null> {
   return match === null ? null : Number.parseInt(match[1]!, 10);
 }
 
+// "Raised Series C · Mar 2026", "Raised Mar 2026", "Went public · Mar 2026" on a
+// passing requirement, "Last raised ..." on a failing one.
+const roundCaptionPattern =
+  /(?:Last raised|Raised|Went public)(?: (?:Pre-seed|Seed|Series [A-H]|Growth))?(?: ·)? [A-Z][a-z]{2,3} \d{4}/gu;
+
 async function readCaptions(page: Page): Promise<{
   age: string[];
   gender: string[];
   notKnown: number;
+  round: { match: string[]; nearMiss: string[] };
   stage: string[];
 }> {
   const age: string[] = [];
   const gender: string[] = [];
   const stage: string[] = [];
+  const round: { match: string[]; nearMiss: string[] } = {
+    match: [],
+    nearMiss: [],
+  };
   let notKnown = 0;
   // Each band is loaded by address, not by clicking its tab: a click swaps the
   // rows in a transition, and reading straight after it finds the table empty
@@ -364,9 +426,12 @@ async function readCaptions(page: Page): Promise<{
         ),
       ].map((match) => match[0]),
     );
+    round[band === "match" ? "match" : "nearMiss"].push(
+      ...[...text.matchAll(roundCaptionPattern)].map((match) => match[0]),
+    );
     notKnown += [...text.matchAll(/· Not known/gu)].length;
   }
-  return { age, gender, notKnown, stage };
+  return { age, gender, notKnown, round, stage };
 }
 
 async function readKeptRequirementStatuses(
@@ -403,13 +468,130 @@ async function readKeptRequirementStatuses(
   });
 }
 
+/** The predicates of the Role's current strategy version, without the
+ * definitions' names (a name could carry a company). */
+async function readStoredDefinitionPredicates(
+  roleId: string,
+): Promise<readonly unknown[]> {
+  return withOwnerClient(async (owner) => {
+    const found = await owner.query<{ predicates: readonly unknown[] | null }>(
+      `select jsonb_path_query_array(version_row.filters_json, '$.definitions[*].predicate') as predicates
+       from app.strategies as strategy_row
+       join app.strategy_versions as version_row on version_row.id = strategy_row.current_version_id
+       where strategy_row.role_id = $1::uuid`,
+      [roleId],
+    );
+    return found.rows[0]?.predicates ?? [];
+  });
+}
+
+/** One row per kept person and definition requirement, with the window
+ * computed in SQL: Postgres clamps a month subtraction to the month's last
+ * day, as the evaluator's calendar-day arithmetic does. */
+async function readRoundEvidence(
+  roleId: string,
+  months: number,
+): Promise<readonly RoundEvidenceRow[]> {
+  return withOwnerClient(async (owner) => {
+    const found = await owner.query<RoundEvidenceRow>(
+      `select result_row.band,
+              requirement->>'status' as status,
+              requirement->'evidence'->>'companyStage' as "companyStage",
+              requirement->'evidence'->>'companyRoundOn' as "companyRoundOn",
+              run_row.pool_as_of_date::text as "poolAsOfDate",
+              (run_row.pool_as_of_date - make_interval(months => $2::int))::date::text as "windowStart",
+              (requirement->'evidence'->>'companyRoundOn')::date
+                >= (run_row.pool_as_of_date - make_interval(months => $2::int))::date as "inWindow"
+       from app.sourcing_run_results as result_row
+       join app.sourcing_runs as run_row on run_row.id = result_row.sourcing_run_id
+       join app.candidate_evaluations as evaluation
+         on evaluation.sourcing_run_result_id = result_row.id
+       cross join lateral jsonb_array_elements(
+         evaluation.checklist_evidence_json -> 'requirements'
+       ) as requirement
+       where run_row.role_id = $1::uuid
+         and result_row.eligibility <> 'filtered'
+         and evaluation.checklist_evidence_json is not null
+         and requirement->'evidence'->>'definitionId' is not null`,
+      [roleId, months],
+    );
+    return found.rows;
+  });
+}
+
+async function readRunSpend(roleId: string): Promise<SpendRecord> {
+  return withOwnerClient(async (owner) => {
+    const runs = await owner.query<{
+      companyCreditsUsedMilli: string | null;
+      creditsUsedMilli: string | null;
+      pages: string;
+      scannedCount: number | null;
+      stopReason: string | null;
+    }>(
+      `select run_row.stop_reason as "stopReason",
+              run_row.scanned_count as "scannedCount",
+              run_row.credits_used_milli::text as "creditsUsedMilli",
+              run_row.company_credits_used_milli::text as "companyCreditsUsedMilli",
+              (select count(*) from app.sourcing_run_pages as page_row
+                where page_row.sourcing_run_id = run_row.id)::text as pages
+       from app.sourcing_runs as run_row
+       where run_row.role_id = $1::uuid
+       order by run_row.created_at, run_row.id`,
+      [roleId],
+    );
+    const facts = await owner.query<{ count: string; historyStatus: string }>(
+      `select history_status as "historyStatus", count(*)::text as count
+       from app.company_facts
+       group by 1
+       order by 1`,
+    );
+    const number = (value: string | null): number | null =>
+      value === null ? null : Number.parseInt(value, 10);
+    return {
+      companyFactsByHistoryStatus: facts.rows.map((row) => ({
+        count: Number.parseInt(row.count, 10),
+        historyStatus: row.historyStatus,
+      })),
+      runs: runs.rows.map((row) => ({
+        companyCreditsUsedMilli: number(row.companyCreditsUsedMilli),
+        creditsUsedMilli: number(row.creditsUsedMilli),
+        pages: Number.parseInt(row.pages, 10),
+        scannedCount: row.scannedCount,
+        stopReason: row.stopReason,
+      })),
+    };
+  });
+}
+
+function summarizeMilestone(
+  rows: readonly RoundEvidenceRow[],
+): MilestoneRecord {
+  return {
+    decided: rows.filter((row) => ["near", "pass"].includes(row.status)).length,
+    kept: rows.length,
+    notKnown: rows.filter((row) => row.status === "unverified").length,
+    poolAsOfDate: rows[0]?.poolAsOfDate ?? null,
+    rounds: rows
+      .filter((row) => row.companyRoundOn !== null)
+      .map((row) => ({
+        band: row.band,
+        companyRoundOn: row.companyRoundOn,
+        companyStage: row.companyStage,
+        inWindow: row.inWindow,
+        status: row.status,
+      })),
+    windowStart: rows[0]?.windowStart ?? null,
+  };
+}
+
 async function runScan(
   page: Page,
   roleId: string,
   label: string,
+  deadlineMs?: number,
 ): Promise<ScanRecord> {
   await approveAndRun(page);
-  const runCardLine = await waitForScanLine(page);
+  const runCardLine = await waitForScanLine(page, deadlineMs);
   const { credits, creditsLine } = parseRunLine(runCardLine);
   if (credits !== null) {
     expect(credits).toBeLessThanOrEqual(
@@ -425,6 +607,7 @@ async function runScan(
     matchCount: await tabCount(page, /^Matches \(/u),
     nearMissCount: await tabCount(page, /^Near misses \(/u),
     notKnownCount: captions.notKnown,
+    roundCaptions: captions.round,
     runCardLine,
     stageCaptions: captions.stage,
   };
@@ -434,7 +617,102 @@ async function runScan(
 
 test.describe.configure({ mode: "serial" });
 
-test.describe("attribute requirements through the real workers (PRO-314)", () => {
+const milestoneWindowMonths = 12;
+const milestoneScanDeadlineMs = 25 * 60_000;
+const ownerSentence =
+  "find me an sdr in NYC thar are working at companies that have raised serias C in the past year";
+const fallbackSentence =
+  "find me sdrs that are working at companies that have raised series C in the past year";
+
+/** Sends one funding-milestone sentence, checks the Checklist card and the
+ * stored definition, runs one scan inside the run cap and checks the stored
+ * round evidence of every Match. Near-miss rounds are reported, not asserted:
+ * a Near-miss can have its round inside the window (a stint or growth bar that
+ * is only near). */
+async function milestoneRole(
+  page: Page,
+  memberId: string,
+  testInfo: TestInfo,
+  label: "D" | "E",
+  sentence: string,
+): Promise<void> {
+  test.setTimeout(40 * 60_000);
+  const fixture = await createSourcingFixture(memberId);
+  report.roles[label] = { turns: [] };
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+  report.roles[label].turns.push(await converse(page, sentence));
+  await expectCardText(page, /raised Series C in the last 12 months/u);
+  // The note renders only when the window is set, so the sentence above is the
+  // definition's own and not a label the model wrote.
+  await expect(
+    page.getByText(sourcing.checklist.definitions.raisedWithinNote, {
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  const predicates = (await readStoredDefinitionPredicates(
+    fixture.roleId,
+  )) as readonly Readonly<{
+    fundingStages: readonly string[] | null;
+    raisedWithinMonths: number | null;
+  }>[];
+  const windowed = predicates.filter(
+    (predicate) => predicate.raisedWithinMonths !== null,
+  );
+  expect(windowed).toHaveLength(1);
+  expect(windowed[0]!.raisedWithinMonths).toBe(milestoneWindowMonths);
+  expect(windowed[0]!.fundingStages).toEqual(["series_c"]);
+
+  const scan = await runScan(
+    page,
+    fixture.roleId,
+    label,
+    milestoneScanDeadlineMs,
+  );
+  expect(scan.runCardLine).toMatch(/stopped: /u);
+
+  const evidence = await readRoundEvidence(
+    fixture.roleId,
+    milestoneWindowMonths,
+  );
+  const milestone = summarizeMilestone(evidence);
+  const matches = evidence.filter((row) => row.band === "match");
+  expect(matches.length).toBeGreaterThan(0);
+  for (const row of matches) {
+    expect(row.status).toBe("pass");
+    expect(row.companyStage).toBe("series_c");
+    expect(row.companyRoundOn).not.toBeNull();
+    expect(row.inWindow).toBe(true);
+  }
+  for (const row of evidence.filter((entry) => entry.status === "unverified")) {
+    expect(row.companyRoundOn).toBeNull();
+  }
+
+  expect(scan.roundCaptions.match.length).toBeGreaterThan(0);
+  for (const caption of scan.roundCaptions.match) {
+    expect(caption).toMatch(/^Raised Series C · [A-Z][a-z]{2,3} \d{4}$/u);
+  }
+  for (const caption of [
+    ...scan.roundCaptions.match,
+    ...scan.roundCaptions.nearMiss,
+  ]) {
+    expect(caption.startsWith("Last raised")).toBe(false);
+  }
+
+  report.roles[label].scan = {
+    ...scan,
+    definitionPredicates: predicates,
+    milestone,
+    spend: await readRunSpend(fixture.roleId),
+  };
+  writeReport();
+  await testInfo.attach("report.json", {
+    body: JSON.stringify(report.roles[label], null, 2),
+    contentType: "application/json",
+  });
+}
+
+test.describe("attribute and funding-milestone requirements through the real workers (PRO-314, PRO-319)", () => {
   test.setTimeout(25 * 60_000);
 
   test.beforeAll(async () => {
@@ -588,5 +866,31 @@ test.describe("attribute requirements through the real workers (PRO-314)", () =>
       body: JSON.stringify(report.roles.C, null, 2),
       contentType: "application/json",
     });
+  });
+
+  test("Role D: the owner's sentence drafts a Series C round in the last 12 months, then a scan inside the run cap", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await milestoneRole(
+      page,
+      syntheticSession.ids.memberId,
+      testInfo,
+      "D",
+      ownerSentence,
+    );
+  });
+
+  test("Role E: the same request without a city (fallback; run only when Role D finds no Match)", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await milestoneRole(
+      page,
+      syntheticSession.ids.memberId,
+      testInfo,
+      "E",
+      fallbackSentence,
+    );
   });
 });
