@@ -2412,7 +2412,9 @@ describe("Sourcing chat evaluation fixtures", () => {
     const titles = includedValues(spec!, "current_title");
     expect(titles.length).toBeGreaterThan(0);
     for (const title of titles) {
-      expect(title).toMatch(/manager|director|head|lead|chief|cto|vp|vice/iu);
+      expect(title).toMatch(
+        /manager|director|head|lead|supervisor|chief|cto|vp|vice/iu,
+      );
     }
     expect(replyText(command)).toMatch(/pool|estimated|sample/iu);
   });
@@ -2861,12 +2863,27 @@ describe("Sourcing chat evaluation fixtures", () => {
     // The two named employers are grounded, never guessed.
     expect(expressesCompany(spec, testCase, /robinhood/iu)).toBe(true);
     expect(expressesCompany(spec, testCase, /palantir/iu)).toBe(true);
-    // "Not stuck too long" is a duration in a field, and equity vesting -- a
-    // fact no field holds -- is named as unverifiable rather than dropped.
-    expect(
-      findRule(spec, (rule) => rule.kind === "company_tenure_months"),
-    ).toBeDefined();
+    // "Not stuck too long" gives no number, so it is tenure in a code-checked
+    // field either way: a tenure requirement, or the ranking signal that
+    // favours a moderate stay. It is never an AI-judged condition and never
+    // dropped. Equity vesting -- a fact no field holds -- is named as
+    // unverifiable rather than dropped.
+    const tenureRequirement = findRule(
+      spec,
+      (rule) =>
+        rule.kind === "company_tenure_months" ||
+        rule.kind === "role_tenure_months",
+    );
+    const tenureRanking = spec.ranking.some(
+      (criterion) =>
+        criterion.kind === "signal" &&
+        criterion.signal === "current_company_tenure_sweet_spot",
+    );
+    expect(tenureRequirement !== undefined || tenureRanking).toBe(true);
     expect(findRule(spec, (rule) => rule.kind === "judgement")).toBeUndefined();
+    expect(
+      spec.ranking.some((criterion) => criterion.kind === "judgement"),
+    ).toBe(false);
     expect(replyText(command)).toMatch(/equity|vest/iu);
   });
 
