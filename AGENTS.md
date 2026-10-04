@@ -2955,9 +2955,8 @@ bounds and recorded evidence; its in-memory claim stand-in follows the
 twenty-page stop. ADR 0010 names the backstop as ten pages, its value when
 the decision was accepted. No hosted run has exercised the new caps.
 
-The contract for "raised a round within the last N months" exists; M2 (below)
-evaluates it, and nothing sets it yet (M1, PRO-316; migrations
-`20261005010000` and `20261005020000`). A `company_class` definition's predicate gains
+The contract for "raised a round within the last N months" exists; it is evaluated by M2 and edited from the Sourcing tab by M3 (both
+below) (M1, PRO-316; migrations `20261005010000` and `20261005020000`). A `company_class` definition's predicate gains
 `raisedWithinMonths` (1 to 120, nullable, default null, so stored specs still
 parse); null places no condition, a value with `fundingStages` means a round
 at one of those stages, a value without means any equity round, and
@@ -2969,11 +2968,9 @@ and the staging bridge's target follows. Stored checklist evidence moves to
 schema v5, one more nullable per-requirement key, `companyRoundOn` (an ISO
 day), written as null; migration `20261005010000` admits it beside v1 to v4,
 which the database repositories upgrade on read. No template teaches the
-field and no form sets it. A definition edit from the Sourcing tab keeps a
-stored value. The first completed chat turn on a Role whose stored definition
+field. The first completed chat turn on a Role whose stored definition
 lacks the key appends one version. The evaluation fixture stays as recorded on
-v16 and still replays. The form field and chips, and the teaching prompt, are
-PRO-318 and PRO-319.
+v16 and still replays. The teaching prompt is PRO-319.
 
 A definition that sets `raisedWithinMonths` is evaluated now (M2, PRO-317; no
 migration). The window is calendar time before the run's as-of date (the
@@ -3002,8 +2999,42 @@ never a round beside a headcount figure. Limits: a snapshot can be 30 days old,
 so a round announced since is unseen; cached round history is permanent, so a
 company whose cache predates its last round stays "Not known";
 `estimate_checklist` and the rescore read the cache only. The stored audit text
-names the condition. The form field, chips and teaching prompt are PRO-318 and
-PRO-319.
+names the condition. The teaching prompt is PRO-319.
+
+The Sourcing tab shows and edits the funding-milestone condition (M3,
+PRO-318; no migration, prompt version or provider call). A definition whose
+predicate sets `raisedWithinMonths` reads on the Checklist card as "raised
+Series C in the last 12 months", "raised a round in the last 12 months" with no
+stage, or "went public in the last 18 months" for IPO alone, followed by one
+line saying the condition is read from round dates whatever "measured" says,
+that with no stage named any equity round counts but not debt, grants or
+secondary sales, that a round up to three months earlier is a near miss and that
+a company with no funding record reads Not known; headcount and growth still
+follow `measured`. The definition edit form has a "Raised within (months)"
+field, 1 to 120 and empty for no condition, posted through the same strict
+`saveSourcingChecklistTuningAction`, whose schema and key set gain
+`raisedWithinMonths`; the action builds the predicate from the posted strings
+and refuses 0, 121 and a non-integer, and
+`SourcingChecklistDefinitionEditablePredicate` is the whole predicate again, so
+an edit states the window and `null` clears it. An edit appends a `human_edit`
+version and requests the zero-cost rescore like any tuning edit. In the results
+table the Why chip keeps its status as a word and shows the round under it from
+checklist evidence v5 alone: "Raised Series C · Mar 2026", "Raised Mar 2026" for
+a round with no stage (untyped or post-IPO equity), "Went public · Mar 2026",
+and "Last raised Series B · Jun 2023" on a failing requirement, where the
+evidence is the newest round on record; the month and year are
+`companyRoundOn`'s in UTC, printed as given and never compared with the clock. A
+round's stage is never labelled "while there" or "today", and a round never
+appears beside a headcount figure. A failing requirement hides the row, so the
+"Last raised" text is not reachable in the results table today; inside a `not`
+group the status is inverted and the evidence is not, which the chip cannot
+see, and a round with no stage can be debt, a grant or a secondary sale because
+evidence carries no round kind. The Checklist card body is now one scroll
+region below its header, so an open definition edit form and the Preferences
+section are reachable by mouse on desktop instead of being clipped. The browser
+proof runs the real evaluator over fixture company facts and profile schema v4
+rows (v3 leaves employment completeness unknown, which reads a near or failing
+stint as Not known).
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

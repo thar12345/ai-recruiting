@@ -1631,7 +1631,12 @@ months" (`raisedWithinMonths`, PRO-316), and checklist evidence is schema v5
 with a `companyRoundOn` date. It is checked in code per employer from the
 cached company facts (PRO-317): a wanted round inside the window passes, one up
 to three months outside is a near miss, and an employer with no funding record
-is "not known". Nothing teaches or edits the field yet. See `AGENTS.md`.
+is "not known". Nothing teaches the field yet. See `AGENTS.md`.
+
+The Checklist card states a definition's "raised within the last N months"
+condition, the definition form edits it (1 to 120 months, empty for none), and
+the results table's Why chips show the round and its date, for example "Raised
+Series C · Mar 2026" (PRO-318).
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups

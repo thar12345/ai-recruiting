@@ -176,7 +176,7 @@ M0 (caps) ──► M1 (contracts, evidence v5, prompt v17) ──┬──► M
 | M0  | Run caps of 100 credits and 20 pages                           | `feat/pro-315-m0-run-caps`              | `main`         | N/A        | In progress | N/A |
 | M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only) | `feat/pro-316-m1-contracts-evidence-v5` | M0             | M0         | In progress | N/A |
 | M2  | The milestone is evaluated from company facts                  | `feat/pro-317-m2-milestone-evaluation`  | M1             | M1         | In progress | N/A |
-| M3  | The Sourcing tab shows and edits the milestone                 | `feat/pro-318-m3-sourcing-tab`          | M2             | M1         | Planned     | N/A |
+| M3  | The Sourcing tab shows and edits the milestone                 | `feat/pro-318-m3-sourcing-tab`          | M2             | M1         | In progress | N/A |
 | M4  | Prompt v18, corpus, docs and the live check                    | `feat/pro-319-m4-prompt-corpus-docs`    | M3             | M2, M3     | Planned     | N/A |
 
 ### Stack rules
@@ -287,10 +287,13 @@ shows the round and its date.
 **Acceptance criteria:**
 
 - [ ] Browser cases over the real evaluator and fixture company facts: pass,
-      near, fail and not known, at phone width and in dark mode.
+      near and not known shown; fail hides the person (a failing requirement
+      bands the row Hidden, so its chip text is proven in component tests), at
+      phone width and in dark mode.
 
-**Validation:** component tests, `apps/web/e2e/sourcing-checklist.spec.ts` in
-CI, `pnpm check`.
+**Validation:** component tests, the orchestrator's local run of
+`apps/web/e2e/sourcing-checklist.spec.ts` (the blocking CI smoke does not select
+it), `pnpm check`.
 
 ### M4 — Prompt v18, corpus, docs, live check
 
@@ -328,15 +331,17 @@ check`, both CI workflows.
 
 ## Follow-ups
 
-| Source | Follow-up                                                                                                             |
-| ------ | --------------------------------------------------------------------------------------------------------------------- |
-| M-D4   | Company-first pool narrowing: the exact-match cohort was 533 companies and the recall-safe superset 12,141.           |
-| M-D1   | Headcount milestones.                                                                                                 |
-| M2     | "Was employed there when the round happened".                                                                         |
-| M2 F1  | Refresh cached round history when the snapshot's last round is newer than the newest cached round.                    |
-| M2 F2  | Order or cap milestone history by how decisive it is, if the live check shows the surplus spent on untyped rounds.    |
-| M2 F3  | Scope the truncated-employment guard to the requirement's quantifier.                                                 |
-| T4     | FU1 and FU2 of the attributes plan (history reserve on an exhausted pool; a wider stage normaliser, `series_i`/`_j`). |
+| Source | Follow-up                                                                                                                                                                                                                                    |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M-D4   | Company-first pool narrowing: the exact-match cohort was 533 companies and the recall-safe superset 12,141.                                                                                                                                  |
+| M-D1   | Headcount milestones.                                                                                                                                                                                                                        |
+| M2     | "Was employed there when the round happened".                                                                                                                                                                                                |
+| M2 F1  | Refresh cached round history when the snapshot's last round is newer than the newest cached round.                                                                                                                                           |
+| M2 F2  | Order or cap milestone history by how decisive it is, if the live check shows the surplus spent on untyped rounds.                                                                                                                           |
+| M2 F3  | Scope the truncated-employment guard to the requirement's quantifier.                                                                                                                                                                        |
+| M3     | Under a `not` group a milestone shows the newest round as "Raised ..." even when it is debt, a grant or a secondary sale, because evidence carries no round kind and the chip cannot see the rule; fix with an evidence key (M2's contract). |
+| M3     | The Measured select shows the raw `while_there` value (give `SelectValue` an `items` list).                                                                                                                                                  |
+| T4     | FU1 and FU2 of the attributes plan (history reserve on an exhausted pool; a wider stage normaliser, `series_i`/`_j`).                                                                                                                        |
 
 ## Progress log
 
@@ -346,3 +351,4 @@ check`, both CI workflows.
 | 2026-10-03 | `7592cced7` | M0 implemented ([plan](pro-315-m0-run-caps.md)): caps, migration `20261005000000`, pins and docs.                                                                 | M0 review |
 | 2026-10-03 | `5725bfd07` | M1 implemented ([plan](pro-316-m1-contracts-evidence-v5.md)): evidence v5, `raisedWithinMonths`, migrations `20261005010000` and `20261005020000`, pins and docs. | M1 review |
 | 2026-10-04 | `10063acad` | M2 implemented ([plan](pro-317-m2-milestone-evaluation.md)): round operand, milestone history planning, evidence `companyRoundOn`, audit text, tests and docs.    | M2 review |
+| 2026-10-04 | `9ee64cb84` | M3 implemented ([plan](pro-318-m3-sourcing-tab.md)): raised-within field, card sentence and note, Why-chip round captions, whole-card scroll fix, browser cases.  | M3 review |
