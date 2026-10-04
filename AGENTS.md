@@ -1774,8 +1774,12 @@ still fits the cap, the adapter appends the built-in tool entry, widens
 `include` to `web_search_call.action.sources`, and sets `max_tool_calls` to
 the remaining count -- OpenAI's `max_tool_calls` bounds only built-in calls,
 never function calls, so a round offering no search stays byte-identical to
-F11's own body. Every `web_search_call` item must be `status: "completed"`
-or the turn fails as `sourcing_chat_output_invalid`; only an
+F11's own body. Only a `web_search_call` item with `status: "completed"`
+counts. A search the provider did not finish -- OpenAI ignores a call
+the model attempts past `max_tool_calls` and returns it still `searching`, and a search can
+fail -- supplies no source, spends none of the turn's two searches or eight calls, is replayed
+with the rest of its response, and the turn goes on (PRO-322; until then it ended the turn as
+`sourcing_chat_output_invalid` before the response's function calls ran). Only an
 `action.type === "search"` call's `action.sources[].url` entries are
 consulted sources -- `open_page`/`find` contribute none, mirroring
 `openai-company-brain.ts`'s own `consultedSources` rule. `recordHostedRound`
