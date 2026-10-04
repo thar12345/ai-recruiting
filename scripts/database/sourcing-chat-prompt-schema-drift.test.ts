@@ -60,10 +60,14 @@ import {
  * M1 (PRO-316) repoints this to prompt v17, a schema-only prompt whose
  * template is v16's byte for byte and whose only schema change is the
  * definition predicate's `raisedWithinMonths`. The teaching template is v18's.
+ *
+ * M4 (PRO-319) repoints this to prompt v18, the teaching template for
+ * `raisedWithinMonths`: its schema is v17's byte for byte, and its template
+ * differs from v17's (which is v16's) in four paragraphs and adds none.
  */
 
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261005020000_sourcing_chat_prompt_v17.sql",
+  "../../supabase/migrations/20261005030000_sourcing_chat_prompt_v18.sql",
   import.meta.url,
 );
 
@@ -75,12 +79,12 @@ async function readEmbeddedSchema(): Promise<unknown> {
     );
   assert.ok(
     match,
-    "prompt v17 migration must embed a $schema$-delimited schema",
+    "prompt v18 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v17's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v18's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -104,7 +108,7 @@ test("prompt v17's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v17's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v18's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -131,72 +135,10 @@ async function readMigration(name: string): Promise<string> {
   );
 }
 
-// T7 (PRO-314): v16 changes the template only, so its embedded schema is v15's
-// string, byte for byte.
-test("prompt v16's embedded schema is v15's, byte for byte", async () => {
-  const schemaPattern =
-    /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s;
-  const v15 = schemaPattern.exec(
-    await readMigration("20261003010000_sourcing_chat_prompt_v15.sql"),
-  );
-  const v16 = schemaPattern.exec(
-    await readMigration("20261004050000_sourcing_chat_prompt_v16.sql"),
-  );
-  assert.ok(v15 && v16);
-  assert.equal(v16[1], v15[1]);
-});
-
-// M1 (PRO-316): v17 is schema-only. Its template is v16's, and its schema is
-// v16's with `raisedWithinMonths` appended to the definition predicate's
-// `properties` and `required`, and nothing else.
-test("prompt v17's template is identical to v16's", async () => {
-  const templates = /\$prompt\$(.*?)\$prompt\$;/s;
-  const v16 = templates.exec(
-    await readMigration("20261004050000_sourcing_chat_prompt_v16.sql"),
-  );
-  const v17 = templates.exec(
-    await readMigration("20261005020000_sourcing_chat_prompt_v17.sql"),
-  );
-  assert.ok(v16 && v17);
-  assert.equal(v17[1], v16[1]);
-});
-
-test("prompt v17's schema is v16's plus raisedWithinMonths, byte for byte", async () => {
-  const schemaPattern =
-    /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s;
-  const v16 = schemaPattern.exec(
-    await readMigration("20261004050000_sourcing_chat_prompt_v16.sql"),
-  );
-  const v17 = schemaPattern.exec(
-    await readMigration("20261005020000_sourcing_chat_prompt_v17.sql"),
-  );
-  assert.ok(v16 && v17);
-  const insertions: readonly (readonly [string, string])[] = [
-    [
-      '"maxHeadcount":{"type":["integer","null"]}},"required":["notAcquired"',
-      '"maxHeadcount":{"type":["integer","null"]},"raisedWithinMonths":{"type":["integer","null"]}},"required":["notAcquired"',
-    ],
-    [
-      '"minHeadcount","maxHeadcount"],"type":"object"}}',
-      '"minHeadcount","maxHeadcount","raisedWithinMonths"],"type":"object"}}',
-    ],
-  ];
-  let expected = v16[1]!;
-  for (const [find, replacement] of insertions) {
-    assert.equal(
-      expected.split(find).length - 1,
-      1,
-      `v16's schema must hold ${find} exactly once`,
-    );
-    expected = expected.replace(find, () => replacement);
-  }
-  assert.equal(v17[1], expected);
-});
-
 // Canary attempt 3 (2026-09-29): a checklist with an empty search pool passed
 // strict mode and failed zod. The stored schema holds the model to a non-empty
 // pool and to null rather than `[]` wherever a nullable array is used.
-test("prompt v17's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
+test("prompt v18's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
   const embedded = (await readEmbeddedSchema()) as EnvelopeSchema & {
     readonly $defs: unknown;
   };
@@ -240,9 +182,9 @@ test("prompt v17's checklist branch requires a non-empty pool and non-empty null
   assert.ok(nullableArrays >= 6, "the walk must reach the nullable arrays");
 });
 
-// v15 is schema-only; v16 is the teaching template. Five v15 paragraphs change,
-// one paragraph is new, and the rest are untouched.
 const templatePattern = /\$prompt\$(.*?)\$prompt\$;/s;
+const schemaPattern =
+  /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s;
 
 async function readParagraphs(name: string): Promise<readonly string[]> {
   const match = templatePattern.exec(await readMigration(name));
@@ -250,63 +192,66 @@ async function readParagraphs(name: string): Promise<readonly string[]> {
   return match[1]!.split("\n\n");
 }
 
-const changedV15Paragraphs = [2, 4, 5, 13, 16];
-const genderPattern = /gender|\bmale\b|female/iu;
+const v17File = "20261005020000_sourcing_chat_prompt_v17.sql";
+const v18File = "20261005030000_sourcing_chat_prompt_v18.sql";
 
-test("prompt v16's template has one more paragraph than v15's", async () => {
-  const v15 = await readParagraphs(
-    "20261003010000_sourcing_chat_prompt_v15.sql",
-  );
-  const v16 = await readParagraphs(
-    "20261004050000_sourcing_chat_prompt_v16.sql",
-  );
-  assert.equal(v15.length, 19);
-  assert.equal(v16.length, 20);
+// M4 (PRO-319): v18 changes the template only, so its embedded schema is v17's
+// string, byte for byte.
+test("prompt v18's embedded schema is v17's, byte for byte", async () => {
+  const v17 = schemaPattern.exec(await readMigration(v17File));
+  const v18 = schemaPattern.exec(await readMigration(v18File));
+  assert.ok(v17 && v18);
+  assert.equal(v18[1], v17[1]);
 });
 
-test("prompt v16's template keeps every v15 paragraph the plan leaves alone", async () => {
-  const v15 = await readParagraphs(
-    "20261003010000_sourcing_chat_prompt_v15.sql",
-  );
-  const v16 = await readParagraphs(
-    "20261004050000_sourcing_chat_prompt_v16.sql",
-  );
-  v15.forEach((paragraph, index) => {
-    const survives = v16.includes(paragraph);
+test("prompt v18's template has v17's paragraph count", async () => {
+  const v17 = await readParagraphs(v17File);
+  const v18 = await readParagraphs(v18File);
+  assert.equal(v17.length, 20);
+  assert.equal(v18.length, 20);
+});
+
+// The definitions, the find_companies example list, the routing list and the
+// reply rule change in place; every other paragraph is byte-identical.
+const changedV17Paragraphs = [6, 12, 14, 17];
+
+test("prompt v18 changes exactly four v17 paragraphs, in place", async () => {
+  const v17 = await readParagraphs(v17File);
+  const v18 = await readParagraphs(v18File);
+  v17.forEach((paragraph, index) => {
+    const unchanged = v18[index] === paragraph;
     assert.equal(
-      survives,
-      !changedV15Paragraphs.includes(index),
-      `v15 paragraph ${index} ${survives ? "survives" : "is gone"} in v16`,
+      unchanged,
+      !changedV17Paragraphs.includes(index),
+      `paragraph ${index} ${unchanged ? "is unchanged" : "changed"} in v18`,
     );
   });
 });
 
-test("prompt v16 teaches inferred gender in exactly one removable paragraph", async () => {
-  const v15 = await readParagraphs(
-    "20261003010000_sourcing_chat_prompt_v15.sql",
-  );
-  const v16 = await readParagraphs(
-    "20261004050000_sourcing_chat_prompt_v16.sql",
-  );
-  assert.deepEqual(
-    v15.filter((paragraph) => genderPattern.test(paragraph)),
-    [],
-  );
-  const matching = v16
+const genderPattern = /gender|\bmale\b|female/iu;
+
+test("prompt v18 keeps inferred gender in exactly one removable paragraph", async () => {
+  const v18 = await readParagraphs(v18File);
+  const matching = v18
     .map((paragraph, index) => ({ index, paragraph }))
     .filter(({ paragraph }) => genderPattern.test(paragraph));
   assert.equal(matching.length, 1);
   assert.equal(matching[0]!.index, 5);
   assert.ok(matching[0]!.paragraph.startsWith("Inferred gender."));
-  const without = v16.filter((_, index) => index !== 5).join("\n\n");
+  const without = v18.filter((_, index) => index !== 5).join("\n\n");
   assert.equal(genderPattern.test(without), false);
 });
 
-test("prompt v16 teaches the new contracts and drops the old wording", async () => {
-  const template = (
-    await readParagraphs("20261004050000_sourcing_chat_prompt_v16.sql")
-  ).join("\n\n");
+test("prompt v18 teaches a round in a stated time and keeps what v16 taught", async () => {
+  const template = (await readParagraphs(v18File)).join("\n\n");
   for (const required of [
+    "raisedWithinMonths",
+    '["ipo"]',
+    '"Within 6 months"',
+    "can lag an announcement by about a month",
+    "three months outside",
+    "reads as not known, never as failed",
+    "must leave raisedWithinMonths null",
     "estimated_age",
     "years_since_graduation",
     "fundingStages",
@@ -315,15 +260,17 @@ test("prompt v16 teaches the new contracts and drops the old wording", async () 
     '"Under 30"',
     "or none recorded",
   ]) {
-    assert.ok(template.includes(required), `v16 must contain ${required}`);
+    assert.ok(template.includes(required), `v18 must contain ${required}`);
   }
   for (const forbidden of [
+    '"recently funded", "top fintechs"',
+    "the last three are null",
     "company headcount, current_company_tenure_years",
     "roughly three units",
   ]) {
     assert.ok(
       !template.includes(forbidden),
-      `v16 must not contain ${forbidden}`,
+      `v18 must not contain ${forbidden}`,
     );
   }
 });
@@ -332,7 +279,7 @@ test("prompt v16 teaches the new contracts and drops the old wording", async () 
 // array written as `type: ["array", "null"]` inside the recursive rule
 // definition (`400 invalid_json_schema`). The stored schema must never carry
 // that form anywhere in the checklist branch or its hoisted definitions.
-test("prompt v17's embedded schema writes no nullable array as a type array", async () => {
+test("prompt v18's embedded schema writes no nullable array as a type array", async () => {
   const embedded = await readEmbeddedSchema();
   const offenders: string[] = [];
   const walk = (node: unknown, path: string): void => {

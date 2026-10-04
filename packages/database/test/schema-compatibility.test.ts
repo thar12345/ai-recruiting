@@ -165,10 +165,14 @@ describe("schema compatibility", () => {
     // makes `raisedWithinMonths` a required key of a definition predicate. An
     // older build's strict predicate rejects that key, so the head and every
     // floor follow it, as they did for v13 to v16.
-    expect(MAX_SCHEMA_REVISION).toBe("20261005020000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261005020000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261005020000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261005020000");
+    //
+    // 20261005030000 is the teaching chat prompt v18 (M4, PRO-319): v17's schema
+    // and a new template. The head and every floor follow it, as they did for
+    // v13 to v17.
+    expect(MAX_SCHEMA_REVISION).toBe("20261005030000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261005030000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261005030000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261005030000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
