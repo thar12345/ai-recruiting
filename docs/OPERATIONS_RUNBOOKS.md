@@ -1146,6 +1146,15 @@ still lets it set the key, so an untaught answer can. Checklist versions already
 keep their definitions. The evaluation fixture then needs re-recording. Never edit an
 applied migration.
 
+Prompt v19 (PRO-322) changes one paragraph of v18's template, the `web_search` one, and keeps
+its schema. A retired prompt row cannot be re-activated, so to withdraw it ship a forward
+migration that retires v19 and activates a new version carrying v18's template and schema byte
+for byte, moving the head, floors, the staging bridge's target and the pgTAP pins as every
+prompt migration does. The agent may then search the web for a misspelling again; nothing else
+changes. The evaluation fixture then needs re-recording. The change that lets a turn go on past
+an unfinished web search is code, not this prompt: reverting that commit brings back the
+terminal `sourcing_chat_output_invalid` failure and is not part of a prompt rollback.
+
 ### Live attribute check
 
 `apps/web/e2e/sourcing-attributes.live.spec.ts` drives the real chat and scan

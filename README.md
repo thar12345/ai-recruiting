@@ -1565,7 +1565,7 @@ by v13 with the same template and an OpenAI-acceptable schema, then by v14, whic
 adds one sentence and a non-empty-pool schema, then by v15, which keeps v14's
 template and admits the PRO-308 contracts, then by v16 (PRO-314), which teaches
 them, then by v17 (PRO-316), which keeps v16's template and adds the
-`raisedWithinMonths` definition key, then by v18 (PRO-319), which teaches it -- all `gpt-6-sol`
+`raisedWithinMonths` definition key, then by v18 (PRO-319), which teaches it, then by v19 (PRO-322), which keeps web search for public facts -- all `gpt-6-sol`
 at `medium` effort) resolves each verdict in code into the normal
 Match/Near-miss/Hidden bands. Only a final Match or Near-miss opens a
 Candidacy; a person the judge hides never has one; a person the judge could
@@ -1649,6 +1649,11 @@ employer with no funding round on record reads "not known". The evaluation fixtu
 fifty-one live cases; the seven new ones passed a live run on v18 (2026-10-04), and the full v18
 recording has not completed (three attempts, the last two stopping on an invalid answer for one
 case), so the fixture still carries the v16 recording. See `AGENTS.md`.
+
+A chat turn no longer fails when a hosted web search did not finish: the search is ignored and
+the turn goes on (PRO-322). Prompt v19 (migration `20261007000000`) tells the agent to read a
+misspelling or an abbreviation from context and never to search the web for what a word in the
+message means. See `AGENTS.md`.
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups

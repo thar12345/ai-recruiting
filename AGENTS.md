@@ -3070,7 +3070,7 @@ attempts for PRO-321 on 2026-10-04 (commit `281225701`, with the recorder's cap 
 each stopped at their twentieth turn, `yc_batch_resolved`, on `sourcing_chat_output_invalid`, after
 nineteen of nineteen earlier cases had passed (US$1.92 and 55.7 credits; US$1.97 and 54.0 credits).
 Re-run alone that case passed twice, so on v18 it has failed two runs of four and the reason was
-not captured: the recorder kept only the error code until `2c8784d8b`. The recording is still owed. A
+not captured: the recorder kept only the error code until `2c8784d8b`. The recording is made on v19 under PRO-322, below. A
 named-case recorder run on the prompt row's own model now keeps the captured answers in its
 scratch file. `apps/web/e2e/sourcing-attributes.live.spec.ts` gained a Role D that sends "find
 me an sdr in NYC thar are working at companies that have raised serias C in the past year"
@@ -3117,6 +3117,28 @@ this change keeps the cap stored on its row and can now claim past page 20
 until that cap is spent. The local canary keeps its own 30-credit scan cap;
 its claim stand-in follows the forty-page stop. No hosted run and no live
 provider run has exercised the new caps.
+
+A Sourcing chat turn now survives a hosted web search the provider did not finish, and prompt
+v19 keeps web search off the recruiter's own wording (M7, PRO-322; migration
+`20261007000000`). With `max_tool_calls` at the searches a turn has left, OpenAI ignores a
+search the model attempts past it and returns the item still `searching` in a response that is
+otherwise complete. The adapter read that as a protocol violation and ended the turn as
+`sourcing_chat_output_invalid` (`web_search_call_incomplete`) before the response's function
+calls ran, which the worker never retries; on 2026-10-04 it stopped two v18 recordings and
+failed a first attempt in a third. `openai-sourcing-chat.ts` now counts and reads sources from
+completed searches only (the F12 paragraph above), and that reason is gone from the closed
+list. A response that is itself incomplete is still a retryable `provider_unavailable`, and a
+request made when every search completed is byte-identical to before. Prompt v19 retires v18
+through the same retire-then-activate shape, on `gpt-6-sol` at `medium` effort with v18's
+schema byte for byte and `schema_version` 5; the head, all three floors and the staging
+bridge's target move to `20261007000000`. Its template differs from v18's in one paragraph,
+which the schema-drift test pins: a web search is for what a named batch, list or news event
+contains, and a misspelling, an abbreviation or loose wording is read from context and stated
+as an assumption. On v18 the owner's sentence drafted the right definition but searched the web
+for its own misspelling in two of three runs, which put unrelated pages, three of them people's
+profiles in one run, among the turn's consulted sources. The evaluation fixture is still the v16
+recording; the v19 recording is pending. No hosted environment has run v19. Rollback is a
+forward migration (Operations runbook).
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
