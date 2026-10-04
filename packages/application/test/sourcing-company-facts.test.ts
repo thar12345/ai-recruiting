@@ -387,13 +387,14 @@ function close(
   target: SourcingEmployerStint,
   minMonths: number | null = null,
   allowanceMin: number | null = null,
+  asOfOverride: { precision: "day"; value: string } = asOf,
 ) {
   return employerDefinitionCloseness(
     definition(predicate),
     view,
     target,
     allowanceMin,
-    asOf,
+    asOfOverride,
     minMonths,
   );
 }
@@ -996,29 +997,9 @@ describe("employerDefinitionCloseness: combinations", () => {
   });
 });
 
-describe("employerDefinitionCloseness: raisedWithinMonths is undecided until PRO-317", () => {
+describe("employerDefinitionCloseness: raisedWithinMonths beside the other operands", () => {
   const seriesC = { fundingStages: ["series_c" as const] };
   const decided = facts({ fundingRounds: ladder, historyStatus: "complete" });
-
-  it("leaves a stint that would pass undecided once a window is set", () => {
-    const stored = close(seriesC, decided, pastStint("2020", "2022"));
-    expect(stored.closeness).toBe(1);
-    const windowed = close(
-      { ...seriesC, raisedWithinMonths: 12 },
-      decided,
-      pastStint("2020", "2022"),
-    );
-    expect(windowed.closeness).toBeNull();
-  });
-
-  it("is undecided with no stages too, since any equity round is not read yet", () => {
-    const outcome = close(
-      { raisedWithinMonths: 12 },
-      decided,
-      pastStint("2020", "2022"),
-    );
-    expect(outcome.closeness).toBeNull();
-  });
 
   it("still fails a definite fail from another operand", () => {
     const outcome = close(
@@ -1037,6 +1018,699 @@ describe("employerDefinitionCloseness: raisedWithinMonths is undecided until PRO
         pastStint("2020", "2022"),
       ),
     ).toEqual(close(seriesC, decided, pastStint("2020", "2022")));
+  });
+});
+
+describe("employerDefinitionCloseness: raised within (PRO-317)", () => {
+  const target = pastStint("2020", "2022");
+  const milestone = {
+    fundingStages: ["series_c" as const],
+    measured: "today" as const,
+    raisedWithinMonths: 12,
+  };
+  const lastRound = (on: string | null, type: string | null) =>
+    facts({ lastFundraiseOn: on, lastRoundType: type });
+  const complete = (
+    entries: readonly (readonly [string, string])[],
+    overrides: Partial<CompanyFactsView> = {},
+  ) =>
+    facts({
+      fundingRounds: rounds(entries),
+      historyStatus: "complete",
+      ...overrides,
+    });
+
+  /** Asserts the evidence contract for a round (E1 to E3): the round's own
+   * stage and date, never a `stageMeasured` label or a headcount. */
+  function expectRound(
+    outcome: ReturnType<typeof close>,
+    closeness: number,
+    stage: string | null,
+    on: string | null,
+  ): void {
+    if (closeness === 0 || closeness === 1) {
+      expect(outcome.closeness).toBe(closeness);
+    } else {
+      expect(outcome.closeness).toBeCloseTo(closeness, 3);
+    }
+    expect(outcome.companyStage).toBe(stage);
+    expect(outcome.companyRoundOn).toBe(on);
+    expect(outcome.stageMeasured).toBeNull();
+    expect(outcome.companyHeadcount).toBeNull();
+  }
+
+  function expectNotKnown(outcome: ReturnType<typeof close>): void {
+    expect(outcome.closeness).toBeNull();
+    expect(outcome.companyStage).toBeNull();
+    expect(outcome.companyRoundOn).toBeNull();
+    expect(outcome.stageMeasured).toBeNull();
+    expect(outcome.companyHeadcount).toBeNull();
+  }
+
+  it("row 1: passes on a wanted last round inside the window", () => {
+    expectRound(
+      close(milestone, lastRound("2025-06-15", "series_c"), target),
+      1,
+      "series_c",
+      "2025-06-15",
+    );
+  });
+
+  it.each(["2025-01-01", "2026-01-01", "2026-01-20"])(
+    "row 2: counts a wanted round on %s as inside the window (R1)",
+    (on) => {
+      expectRound(
+        close(milestone, lastRound(on, "series_c"), target),
+        1,
+        "series_c",
+        on,
+      );
+    },
+  );
+
+  it.each([
+    ["2024-12-31", 0.9946],
+    ["2024-11-16", 0.75],
+    ["2024-10-01", 0.5],
+  ])("row 3: scales the three-month grace band, %s", (on, closeness) => {
+    expectRound(
+      close(milestone, lastRound(on, "series_c"), target),
+      closeness,
+      "series_c",
+      on,
+    );
+  });
+
+  it("row 4: fails the day before the grace band", () => {
+    expectRound(
+      close(milestone, lastRound("2024-09-30", "series_c"), target),
+      0,
+      "series_c",
+      "2024-09-30",
+    );
+  });
+
+  it.each([
+    ["debt_financing", null],
+    [null, null],
+  ])(
+    "row 5: fails when the newest round, a %s one, is too old",
+    (type, stage) => {
+      expectRound(
+        close(milestone, lastRound("2023-06-10", type), target),
+        0,
+        stage,
+        "2023-06-10",
+      );
+    },
+  );
+
+  it.each(["2025-06-15", "2024-11-16"])(
+    "row 6: fails a newest round below every wanted stage, %s",
+    (on) => {
+      expectRound(
+        close(milestone, lastRound(on, "series_b"), target),
+        0,
+        "series_b",
+        on,
+      );
+    },
+  );
+
+  it("row 7: is not known when the last round is a later stage", () => {
+    expectNotKnown(
+      close(milestone, lastRound("2025-06-15", "series_d"), target),
+    );
+  });
+
+  it.each(["debt_financing", "series_unknown"])(
+    "row 8: is not known when the last round is %s",
+    (type) => {
+      expectNotKnown(close(milestone, lastRound("2025-06-15", type), target));
+    },
+  );
+
+  it("row 9: is not known when the last round has a type and no date", () => {
+    expectNotKnown(close(milestone, lastRound(null, "series_c"), target));
+  });
+
+  it("row 10: is not known, never not met, with no funding record", () => {
+    expectNotKnown(close(milestone, facts(), target));
+  });
+
+  it.each([
+    ["series_unknown", null],
+    ["series_a", "series_a"],
+    [null, null],
+  ])(
+    "row 11: with no stages, a %s round counts as an equity round",
+    (type, stage) => {
+      expectRound(
+        close(
+          { ...milestone, fundingStages: null },
+          lastRound("2025-06-15", type),
+          target,
+        ),
+        1,
+        stage,
+        "2025-06-15",
+      );
+    },
+  );
+
+  it("row 12: with no stages, a grant is not an equity round", () => {
+    expectNotKnown(
+      close(
+        { ...milestone, fundingStages: null },
+        lastRound("2025-06-15", "grant"),
+        target,
+      ),
+    );
+  });
+
+  it("row 13: with no stages, a post-IPO equity round counts and is not the IPO (R5)", () => {
+    expectRound(
+      close(
+        { ...milestone, fundingStages: null },
+        facts({
+          ipoOn: "2015-05-01",
+          lastFundraiseOn: "2025-06-15",
+          lastRoundType: "post_ipo_equity",
+        }),
+        target,
+      ),
+      1,
+      null,
+      "2025-06-15",
+    );
+  });
+
+  it("row 14: with no stages, a post-IPO debt round does not count", () => {
+    expectNotKnown(
+      close(
+        { ...milestone, fundingStages: null },
+        facts({
+          ipoOn: "2015-05-01",
+          lastFundraiseOn: "2025-06-15",
+          lastRoundType: "post_ipo_debt",
+        }),
+        target,
+      ),
+    );
+  });
+
+  it("row 15: with no stages, an old IPO and no last round is not known", () => {
+    expectNotKnown(
+      close(
+        { ...milestone, fundingStages: null },
+        facts({ ipoOn: "2015-05-01" }),
+        target,
+      ),
+    );
+  });
+
+  it.each([null, ["ipo" as const]])(
+    "row 16: reads a recent IPO date as an IPO round, stages %j",
+    (fundingStages) => {
+      expectRound(
+        close(
+          { ...milestone, fundingStages, raisedWithinMonths: 18 },
+          facts({ ipoOn: "2025-03-01" }),
+          target,
+        ),
+        1,
+        "ipo",
+        "2025-03-01",
+      );
+    },
+  );
+
+  it("row 17: fails an IPO-only milestone for a company public long ago", () => {
+    expectRound(
+      close(
+        { ...milestone, fundingStages: ["ipo"], raisedWithinMonths: 18 },
+        facts({ ipoOn: "2015-05-01" }),
+        target,
+      ),
+      0,
+      "ipo",
+      "2015-05-01",
+    );
+  });
+
+  it("row 18: a post-IPO equity round is never the IPO (R5)", () => {
+    expectRound(
+      close(
+        { ...milestone, fundingStages: ["ipo"], raisedWithinMonths: 18 },
+        facts({
+          ipoOn: "2015-05-01",
+          lastFundraiseOn: "2025-06-15",
+          lastRoundType: "post_ipo_equity",
+        }),
+        target,
+      ),
+      0,
+      null,
+      "2025-06-15",
+    );
+  });
+
+  it("row 19: an IPO-only milestone with no IPO date is not known", () => {
+    expectNotKnown(
+      close(
+        { ...milestone, fundingStages: ["ipo"], raisedWithinMonths: 18 },
+        facts({
+          lastFundraiseOn: "2025-06-15",
+          lastRoundType: "post_ipo_equity",
+        }),
+        target,
+      ),
+    );
+  });
+
+  it("row 20: fails an IPO-only milestone when the newest round is the growth stage below it (R9)", () => {
+    expectRound(
+      close(
+        { ...milestone, fundingStages: ["ipo"] },
+        lastRound("2025-06-15", "growth"),
+        target,
+      ),
+      0,
+      "growth",
+      "2025-06-15",
+    );
+  });
+
+  it("row 21: a recent IPO date alone does not settle a staged milestone", () => {
+    expectNotKnown(close(milestone, facts({ ipoOn: "2025-03-01" }), target));
+  });
+
+  it("row 22: an old IPO date fails a staged milestone", () => {
+    expectRound(
+      close(milestone, facts({ ipoOn: "2015-03-01" }), target),
+      0,
+      "ipo",
+      "2015-03-01",
+    );
+  });
+
+  it("row 23: passes on the newest of two wanted rounds in complete history", () => {
+    expectRound(
+      close(
+        milestone,
+        complete([
+          ["2025-02-15", "series_c"],
+          ["2025-08-15", "series_c"],
+        ]),
+        target,
+      ),
+      1,
+      "series_c",
+      "2025-08-15",
+    );
+  });
+
+  it.each([
+    ["2025-02-15", "2025-08-15"],
+    ["2025-08-15", "2025-08-15"],
+  ])(
+    "row 24: with two wanted stages the newest wanted round is the evidence, %s / %s",
+    (cDay, dDay) => {
+      expectRound(
+        close(
+          { ...milestone, fundingStages: ["series_c", "series_d"] },
+          complete([
+            [cDay, "series_c"],
+            [dDay, "series_d"],
+          ]),
+          target,
+        ),
+        1,
+        "series_d",
+        "2025-08-15",
+      );
+    },
+  );
+
+  it("row 25: a wanted round earlier in complete history passes though the last round is later", () => {
+    expectRound(
+      close(
+        milestone,
+        complete(
+          [
+            ["2025-02-15", "series_c"],
+            ["2025-08-15", "series_d"],
+          ],
+          { lastFundraiseOn: "2025-08-15", lastRoundType: "series_d" },
+        ),
+        target,
+      ),
+      1,
+      "series_c",
+      "2025-02-15",
+    );
+  });
+
+  it("row 26: a wanted round in the band is a near miss though a later round exists", () => {
+    expectRound(
+      close(
+        milestone,
+        complete([
+          ["2024-11-16", "series_c"],
+          ["2025-08-15", "series_d"],
+        ]),
+        target,
+      ),
+      0.75,
+      "series_c",
+      "2024-11-16",
+    );
+  });
+
+  it.each([
+    [[["2023-02-15", "series_c"]] as const],
+    [
+      [
+        ["2025-03-15", "debt_financing"],
+        ["2023-02-15", "series_c"],
+      ] as const,
+    ],
+  ])(
+    "row 27: fails when complete history reaching the last round holds no recent wanted round, %#",
+    (extra) => {
+      expectRound(
+        close(
+          milestone,
+          complete([...extra, ["2025-08-15", "series_d"]], {
+            lastFundraiseOn: "2025-08-15",
+            lastRoundType: "series_d",
+          }),
+          target,
+        ),
+        0,
+        "series_d",
+        "2025-08-15",
+      );
+    },
+  );
+
+  it("row 27: complete history that does not reach the snapshot's last round does not settle it (R11)", () => {
+    expectNotKnown(
+      close(
+        milestone,
+        complete([
+          ["2023-02-15", "series_c"],
+          ["2025-08-15", "series_d"],
+        ]),
+        target,
+      ),
+    );
+  });
+
+  it("row 28: an untyped recent round in complete history keeps it not known", () => {
+    expectNotKnown(
+      close(
+        milestone,
+        complete(
+          [
+            ["2025-03-15", "series_unknown"],
+            ["2025-08-15", "series_d"],
+          ],
+          { lastFundraiseOn: "2025-08-15", lastRoundType: "series_d" },
+        ),
+        target,
+      ),
+    );
+  });
+
+  it("row 29: a stale complete cache cannot overturn a later snapshot round (R11)", () => {
+    expectNotKnown(
+      close(
+        milestone,
+        complete([["2023-02-15", "series_b"]], {
+          lastFundraiseOn: "2025-08-15",
+          lastRoundType: "series_d",
+        }),
+        target,
+      ),
+    );
+  });
+
+  it("row 30: a cached round newer than an older snapshot round passes", () => {
+    expectRound(
+      close(
+        milestone,
+        complete(
+          [
+            ["2024-01-15", "series_b"],
+            ["2025-07-15", "series_c"],
+          ],
+          { lastFundraiseOn: "2024-01-15", lastRoundType: "series_b" },
+        ),
+        target,
+      ),
+      1,
+      "series_c",
+      "2025-07-15",
+    );
+  });
+
+  it.each([
+    ["2025-06-15", 1],
+    ["2023-06-15", 0],
+  ])(
+    "row 31: dates an undated typed last round from the cache, %s",
+    (on, closeness) => {
+      expectRound(
+        close(
+          milestone,
+          complete([[on, "series_c"]], { lastRoundType: "series_c" }),
+          target,
+        ),
+        closeness,
+        "series_c",
+        on,
+      );
+    },
+  );
+
+  it.each([
+    complete([["2023-06-15", "series_b"]], { lastRoundType: "series_c" }),
+    complete([], { lastRoundType: "series_c" }),
+  ])(
+    "row 32: an undated typed last round the cache cannot match is not known, %#",
+    (view) => {
+      expectNotKnown(close(milestone, view, target));
+    },
+  );
+
+  it("row 33: cached rounds with no last-round fields on the snapshot are not known", () => {
+    expectNotKnown(
+      close(milestone, complete([["2023-06-15", "series_c"]]), target),
+    );
+  });
+
+  it("row 34: a last round between two wanted stages is not known", () => {
+    expectNotKnown(
+      close(
+        { ...milestone, fundingStages: ["series_a", "series_c"] },
+        lastRound("2025-06-15", "series_b"),
+        target,
+      ),
+    );
+  });
+
+  it.each([
+    ["2026-02-28", 1],
+    ["2026-02-27", 0.9946],
+    ["2025-11-28", 0.5],
+    ["2025-11-27", 0],
+  ])(
+    "row 35: clamps 31 May less three months to 28 February, round on %s",
+    (on, closeness) => {
+      expectRound(
+        close(
+          { ...milestone, raisedWithinMonths: 3 },
+          lastRound(on, "series_c"),
+          target,
+          null,
+          null,
+          { precision: "day", value: "2026-05-31" },
+        ),
+        closeness,
+        "series_c",
+        on,
+      );
+    },
+  );
+
+  it("reads the same facts the same under today and while_there", () => {
+    const view = lastRound("2025-06-15", "series_c");
+    expect(
+      close({ ...milestone, measured: "while_there" }, view, target),
+    ).toEqual(close({ ...milestone, measured: "today" }, view, target));
+  });
+
+  it("reads the same for a current, a past and an undated stint", () => {
+    const view = lastRound("2025-06-15", "series_c");
+    const expected = close(milestone, view, target);
+    expect(expected.closeness).toBe(1);
+    for (const other of [
+      currentStint("2023"),
+      pastStint("2010", "2011"),
+      pastStint(null, null),
+    ]) {
+      expect(close(milestone, view, other)).toEqual(expected);
+    }
+  });
+
+  it("fails an acquired company with no round evidence, and is not known for an unknown founding year", () => {
+    const acquired = close(
+      { ...milestone, notAcquired: true },
+      facts({
+        acquisitionStatus: "acquired",
+        lastFundraiseOn: "2025-06-15",
+        lastRoundType: "series_c",
+      }),
+      target,
+    );
+    expect(acquired.closeness).toBe(0);
+    expect(acquired.companyRoundOn).toBeNull();
+    expect(acquired.companyStage).toBeNull();
+
+    expectNotKnown(
+      close(
+        { ...milestone, foundedAfter: 2010 },
+        lastRound("2025-06-15", "series_c"),
+        target,
+      ),
+    );
+  });
+
+  describe("beside a headcount range and growth (section 4.6)", () => {
+    const sized = { ...milestone, maxHeadcount: 200, minHeadcount: 50 };
+    const passing = {
+      headcountTotal: 120,
+      lastFundraiseOn: "2025-06-15",
+      lastRoundType: "series_c",
+    };
+
+    it("writes the round and no headcount when both pass", () => {
+      expectRound(
+        close(sized, facts(passing), target),
+        1,
+        "series_c",
+        "2025-06-15",
+      );
+    });
+
+    it("writes the headcount and no round when the headcount alone fails", () => {
+      const outcome = close(
+        sized,
+        facts({ ...passing, headcountTotal: 400 }),
+        target,
+      );
+      expect(outcome.closeness).toBe(0);
+      expect(outcome.companyHeadcount).toBe(400);
+      expect(outcome.stageMeasured).toBe("today");
+      expect(outcome.companyRoundOn).toBeNull();
+      expect(outcome.companyStage).toBeNull();
+    });
+
+    it("writes the round when the round failed as well as the headcount", () => {
+      expectRound(
+        close(
+          sized,
+          facts({
+            headcountTotal: 400,
+            lastFundraiseOn: "2023-06-15",
+            lastRoundType: "series_c",
+          }),
+          target,
+        ),
+        0,
+        "series_c",
+        "2023-06-15",
+      );
+    });
+
+    it("writes the headcount when the round is not known and the headcount fails", () => {
+      const outcome = close(
+        sized,
+        facts({
+          headcountTotal: 400,
+          lastFundraiseOn: "2025-06-15",
+          lastRoundType: "series_d",
+        }),
+        target,
+      );
+      expect(outcome.closeness).toBe(0);
+      expect(outcome.companyHeadcount).toBe(400);
+      expect(outcome.companyRoundOn).toBeNull();
+    });
+
+    it("drops the round when the growth floor fails", () => {
+      const outcome = close(
+        { ...milestone, minHeadcountGrowthPctPerYear: 20 },
+        facts({ ...passing, growthPctTwelveMonthToday: 5 }),
+        target,
+      );
+      expect(outcome.closeness).toBe(0);
+      expect(outcome.companyRoundOn).toBeNull();
+      expect(outcome.companyStage).toBeNull();
+    });
+
+    it("keeps the round when growth is only near", () => {
+      const outcome = close(
+        { ...milestone, minHeadcountGrowthPctPerYear: 20 },
+        facts({ ...passing, growthPctTwelveMonthToday: 15 }),
+        target,
+        null,
+        10,
+      );
+      expect(outcome.closeness).toBeCloseTo(0.5, 5);
+      expect(outcome.companyRoundOn).toBe("2025-06-15");
+      expect(outcome.companyStage).toBe("series_c");
+      expect(outcome.growthPctPerYear).toBe(15);
+    });
+
+    it("keeps the round and the months when the stint is a little short of minMonths", () => {
+      const outcome = close(
+        milestone,
+        lastRound("2024-11-16", "series_c"),
+        pastStint("2020", "2022", { knownSpanMonths: 35 }),
+        36,
+      );
+      expect(outcome.closeness).toBeCloseTo(0.67, 2);
+      expect(outcome.months).toBe(35);
+      expect(outcome.companyRoundOn).toBe("2024-11-16");
+    });
+  });
+
+  it("evidence keys carry the round", () => {
+    const outcome = close(
+      milestone,
+      lastRound("2025-06-15", "series_c"),
+      target,
+    );
+    expect(employerDefinitionEvidence(outcome)).toMatchObject({
+      companyHeadcount: null,
+      companyRoundOn: "2025-06-15",
+      companyStage: "series_c",
+      stageMeasured: null,
+    });
+  });
+
+  it("regression: a stage-only definition with the field null is unchanged (A4)", () => {
+    const outcome = close(
+      { fundingStages: ["series_c"], raisedWithinMonths: null },
+      facts({ fundingRounds: ladder, historyStatus: "complete" }),
+      pastStint("2020", "2022"),
+    );
+    expect(outcome.closeness).toBe(1);
+    expect(outcome.companyStage).toBe("series_c");
+    expect(outcome.companyRoundOn).toBeNull();
+    expect(outcome.stageMeasured).toBe("while_there");
   });
 });
 
@@ -1126,6 +1800,7 @@ describe("employerDefinitionCloseness: evidence provenance (R8)", () => {
     const outcome = close(both, facts(stageView), target, 12);
     expect(employerDefinitionEvidence(outcome)).toEqual({
       companyHeadcount: null,
+      companyRoundOn: null,
       companyStage: "series_c",
       definitionId: "def",
       growthMeasured: null,
@@ -1136,67 +1811,68 @@ describe("employerDefinitionCloseness: evidence provenance (R8)", () => {
   });
 });
 
-describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
-  function specFor(
-    predicate: Partial<DefinitionPredicate>,
-    minMonths: number | null = null,
-  ): SourcingChecklistSpec {
-    const base = checklistSpecWithDefinition();
-    return {
-      ...base,
-      definitions: [
-        definition({
-          ...predicate,
-          measured: predicate.measured ?? "while_there",
-        }),
-      ],
-      requirements: [
-        {
-          ...base.requirements[0]!,
-          rule: {
-            definitionId: "def",
-            kind: "employer_definition",
-            minMonths,
-            quantifier: "any",
-          },
+function specFor(
+  predicate: Partial<DefinitionPredicate>,
+  minMonths: number | null = null,
+): SourcingChecklistSpec {
+  const base = checklistSpecWithDefinition();
+  return {
+    ...base,
+    definitions: [
+      definition({
+        ...predicate,
+        measured: predicate.measured ?? "while_there",
+      }),
+    ],
+    requirements: [
+      {
+        ...base.requirements[0]!,
+        rule: {
+          definitionId: "def",
+          kind: "employer_definition",
+          minMonths,
+          quantifier: "any",
         },
-      ],
-    };
-  }
-
-  function rowFor(start: string, end: string | null = null, companyId = 1) {
-    return {
-      profileJson: {
-        currentEmployment:
-          end === null
-            ? [
-                {
-                  companyId,
-                  employerName: "Acme",
-                  endDate: null,
-                  startDate: { precision: "month", value: start },
-                  title: "Engineer",
-                },
-              ]
-            : [],
-        pastEmployment:
-          end === null
-            ? []
-            : [
-                {
-                  companyId,
-                  employerName: "Acme",
-                  endDate: { precision: "month", value: end },
-                  startDate: { precision: "month", value: start },
-                  title: "Engineer",
-                },
-              ],
       },
-    };
-  }
+    ],
+  };
+}
 
+function rowFor(start: string, end: string | null = null, companyId = 1) {
+  return {
+    profileJson: {
+      currentEmployment:
+        end === null
+          ? [
+              {
+                companyId,
+                employerName: "Acme",
+                endDate: null,
+                startDate: { precision: "month", value: start },
+                title: "Engineer",
+              },
+            ]
+          : [],
+      pastEmployment:
+        end === null
+          ? []
+          : [
+              {
+                companyId,
+                employerName: "Acme",
+                endDate: { precision: "month", value: end },
+                startDate: { precision: "month", value: start },
+                title: "Engineer",
+              },
+            ],
+    },
+  };
+}
+
+const e = (view: CompanyFactsView) => new Map([[1, view]]);
+
+describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
   const stage = { fundingStages: ["series_c" as const] };
-  const e = (view: CompanyFactsView) => new Map([[1, view]]);
 
   it("plans a stage the snapshot cannot measure while the person was there", () => {
     const view = facts({
@@ -1219,21 +1895,6 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
         asOf,
       ),
     ).toEqual([1]);
-  });
-
-  it("plans no history for a definition that sets raisedWithinMonths (PRO-316)", () => {
-    const view = facts({
-      lastFundraiseOn: "2025-02-15",
-      lastRoundType: "series_e",
-    });
-    expect(
-      planCompanyHistoryNeeds(
-        specFor({ ...stage, raisedWithinMonths: 12 }),
-        [rowFor("2022-01")],
-        e(view),
-        asOf,
-      ),
-    ).toEqual([]);
   });
 
   it("plans nothing when the snapshot already decides", () => {
@@ -1408,6 +2069,227 @@ describe("planCompanyHistoryNeeds: stage and size (PRO-311)", () => {
     expect(
       planCompanyHistoryNeeds(
         specFor(stage),
+        [
+          rowFor("2020-01", null, 1),
+          rowFor("2023-01", null, 2),
+          rowFor("2021-01", null, 3),
+        ],
+        map,
+        asOf,
+      ),
+    ).toEqual([2, 3, 1]);
+  });
+});
+
+describe("planCompanyHistoryNeeds: raised within (PRO-317)", () => {
+  const milestone = {
+    fundingStages: ["series_c" as const],
+    measured: "today" as const,
+    raisedWithinMonths: 12,
+  };
+  const lastRound = (on: string | null, type: string | null) =>
+    facts({ lastFundraiseOn: on, lastRoundType: type });
+  const plan = (
+    predicate: Partial<DefinitionPredicate>,
+    view: CompanyFactsView,
+    row = rowFor("2022-01"),
+    minMonths: number | null = null,
+  ) =>
+    planCompanyHistoryNeeds(
+      specFor({ ...milestone, ...predicate }, minMonths),
+      [row],
+      e(view),
+      asOf,
+    );
+
+  it.each([
+    [
+      "row 7: a later-stage last round",
+      {},
+      lastRound("2025-06-15", "series_d"),
+    ],
+    ["row 8: a debt last round", {}, lastRound("2025-06-15", "debt_financing")],
+    [
+      "row 8: an untyped-stage last round",
+      {},
+      lastRound("2025-06-15", "series_unknown"),
+    ],
+    ["row 9: a typed last round with no date", {}, lastRound(null, "series_c")],
+    [
+      "row 12: a grant with no stages",
+      { fundingStages: null },
+      lastRound("2025-06-15", "grant"),
+    ],
+    [
+      "row 14: a post-IPO debt round with no stages",
+      { fundingStages: null },
+      facts({
+        ipoOn: "2015-05-01",
+        lastFundraiseOn: "2025-06-15",
+        lastRoundType: "post_ipo_debt",
+      }),
+    ],
+    [
+      "row 34: a stage between two wanted stages",
+      { fundingStages: ["series_a" as const, "series_c" as const] },
+      lastRound("2025-06-15", "series_b"),
+    ],
+  ])("plans history for %s", (_name, predicate, view) => {
+    expect(plan(predicate, view)).toEqual([1]);
+  });
+
+  it.each([
+    ["row 10: no funding record at all (A3)", {}, facts()],
+    [
+      "row 1: a wanted round in the window",
+      {},
+      lastRound("2025-06-15", "series_c"),
+    ],
+    [
+      "row 3: a wanted round in the band",
+      {},
+      lastRound("2024-11-16", "series_c"),
+    ],
+    ["row 4: a round too old", {}, lastRound("2024-09-30", "series_c")],
+    [
+      "row 6: a stage below every wanted one",
+      {},
+      lastRound("2025-06-15", "series_b"),
+    ],
+    [
+      "row 15: an old IPO date and no last round",
+      { fundingStages: null },
+      facts({ ipoOn: "2015-05-01" }),
+    ],
+    [
+      "row 19: an IPO-only milestone with no IPO date",
+      { fundingStages: ["ipo" as const], raisedWithinMonths: 18 },
+      lastRound("2025-06-15", "post_ipo_equity"),
+    ],
+    ["row 21: a recent IPO date alone", {}, facts({ ipoOn: "2025-03-01" })],
+  ])("plans nothing for %s", (_name, predicate, view) => {
+    expect(plan(predicate, view)).toEqual([]);
+  });
+
+  it("plans nothing for an IPO-only milestone whose last round is a private stage", () => {
+    expect(
+      plan(
+        { fundingStages: ["ipo"] },
+        lastRound("2025-06-15", "series_unknown"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("plans nothing once the history is complete", () => {
+    expect(
+      plan(
+        {},
+        facts({
+          fundingRounds: rounds([
+            ["2025-03-15", "series_unknown"],
+            ["2025-08-15", "series_d"],
+          ]),
+          historyStatus: "complete",
+          lastFundraiseOn: "2025-08-15",
+          lastRoundType: "series_d",
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      plan(
+        {},
+        facts({
+          fundingRounds: rounds([["2023-02-15", "series_b"]]),
+          historyStatus: "complete",
+          lastFundraiseOn: "2025-08-15",
+          lastRoundType: "series_d",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("plans nothing when the categorical part fails", () => {
+    expect(
+      plan(
+        { notAcquired: true },
+        facts({
+          acquisitionStatus: "acquired",
+          lastFundraiseOn: "2025-06-15",
+          lastRoundType: "series_d",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("plans nothing when the stint is too short for minMonths", () => {
+    expect(
+      plan({}, lastRound("2025-06-15", "series_d"), rowFor("2025-10"), 12),
+    ).toEqual([]);
+  });
+
+  it("plans nothing for a today definition whose headcount range fails on today's headcount", () => {
+    const view = facts({
+      headcountTotal: 400,
+      lastFundraiseOn: "2025-06-15",
+      lastRoundType: "series_d",
+    });
+    expect(plan({ maxHeadcount: 200, minHeadcount: 50 }, view)).toEqual([]);
+    expect(plan({ maxHeadcount: 600, minHeadcount: 50 }, view)).toEqual([1]);
+  });
+
+  it("plans a while_there definition with a headcount range when the round is pending", () => {
+    expect(
+      plan(
+        { maxHeadcount: 200, measured: "while_there", minHeadcount: 50 },
+        facts({
+          headcountTotal: 120,
+          lastFundraiseOn: "2025-06-15",
+          lastRoundType: "series_d",
+        }),
+      ),
+    ).toEqual([1]);
+  });
+
+  it("honours a current quantifier: the current employer, not a past one", () => {
+    const base = specFor({ ...milestone });
+    const spec: SourcingChecklistSpec = {
+      ...base,
+      requirements: [
+        {
+          ...base.requirements[0]!,
+          rule: {
+            definitionId: "def",
+            kind: "employer_definition",
+            minMonths: null,
+            quantifier: "current",
+          },
+        },
+      ],
+    };
+    const view = lastRound("2025-06-15", "series_d");
+    expect(
+      planCompanyHistoryNeeds(spec, [rowFor("2022-01")], e(view), asOf),
+    ).toEqual([1]);
+    expect(
+      planCompanyHistoryNeeds(
+        spec,
+        [rowFor("2020-01", "2022-01")],
+        e(view),
+        asOf,
+      ),
+    ).toEqual([]);
+  });
+
+  it("orders companies by most recent stint start first", () => {
+    const view = lastRound("2025-06-15", "series_d");
+    const map = new Map([
+      [1, facts({ ...view, providerCompanyId: 1 })],
+      [2, facts({ ...view, providerCompanyId: 2 })],
+      [3, facts({ ...view, providerCompanyId: 3 })],
+    ]);
+    expect(
+      planCompanyHistoryNeeds(
+        specFor(milestone),
         [
           rowFor("2020-01", null, 1),
           rowFor("2023-01", null, 2),
@@ -2021,6 +2903,100 @@ describe("ensureCompanyFacts", () => {
           jobId: "job",
           planHistory: (loaded) =>
             planCompanyHistoryNeeds(stageSpec, rows, loaded, asOf),
+          provider,
+          runId: "run",
+          store,
+        });
+        return { budgetMilli, provider, reserveHistory, result };
+      }
+
+      it("reserves and fetches only the histories the budget affords", async () => {
+        const { budgetMilli, provider, reserveHistory, result } = await run(0);
+
+        expect(reserveHistory).toHaveBeenCalledTimes(1);
+        expect(reserveHistory.mock.calls[0]![0].companyIds).toHaveLength(3);
+        expect(provider.enrichCalls).toBe(1);
+        expect(result.budgetExhausted).toBe(true);
+        expect(result.companyCreditsUsedMilli).toBeLessThanOrEqual(budgetMilli);
+      });
+
+      it("fetches no history when the reserve holds the whole remaining budget", async () => {
+        const { provider, reserveHistory } = await run(6_000);
+
+        expect(reserveHistory).not.toHaveBeenCalled();
+        expect(provider.enrichCalls).toBe(0);
+      });
+    });
+
+    describe("a raised-within milestone (PRO-317)", () => {
+      const ids = Array.from({ length: 30 }, (_, index) => index + 1);
+      const milestoneSpec = (() => {
+        const base = checklistSpecWithDefinition();
+        return {
+          ...base,
+          definitions: [
+            definition({
+              fundingStages: ["series_c"],
+              measured: "today",
+              raisedWithinMonths: 12,
+            }),
+          ],
+          requirements: [
+            {
+              ...base.requirements[0]!,
+              rule: {
+                definitionId: "def",
+                kind: "employer_definition" as const,
+                minMonths: null,
+                quantifier: "any" as const,
+              },
+            },
+          ],
+        };
+      })();
+      const rows = ids.map((id) => ({
+        profileJson: {
+          currentEmployment: [
+            {
+              companyId: id,
+              employerName: `Employer ${String(id)}`,
+              endDate: null,
+              startDate: { precision: "month", value: "2022-01" },
+              title: "Engineer",
+            },
+          ],
+        },
+      }));
+      // A later-stage last round inside the window: the snapshot cannot say
+      // whether a Series C was raised, so the round history is worth buying.
+      const laterStage = (id: number): CompanySnapshotWrite => ({
+        ...snapshot(id),
+        lastFundraiseOn: "2025-06-15",
+        lastRoundType: "series_d",
+      });
+
+      async function run(historyReserveMilli: number) {
+        const store = fakeStore();
+        const reserveHistory = vi.spyOn(store, "reserveHistory");
+        const provider = fakeProvider(
+          ids.map(laterStage),
+          ids.map((id) => ({
+            history: [],
+            providerCompanyId: id,
+            rounds: [],
+          })),
+        );
+        const budgetMilli = 30 * 30 + 3 * 2_000;
+        const result = await ensureCompanyFacts({
+          budgetMilli,
+          claimToken: "token",
+          clock: fakeClock(0),
+          companyIds: ids,
+          deadline: new Date(60_000),
+          historyReserveMilli,
+          jobId: "job",
+          planHistory: (loaded) =>
+            planCompanyHistoryNeeds(milestoneSpec, rows, loaded, asOf),
           provider,
           runId: "run",
           store,

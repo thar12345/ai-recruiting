@@ -601,7 +601,8 @@ const companyClassPredicateSchema = z
     // PRO-316 (M1): "raised a round within the last N months". `null` places
     // no condition. Set with `fundingStages`, a round at one of those stages;
     // with `fundingStages` null, any equity round; `fundingStages: ["ipo"]`
-    // reads the IPO date. Nothing evaluates it until PRO-317.
+    // reads the IPO date. Evaluated per employer from
+    // company facts (PRO-317).
     raisedWithinMonths: z
       .number()
       .int()
@@ -1097,7 +1098,8 @@ const sourcingChecklistEvidenceDetailV4Schema = z
  * PRO-316 (M1) evidence v5 detail: the v4 keys plus `companyRoundOn`, the
  * ISO day (`YYYY-MM-DD`) of the funding round a "raised within" requirement
  * was decided on. Every key is present (nullable) so the shape stays closed;
- * the evaluator writes `companyRoundOn` null until PRO-317.
+ * `companyRoundOn` is set only for a "raised within" requirement, with
+ * `stageMeasured` null.
  * `sourcingRunScoredRowSchema.checklistEvidence` (`sourcing-run.ts`)
  * validates against the v5 envelope only; every fresh evaluation writes it.
  */

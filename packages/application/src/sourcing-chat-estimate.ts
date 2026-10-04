@@ -272,7 +272,9 @@ export async function runSourcingChecklistEstimate(
         // dated stint the same way a full scan's persisted rows can. Stage
         // and size are read from the same snapshot: while the person was
         // there only when its dated last round proves it, otherwise a stage
-        // is not known and a size is today's.
+        // is not known and a size is today's. A "raised within" milestone is
+        // read from the same snapshot and any cached rounds; one they cannot
+        // settle is not known.
         planHistory: () => [],
         provider: ports.companyFactsProvider,
         // Never read: `planHistory` always returns `[]`, so

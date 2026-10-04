@@ -399,6 +399,51 @@ describe("selectRowsNeedingCompanyFacts with stage and size definitions (PRO-311
     expect(selection.decidingRows).toEqual([]);
   });
 
+  describe("a raised-within milestone (PRO-317)", () => {
+    const milestone = {
+      ...highGrowth,
+      id: "raised",
+      predicate: {
+        ...highGrowth.predicate,
+        fundingStages: ["series_c" as const],
+        measured: "today" as const,
+        minHeadcountGrowthPctPerYear: 0,
+        raisedWithinMonths: 12,
+      },
+    };
+
+    it("selects a row whose only undecided requirement is a raised-within definition measured today", () => {
+      const row = {
+        profileJson: profile(ACME, "Acme", inWindow, "SDR"),
+        providerRank: 1,
+      };
+      const selection = selectRowsNeedingCompanyFacts(
+        spec([stageRule("raised", null), roleTenure, promoted], {
+          definitions: [milestone],
+        }),
+        [row],
+        asOfDateUtc,
+      );
+      expect(selection.decidingRows).toEqual([row]);
+      expect(selection.snapshotRows).toEqual([row]);
+    });
+
+    it("skips it when two other requirements already fail", () => {
+      const row = {
+        profileJson: profile(ACME, "Acme", farOutside, null),
+        providerRank: 1,
+      };
+      const selection = selectRowsNeedingCompanyFacts(
+        spec([stageRule("raised", null), roleTenure, promoted], {
+          definitions: [milestone],
+        }),
+        [row],
+        asOfDateUtc,
+      );
+      expect(selection.decidingRows).toEqual([]);
+    });
+  });
+
   it("needs no lookup when a named employer in an or group already passes", () => {
     const row = {
       profileJson: profile(RAMP, "Ramp", inWindow, "SDR"),

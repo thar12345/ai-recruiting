@@ -296,33 +296,6 @@ describe("company stage, size and minimum stint (PRO-311)", () => {
     expect(result!.checklistEvidence.requirements[0]!.status).toBe("fail");
   });
 
-  it("reads a definition that sets raisedWithinMonths as unverified until PRO-317", () => {
-    const [result] = evaluateSourcingChecklist(
-      spec([definitionRule], [
-        highGrowth({ fundingStages: ["series_a"], raisedWithinMonths: 12 }),
-      ] as never),
-      [row()],
-      {
-        asOfDateUtc,
-        companyFacts: new Map([
-          [
-            RAMP,
-            {
-              ...facts(),
-              lastFundraiseOn: "2025-06-01",
-              lastRoundType: "series_a",
-            },
-          ],
-        ]),
-      },
-    );
-    const entry = result!.checklistEvidence.requirements[0]!;
-    expect(entry.status).toBe("unverified");
-    expect(entry.evidence.companyRoundOn).toBeNull();
-    expect(entry.evidence.companyStage).toBeNull();
-    expect(result!.band).toBe("near_miss");
-  });
-
   it("writes evidence that parses under the v5 schema", () => {
     const [result] = evaluateSourcingChecklist(
       spec([{ ...definitionRule, minMonths: 12 }], [
@@ -338,6 +311,212 @@ describe("company stage, size and minimum stint (PRO-311)", () => {
       sourcingChecklistEvidenceV5Schema.safeParse(result!.checklistEvidence)
         .success,
     ).toBe(true);
+  });
+});
+
+describe("raised within (PRO-317)", () => {
+  const definitionRule = {
+    kind: "employer_definition",
+    quantifier: "any",
+    definitionId: "high-growth",
+  };
+  const milestone = {
+    fundingStages: ["series_c"],
+    measured: "today",
+    minHeadcountGrowthPctPerYear: 0,
+    raisedWithinMonths: 12,
+  };
+  const seriesC = (on: string): Partial<CompanyFactsView> => ({
+    lastFundraiseOn: on,
+    lastRoundType: "series_c",
+  });
+
+  function evaluate(
+    rule: Record<string, unknown>,
+    overrides: Partial<CompanyFactsView>,
+    predicate: Record<string, unknown> = milestone,
+  ) {
+    const [result] = evaluateSourcingChecklist(
+      spec([rule], [highGrowth(predicate)] as never),
+      [row()],
+      {
+        asOfDateUtc,
+        companyFacts: new Map([[RAMP, { ...facts(), ...overrides }]]),
+      },
+    );
+    return result!;
+  }
+
+  it("passes on a wanted round in the window and writes its date", () => {
+    const result = evaluate(definitionRule, seriesC("2025-06-01"));
+    const entry = result.checklistEvidence.requirements[0]!;
+    expect(entry.status).toBe("pass");
+    expect(result.band).toBe("match");
+    expect(entry.evidence.companyRoundOn).toBe("2025-06-01");
+    expect(entry.evidence.companyStage).toBe("series_c");
+    expect(entry.evidence.stageMeasured).toBeNull();
+    expect(entry.evidence.companyHeadcount).toBeNull();
+    expect(
+      sourcingChecklistEvidenceV5Schema.safeParse(result.checklistEvidence)
+        .success,
+    ).toBe(true);
+  });
+
+  it("reads a wanted round in the grace band as near, a near miss", () => {
+    const result = evaluate(definitionRule, seriesC("2024-11-16"));
+    const entry = result.checklistEvidence.requirements[0]!;
+    expect(entry.status).toBe("near");
+    expect(result.band).toBe("near_miss");
+    expect(entry.evidence.companyRoundOn).toBe("2024-11-16");
+  });
+
+  it("fails a round that is too old, hides the row and keeps the last round", () => {
+    const result = evaluate(definitionRule, seriesC("2023-06-01"));
+    const entry = result.checklistEvidence.requirements[0]!;
+    expect(entry.status).toBe("fail");
+    expect(result.band).toBe("hidden");
+    expect(entry.evidence.companyRoundOn).toBe("2023-06-01");
+    expect(entry.evidence.companyStage).toBe("series_c");
+  });
+
+  it("reads an employer with no funding record as unverified, never not met", () => {
+    const result = evaluate(definitionRule, {});
+    const entry = result.checklistEvidence.requirements[0]!;
+    expect(entry.status).toBe("unverified");
+    expect(result.band).toBe("near_miss");
+    expect(entry.evidence).toEqual({
+      ...allNullDetail,
+      definitionId: "high-growth",
+    });
+  });
+
+  it("passes with the round of the passing employer when quantifier any meets one that fails", () => {
+    const BREX = 5151;
+    const profileRow = {
+      profileJson: {
+        collectionEvidence: {
+          currentEmployment: knownEvidence(1),
+          employmentTruncated: false,
+          pastEmployment: knownEvidence(1),
+          schools: knownEvidence(0),
+        },
+        currentEmployment: [
+          {
+            companyId: RAMP,
+            employerName: "Ramp",
+            endDate: null,
+            startDate: { precision: "day", value: "2024-01-01" },
+            title: "Engineer",
+          },
+        ],
+        pastEmployment: [
+          {
+            companyId: BREX,
+            employerName: "Brex",
+            endDate: { precision: "day", value: "2023-12-01" },
+            startDate: { precision: "day", value: "2022-01-01" },
+            title: "Engineer",
+          },
+        ],
+        schools: [],
+      },
+      providerRank: 1,
+    };
+    const [result] = evaluateSourcingChecklist(
+      spec([definitionRule], [highGrowth(milestone)] as never),
+      [profileRow],
+      {
+        asOfDateUtc,
+        companyFacts: new Map([
+          [RAMP, { ...facts(), ...seriesC("2023-06-01") }],
+          [
+            BREX,
+            { ...facts(), ...seriesC("2025-09-01"), providerCompanyId: BREX },
+          ],
+        ]),
+      },
+    );
+    const entry = result!.checklistEvidence.requirements[0]!;
+    expect(entry.status).toBe("pass");
+    expect(entry.evidence.companyRoundOn).toBe("2025-09-01");
+  });
+
+  describe("inside a not group", () => {
+    const notRule = (child: Record<string, unknown>) => ({
+      kind: "group",
+      op: "not",
+      rules: [child],
+    });
+
+    it("passes a round that is too old, carrying that round", () => {
+      const entry = evaluate(notRule(definitionRule), seriesC("2023-06-01"))
+        .checklistEvidence.requirements[0]!;
+      expect(entry.status).toBe("pass");
+      expect(entry.evidence.companyRoundOn).toBe("2023-06-01");
+    });
+
+    it("fails a round inside the window", () => {
+      const entry = evaluate(notRule(definitionRule), seriesC("2025-06-01"))
+        .checklistEvidence.requirements[0]!;
+      expect(entry.status).toBe("fail");
+      expect(entry.evidence.companyRoundOn).toBe("2025-06-01");
+    });
+
+    it("stays unverified with no funding record", () => {
+      const entry = evaluate(notRule(definitionRule), {}).checklistEvidence
+        .requirements[0]!;
+      expect(entry.status).toBe("unverified");
+    });
+  });
+
+  it("passes on a named employer in an or group whatever the milestone says", () => {
+    const [result] = evaluateSourcingChecklist(
+      spec(
+        [
+          {
+            kind: "group",
+            op: "or",
+            rules: [passingEmployer, definitionRule],
+          },
+        ],
+        [highGrowth(milestone)] as never,
+      ),
+      [row()],
+      { asOfDateUtc },
+    );
+    expect(result!.checklistEvidence.requirements[0]!.status).toBe("pass");
+  });
+
+  it("reads a too-old round as unverified when the employment history was truncated", () => {
+    const base = row();
+    const truncatedRow = {
+      ...base,
+      profileJson: {
+        ...base.profileJson,
+        collectionEvidence: {
+          ...base.profileJson.collectionEvidence,
+          employmentTruncated: true,
+          pastEmployment: {
+            invalidWithinLimitCount: 0,
+            omittedByLimitCount: 5,
+            receivedCount: 20,
+          },
+        },
+      },
+    };
+    const [result] = evaluateSourcingChecklist(
+      spec([definitionRule], [highGrowth(milestone)] as never),
+      [truncatedRow],
+      {
+        asOfDateUtc,
+        companyFacts: new Map([
+          [RAMP, { ...facts(), ...seriesC("2023-06-01") }],
+        ]),
+      },
+    );
+    expect(result!.checklistEvidence.requirements[0]!.status).toBe(
+      "unverified",
+    );
   });
 });
 

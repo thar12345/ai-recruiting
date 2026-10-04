@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  calendarDayMonthsBefore,
   partialDateDayBounds,
   partialDateMonthSpan,
   wholeMonthsBetweenDays,
@@ -74,5 +75,18 @@ describe("partial calendar dates", () => {
     expect(
       partialDateMonthSpan({ precision: "day", value: "2026-10-01" }, asOf),
     ).toBeNull();
+  });
+});
+
+describe("calendarDayMonthsBefore", () => {
+  it.each([
+    [{ day: 3, month: 10, year: 2026 }, 12, { day: 3, month: 10, year: 2025 }],
+    [{ day: 31, month: 3, year: 2024 }, 1, { day: 29, month: 2, year: 2024 }],
+    [{ day: 31, month: 5, year: 2026 }, 3, { day: 28, month: 2, year: 2026 }],
+    [{ day: 31, month: 1, year: 2026 }, 2, { day: 30, month: 11, year: 2025 }],
+    [{ day: 15, month: 1, year: 2026 }, 120, { day: 15, month: 1, year: 2016 }],
+    [{ day: 15, month: 1, year: 2026 }, 0, { day: 15, month: 1, year: 2026 }],
+  ])("%j less %i months is %j", (day, months, expected) => {
+    expect(calendarDayMonthsBefore(day, months)).toEqual(expected);
   });
 });

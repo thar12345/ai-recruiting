@@ -1162,6 +1162,266 @@ describe("runSourcingScanPage", () => {
       });
     });
 
+    describe("raised-within definitions (PRO-317)", () => {
+      // The clock is 2026-09-26: the window runs from 2025-09-26.
+      const milestoneSpec = Object.freeze({
+        ...companyFactsSpec,
+        definitions: Object.freeze([
+          Object.freeze({
+            ...companyFactsSpec.definitions[0]!,
+            predicate: Object.freeze({
+              ...companyFactsSpec.definitions[0]!.predicate,
+              fundingStages: Object.freeze(["series_c" as const]),
+              measured: "today" as const,
+              minHeadcountGrowthPctPerYear: 0,
+              raisedWithinMonths: 12,
+            }),
+          }),
+        ]),
+      });
+
+      const baseView: CompanyFactsView = Object.freeze({
+        acquisitionStatus: null,
+        fundingRounds: [],
+        growthPctTwelveMonthToday: 25,
+        headcountTotal: null,
+        history: Object.freeze([]),
+        historyStatus: "none" as const,
+        ipoOn: null,
+        lastFundraiseOn: null,
+        lastRoundType: null,
+        providerCompanyId: 1,
+        snapshotObservedAt: "2026-09-25T00:00:00.000Z",
+        totalInvestmentUsd: null,
+        yearFounded: null,
+      });
+      // A later-stage last round: the snapshot cannot say whether a Series C
+      // was raised in the window, so the round history is worth buying.
+      const laterStage: CompanyFactsView = Object.freeze({
+        ...baseView,
+        lastFundraiseOn: "2026-06-15",
+        lastRoundType: "series_e",
+      });
+
+      function claimAt(pageOrdinal: number) {
+        return persistedPagePort({
+          ...companyFactsPageClaim,
+          pageOrdinal,
+          specJson: milestoneSpec,
+        });
+      }
+
+      function onePersonSearch() {
+        return fakeSearch({
+          cursorState: "more_available",
+          dispatched: true,
+          metadata: { creditsUsedMilli: 3_000 },
+          nextCursor: "next-cursor",
+          outcome: "accepted",
+          profiles: [acceptedProfile],
+          totalCount: 250,
+        });
+      }
+
+      it("plans no history for an employer with no funding record", async () => {
+        const companyFacts = fakeCompanyFacts();
+        const port = claimAt(20);
+
+        await runSourcingScanPage(
+          port,
+          onePersonSearch(),
+          ids.job,
+          20,
+          clock,
+          undefined,
+          companyFacts,
+        );
+
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+        expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
+        expect(companyFacts.provider.enrich).not.toHaveBeenCalled();
+        expect(port.recordCompanyCreditsUsed).toHaveBeenCalledWith(
+          expect.objectContaining({ companyCreditsUsedMilli: 30 }),
+        );
+        const row = vi.mocked(port.persistSourcingRunChunk).mock.calls[0]![0]
+          .rows[0]!;
+        expect(row.band).toBe("near_miss");
+        expect(row.checklistEvidence!.requirements[0]!.status).toBe(
+          "unverified",
+        );
+      });
+
+      it("buys history for a later-stage last round and decides on it", async () => {
+        const companyFacts = fakeCompanyFacts({ loaded: laterStage });
+        companyFacts.store.loadCompanyFacts
+          .mockResolvedValueOnce(new Map([[1, laterStage]]))
+          .mockResolvedValueOnce(
+            new Map([
+              [
+                1,
+                {
+                  ...laterStage,
+                  fundingRounds: [
+                    {
+                      amountUsd: null,
+                      announcedOn: "2026-02-15",
+                      roundType: "series_c",
+                    },
+                    {
+                      amountUsd: null,
+                      announcedOn: "2026-06-15",
+                      roundType: "series_e",
+                    },
+                  ],
+                  historyStatus: "complete" as const,
+                },
+              ],
+            ]),
+          );
+        companyFacts.store.reserveHistory.mockResolvedValue(
+          new Map([[1, "reserve"]]),
+        );
+        companyFacts.provider.enrich.mockResolvedValue({
+          creditsUsedMilli: 2_000,
+          results: [{ history: [], providerCompanyId: 1, rounds: [] }],
+        });
+        const port = claimAt(20);
+
+        await runSourcingScanPage(
+          port,
+          onePersonSearch(),
+          ids.job,
+          20,
+          clock,
+          undefined,
+          companyFacts,
+        );
+
+        expect(companyFacts.provider.enrich).toHaveBeenCalledWith([1]);
+        const row = vi.mocked(port.persistSourcingRunChunk).mock.calls[0]![0]
+          .rows[0]!;
+        expect(row.band).toBe("match");
+        const evidence = row.checklistEvidence!.requirements[0]!.evidence;
+        expect(evidence.companyRoundOn).toBe("2026-02-15");
+        expect(evidence.companyStage).toBe("series_c");
+        expect(evidence.stageMeasured).toBeNull();
+      });
+
+      it("keeps the reserve on a full first page", async () => {
+        const companyFacts = fakeCompanyFacts({ loaded: laterStage });
+        const port = claimAt(1);
+
+        await runSourcingScanPage(
+          port,
+          onePersonSearch(),
+          ids.job,
+          1,
+          clock,
+          undefined,
+          companyFacts,
+        );
+
+        expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
+        expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
+        expect(companyFacts.provider.enrich).not.toHaveBeenCalled();
+        const row = vi.mocked(port.persistSourcingRunChunk).mock.calls[0]![0]
+          .rows[0]!;
+        expect(row.checklistEvidence!.requirements[0]!.status).toBe(
+          "unverified",
+        );
+      });
+
+      it("the cap holds: a milestone never fetches more history than the remaining credits leave room for", async () => {
+        const companyIds = [1, 2, 3, 4, 5];
+        const views = new Map(
+          companyIds.map((id) => [
+            id,
+            { ...laterStage, providerCompanyId: id },
+          ]),
+        );
+        const store = {
+          admitCompanyFactFetch: vi
+            .fn()
+            .mockResolvedValue({ outcome: "admitted" }),
+          loadCompanyFacts: vi.fn().mockResolvedValue(views),
+          recordHistory: vi.fn(),
+          recordSnapshots: vi.fn().mockResolvedValue(undefined),
+          reserveHistory: vi
+            .fn()
+            .mockImplementation(
+              async (params: { companyIds: number[] }) =>
+                new Map(
+                  params.companyIds.map((id) => [id, "reserve" as const]),
+                ),
+            ),
+          reserveSnapshots: vi
+            .fn()
+            .mockResolvedValue(
+              new Map(companyIds.map((id) => [id, "reserve" as const])),
+            ),
+        };
+        const provider = {
+          enrich: vi.fn().mockImplementation(async (batch: number[]) => ({
+            creditsUsedMilli: batch.length * 2_000,
+            results: batch.map((id) => ({
+              history: [],
+              providerCompanyId: id,
+              rounds: [],
+            })),
+          })),
+          searchByIds: vi.fn().mockImplementation(async (batch: number[]) => ({
+            creditsUsedMilli: batch.length * 30,
+            results: [],
+          })),
+        };
+        // 3,000 search + 150 snapshots + room for exactly two histories.
+        const remainingCreditMilli = 3_000 + 150 + 2 * 2_000;
+        const port = persistedPagePort({
+          ...companyFactsPageClaim,
+          pageOrdinal: 20,
+          remainingCreditMilli,
+          specJson: milestoneSpec,
+        });
+        const search = fakeSearch({
+          cursorState: "more_available",
+          dispatched: true,
+          metadata: { creditsUsedMilli: 3_000 },
+          nextCursor: "next-cursor",
+          outcome: "accepted",
+          profiles: companyIds.map((id) =>
+            profileAt(
+              `person-${String(id)}`,
+              id,
+              `Employer ${String(id)}`,
+              "Founding Account Executive",
+            ),
+          ),
+          totalCount: 250,
+        });
+
+        await runSourcingScanPage(port, search, ids.job, 20, clock, undefined, {
+          clock: {
+            now: () => new Date("2026-09-26T00:00:00.000Z"),
+            sleep: vi.fn(),
+          },
+          provider,
+          store,
+        });
+
+        const enriched = provider.enrich.mock.calls.flatMap(
+          (call) => call[0] as number[],
+        );
+        expect(enriched).toHaveLength(2);
+        const recorded = vi
+          .mocked(port.recordCompanyCreditsUsed)
+          .mock.calls.reduce(
+            (total, call) => total + call[0].companyCreditsUsedMilli,
+            0,
+          );
+        expect(3_000 + recorded).toBeLessThanOrEqual(remainingCreditMilli);
+      });
+    });
+
     it("makes zero company-facts calls for a spec with no definition or employer_growth preference", async () => {
       const companyFacts = fakeCompanyFacts();
       const port = fakePort({
