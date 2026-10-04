@@ -64,6 +64,8 @@ const maximumAllowanceMonths = 120;
  * meaning anything for an age or an experience figure. The contract and the
  * action still accept 0-120, so a stored wider value is shown, not clipped. */
 const maximumAllowanceYears = 10;
+/** Mirrors the contract's bound on a definition's raised-within window. */
+const maximumRaisedWithinMonths = 120;
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -980,7 +982,10 @@ function PreferenceRow({
 /** S3 (PRO-302): plain-text rendering of a definition's structured
  * predicate, e.g. "Private (no IPO, not acquired) · raised >= $20M ·
  * Series C stage · 50–200 people · headcount growth >= 20 %/yr, measured
- * while there". PRO-313 adds the stage and headcount parts. */
+ * while there". PRO-313 adds the stage and headcount parts; PRO-318 adds the
+ * milestone part ("raised Series C in the last 12 months"), which replaces
+ * the held-stage part and is read from round dates, so `measured` governs
+ * only the size and growth that follow it. */
 function describeDefinitionPredicate(
   t: Translate,
   format: Format,
@@ -1011,7 +1016,34 @@ function describeDefinitionPredicate(
   const stages = sourcingChecklistFundingStages.filter((stage) =>
     (predicate.fundingStages ?? []).includes(stage),
   );
-  if (stages.length > 0) {
+  const raisedWithin = predicate.raisedWithinMonths;
+  if (raisedWithin !== null) {
+    const namesIpo = stages.includes("ipo");
+    const roundStages = stages.filter((stage) => stage !== "ipo");
+    const list = format.list(
+      roundStages.map((stage) => t(`checklist.definitions.stages.${stage}`)),
+      { type: "disjunction" },
+    );
+    parts.push(
+      roundStages.length === 0
+        ? namesIpo
+          ? t("checklist.definitions.predicate.wentPublicWithin", {
+              months: raisedWithin,
+            })
+          : t("checklist.definitions.predicate.raisedAnyWithin", {
+              months: raisedWithin,
+            })
+        : namesIpo
+          ? t("checklist.definitions.predicate.raisedOrWentPublicWithin", {
+              months: raisedWithin,
+              stages: list,
+            })
+          : t("checklist.definitions.predicate.raisedWithin", {
+              months: raisedWithin,
+              stages: list,
+            }),
+    );
+  } else if (stages.length > 0) {
     parts.push(
       t("checklist.definitions.predicate.fundingStages", {
         stages: format.list(
@@ -1039,12 +1071,25 @@ function describeDefinitionPredicate(
     );
   }
   const measured = t(`checklist.definitions.measured.${predicate.measured}`);
+  const hasHeadcount = minHeadcount !== null || maxHeadcount !== null;
   // A growth floor of 0 filters nothing, so beside a stage or headcount the
-  // definition ends in how those were measured, not in "growth >= 0%/yr".
-  if (
-    predicate.minHeadcountGrowthPctPerYear === 0 &&
-    (stages.length > 0 || minHeadcount !== null || maxHeadcount !== null)
-  ) {
+  // definition ends in how those were measured, not in "growth >= 0%/yr". A
+  // milestone window is read from round dates, so only a headcount is left
+  // for `measured` to describe.
+  if (predicate.minHeadcountGrowthPctPerYear > 0) {
+    parts.push(
+      t("checklist.definitions.predicate.growth", {
+        measured,
+        percent: predicate.minHeadcountGrowthPctPerYear,
+      }),
+    );
+  } else if (raisedWithin !== null) {
+    if (hasHeadcount) {
+      parts.push(
+        t("checklist.definitions.predicate.sizeMeasuredOnly", { measured }),
+      );
+    }
+  } else if (stages.length > 0 || hasHeadcount) {
     parts.push(t("checklist.definitions.predicate.measuredOnly", { measured }));
   } else {
     parts.push(
@@ -1139,6 +1184,11 @@ function DefinitionRow({
         <p className="type-caption text-muted-foreground">
           {describeDefinitionPredicate(t, format, definition.predicate)}
         </p>
+        {definition.predicate.raisedWithinMonths === null ? null : (
+          <p className="type-caption text-muted-foreground">
+            {t("checklist.definitions.raisedWithinNote")}
+          </p>
+        )}
         <p className="type-caption text-muted-foreground">
           {t("checklist.definitions.usedBy", { count: definition.usedByCount })}
         </p>
@@ -1337,6 +1387,28 @@ function DefinitionRow({
                 {t(`checklist.definitions.stages.${stage}`)}
               </label>
             ))}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${definition.id}-raised-within`}>
+              {t("checklist.definitions.fields.raisedWithinMonths")}
+            </Label>
+            <Input
+              aria-describedby={`${definition.id}-raised-within-hint`}
+              defaultValue={predicate.raisedWithinMonths ?? ""}
+              id={`${definition.id}-raised-within`}
+              inputMode="numeric"
+              max={maximumRaisedWithinMonths}
+              min={1}
+              name="raisedWithinMonths"
+              placeholder={t(
+                "checklist.definitions.fields.raisedWithinMonthsPlaceholder",
+              )}
+              step={1}
+              type="number"
+            />
+            <FieldDescription id={`${definition.id}-raised-within-hint`}>
+              {t("checklist.definitions.fields.raisedWithinMonthsHint")}
+            </FieldDescription>
           </div>
           <input
             type="hidden"

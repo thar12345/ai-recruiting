@@ -1624,6 +1624,7 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
           minTotalRaisedUsd: 0,
           notAcquired: false,
           notPublic: false,
+          raisedWithinMonths: null,
         },
         roleId,
       },
@@ -1681,6 +1682,7 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
           minTotalRaisedUsd: 0,
           notAcquired: false,
           notPublic: false,
+          raisedWithinMonths: null,
         },
         roleId,
       },
@@ -1796,6 +1798,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
         minTotalRaisedUsd: 0,
         notAcquired: false,
         notPublic: false,
+        raisedWithinMonths: null,
       },
     });
     expect(stored.ok).toBe(true);
@@ -1820,6 +1823,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
         minTotalRaisedUsd: 0,
         notAcquired: false,
         notPublic: false,
+        raisedWithinMonths: null,
       },
     });
     expect(cleared.ok).toBe(true);
@@ -1832,8 +1836,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
     }
   });
 
-  // PRO-316 (M1): the edit form posts no `raisedWithinMonths`, so a stored
-  // window must survive an edit.
+  // PRO-318 (M3): the edit form posts the whole predicate, window included.
   const windowedSpec = (() => {
     if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
     const definition = spec.definitions[0]!;
@@ -1857,25 +1860,54 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
     minTotalRaisedUsd: 0,
     notAcquired: false,
     notPublic: false,
+    raisedWithinMonths: null as number | null,
   };
 
-  it("keeps a stored raisedWithinMonths through a definition edit", () => {
-    if (!isSourcingChecklistSpec(windowedSpec))
-      throw new Error("expected a checklist");
-    const stored = replaceSourcingChecklistDefinition(windowedSpec, "stage", {
+  it("stores the raised-within window an edit carries and clears it with null", () => {
+    if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
+    const stored = replaceSourcingChecklistDefinition(spec, "stage", {
+      name: "Early stage",
+      predicate: { ...editedPredicate, raisedWithinMonths: 12 },
+    });
+    expect(stored.ok).toBe(true);
+    if (!stored.ok) return;
+    expect(stored.spec.definitions[0]!.predicate).toEqual({
+      ...editedPredicate,
+      raisedWithinMonths: 12,
+    });
+
+    const cleared = replaceSourcingChecklistDefinition(stored.spec, "stage", {
       name: "Early stage",
       predicate: editedPredicate,
     });
-    expect(stored.ok).toBe(true);
-    if (stored.ok) {
-      expect(stored.spec.definitions[0]!.predicate).toMatchObject({
-        fundingStages: ["series_c"],
-        raisedWithinMonths: 12,
-      });
-    }
+    expect(cleared.ok).toBe(true);
+    if (!cleared.ok) return;
+    expect(cleared.spec.definitions[0]!.predicate).toEqual({
+      ...editedPredicate,
+      raisedWithinMonths: null,
+    });
   });
 
-  it("saves a spec that still carries the stored raisedWithinMonths", async () => {
+  it("saves a raised-within edit through the tuning door", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        definitionId: "stage",
+        kind: "definition",
+        name: "Early stage",
+        predicate: { ...editedPredicate, raisedWithinMonths: 24 },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    const savedSpec = save.mock.calls[0]![0].spec;
+    if (!isSourcingChecklistSpec(savedSpec))
+      throw new Error("expected a checklist");
+    expect(savedSpec.definitions[0]!.predicate.raisedWithinMonths).toBe(24);
+  });
+
+  it("saves an edit that clears a stored window", async () => {
     const save = vi
       .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
       .mockResolvedValue(
@@ -1907,8 +1939,34 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
     const savedSpec = save.mock.calls[0]![0].spec;
     if (!isSourcingChecklistSpec(savedSpec))
       throw new Error("expected a checklist");
-    expect(savedSpec.definitions[0]!.predicate.raisedWithinMonths).toBe(12);
+    expect(savedSpec.definitions[0]!.predicate.raisedWithinMonths).toBeNull();
   });
+
+  it.each([0, 121, 1.5])(
+    "refuses a window of %s as an invalid spec and does not save",
+    async (months) => {
+      const { save, workspacePort } = savedPort();
+      const result = await saveSourcingChecklistTuning(
+        workspacePort,
+        tuningCommand({
+          definitionId: "stage",
+          kind: "definition",
+          name: "Early stage",
+          predicate: { ...editedPredicate, raisedWithinMonths: months },
+        }),
+      );
+      expect(result).toEqual(
+        Object.freeze({
+          error: Object.freeze({
+            code: "sourcing_workspace_invalid_spec",
+            kind: "validation",
+          }),
+          ok: false,
+        }),
+      );
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
 
   it("names the raised-within condition in the stored audit text (PRO-317)", () => {
     const text = renderSourcingStrategyText(windowedSpec);
@@ -2002,6 +2060,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
           minTotalRaisedUsd: 0,
           notAcquired: false,
           notPublic: false,
+          raisedWithinMonths: null,
         },
       }),
     );
@@ -2034,6 +2093,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
           minTotalRaisedUsd: 0,
           notAcquired: false,
           notPublic: false,
+          raisedWithinMonths: null,
         },
       }),
     );

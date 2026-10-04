@@ -2393,3 +2393,341 @@ test.describe("people and company attribute requirements in dark mode (T6, PRO-3
     });
   });
 });
+
+/**
+ * PRO-318 (M3). A company-class definition that sets `raisedWithinMonths`,
+ * and the Checklist card that states and edits it. These cases seed a stored
+ * version and read the card; none settles a run.
+ */
+function milestoneDefinition(
+  id: string,
+  name: string,
+  predicate: Readonly<{
+    fundingStages: readonly string[] | null;
+    maxHeadcount?: number | null;
+    measured?: "today" | "while_there";
+    minHeadcount?: number | null;
+    raisedWithinMonths: number | null;
+  }>,
+) {
+  return Object.freeze({
+    id,
+    name,
+    kind: "company_class" as const,
+    predicate: Object.freeze({
+      notAcquired: false,
+      notPublic: false,
+      foundedAfter: null,
+      minTotalRaisedUsd: 0,
+      minHeadcountGrowthPctPerYear: 0,
+      measured: "while_there" as const,
+      maxHeadcount: null,
+      minHeadcount: null,
+      ...predicate,
+    }),
+  });
+}
+
+function milestoneRequirementSpec(
+  requirement: Readonly<{
+    definitionId: string;
+    id: string;
+    label: string;
+  }>,
+  definitions: readonly ReturnType<typeof milestoneDefinition>[],
+) {
+  return Object.freeze({
+    kind: "checklist" as const,
+    schemaVersion: 1 as const,
+    filters: attributeFilters,
+    ranking: Object.freeze([]),
+    sort: "stable" as const,
+    requirements: Object.freeze([
+      Object.freeze({
+        id: requirement.id,
+        label: requirement.label,
+        rule: Object.freeze({
+          kind: "employer_definition" as const,
+          quantifier: "current" as const,
+          definitionId: requirement.definitionId,
+          minMonths: null,
+        }),
+        allowance: Object.freeze({ min: null, max: null }),
+        origin: "agent" as const,
+      }),
+    ]),
+    definitions: Object.freeze(definitions),
+    notes: Object.freeze({
+      assumptions: Object.freeze([]),
+      answers: Object.freeze([]),
+    }),
+  });
+}
+
+// One definition per sentence shape. The contract allows a definition no
+// requirement references, so one requirement on the first is enough.
+const milestoneCardSpec = milestoneRequirementSpec(
+  {
+    definitionId: "raised-series-c",
+    id: "raised-series-c-employer",
+    label: "Works at a company that raised Series C in the past year",
+  },
+  [
+    milestoneDefinition("raised-series-c", "Raised Series C recently", {
+      fundingStages: ["series_c"],
+      raisedWithinMonths: 12,
+    }),
+    milestoneDefinition("raised-any", "Raised recently", {
+      fundingStages: null,
+      raisedWithinMonths: 12,
+    }),
+    milestoneDefinition("went-public", "Went public recently", {
+      fundingStages: ["ipo"],
+      raisedWithinMonths: 18,
+    }),
+    milestoneDefinition("series-c-sized", "Mid-sized, raised Series C", {
+      fundingStages: ["series_c"],
+      maxHeadcount: 200,
+      minHeadcount: 50,
+      raisedWithinMonths: 12,
+    }),
+  ],
+);
+
+// A held-stage definition with no window: the edit form sets one and clears it.
+const stageThenWindowSpec = milestoneRequirementSpec(
+  {
+    definitionId: "series-c-company",
+    id: "series-c-employer",
+    label: "Works at a Series C company",
+  },
+  [
+    milestoneDefinition("series-c-company", "Series C company", {
+      fundingStages: ["series_c"],
+      measured: "today",
+      raisedWithinMonths: null,
+    }),
+  ],
+);
+
+async function seedMilestoneRole(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+  spec: unknown,
+): Promise<void> {
+  await seedSourcingStrategy(
+    fixture.roleId,
+    fixture.memberId,
+    spec,
+    "Current title includes Account Executive",
+    "Requirements: works at a company that raised a round",
+  );
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+}
+
+const raisedWithinNote = sourcing.checklist.definitions.raisedWithinNote;
+const raisedWithinLabel =
+  sourcing.checklist.definitions.fields.raisedWithinMonths;
+
+test.describe("funding milestone definitions (M3, PRO-318)", () => {
+  test("states a raised-within window on each definition and explains how it is read", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, milestoneCardSpec);
+
+    for (const sentence of [
+      "raised Series C in the last 12 months",
+      "raised a round in the last 12 months",
+      "went public in the last 18 months",
+      "raised Series C in the last 12 months · 50–200 people · size measured while there",
+    ]) {
+      await expect(page.getByText(sentence, { exact: true })).toBeVisible();
+    }
+    await expect(page.getByText(raisedWithinNote, { exact: true })).toHaveCount(
+      4,
+    );
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-definitions-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("sets and clears a definition's raised-within window with the keyboard", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, stageThenWindowSpec);
+    await expect(
+      page.getByText("Series C stage · measured today", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(raisedWithinNote, { exact: true })).toHaveCount(
+      0,
+    );
+
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .focus();
+    await page.keyboard.press("Enter");
+    const windowField = page.getByLabel(raisedWithinLabel, { exact: true });
+    await windowField.focus();
+    await page.keyboard.type("12");
+    await page.keyboard.press("Enter");
+
+    await expect(
+      page.getByRole("alert").getByText(/Version 2 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText("raised Series C in the last 12 months", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(raisedWithinNote, { exact: true }),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText("raised Series C in the last 12 months", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(raisedWithinNote, { exact: true }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await expect(
+      page.getByLabel(raisedWithinLabel, { exact: true }),
+    ).toHaveValue("12");
+    await page.getByLabel(raisedWithinLabel, { exact: true }).fill("");
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+
+    await expect(
+      page.getByRole("alert").getByText(/Version 3 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Series C stage · measured today", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(raisedWithinNote, { exact: true })).toHaveCount(
+      0,
+    );
+  });
+
+  test("refuses a window outside 1 to 120 before anything is sent", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, stageThenWindowSpec);
+    const posts: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST") posts.push(request.url());
+    });
+
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    const windowField = page.getByLabel(raisedWithinLabel, { exact: true });
+    const save = page.getByRole("button", {
+      exact: true,
+      name: sourcing.checklist.definitions.save,
+    });
+
+    await windowField.fill("121");
+    await save.click();
+    expect(
+      await windowField.evaluate(
+        (input: HTMLInputElement) => input.validity.rangeOverflow,
+      ),
+    ).toBe(true);
+    expect(posts).toEqual([]);
+
+    await windowField.fill("0");
+    await save.click();
+    expect(
+      await windowField.evaluate(
+        (input: HTMLInputElement) => input.validity.rangeUnderflow,
+      ),
+    ).toBe(true);
+    expect(posts).toEqual([]);
+    await expect(page.getByText(/Version 2 saved/u)).toHaveCount(0);
+  });
+});
+
+test.describe("funding milestone definitions at phone width (M3, PRO-318)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("renders the milestone card and its edit form without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, milestoneCardSpec);
+
+    await page
+      .getByRole("button", {
+        name: "Edit definition: Raised Series C recently",
+      })
+      .click();
+    await expect(
+      page.getByLabel(raisedWithinLabel, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        sourcing.checklist.definitions.fields.raisedWithinMonthsHint,
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("funding milestone definitions in dark mode (M3, PRO-318)", () => {
+  test("renders the milestone sentence, note and edit form without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, milestoneCardSpec);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+
+    await expect(
+      page.getByText("raised Series C in the last 12 months", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", {
+        name: "Edit definition: Raised Series C recently",
+      })
+      .click();
+    await expect(
+      page.getByLabel(raisedWithinLabel, { exact: true }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});

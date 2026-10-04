@@ -285,6 +285,7 @@ export async function removeSourcingStrategyFilterAction(
 const maximumDefinitionNameLength = 80;
 const maximumHeadcountGrowthPctPerYear = 500;
 const maximumAllowanceMonths = 120;
+const maximumRaisedWithinMonths = 120;
 const definitionIdSchema = z
   .string()
   .min(1)
@@ -359,6 +360,16 @@ const headcountFieldSchema = z.union([
   z.string().regex(/^[1-9][0-9]{0,6}$/u),
 ]);
 
+/** A "raised within" window is 1 to 120 whole months; empty means no
+ * condition. The contract re-checks the range. */
+const raisedWithinMonthsFieldSchema = z.union([
+  z.literal(""),
+  z
+    .string()
+    .regex(/^[1-9][0-9]{0,2}$/u)
+    .refine((value) => Number(value) <= maximumRaisedWithinMonths),
+]);
+
 /** The ticked funding stages as one comma-joined field, because
  * `exactFormData` admits each key exactly once. Empty means any stage; an
  * unknown, repeated or empty-segment stage is refused. */
@@ -395,6 +406,7 @@ const tuningDefinitionSchema = tuningCommonSchema
     name: z.string().trim().min(1).max(maximumDefinitionNameLength),
     notAcquired: z.enum(["false", "true"]),
     notPublic: z.enum(["false", "true"]),
+    raisedWithinMonths: raisedWithinMonthsFieldSchema,
   })
   .strict()
   .refine(
@@ -419,6 +431,7 @@ const tuningDefinitionKeys = new Set([
   "name",
   "notAcquired",
   "notPublic",
+  "raisedWithinMonths",
   "roleId",
 ]);
 
@@ -513,6 +526,10 @@ export async function saveSourcingChecklistTuningAction(
                 Number(data.minTotalRaisedUsdMillions) * 1_000_000,
               notAcquired: data.notAcquired === "true",
               notPublic: data.notPublic === "true",
+              raisedWithinMonths:
+                data.raisedWithinMonths === ""
+                  ? null
+                  : Number(data.raisedWithinMonths),
             },
           };
 

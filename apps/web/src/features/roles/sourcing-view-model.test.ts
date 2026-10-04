@@ -714,6 +714,34 @@ describe("checklist views (S1, PRO-300)", () => {
     });
   });
 
+  it("passes a definition's raised-within window through unchanged (PRO-318)", () => {
+    const definitions = toSourcingChecklistDefinitionsView({
+      ...checklistSpec,
+      definitions: [
+        {
+          id: "series-c",
+          kind: "company_class",
+          name: "Series C company",
+          predicate: {
+            foundedAfter: null,
+            fundingStages: ["series_c"],
+            maxHeadcount: null,
+            measured: "while_there",
+            minHeadcount: null,
+            minHeadcountGrowthPctPerYear: 0,
+            minTotalRaisedUsd: 0,
+            notAcquired: false,
+            notPublic: false,
+            raisedWithinMonths: 12,
+          },
+        },
+      ],
+    });
+    expect(definitions[0]!.predicate).toMatchObject({
+      raisedWithinMonths: 12,
+    });
+  });
+
   it("passes an employer_definition minimum stint through with the points unit (PRO-313)", () => {
     const requirements = toSourcingChecklistView({
       ...checklistSpec,

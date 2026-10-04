@@ -899,6 +899,7 @@
             "cancel": "Cancel",
             "save": "Save",
             "saving": "Saving…",
+            "raisedWithinNote": "Read from round dates, whatever \"measured\" says. With no stage named, any equity round counts, but not debt, grants or secondary sales. A round up to 3 months earlier is a near miss, and a company with no funding record reads Not known.",
             "fields": {
               "name": "Name",
               "minRaised": "Minimum raised ($M)",
@@ -914,7 +915,10 @@
               "maxHeadcount": "Maximum headcount",
               "headcountPlaceholder": "Any size",
               "headcountRangeError": "Minimum headcount can't be more than the maximum.",
-              "measuredHint": "Applies to stage, size and growth. Results mark any figure read as of today."
+              "measuredHint": "Applies to stage, size and growth. Results mark any figure read as of today.",
+              "raisedWithinMonths": "Raised within (months)",
+              "raisedWithinMonthsPlaceholder": "Any time",
+              "raisedWithinMonthsHint": "Whole months, 1 to 120. A company must have raised a round at a ticked stage in that time: any equity round if no stage is ticked, the IPO if only IPO is ticked. Measured then applies only to size and growth. Leave empty to check the stage a company held."
             },
             "measured": {
               "while_there": "while there",
@@ -944,7 +948,12 @@
               "headcountBoth": "{min, number}–{max, number} people",
               "headcountMin": "at least {min, number} people",
               "headcountMax": "at most {max, number} people",
-              "measuredOnly": "measured {measured}"
+              "measuredOnly": "measured {measured}",
+              "raisedWithin": "raised {stages} in the last {months, plural, one {month} other {# months}}",
+              "raisedAnyWithin": "raised a round in the last {months, plural, one {month} other {# months}}",
+              "wentPublicWithin": "went public in the last {months, plural, one {month} other {# months}}",
+              "raisedOrWentPublicWithin": "raised {stages} or went public in the last {months, plural, one {month} other {# months}}",
+              "sizeMeasuredOnly": "size measured {measured}"
             }
           },
           "allowanceEditor": {
