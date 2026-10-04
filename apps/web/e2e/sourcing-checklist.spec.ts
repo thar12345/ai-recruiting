@@ -2660,6 +2660,67 @@ test.describe("funding milestone definitions (M3, PRO-318)", () => {
     expect(posts).toEqual([]);
     await expect(page.getByText(/Version 2 saved/u)).toHaveCount(0);
   });
+
+  test("keeps the open edit form reachable inside the card on desktop", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, milestoneCardSpec);
+    await page
+      .getByRole("button", {
+        name: "Edit definition: Raised Series C recently",
+      })
+      .click();
+    await expect(
+      page.getByLabel(raisedWithinLabel, { exact: true }),
+    ).toBeVisible();
+
+    const card = page.locator('[data-slot="card"]').filter({
+      has: page.getByRole("heading", {
+        exact: true,
+        level: 2,
+        name: sourcing.checklist.title,
+      }),
+    });
+    const body = card.locator(":scope > div.overflow-y-auto");
+
+    // The card clips whatever does not fit; nothing may be left over.
+    expect(
+      await card.evaluate(
+        (element) => element.scrollHeight - element.clientHeight,
+      ),
+    ).toBeLessThanOrEqual(1);
+    // The card body is the one scroll region, and the open form needs it.
+    expect(
+      await body.evaluate(
+        (element) => element.scrollHeight - element.clientHeight,
+      ),
+    ).toBeGreaterThan(0);
+
+    // The Save button sits above the Preferences section, so the bottom of the
+    // region is past it: scroll the region until Save is in the middle.
+    const save = card.getByRole("button", {
+      exact: true,
+      name: sourcing.checklist.definitions.save,
+    });
+    await save.evaluate((element) => {
+      element.scrollIntoView({ block: "center" });
+    });
+    await expect(save).toBeVisible();
+    const cardBox = await card.boundingBox();
+    const bodyBox = await body.boundingBox();
+    const saveBox = await save.boundingBox();
+    expect(cardBox).not.toBeNull();
+    expect(bodyBox).not.toBeNull();
+    expect(saveBox).not.toBeNull();
+    for (const outer of [cardBox!, bodyBox!]) {
+      expect(saveBox!.y).toBeGreaterThanOrEqual(outer.y - 1);
+      expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(
+        outer.y + outer.height + 1,
+      );
+    }
+  });
 });
 
 test.describe("funding milestone definitions at phone width (M3, PRO-318)", () => {
