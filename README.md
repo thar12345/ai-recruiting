@@ -1564,7 +1564,8 @@ with no Candidacy, the run completes to `evaluating`, and the existing
 by v13 with the same template and an OpenAI-acceptable schema, then by v14, which
 adds one sentence and a non-empty-pool schema, then by v15, which keeps v14's
 template and admits the PRO-308 contracts, then by v16 (PRO-314), which teaches
-them -- all `gpt-6-sol`
+them, then by v17 (PRO-316), which keeps v16's template and adds one definition
+key nothing reads yet -- all `gpt-6-sol`
 at `medium` effort) resolves each verdict in code into the normal
 Match/Near-miss/Hidden bands. Only a final Match or Near-miss opens a
 Candidacy; a person the judge hides never has one; a person the judge could
@@ -1624,6 +1625,11 @@ over-cap confirmation opens only for a projection above 100 credits. With the
 larger cap a run's first page can afford the 2-credit company history fetch
 for about twenty companies. The local canary keeps its own 30-credit scan
 cap.
+
+A company definition can now store "raised a round within the last N
+months" (`raisedWithinMonths`, PRO-316), and checklist evidence is schema v5
+with a `companyRoundOn` date. Nothing evaluates, teaches or edits the field
+yet: a definition that carries it reads "Not known". See `AGENTS.md`.
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups

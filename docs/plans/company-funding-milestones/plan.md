@@ -172,7 +172,7 @@ M0 (caps) ──► M1 (contracts, evidence v5, prompt v17) ──┬──► M
 | ID  | Outcome                                                        | Branch                                  | Base branch/PR | Depends on | Status      | PR  |
 | --- | -------------------------------------------------------------- | --------------------------------------- | -------------- | ---------- | ----------- | --- |
 | M0  | Run caps of 100 credits and 20 pages                           | `feat/pro-315-m0-run-caps`              | `main`         | N/A        | In progress | N/A |
-| M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only) | `feat/pro-316-m1-contracts-evidence-v5` | M0             | M0         | Planned     | N/A |
+| M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only) | `feat/pro-316-m1-contracts-evidence-v5` | M0             | M0         | In progress | N/A |
 | M2  | The milestone is evaluated from company facts                  | `feat/pro-317-m2-milestone-evaluation`  | M1             | M1         | Planned     | N/A |
 | M3  | The Sourcing tab shows and edits the milestone                 | `feat/pro-318-m3-sourcing-tab`          | M2             | M1         | Planned     | N/A |
 | M4  | Prompt v18, corpus, docs and the live check                    | `feat/pro-319-m4-prompt-corpus-docs`    | M3             | M2, M3     | Planned     | N/A |
@@ -314,11 +314,12 @@ check`, both CI workflows.
 
 ## Validation evidence
 
-| Scope      | Command or evidence | Result            | SHA/date                |
-| ---------- | ------------------- | ----------------- | ----------------------- |
-| Repository | `pnpm check`        | M0: green locally | `7592cced7`, 2026-10-03 |
-| Remote CI  | `CI` and `Database` | Planned           |                         |
-| Live       | M4 recording, check | Planned           |                         |
+| Scope      | Command or evidence | Result                                    | SHA/date                             |
+| ---------- | ------------------- | ----------------------------------------- | ------------------------------------ |
+| Repository | `pnpm check`        | M0: green locally                         | `7592cced7`, 2026-10-03              |
+| Repository | `pnpm check`        | M1: green locally at both feature commits | `f29b20ac4`, `5725bfd07`, 2026-10-03 |
+| Remote CI  | `CI` and `Database` | Planned                                   |                                      |
+| Live       | M4 recording, check | Planned                                   |                                      |
 
 ## Follow-ups
 
@@ -331,7 +332,8 @@ check`, both CI workflows.
 
 ## Progress log
 
-| Date       | SHA         | Change or evidence                                                                                | Next step |
-| ---------- | ----------- | ------------------------------------------------------------------------------------------------- | --------- |
-| 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded.                                              | M0        |
-| 2026-10-03 | `7592cced7` | M0 implemented ([plan](pro-315-m0-run-caps.md)): caps, migration `20261005000000`, pins and docs. | M0 review |
+| Date       | SHA         | Change or evidence                                                                                                                                                | Next step |
+| ---------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded.                                                                                                              | M0        |
+| 2026-10-03 | `7592cced7` | M0 implemented ([plan](pro-315-m0-run-caps.md)): caps, migration `20261005000000`, pins and docs.                                                                 | M0 review |
+| 2026-10-03 | `5725bfd07` | M1 implemented ([plan](pro-316-m1-contracts-evidence-v5.md)): evidence v5, `raisedWithinMonths`, migrations `20261005010000` and `20261005020000`, pins and docs. | M1 review |

@@ -1464,6 +1464,11 @@ with `judgement.state = 'complete'` (a judged row, written by
 fully scored" fallback is `ai_run_id` null with `judgement.state =
 'unavailable'`; a version with no judgement criterion still writes the
 immediate `ai_run_id`-null, `state = 'none'` row.
+T1 (PRO-308) and M1 (PRO-316) widen the same arm to `schemaVersion` 1 to 5
+and tie `ai_run_id` to a complete judgement on v3, v4 or v5 evidence. v4
+adds the age, graduation, gender and company stage and size figures; v5 adds
+`companyRoundOn`, the day of a funding round, a company fact and not personal
+data.
 
 T3 (PRO-310): inside checklist evidence v4, the per-requirement
 `inferredGender` key (`male`, `female` or null) is an inferred attribute

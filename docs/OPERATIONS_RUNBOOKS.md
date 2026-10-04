@@ -1095,13 +1095,22 @@ draft a checklist live either. Never edit or drop applied migrations.
 Prompt v16 (PRO-314) changes only the template. Roll back with a forward
 migration that retires v16 and re-activates v15 in one transaction, moving the
 head, floors and pgTAP pins as every prompt migration does; if the
-prompt-lifecycle checks refuse clearing `retired_at`, ship a v17 that carries
-v15's template and schema byte for byte instead. To withdraw only the gender
+prompt-lifecycle checks refuse clearing `retired_at`, ship a new version that
+carries v15's template and schema byte for byte instead. To withdraw only the gender
 teaching, ship a new version whose template is v16's without the paragraph that
 starts "Inferred gender."; the drift test shows nothing else mentions it.
 Checklist versions already saved keep their requirements and are still
 evaluated in code; the evaluation fixture then needs re-recording. Never edit an
 applied migration.
+
+Prompt v17 (PRO-316) keeps v16's template and adds one nullable key,
+`raisedWithinMonths`, to the definition predicate. To withdraw it, ship a
+forward migration whose new version carries v16's template and v16's schema
+byte for byte, and keep the PRO-316 code: its contract reads a missing key
+as null, so the older schema needs no code change. Do not revert the code
+once the release has served traffic. Checklist versions saved since then
+carry the key and evaluations are schema v5, and the earlier build can parse
+neither.
 
 ### Live attribute check
 

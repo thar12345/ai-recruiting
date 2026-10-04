@@ -2955,6 +2955,28 @@ bounds and recorded evidence; its in-memory claim stand-in follows the
 twenty-page stop. ADR 0010 names the backstop as ten pages, its value when
 the decision was accepted. No hosted run has exercised the new caps.
 
+The contract for "raised a round within the last N months" exists, and
+nothing sets or evaluates it yet (M1, PRO-316; migrations `20261005010000`
+and `20261005020000`). A `company_class` definition's predicate gains
+`raisedWithinMonths` (1 to 120, nullable, default null, so stored specs still
+parse); null places no condition, a value with `fundingStages` means a round
+at one of those stages, a value without means any equity round, and
+`fundingStages: ["ipo"]` reads the IPO date. Prompt v17 retires v16 through
+the same retire-then-activate shape with v16's template byte for byte and a
+schema that adds the key, on `gpt-6-sol` at `medium` effort and
+`schema_version` 5; the head and all three floors move to `20261005020000`
+and the staging bridge's target follows. Stored checklist evidence moves to
+schema v5, one more nullable per-requirement key, `companyRoundOn` (an ISO
+day), written as null; migration `20261005010000` admits it beside v1 to v4,
+which the database repositories upgrade on read. No template teaches the
+field and no form sets it. A definition that carries a value leaves its
+requirement undecided ("Not known") rather than passing on its other fields,
+and a definition edit from the Sourcing tab keeps a stored value. The first
+completed chat turn on a Role whose stored definition lacks the key appends
+one version. The evaluation fixture stays as recorded on v16 and still
+replays. Evaluation, the form field and chips, and the teaching prompt are
+PRO-317 to PRO-319.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.
