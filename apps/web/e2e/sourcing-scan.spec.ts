@@ -359,6 +359,55 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
       page.getByText("25 scanned so far passed", { exact: true }),
     ).toBeVisible();
   });
+
+  test("lists a person a second run finds again as already a candidacy", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRole(page, fixture.roleId, fixture.memberId);
+
+    await requestRun(page);
+    await settleSourcingScanPage(fixture.roleId, 1, [matchRow(1)], 1_500);
+    await finishSourcingScanRun(fixture.roleId, 2);
+    await page.reload();
+
+    const actionResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.runAgain }).click();
+    expect((await actionResponse).ok()).toBe(true);
+    // The account-wide Crust gate spaces search admissions two seconds
+    // apart, so this second run's page can be refused as `waiting`; the
+    // fixture rolls a refused claim back, and the worker would retry it too.
+    await expect(async () => {
+      await settleSourcingScanPage(
+        fixture.roleId,
+        1,
+        [matchRow(1), matchRow(2)],
+        1_500,
+      );
+    }).toPass({ intervals: [1_000] });
+    await finishSourcingScanRun(fixture.roleId, 2);
+    await page.reload();
+
+    await expect(
+      page.getByText(sourcing.results.unavailableTitle, { exact: true }),
+    ).toHaveCount(0);
+    const repeated = page.getByRole("row", { name: /Match Person 1/u });
+    await expect(repeated).toBeVisible();
+    await expect(
+      repeated.getByRole("cell", {
+        name: sourcing.results.status.duplicate,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("row", { name: /Match Person 2/u }),
+    ).toBeVisible();
+  });
 });
 
 test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation (S4, PRO-304)", () => {

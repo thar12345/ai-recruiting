@@ -703,6 +703,65 @@ describe("loadSourcingRunResultsPage", () => {
     expect(execute.mock.calls[0]).toContain("near_miss");
   });
 
+  // A person already surfaced on an earlier run of the Role is stored as a
+  // duplicate: it keeps its scanned band but is never evaluated.
+  const duplicateChecklistRow = Object.freeze({
+    ...row,
+    band: "match",
+    candidacyId: null,
+    checklistEvidence: null,
+    displayedScore: null,
+    eligibility: "duplicate",
+    evaluatedScore: null,
+    evaluationKind: null,
+    fullyScored: false,
+    matchScore: null,
+    rankingReason: null,
+    tier: null,
+  });
+
+  it("maps a duplicate checklist row that has a band and no evidence", async () => {
+    const { port } = repository(
+      envelope({ rowsJson: [duplicateChecklistRow], runJson: checklistRun }),
+    );
+    const result = await port.loadSourcingRunResultsPage({
+      ...command,
+      band: "match",
+      tier: "all",
+    });
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      rows: [
+        {
+          band: "match",
+          candidacyId: null,
+          checklistEvidence: null,
+          eligibility: "duplicate",
+          fullyScored: false,
+        },
+      ],
+    });
+  });
+
+  it("refuses evidence on a never-evaluated row and a band without evidence on an eligible one", async () => {
+    for (const rowJson of [
+      { ...duplicateChecklistRow, checklistEvidence },
+      {
+        ...duplicateChecklistRow,
+        eligibility: "suppressed",
+        checklistEvidence,
+      },
+      { ...checklistRow, checklistEvidence: null },
+    ]) {
+      const { port } = repository(
+        envelope({ rowsJson: [rowJson], runJson: checklistRun }),
+      );
+      await expect(
+        port.loadSourcingRunResultsPage({ ...command, tier: "all" }),
+      ).rejects.toThrow(safeDatabaseError);
+    }
+  });
+
   describe("checklist evidence upgrade to v5 (PRO-308, PRO-316)", () => {
     const v3Detail = {
       definitionId: "hg",
