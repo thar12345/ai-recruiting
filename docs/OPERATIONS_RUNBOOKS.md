@@ -1108,7 +1108,7 @@ applied migration.
 `apps/web/e2e/sourcing-attributes.live.spec.ts` drives the real chat and scan
 workers and reads back the Checklist card and Why chips. It spends provider
 budget (OpenAI for every turn, Crustdata for each pool estimate and two scans of
-at most 30 credits), so it needs the same separate go-ahead as the canary, and
+at most 100 credits each, the run cap since PRO-315), so it needs the same separate go-ahead as the canary, and
 no default suite runs it. With the local stack up and `apps/workflows/.env.local`
 holding the provider keys, start `pnpm dev:inngest` and `pnpm dev:workflows`
 (ports 8288 and 3001), wait for both to answer, run `pnpm build:test`, then

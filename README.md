@@ -1481,8 +1481,8 @@ count rather than stopping after one bounded pull (S2, PRO-301). A new
 settles one provider page per Inngest step through
 `private.claim_sourcing_run_page` / `mark_sourcing_run_page_dispatched` /
 `settle_sourcing_run_page`, stopping on the CPL's chosen match target
-(25/50/100/200), pool exhaustion, a ten-page cap, or a milli-credit cap
-(default 30,000); a legacy version keeps its single bounded request and
+(25/50/100/200), pool exhaustion, a twenty-page cap, or a milli-credit cap
+(default 100,000); a legacy version keeps its single bounded request and
 `execute-sourcing-run-v1` exactly as F6 built it. The Sourcing tab's Run card
 shows a "Matches to find" selector for a checklist version and reports scan
 progress, stop reason, band counts and credit spend; the Checklist card names
@@ -1519,7 +1519,7 @@ Sourcing tab UI (S4b) over it is too: a radio-group question bundle inside the
 chat's `AgentBubble`, an estimate line in chat and re-projected on the Run
 card, origin badges and a "Safe narrowing" badge with computed month text on
 checklist pool chips, and a credit-cap confirmation dialog Run opens before a
-re-projection that would exceed the fixed 30-credit cap. See `AGENTS.md`'s own
+re-projection that would exceed the fixed 100-credit cap. See `AGENTS.md`'s own
 Sourcing section for the full detail.
 
 A completed checklist scan can now be continued for more matches or
@@ -1616,6 +1616,14 @@ ceiling narrows the search pool. The evaluation fixture was re-recorded live on
 v16 (2026-10-03); it now holds forty-four live cases,
 and the recorder accepts `--cases` with `--out` to run named cases to a scratch
 file.
+
+A checklist run and a Find N more continuation now stop at 100 credits or
+twenty pages (2,000 people), whichever comes first (PRO-315, migration
+`20261005000000`); the caps were 30 credits and ten pages. The Run card's
+over-cap confirmation opens only for a projection above 100 credits. With the
+larger cap a run's first page can afford the 2-credit company history fetch
+for about twenty companies. The local canary keeps its own 30-credit scan
+cap.
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups

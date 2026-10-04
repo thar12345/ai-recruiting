@@ -585,7 +585,7 @@ requirements, and both the chat turn and the human-edit save path re-derive it b
   without facts also get snapshots. History is planned from the deciding rows alone and may use only
   the budget left after reserving the people-search price of every further page the run could still
   claim (`companyHistoryReserveMilli`: `pageSize` x 30 milli-credits x the pages left up to the
-  ten-page cap); snapshots keep the page's whole budget. Unfetched history falls back to today's
+  twenty-page cap, ten before PRO-315); snapshots keep the page's whole budget. Unfetched history falls back to today's
   snapshot growth, labelled `today`. `estimate_checklist` prices only the same rows.
 - The store never holds person data.
 
@@ -1002,7 +1002,7 @@ stepper and preference weight `Select`).
 | Store non-matching profiles?                   | Settled (S1): a Hidden person is recorded with no Candidacy and no rank, and a snapshot referenced only by Hidden rows is redacted thirty days after its newest reference.                                                         | P1        |
 | Default "high-growth" definition               | e.g. private, ≥ $20M raised, ≥ 20%/yr headcount growth; the agents in section 4 used 10–500 or 1–200 employees, ≥ 30%, seed–Series C                                                                                               | P2        |
 | Default "now" vs "while there" when unanswered | D2 says ask; the default must still exist                                                                                                                                                                                          | P2        |
-| Per-run credit cap and approval threshold      | Settled (S2, S4b, S7): a fixed 30-credit cap covering people and company spend together; a projection above it asks for confirmation before Run submits.                                                                           | P1        |
+| Per-run credit cap and approval threshold      | Settled (S2, S4b, S7): a fixed 100-credit cap (30 until PRO-315, 2026-10-03) covering people and company spend together; a projection above it asks for confirmation before Run submits.                                           | P1        |
 | Default allowances per rule type               | Settled (S1): a three-month floor and twelve-month ceiling for the two tenure predicates and years of experience, zero tolerance for promotion count; editable per requirement.                                                    | P1        |
 | Internship weight in preferences by seniority  | 0.6 default, 0.3 for senior roles?                                                                                                                                                                                                 | P3        |
 | "Promoted once" vs "at least once" default     | Exact vs minimum                                                                                                                                                                                                                   | P1        |

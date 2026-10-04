@@ -2149,7 +2149,7 @@ count instead of stopping after one bounded pull (S2, PRO-301). A checklist
 strategy version's `request_sourcing_run` (an 11-arg overload; the 9-arg
 signature stays a rolling-compatibility wrapper) requires a CPL-chosen
 `requestedMatchCount` (25/50/100/200, default 50) and a `creditCapMilli`
-(default 30,000, ~30 credits) together and always writes an
+(default 100,000, ~100 credits; 30,000 before PRO-315) together and always writes an
 `execute-sourcing-scan-v1` job and a `sourcing-scan.requested.v1` outbox row;
 a legacy version's request keeps writing `execute-sourcing-run-v1` and
 `sourcing-run.requested.v1` exactly as F6 built them, and `runSourcingRun`,
@@ -2157,13 +2157,13 @@ a legacy version's request keeps writing `execute-sourcing-run-v1` and
 5-arg `complete_sourcing_run` are untouched. `execute-sourcing-scan-v1` is a
 new, separately registered `retries: 3` worker with one Inngest step per
 provider page (`runSourcingScanPage`, `packages/application/src/sourcing-run-scan.ts`),
-because ten pages at up to 30 seconds each cannot fit one invocation under
+because twenty pages at up to 30 seconds each cannot fit one invocation under
 this deployable's runtime ceiling. `private.claim_sourcing_run_page` claims,
 resumes or stops the next page: a still-`claimed` page from a crashed step is
 re-fenced and reissued, a `dispatched` one is settled ambiguous and the whole
 run failed, and a fresh page checks, in order, `target_reached`
 (`match_count >= requested_match_count`), `pool_exhausted` (the previous
-page's `cursor_state` or a short `returned_count`), `page_cap` (ten pages,
+page's `cursor_state` or a short `returned_count`), `page_cap` (twenty pages,
 the backstop when the provider's `x-credits-used` is missing), and
 `credit_cap` (a conservative milli-credit estimate that prices an unknown
 page at `page_size × 30` so a missing header never loosens the cap) before
@@ -2342,7 +2342,7 @@ and counting every such requirement as `pass` would leave the row above Hidden;
 with an `employer_growth` ranking, rows not Hidden without facts also get
 snapshots. History is planned from the deciding rows alone, and may use only
 what is left after reserving the people-search price (`pageSize x 30`
-milli-credits) of every further page up to the ten-page cap
+milli-credits) of every further page up to the twenty-page cap
 (`companyHistoryReserveMilli`, passed as `historyReserveMilli`); snapshots keep
 the page's whole budget, and unfetched history falls back to today's snapshot
 growth, labelled `today`. `estimate_checklist` prices only the same rows. No
@@ -2471,7 +2471,7 @@ badges and the safe-narrowing text are the same `SourcingSearchChip`/
 `SourcingChipView` fields `sourcing-search-compiler.ts` and
 `sourcing-view-model.ts` widened for this slice. Run itself re-projects the
 selected count from `view.latestEstimate` before submitting: when that
-projection would exceed the run's fixed 30-credit cap, it opens a shadcn
+projection would exceed the run's fixed 100-credit cap, it opens a shadcn
 `Dialog` confirmation instead of submitting, and only the confirmed form posts
 the new `acknowledgeCreditCap` field `runSourcingSearchAction` requires
 whenever its own server-side re-projection agrees the cap would be exceeded --
@@ -2891,9 +2891,9 @@ refinement of D3). `stageMeasured` labels whichever of the stage and size figure
 a figure with a different provenance is left null. `minMonths` is the whole-company stint length
 with a fixed three-month tolerance, and a growth floor of 0 no longer requires a growth figure. A
 while-there stage or size the snapshot cannot decide also plans the 2-credit history fetch, inside
-the same page budget, history reserve, 25-per-page and 100-per-run limits; with the default
-30-credit cap that reserve leaves no history budget on a full page, so most while-there readings
-come from the snapshot or an earlier cache. Snapshots cached before this change are aged once so
+the same page budget, history reserve, 25-per-page and 100-per-run limits; with the 30-credit cap
+of the time that reserve left no history budget on a full page, so most while-there readings came
+from the snapshot or an earlier cache; the 100-credit cap (PRO-315, below) leaves about 40 credits. Snapshots cached before this change are aged once so
 the next scan re-fetches them. `estimate_checklist` still fetches no history and the rescore still
 reads the cache only. Nothing here calls the AI judge, and no hosted run or live provider call has
 exercised it.
@@ -2932,6 +2932,28 @@ scanned 300 of 872 for 29 matches and 47 near misses at 9 credits, with an age e
 of 76 kept people. Most company snapshots in those scans carried no last-round type, which is
 why the stage requirement was rarely decided. No hosted environment has run v16. Rollback
 is a forward migration (Operations runbook).
+
+A checklist run and a Find N more continuation now stop at 100 credits or
+twenty pages (2,000 scanned people), whichever comes first (M0, PRO-315;
+migration `20261005000000`). `sourcingRunDefaultCreditCapMilli` is 100,000 and
+`sourcingScanPageCap` is 20; `private.claim_sourcing_run_page` answers
+`page_cap` at ordinal 21 (`create or replace` on the unchanged signature, so
+its grants are untouched), and the head and all three floors move to
+`20261005000000`. The cap is still fixed, not chosen by the Member: the
+over-cap dialog opens only when the Run card's re-projection is above 100
+credits, which at twenty pages needs an estimate with more than 2 credits of
+company-facts spend a page. One accepted side effect: on page 1 the history
+reserve is nineteen further pages at 3 credits (57 credits), which leaves
+about 40 credits of a full cap for the 2-credit headcount and funding history
+fetch, so a `while_there` definition now buys history for up to about twenty
+companies where the 30-credit cap bought none. That surplus is spent once:
+later pages' snapshots come out of the people-search reserve, so such a run
+can stop on `credit_cap` before page 20. The 25-per-page and 100-per-run
+history limits are unchanged. A run requested before this change keeps the
+cap stored on its row. The local canary keeps its own 30-credit scan cap,
+bounds and recorded evidence; its in-memory claim stand-in follows the
+twenty-page stop. ADR 0010 names the backstop as ten pages, its value when
+the decision was accepted. No hosted run has exercised the new caps.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

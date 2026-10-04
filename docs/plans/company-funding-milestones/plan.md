@@ -314,11 +314,11 @@ check`, both CI workflows.
 
 ## Validation evidence
 
-| Scope      | Command or evidence | Result  | SHA/date |
-| ---------- | ------------------- | ------- | -------- |
-| Repository | `pnpm check`        | Planned |          |
-| Remote CI  | `CI` and `Database` | Planned |          |
-| Live       | M4 recording, check | Planned |          |
+| Scope      | Command or evidence | Result            | SHA/date                |
+| ---------- | ------------------- | ----------------- | ----------------------- |
+| Repository | `pnpm check`        | M0: green locally | `7592cced7`, 2026-10-03 |
+| Remote CI  | `CI` and `Database` | Planned           |                         |
+| Live       | M4 recording, check | Planned           |                         |
 
 ## Follow-ups
 
@@ -331,6 +331,7 @@ check`, both CI workflows.
 
 ## Progress log
 
-| Date       | SHA         | Change or evidence                                   | Next step |
-| ---------- | ----------- | ---------------------------------------------------- | --------- |
-| 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded. | M0        |
+| Date       | SHA         | Change or evidence                                                                                | Next step |
+| ---------- | ----------- | ------------------------------------------------------------------------------------------------- | --------- |
+| 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded.                                              | M0        |
+| 2026-10-03 | `7592cced7` | M0 implemented ([plan](pro-315-m0-run-caps.md)): caps, migration `20261005000000`, pins and docs. | M0 review |
