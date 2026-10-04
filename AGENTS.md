@@ -2013,7 +2013,7 @@ is recorded without it), stops before a turn that could pass its per-model USD
 cap, and writes the fixture only when every case completed, trying a turn once
 more when it failed on the provider's side or its answer was refused as invalid output
 (production retries only the first), and keeping each failed attempt's closed error
-code, failure reason, issue paths, ungrounded-id count and hosted-search call statuses in its scratch file. The fixture's
+code, failure reason, issue paths, ungrounded-id count and hosted-search call statuses in its scratch file, and the same statuses for a completed turn in which a hosted search did not finish. The fixture's
 `recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
 `gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
 provenance (model, effort, prompt version, template hash, commit; re-recorded on prompt

@@ -452,6 +452,7 @@ async function recordOneCase(
     execution.completion,
     execution.errorCategory,
   );
+  const searchStatuses = webSearchCallStatuses(exchanges);
   const toolsUsed = [
     ...new Set([
       ...toolsUsedByRounds(rounds),
@@ -477,8 +478,14 @@ async function recordOneCase(
             failureIssues: execution.failureIssues,
             failureReason: execution.failureReason,
             ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
-            webSearchCallStatuses: webSearchCallStatuses(exchanges),
+            webSearchCallStatuses: searchStatuses,
           }),
+      // After PRO-322 a turn goes on past a search the provider did not
+      // finish, so a completed turn keeps the statuses only when one did not.
+      ...(execution.errorCategory === null &&
+      searchStatuses.some((status) => !status.endsWith(":completed"))
+        ? { webSearchCallStatuses: searchStatuses }
+        : {}),
       expect: testCase.expect,
       observedKind,
       toolsUsed,
@@ -636,6 +643,20 @@ function logFailureDetail(
   );
 }
 
+/** One content-free line for a completed turn that carried a hosted search the
+ * provider did not finish (PRO-322): the turn went on, and this is the only
+ * place the run shows it. */
+function logUnfinishedSearch(
+  log: (line: string) => void,
+  result: EvalRunCaseResult,
+): void {
+  if (result.errorCategory !== null) return;
+  if (result.webSearchCallStatuses === undefined) return;
+  log(
+    `Hosted search not completed in ${result.caseId}; the turn went on: webSearchCalls=${result.webSearchCallStatuses.join(",")}`,
+  );
+}
+
 export async function recordLive(
   args: Extract<RecorderArguments, { mode: "record" }>,
   dependencies: RecorderDependencies,
@@ -788,6 +809,7 @@ export async function recordLive(
       evalTurnUsd(model, entry.result.usage, entry.result.usage.webSearches),
     );
     logFailureDetail(dependencies.log, entry.result);
+    logUnfinishedSearch(dependencies.log, entry.result);
     // A provider-side failure says nothing about the answer, and one refused
     // answer is not yet a finding. A recording tries the turn once more on the
     // same ledger and cache; a comparison or named-case run never does, because
@@ -807,6 +829,7 @@ export async function recordLive(
         evalTurnUsd(model, entry.result.usage, entry.result.usage.webSearches),
       );
       logFailureDetail(dependencies.log, entry.result);
+      logUnfinishedSearch(dependencies.log, entry.result);
     }
     results.push(entry.result);
     recorded.set(testCase.id, entry);
