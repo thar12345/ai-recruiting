@@ -1,6 +1,7 @@
 -- T1 (PRO-308): checklist evidence schema v4. The evaluation constraint and
 -- the two judgement functions that check the evidence version admit v4 beside
--- the in-flight v3, and nothing wider.
+-- the in-flight v3, and nothing wider. M1 (PRO-316) later admitted v5; the
+-- catalogue assertions state the current definitions.
 begin;
 
 select plan(10);
@@ -18,23 +19,23 @@ select ok(
 
 select ok(
   (
-    select pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ARRAY[1, 2, 3, 4]%'
-      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ANY (ARRAY[3, 4])%'
+    select pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ARRAY[1, 2, 3, 4, 5]%'
+      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ANY (ARRAY[3, 4, 5])%'
     from pg_catalog.pg_constraint as constraint_row
     where constraint_row.conrelid = 'app.candidate_evaluations'::regclass
       and constraint_row.conname = 'candidate_evaluations_kind_check'
   ),
-  'the evaluation constraint admits schema versions 1 to 4 and ties a judged AI run to v3 or v4'
+  'the evaluation constraint admits schema versions 1 to 5 and ties a judged AI run to v3, v4 or v5'
 );
 
 select ok(
   pg_catalog.pg_get_functiondef(
     'private.settle_sourcing_judgement_batch(uuid,integer,uuid,uuid,jsonb,jsonb,text,boolean,integer,integer,bigint)'::regprocedure
-  ) like '%schemaVersion%not in (3, 4)%'
+  ) like '%schemaVersion%not in (3, 4, 5)%'
   and pg_catalog.pg_get_functiondef(
     'private.sourcing_run_result_evaluation_complete(uuid)'::regprocedure
-  ) like '%in (''3'',''4'')%',
-  'the settle door and the completeness check both accept evidence v3 and v4'
+  ) like '%in (''3'',''4'',''5'')%',
+  'the settle door and the completeness check both accept evidence v3, v4 and v5'
 );
 
 -- ---------------------------------------------------------------------------
@@ -190,11 +191,11 @@ set local role provena_migrator;
 
 select throws_ok(
   format($sql$update app.candidate_evaluations
-    set checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{schemaVersion}', '5')
+    set checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{schemaVersion}', '6')
     where sourcing_run_result_id = %L$sql$, :'four_id'),
   '23514',
   null,
-  'a schemaVersion 5 evaluation is refused by the constraint'
+  'a schemaVersion 6 evaluation is refused by the constraint'
 );
 
 select throws_ok(

@@ -340,10 +340,10 @@ describe("in-memory scan port", () => {
     assert.equal(run.snapshot().peopleCreditsUsedMilli, 180);
   });
 
-  it("stops on page_cap after ten pages", async () => {
+  it("stops on page_cap after twenty pages", async () => {
     const run = scanRun({ pageSize: 2, requestedMatchCount: 500 });
     const search = pagedSearch(
-      Array.from({ length: 12 }, (_, page) => ({
+      Array.from({ length: 22 }, (_, page) => ({
         creditsUsedMilli: 1,
         cursorState: "more_available" as const,
         nextCursor: `c${page + 1}`,
@@ -358,7 +358,7 @@ describe("in-memory scan port", () => {
       "job-1",
     );
     assert.deepEqual(outcome, { outcome: "completed", stopReason: "page_cap" });
-    assert.equal(search.requests.length, 10);
+    assert.equal(search.requests.length, 20);
   });
 
   it("skips a person already persisted on an earlier page rather than counting them twice", async () => {

@@ -131,7 +131,7 @@ describe("sourcing evaluation repository", () => {
   // band/score.
   it("maps a claimed checklist batch with role, requirementId and staged row evidence", async () => {
     const codeEvidence = {
-      schemaVersion: 4,
+      schemaVersion: 5,
       closeness: 1,
       judgement: { state: "none" },
       requirements: [
@@ -142,6 +142,7 @@ describe("sourcing evaluation repository", () => {
           evidence: {
             ageBasis: null,
             companyHeadcount: null,
+            companyRoundOn: null,
             companyStage: null,
             estimatedAge: null,
             graduationYear: null,
@@ -223,7 +224,7 @@ describe("sourcing evaluation repository", () => {
     );
   });
 
-  describe("staged code evidence across the PRO-308 version bump", () => {
+  describe("staged code evidence across the PRO-308 and PRO-316 version bumps", () => {
     const v3Detail = {
       definitionId: null,
       employer: "Acme",
@@ -273,19 +274,20 @@ describe("sourcing evaluation repository", () => {
         },
       ]).port.beginSourcingJudgementBatch({ batchIndex: 0, jobId: ids.job });
 
-    it("upgrades a staged v3 row to v4 with the new keys null", async () => {
+    it("upgrades a staged v3 row to v5 with the new keys null", async () => {
       const result = await claim(stagedEvidence(3, v3Detail));
       expect(result).toMatchObject({
         rows: [
           {
             codeChecklistEvidence: {
-              schemaVersion: 4,
+              schemaVersion: 5,
               requirements: [
                 {
                   evidence: {
                     ...v3Detail,
                     ageBasis: null,
                     companyHeadcount: null,
+                    companyRoundOn: null,
                     companyStage: null,
                     estimatedAge: null,
                     graduationYear: null,
@@ -301,17 +303,36 @@ describe("sourcing evaluation repository", () => {
       });
     });
 
-    it("passes a staged v4 row through", async () => {
-      const evidence = stagedEvidence(4, {
-        ...v3Detail,
-        estimatedAge: 31,
-        ageBasis: null,
-        companyHeadcount: null,
-        companyStage: null,
-        graduationYear: null,
-        inferredGender: null,
-        stageMeasured: null,
-        years: null,
+    const v4Detail = {
+      ...v3Detail,
+      estimatedAge: 31,
+      ageBasis: null,
+      companyHeadcount: null,
+      companyStage: null,
+      graduationYear: null,
+      inferredGender: null,
+      stageMeasured: null,
+      years: null,
+    };
+
+    it("upgrades a staged v4 row to v5, keeping its values", async () => {
+      const result = await claim(stagedEvidence(4, v4Detail));
+      expect(result).toMatchObject({
+        rows: [
+          {
+            codeChecklistEvidence: stagedEvidence(5, {
+              ...v4Detail,
+              companyRoundOn: null,
+            }),
+          },
+        ],
+      });
+    });
+
+    it("passes a staged v5 row through", async () => {
+      const evidence = stagedEvidence(5, {
+        ...v4Detail,
+        companyRoundOn: "2026-03-15",
       });
       const result = await claim(evidence);
       expect(result).toMatchObject({
@@ -319,8 +340,8 @@ describe("sourcing evaluation repository", () => {
       });
     });
 
-    it("refuses a staged v5 row", async () => {
-      await expect(claim(stagedEvidence(5, v3Detail))).rejects.toThrow();
+    it("refuses a staged v6 row", async () => {
+      await expect(claim(stagedEvidence(6, v4Detail))).rejects.toThrow();
     });
   });
 
@@ -362,7 +383,7 @@ describe("sourcing evaluation repository", () => {
           assessments: [],
           band: "match",
           checklistEvidenceJson: {
-            schemaVersion: 4,
+            schemaVersion: 5,
             closeness: 1,
             judgement: { state: "complete" },
             requirements: [
@@ -373,6 +394,7 @@ describe("sourcing evaluation repository", () => {
                 evidence: {
                   ageBasis: null,
                   companyHeadcount: null,
+                  companyRoundOn: null,
                   companyStage: null,
                   estimatedAge: null,
                   graduationYear: null,

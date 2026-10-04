@@ -1018,6 +1018,7 @@ describe("SourcingChecklist", () => {
                 fundingStages: null,
                 minHeadcount: null,
                 maxHeadcount: null,
+                raisedWithinMonths: null,
               }),
               usedByCount: 1,
             }),
@@ -1074,6 +1075,7 @@ describe("SourcingChecklist", () => {
                   fundingStages: null,
                   minHeadcount: null,
                   maxHeadcount: null,
+                  raisedWithinMonths: null,
                 }),
                 usedByCount: 1,
               }),
@@ -1123,6 +1125,7 @@ describe("SourcingChecklist", () => {
       minTotalRaisedUsd: number;
       notAcquired: boolean;
       notPublic: boolean;
+      raisedWithinMonths: number | null;
     };
     const renderDefinition = (overrides: Partial<Predicate> = {}) =>
       renderWithIntl(
@@ -1145,6 +1148,7 @@ describe("SourcingChecklist", () => {
                     minTotalRaisedUsd: 0,
                     notAcquired: false,
                     notPublic: false,
+                    raisedWithinMonths: null,
                     ...overrides,
                   }),
                   usedByCount: 1,
@@ -1343,6 +1347,162 @@ describe("SourcingChecklist", () => {
       expect(
         screen.getByText(/Applies to stage, size and growth/u),
       ).toBeInTheDocument();
+    });
+
+    describe("raised-within window (PRO-318)", () => {
+      const noteText =
+        'Read from round dates, whatever "measured" says. With no stage named, any equity round counts, but not debt, grants or secondary sales. A round up to 3 months earlier is a near miss, and a company with no funding record reads Not known.';
+
+      it.each<[string, Partial<Predicate>, string]>([
+        [
+          "one stage",
+          { fundingStages: ["series_c"], raisedWithinMonths: 12 },
+          "raised Series C in the last 12 months",
+        ],
+        [
+          "no stage",
+          { raisedWithinMonths: 12 },
+          "raised a round in the last 12 months",
+        ],
+        [
+          "IPO alone",
+          { fundingStages: ["ipo"], raisedWithinMonths: 18 },
+          "went public in the last 18 months",
+        ],
+        [
+          "a single month",
+          { fundingStages: ["series_c"], raisedWithinMonths: 1 },
+          "raised Series C in the last month",
+        ],
+        [
+          "two stages in contract order",
+          { fundingStages: ["series_d", "series_c"], raisedWithinMonths: 12 },
+          "raised Series C or Series D in the last 12 months",
+        ],
+        [
+          "a stage and the IPO",
+          { fundingStages: ["ipo", "series_c"], raisedWithinMonths: 12 },
+          "raised Series C or went public in the last 12 months",
+        ],
+        [
+          "a headcount range",
+          {
+            fundingStages: ["series_c"],
+            maxHeadcount: 200,
+            minHeadcount: 50,
+            raisedWithinMonths: 12,
+          },
+          "raised Series C in the last 12 months · 50–200 people · size measured while there",
+        ],
+        [
+          "a growth floor",
+          {
+            fundingStages: ["series_c"],
+            minHeadcountGrowthPctPerYear: 20,
+            raisedWithinMonths: 12,
+          },
+          "raised Series C in the last 12 months · headcount growth >= 20%/yr, measured while there",
+        ],
+        [
+          "a headcount range, a growth floor and measured today",
+          {
+            fundingStages: ["series_c"],
+            maxHeadcount: 200,
+            measured: "today",
+            minHeadcount: 50,
+            minHeadcountGrowthPctPerYear: 20,
+            raisedWithinMonths: 12,
+          },
+          "raised Series C in the last 12 months · 50–200 people · headcount growth >= 20%/yr, measured today",
+        ],
+        [
+          "an earlier condition",
+          {
+            fundingStages: ["series_c"],
+            minTotalRaisedUsd: 20_000_000,
+            notAcquired: true,
+            raisedWithinMonths: 24,
+          },
+          "not acquired · raised >= $20M · raised Series C in the last 24 months",
+        ],
+      ])("reads %s", (_name, overrides, sentence) => {
+        renderDefinition(overrides);
+        expect(screen.getByText(sentence)).toBeInTheDocument();
+      });
+
+      it("leaves a definition without a window exactly as before", () => {
+        renderDefinition({ fundingStages: ["series_c"] });
+        expect(
+          screen.getByText("Series C stage · measured while there"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(noteText)).toBeNull();
+      });
+
+      it("explains how a window is read", () => {
+        renderDefinition({
+          fundingStages: ["series_c"],
+          raisedWithinMonths: 12,
+        });
+        expect(screen.getByText(noteText)).toBeInTheDocument();
+      });
+
+      it("offers a labelled months field inside the Funding stage group", () => {
+        renderDefinition({ fundingStages: ["series_c"] });
+        openForm();
+        const group = screen.getByRole("group", { name: "Funding stage" });
+        const input = within(group).getByLabelText("Raised within (months)");
+        expect(input).toHaveAttribute("type", "number");
+        expect(input).toHaveAttribute("min", "1");
+        expect(input).toHaveAttribute("max", "120");
+        expect(input).toHaveAttribute("step", "1");
+        expect(input).toHaveAttribute("placeholder", "Any time");
+        expect(input).toHaveAttribute(
+          "aria-describedby",
+          "series-c-raised-within-hint",
+        );
+        expect(
+          document.getElementById("series-c-raised-within-hint"),
+        ).toHaveTextContent("Whole months, 1 to 120");
+        expect(within(group).getAllByRole("checkbox")).toHaveLength(12);
+      });
+
+      it("prefills a stored window and posts it unchanged", async () => {
+        renderDefinition({ raisedWithinMonths: 12 });
+        openForm();
+        expect(screen.getByLabelText("Raised within (months)")).toHaveValue(12);
+        const formData = await save();
+        expect(formData.getAll("raisedWithinMonths")).toEqual(["12"]);
+      });
+
+      it("posts a typed window", async () => {
+        renderDefinition({ raisedWithinMonths: 12 });
+        openForm();
+        fireEvent.change(screen.getByLabelText("Raised within (months)"), {
+          target: { value: "24" },
+        });
+        const formData = await save();
+        expect(formData.getAll("raisedWithinMonths")).toEqual(["24"]);
+      });
+
+      it("posts an empty field when the window is cleared", async () => {
+        renderDefinition({ raisedWithinMonths: 12 });
+        openForm();
+        fireEvent.change(screen.getByLabelText("Raised within (months)"), {
+          target: { value: "" },
+        });
+        const formData = await save();
+        expect(formData.getAll("raisedWithinMonths")).toEqual([""]);
+      });
+
+      it("is empty for a definition with no window", async () => {
+        renderDefinition();
+        openForm();
+        expect(screen.getByLabelText("Raised within (months)")).toHaveValue(
+          null,
+        );
+        const formData = await save();
+        expect(formData.getAll("raisedWithinMonths")).toEqual([""]);
+      });
     });
   });
 

@@ -9,7 +9,7 @@ import type {
   SourcingRunEvaluationPort,
   SourcingSignalScores,
 } from "@provena/application";
-import { upgradeChecklistEvidenceToV4 } from "./sourcing-checklist-evidence-upgrade.ts";
+import { upgradeChecklistEvidenceToV5 } from "./sourcing-checklist-evidence-upgrade.ts";
 
 /**
  * F13 (PRO-263). Adapts the five worker-only judgement doors in `private` to
@@ -118,7 +118,9 @@ function readCodeChecklistEvidence(
   if (value === null || value === undefined) return null;
   if (
     !isRecord(value) ||
-    (value.schemaVersion !== 3 && value.schemaVersion !== 4) ||
+    (value.schemaVersion !== 3 &&
+      value.schemaVersion !== 4 &&
+      value.schemaVersion !== 5) ||
     typeof value.closeness !== "number" ||
     !isRecord(value.judgement) ||
     typeof value.judgement.state !== "string" ||
@@ -126,10 +128,10 @@ function readCodeChecklistEvidence(
   ) {
     throw new Error("Invalid sourcing judgement batch row evidence.");
   }
-  if (value.schemaVersion === 4) {
+  if (value.schemaVersion === 5) {
     return value as unknown as SourcingJudgementBatchRow["codeChecklistEvidence"];
   }
-  return upgradeChecklistEvidenceToV4(value, {
+  return upgradeChecklistEvidenceToV5(value, {
     addJudgement: false,
     addV2Detail: false,
   });

@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   sourcingRunBatchSizeSchema,
+  sourcingRunDefaultCreditCapMilli,
   sourcingRunFailFunctionCodes,
   sourcingRunFailureCodes,
   sourcingRunLinkedInUrlPattern,
+  sourcingRunMaximumCreditCapMilli,
+  sourcingRunMinimumCreditCapMilli,
   sourcingRunNormalizedRowSchema,
+  sourcingRunScoredRowSchema,
   sourcingProfileV3Schema,
 } from "../src/index.js";
 
@@ -230,5 +234,82 @@ describe("sourcingRunFailFunctionCodes", () => {
     expect(sourcingRunFailFunctionCodes.length).toBe(
       sourcingRunFailureCodes.length - 3,
     );
+  });
+});
+
+describe("checklist scan caps", () => {
+  it("defaults the credit cap to 100 credits, inside the stored range", () => {
+    expect(sourcingRunDefaultCreditCapMilli).toBe(100_000);
+    expect(sourcingRunDefaultCreditCapMilli).toBeGreaterThanOrEqual(
+      sourcingRunMinimumCreditCapMilli,
+    );
+    expect(sourcingRunDefaultCreditCapMilli).toBeLessThanOrEqual(
+      sourcingRunMaximumCreditCapMilli,
+    );
+  });
+});
+
+describe("scored checklist row evidence (PRO-316)", () => {
+  const detail = {
+    ageBasis: null,
+    companyHeadcount: null,
+    companyRoundOn: null,
+    companyStage: null,
+    definitionId: null,
+    employer: null,
+    estimatedAge: null,
+    graduationYear: null,
+    growthMeasured: null,
+    growthPctPerYear: null,
+    inferredGender: null,
+    months: null,
+    promotions: null,
+    stageMeasured: null,
+    truncated: null,
+    years: null,
+  };
+  const v4Detail = Object.fromEntries(
+    Object.entries(detail).filter(([key]) => key !== "companyRoundOn"),
+  );
+  const scoredRow = (schemaVersion: number, evidence: object) => ({
+    ...baseRow(),
+    band: "match",
+    checklistEvidence: {
+      closeness: 1,
+      judgement: { state: "none" },
+      requirements: [
+        {
+          closeness: 1,
+          evidence,
+          id: "worked-at-ramp",
+          judgement: null,
+          status: "pass",
+        },
+      ],
+      schemaVersion,
+    },
+    matchRank: 1,
+    matchScore: 100,
+    signalScores: {
+      criteria: [],
+      facts: {
+        tenure: { averageMonths: null, currentMonths: null, employers: 0 },
+        trajectory: { label: "unknown", promotions: 0, spanMonths: null },
+      },
+      judgementPending: 0,
+      schemaVersion: 1,
+    },
+  });
+
+  it("accepts v5 evidence", () => {
+    expect(
+      sourcingRunScoredRowSchema.safeParse(scoredRow(5, detail)).success,
+    ).toBe(true);
+  });
+
+  it("refuses v4 evidence: only the current envelope is written", () => {
+    expect(
+      sourcingRunScoredRowSchema.safeParse(scoredRow(4, v4Detail)).success,
+    ).toBe(false);
   });
 });

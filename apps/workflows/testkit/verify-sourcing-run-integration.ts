@@ -2683,22 +2683,15 @@ async function exerciseChecklistRescore(
 }
 
 /**
- * History may spend only what is left after reserving the people-search price
- * of every further page the run could still claim (S7, PRO-306). At the
- * default 30-credit cap page one keeps about 1.5 credits of that surplus, less
- * than one history lookup, so this scenario -- which exists to prove a history
- * fetch and its cache hit -- runs with enough headroom for its two employers.
- */
-const companyFactsScenarioCreditCapMilli = 60_000;
-
-/**
  * Proves S3's real wiring end to end: `execute-sourcing-scan-v1` fetches and
  * caches company facts through the real `app.company_facts`/
  * `app.company_headcount_history` doors against an injected fake provider,
  * bands Jane Doe (current at "Ramp" since 2022-01-01) Match with
  * `while_there` evidence, and spends company credits recorded on the run.
  * A second run over a fresh Role -- same employer, same global cache --
- * proves the cache: zero further provider calls.
+ * proves the cache: zero further provider calls. At the default 100-credit
+ * cap page one keeps about 41 credits after reserving nineteen further pages
+ * (100,000 - 1,500 - 30 - 57,000), enough for this scenario's history lookup.
  *
  * Resets the shared account-wide `app.crust_token_rate_gate` singleton
  * before each of its two scans (mirroring `removeFixture`'s own end-of-file
@@ -2809,7 +2802,6 @@ async function exerciseCompanyFacts(
     web,
     worker,
     firstRole,
-    { creditCapMilli: companyFactsScenarioCreditCapMilli },
   );
   await resetCrustTokenRateGate(owner);
   const firstSearched = await runScanWorkerOnce(
@@ -2860,7 +2852,7 @@ async function exerciseCompanyFacts(
     firstResult.rows[0]?.checklist_evidence_json.requirements[0];
   if (
     firstResult.rows[0]?.band !== "match" ||
-    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 4 ||
+    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 5 ||
     firstRequirement?.status !== "pass" ||
     firstRequirement.evidence.definitionId !== "high-growth" ||
     firstRequirement.evidence.growthMeasured !== "while_there" ||
@@ -2925,7 +2917,6 @@ async function exerciseCompanyFacts(
     web,
     worker,
     secondRole,
-    { creditCapMilli: companyFactsScenarioCreditCapMilli },
   );
   await resetCrustTokenRateGate(owner);
   const secondSearched = await runScanWorkerOnce(

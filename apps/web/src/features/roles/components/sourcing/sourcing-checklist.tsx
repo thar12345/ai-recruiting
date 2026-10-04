@@ -64,6 +64,8 @@ const maximumAllowanceMonths = 120;
  * meaning anything for an age or an experience figure. The contract and the
  * action still accept 0-120, so a stored wider value is shown, not clipped. */
 const maximumAllowanceYears = 10;
+/** Mirrors the contract's bound on a definition's raised-within window. */
+const maximumRaisedWithinMonths = 120;
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -980,7 +982,10 @@ function PreferenceRow({
 /** S3 (PRO-302): plain-text rendering of a definition's structured
  * predicate, e.g. "Private (no IPO, not acquired) · raised >= $20M ·
  * Series C stage · 50–200 people · headcount growth >= 20 %/yr, measured
- * while there". PRO-313 adds the stage and headcount parts. */
+ * while there". PRO-313 adds the stage and headcount parts; PRO-318 adds the
+ * milestone part ("raised Series C in the last 12 months"), which replaces
+ * the held-stage part and is read from round dates, so `measured` governs
+ * only the size and growth that follow it. */
 function describeDefinitionPredicate(
   t: Translate,
   format: Format,
@@ -1011,7 +1016,34 @@ function describeDefinitionPredicate(
   const stages = sourcingChecklistFundingStages.filter((stage) =>
     (predicate.fundingStages ?? []).includes(stage),
   );
-  if (stages.length > 0) {
+  const raisedWithin = predicate.raisedWithinMonths;
+  if (raisedWithin !== null) {
+    const namesIpo = stages.includes("ipo");
+    const roundStages = stages.filter((stage) => stage !== "ipo");
+    const list = format.list(
+      roundStages.map((stage) => t(`checklist.definitions.stages.${stage}`)),
+      { type: "disjunction" },
+    );
+    parts.push(
+      roundStages.length === 0
+        ? namesIpo
+          ? t("checklist.definitions.predicate.wentPublicWithin", {
+              months: raisedWithin,
+            })
+          : t("checklist.definitions.predicate.raisedAnyWithin", {
+              months: raisedWithin,
+            })
+        : namesIpo
+          ? t("checklist.definitions.predicate.raisedOrWentPublicWithin", {
+              months: raisedWithin,
+              stages: list,
+            })
+          : t("checklist.definitions.predicate.raisedWithin", {
+              months: raisedWithin,
+              stages: list,
+            }),
+    );
+  } else if (stages.length > 0) {
     parts.push(
       t("checklist.definitions.predicate.fundingStages", {
         stages: format.list(
@@ -1039,12 +1071,25 @@ function describeDefinitionPredicate(
     );
   }
   const measured = t(`checklist.definitions.measured.${predicate.measured}`);
+  const hasHeadcount = minHeadcount !== null || maxHeadcount !== null;
   // A growth floor of 0 filters nothing, so beside a stage or headcount the
-  // definition ends in how those were measured, not in "growth >= 0%/yr".
-  if (
-    predicate.minHeadcountGrowthPctPerYear === 0 &&
-    (stages.length > 0 || minHeadcount !== null || maxHeadcount !== null)
-  ) {
+  // definition ends in how those were measured, not in "growth >= 0%/yr". A
+  // milestone window is read from round dates, so only a headcount is left
+  // for `measured` to describe.
+  if (predicate.minHeadcountGrowthPctPerYear > 0) {
+    parts.push(
+      t("checklist.definitions.predicate.growth", {
+        measured,
+        percent: predicate.minHeadcountGrowthPctPerYear,
+      }),
+    );
+  } else if (raisedWithin !== null) {
+    if (hasHeadcount) {
+      parts.push(
+        t("checklist.definitions.predicate.sizeMeasuredOnly", { measured }),
+      );
+    }
+  } else if (stages.length > 0 || hasHeadcount) {
     parts.push(t("checklist.definitions.predicate.measuredOnly", { measured }));
   } else {
     parts.push(
@@ -1139,6 +1184,11 @@ function DefinitionRow({
         <p className="type-caption text-muted-foreground">
           {describeDefinitionPredicate(t, format, definition.predicate)}
         </p>
+        {definition.predicate.raisedWithinMonths === null ? null : (
+          <p className="type-caption text-muted-foreground">
+            {t("checklist.definitions.raisedWithinNote")}
+          </p>
+        )}
         <p className="type-caption text-muted-foreground">
           {t("checklist.definitions.usedBy", { count: definition.usedByCount })}
         </p>
@@ -1338,6 +1388,28 @@ function DefinitionRow({
               </label>
             ))}
           </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${definition.id}-raised-within`}>
+              {t("checklist.definitions.fields.raisedWithinMonths")}
+            </Label>
+            <Input
+              aria-describedby={`${definition.id}-raised-within-hint`}
+              defaultValue={predicate.raisedWithinMonths ?? ""}
+              id={`${definition.id}-raised-within`}
+              inputMode="numeric"
+              max={maximumRaisedWithinMonths}
+              min={1}
+              name="raisedWithinMonths"
+              placeholder={t(
+                "checklist.definitions.fields.raisedWithinMonthsPlaceholder",
+              )}
+              step={1}
+              type="number"
+            />
+            <FieldDescription id={`${definition.id}-raised-within-hint`}>
+              {t("checklist.definitions.fields.raisedWithinMonthsHint")}
+            </FieldDescription>
+          </div>
           <input
             type="hidden"
             name="fundingStages"
@@ -1434,185 +1506,187 @@ export function SourcingChecklist({
         </div>
       )}
 
-      <form
-        action={formAction}
-        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4"
-      >
-        <input type="hidden" name="roleId" value={view.roleId} />
-        <input
-          type="hidden"
-          name="currentVersionId"
-          value={view.currentVersionId ?? ""}
-        />
-        <input
-          type="hidden"
-          name="lockVersion"
-          value={view.lockVersion ?? ""}
-        />
+      {/* One scroll region for the three sections below the header: only the
+          Requirements form scrolled before, so an open definition edit form
+          was clipped by the card and its Save button could not be reached. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <form action={formAction} className="flex flex-col gap-6 p-4">
+          <input type="hidden" name="roleId" value={view.roleId} />
+          <input
+            type="hidden"
+            name="currentVersionId"
+            value={view.currentVersionId ?? ""}
+          />
+          <input
+            type="hidden"
+            name="lockVersion"
+            value={view.lockVersion ?? ""}
+          />
 
-        <section aria-labelledby="checklist-pool-heading">
-          <h3
-            id="checklist-pool-heading"
-            className="pb-1 type-label font-medium"
-          >
-            {t("checklist.sections.pool")}
-          </h3>
-          <p className="pb-3 type-caption text-muted-foreground">
-            {t("checklist.sections.poolDescription")}
-          </p>
-          {view.filterGroups.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
-              {t("strategy.filtersEmpty")}
+          <section aria-labelledby="checklist-pool-heading">
+            <h3
+              id="checklist-pool-heading"
+              className="pb-1 type-label font-medium"
+            >
+              {t("checklist.sections.pool")}
+            </h3>
+            <p className="pb-3 type-caption text-muted-foreground">
+              {t("checklist.sections.poolDescription")}
             </p>
-          ) : (
-            <dl className="flex flex-col gap-3">
-              {view.filterGroups.map((group) => (
-                <div
-                  key={group.group}
-                  className="grid gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4"
-                >
-                  <dt className="type-label text-muted-foreground sm:h-8">
-                    {t(`strategy.groups.${group.group}`)}
-                  </dt>
-                  <dd>
-                    <ul className="flex flex-wrap gap-2">
-                      {group.chips.map((chip) => (
-                        <FilterChip
-                          key={chip.key}
-                          chip={chip}
-                          canRemove={canRemove}
-                          format={format}
-                          isPending={isPending}
-                          t={t}
-                        />
-                      ))}
-                    </ul>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </section>
+            {view.filterGroups.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
+                {t("strategy.filtersEmpty")}
+              </p>
+            ) : (
+              <dl className="flex flex-col gap-3">
+                {view.filterGroups.map((group) => (
+                  <div
+                    key={group.group}
+                    className="grid gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4"
+                  >
+                    <dt className="type-label text-muted-foreground sm:h-8">
+                      {t(`strategy.groups.${group.group}`)}
+                    </dt>
+                    <dd>
+                      <ul className="flex flex-wrap gap-2">
+                        {group.chips.map((chip) => (
+                          <FilterChip
+                            key={chip.key}
+                            chip={chip}
+                            canRemove={canRemove}
+                            format={format}
+                            isPending={isPending}
+                            t={t}
+                          />
+                        ))}
+                      </ul>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </section>
 
-        <section aria-labelledby="checklist-requirements-heading">
-          <h3
-            id="checklist-requirements-heading"
-            className="pb-1 type-label font-medium"
-          >
-            {t("checklist.sections.requirements")}
-          </h3>
-          <p className="pb-3 type-caption text-muted-foreground">
-            {t("checklist.sections.requirementsDescription")}
-          </p>
-          {view.checklistRequirements.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
-              {t("checklist.requirementsEmpty")}
+          <section aria-labelledby="checklist-requirements-heading">
+            <h3
+              id="checklist-requirements-heading"
+              className="pb-1 type-label font-medium"
+            >
+              {t("checklist.sections.requirements")}
+            </h3>
+            <p className="pb-3 type-caption text-muted-foreground">
+              {t("checklist.sections.requirementsDescription")}
             </p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {view.checklistRequirements.map((requirement) => (
-                <RequirementRow
-                  key={requirement.id}
-                  canRemove={canRemove}
-                  currentVersionId={view.currentVersionId}
-                  definitionNames={definitionNames}
-                  isPending={isPending}
-                  lockVersion={view.lockVersion}
-                  passedCount={requirementPassedCount(view, requirement.id)}
-                  requirement={requirement}
-                  roleId={view.roleId}
-                  t={t}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
-      </form>
+            {view.checklistRequirements.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
+                {t("checklist.requirementsEmpty")}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {view.checklistRequirements.map((requirement) => (
+                  <RequirementRow
+                    key={requirement.id}
+                    canRemove={canRemove}
+                    currentVersionId={view.currentVersionId}
+                    definitionNames={definitionNames}
+                    isPending={isPending}
+                    lockVersion={view.lockVersion}
+                    passedCount={requirementPassedCount(view, requirement.id)}
+                    requirement={requirement}
+                    roleId={view.roleId}
+                    t={t}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        </form>
 
-      {/* S3 (PRO-302): a definition edit posts through its own form -- HTML
+        {/* S3 (PRO-302): a definition edit posts through its own form -- HTML
           forbids nesting a `<form>` inside the one above, and the removal
           action's field set (`chipKey`) does not fit the structured edit
           fields anyway. */}
-      <section aria-labelledby="checklist-definitions-heading" className="px-4">
-        <h3
-          id="checklist-definitions-heading"
-          className="pb-1 type-label font-medium"
+        <section
+          aria-labelledby="checklist-definitions-heading"
+          className="px-4"
         >
-          {t("checklist.definitions.title")}
-        </h3>
-        <p className="pb-3 type-caption text-muted-foreground">
-          {t("checklist.definitions.description")}
-        </p>
-        {view.checklistDefinitions.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
-            {t("checklist.definitions.empty")}
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {view.checklistDefinitions.map((definition) => (
-              <DefinitionRow
-                key={definition.id}
-                canEdit={canRemove}
-                definition={definition}
-                format={format}
-                roleId={view.roleId}
-                currentVersionId={view.currentVersionId}
-                lockVersion={view.lockVersion}
-                t={t}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <form
-        action={formAction}
-        className="flex min-h-0 flex-col gap-6 p-4 pt-6"
-      >
-        <input type="hidden" name="roleId" value={view.roleId} />
-        <input
-          type="hidden"
-          name="currentVersionId"
-          value={view.currentVersionId ?? ""}
-        />
-        <input
-          type="hidden"
-          name="lockVersion"
-          value={view.lockVersion ?? ""}
-        />
-
-        <section aria-labelledby="checklist-preferences-heading">
           <h3
-            id="checklist-preferences-heading"
+            id="checklist-definitions-heading"
             className="pb-1 type-label font-medium"
           >
-            {t("checklist.sections.preferences")}
+            {t("checklist.definitions.title")}
           </h3>
           <p className="pb-3 type-caption text-muted-foreground">
-            {t("checklist.sections.preferencesDescription")}
+            {t("checklist.definitions.description")}
           </p>
-          {view.ranking.length === 0 ? (
+          {view.checklistDefinitions.length === 0 ? (
             <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
-              {t("checklist.preferencesEmpty")}
+              {t("checklist.definitions.empty")}
             </p>
           ) : (
             <ul className="flex flex-col gap-2">
-              {view.ranking.map((criterion) => (
-                <PreferenceRow
-                  key={criterion.key}
-                  canRemove={canRemove}
-                  criterion={criterion}
-                  currentVersionId={view.currentVersionId}
-                  isPending={isPending}
-                  lockVersion={view.lockVersion}
+              {view.checklistDefinitions.map((definition) => (
+                <DefinitionRow
+                  key={definition.id}
+                  canEdit={canRemove}
+                  definition={definition}
+                  format={format}
                   roleId={view.roleId}
+                  currentVersionId={view.currentVersionId}
+                  lockVersion={view.lockVersion}
                   t={t}
                 />
               ))}
             </ul>
           )}
         </section>
-      </form>
+
+        <form action={formAction} className="flex flex-col gap-6 p-4 pt-6">
+          <input type="hidden" name="roleId" value={view.roleId} />
+          <input
+            type="hidden"
+            name="currentVersionId"
+            value={view.currentVersionId ?? ""}
+          />
+          <input
+            type="hidden"
+            name="lockVersion"
+            value={view.lockVersion ?? ""}
+          />
+
+          <section aria-labelledby="checklist-preferences-heading">
+            <h3
+              id="checklist-preferences-heading"
+              className="pb-1 type-label font-medium"
+            >
+              {t("checklist.sections.preferences")}
+            </h3>
+            <p className="pb-3 type-caption text-muted-foreground">
+              {t("checklist.sections.preferencesDescription")}
+            </p>
+            {view.ranking.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
+                {t("checklist.preferencesEmpty")}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {view.ranking.map((criterion) => (
+                  <PreferenceRow
+                    key={criterion.key}
+                    canRemove={canRemove}
+                    criterion={criterion}
+                    currentVersionId={view.currentVersionId}
+                    isPending={isPending}
+                    lockVersion={view.lockVersion}
+                    roleId={view.roleId}
+                    t={t}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        </form>
+      </div>
 
       {view.hasStrategy && !canRemove ? (
         <p className="px-4 pb-4 type-caption text-muted-foreground">

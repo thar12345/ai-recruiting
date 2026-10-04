@@ -84,6 +84,8 @@ import {
  * fixture only when every live case completed. A comparison run may add
  * `--cases <id,id,...>` to run only the named live cases, in fixture order, so
  * a few new cases can be tried on their own ledger before a full recording.
+ * That subset run, on the prompt row's own model and effort, keeps the captured
+ * answers in its scratch file; a run on another model or effort never does.
  */
 
 // ---------------------------------------------------------------------------
@@ -679,6 +681,14 @@ export async function recordLive(
       usdCap,
     };
   };
+  // A named-case run on the prompt row's own model is a rehearsal of the
+  // recording, so it keeps what the model answered; a run on another model or
+  // effort is measurement only.
+  const keepsCaptured =
+    args.comparison === null ||
+    (args.comparison.cases !== null &&
+      args.comparison.model === null &&
+      args.comparison.effort === null);
   const writeScratch = (status: EvalRunReport["status"]): void => {
     dependencies.writeScratch(
       scratchPath,
@@ -687,8 +697,9 @@ export async function recordLive(
           ...reportOf(status),
           // A recording keeps the captured outputs beside the metadata so a
           // run that stops part-way does not lose what it already paid for. A
-          // comparison never does: it is measurement, not content.
-          ...(args.comparison === null
+          // comparison on another model or effort never does: it is
+          // measurement, not content.
+          ...(keepsCaptured
             ? {
                 captured: [...recorded.values()].map((entry) => ({
                   caseId: entry.caseId,
@@ -801,7 +812,7 @@ export function previewLines(fixture: Fixture): readonly string[] {
     "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <exact current commit sha>",
     "To compare another model or effort (results go under .provena-local-sourcing-eval/ and never touch the fixture):",
     "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <sha> --model gpt-6-luna --effort medium --out .provena-local-sourcing-eval/luna-medium.json",
-    "To run named live cases only, on the active prompt (a scratch file, never the fixture):",
+    "To run named live cases only, on the active prompt (a scratch file with the captured answers, never the fixture):",
     "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <sha> --cases <id,id,...> --out .provena-local-sourcing-eval/subset.json",
     "  pnpm local:ai:sourcing-chat:compare -- .provena-local-sourcing-eval/*.json",
   ];

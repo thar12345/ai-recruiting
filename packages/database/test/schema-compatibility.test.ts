@@ -147,10 +147,32 @@ describe("schema compatibility", () => {
     //
     // T7 (PRO-314, 20261004050000) is the teaching chat prompt v16 and carries
     // the head and the floors one step further.
-    expect(MAX_SCHEMA_REVISION).toBe("20261004050000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261004050000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261004050000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261004050000");
+    //
+    // M0 (PRO-315, 20261005000000) replaces `claim_sourcing_run_page` on an
+    // unchanged signature so a checklist scan stops at twenty pages, not ten.
+    // Either build is safe against either database, because the credit cap is
+    // enforced in SQL, but a build that reserves history and projects the Run
+    // card for twenty pages must not run against a database that stops at
+    // ten, so the head and the floors raise to it, as every sourcing revision
+    // has.
+    //
+    // M1 (PRO-316, 20261005010000) widens the checklist evidence constraint and
+    // the two judgement functions to admit schema v5 (`companyRoundOn`). A
+    // build that predates it cannot read a v5 row, so the head and every
+    // floor raise to it.
+    //
+    // 20261005020000 is the schema-only chat prompt v17, whose output schema
+    // makes `raisedWithinMonths` a required key of a definition predicate. An
+    // older build's strict predicate rejects that key, so the head and every
+    // floor follow it, as they did for v13 to v16.
+    //
+    // 20261005030000 is the teaching chat prompt v18 (M4, PRO-319): v17's schema
+    // and a new template. The head and every floor follow it, as they did for
+    // v13 to v17.
+    expect(MAX_SCHEMA_REVISION).toBe("20261005030000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261005030000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261005030000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261005030000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

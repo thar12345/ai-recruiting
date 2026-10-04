@@ -2,6 +2,7 @@ import { eventType, type Inngest } from "inngest";
 
 import {
   runSourcingScanPage,
+  sourcingChecklistScanPageCap,
   type SourcingRunScanCompanyFactsPorts,
   type SourcingRunScanPort,
 } from "@provena/application";
@@ -18,10 +19,10 @@ export const sourcingScanRequestedEvent = eventType(
 const maximumWaitHorizonMs = 10 * 60 * 1000;
 /** At most this many waits per page before giving up. */
 const maximumWaitsPerPage = 5;
-/** Ten pages is the SQL door's own backstop; this is only a defensive
- * ceiling on the worker's own loop, which should never be reached because
- * `claim_sourcing_run_page` always stops by ordinal 11. */
-const maximumPageOrdinal = 25;
+/** `claim_sourcing_run_page` stops by the ordinal after the page cap (21).
+ * This is only a defensive ceiling on the worker's own loop, a few pages
+ * above that stop, and should never be reached. */
+const maximumPageOrdinal = sourcingChecklistScanPageCap + 5;
 
 export async function deadLetterSourcingScan(
   database: Pick<SourcingRunScanPort, "deadLetterSourcingScan">,

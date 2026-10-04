@@ -1979,6 +1979,30 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 281"]),
     version: "20261004050000",
   }),
+  Object.freeze({
+    filename: "20261005000000_sourcing_scan_page_cap.sql",
+    name: "sourcing_scan_page_cap",
+    statements: Object.freeze(["select 282"]),
+    version: "20261005000000",
+  }),
+  Object.freeze({
+    filename: "20261005010000_sourcing_checklist_evidence_v5.sql",
+    name: "sourcing_checklist_evidence_v5",
+    statements: Object.freeze(["select 283"]),
+    version: "20261005010000",
+  }),
+  Object.freeze({
+    filename: "20261005020000_sourcing_chat_prompt_v17.sql",
+    name: "sourcing_chat_prompt_v17",
+    statements: Object.freeze(["select 284"]),
+    version: "20261005020000",
+  }),
+  Object.freeze({
+    filename: "20261005030000_sourcing_chat_prompt_v18.sql",
+    name: "sourcing_chat_prompt_v18",
+    statements: Object.freeze(["select 285"]),
+    version: "20261005030000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2573,7 +2597,7 @@ test("retired scoped staging bridge and prior-floor normal staging stay closed",
 });
 
 // The current staging bridge starts at the exact October 1 source and may
-// recover only from the floor transitions on its way to the October 4 head.
+// recover only from the floor transitions on its way to the October 5 head.
 test("current staging bridge accepts reviewed boundaries only", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261001030000";
@@ -2623,6 +2647,10 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261003010000", "20261003010000"],
       ["20261004000000", "20261004000000"],
       ["20261004050000", "20261004050000"],
+      ["20261005000000", "20261005000000"],
+      ["20261005010000", "20261005010000"],
+      ["20261005020000", "20261005020000"],
+      ["20261005030000", "20261005030000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2641,6 +2669,10 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261002070000", "20261002040000"],
       ["20261003000000", "20261002070000"],
       ["20261004000000", "20261003010000"],
+      ["20261005000000", "20261004050000"],
+      ["20261005010000", "20261005000000"],
+      ["20261005020000", "20261005010000"],
+      ["20261005030000", "20261005020000"],
     ]) {
       revision = head!;
       floor = minimum!;

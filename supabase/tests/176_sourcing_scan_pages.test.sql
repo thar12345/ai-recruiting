@@ -6,7 +6,7 @@
 -- stop reasons (page cap, credit cap).
 begin;
 
-select plan(54);
+select plan(57);
 
 select ok(
   exists (
@@ -558,8 +558,38 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- page_cap: ten already-persisted pages force ordinal 11 to stop.
+-- page_cap: page 11 is claimable; twenty persisted pages force ordinal 21 to
+-- stop.
 -- ---------------------------------------------------------------------------
+
+select ok(
+  exists (
+    select 1
+    from app.schema_revisions as revision
+    where revision.revision = '20261005000000'
+      and revision.minimum_runtime_revision = '20261005000000'
+      and revision.release_sha is null
+  ),
+  'the page cap revision raises the runtime floor to itself'
+);
+
+select ok(
+  exists (
+    select 1
+    from pg_catalog.pg_proc as proc
+    where proc.oid = 'private.claim_sourcing_run_page(uuid,integer)'::pg_catalog.regprocedure
+      and proc.prosecdef
+      and proc.provolatile = 'v'
+      and proc.proconfig = array['search_path=""']
+  )
+  and pg_catalog.has_function_privilege(
+    'provena_worker', 'private.claim_sourcing_run_page(uuid,integer)', 'execute'
+  )
+  and not pg_catalog.has_function_privilege(
+    'provena_web', 'private.claim_sourcing_run_page(uuid,integer)', 'execute'
+  ),
+  'the replaced claim door is still a volatile security-definer function with an empty search path that only the worker may execute'
+);
 
 select outcome, run_id, job_id
 from private.request_sourcing_run(
@@ -588,14 +618,42 @@ select :'cap_request_run_id'::uuid, ordinal, 'persisted', pg_catalog.transaction
   100, 3000, 'cursor-' || ordinal, 'more_available'
 from pg_catalog.generate_series(1, 10) as ordinal;
 
-select outcome, stop_reason, claim_token
+update app.crust_token_rate_gate
+set next_allowed_at = '-infinity', cooldown_until = null
+where singleton;
+
+select outcome, page_ordinal
 from private.claim_sourcing_run_page(:'cap_request_job_id'::uuid, 11)
+\gset page11_
+
+select is(
+  :'page11_outcome'::text || ':' || :'page11_page_ordinal'::text,
+  'page:11',
+  'the eleventh page is claimable under a twenty-page cap'
+);
+
+update app.sourcing_run_pages
+set status = 'persisted', settled_at = pg_catalog.transaction_timestamp(),
+  returned_count = 100, credits_used_milli = 3000, cursor_out = 'cursor-11',
+  cursor_state = 'more_available'
+where sourcing_run_id = :'cap_request_run_id'::uuid and page_ordinal = 11;
+
+insert into app.sourcing_run_pages (
+  sourcing_run_id, page_ordinal, status, settled_at, returned_count,
+  credits_used_milli, cursor_out, cursor_state
+)
+select :'cap_request_run_id'::uuid, ordinal, 'persisted', pg_catalog.transaction_timestamp(),
+  100, 3000, 'cursor-' || ordinal, 'more_available'
+from pg_catalog.generate_series(12, 20) as ordinal;
+
+select outcome, stop_reason, claim_token
+from private.claim_sourcing_run_page(:'cap_request_job_id'::uuid, 21)
 \gset page_cap_
 
 select is(
   :'page_cap_outcome'::text || ':' || :'page_cap_stop_reason'::text,
   'stop:page_cap',
-  'the eleventh page claim stops on page_cap'
+  'the twenty-first page claim stops on page_cap'
 );
 
 select outcome

@@ -47,6 +47,7 @@ export {
 } from "./company-brain.ts";
 export { normalizePublicSourceUrl } from "./public-source-url.ts";
 export {
+  calendarDayMonthsBefore,
   partialDateDayBounds,
   partialDateMonthSpan,
   wholeMonthsBetweenDays,

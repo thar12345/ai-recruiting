@@ -1106,7 +1106,10 @@ describe("runSourcingSearchAction", () => {
 
       expect(result).toEqual({ status: "queued" });
       expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
-        expect.objectContaining({ requestedMatchCount: 25 }),
+        expect.objectContaining({
+          creditCapMilli: 100_000,
+          requestedMatchCount: 25,
+        }),
       );
     });
 
@@ -1129,10 +1132,10 @@ describe("runSourcingSearchAction", () => {
       mocks.loadSourcingWorkspace.mockResolvedValue(
         checklistWorkspace({
           // matchesPer100 = 2 -> 200 requested matches project 100 pages,
-          // capped at the S2 page cap of 10: 10 * (3,000 + 100) = 31,000
-          // milli-credits, over the 30,000 default cap.
+          // capped at 20: 20 * (3,000 + 2,100) = 102,000 milli-credits, over
+          // the 100,000 cap.
           latestEstimate: estimateFixture({
-            companyCreditsMilli: 100,
+            companyCreditsMilli: 2_100,
             matchCount: 2,
             sampleSize: 100,
           }),
@@ -1151,11 +1154,38 @@ describe("runSourcingSearchAction", () => {
       expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
     });
 
-    it("proceeds once the acknowledgement is posted", async () => {
+    it("requests the run without an acknowledgement for a projection the 30-credit cap used to stop", async () => {
+      // 200 matches at 2% -> 20 pages * (3,000 + 100) = 62,000 milli-credits.
       mocks.loadSourcingWorkspace.mockResolvedValue(
         checklistWorkspace({
           latestEstimate: estimateFixture({
             companyCreditsMilli: 100,
+            matchCount: 2,
+            sampleSize: 100,
+          }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "200" }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          creditCapMilli: 100_000,
+          requestedMatchCount: 200,
+        }),
+      );
+    });
+
+    it("proceeds once the acknowledgement is posted", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 2_100,
             matchCount: 2,
             sampleSize: 100,
           }),
@@ -1387,6 +1417,7 @@ describe("findMoreSourcingMatchesAction", () => {
     expect(result).toEqual({ status: "queued" });
     expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
       expect.objectContaining({
+        creditCapMilli: 100_000,
         idempotencyKey,
         parentRunId: runId,
         poolAsOfDateUtc: "2026-09-20",
@@ -1456,7 +1487,7 @@ describe("findMoreSourcingMatchesAction", () => {
       checklistWorkspace({
         latestRun: checklistLatestRun(),
         latestEstimate: estimateFixture({
-          companyCreditsMilli: 100,
+          companyCreditsMilli: 2_100,
           matchCount: 2,
           sampleSize: 100,
         }),
@@ -1473,12 +1504,35 @@ describe("findMoreSourcingMatchesAction", () => {
     expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
   });
 
-  it("proceeds once the acknowledgement is posted", async () => {
+  it("continues without an acknowledgement for a projection the 30-credit cap used to stop", async () => {
+    // 200 matches at 2% -> 20 pages * (3,000 + 100) = 62,000 milli-credits.
     mocks.loadSourcingWorkspace.mockResolvedValue(
       checklistWorkspace({
         latestRun: checklistLatestRun(),
         latestEstimate: estimateFixture({
           companyCreditsMilli: 100,
+          matchCount: 2,
+          sampleSize: 100,
+        }),
+      }),
+    );
+    mocks.requestSourcingRun.mockResolvedValue(createdRun());
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm({ requestedMatchCount: "200" }),
+    );
+    expect(result).toEqual({ status: "queued" });
+    expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+      expect.objectContaining({ creditCapMilli: 100_000 }),
+    );
+  });
+
+  it("proceeds once the acknowledgement is posted", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({
+        latestRun: checklistLatestRun(),
+        latestEstimate: estimateFixture({
+          companyCreditsMilli: 2_100,
           matchCount: 2,
           sampleSize: 100,
         }),
@@ -1694,6 +1748,7 @@ describe("saveSourcingChecklistTuningAction", () => {
       name: "High-growth company",
       notAcquired: "false",
       notPublic: "false",
+      raisedWithinMonths: "",
       roleId,
     }))
       form.set(key, value);
@@ -1721,6 +1776,7 @@ describe("saveSourcingChecklistTuningAction", () => {
                 fundingStages: null,
                 minHeadcount: null,
                 maxHeadcount: null,
+                raisedWithinMonths: null,
               },
             }),
           ],
@@ -1749,6 +1805,7 @@ describe("saveSourcingChecklistTuningAction", () => {
       name: "High-growth company",
       notAcquired: "false",
       notPublic: "false",
+      raisedWithinMonths: "",
       roleId,
       ...overrides,
     };
@@ -1799,10 +1856,139 @@ describe("saveSourcingChecklistTuningAction", () => {
       "a minimum above the maximum",
       { maxHeadcount: "50", minHeadcount: "500" },
     ],
+    ["a zero window", { raisedWithinMonths: "0" }],
+    ["a window above 120", { raisedWithinMonths: "121" }],
+    ["a four digit window", { raisedWithinMonths: "1000" }],
+    ["a fractional window", { raisedWithinMonths: "1.5" }],
+    ["a negative window", { raisedWithinMonths: "-3" }],
+    ["a window with a leading zero", { raisedWithinMonths: "012" }],
+    ["an exponent window", { raisedWithinMonths: "1e2" }],
+    ["a window with a leading space", { raisedWithinMonths: " 12" }],
+    ["a non-numeric window", { raisedWithinMonths: "abc" }],
   ])("refuses %s as invalid-request", async (_name, overrides) => {
     const result = await saveSourcingChecklistTuningAction(
       idleSourcingChecklistTuningActionState,
       tuningDefinitionForm(overrides),
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each(["1", "12", "120"])(
+    "stores a raised-within window of %s as a number",
+    async (value) => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+      mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+      const result = await saveSourcingChecklistTuningAction(
+        idleSourcingChecklistTuningActionState,
+        tuningDefinitionForm({ raisedWithinMonths: value }),
+      );
+
+      expect(result).toEqual(expect.objectContaining({ status: "success" }));
+      expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+        expect.objectContaining({
+          spec: expect.objectContaining({
+            definitions: [
+              expect.objectContaining({
+                predicate: expect.objectContaining({
+                  raisedWithinMonths: Number(value),
+                }),
+              }),
+            ],
+          }),
+        }),
+      );
+    },
+  );
+
+  it("clears a stored window when the field is posted empty", async () => {
+    const stored = checklistSpec.definitions[0]!;
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({
+        currentVersion: Object.freeze({
+          ...loadedWorkspace().currentVersion,
+          spec: Object.freeze({
+            ...checklistSpec,
+            definitions: Object.freeze([
+              Object.freeze({
+                ...stored,
+                predicate: Object.freeze({
+                  ...stored.predicate,
+                  raisedWithinMonths: 12,
+                }),
+              }),
+            ]),
+          }),
+        }),
+      }),
+    );
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm({ raisedWithinMonths: "" }),
+    );
+
+    expect(result).toEqual(expect.objectContaining({ status: "success" }));
+    expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          definitions: [
+            expect.objectContaining({
+              predicate: expect.objectContaining({ raisedWithinMonths: null }),
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("builds the predicate from the posted strings", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm({
+        fundingStages: "ipo",
+        measured: "today",
+        raisedWithinMonths: "18",
+      }),
+    );
+
+    const saved = mocks.saveSourcingChecklistTuning.mock.calls[0]![0];
+    expect(saved.spec.definitions[0].predicate).toEqual({
+      foundedAfter: null,
+      fundingStages: ["ipo"],
+      maxHeadcount: null,
+      measured: "today",
+      minHeadcount: null,
+      minHeadcountGrowthPctPerYear: 0,
+      minTotalRaisedUsd: 0,
+      notAcquired: false,
+      notPublic: false,
+      raisedWithinMonths: 18,
+    });
+  });
+
+  it("refuses a definition form missing the window key", async () => {
+    const form = tuningDefinitionForm();
+    form.delete("raisedWithinMonths");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a repeated window key", async () => {
+    const form = tuningDefinitionForm({ raisedWithinMonths: "12" });
+    form.append("raisedWithinMonths", "6");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
     );
     expect(result).toEqual({ code: "invalid-request", status: "error" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();

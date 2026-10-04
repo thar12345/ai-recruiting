@@ -154,8 +154,10 @@ export const sourcingCanaryEstimateCompanyFactsWorstCaseCredits = 12;
  * company (plan section 12). */
 export const sourcingCanarySnapshotWorstCaseCreditsPerCompany = 0.03;
 export const sourcingCanaryHistoryWorstCaseCreditsPerCompany = 2;
-/** The per-run credit cap a checklist scan is requested with (the Run card's
- * own fixed 30-credit cap). */
+/** The per-run credit cap the canary's scans are requested with. It was the
+ * Run card's cap when the cohort was recorded; the product's default is 100
+ * credits since PRO-315, and the canary keeps 30 so its reservation, bounds
+ * and recorded evidence stay valid. */
 export const sourcingCanaryScanCreditCap = 30;
 /** A scan's ledger holds the cap plus one page's price: the claim admits a
  * page while the cap still leaves room for one more page, so a full page can

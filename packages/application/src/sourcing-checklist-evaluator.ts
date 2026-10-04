@@ -93,6 +93,7 @@ type LeafOutcome = Readonly<{
 const emptyEvidenceDetail: SourcingChecklistEvidenceDetail = Object.freeze({
   ageBasis: null,
   companyHeadcount: null,
+  companyRoundOn: null,
   companyStage: null,
   definitionId: null,
   employer: null,
@@ -732,7 +733,7 @@ export function evaluateSourcingChecklist(
         judgement: null,
         status: result.status,
       })),
-      schemaVersion: 4,
+      schemaVersion: 5,
     };
 
     const displayedScore =

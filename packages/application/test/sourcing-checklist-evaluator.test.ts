@@ -130,9 +130,11 @@ describe("evaluateSourcingChecklist -- bands", () => {
     expect(result!.band).toBe("match");
     expect(result!.matchRank).toBe(1);
     expect(result!.checklistEvidence.closeness).toBe(1);
+    expect(result!.checklistEvidence.schemaVersion).toBe(5);
     for (const req of result!.checklistEvidence.requirements) {
       expect(req.status).toBe("pass");
       expect(req.closeness).toBe(1);
+      expect(req.evidence).toHaveProperty("companyRoundOn", null);
     }
   });
 
@@ -778,6 +780,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       fundingStages: null,
       minHeadcount: null,
       maxHeadcount: null,
+      raisedWithinMonths: null,
     },
   };
 

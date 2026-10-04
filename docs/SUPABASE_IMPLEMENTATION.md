@@ -1718,11 +1718,29 @@ PRO-314 then adds `20261004050000`, the teaching sourcing chat prompt v16
 (v15's schema, a new template). The head and every floor follow it, as they did
 for v13 to v15.
 
-The checked database head is `20261004050000`; its effective minimum runtime
-revision, the web minimum and the worker minimum are all `20261004050000`. A
+PRO-315 then adds `20261005000000`, which replaces
+`private.claim_sourcing_run_page` on its unchanged signature so a checklist
+scan stops at twenty pages instead of ten. Grants are untouched. The head and
+every floor follow it.
+
+PRO-316 then adds two migrations: checklist evidence schema v5
+(`20261005010000`), which widens the evaluation constraint and the two
+judgement functions to admit it, and the schema-only sourcing chat prompt
+v17 (`20261005020000`). The head and every floor follow each, because a
+build that predates them can neither read a v5 evidence row nor parse the
+key v17 adds.
+
+PRO-319 then adds `20261005030000`, the teaching sourcing chat prompt v18
+(v17's schema, a new template). The head and every floor follow it, as they did
+for v13 to v17.
+
+The checked database head is `20261005030000`; its effective minimum runtime
+revision, the web minimum and the worker minimum are all `20261005030000`. A
 clean private replay and a separate normal `supabase db push` from current
-main's 269 applied revisions both reach 281 revisions. The Slack staging bridge
-is pinned to the release it was reviewed for (head `20261002090000`), so it now
-refuses by design; the hosted release still requires a maintenance cutover
-because currently serving runtimes cannot overlap the new database floor.
-Keep Slack's hosted gate off through that cutover and its verification.
+main's 269 applied revisions both reach 285 revisions. The current staging
+bridge is pinned to this head: it accepts the exact October 1 source
+(`20261001030000` / `20261001020000`) and the reviewed forward-recovery
+boundaries up to `20261005030000`; the hosted release still requires a
+maintenance cutover because currently serving runtimes cannot overlap the new
+database floor. Keep Slack's hosted gate off through that cutover and its
+verification.

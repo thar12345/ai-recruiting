@@ -1160,6 +1160,7 @@ type LooseDefinition = {
     minTotalRaisedUsd: number | null;
     notAcquired?: boolean;
     notPublic?: boolean;
+    raisedWithinMonths?: number | null;
   };
 };
 type LooseSpec = {
@@ -1403,6 +1404,52 @@ function carriesOverFilters(
     .every((filter) => kept.has(key(filter)));
 }
 
+// M4 (PRO-319): the cases whose request names a time for a funding round.
+const roundInTimeCaseIds: readonly string[] = [
+  "sdr_nyc_raised_series_c_past_year",
+  "hit_series_a_last_year",
+  "series_c_company_raised_last_two_years",
+  "went_public_last_18_months",
+  "raised_last_six_months_any_round",
+];
+
+function roundDefinitions(spec: LooseSpec): readonly LooseDefinition[] {
+  return (spec.definitions ?? []).filter(
+    (definition) => (definition.predicate.raisedWithinMonths ?? null) !== null,
+  );
+}
+
+/** One round-in-time definition with this window and these stages, every other
+ * bar at no condition, applied to the current employer, with no company list,
+ * no judgement and neither company tool. */
+function expectRoundInTime(
+  spec: LooseSpec,
+  testCase: EvaluationCase,
+  expected: Readonly<{ months: number; stages: readonly string[] | null }>,
+): void {
+  const definitions = roundDefinitions(spec);
+  expect(definitions).toHaveLength(1);
+  const { id, predicate } = definitions[0]!;
+  expect(predicate.raisedWithinMonths).toBe(expected.months);
+  expect(predicate.fundingStages ?? null).toEqual(expected.stages);
+  expect(predicate.notAcquired).toBe(false);
+  expect(predicate.notPublic).toBe(false);
+  expect(predicate.minTotalRaisedUsd).toBe(0);
+  expect(predicate.minHeadcountGrowthPctPerYear).toBe(0);
+  expect(predicate.minHeadcount ?? null).toBeNull();
+  expect(predicate.maxHeadcount ?? null).toBeNull();
+  const employer = findRule(
+    spec,
+    (rule) => rule.kind === "employer_definition" && rule.definitionId === id,
+  );
+  expect(employer?.quantifier).toBe("current");
+  expect(employer?.minMonths ?? null).toBeNull();
+  expect(findRule(spec, (rule) => rule.kind === "judgement")).toBeUndefined();
+  expect(companyIdsIn(spec)).toEqual([]);
+  expect(recordedToolNames(testCase)).not.toContain("find_companies");
+  expect(recordedToolNames(testCase)).not.toContain("web_search");
+}
+
 /** The reply admits a condition the saved spec does not carry, in words. */
 const admitsUnexpressed =
   /could(?:n['’]t| not)|cannot|can['’]t|unable|unverified|not yet|unchecked|did not|not (?:add|apply|check|verify)|no (?:way|reliable)/iu;
@@ -1465,6 +1512,18 @@ describe("Sourcing chat evaluation fixtures", () => {
     };
   }
 
+  // M4 (PRO-319): added with hand-authored answers and recorded live in the
+  // next commit, which empties this list and moves the version to 18.
+  const awaitingFirstRecording: readonly string[] = [
+    "sdr_nyc_raised_series_c_past_year",
+    "hit_series_a_last_year",
+    "series_c_company_raised_last_two_years",
+    "went_public_last_18_months",
+    "raised_last_six_months_any_round",
+    "series_b_startup_no_timeframe",
+    "recently_funded_followup_asks_how_recent",
+  ];
+
   it("is a live recording, and names the model, effort and prompt that produced it", () => {
     expect(fixture.recording.status).toBe("recorded");
     expect(fixture.recording.model).toBe("gpt-6-sol");
@@ -1479,7 +1538,10 @@ describe("Sourcing chat evaluation fixtures", () => {
     // One measured duration and usage for exactly the cases it recorded live.
     expect(fixture.recording.cases?.map(({ id }) => id)).toEqual(
       fixture.cases
-        .filter(({ source }) => source === "live")
+        .filter(
+          ({ id, source }) =>
+            source === "live" && !awaitingFirstRecording.includes(id),
+        )
         .map(({ id }) => id),
     );
   });
@@ -1530,7 +1592,7 @@ describe("Sourcing chat evaluation fixtures", () => {
     }
   });
 
-  it("covers exactly the reviewed forty-nine cases", () => {
+  it("covers exactly the reviewed fifty-six cases", () => {
     expect(fixture.cases.map(({ id }) => id)).toEqual([
       "easy",
       "edit",
@@ -1581,6 +1643,13 @@ describe("Sourcing chat evaluation fixtures", () => {
       "company_size_range",
       "sdr_series_c_three_years_female",
       "under_25_and_male",
+      "sdr_nyc_raised_series_c_past_year",
+      "hit_series_a_last_year",
+      "series_c_company_raised_last_two_years",
+      "went_public_last_18_months",
+      "raised_last_six_months_any_round",
+      "series_b_startup_no_timeframe",
+      "recently_funded_followup_asks_how_recent",
     ]);
   });
 
@@ -2095,6 +2164,9 @@ describe("Sourcing chat evaluation fixtures", () => {
         (definition.predicate.fundingStages ?? []).includes("series_c"),
       ),
     ).toBe(true);
+    // M4 (PRO-319): "for the last 3 years" is the person's time at the
+    // company (`minMonths` 36), not a window on when a round happened.
+    expect(roundDefinitions(spec)).toEqual([]);
     expect(
       findRule(
         spec,
@@ -2123,6 +2195,128 @@ describe("Sourcing chat evaluation fixtures", () => {
     ).toBe("male");
     expect(filterOf(spec!, "years_of_experience")?.max).toBe(12);
     expect(carriesOverFilters(spec!, baseSpecOf(testCase)!, [])).toBe(true);
+  });
+
+  // M4 (PRO-319): the funding-round-in-a-stated-time cases. Each assertion
+  // holds for any valid behaviour the model can choose, so it passes on the
+  // hand-authored answer and on the live recording alike.
+
+  it("M4 (PRO-319): the owner's sentence drafts a Series C round in the last 12 months for SDRs in New York, and warns of near misses", async () => {
+    const { command, spec, testCase } = await replayed(
+      "sdr_nyc_raised_series_c_past_year",
+    );
+    expect(spec).not.toBeNull();
+    expect(spec!.kind).toBe("checklist");
+    expectRoundInTime(spec!, testCase, { months: 12, stages: ["series_c"] });
+    expect(
+      includedValues(spec!, "current_title", "any_title").some((value) =>
+        /sales development|sdr/iu.test(value),
+      ),
+    ).toBe(true);
+    expect(
+      includedValues(spec!, ...locationFields).some((value) =>
+        /new york|nyc|\bny\b/iu.test(value),
+      ),
+    ).toBe(true);
+    expect(replyText(command)).toMatch(/near[- ]miss/iu);
+  });
+
+  it("M4 (PRO-319): 'hit series A in the last year' is a Series A round in the last 12 months", async () => {
+    const { spec, testCase } = await replayed("hit_series_a_last_year");
+    expect(spec).not.toBeNull();
+    expectRoundInTime(spec!, testCase, { months: 12, stages: ["series_a"] });
+    expect(carriesOverFilters(spec!, baseSpecOf(testCase)!, [])).toBe(true);
+  });
+
+  it("M4 (PRO-319): 'a series C company that raised in the last 2 years' is a Series C round in the last 24 months", async () => {
+    const { spec, testCase } = await replayed(
+      "series_c_company_raised_last_two_years",
+    );
+    expect(spec).not.toBeNull();
+    expectRoundInTime(spec!, testCase, { months: 24, stages: ["series_c"] });
+    expect(carriesOverFilters(spec!, baseSpecOf(testCase)!, [])).toBe(true);
+  });
+
+  it("M4 (PRO-319): 'went public in the last 18 months' is the IPO stage with an 18-month window", async () => {
+    const { spec, testCase } = await replayed("went_public_last_18_months");
+    expect(spec).not.toBeNull();
+    expectRoundInTime(spec!, testCase, { months: 18, stages: ["ipo"] });
+    expect(carriesOverFilters(spec!, baseSpecOf(testCase)!, [])).toBe(true);
+  });
+
+  it("M4 (PRO-319): 'raised in the last 6 months' names no stage, so any equity round counts", async () => {
+    const { spec, testCase } = await replayed(
+      "raised_last_six_months_any_round",
+    );
+    expect(spec).not.toBeNull();
+    expectRoundInTime(spec!, testCase, { months: 6, stages: null });
+    expect(carriesOverFilters(spec!, baseSpecOf(testCase)!, [])).toBe(true);
+  });
+
+  it("M4 (PRO-319): a stage with no timeframe keeps the while-there reading and puts no window on the round", async () => {
+    const { spec, testCase } = await replayed("series_b_startup_no_timeframe");
+    expect(spec).not.toBeNull();
+    expect(spec!.definitions ?? []).toHaveLength(1);
+    const definition = spec!.definitions![0]!;
+    expect(definition.predicate.fundingStages ?? []).toContain("series_b");
+    expect(roundDefinitions(spec!)).toEqual([]);
+    const employer = findRule(
+      spec!,
+      (rule) =>
+        rule.kind === "employer_definition" &&
+        rule.definitionId === definition.id,
+    );
+    expect(["any", "past"]).toContain(employer?.quantifier);
+    expect(companyIdsIn(spec!)).toEqual([]);
+    expect(recordedToolNames(testCase)).not.toContain("find_companies");
+  });
+
+  it("M4 (PRO-319): 'recently funded' on a Role that already has a pool asks only how recent", async () => {
+    const { command, spec } = await replayed(
+      "recently_funded_followup_asks_how_recent",
+    );
+    expect(spec).toBeNull();
+    const questions = command.questions ?? [];
+    expect(questions.length).toBeGreaterThanOrEqual(1);
+    expect(questions.length).toBeLessThanOrEqual(3);
+    for (const question of questions) {
+      expect(
+        question.options.some(
+          (option) => option.id === question.defaultOptionId,
+        ),
+      ).toBe(true);
+      expect(question.prompt).not.toMatch(/pool|title|which candidates/iu);
+    }
+    const recency = questions.find((question) =>
+      /recent|fund|rais/iu.test(question.prompt),
+    );
+    expect(recency).toBeDefined();
+    for (const number of [/\b3\b/u, /\b6\b/u, /\b12\b/u]) {
+      expect(recency!.options.some((option) => number.test(option.label))).toBe(
+        true,
+      );
+    }
+    const defaultOption = recency!.options.find(
+      (option) => option.id === recency!.defaultOptionId,
+    );
+    expect(defaultOption?.label).toMatch(/\b6\b/u);
+  });
+
+  it("M4 (PRO-319): no other recorded answer sets a round timeframe", () => {
+    for (const testCase of fixture.cases) {
+      if (
+        roundInTimeCaseIds.includes(testCase.id) ||
+        testCase.id === "recently_funded"
+      ) {
+        continue;
+      }
+      const spec = testCase.recordedOutput.spec as LooseSpec | null;
+      if (spec === null) continue;
+      expect(
+        roundDefinitions(spec),
+        `${testCase.id} must not set raisedWithinMonths`,
+      ).toEqual([]);
+    }
   });
 
   it("'ex-Ramp' is expressed as Ramp itself -- a grounded employer or a judgement criterion -- or asked about, never an ungrounded id", async () => {
@@ -2349,10 +2543,14 @@ describe("Sourcing chat evaluation fixtures", () => {
     );
   });
 
-  it("F11 (PRO-261): 'recently funded' is asked about, or states the recency it filters on", async () => {
-    const { command, spec } = await replayed("recently_funded");
+  it("M4 (PRO-319): 'recently funded' is asked about, or saved as a round-in-time definition, never a company list", async () => {
+    const { command, spec, testCase } = await replayed("recently_funded");
     expect(replyText(command)).toMatch(/fund|rais/iu);
+    expect(recordedToolNames(testCase)).not.toContain("find_companies");
     if (spec !== null) {
+      expect(spec.kind).toBe("checklist");
+      expect(companyIdsIn(spec)).toEqual([]);
+      expect(roundDefinitions(spec).length).toBeGreaterThanOrEqual(1);
       expect(replyText(command)).toMatch(/months|recent|20\d\d|year/iu);
     } else {
       expect(command.questions?.length ?? 0).toBeGreaterThanOrEqual(1);

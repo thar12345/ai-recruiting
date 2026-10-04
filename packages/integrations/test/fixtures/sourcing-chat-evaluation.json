@@ -10101,6 +10101,737 @@
           "exchange": 0
         }
       ]
+    },
+    {
+      "id": "sdr_nyc_raised_series_c_past_year",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
+      "roleTitle": "SDR",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": null,
+      "recentTurns": [],
+      "newMessage": "find me an sdr in NYC thar are working at companies that have raised serias C in the past year",
+      "recordedOutput": {
+        "assumptions": [
+          "NYC means New York City.",
+          "The past year means the last 12 months."
+        ],
+        "reply": "I set up SDRs in New York City who currently work at a company that raised a Series C round in the last 12 months. Round dates come from the company data and can lag an announcement by about a month, a round up to three months outside that time shows as a near miss, and an employer with no funding round on record reads as not known, so near misses may be many.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "companyIds": null,
+              "field": "current_title",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "origin": "chosen",
+              "radiusKm": null,
+              "values": ["Sales Development Representative", "SDR"]
+            },
+            {
+              "companyIds": null,
+              "field": "person_city",
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "origin": "chosen",
+              "radiusKm": null,
+              "values": ["New York"]
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "works-at-recent-series-c",
+              "label": "Works at a company that raised Series C in the last 12 months",
+              "rule": {
+                "kind": "employer_definition",
+                "quantifier": "current",
+                "definitionId": "raised-series-c-last-12-months",
+                "companyIds": null,
+                "values": null,
+                "scope": null,
+                "min": null,
+                "max": null,
+                "text": null,
+                "minMonths": null,
+                "value": null
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "chosen"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "raised-series-c-last-12-months",
+              "name": "Raised Series C in the last 12 months",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": false,
+                "notPublic": false,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 0,
+                "minHeadcountGrowthPctPerYear": 0,
+                "measured": "today",
+                "fundingStages": ["series_c"],
+                "minHeadcount": null,
+                "maxHeadcount": null,
+                "raisedWithinMonths": 12
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": [
+              "NYC means New York City.",
+              "The past year means the last 12 months."
+            ],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "hit_series_a_last_year",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
+      "roleTitle": "SDR",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative", "SDR"]
+          }
+        ],
+        "ranking": [],
+        "requirements": [],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        },
+        "sort": "stable"
+      },
+      "recentTurns": [
+        {
+          "memberMessage": "SDRs",
+          "agentReply": "I set up a checklist with a pool of sales development representatives."
+        }
+      ],
+      "newMessage": "they should be working at a company that hit series A in the last year",
+      "recordedOutput": {
+        "assumptions": ["The last year means the last 12 months."],
+        "reply": "I added currently working at a company that raised a Series A round in the last 12 months. Round dates come from the company data and can lag an announcement by about a month, a round up to three months outside that time shows as a near miss, and an employer with no funding round on record reads as not known, so near misses may be many.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "field": "current_title",
+              "origin": "chosen",
+              "values": ["Sales Development Representative", "SDR"],
+              "radiusKm": null,
+              "companyIds": null
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "works-at-recent-series-a",
+              "label": "Works at a company that raised Series A in the last 12 months",
+              "rule": {
+                "kind": "employer_definition",
+                "quantifier": "current",
+                "definitionId": "raised-series-a-last-12-months",
+                "companyIds": null,
+                "values": null,
+                "scope": null,
+                "min": null,
+                "max": null,
+                "text": null,
+                "minMonths": null,
+                "value": null
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "chosen"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "raised-series-a-last-12-months",
+              "name": "Raised Series A in the last 12 months",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": false,
+                "notPublic": false,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 0,
+                "minHeadcountGrowthPctPerYear": 0,
+                "measured": "today",
+                "fundingStages": ["series_a"],
+                "minHeadcount": null,
+                "maxHeadcount": null,
+                "raisedWithinMonths": 12
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": ["The last year means the last 12 months."],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "series_c_company_raised_last_two_years",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
+      "roleTitle": "SDR",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative", "SDR"]
+          }
+        ],
+        "ranking": [],
+        "requirements": [],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        },
+        "sort": "stable"
+      },
+      "recentTurns": [
+        {
+          "memberMessage": "SDRs",
+          "agentReply": "I set up a checklist with a pool of sales development representatives."
+        }
+      ],
+      "newMessage": "they should be working at a series C company that raised in the last 2 years",
+      "recordedOutput": {
+        "assumptions": [
+          "Read \"a Series C company that raised in the last 2 years\" as a Series C round in the last 24 months."
+        ],
+        "reply": "I added currently working at a company that raised a Series C round in the last 24 months, which is how I read a Series C company that raised in the last 2 years. Round dates come from the company data and can lag an announcement by about a month, a round up to three months outside that time shows as a near miss, and an employer with no funding round on record reads as not known, so near misses may be many.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "field": "current_title",
+              "origin": "chosen",
+              "values": ["Sales Development Representative", "SDR"],
+              "radiusKm": null,
+              "companyIds": null
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "works-at-series-c-raised-24-months",
+              "label": "Works at a company that raised Series C in the last 24 months",
+              "rule": {
+                "kind": "employer_definition",
+                "quantifier": "current",
+                "definitionId": "raised-series-c-last-24-months",
+                "companyIds": null,
+                "values": null,
+                "scope": null,
+                "min": null,
+                "max": null,
+                "text": null,
+                "minMonths": null,
+                "value": null
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "chosen"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "raised-series-c-last-24-months",
+              "name": "Raised Series C in the last 24 months",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": false,
+                "notPublic": false,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 0,
+                "minHeadcountGrowthPctPerYear": 0,
+                "measured": "today",
+                "fundingStages": ["series_c"],
+                "minHeadcount": null,
+                "maxHeadcount": null,
+                "raisedWithinMonths": 24
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": [
+              "Read \"a Series C company that raised in the last 2 years\" as a Series C round in the last 24 months."
+            ],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "went_public_last_18_months",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
+      "roleTitle": "SDR",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative", "SDR"]
+          }
+        ],
+        "ranking": [],
+        "requirements": [],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        },
+        "sort": "stable"
+      },
+      "recentTurns": [
+        {
+          "memberMessage": "SDRs",
+          "agentReply": "I set up a checklist with a pool of sales development representatives."
+        }
+      ],
+      "newMessage": "they should be working at a company that went public in the last 18 months",
+      "recordedOutput": {
+        "assumptions": [],
+        "reply": "I added currently working at a company that went public in the last 18 months. The date comes from the company data and can lag an announcement by about a month, a listing up to three months outside that time shows as a near miss, and an employer with no funding record reads as not known, so near misses may be many.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "field": "current_title",
+              "origin": "chosen",
+              "values": ["Sales Development Representative", "SDR"],
+              "radiusKm": null,
+              "companyIds": null
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "works-at-recent-ipo",
+              "label": "Works at a company that went public in the last 18 months",
+              "rule": {
+                "kind": "employer_definition",
+                "quantifier": "current",
+                "definitionId": "went-public-last-18-months",
+                "companyIds": null,
+                "values": null,
+                "scope": null,
+                "min": null,
+                "max": null,
+                "text": null,
+                "minMonths": null,
+                "value": null
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "chosen"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "went-public-last-18-months",
+              "name": "Went public in the last 18 months",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": false,
+                "notPublic": false,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 0,
+                "minHeadcountGrowthPctPerYear": 0,
+                "measured": "today",
+                "fundingStages": ["ipo"],
+                "minHeadcount": null,
+                "maxHeadcount": null,
+                "raisedWithinMonths": 18
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": [],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "raised_last_six_months_any_round",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
+      "roleTitle": "SDR",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative", "SDR"]
+          }
+        ],
+        "ranking": [],
+        "requirements": [],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        },
+        "sort": "stable"
+      },
+      "recentTurns": [
+        {
+          "memberMessage": "SDRs",
+          "agentReply": "I set up a checklist with a pool of sales development representatives."
+        }
+      ],
+      "newMessage": "they should be working at a company that raised in the last 6 months",
+      "recordedOutput": {
+        "assumptions": ["With no stage named, any equity round counts."],
+        "reply": "I added currently working at a company that raised any equity round in the last 6 months. Round dates come from the company data and can lag an announcement by about a month, a round up to three months outside that time shows as a near miss, and an employer with no funding round on record reads as not known, so near misses may be many.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "field": "current_title",
+              "origin": "chosen",
+              "values": ["Sales Development Representative", "SDR"],
+              "radiusKm": null,
+              "companyIds": null
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "works-at-recently-raised",
+              "label": "Works at a company that raised a round in the last 6 months",
+              "rule": {
+                "kind": "employer_definition",
+                "quantifier": "current",
+                "definitionId": "raised-last-6-months",
+                "companyIds": null,
+                "values": null,
+                "scope": null,
+                "min": null,
+                "max": null,
+                "text": null,
+                "minMonths": null,
+                "value": null
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "chosen"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "raised-last-6-months",
+              "name": "Raised a round in the last 6 months",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": false,
+                "notPublic": false,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 0,
+                "minHeadcountGrowthPctPerYear": 0,
+                "measured": "today",
+                "fundingStages": null,
+                "minHeadcount": null,
+                "maxHeadcount": null,
+                "raisedWithinMonths": 6
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": ["With no stage named, any equity round counts."],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "series_b_startup_no_timeframe",
+      "source": "live",
+      "expect": {
+        "kind": "checklist",
+        "tools": []
+      },
+      "roleTitle": "SDR",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative", "SDR"]
+          }
+        ],
+        "ranking": [],
+        "requirements": [],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        },
+        "sort": "stable"
+      },
+      "recentTurns": [
+        {
+          "memberMessage": "SDRs",
+          "agentReply": "I set up a checklist with a pool of sales development representatives."
+        }
+      ],
+      "newMessage": "they should have worked at a Series B startup",
+      "recordedOutput": {
+        "assumptions": [
+          "Series B means the company held that stage while the person worked there."
+        ],
+        "reply": "I added having worked at a Series B startup. Stage is read for the time the person worked there, and is not known where the company's rounds cannot be dated.",
+        "spec": {
+          "kind": "checklist",
+          "schemaVersion": 1,
+          "filters": [
+            {
+              "max": null,
+              "min": null,
+              "mode": "include",
+              "field": "current_title",
+              "origin": "chosen",
+              "values": ["Sales Development Representative", "SDR"],
+              "radiusKm": null,
+              "companyIds": null
+            }
+          ],
+          "ranking": [],
+          "requirements": [
+            {
+              "id": "worked-at-series-b",
+              "label": "Worked at a Series B startup",
+              "rule": {
+                "kind": "employer_definition",
+                "quantifier": "any",
+                "definitionId": "series-b-startup",
+                "companyIds": null,
+                "values": null,
+                "scope": null,
+                "min": null,
+                "max": null,
+                "text": null,
+                "minMonths": null,
+                "value": null
+              },
+              "allowance": {
+                "min": null,
+                "max": null
+              },
+              "origin": "chosen"
+            }
+          ],
+          "definitions": [
+            {
+              "id": "series-b-startup",
+              "name": "Series B startup",
+              "kind": "company_class",
+              "predicate": {
+                "notAcquired": false,
+                "notPublic": false,
+                "foundedAfter": null,
+                "minTotalRaisedUsd": 0,
+                "minHeadcountGrowthPctPerYear": 0,
+                "measured": "while_there",
+                "fundingStages": ["series_b"],
+                "minHeadcount": null,
+                "maxHeadcount": null,
+                "raisedWithinMonths": null
+              }
+            }
+          ],
+          "notes": {
+            "assumptions": [
+              "Series B means the company held that stage while the person worked there."
+            ],
+            "answers": []
+          },
+          "sort": "stable"
+        }
+      }
+    },
+    {
+      "id": "recently_funded_followup_asks_how_recent",
+      "source": "live",
+      "expect": {
+        "kind": "questions",
+        "tools": []
+      },
+      "roleTitle": "SDR",
+      "companyName": "Warp",
+      "roleBrainItems": [],
+      "companyBrainItems": [],
+      "currentSpec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative", "SDR"]
+          }
+        ],
+        "ranking": [],
+        "requirements": [],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        },
+        "sort": "stable"
+      },
+      "recentTurns": [
+        {
+          "memberMessage": "SDRs",
+          "agentReply": "I set up a checklist with a pool of sales development representatives."
+        }
+      ],
+      "newMessage": "they should be at recently funded startups",
+      "recordedOutput": {
+        "assumptions": [],
+        "questions": [
+          {
+            "id": "funding-recency",
+            "prompt": "How recently should the company have raised funding?",
+            "options": [
+              {
+                "id": "within-3-months",
+                "label": "Within 3 months"
+              },
+              {
+                "id": "within-6-months",
+                "label": "Within 6 months"
+              },
+              {
+                "id": "within-12-months",
+                "label": "Within 12 months"
+              }
+            ],
+            "defaultOptionId": "within-6-months"
+          }
+        ],
+        "reply": "How recently should the company have raised? I'll leave the checklist unchanged until you choose.",
+        "spec": null
+      }
     }
   ],
   "recording": {

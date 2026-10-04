@@ -550,7 +550,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     tier: 1,
     band: "match" as const,
     checklistEvidence: {
-      schemaVersion: 4 as const,
+      schemaVersion: 5 as const,
       closeness: 1,
       judgement: { state: "none" as const },
       requirements: [
@@ -565,6 +565,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             growthPctPerYear: null,
             ageBasis: null,
             companyHeadcount: null,
+            companyRoundOn: null,
             companyStage: null,
             estimatedAge: null,
             graduationYear: null,
@@ -588,6 +589,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             growthPctPerYear: null,
             ageBasis: null,
             companyHeadcount: null,
+            companyRoundOn: null,
             companyStage: null,
             estimatedAge: null,
             graduationYear: null,
@@ -658,6 +660,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     const emptyDetail = {
       ageBasis: null,
       companyHeadcount: null,
+      companyRoundOn: null,
       companyStage: null,
       definitionId: null,
       employer: null,
@@ -848,6 +851,157 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
       ).toBeInTheDocument();
       expect(document.querySelectorAll("li > p.type-caption")).toHaveLength(0);
     });
+
+    describe("funding round figures (PRO-318)", () => {
+      it.each<
+        [
+          string,
+          Record<string, unknown>,
+          "fail" | "near" | "pass",
+          string,
+          string,
+        ]
+      >([
+        [
+          "a wanted round in the window",
+          { companyRoundOn: "2026-03-15", companyStage: "series_c" },
+          "pass",
+          "Attribute · Met",
+          "Raised Series C · Mar 2026",
+        ],
+        [
+          "a wanted round in the grace band",
+          { companyRoundOn: "2025-07-20", companyStage: "series_c" },
+          "near",
+          "Attribute · Near",
+          "Raised Series C · Jul 2025",
+        ],
+        [
+          "an untyped or post-IPO equity round",
+          { companyRoundOn: "2026-03-15" },
+          "pass",
+          "Attribute · Met",
+          "Raised Mar 2026",
+        ],
+        [
+          "an IPO in the window",
+          { companyRoundOn: "2026-03-15", companyStage: "ipo" },
+          "pass",
+          "Attribute · Met",
+          "Went public · Mar 2026",
+        ],
+        [
+          "a newest round that is too old",
+          { companyRoundOn: "2023-06-30", companyStage: "series_b" },
+          "fail",
+          "Attribute · Not met",
+          "Last raised Series B · Jun 2023",
+        ],
+        [
+          "a newest round inside the window but below the wanted stage",
+          { companyRoundOn: "2026-03-15", companyStage: "series_b" },
+          "fail",
+          "Attribute · Not met",
+          "Last raised Series B · Mar 2026",
+        ],
+        [
+          "a newest round with no stage",
+          { companyRoundOn: "2023-06-01" },
+          "fail",
+          "Attribute · Not met",
+          "Last raised Jun 2023",
+        ],
+        [
+          "a newest round at the Growth stage",
+          { companyRoundOn: "2025-06-15", companyStage: "growth" },
+          "fail",
+          "Attribute · Not met",
+          "Last raised Growth · Jun 2025",
+        ],
+        [
+          "an old IPO as the newest round",
+          { companyRoundOn: "2015-05-01", companyStage: "ipo" },
+          "fail",
+          "Attribute · Not met",
+          "Went public · May 2015",
+        ],
+        [
+          "a round dated after today",
+          { companyRoundOn: "2099-01-20", companyStage: "series_c" },
+          "pass",
+          "Attribute · Met",
+          "Raised Series C · Jan 2099",
+        ],
+        [
+          "the first day of a month, in UTC",
+          { companyRoundOn: "2026-03-01", companyStage: "series_c" },
+          "pass",
+          "Attribute · Met",
+          "Raised Series C · Mar 2026",
+        ],
+        [
+          "the last day of a month, in UTC",
+          { companyRoundOn: "2025-12-31", companyStage: "series_c" },
+          "pass",
+          "Attribute · Met",
+          "Raised Series C · Dec 2025",
+        ],
+      ])("shows %s", (_name, detail, status, badge, caption) => {
+        renderChip(detail, status);
+        expect(screen.getByText(badge)).toBeInTheDocument();
+        expect(screen.getByText(caption)).toBeInTheDocument();
+      });
+
+      it("keeps today's text when another operand failed and no round is written", () => {
+        renderChip({ companyHeadcount: 120, stageMeasured: "today" }, "fail");
+        expect(screen.getByText("Attribute · Not met")).toBeInTheDocument();
+        expect(screen.getByText("120 people today")).toBeInTheDocument();
+        expect(screen.queryByText(/raised/iu)).toBeNull();
+      });
+
+      it("shows no round for an unverified requirement with no funding record", () => {
+        renderChip({}, "unverified");
+        expect(screen.getByText("Attribute · Not known")).toBeInTheDocument();
+        expect(screen.queryByText(/raised/iu)).toBeNull();
+        expect(document.querySelectorAll("li > p.type-caption")).toHaveLength(
+          0,
+        );
+      });
+
+      it("does not print a round's stage as a held stage", () => {
+        renderChip({ companyRoundOn: "2026-03-15", companyStage: "series_c" });
+        expect(
+          screen.getByText("Raised Series C · Mar 2026"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Series C", { exact: true })).toBeNull();
+        expect(screen.queryByText(/while there|today/u)).toBeNull();
+      });
+
+      it("keeps growth in the badge beside a round caption", () => {
+        renderChip({
+          companyRoundOn: "2026-03-15",
+          companyStage: "series_c",
+          growthMeasured: "while_there",
+          growthPctPerYear: 30,
+        });
+        expect(
+          screen.getByText("Attribute · Met · +30%/yr while there"),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByText("Raised Series C · Mar 2026"),
+        ).toBeInTheDocument();
+      });
+
+      it("drops the caption and the stage for a value that is not a calendar day", () => {
+        renderChip({ companyRoundOn: "2026-3-5", companyStage: "series_c" });
+        expect(screen.getByText("Attribute · Met")).toBeInTheDocument();
+        expect(screen.queryByText(/Series C/u)).toBeNull();
+        expect(screen.queryByText(/Invalid/u)).toBeNull();
+        expect(document.querySelectorAll("li > p.type-caption")).toHaveLength(
+          0,
+        );
+      });
+    });
   });
 
   it("navigates to the near_miss band and clears any stale tier on tab click", () => {
@@ -871,7 +1025,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
       } | null,
       status: "near" | "pass" | "pending_judgement" | "unverified",
     ) => ({
-      schemaVersion: 4 as const,
+      schemaVersion: 5 as const,
       closeness: 1,
       judgement: { state },
       requirements: [
@@ -886,6 +1040,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             growthPctPerYear: null,
             ageBasis: null,
             companyHeadcount: null,
+            companyRoundOn: null,
             companyStage: null,
             estimatedAge: null,
             graduationYear: null,

@@ -1150,7 +1150,13 @@ function describeChecklistDefinition(
       `raised >= $${String(Math.round(predicate.minTotalRaisedUsd / 1_000_000))}M`,
     );
   }
-  if (predicate.fundingStages !== null) {
+  if (predicate.raisedWithinMonths !== null) {
+    parts.push(
+      predicate.fundingStages === null
+        ? `raised an equity round in the last ${String(predicate.raisedWithinMonths)} months`
+        : `raised a round at (${predicate.fundingStages.join(", ")}) in the last ${String(predicate.raisedWithinMonths)} months`,
+    );
+  } else if (predicate.fundingStages !== null) {
     parts.push(`funding stage in (${predicate.fundingStages.join(", ")})`);
   }
   if (predicate.minHeadcount !== null) {
@@ -1388,9 +1394,9 @@ export async function removeSourcingStrategyFilter(
 }
 
 /** The whole predicate the definition edit form posts. Every field is
- * required, so an edit states the stage and headcount range explicitly:
- * `null` clears one, and a field the form omits is a type error rather than a
- * silent keep. */
+ * required, so an edit states the stage, the headcount range and the
+ * raised-within window explicitly: `null` clears one, and a field the form
+ * omits is a type error rather than a silent keep. */
 export type SourcingChecklistDefinitionEditablePredicate =
   SourcingChecklistDefinition["predicate"];
 

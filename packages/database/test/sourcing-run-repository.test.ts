@@ -553,6 +553,7 @@ describe("loadSourcingRunResultsPage", () => {
     stageMeasured: null,
     years: null,
   });
+  const v5NullDetail = Object.freeze({ companyRoundOn: null });
 
   // S1 (PRO-300): the 10-arg checklist band filter.
   const checklistEvidence = Object.freeze({
@@ -579,21 +580,23 @@ describe("loadSourcingRunResultsPage", () => {
     displayedScore: 60,
     matchScore: 80,
   });
-  // A stored v1 row is upgraded to the current v4 evidence shape on read:
-  // each requirement's evidence gains the S3 (PRO-302) company-facts fields
-  // and the PRO-308 age/graduation/gender/stage fields as explicit nulls, and
+  // A stored v1 row is upgraded to the current v5 evidence shape on read:
+  // each requirement's evidence gains the S3 (PRO-302) company-facts fields,
+  // the PRO-308 age/graduation/gender/stage fields and the PRO-316 round date
+  // as explicit nulls, and
   // the S6 (PRO-305) judgement fields default to "none"/null rather than
   // failing to parse.
   const expectedChecklistEvidence = Object.freeze({
     ...checklistEvidence,
     judgement: { state: "none" },
-    schemaVersion: 4,
+    schemaVersion: 5,
     requirements: checklistEvidence.requirements.map((requirement) =>
       Object.freeze({
         ...requirement,
         evidence: Object.freeze({
           ...requirement.evidence,
           ...v4NullDetail,
+          ...v5NullDetail,
           definitionId: null,
           growthMeasured: null,
           growthPctPerYear: null,
@@ -639,7 +642,7 @@ describe("loadSourcingRunResultsPage", () => {
     expect(execute.mock.calls[0]).toContain("near_miss");
   });
 
-  describe("checklist evidence upgrade to v4 (PRO-308)", () => {
+  describe("checklist evidence upgrade to v5 (PRO-308, PRO-316)", () => {
     const v3Detail = {
       definitionId: "hg",
       employer: "Acme",
@@ -683,9 +686,12 @@ describe("loadSourcingRunResultsPage", () => {
       const evidence = await loadEvidence(stored(2, v3Detail));
       expect(evidence).toMatchObject({
         judgement: { state: "none" },
-        schemaVersion: 4,
+        schemaVersion: 5,
         requirements: [
-          { evidence: { ...v4NullDetail, ...v3Detail }, judgement: null },
+          {
+            evidence: { ...v4NullDetail, ...v5NullDetail, ...v3Detail },
+            judgement: null,
+          },
         ],
       });
     });
@@ -695,23 +701,48 @@ describe("loadSourcingRunResultsPage", () => {
       const evidence = await loadEvidence(stored(3, v3Detail, { judgement }));
       expect(evidence).toMatchObject({
         judgement: { state: "complete" },
-        schemaVersion: 4,
+        schemaVersion: 5,
         requirements: [
-          { evidence: { ...v4NullDetail, ...v3Detail }, judgement },
+          {
+            evidence: { ...v4NullDetail, ...v5NullDetail, ...v3Detail },
+            judgement,
+          },
         ],
       });
     });
 
-    it("passes a v4 row through unchanged", async () => {
+    it("upgrades a v4 row, keeping its values", async () => {
       const detail = { ...v4NullDetail, ...v3Detail, estimatedAge: 31 };
       const sample = stored(4, detail, { judgement: null });
+      expect(await loadEvidence(sample)).toEqual({
+        ...sample.checklistEvidence,
+        requirements: [
+          {
+            ...sample.checklistEvidence.requirements[0],
+            evidence: { ...detail, ...v5NullDetail },
+          },
+        ],
+        schemaVersion: 5,
+      });
+    });
+
+    it("passes a v5 row through unchanged", async () => {
+      const detail = {
+        ...v4NullDetail,
+        ...v3Detail,
+        companyRoundOn: "2026-03-15",
+        estimatedAge: 31,
+      };
+      const sample = stored(5, detail, { judgement: null });
       expect(await loadEvidence(sample)).toEqual(sample.checklistEvidence);
     });
 
-    it("refuses a v5 row", async () => {
+    it("refuses a v6 row", async () => {
       const { port } = repository(
         envelope({
-          rowsJson: [stored(5, { ...v4NullDetail, ...v3Detail })],
+          rowsJson: [
+            stored(6, { ...v4NullDetail, ...v5NullDetail, ...v3Detail }),
+          ],
           runJson: checklistRun,
         }),
       );

@@ -1481,8 +1481,8 @@ count rather than stopping after one bounded pull (S2, PRO-301). A new
 settles one provider page per Inngest step through
 `private.claim_sourcing_run_page` / `mark_sourcing_run_page_dispatched` /
 `settle_sourcing_run_page`, stopping on the CPL's chosen match target
-(25/50/100/200), pool exhaustion, a ten-page cap, or a milli-credit cap
-(default 30,000); a legacy version keeps its single bounded request and
+(25/50/100/200), pool exhaustion, a twenty-page cap, or a milli-credit cap
+(default 100,000); a legacy version keeps its single bounded request and
 `execute-sourcing-run-v1` exactly as F6 built it. The Sourcing tab's Run card
 shows a "Matches to find" selector for a checklist version and reports scan
 progress, stop reason, band counts and credit spend; the Checklist card names
@@ -1519,7 +1519,7 @@ Sourcing tab UI (S4b) over it is too: a radio-group question bundle inside the
 chat's `AgentBubble`, an estimate line in chat and re-projected on the Run
 card, origin badges and a "Safe narrowing" badge with computed month text on
 checklist pool chips, and a credit-cap confirmation dialog Run opens before a
-re-projection that would exceed the fixed 30-credit cap. See `AGENTS.md`'s own
+re-projection that would exceed the fixed 100-credit cap. See `AGENTS.md`'s own
 Sourcing section for the full detail.
 
 A completed checklist scan can now be continued for more matches or
@@ -1564,7 +1564,8 @@ with no Candidacy, the run completes to `evaluating`, and the existing
 by v13 with the same template and an OpenAI-acceptable schema, then by v14, which
 adds one sentence and a non-empty-pool schema, then by v15, which keeps v14's
 template and admits the PRO-308 contracts, then by v16 (PRO-314), which teaches
-them -- all `gpt-6-sol`
+them, then by v17 (PRO-316), which keeps v16's template and adds the
+`raisedWithinMonths` definition key, then by v18 (PRO-319), which teaches it -- all `gpt-6-sol`
 at `medium` effort) resolves each verdict in code into the normal
 Match/Near-miss/Hidden bands. Only a final Match or Near-miss opens a
 Candidacy; a person the judge hides never has one; a person the judge could
@@ -1613,9 +1614,38 @@ company's funding stage or size while the person worked there. "Young" with no
 number is asked about, with under 30 as the default. Replies say that age is
 estimated, that gender is inferred from first names, and that only an age
 ceiling narrows the search pool. The evaluation fixture was re-recorded live on
-v16 (2026-10-03); it now holds forty-four live cases,
+v16 (2026-10-03); it then held forty-four live cases,
 and the recorder accepts `--cases` with `--out` to run named cases to a scratch
 file.
+
+A checklist run and a Find N more continuation now stop at 100 credits or
+twenty pages (2,000 people), whichever comes first (PRO-315, migration
+`20261005000000`); the caps were 30 credits and ten pages. The Run card's
+over-cap confirmation opens only for a projection above 100 credits. With the
+larger cap a run's first page can afford the 2-credit company history fetch
+for about twenty companies. The local canary keeps its own 30-credit scan
+cap.
+
+A company definition can now store "raised a round within the last N
+months" (`raisedWithinMonths`, PRO-316), and checklist evidence is schema v5
+with a `companyRoundOn` date. It is checked in code per employer from the
+cached company facts (PRO-317): a wanted round inside the window passes, one up
+to three months outside is a near miss, and an employer with no funding record
+is "not known". Prompt v18 teaches the chat agent to draft it (PRO-319). See `AGENTS.md`.
+
+The Checklist card states a definition's "raised within the last N months"
+condition, the definition form edits it (1 to 120 months, empty for none), and
+the results table's Why chips show the round and its date, for example "Raised
+Series C · Mar 2026" (PRO-318).
+
+The chat agent drafts "raised a round in the last N months" from plain requests (PRO-319,
+prompt v18): a named stage, any equity round when none is named, or an IPO, applied to the
+current employer for "works at". "Recently funded" with no number is asked about (3, 6 or 12
+months, default 6). Replies say that round dates come from the company data and can lag by
+about a month, that a round up to three months outside the window is a near miss, and that an
+employer with no funding round on record reads "not known". The evaluation fixture holds
+fifty-one live cases; the seven new ones passed a live run on v18 (2026-10-04), and the full v18
+recording has not completed, so the fixture still carries the v16 recording. See `AGENTS.md`.
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups

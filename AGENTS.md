@@ -1999,7 +1999,7 @@ cursor exactly as `apps/workflows/src/lib/sourcing-run-search.ts` does; before
 S7 every page after the first would have re-fetched page one.
 
 `pnpm local:ai:sourcing-chat:record` can now re-record the evaluation fixture
-from live turns (S7): `preview` lists the forty-four cases it would record and
+from live turns (S7): `preview` lists the fifty-one cases it would record and
 the five it keeps verbatim (the adversarial refusal cases and the
 pipe-named-company case, marked `source: "adversarial_hand_authored"`), and a
 live run needs the exact commit, refuses a dirty tree, captures each real tool
@@ -2009,7 +2009,7 @@ writes the fixture only when every case completed. The fixture's
 `recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
 `gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
 provenance (model, effort, prompt version, template hash, commit; re-recorded on prompt
-v16 for PRO-314, below). The
+v16 for PRO-314; the v18 recording for PRO-319 has not completed, below). The
 evaluation test replays every case through the real adapter and
 `runSourcingChatTurn` with the recording's own model, effort and date, and
 asserts each live case against what its request exists to prove -- a saved spec
@@ -2149,7 +2149,7 @@ count instead of stopping after one bounded pull (S2, PRO-301). A checklist
 strategy version's `request_sourcing_run` (an 11-arg overload; the 9-arg
 signature stays a rolling-compatibility wrapper) requires a CPL-chosen
 `requestedMatchCount` (25/50/100/200, default 50) and a `creditCapMilli`
-(default 30,000, ~30 credits) together and always writes an
+(default 100,000, ~100 credits; 30,000 before PRO-315) together and always writes an
 `execute-sourcing-scan-v1` job and a `sourcing-scan.requested.v1` outbox row;
 a legacy version's request keeps writing `execute-sourcing-run-v1` and
 `sourcing-run.requested.v1` exactly as F6 built them, and `runSourcingRun`,
@@ -2157,13 +2157,13 @@ a legacy version's request keeps writing `execute-sourcing-run-v1` and
 5-arg `complete_sourcing_run` are untouched. `execute-sourcing-scan-v1` is a
 new, separately registered `retries: 3` worker with one Inngest step per
 provider page (`runSourcingScanPage`, `packages/application/src/sourcing-run-scan.ts`),
-because ten pages at up to 30 seconds each cannot fit one invocation under
+because twenty pages at up to 30 seconds each cannot fit one invocation under
 this deployable's runtime ceiling. `private.claim_sourcing_run_page` claims,
 resumes or stops the next page: a still-`claimed` page from a crashed step is
 re-fenced and reissued, a `dispatched` one is settled ambiguous and the whole
 run failed, and a fresh page checks, in order, `target_reached`
 (`match_count >= requested_match_count`), `pool_exhausted` (the previous
-page's `cursor_state` or a short `returned_count`), `page_cap` (ten pages,
+page's `cursor_state` or a short `returned_count`), `page_cap` (twenty pages,
 the backstop when the provider's `x-credits-used` is missing), and
 `credit_cap` (a conservative milli-credit estimate that prices an unknown
 page at `page_size × 30` so a missing header never loosens the cap) before
@@ -2342,7 +2342,7 @@ and counting every such requirement as `pass` would leave the row above Hidden;
 with an `employer_growth` ranking, rows not Hidden without facts also get
 snapshots. History is planned from the deciding rows alone, and may use only
 what is left after reserving the people-search price (`pageSize x 30`
-milli-credits) of every further page up to the ten-page cap
+milli-credits) of every further page up to the twenty-page cap
 (`companyHistoryReserveMilli`, passed as `historyReserveMilli`); snapshots keep
 the page's whole budget, and unfetched history falls back to today's snapshot
 growth, labelled `today`. `estimate_checklist` prices only the same rows. No
@@ -2471,7 +2471,7 @@ badges and the safe-narrowing text are the same `SourcingSearchChip`/
 `SourcingChipView` fields `sourcing-search-compiler.ts` and
 `sourcing-view-model.ts` widened for this slice. Run itself re-projects the
 selected count from `view.latestEstimate` before submitting: when that
-projection would exceed the run's fixed 30-credit cap, it opens a shadcn
+projection would exceed the run's fixed 100-credit cap, it opens a shadcn
 `Dialog` confirmation instead of submitting, and only the confirmed form posts
 the new `acknowledgeCreditCap` field `runSourcingSearchAction` requires
 whenever its own server-side re-projection agrees the cap would be exceeded --
@@ -2891,9 +2891,9 @@ refinement of D3). `stageMeasured` labels whichever of the stage and size figure
 a figure with a different provenance is left null. `minMonths` is the whole-company stint length
 with a fixed three-month tolerance, and a growth floor of 0 no longer requires a growth figure. A
 while-there stage or size the snapshot cannot decide also plans the 2-credit history fetch, inside
-the same page budget, history reserve, 25-per-page and 100-per-run limits; with the default
-30-credit cap that reserve leaves no history budget on a full page, so most while-there readings
-come from the snapshot or an earlier cache. Snapshots cached before this change are aged once so
+the same page budget, history reserve, 25-per-page and 100-per-run limits; with the 30-credit cap
+of the time that reserve left no history budget on a full page, so most while-there readings came
+from the snapshot or an earlier cache; the 100-credit cap (PRO-315, below) leaves about 40 credits. Snapshots cached before this change are aged once so
 the next scan re-fetches them. `estimate_checklist` still fetches no history and the rescore still
 reads the cache only. Nothing here calls the AI judge, and no hosted run or live provider call has
 exercised it.
@@ -2915,7 +2915,7 @@ an age ceiling narrows the pool ("at most N years of experience, or none recorde
 age is an estimate that can be off by two to four years, that gender is inferred from first
 names and not known for some people, and that stage and size are read while the person
 worked there, with today's headcount or "not known" where they cannot be. The evaluation
-fixture holds forty-nine cases, forty-four of them recorded live on v16 (2026-10-03, commit
+fixture then held forty-nine cases, forty-four of them recorded live on v16 (2026-10-03, commit
 `f9c6f2747`); all thirty-three carried-over cases and all eleven new ones pass their
 `expect`, against thirty-three of thirty-four on v14. A first recording the same day passed
 forty-two of forty-four: one carried-over case drafted a checklist where it had asked a
@@ -2932,6 +2932,152 @@ scanned 300 of 872 for 29 matches and 47 near misses at 9 credits, with an age e
 of 76 kept people. Most company snapshots in those scans carried no last-round type, which is
 why the stage requirement was rarely decided. No hosted environment has run v16. Rollback
 is a forward migration (Operations runbook).
+
+A checklist run and a Find N more continuation now stop at 100 credits or
+twenty pages (2,000 scanned people), whichever comes first (M0, PRO-315;
+migration `20261005000000`). `sourcingRunDefaultCreditCapMilli` is 100,000 and
+`sourcingScanPageCap` is 20; `private.claim_sourcing_run_page` answers
+`page_cap` at ordinal 21 (`create or replace` on the unchanged signature, so
+its grants are untouched), and the head and all three floors move to
+`20261005000000`. The cap is still fixed, not chosen by the Member: the
+over-cap dialog opens only when the Run card's re-projection is above 100
+credits, which at twenty pages needs an estimate with more than 2 credits of
+company-facts spend a page. One accepted side effect: on page 1 the history
+reserve is nineteen further pages at 3 credits (57 credits), which leaves
+about 40 credits of a full cap for the 2-credit headcount and funding history
+fetch, so a `while_there` definition now buys history for up to about twenty
+companies where the 30-credit cap bought none. That surplus is spent once:
+later pages' snapshots come out of the people-search reserve, so such a run
+can stop on `credit_cap` before page 20. The 25-per-page and 100-per-run
+history limits are unchanged. A run requested before this change keeps the
+cap stored on its row. The local canary keeps its own 30-credit scan cap,
+bounds and recorded evidence; its in-memory claim stand-in follows the
+twenty-page stop. ADR 0010 names the backstop as ten pages, its value when
+the decision was accepted. No hosted run has exercised the new caps.
+
+The contract for "raised a round within the last N months" exists; it is evaluated by M2 and edited from the Sourcing tab by M3 (both
+below) (M1, PRO-316; migrations `20261005010000` and `20261005020000`). A `company_class` definition's predicate gains
+`raisedWithinMonths` (1 to 120, nullable, default null, so stored specs still
+parse); null places no condition, a value with `fundingStages` means a round
+at one of those stages, a value without means any equity round, and
+`fundingStages: ["ipo"]` reads the IPO date. Prompt v17 retires v16 through
+the same retire-then-activate shape with v16's template byte for byte and a
+schema that adds the key, on `gpt-6-sol` at `medium` effort and
+`schema_version` 5; the head and all three floors move to `20261005020000`
+and the staging bridge's target follows. Stored checklist evidence moves to
+schema v5, one more nullable per-requirement key, `companyRoundOn` (an ISO
+day), written as null; migration `20261005010000` admits it beside v1 to v4,
+which the database repositories upgrade on read. Prompt v18 (M4, below) teaches
+the field. The first completed chat turn on a Role whose stored definition
+lacks the key appends one version. The evaluation fixture stays as recorded on
+v16 and still replays.
+
+A definition that sets `raisedWithinMonths` is evaluated now (M2, PRO-317; no
+migration). The window is calendar time before the run's as-of date (the
+lineage's pool date on a continuation or rescore), not the stint's dates; the
+requirement's quantifier picks the employers. The round list is the cached
+rounds, the snapshot's dated last round and the IPO date. A wanted round dated
+inside the window passes; one up to three months before it is a Near-miss,
+closeness scaled from 1 to 0.5 across the band. With `fundingStages` null any
+equity round counts, untyped tokens included; debt, grants, secondaries,
+convertible notes and post-IPO debt or secondary rounds do not, and a post-IPO
+round is never the IPO. The requirement fails when the newest round on record
+is older than the band, is a known stage below every wanted one, when the
+company went public before the band, or when cached history that reaches the
+snapshot's last round shows no wanted and no untyped round; each fail rests on
+the snapshot's own last round or the IPO date. Otherwise it is "Not known": no
+funding record at all (which plans no history fetch), a newest round later than
+the wanted stages, neutral or untyped, or a last round with a type and no date.
+For those last cases the 2-credit round history is planned, for `today` and
+`while_there` definitions alike, inside the unchanged page budget, history
+reserve and 25-per-page and 100-per-run limits; an IPO-only milestone is read
+from the IPO date and plans none. The stage condition ignores `measured` when
+the field is set; headcount and growth still follow it. Evidence carries the
+deciding round's stage (null when untyped) and date in `companyStage` and
+`companyRoundOn` with `stageMeasured` null, the newest round on a fail, and
+never a round beside a headcount figure. Limits: a snapshot can be 30 days old,
+so a round announced since is unseen; cached round history is permanent, so a
+company whose cache predates its last round stays "Not known";
+`estimate_checklist` and the rescore read the cache only. The stored audit text
+names the condition.
+
+The Sourcing tab shows and edits the funding-milestone condition (M3,
+PRO-318; no migration, prompt version or provider call). A definition whose
+predicate sets `raisedWithinMonths` reads on the Checklist card as "raised
+Series C in the last 12 months", "raised a round in the last 12 months" with no
+stage, or "went public in the last 18 months" for IPO alone, followed by one
+line saying the condition is read from round dates whatever "measured" says,
+that with no stage named any equity round counts but not debt, grants or
+secondary sales, that a round up to three months earlier is a near miss and that
+a company with no funding record reads Not known; headcount and growth still
+follow `measured`. The definition edit form has a "Raised within (months)"
+field, 1 to 120 and empty for no condition, posted through the same strict
+`saveSourcingChecklistTuningAction`, whose schema and key set gain
+`raisedWithinMonths`; the action builds the predicate from the posted strings
+and refuses 0, 121 and a non-integer, and
+`SourcingChecklistDefinitionEditablePredicate` is the whole predicate again, so
+an edit states the window and `null` clears it. An edit appends a `human_edit`
+version and requests the zero-cost rescore like any tuning edit. In the results
+table the Why chip keeps its status as a word and shows the round under it from
+checklist evidence v5 alone: "Raised Series C · Mar 2026", "Raised Mar 2026" for
+a round with no stage (untyped or post-IPO equity), "Went public · Mar 2026",
+and "Last raised Series B · Jun 2023" on a failing requirement, where the
+evidence is the newest round on record; the month and year are
+`companyRoundOn`'s in UTC, printed as given and never compared with the clock. A
+round's stage is never labelled "while there" or "today", and a round never
+appears beside a headcount figure. A failing requirement hides the row, so the
+"Last raised" text is not reachable in the results table today; inside a `not`
+group the status is inverted and the evidence is not, which the chip cannot
+see, and a round with no stage can be debt, a grant or a secondary sale because
+evidence carries no round kind. The Checklist card body is now one scroll
+region below its header, so an open definition edit form and the Preferences
+section are reachable by mouse on desktop instead of being clipped. The browser
+proof runs the real evaluator over fixture company facts and profile schema v4
+rows (v3 leaves employment completeness unknown, which reads a near or failing
+stint as Not known).
+
+The chat agent drafts the funding-milestone condition now (M4, PRO-319; migration
+`20261005030000`). Prompt v18 retires v17 through the same retire-then-activate shape, on
+`gpt-6-sol` at `medium` effort with v17's schema byte for byte and `schema_version` 5; the
+head and all three floors move to `20261005030000` and the staging bridge's target follows.
+Its template differs from v17's (which is v16's) in four paragraphs, which the schema-drift
+test pins. The definitions paragraph names `raisedWithinMonths` and teaches a round raised
+in a stated time: "raised", "hit" or "closed Series C in the past year" is
+`fundingStages: ["series_c"]` with `raisedWithinMonths` 12, a year counted as twelve months;
+no stage named is any equity round; "went public in the last 18 months" is `["ipo"]`; "a
+Series C company that raised in the last 2 years" is read as a Series C round in the last 24
+months and stated as an assumption; every other bar is set to no condition and `measured` to
+`today`. A stage with no time given keeps the while-there reading and leaves the field null,
+as every other definition does. The routing list gains a bullet for it: quantifier `current`
+for "works at", never `find_companies`, `web_search` or a pool filter, and how to tell a
+person's time at a company (`minMonths`) from the time of a round. "Recently funded" with no
+number is one bundled question (within 3, 6 or 12 months, default 6) and is no longer an
+example of what `find_companies` is for. The reply rule adds that round dates come from the
+company data and can lag an announcement by about a month, that a round up to three months
+outside the window is a near miss, and that an employer with no funding round on record
+reads not known, so near misses may be many. The evaluation fixture holds fifty-six cases.
+Its forty-four carried-over live cases are still the v16 recording, and the seven new live
+cases carry hand-authored answers that the evaluation test lists as awaiting their first
+recording: the v18 recording has not completed. On 2026-10-04 (commit `85a5bd7c9`) a
+seven-case run of the new cases on v18 passed seven of seven (US$0.58, 40.3 credits), each
+drafting case with its estimate. The full recording then stopped at its thirty-third turn on a
+provider failure and wrote no fixture (US$3.53, 111.8 credits): thirty-two of the thirty-three
+carried-over cases it reached passed their `expect`. The thirty-third,
+`sf_startup_answered_with_estimate`, failed in that run and, re-run alone, saved a valid
+checklist without calling `estimate_checklist`, which its `expect` requires; whether that is
+variance or an effect of v18 is not settled, and eleven carried-over cases were not reached. A
+named-case recorder run on the prompt row's own model now keeps the captured answers in its
+scratch file. `apps/web/e2e/sourcing-attributes.live.spec.ts` gained a Role D that sends "find
+me an sdr in NYC thar are working at companies that have raised serias C in the past year"
+through the real chat and scan workers; on 2026-10-04 the card read "raised Series C in the
+last 12 months" and the scan covered 600 of 933 people for 6 matches and 328 near misses
+before the 100-credit cap (18 credits of people search and 82 of company facts), with the
+milestone decided for 7 of 334 kept people and every match carrying a Series C round dated
+inside the window. The fallback Role E (the same request with no city) was also run: 600 of
+73,979 scanned, 8 matches, 311 near misses, 100 credits. Company snapshots are fetched for
+every employer in a kept person's history even when the requirement reads only the current
+employer, which is where most of each scan's credits went. No hosted environment has run v18.
+Rollback is a forward migration (Operations runbook).
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

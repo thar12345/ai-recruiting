@@ -88,7 +88,12 @@ describe("estimate_checklist tool contract (S4, PRO-304)", () => {
       ]),
     );
     expect(defs.checklistDefinition.properties.predicate.required).toEqual(
-      expect.arrayContaining(["fundingStages", "minHeadcount", "maxHeadcount"]),
+      expect.arrayContaining([
+        "fundingStages",
+        "minHeadcount",
+        "maxHeadcount",
+        "raisedWithinMonths",
+      ]),
     );
   });
 });

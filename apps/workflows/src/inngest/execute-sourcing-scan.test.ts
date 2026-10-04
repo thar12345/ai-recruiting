@@ -236,6 +236,46 @@ describe("execute-sourcing-scan-v1", () => {
     expect(serialized).not.toContain("Acme");
   });
 
+  it("scans past ten pages and stops on the twenty-first claim", async () => {
+    vi.mocked(db.claimSourcingScanPage).mockImplementation(
+      async (_jobId: string, pageOrdinal: number) =>
+        pageOrdinal <= 20
+          ? {
+              claimToken: ids.claim,
+              companyId: ids.company,
+              cursorIn: pageOrdinal === 1 ? null : `cursor-${pageOrdinal}`,
+              jobId: ids.job,
+              outcome: "page" as const,
+              pageId: ids.page1,
+              pageOrdinal,
+              pageSize: 100,
+              poolAsOfDate: null,
+              remainingCreditMilli: 100_000,
+              roleId: ids.role,
+              runId: ids.run,
+              specJson: spec,
+            }
+          : {
+              claimToken: ids.claim2,
+              jobId: ids.job,
+              outcome: "stop" as const,
+              runId: ids.run,
+              stopReason: "page_cap" as const,
+            },
+    );
+    const search = new FakeSourcingRunSearch("accepted");
+    const engine = workflow(db, search);
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      outcome: "completed",
+      stopReason: "page_cap",
+    });
+    expect(search.requests).toHaveLength(20);
+    expect(db.claimSourcingScanPage).toHaveBeenLastCalledWith(ids.job, 21);
+  });
+
   it("ends the function on a claim outcome the claim itself already settled", async () => {
     vi.mocked(db.claimSourcingScanPage).mockResolvedValue({
       outcome: "already_settled",

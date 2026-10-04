@@ -47,7 +47,7 @@ import type {
 } from "./sourcing-people-preview-port.ts";
 import type { CompiledSourcingSearch } from "./sourcing-search-compiler.ts";
 
-/** Mirrors `claim_sourcing_run_page`'s own SQL page cap (ten pages of one
+/** Mirrors `claim_sourcing_run_page`'s own SQL page cap (twenty pages of one
  * hundred profiles each) -- the backstop `projectSourcingChecklistScan` also
  * respects when projecting a requested match count no sample rate could
  * satisfy within it. */
@@ -272,7 +272,9 @@ export async function runSourcingChecklistEstimate(
         // dated stint the same way a full scan's persisted rows can. Stage
         // and size are read from the same snapshot: while the person was
         // there only when its dated last round proves it, otherwise a stage
-        // is not known and a size is today's.
+        // is not known and a size is today's. A "raised within" milestone is
+        // read from the same snapshot and any cached rounds; one they cannot
+        // settle is not known.
         planHistory: () => [],
         provider: ports.companyFactsProvider,
         // Never read: `planHistory` always returns `[]`, so

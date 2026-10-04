@@ -7,6 +7,7 @@ import {
   sourcingChecklistDefaultAllowance,
   sourcingChecklistEvidenceSchema,
   sourcingChecklistEvidenceV4Schema,
+  sourcingChecklistEvidenceV5Schema,
   sourcingChecklistFundingStages,
   sourcingChecklistInferredGenders,
   sourcingChecklistJudgementCriteria,
@@ -1197,12 +1198,13 @@ describe("employer_definition minMonths and company-class stage/size (PRO-308)",
     }
   });
 
-  it("reads an old six-key definition back with three null fields", () => {
+  it("reads an old six-key definition back with four null fields", () => {
     const parsed = sourcingChecklistSpecSchema.parse(definitionSpec({}));
     expect(parsed.definitions[0]?.predicate).toMatchObject({
       fundingStages: null,
       minHeadcount: null,
       maxHeadcount: null,
+      raisedWithinMonths: null,
     });
   });
 
@@ -1249,6 +1251,54 @@ describe("employer_definition minMonths and company-class stage/size (PRO-308)",
         sourcingChecklistSpecSchema.safeParse(definitionSpec(predicate))
           .success,
       ).toBe(false);
+    }
+  });
+});
+
+describe("company-class raisedWithinMonths (PRO-316)", () => {
+  const nineKeyPredicate = {
+    fundingStages: ["series_c"],
+    maxHeadcount: null,
+    minHeadcount: null,
+  };
+
+  it("reads a nine-key stored predicate back with raisedWithinMonths null", () => {
+    const parsed = sourcingChecklistSpecSchema.parse(
+      definitionSpec(nineKeyPredicate),
+    );
+    expect(parsed.definitions[0]?.predicate).toMatchObject({
+      fundingStages: ["series_c"],
+      raisedWithinMonths: null,
+    });
+  });
+
+  it.each([1, 12, 120])("keeps a window of %s months", (raisedWithinMonths) => {
+    const parsed = sourcingChecklistSpecSchema.parse(
+      definitionSpec({ ...nineKeyPredicate, raisedWithinMonths }),
+    );
+    expect(parsed.definitions[0]?.predicate.raisedWithinMonths).toBe(
+      raisedWithinMonths,
+    );
+  });
+
+  it.each([0, 121, -1, 1.5, "12"])(
+    "refuses a window of %s",
+    (raisedWithinMonths) => {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(
+          definitionSpec({ ...nineKeyPredicate, raisedWithinMonths }),
+        ).success,
+      ).toBe(false);
+    },
+  );
+
+  it("accepts a window with no funding stages and with the ipo stage alone", () => {
+    for (const fundingStages of [null, ["ipo"]]) {
+      expect(
+        sourcingChecklistSpecSchema.safeParse(
+          definitionSpec({ fundingStages, raisedWithinMonths: 12 }),
+        ).success,
+      ).toBe(true);
     }
   });
 });
@@ -1397,6 +1447,14 @@ describe("Zod and JSON Schema agreement for the PRO-308 additions", () => {
     ).toEqual(zodKeys);
   });
 
+  it("declares raisedWithinMonths as a nullable integer, last in the required keys", () => {
+    const { properties, required } = definitionDef.properties.predicate;
+    expect(properties.raisedWithinMonths).toEqual({
+      type: ["integer", "null"],
+    });
+    expect(required.at(-1)).toBe("raisedWithinMonths");
+  });
+
   it("enumerates the funding stages as a non-empty nullable array in anyOf", () => {
     const stages = definitionDef.properties.predicate.properties.fundingStages;
     expect(stages.anyOf[0]).toMatchObject({
@@ -1537,6 +1595,147 @@ describe("evidence v4 and the reader union (PRO-308)", () => {
     const bytes = new TextEncoder().encode(JSON.stringify(evidence)).length;
     expect(bytes).toBeLessThanOrEqual(16_384);
     expect(sourcingChecklistEvidenceV4Schema.safeParse(evidence).success).toBe(
+      true,
+    );
+  });
+});
+
+describe("evidence v5 and the reader union (PRO-316)", () => {
+  const evidenceDetailV5Nulls = {
+    ...evidenceDetailV4Nulls,
+    companyRoundOn: null,
+  };
+  const v5 = (detail: Record<string, unknown> = evidenceDetailV5Nulls) => ({
+    schemaVersion: 5,
+    closeness: 1,
+    judgement: { state: "none" },
+    requirements: [
+      {
+        id: "new-kind",
+        status: "unverified",
+        closeness: null,
+        evidence: detail,
+        judgement: null,
+      },
+    ],
+  });
+
+  it("accepts a v5 row with all sixteen keys", () => {
+    expect(Object.keys(evidenceDetailV5Nulls)).toHaveLength(16);
+    expect(sourcingChecklistEvidenceV5Schema.safeParse(v5()).success).toBe(
+      true,
+    );
+    expect(sourcingChecklistEvidenceSchema.safeParse(v5()).success).toBe(true);
+  });
+
+  it("accepts a real ISO day for companyRoundOn", () => {
+    expect(
+      sourcingChecklistEvidenceV5Schema.safeParse(
+        v5({ ...evidenceDetailV5Nulls, companyRoundOn: "2026-03-15" }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("refuses a companyRoundOn that is not an ISO day", () => {
+    for (const companyRoundOn of [
+      "2026-02-30",
+      "2026-3-5",
+      "2026-03-15T00:00:00Z",
+      "",
+      20260315,
+    ]) {
+      expect(
+        sourcingChecklistEvidenceV5Schema.safeParse(
+          v5({ ...evidenceDetailV5Nulls, companyRoundOn }),
+        ).success,
+      ).toBe(false);
+    }
+  });
+
+  it("refuses a v5 row missing companyRoundOn", () => {
+    expect(
+      sourcingChecklistEvidenceSchema.safeParse(
+        v5(withoutKeys(evidenceDetailV5Nulls, ["companyRoundOn"])),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("refuses a v4-shaped detail under schemaVersion 5 and the reverse", () => {
+    expect(
+      sourcingChecklistEvidenceSchema.safeParse(v5(evidenceDetailV4Nulls))
+        .success,
+    ).toBe(false);
+    expect(
+      sourcingChecklistEvidenceSchema.safeParse({
+        ...v5(),
+        schemaVersion: 4,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("still accepts a historical v4 row, and the v5 schema refuses it", () => {
+    const v4Row = {
+      schemaVersion: 4,
+      closeness: 1,
+      judgement: { state: "none" },
+      requirements: [
+        {
+          id: "new-kind",
+          status: "unverified",
+          closeness: null,
+          evidence: evidenceDetailV4Nulls,
+          judgement: null,
+        },
+      ],
+    };
+    expect(sourcingChecklistEvidenceSchema.safeParse(v4Row).success).toBe(true);
+    expect(sourcingChecklistEvidenceV4Schema.safeParse(v4Row).success).toBe(
+      true,
+    );
+    expect(sourcingChecklistEvidenceV5Schema.safeParse(v4Row).success).toBe(
+      false,
+    );
+  });
+
+  it("fits twelve fully populated v5 requirements inside the byte limit", () => {
+    const requirement = (index: number) => ({
+      id: `${String(index).padStart(2, "0")}${"x".repeat(62)}`,
+      status: "pass",
+      closeness: 0.123456789012345,
+      evidence: {
+        employer: "e".repeat(300),
+        months: 1234,
+        promotions: 12,
+        truncated: true,
+        growthPctPerYear: -123.456789012345,
+        growthMeasured: "while_there",
+        definitionId: "d".repeat(64),
+        years: -12.345678901234567,
+        estimatedAge: 120,
+        graduationYear: 2030,
+        companyHeadcount: 1_000_000,
+        ageBasis: "high_school",
+        inferredGender: "female",
+        companyStage: "series_h",
+        stageMeasured: "while_there",
+        companyRoundOn: "2026-03-15",
+      },
+      judgement: {
+        verdict: "not_enough_evidence",
+        explanation: "j".repeat(400),
+      },
+    });
+    const evidence = {
+      schemaVersion: 5,
+      closeness: 0.123456789012345,
+      judgement: { state: "complete" },
+      requirements: Array.from({ length: 12 }, (_, index) =>
+        requirement(index),
+      ),
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(evidence)).length;
+    expect(bytes).toBeLessThanOrEqual(16_384);
+    expect(sourcingChecklistEvidenceV5Schema.safeParse(evidence).success).toBe(
       true,
     );
   });

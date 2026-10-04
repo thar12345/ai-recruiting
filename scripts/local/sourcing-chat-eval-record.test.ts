@@ -748,6 +748,40 @@ describe("recordLive: a comparison run", () => {
     assert.equal(rig.fixtureWrites.length, 0);
   });
 
+  it("a named-case run on the prompt's own model keeps the captured answers", async () => {
+    const rig = harness();
+    const named = {
+      ...comparison,
+      comparison: {
+        ...comparison.comparison,
+        cases: ["asks_questions"],
+        effort: null,
+        model: null,
+      },
+    } as const;
+    const outcome = await recordLive(named, rig.dependencies);
+    assert.equal(outcome.outcome, "completed");
+    assert.equal(rig.fixtureWrites.length, 0);
+    const parsed = JSON.parse(rig.scratch.get(out)!) as {
+      captured?: readonly { caseId: string }[];
+    };
+    assert.deepEqual(
+      parsed.captured?.map((entry) => entry.caseId),
+      ["asks_questions"],
+    );
+  });
+
+  it("a named-case run on another model writes no captured answers", async () => {
+    const rig = harness();
+    const named = {
+      ...comparison,
+      comparison: { ...comparison.comparison, cases: ["asks_questions"] },
+    } as const;
+    await recordLive(named, rig.dependencies);
+    const parsed = JSON.parse(rig.scratch.get(out)!) as Record<string, unknown>;
+    assert.equal("captured" in parsed, false);
+  });
+
   it("aborts before any call, naming an id that is not a live case", async () => {
     const rig = harness();
     const outcome = await recordLive(
