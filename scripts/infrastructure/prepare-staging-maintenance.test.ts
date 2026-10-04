@@ -44,8 +44,8 @@ const env = {
 };
 function fixture(initialFault = "", profile: "sending" | "slack" = "sending") {
   let fault = initialFault;
-  const sourceHead = profile === "slack" ? "20261001030000" : "20260924060000";
-  const sourceFloor = profile === "slack" ? "20261001020000" : "20260923073824";
+  const sourceHead = profile === "slack" ? "20261004050000" : "20260924060000";
+  const sourceFloor = profile === "slack" ? "20261004050000" : "20260923073824";
   const canonical = { web: "dpl_oldweb", worker: "dpl_oldworker" };
   const posts: string[] = [];
   const gets: string[] = [];
@@ -236,8 +236,8 @@ test("prepares only the exact Slack current-main source with the hosted Slack ga
   const f = fixture("", "slack");
   const slackRequest = { ...request, sourceProfile: "slack" as const };
   const result = await prepareStagingMaintenance(slackRequest, env, f.ports);
-  assert.equal(result.sourceHead, "20261001030000");
-  assert.equal(result.sourceFloor, "20261001020000");
+  assert.equal(result.sourceHead, "20261004050000");
+  assert.equal(result.sourceFloor, "20261004050000");
   assert.equal(result.sourceProfile, "slack");
   assert.equal(f.posts.length, 2);
   const gated = fixture("", "slack");

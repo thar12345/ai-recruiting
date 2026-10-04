@@ -7,10 +7,10 @@ export const stagingMaintenanceSources = {
     workerMinimum: "20260923140000",
   },
   slack: {
-    head: "20261001030000",
-    floor: "20261001020000",
-    webMinimum: "20261001020000",
-    workerMinimum: "20261001020000",
+    head: "20261004050000",
+    floor: "20261004050000",
+    webMinimum: "20261004050000",
+    workerMinimum: "20261004050000",
   },
 } as const;
 

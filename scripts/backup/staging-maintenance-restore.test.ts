@@ -83,11 +83,11 @@ async function bundle(profile: "sending" | "slack" = "sending") {
     mkdir(path.join(root, "storage/objects"), { recursive: true }),
   ]);
   const database = {
-    currentRevision: profile === "slack" ? "20261001030000" : "20260924060000",
+    currentRevision: profile === "slack" ? "20261004050000" : "20260924060000",
     minimumRuntimeRevision:
-      profile === "slack" ? "20261001020000" : "20260923073824",
+      profile === "slack" ? "20261004050000" : "20260923073824",
     migrationVersions: [
-      profile === "slack" ? "20261001030000" : "20260924060000",
+      profile === "slack" ? "20261004050000" : "20260924060000",
     ],
     tables: [],
     security: {},
