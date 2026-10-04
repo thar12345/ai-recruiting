@@ -171,13 +171,14 @@ M0 (caps) ──► M1 (contracts, evidence v5, prompt v17) ──┬──► M
                                                          └──► M3 (Sourcing tab) ┴──► M4 (prompt v18, corpus, docs, live check)
 ```
 
-| ID  | Outcome                                                        | Branch                                  | Base branch/PR | Depends on | Status                        | PR                                                         |
-| --- | -------------------------------------------------------------- | --------------------------------------- | -------------- | ---------- | ----------------------------- | ---------------------------------------------------------- |
-| M0  | Run caps of 100 credits and 20 pages                           | `feat/pro-315-m0-run-caps`              | `main`         | N/A        | In review                     | [#649](https://github.com/provena-eng/provena-os/pull/649) |
-| M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only) | `feat/pro-316-m1-contracts-evidence-v5` | M0             | M0         | In review                     | [#651](https://github.com/provena-eng/provena-os/pull/651) |
-| M2  | The milestone is evaluated from company facts                  | `feat/pro-317-m2-milestone-evaluation`  | M1             | M1         | In review                     | [#652](https://github.com/provena-eng/provena-os/pull/652) |
-| M3  | The Sourcing tab shows and edits the milestone                 | `feat/pro-318-m3-sourcing-tab`          | M2             | M1         | In review                     | [#653](https://github.com/provena-eng/provena-os/pull/653) |
-| M4  | Prompt v18, corpus, docs and the live check                    | `feat/pro-319-m4-prompt-corpus-docs`    | M3             | M2, M3     | In review; v18 recording owed | [#654](https://github.com/provena-eng/provena-os/pull/654) |
+| ID  | Outcome                                                           | Branch                                  | Base branch/PR | Depends on | Status                        | PR                                                         |
+| --- | ----------------------------------------------------------------- | --------------------------------------- | -------------- | ---------- | ----------------------------- | ---------------------------------------------------------- |
+| M0  | Run caps of 100 credits and 20 pages                              | `feat/pro-315-m0-run-caps`              | `main`         | N/A        | In review                     | [#649](https://github.com/provena-eng/provena-os/pull/649) |
+| M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only)    | `feat/pro-316-m1-contracts-evidence-v5` | M0             | M0         | In review                     | [#651](https://github.com/provena-eng/provena-os/pull/651) |
+| M2  | The milestone is evaluated from company facts                     | `feat/pro-317-m2-milestone-evaluation`  | M1             | M1         | In review                     | [#652](https://github.com/provena-eng/provena-os/pull/652) |
+| M3  | The Sourcing tab shows and edits the milestone                    | `feat/pro-318-m3-sourcing-tab`          | M2             | M1         | In review                     | [#653](https://github.com/provena-eng/provena-os/pull/653) |
+| M4  | Prompt v18, corpus, docs and the live check                       | `feat/pro-319-m4-prompt-corpus-docs`    | M3             | M2, M3     | In review; v18 recording owed | [#654](https://github.com/provena-eng/provena-os/pull/654) |
+| M6  | The fixture is recorded on v18; the recorder's cap is 200 credits | `feat/pro-321-m6-v18-recording`         | `main`         | M4, M5     | In progress                   | N/A                                                        |
 
 ### Stack rules
 
