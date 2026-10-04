@@ -1136,9 +1136,9 @@ applied migration.
 workers and reads back the Checklist card and Why chips. Role D (PRO-319) sends the owner's
 funding-milestone sentence and runs one scan; Role E is the same request without a city, for
 when Role D finds no Match. Select a Role with `--grep "Role D"`; running every Role spends up
-to four scans of 100 credits each. It spends provider
+to four scans of 250 credits each. It spends provider
 budget (OpenAI for every turn, Crustdata for each pool estimate and each scan of
-at most 100 credits, the run cap since PRO-315), so it needs the same separate go-ahead as the canary, and
+at most 250 credits, the run cap since PRO-320), so it needs the same separate go-ahead as the canary, and
 no default suite runs it. With the local stack up and `apps/workflows/.env.local`
 holding the provider keys, start `pnpm dev:inngest` and `pnpm dev:workflows`
 (ports 8288 and 3001), wait for both to answer, run `pnpm build:test`, then

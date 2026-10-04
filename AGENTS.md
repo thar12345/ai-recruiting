@@ -2149,7 +2149,7 @@ count instead of stopping after one bounded pull (S2, PRO-301). A checklist
 strategy version's `request_sourcing_run` (an 11-arg overload; the 9-arg
 signature stays a rolling-compatibility wrapper) requires a CPL-chosen
 `requestedMatchCount` (25/50/100/200, default 50) and a `creditCapMilli`
-(default 100,000, ~100 credits; 30,000 before PRO-315) together and always writes an
+(default 250,000, ~250 credits; 100,000 from PRO-315 to PRO-320, 30,000 before) together and always writes an
 `execute-sourcing-scan-v1` job and a `sourcing-scan.requested.v1` outbox row;
 a legacy version's request keeps writing `execute-sourcing-run-v1` and
 `sourcing-run.requested.v1` exactly as F6 built them, and `runSourcingRun`,
@@ -2157,13 +2157,13 @@ a legacy version's request keeps writing `execute-sourcing-run-v1` and
 5-arg `complete_sourcing_run` are untouched. `execute-sourcing-scan-v1` is a
 new, separately registered `retries: 3` worker with one Inngest step per
 provider page (`runSourcingScanPage`, `packages/application/src/sourcing-run-scan.ts`),
-because twenty pages at up to 30 seconds each cannot fit one invocation under
+because forty pages at up to 30 seconds each cannot fit one invocation under
 this deployable's runtime ceiling. `private.claim_sourcing_run_page` claims,
 resumes or stops the next page: a still-`claimed` page from a crashed step is
 re-fenced and reissued, a `dispatched` one is settled ambiguous and the whole
 run failed, and a fresh page checks, in order, `target_reached`
 (`match_count >= requested_match_count`), `pool_exhausted` (the previous
-page's `cursor_state` or a short `returned_count`), `page_cap` (twenty pages,
+page's `cursor_state` or a short `returned_count`), `page_cap` (forty pages,
 the backstop when the provider's `x-credits-used` is missing), and
 `credit_cap` (a conservative milli-credit estimate that prices an unknown
 page at `page_size × 30` so a missing header never loosens the cap) before
@@ -2342,7 +2342,7 @@ and counting every such requirement as `pass` would leave the row above Hidden;
 with an `employer_growth` ranking, rows not Hidden without facts also get
 snapshots. History is planned from the deciding rows alone, and may use only
 what is left after reserving the people-search price (`pageSize x 30`
-milli-credits) of every further page up to the twenty-page cap
+milli-credits) of every further page up to the forty-page cap
 (`companyHistoryReserveMilli`, passed as `historyReserveMilli`); snapshots keep
 the page's whole budget, and unfetched history falls back to today's snapshot
 growth, labelled `today`. `estimate_checklist` prices only the same rows. No
@@ -2471,7 +2471,7 @@ badges and the safe-narrowing text are the same `SourcingSearchChip`/
 `SourcingChipView` fields `sourcing-search-compiler.ts` and
 `sourcing-view-model.ts` widened for this slice. Run itself re-projects the
 selected count from `view.latestEstimate` before submitting: when that
-projection would exceed the run's fixed 100-credit cap, it opens a shadcn
+projection would exceed the run's fixed 250-credit cap, it opens a shadcn
 `Dialog` confirmation instead of submitting, and only the confirmed form posts
 the new `acknowledgeCreditCap` field `runSourcingSearchAction` requires
 whenever its own server-side re-projection agrees the cap would be exceeded --
@@ -2893,7 +2893,7 @@ with a fixed three-month tolerance, and a growth floor of 0 no longer requires a
 while-there stage or size the snapshot cannot decide also plans the 2-credit history fetch, inside
 the same page budget, history reserve, 25-per-page and 100-per-run limits; with the 30-credit cap
 of the time that reserve left no history budget on a full page, so most while-there readings came
-from the snapshot or an earlier cache; the 100-credit cap (PRO-315, below) leaves about 40 credits. Snapshots cached before this change are aged once so
+from the snapshot or an earlier cache; the 100-credit cap (PRO-315, below) left about 40 credits and the 250-credit cap (PRO-320, below) leaves about 130. Snapshots cached before this change are aged once so
 the next scan re-fetches them. `estimate_checklist` still fetches no history and the rescore still
 reads the cache only. Nothing here calls the AI judge, and no hosted run or live provider call has
 exercised it.
@@ -2933,27 +2933,19 @@ of 76 kept people. Most company snapshots in those scans carried no last-round t
 why the stage requirement was rarely decided. No hosted environment has run v16. Rollback
 is a forward migration (Operations runbook).
 
-A checklist run and a Find N more continuation now stop at 100 credits or
-twenty pages (2,000 scanned people), whichever comes first (M0, PRO-315;
-migration `20261005000000`). `sourcingRunDefaultCreditCapMilli` is 100,000 and
-`sourcingScanPageCap` is 20; `private.claim_sourcing_run_page` answers
-`page_cap` at ordinal 21 (`create or replace` on the unchanged signature, so
-its grants are untouched), and the head and all three floors move to
-`20261005000000`. The cap is still fixed, not chosen by the Member: the
-over-cap dialog opens only when the Run card's re-projection is above 100
-credits, which at twenty pages needs an estimate with more than 2 credits of
-company-facts spend a page. One accepted side effect: on page 1 the history
-reserve is nineteen further pages at 3 credits (57 credits), which leaves
-about 40 credits of a full cap for the 2-credit headcount and funding history
-fetch, so a `while_there` definition now buys history for up to about twenty
-companies where the 30-credit cap bought none. That surplus is spent once:
-later pages' snapshots come out of the people-search reserve, so such a run
-can stop on `credit_cap` before page 20. The 25-per-page and 100-per-run
-history limits are unchanged. A run requested before this change keeps the
-cap stored on its row. The local canary keeps its own 30-credit scan cap,
-bounds and recorded evidence; its in-memory claim stand-in follows the
-twenty-page stop. ADR 0010 names the backstop as ten pages, its value when
-the decision was accepted. No hosted run has exercised the new caps.
+M0 (PRO-315; migration `20261005000000`) raised the caps from 30 credits and
+ten pages to 100 credits and twenty pages: `private.claim_sourcing_run_page`
+answered `page_cap` at ordinal 21 (`create or replace` on the unchanged
+signature, so its grants were untouched) and the head and all three floors
+moved to `20261005000000`. With that cap the first page's history reserve
+was nineteen further pages at 3 credits (57 credits), which left about 40
+credits for the 2-credit headcount and funding history fetch where the
+30-credit cap left none. M5 (PRO-320, below) replaced both values. What M0
+settled still holds: the cap is fixed, not chosen by the Member; a run keeps
+the cap stored on its row; the local canary keeps its own 30-credit scan cap,
+bounds and recorded evidence while its in-memory claim stand-in follows the
+product's page stop; and ADR 0010 names the backstop as ten pages, its value
+when the decision was accepted.
 
 The contract for "raised a round within the last N months" exists; it is evaluated by M2 and edited from the Sourcing tab by M3 (both
 below) (M1, PRO-316; migrations `20261005010000` and `20261005020000`). A `company_class` definition's predicate gains
@@ -3078,6 +3070,40 @@ inside the window. The fallback Role E (the same request with no city) was also 
 every employer in a kept person's history even when the requirement reads only the current
 employer, which is where most of each scan's credits went. No hosted environment has run v18.
 Rollback is a forward migration (Operations runbook).
+
+A checklist run and a Find N more continuation now stop at 250 credits or
+forty pages (4,000 scanned people), whichever comes first (M5, PRO-320;
+migration `20261006000000`). `sourcingRunDefaultCreditCapMilli` is 250,000 and
+`sourcingScanPageCap` is 40; `private.claim_sourcing_run_page` answers
+`page_cap` at ordinal 41 (`create or replace` on the unchanged signature
+again), and the head, all three floors and the staging bridge's target move
+to `20261006000000`. Forty pages of people search cost about 120 credits, so
+a run with no company requirement stops on the page cap, and a request for
+200 matches at a 5% sample rate projects forty pages and about 120 credits
+and starts without the over-cap dialog. The dialog opens only when the Run
+card's re-projection is above 250 credits, which at forty pages needs an
+estimate with more than 3.25 credits of company-facts spend a page. On page 1
+the history reserve is thirty-nine further pages at 3 credits (117 credits),
+which leaves about 130 credits of a full cap for the 2-credit history fetch.
+The 25-per-page limit now binds, so that surplus is spent over the first
+three pages (at most 65 companies a run, under the unchanged 100-per-run
+limit); once it is spent, later pages' snapshots come out of the
+people-search reserve. A checklist with a company requirement therefore
+still stops on `credit_cap` well before page 40: the 2026-10-04 live run
+spent 82 of its 100 credits on company facts for 600 people, and fetching
+snapshots only for the employers a requirement reads is a recorded
+follow-up. The results reader's adapter
+(`packages/database/src/sourcing-run-repository.ts`) no longer refuses a run
+that keeps more than 500 people or 500 distinct current companies; that
+limit was the legacy batch maximum, and a sanity bound of 100,000 replaces
+it. Unlike M0, the floor move is needed for safety: a worker built before
+this change ends its page loop at ordinal 25 and would dead-letter a scan
+the new database lets run past it, so workers are retired before the
+migration, as the release cutover already requires. A run requested before
+this change keeps the cap stored on its row and can now claim past page 20
+until that cap is spent. The local canary keeps its own 30-credit scan cap;
+its claim stand-in follows the forty-page stop. No hosted run and no live
+provider run has exercised the new caps.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
