@@ -682,7 +682,17 @@ describe("recordLive: recording the fixture", () => {
     );
     const outcome = await recordLive(record, rig.dependencies);
     assert.equal(outcome.outcome, "aborted");
+    assert.match(
+      (outcome as { message: string }).message,
+      /failed as invalid_output/u,
+    );
     assert.equal(rig.fixtureWrites.length, 0);
+    // The refused answer was tried once more, and the second one stopped the run.
+    assert.equal(
+      rig.seen.messages.filter((message) => message.includes("asks_questions"))
+        .length,
+      2,
+    );
     const contents = [...rig.scratch.values()].at(-1)!;
     const parsed = JSON.parse(contents) as {
       results: {
@@ -690,10 +700,19 @@ describe("recordLive: recording the fixture", () => {
         failureIssues?: { code: string; path: string }[];
         failureReason?: string | null;
         ungroundedCompanyIdCount?: number | null;
+        webSearchCallStatuses?: string[];
       }[];
+      retried: unknown[];
     };
+    assert.equal(parsed.retried.length, 1);
+    assert.equal(
+      lines.filter((entry) => entry.startsWith("Failure detail:")).length,
+      2,
+    );
     const [completed, failed] = parsed.results;
     assert.equal(completed?.failureReason, undefined);
+    assert.equal(completed?.webSearchCallStatuses, undefined);
+    assert.deepEqual(failed?.webSearchCallStatuses, []);
     assert.equal(failed?.errorCode, "sourcing_chat_output_invalid");
     assert.equal(failed?.failureReason, "spec_company_ungrounded");
     assert.equal(failed?.ungroundedCompanyIdCount, 3);
@@ -712,7 +731,60 @@ describe("recordLive: recording the fixture", () => {
     const line = lines.find((entry) => entry.startsWith("Failure detail:"));
     assert.equal(
       line,
-      "Failure detail: reason=spec_company_ungrounded issues=(redacted):invalid_type,filters[1]:invalid_type,filters[2]:invalid_type,filters[3]:invalid_type,filters[4]:invalid_type,filters[5]:invalid_type,filters[6]:invalid_type,filters[7]:invalid_type,filters[8]:invalid_type,filters[9]:invalid_type ungroundedCompanyIds=3",
+      "Failure detail: reason=spec_company_ungrounded issues=(redacted):invalid_type,filters[1]:invalid_type,filters[2]:invalid_type,filters[3]:invalid_type,filters[4]:invalid_type,filters[5]:invalid_type,filters[6]:invalid_type,filters[7]:invalid_type,filters[8]:invalid_type,filters[9]:invalid_type ungroundedCompanyIds=3 webSearchCalls=none",
+    );
+  });
+
+  it("retries a turn once after an invalid answer and keeps the refused attempt's failure detail", async () => {
+    const lines: string[] = [];
+    let refused = false;
+    const rig = harness({ log: (line) => lines.push(line) }, (message) => {
+      if (message.includes("asks_questions") && !refused) {
+        refused = true;
+        return "invalid";
+      }
+      return "ok";
+    });
+    const outcome = await recordLive(record, rig.dependencies);
+    assert.equal(outcome.outcome, "completed");
+    assert.equal(rig.fixtureWrites.length, 1);
+    assert.deepEqual(
+      rig.seen.messages.map((message) =>
+        message.includes("asks_questions")
+          ? "asks_questions"
+          : message.includes("resolve_ramp")
+            ? "resolve_ramp"
+            : message,
+      ),
+      ["resolve_ramp", "asks_questions", "asks_questions"],
+    );
+    const contents = [...rig.scratch.values()].at(-1)!;
+    const parsed = JSON.parse(contents) as {
+      results: { errorCategory: string | null }[];
+      retried: {
+        caseId: string;
+        errorCategory: string;
+        errorCode: string;
+        failureIssues: unknown[];
+        failureReason: string;
+        ungroundedCompanyIdCount: number;
+      }[];
+    };
+    assert.ok(parsed.results.every((entry) => entry.errorCategory === null));
+    assert.equal(parsed.retried.length, 1);
+    const [first] = parsed.retried;
+    assert.equal(first?.caseId, "asks_questions");
+    assert.equal(first?.errorCategory, "invalid_output");
+    assert.equal(first?.errorCode, "sourcing_chat_output_invalid");
+    assert.equal(first?.failureReason, "spec_company_ungrounded");
+    assert.equal(first?.ungroundedCompanyIdCount, 3);
+    assert.equal(first?.failureIssues.length, 10);
+    assert.doesNotMatch(contents, /Secret Person Name|Expected string/u);
+    const detail = lines.filter((entry) => entry.startsWith("Failure detail:"));
+    assert.equal(detail.length, 1);
+    assert.equal(
+      lines[lines.indexOf(detail[0]!) + 1],
+      "Retrying asks_questions once after invalid_output.",
     );
   });
 
@@ -742,6 +814,20 @@ describe("recordLive: recording the fixture", () => {
     // charged the 0.52 worst case, so a retry would need 0.524 + 0.52 <= 1.0.
     const rig = harness({ usdCapOverride: 1.0 }, (message) =>
       message.includes("asks_questions") ? "fail" : "ok",
+    );
+    const outcome = await recordLive(record, rig.dependencies);
+    assert.equal(outcome.outcome, "aborted");
+    assert.equal(
+      rig.seen.messages.filter((message) => message.includes("asks_questions"))
+        .length,
+      1,
+    );
+  });
+
+  it("does not retry an invalid answer when another turn could pass the USD cap", async () => {
+    // A failed attempt reports no usage and is charged the 0.52 worst case.
+    const rig = harness({ usdCapOverride: 1.0 }, (message) =>
+      message.includes("asks_questions") ? "invalid" : "ok",
     );
     const outcome = await recordLive(record, rig.dependencies);
     assert.equal(outcome.outcome, "aborted");
@@ -883,6 +969,18 @@ describe("recordLive: a comparison run", () => {
     assert.equal(outcome.report.results[0]?.observedKind, "failed");
     assert.equal(outcome.report.summary.passed, 1);
     assert.deepEqual(outcome.report.summary.failuresByCategory, { timeout: 1 });
+  });
+
+  it("never retries an invalid answer", async () => {
+    const rig = harness({}, (message) =>
+      message.includes("resolve_ramp") ? "invalid" : "ok",
+    );
+    const outcome = await recordLive(comparison, rig.dependencies);
+    assert.equal(outcome.outcome, "completed");
+    if (outcome.outcome !== "completed") return;
+    assert.equal(rig.seen.messages.length, 2);
+    assert.equal(outcome.report.results[0]?.errorCategory, "invalid_output");
+    assert.deepEqual(outcome.report.retried, []);
   });
 
   it("runs exactly the named cases through the injected providers", async () => {
@@ -1067,5 +1165,25 @@ describe("main", () => {
       0,
     );
     assert.equal(rig.fixtureWrites.length, 1);
+  });
+
+  it("reports a retried turn and its closed failure reason", async (context) => {
+    context.mock.method(console, "table", () => undefined);
+    const lines: string[] = [];
+    let refused = false;
+    const rig = harness({ log: (line) => lines.push(line) }, (message) => {
+      if (message.includes("asks_questions") && !refused) {
+        refused = true;
+        return "invalid";
+      }
+      return "ok";
+    });
+    assert.equal(
+      await main(["--confirm-record-sourcing-chat", commit], rig.dependencies),
+      0,
+    );
+    assert.ok(
+      lines.includes("Retried once: asks_questions (spec_company_ungrounded)."),
+    );
   });
 });

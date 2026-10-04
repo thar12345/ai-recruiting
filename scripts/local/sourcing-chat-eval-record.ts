@@ -30,6 +30,7 @@ import {
   anonymizeProviderProfile,
   recordedToolRoundsFromWire,
   toolsUsedByRounds,
+  webSearchCallStatuses,
   type CapturedToolRound,
 } from "./sourcing-chat-eval-capture.js";
 import {
@@ -83,8 +84,8 @@ import {
  * tally. A paid tool call the ledger cannot cover is refused and its turn goes
  * on without it; the run stops before a turn that could pass the USD cap; a
  * recording writes the fixture only when every live case completed. A
- * recording tries a turn once more when it failed on the provider's side; a
- * stopped run cannot be resumed. A comparison run may add
+ * recording tries a turn once more when it failed on the provider's side or its
+ * answer was refused as invalid output; a stopped run cannot be resumed. A comparison run may add
  * `--cases <id,id,...>` to run only the named live cases, in fixture order, so
  * a few new cases can be tried on their own ledger before a full recording.
  * That subset run, on the prompt row's own model and effort, keeps the captured
@@ -476,6 +477,7 @@ async function recordOneCase(
             failureIssues: execution.failureIssues,
             failureReason: execution.failureReason,
             ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
+            webSearchCallStatuses: webSearchCallStatuses(exchanges),
           }),
       expect: testCase.expect,
       observedKind,
@@ -526,9 +528,9 @@ export interface EvalRunReport {
   readonly promptVersion: number;
   readonly reasoningEffort: ReasoningEffort;
   readonly recordedAt: string;
-  /** First attempts a recording discarded after a provider-side failure and
-   * tried once more; their spend is in the ledger and the USD tally, not in
-   * `results`. */
+  /** First attempts a recording discarded after a provider-side failure or a
+   * refused answer and tried once more; their spend is in the ledger and the
+   * USD tally, not in `results`. */
   readonly retried: readonly EvalRunCaseResult[];
   readonly results: readonly EvalRunCaseResult[];
   readonly status: "aborted" | "completed";
@@ -604,18 +606,23 @@ export function recordedFixtureFrom(
   };
 }
 
-/** Provider-side failures a fresh attempt can clear; the production worker
- * retries the same ones under a fresh claim. An answer the application
- * refused, a provider refusal, exhausted credits and missing configuration
- * are findings or setup faults and are never retried. */
+/** Failures a recording tries once more on the same ledger and cache. The
+ * first three are provider-side, and the production worker retries them under
+ * a fresh claim. `invalid_output` is terminal in production; a recording
+ * retries it because one refused answer would otherwise cost the whole run,
+ * and it keeps the refused attempt with its closed failure detail in
+ * `retried`, so the retry is reported and never hidden. A provider refusal,
+ * exhausted credits and missing configuration are never retried. */
 const retriedErrorCategories: ReadonlySet<string> = new Set([
+  "invalid_output",
   "provider_failure",
   "rate_limit",
   "timeout",
 ]);
 
 /** One content-free line for a failed turn: the closed reason, the schema
- * paths and codes of its issues, and a count of ungrounded company ids. */
+ * paths and codes of its issues, a count of ungrounded company ids and the
+ * status of each hosted search call. */
 function logFailureDetail(
   log: (line: string) => void,
   result: EvalRunCaseResult,
@@ -625,7 +632,7 @@ function logFailureDetail(
     .map((issue) => `${issue.path}:${issue.code}`)
     .join(",");
   log(
-    `Failure detail: reason=${result.failureReason ?? "none"} issues=${issues === "" ? "none" : issues} ungroundedCompanyIds=${result.ungroundedCompanyIdCount ?? 0}`,
+    `Failure detail: reason=${result.failureReason ?? "none"} issues=${issues === "" ? "none" : issues} ungroundedCompanyIds=${result.ungroundedCompanyIdCount ?? 0} webSearchCalls=${(result.webSearchCallStatuses ?? []).join(",") || "none"}`,
   );
 }
 
@@ -781,9 +788,10 @@ export async function recordLive(
       evalTurnUsd(model, entry.result.usage, entry.result.usage.webSearches),
     );
     logFailureDetail(dependencies.log, entry.result);
-    // A provider-side failure says nothing about the answer. A recording tries
-    // the turn once more on the same ledger and cache; a comparison never does,
-    // because a failed turn is the finding it measures.
+    // A provider-side failure says nothing about the answer, and one refused
+    // answer is not yet a finding. A recording tries the turn once more on the
+    // same ledger and cache; a comparison or named-case run never does, because
+    // a failed turn is the finding it measures.
     if (
       args.comparison === null &&
       entry.errorCategory !== null &&
@@ -1031,7 +1039,12 @@ export async function main(
     );
     if (report.retried.length > 0) {
       dependencies.log(
-        `Retried once after a provider failure: ${report.retried.map((entry) => entry.caseId).join(", ")}.`,
+        `Retried once: ${report.retried
+          .map(
+            (entry) =>
+              `${entry.caseId} (${entry.failureReason ?? entry.errorCode ?? "failed"})`,
+          )
+          .join(", ")}.`,
       );
     }
     if (outcome.fixtureWritten) {
