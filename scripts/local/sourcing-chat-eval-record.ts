@@ -470,6 +470,13 @@ async function recordOneCase(
       durationMs,
       errorCategory: execution.errorCategory,
       errorCode: execution.errorCode,
+      ...(execution.errorCategory === null
+        ? {}
+        : {
+            failureIssues: execution.failureIssues,
+            failureReason: execution.failureReason,
+            ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
+          }),
       expect: testCase.expect,
       observedKind,
       toolsUsed,
@@ -606,6 +613,21 @@ const retriedErrorCategories: ReadonlySet<string> = new Set([
   "rate_limit",
   "timeout",
 ]);
+
+/** One content-free line for a failed turn: the closed reason, the schema
+ * paths and codes of its issues, and a count of ungrounded company ids. */
+function logFailureDetail(
+  log: (line: string) => void,
+  result: EvalRunCaseResult,
+): void {
+  if (result.errorCategory === null) return;
+  const issues = (result.failureIssues ?? [])
+    .map((issue) => `${issue.path}:${issue.code}`)
+    .join(",");
+  log(
+    `Failure detail: reason=${result.failureReason ?? "none"} issues=${issues === "" ? "none" : issues} ungroundedCompanyIds=${result.ungroundedCompanyIdCount ?? 0}`,
+  );
+}
 
 export async function recordLive(
   args: Extract<RecorderArguments, { mode: "record" }>,
@@ -758,6 +780,7 @@ export async function recordLive(
     budget.recordTurn(
       evalTurnUsd(model, entry.result.usage, entry.result.usage.webSearches),
     );
+    logFailureDetail(dependencies.log, entry.result);
     // A provider-side failure says nothing about the answer. A recording tries
     // the turn once more on the same ledger and cache; a comparison never does,
     // because a failed turn is the finding it measures.
@@ -775,6 +798,7 @@ export async function recordLive(
       budget.recordTurn(
         evalTurnUsd(model, entry.result.usage, entry.result.usage.webSearches),
       );
+      logFailureDetail(dependencies.log, entry.result);
     }
     results.push(entry.result);
     recorded.set(testCase.id, entry);

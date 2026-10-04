@@ -1,6 +1,7 @@
 import type { CompleteSourcingChatTurnCommand } from "@provena/application";
 import { isSourcingChecklistSpec } from "@provena/contracts";
 
+import type { SourcingCanaryFailureIssue } from "./sourcing-canary-core.js";
 import { percentile } from "./statistics.js";
 import {
   openAiModelPrice,
@@ -248,6 +249,13 @@ export interface EvalRunCaseResult {
    * `sourcing_chat_output_invalid`, ...); null when it completed. Absent from
    * run files written before PRO-321. */
   readonly errorCode?: string | null;
+  /** The application's closed, content-free failure detail, sanitized by the
+   * canary's `sanitizeSourcingCanaryFailureDetail`: present only on a failed
+   * turn and never written to the fixture. At most ten issues, each a schema
+   * `path` and `code`; the ungrounded company ids are only counted. */
+  readonly failureIssues?: readonly SourcingCanaryFailureIssue[];
+  readonly failureReason?: string | null;
+  readonly ungroundedCompanyIdCount?: number | null;
   readonly errorCategory: string | null;
   readonly expect: EvalExpect;
   readonly observedKind: EvalObservedKind;

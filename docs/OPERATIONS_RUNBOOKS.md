@@ -1060,7 +1060,9 @@ US$90 for `gpt-6-astra`).
    provider's side (unavailable, timeout or rate limit) is tried once more on
    the same ledger; a second failure, or any other failure, stops the run with
    nothing written to the fixture. A stopped run cannot be resumed: its scratch
-   file keeps the answers it captured and each turn's closed error code, and the
+   file keeps the answers it captured and each failed turn's closed error code, closed failure reason, issue paths and
+   codes (at most ten) and ungrounded-company-id count, with no message text or
+   ids, and the
    next recording starts from the first case on a fresh ledger. A recorder run
    needs a tree with no tracked change, so set a recorded fixture aside before
    running named cases. The Crust key is read from the

@@ -289,7 +289,8 @@ interface Seen {
 
 function providers(
   seen: Seen,
-  behaviour: (message: string) => "fail" | "ok" | "refuse" = () => "ok",
+  behaviour: (message: string) => "fail" | "invalid" | "ok" | "refuse" = () =>
+    "ok",
 ): SourcingCanaryProviders {
   const agent = (
     onWire: ((exchange: SourcingChatWireExchange) => void) | undefined,
@@ -303,6 +304,24 @@ function providers(
       if (behaved === "fail") {
         return {
           errorCode: "provider_timeout",
+          outcome: "failed",
+          retryable: false,
+        };
+      }
+      if (behaved === "invalid") {
+        return {
+          errorCode: "sourcing_chat_output_invalid",
+          failureDetail: {
+            companyIds: [101, 102, 103],
+            // Twelve issues; the extra `message` and the free-text path are
+            // what an upstream defect could leak.
+            issues: Array.from({ length: 12 }, (_, index) => ({
+              code: "invalid_type",
+              message: "Expected string, received Secret Person Name",
+              path: index === 0 ? "Secret Person Name" : `filters[${index}]`,
+            })),
+            reason: "spec_company_ungrounded",
+          },
           outcome: "failed",
           retryable: false,
         };
@@ -421,7 +440,7 @@ interface Harness {
 
 function harness(
   overrides: Partial<RecorderDependencies> = {},
-  behaviour?: (message: string) => "fail" | "ok" | "refuse",
+  behaviour?: (message: string) => "fail" | "invalid" | "ok" | "refuse",
   fixture: Fixture = baseFixture(),
 ): Harness {
   const seen: Seen = {
@@ -654,6 +673,47 @@ describe("recordLive: recording the fixture", () => {
       [["asks_questions", "timeout", "provider_timeout"]],
     );
     assert.ok(parsed.results.every((entry) => entry.errorCategory === null));
+  });
+
+  it("keeps the closed failure detail of a failed turn, bounded and content-free, and prints one line", async () => {
+    const lines: string[] = [];
+    const rig = harness({ log: (line) => lines.push(line) }, (message) =>
+      message.includes("asks_questions") ? "invalid" : "ok",
+    );
+    const outcome = await recordLive(record, rig.dependencies);
+    assert.equal(outcome.outcome, "aborted");
+    assert.equal(rig.fixtureWrites.length, 0);
+    const contents = [...rig.scratch.values()].at(-1)!;
+    const parsed = JSON.parse(contents) as {
+      results: {
+        errorCode: string | null;
+        failureIssues?: { code: string; path: string }[];
+        failureReason?: string | null;
+        ungroundedCompanyIdCount?: number | null;
+      }[];
+    };
+    const [completed, failed] = parsed.results;
+    assert.equal(completed?.failureReason, undefined);
+    assert.equal(failed?.errorCode, "sourcing_chat_output_invalid");
+    assert.equal(failed?.failureReason, "spec_company_ungrounded");
+    assert.equal(failed?.ungroundedCompanyIdCount, 3);
+    assert.equal(failed?.failureIssues?.length, 10);
+    assert.deepEqual(Object.keys(failed?.failureIssues?.[1] ?? {}).sort(), [
+      "code",
+      "path",
+    ]);
+    assert.equal(failed?.failureIssues?.[0]?.path, "(redacted)");
+    assert.equal(failed?.failureIssues?.[1]?.path, "filters[1]");
+    assert.doesNotMatch(
+      contents,
+      /Secret Person Name|Expected string|"10[123]"/u,
+    );
+    assert.doesNotMatch(contents, /\b10[123]\b/u);
+    const line = lines.find((entry) => entry.startsWith("Failure detail:"));
+    assert.equal(
+      line,
+      "Failure detail: reason=spec_company_ungrounded issues=(redacted):invalid_type,filters[1]:invalid_type,filters[2]:invalid_type,filters[3]:invalid_type,filters[4]:invalid_type,filters[5]:invalid_type,filters[6]:invalid_type,filters[7]:invalid_type,filters[8]:invalid_type,filters[9]:invalid_type ungroundedCompanyIds=3",
+    );
   });
 
   it("never retries a refused answer", async () => {
