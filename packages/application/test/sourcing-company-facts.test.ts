@@ -3053,24 +3053,27 @@ describe("ensureCompanyFacts", () => {
 
 describe("companyHistoryReserveMilli", () => {
   it("holds the people-search price of every page the run could still claim", () => {
-    // Twenty pages at 100 results and 30 milli-credits each: page 1 leaves
-    // nineteen.
+    // Forty pages at 100 results and 30 milli-credits each: page 1 leaves
+    // thirty-nine.
     expect(companyHistoryReserveMilli({ pageOrdinal: 1, pageSize: 100 })).toBe(
-      57_000,
+      117_000,
     );
     expect(companyHistoryReserveMilli({ pageOrdinal: 4, pageSize: 100 })).toBe(
-      48_000,
+      108_000,
     );
     expect(companyHistoryReserveMilli({ pageOrdinal: 10, pageSize: 100 })).toBe(
-      30_000,
+      90_000,
+    );
+    expect(companyHistoryReserveMilli({ pageOrdinal: 20, pageSize: 100 })).toBe(
+      60_000,
     );
   });
 
   it("holds nothing on the last claimable page or beyond it", () => {
-    expect(companyHistoryReserveMilli({ pageOrdinal: 20, pageSize: 100 })).toBe(
+    expect(companyHistoryReserveMilli({ pageOrdinal: 40, pageSize: 100 })).toBe(
       0,
     );
-    expect(companyHistoryReserveMilli({ pageOrdinal: 22, pageSize: 100 })).toBe(
+    expect(companyHistoryReserveMilli({ pageOrdinal: 42, pageSize: 100 })).toBe(
       0,
     );
   });

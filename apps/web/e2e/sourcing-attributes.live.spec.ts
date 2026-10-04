@@ -28,7 +28,7 @@ import { createSourcingFixture } from "./sourcing-fixture";
  * that every Match carries a Series C round dated inside the window. Role E is
  * the same request without a city, for when Role D finds no Match; select a
  * Role with `--grep "Role D"`, because running every Role spends up to four
- * scans of 100 credits each.
+ * scans of 250 credits each.
  *
  * The report it writes holds counts, captions, requirement ids, statuses,
  * stage tokens and round dates and stages only: no person or company name.
@@ -39,7 +39,7 @@ const sourcing = englishMessages.Product.Role.sourcing;
 const workflowsHealthUrl = "http://127.0.0.1:3001/api/health";
 const inngestUrl = "http://127.0.0.1:8288";
 const turnDeadlineMs = 240_000;
-const scanDeadlineMs = 12 * 60_000;
+const scanDeadlineMs = 30 * 60_000;
 
 type TurnRecord = Readonly<{
   answeredBundles: number;
@@ -618,7 +618,7 @@ async function runScan(
 test.describe.configure({ mode: "serial" });
 
 const milestoneWindowMonths = 12;
-const milestoneScanDeadlineMs = 25 * 60_000;
+const milestoneScanDeadlineMs = 60 * 60_000;
 const ownerSentence =
   "find me an sdr in NYC thar are working at companies that have raised serias C in the past year";
 const fallbackSentence =
@@ -636,7 +636,7 @@ async function milestoneRole(
   label: "D" | "E",
   sentence: string,
 ): Promise<void> {
-  test.setTimeout(40 * 60_000);
+  test.setTimeout(75 * 60_000);
   const fixture = await createSourcingFixture(memberId);
   report.roles[label] = { turns: [] };
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
@@ -713,7 +713,7 @@ async function milestoneRole(
 }
 
 test.describe("attribute and funding-milestone requirements through the real workers (PRO-314, PRO-319)", () => {
-  test.setTimeout(25 * 60_000);
+  test.setTimeout(45 * 60_000);
 
   test.beforeAll(async () => {
     const up =

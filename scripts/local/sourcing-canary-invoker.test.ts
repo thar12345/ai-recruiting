@@ -682,7 +682,7 @@ describe("canary invoker, NYC find more", () => {
     assert.equal(turn?.errorCategory, null);
 
     // The scan alone: ten full pages spend the canary's 30-credit run cap
-    // and the next claim is refused on credits, before the twenty-page cap
+    // and the next claim is refused on credits, before the forty-page cap
     // could apply. No Match found.
     assert.equal(scan?.errorCategory, null);
     assert.equal(scan?.observations.stopReason, "credit_cap");
