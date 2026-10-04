@@ -1043,9 +1043,9 @@ any later owner-approved run is made.
 turns, and with `--model`, `--effort` and `--out` runs the same cases on another
 model without touching the fixture. It needs the same separate authorization as
 the canary; the owner recorded the fixture live on 2026-09-29, and it was re-recorded on prompt v16
-for PRO-314 on 2026-10-03. A v18 recording for PRO-319 was started on 2026-10-04 and stopped on a
-provider failure before writing the fixture. Two more attempts for PRO-321 the same day stopped at
-`yc_batch_resolved` on an invalid answer; the recording is still owed. Its `preview` prints the
+for PRO-314 on 2026-10-03. Four v18 recordings on 2026-10-04 were not committed (three stopped; the fourth
+held an answer its assertion forbids). The fixture was recorded on v19 for PRO-322 on 2026-10-04,
+spending 163.7 of the 200 credits. Its `preview` prints the
 fifty-one cases it would record, the five hand-authored adversarial cases it keeps verbatim and the
 caps (200 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
 US$90 for `gpt-6-astra`).

@@ -2017,7 +2017,7 @@ code, failure reason, issue paths, ungrounded-id count and hosted-search call st
 `recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
 `gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
 provenance (model, effort, prompt version, template hash, commit; re-recorded on prompt
-v16 for PRO-314; the v18 recording for PRO-319 has not completed, below). The
+v16 for PRO-314 and on v19 for PRO-322, below). The
 evaluation test replays every case through the real adapter and
 `runSourcingChatTurn` with the recording's own model, effort and date, and
 asserts each live case against what its request exists to prove -- a saved spec
@@ -3055,22 +3055,15 @@ number is one bundled question (within 3, 6 or 12 months, default 6) and is no l
 example of what `find_companies` is for. The reply rule adds that round dates come from the
 company data and can lag an announcement by about a month, that a round up to three months
 outside the window is a near miss, and that an employer with no funding round on record
-reads not known, so near misses may be many. The evaluation fixture holds fifty-six cases.
-Its forty-four carried-over live cases are still the v16 recording, and the seven new live
-cases carry hand-authored answers that the evaluation test lists as awaiting their first
-recording: the v18 recording has not completed. On 2026-10-04 (commit `85a5bd7c9`) a
-seven-case run of the new cases on v18 passed seven of seven (US$0.58, 40.3 credits), each
-drafting case with its estimate. The full recording then stopped at its thirty-third turn on a
-provider failure and wrote no fixture (US$3.53, 111.8 credits): thirty-two of the thirty-three
-carried-over cases it reached passed their `expect`. The thirty-third,
-`sf_startup_answered_with_estimate`, failed in that run and, re-run alone, saved a valid
-checklist without calling `estimate_checklist`, which its `expect` requires; whether that is
-variance or an effect of v18 is not settled, and eleven carried-over cases were not reached. Two further
-attempts for PRO-321 on 2026-10-04 (commit `281225701`, with the recorder's cap at 200 credits)
-each stopped at their twentieth turn, `yc_batch_resolved`, on `sourcing_chat_output_invalid`, after
-nineteen of nineteen earlier cases had passed (US$1.92 and 55.7 credits; US$1.97 and 54.0 credits).
-Re-run alone that case passed twice, so on v18 it has failed two runs of four and the reason was
-not captured: the recorder kept only the error code until `2c8784d8b`. The recording is made on v19 under PRO-322, below. A
+reads not known, so near misses may be many. The evaluation fixture holds fifty-six cases,
+fifty-one of them recorded live on prompt v19 (PRO-322, below). No v18 recording was committed.
+On 2026-10-04 a seven-case run of the new cases passed seven of seven (US$0.58, 40.3 credits);
+the PRO-319 recording stopped at its thirty-third turn on a provider failure (US$3.53, 111.8
+credits); two PRO-321 recordings stopped at their twentieth, `yc_batch_resolved`, on
+`sourcing_chat_output_invalid` (US$1.92 and 55.7 credits; US$1.97 and 54.0 credits); and a third
+completed all fifty-one turns with every case passing its `expect` (US$4.60, 175.6 credits) but
+held an answer its own assertion forbids, the owner's sentence having searched the web for its
+misspelling. A
 named-case recorder run on the prompt row's own model now keeps the captured answers in its
 scratch file. `apps/web/e2e/sourcing-attributes.live.spec.ts` gained a Role D that sends "find
 me an sdr in NYC thar are working at companies that have raised serias C in the past year"
@@ -3136,8 +3129,20 @@ which the schema-drift test pins: a web search is for what a named batch, list o
 contains, and a misspelling, an abbreviation or loose wording is read from context and stated
 as an assumption. On v18 the owner's sentence drafted the right definition but searched the web
 for its own misspelling in two of three runs, which put unrelated pages, three of them people's
-profiles in one run, among the turn's consulted sources. The evaluation fixture is still the v16
-recording; the v19 recording is pending. No hosted environment has run v19. Rollback is a
+profiles in one run, among the turn's consulted sources. The fixture was recorded on v19 on 2026-10-04
+(commit `c7f612a24`): forty-three of the forty-four carried-over cases pass their `expect` and seven
+of the seven new ones (US$4.86, 163.7 credits, no turn retried), against forty-four and seven on
+v18. The owner's sentence made no web search in three smoke runs or in the recording. No recorded
+turn carried an unfinished search, so the adapter's new path was not exercised live. The one miss
+is `sf_startup_answered_with_estimate`: it spent nine tool calls over four rounds on lookups and
+saved a checklist with no estimate, as it did on v14 and v18; its `expect` is unchanged. No estimate
+was refused by the ledger and nothing in the fixture needed redacting. The test now accepts
+"Engineering Supervisor" as a leader title, "financial technology" beside "fintech" and, for a
+tenure wish with no number, either a tenure requirement or the tenure sweet-spot ranking. One
+behaviour changed and is recorded, not preferred: for "junior folks only, not managers" v16 and
+v18 used the seniority filter, while the v19 recording and two re-runs expressed junior as a
+requirement (an AI-judged one twice, a title rule once); the test requires junior to be expressed
+in the filter or in a requirement and managers to be kept out. No hosted environment has run v19. Rollback is a
 forward migration (Operations runbook).
 
 Verify this boundary in the code and `README.md`; update this section and the

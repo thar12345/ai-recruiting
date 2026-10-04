@@ -1646,9 +1646,8 @@ current employer for "works at". "Recently funded" with no number is asked about
 months, default 6). Replies say that round dates come from the company data and can lag by
 about a month, that a round up to three months outside the window is a near miss, and that an
 employer with no funding round on record reads "not known". The evaluation fixture holds
-fifty-one live cases; the seven new ones passed a live run on v18 (2026-10-04), and the full v18
-recording has not completed (three attempts, the last two stopping on an invalid answer for one
-case), so the fixture still carries the v16 recording. See `AGENTS.md`.
+fifty-one live cases, all recorded live on v19 (2026-10-04, PRO-322): forty-three of the forty-four
+carried-over cases and seven of the seven new ones pass their `expect`. See `AGENTS.md`.
 
 A chat turn no longer fails when a hosted web search did not finish: the search is ignored and
 the turn goes on (PRO-322). Prompt v19 (migration `20261007000000`) tells the agent to read a
