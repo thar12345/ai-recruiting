@@ -244,6 +244,10 @@ export interface EvalRunCaseResult {
   readonly caseId: string;
   readonly crustCreditsMilli: number;
   readonly durationMs: number;
+  /** The turn's closed failure code (`provider_unavailable`,
+   * `sourcing_chat_output_invalid`, ...); null when it completed. Absent from
+   * run files written before PRO-321. */
+  readonly errorCode?: string | null;
   readonly errorCategory: string | null;
   readonly expect: EvalExpect;
   readonly observedKind: EvalObservedKind;

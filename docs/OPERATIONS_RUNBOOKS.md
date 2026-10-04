@@ -1056,7 +1056,14 @@ US$90 for `gpt-6-astra`).
    The Crust cap is a ledger: a paid tool call it cannot cover is refused and
    that turn is recorded without it.
    It writes the fixture only when every case completed, and the fixture's
-   `recording.status` then becomes `recorded`. The Crust key is read from the
+   `recording.status` then becomes `recorded`. A turn that fails on the
+   provider's side (unavailable, timeout or rate limit) is tried once more on
+   the same ledger; a second failure, or any other failure, stops the run with
+   nothing written to the fixture. A stopped run cannot be resumed: its scratch
+   file keeps the answers it captured and each turn's closed error code, and the
+   next recording starts from the first case on a fresh ledger. A recorder run
+   needs a tree with no tracked change, so set a recorded fixture aside before
+   running named cases. The Crust key is read from the
    process environment and the OpenAI key from the worktree's
    `apps/workflows/.env.local`.
    2a. To run named cases only, add
