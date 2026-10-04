@@ -863,7 +863,8 @@ describe("previewLines", () => {
     assert.match(text, /- resolve_ramp \[legacy; resolve\]/u);
     assert.match(text, /Kept verbatim, never re-recorded \(1\)/u);
     assert.match(text, /- hostile/u);
-    assert.match(text, /120 Crust credits/u);
+    assert.match(text, /200 Crust credits/u);
+    assert.match(text, /refused and its turn goes on without it/u);
     assert.match(text, /--cases <id,id,...> --out/u);
     assert.match(text, /gpt-6-astra 90 USD/u);
     assert.match(text, /--model gpt-6-luna --effort medium --out/u);

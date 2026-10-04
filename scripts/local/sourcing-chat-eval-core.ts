@@ -145,13 +145,16 @@ export function scoreEvalCase(observation: EvalCaseObservation): EvalCaseScore {
 // Budgets
 // ---------------------------------------------------------------------------
 
-/** The caps a recording or comparison run is approved under (plan 2026-09-28):
- * 40 Crust credits for any one run, and a USD cap per model sized from the
- * dated prices at the adapter's own per-turn maxima. The Crust cap is 120 since
- * PRO-314 (2026-10-03): the fixture grew from 34 to 44 live cases, and the
- * first recording on prompt v16 spent 67 credits on the carried-over cases
- * alone, so at 70 the new cases could not afford their pool-size estimate. */
-export const evalRunCrustCreditsCap = 120;
+/** The caps a recording or comparison run is approved under: one Crust credit
+ * ledger for the run, and a USD cap per model sized from the dated prices at
+ * the adapter's own per-turn maxima. They are enforced differently. The ledger
+ * refuses a paid tool call it cannot cover and the turn goes on without it, so
+ * running out of credits never stops a run; the USD cap stops the run before a
+ * turn that could pass it. The Crust cap is 200 since PRO-321 (2026-10-04):
+ * the fixture holds 51 live cases, and a recording on prompt v18 had spent
+ * 111.8 credits by its thirty-third turn. It was 120 from PRO-314 and 40
+ * before that. */
+export const evalRunCrustCreditsCap = 200;
 
 export const evalRunUsdCaps: Readonly<Record<PricedOpenAiModel, number>> =
   Object.freeze({

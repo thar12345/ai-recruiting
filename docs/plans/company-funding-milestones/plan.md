@@ -93,7 +93,7 @@ The probes spent about 0.4 Crustdata credits.
   reserve, 25-companies-per-page and 100-per-run history limits keep their rules.
 - A stage or a round is never guessed: an untyped round is unknown.
 - Stored specs and stored evidence must keep loading.
-- Paid live runs stay inside the recorder's 120-credit cap and one scan's cap.
+- Paid live runs stay inside the recorder's cap (120 credits through PRO-319, 200 since PRO-321) and one scan's cap.
 
 ## Sources and decisions
 
@@ -349,7 +349,6 @@ check`, both CI workflows.
 | M3     | Under a `not` group a milestone shows the newest round as "Raised ..." even when it is debt, a grant or a secondary sale, because evidence carries no round kind and the chip cannot see the rule; fix with an evidence key (M2's contract). |
 | M3     | The Measured select shows the raw `while_there` value (give `SelectValue` an `items` list).                                                                                                                                                  |
 | T4     | FU1 and FU2 of the attributes plan (history reserve on an exhausted pool; a wider stage normaliser, `series_i`/`_j`).                                                                                                                        |
-| M4     | The recorder's 120-credit cap no longer covers the corpus: seven trailing cases record a refused estimate. Raising it needs the owner.                                                                                                       |
 | M4     | A corpus case for an answered recency bundle: fixture `recentTurns` cannot carry questions and answers, so the recorder cannot replay one.                                                                                                   |
 | M4     | The unsent `find_companies` tool description and a contracts comment still list "recently funded" as an example.                                                                                                                             |
 | M4     | A round's amount or investors in a window is said to be uncheckable; `funding.investors` and round amounts exist in the provider's data.                                                                                                     |

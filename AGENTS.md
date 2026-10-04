@@ -2004,8 +2004,9 @@ the five it keeps verbatim (the adversarial refusal cases and the
 pipe-named-company case, marked `source: "adversarial_hand_authored"`), and a
 live run needs the exact commit, refuses a dirty tree, captures each real tool
 round in the shape the test's fake ports replay, offers `estimate_checklist`,
-aborts before a turn that could pass its 120-credit or per-model USD cap, and
-writes the fixture only when every case completed. The fixture's
+refuses a paid tool call its 200-credit Crustdata ledger cannot cover (the turn
+is recorded without it), stops before a turn that could pass its per-model USD
+cap, and writes the fixture only when every case completed. The fixture's
 `recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
 `gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
 provenance (model, effort, prompt version, template hash, commit; re-recorded on prompt
@@ -2921,7 +2922,7 @@ fixture then held forty-nine cases, forty-four of them recorded live on v16 (202
 forty-two of forty-four: one carried-over case drafted a checklist where it had asked a
 question, and asked again on three re-runs, so it was read as variance and the corpus was
 recorded a second time. The recorder accepts `--cases` with `--out` to run named cases to a scratch file, and
-its per-run Crustdata cap is 120 credits. `apps/web/e2e/sourcing-attributes.live.spec.ts`, run
+its per-run Crustdata cap was then 120 (200 credits since PRO-321). `apps/web/e2e/sourcing-attributes.live.spec.ts`, run
 only through `playwright.live-sourcing.config.ts` against a locally running workflows app and
 Inngest Dev Server, drove the real worker on 2026-10-03: nine sentences on one Role each
 produced the expected Checklist card text; "SDRs who have worked at Series C startups for the

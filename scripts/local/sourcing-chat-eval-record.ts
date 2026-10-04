@@ -80,8 +80,9 @@ import {
  * A comparison run adds `--model <id> --effort <level> --out <path>`: the same
  * turns on another model or effort, written only to a gitignored scratch path
  * and never to the fixture. Both modes hold a Crust credit ledger and a USD
- * tally and stop before a turn that could pass the cap; a recording writes the
- * fixture only when every live case completed. A comparison run may add
+ * tally. A paid tool call the ledger cannot cover is refused and its turn goes
+ * on without it; the run stops before a turn that could pass the USD cap; a
+ * recording writes the fixture only when every live case completed. A comparison run may add
  * `--cases <id,id,...>` to run only the named live cases, in fixture order, so
  * a few new cases can be tried on their own ledger before a full recording.
  * That subset run, on the prompt row's own model and effort, keeps the captured
@@ -806,7 +807,7 @@ export function previewLines(fixture: Fixture): readonly string[] {
       .map(([model]) => `${model} ${evalUsdCapFor(model) ?? "?"} USD`)
       .join(
         ", ",
-      )}. A run stops before a turn that could pass either, and a recording writes the fixture only when every case completed.`,
+      )}. A paid tool call the Crust ledger cannot cover is refused and its turn goes on without it; a run stops before a turn that could pass the USD cap, and a recording writes the fixture only when every case completed.`,
     "",
     "To record for real, with an owner's go-ahead:",
     "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <exact current commit sha>",
