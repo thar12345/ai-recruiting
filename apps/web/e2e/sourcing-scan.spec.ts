@@ -151,7 +151,7 @@ async function requestRun(page: Page): Promise<void> {
 
 // S4 (PRO-304). matchCount 50 / sampleSize 100 -> a 50% rate; projected for
 // the default 50 "Matches to find": pages = ceil(50 / 50) = 1, well under
-// the 30-credit cap.
+// the 100-credit cap.
 const underCapEstimate = Object.freeze({
   companyCreditsMilli: 0,
   companyFacts: Object.freeze({
@@ -172,11 +172,12 @@ const underCapEstimate = Object.freeze({
 });
 
 // matchCount 2 / sampleSize 100 -> a 2% rate; projected for 50 matches:
-// pages = ceil(50 / 2) = 25, capped at the S2 page cap of 10 -> creditsMilli
-// = 10 * (3,000 + 100) = 31,000 (31 credits), over the fixed 30-credit cap.
+// pages = ceil(50 / 2) = 25, capped at the page cap of 20 -> creditsMilli
+// = 20 * (3,000 + 2,100) = 102,000 (102 credits), over the fixed 100-credit
+// cap.
 const overCapEstimate = Object.freeze({
   ...underCapEstimate,
-  companyCreditsMilli: 100,
+  companyCreditsMilli: 2_100,
   matchCount: 2,
   nearMissCount: 1,
 });
@@ -382,6 +383,44 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
     ).toBeVisible();
   });
 
+  test("starts a 100-match run without the confirmation that the old caps would have forced", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    // matchCount 5 / sampleSize 100 -> a 5% rate; for 100 matches pages =
+    // ceil(100 / 5) = 20 -> 20 * (3,000 + 1,500) = 90,000 (90 credits). Under
+    // the old caps this was 45,000 against 30,000 and opened the dialog.
+    await seedApprovedChecklistRoleWithEstimate(
+      page,
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      {
+        ...underCapEstimate,
+        companyCreditsMilli: 1_500,
+        matchCount: 5,
+        nearMissCount: 2,
+      },
+    );
+
+    await selectMatchesToFind(page, "100");
+    await expect(
+      page.getByText(
+        "~18,500 in pool · 5% of a 100-person sample passed · about 90 credits for 100 matches",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await requestRun(page);
+    await expect(
+      page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
+    ).toBeVisible();
+  });
+
   test("opens the credit-cap confirmation instead of submitting, and Run proceeds once confirmed", async ({
     page,
     syntheticSession,
@@ -401,7 +440,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
     ).toBeVisible();
     await expect(
       page.getByText(
-        "Based on the last estimate, finding 50 matches would use about 31 credits — more than the 30-credit cap. The search will likely stop early once it reaches the cap.",
+        "Based on the last estimate, finding 50 matches would use about 102 credits — more than the 100-credit cap. The search will likely stop early once it reaches the cap.",
         { exact: true },
       ),
     ).toBeVisible();

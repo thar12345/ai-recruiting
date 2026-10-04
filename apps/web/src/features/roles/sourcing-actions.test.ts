@@ -1106,7 +1106,10 @@ describe("runSourcingSearchAction", () => {
 
       expect(result).toEqual({ status: "queued" });
       expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
-        expect.objectContaining({ requestedMatchCount: 25 }),
+        expect.objectContaining({
+          creditCapMilli: 100_000,
+          requestedMatchCount: 25,
+        }),
       );
     });
 
@@ -1129,10 +1132,10 @@ describe("runSourcingSearchAction", () => {
       mocks.loadSourcingWorkspace.mockResolvedValue(
         checklistWorkspace({
           // matchesPer100 = 2 -> 200 requested matches project 100 pages,
-          // capped at the S2 page cap of 10: 10 * (3,000 + 100) = 31,000
-          // milli-credits, over the 30,000 default cap.
+          // capped at 20: 20 * (3,000 + 2,100) = 102,000 milli-credits, over
+          // the 100,000 cap.
           latestEstimate: estimateFixture({
-            companyCreditsMilli: 100,
+            companyCreditsMilli: 2_100,
             matchCount: 2,
             sampleSize: 100,
           }),
@@ -1151,11 +1154,38 @@ describe("runSourcingSearchAction", () => {
       expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
     });
 
-    it("proceeds once the acknowledgement is posted", async () => {
+    it("requests the run without an acknowledgement for a projection the 30-credit cap used to stop", async () => {
+      // 200 matches at 2% -> 20 pages * (3,000 + 100) = 62,000 milli-credits.
       mocks.loadSourcingWorkspace.mockResolvedValue(
         checklistWorkspace({
           latestEstimate: estimateFixture({
             companyCreditsMilli: 100,
+            matchCount: 2,
+            sampleSize: 100,
+          }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "200" }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          creditCapMilli: 100_000,
+          requestedMatchCount: 200,
+        }),
+      );
+    });
+
+    it("proceeds once the acknowledgement is posted", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 2_100,
             matchCount: 2,
             sampleSize: 100,
           }),
@@ -1387,6 +1417,7 @@ describe("findMoreSourcingMatchesAction", () => {
     expect(result).toEqual({ status: "queued" });
     expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
       expect.objectContaining({
+        creditCapMilli: 100_000,
         idempotencyKey,
         parentRunId: runId,
         poolAsOfDateUtc: "2026-09-20",
@@ -1456,7 +1487,7 @@ describe("findMoreSourcingMatchesAction", () => {
       checklistWorkspace({
         latestRun: checklistLatestRun(),
         latestEstimate: estimateFixture({
-          companyCreditsMilli: 100,
+          companyCreditsMilli: 2_100,
           matchCount: 2,
           sampleSize: 100,
         }),
@@ -1473,12 +1504,35 @@ describe("findMoreSourcingMatchesAction", () => {
     expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
   });
 
-  it("proceeds once the acknowledgement is posted", async () => {
+  it("continues without an acknowledgement for a projection the 30-credit cap used to stop", async () => {
+    // 200 matches at 2% -> 20 pages * (3,000 + 100) = 62,000 milli-credits.
     mocks.loadSourcingWorkspace.mockResolvedValue(
       checklistWorkspace({
         latestRun: checklistLatestRun(),
         latestEstimate: estimateFixture({
           companyCreditsMilli: 100,
+          matchCount: 2,
+          sampleSize: 100,
+        }),
+      }),
+    );
+    mocks.requestSourcingRun.mockResolvedValue(createdRun());
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm({ requestedMatchCount: "200" }),
+    );
+    expect(result).toEqual({ status: "queued" });
+    expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+      expect.objectContaining({ creditCapMilli: 100_000 }),
+    );
+  });
+
+  it("proceeds once the acknowledgement is posted", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({
+        latestRun: checklistLatestRun(),
+        latestEstimate: estimateFixture({
+          companyCreditsMilli: 2_100,
           matchCount: 2,
           sampleSize: 100,
         }),

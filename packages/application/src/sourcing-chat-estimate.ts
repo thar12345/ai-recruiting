@@ -47,7 +47,7 @@ import type {
 } from "./sourcing-people-preview-port.ts";
 import type { CompiledSourcingSearch } from "./sourcing-search-compiler.ts";
 
-/** Mirrors `claim_sourcing_run_page`'s own SQL page cap (ten pages of one
+/** Mirrors `claim_sourcing_run_page`'s own SQL page cap (twenty pages of one
  * hundred profiles each) -- the backstop `projectSourcingChecklistScan` also
  * respects when projecting a requested match count no sample rate could
  * satisfy within it. */

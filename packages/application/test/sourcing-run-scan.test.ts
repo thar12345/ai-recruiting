@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { sourcingRunDefaultCreditCapMilli } from "@provena/contracts";
+
 import {
   runSourcingScanPage,
   type SourcingRunScanCompanyFactsPorts,
@@ -908,11 +910,17 @@ describe("runSourcingScanPage", () => {
         ]),
       });
 
-      async function runAtOrdinal(pageOrdinal: number) {
+      async function runAtOrdinal(
+        pageOrdinal: number,
+        remainingCreditMilli?: number,
+      ) {
         const companyFacts = fakeCompanyFacts();
         const port = persistedPagePort({
           ...companyFactsPageClaim,
           pageOrdinal,
+          ...(remainingCreditMilli === undefined
+            ? {}
+            : { remainingCreditMilli }),
           specJson: whileThereSpec,
         });
         const search = fakeSearch({
@@ -937,8 +945,8 @@ describe("runSourcingScanPage", () => {
       }
 
       it("fetches snapshots but no history on the first page, which must keep the run's remaining searches funded", async () => {
-        // 30,000 headroom - 3,000 search = 27,000, all of it held back for the
-        // nine further pages at 3,000 each.
+        // 30,000 headroom - 3,000 search = 27,000, less than the 57,000 held
+        // back for the nineteen further pages at 3,000 each.
         const { companyFacts, port } = await runAtOrdinal(1);
 
         expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
@@ -948,10 +956,22 @@ describe("runSourcingScanPage", () => {
         );
       });
 
+      it("keeps about 40 credits for history on the first page at the default cap", async () => {
+        // 100,000 - 3,000 search - 30 snapshot - 57,000 reserve = 39,970.
+        const { companyFacts } = await runAtOrdinal(
+          1,
+          sourcingRunDefaultCreditCapMilli,
+        );
+
+        expect(companyFacts.store.reserveHistory).toHaveBeenCalledWith(
+          expect.objectContaining({ companyIds: [1] }),
+        );
+      });
+
       it("releases the surplus for history once fewer pages remain to fund", async () => {
-        // On page 9 only one more page (3,000) must stay funded, leaving
+        // On page 19 only one more page (3,000) must stay funded, leaving
         // 27,000 - 30 - 3,000 for history.
-        const { companyFacts } = await runAtOrdinal(9);
+        const { companyFacts } = await runAtOrdinal(19);
 
         expect(companyFacts.store.reserveHistory).toHaveBeenCalledWith(
           expect.objectContaining({ companyIds: [1] }),
@@ -1026,7 +1046,7 @@ describe("runSourcingScanPage", () => {
         return { companyFacts, port };
       }
 
-      it("buys snapshots but no history on a full first page, leaving the stage not known", async () => {
+      it("buys snapshots but no history when the reserve leaves no surplus, leaving the stage not known", async () => {
         const { companyFacts, port } = await runStage("while_there", 1);
 
         expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
@@ -1044,7 +1064,7 @@ describe("runSourcingScanPage", () => {
       });
 
       it("fetches a snapshot and never history for a today-measured definition", async () => {
-        const { companyFacts } = await runStage("today", 9);
+        const { companyFacts } = await runStage("today", 19);
 
         expect(companyFacts.provider.searchByIds).toHaveBeenCalledWith([1]);
         expect(companyFacts.store.reserveHistory).not.toHaveBeenCalled();
@@ -1098,7 +1118,7 @@ describe("runSourcingScanPage", () => {
         const remainingCreditMilli = 3_000 + 150 + 2 * 2_000;
         const port = persistedPagePort({
           ...companyFactsPageClaim,
-          pageOrdinal: 10,
+          pageOrdinal: 20,
           remainingCreditMilli,
           specJson: stageSpec("while_there"),
         });
@@ -1119,7 +1139,7 @@ describe("runSourcingScanPage", () => {
           totalCount: 250,
         });
 
-        await runSourcingScanPage(port, search, ids.job, 10, clock, undefined, {
+        await runSourcingScanPage(port, search, ids.job, 20, clock, undefined, {
           clock: {
             now: () => new Date("2026-09-26T00:00:00.000Z"),
             sleep: vi.fn(),

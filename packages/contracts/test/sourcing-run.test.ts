@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   sourcingRunBatchSizeSchema,
+  sourcingRunDefaultCreditCapMilli,
   sourcingRunFailFunctionCodes,
   sourcingRunFailureCodes,
   sourcingRunLinkedInUrlPattern,
+  sourcingRunMaximumCreditCapMilli,
+  sourcingRunMinimumCreditCapMilli,
   sourcingRunNormalizedRowSchema,
   sourcingProfileV3Schema,
 } from "../src/index.js";
@@ -229,6 +232,18 @@ describe("sourcingRunFailFunctionCodes", () => {
     expect(sourcingRunFailureCodes).toContain("sourcing_scoring_incomplete");
     expect(sourcingRunFailFunctionCodes.length).toBe(
       sourcingRunFailureCodes.length - 3,
+    );
+  });
+});
+
+describe("checklist scan caps", () => {
+  it("defaults the credit cap to 100 credits, inside the stored range", () => {
+    expect(sourcingRunDefaultCreditCapMilli).toBe(100_000);
+    expect(sourcingRunDefaultCreditCapMilli).toBeGreaterThanOrEqual(
+      sourcingRunMinimumCreditCapMilli,
+    );
+    expect(sourcingRunDefaultCreditCapMilli).toBeLessThanOrEqual(
+      sourcingRunMaximumCreditCapMilli,
     );
   });
 });

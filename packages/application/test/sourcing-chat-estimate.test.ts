@@ -245,9 +245,26 @@ describe("projectSourcingChecklistScan", () => {
       pageCreditsMilli: 3_000,
       requestedMatchCount: 200,
     });
+    expect(sourcingChecklistScanPageCap).toBe(20);
     expect(projection?.pages).toBe(sourcingChecklistScanPageCap);
     expect(projection?.exceedsPageCap).toBe(true);
     expect(projection?.creditsMilli).toBe(sourcingChecklistScanPageCap * 3_000);
+  });
+
+  it("projects a 5% rate for 100 matches at twenty pages without exceeding the page cap", () => {
+    expect(
+      projectSourcingChecklistScan({
+        companyCreditsPerPageMilli: 0,
+        matchesPer100: 5,
+        pageCreditsMilli: 3_000,
+        requestedMatchCount: 100,
+      }),
+    ).toEqual({
+      creditsMilli: 60_000,
+      exceedsPageCap: false,
+      pages: 20,
+      requestedMatchCount: 100,
+    });
   });
 
   it("adds the company-facts per-page estimate into the projected spend", () => {

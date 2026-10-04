@@ -4,6 +4,8 @@ import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { Client } from "pg";
 
+import { sourcingRunDefaultCreditCapMilli } from "@provena/contracts";
+
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
@@ -409,7 +411,11 @@ async function runScan(
   await approveAndRun(page);
   const runCardLine = await waitForScanLine(page);
   const { credits, creditsLine } = parseRunLine(runCardLine);
-  if (credits !== null) expect(credits).toBeLessThanOrEqual(30);
+  if (credits !== null) {
+    expect(credits).toBeLessThanOrEqual(
+      sourcingRunDefaultCreditCapMilli / 1000,
+    );
+  }
   const captions = await readCaptions(page);
   const scan: ScanRecord = {
     ageCaptions: captions.age,
@@ -518,7 +524,7 @@ test.describe("attribute requirements through the real workers (PRO-314)", () =>
     });
   });
 
-  test("Role B: Series C for three years, female, then a scan inside 30 credits", async ({
+  test("Role B: Series C for three years, female, then a scan inside the run cap", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -552,7 +558,7 @@ test.describe("attribute requirements through the real workers (PRO-314)", () =>
     });
   });
 
-  test("Role C: under 25 and male, then a scan inside 30 credits", async ({
+  test("Role C: under 25 and male, then a scan inside the run cap", async ({
     page,
     syntheticSession,
   }, testInfo) => {

@@ -1151,8 +1151,8 @@ export const historyWorstCaseMilliPerCompany = 2_000;
 export const peopleSearchMilliPerResult = 30 as const;
 
 /** Mirrors `claim_sourcing_run_page`'s own SQL page cap: a paged run claims at
- * most ten pages. */
-export const sourcingScanPageCap = 10 as const;
+ * most twenty pages. */
+export const sourcingScanPageCap = 20 as const;
 
 /**
  * What a page's company facts must leave in the run's credit cap so every

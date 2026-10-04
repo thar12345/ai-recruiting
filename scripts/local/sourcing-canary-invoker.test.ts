@@ -681,9 +681,11 @@ describe("canary invoker, NYC find more", () => {
     const [turn, scan, findMore, judgement] = await run(invoke, nycChain);
     assert.equal(turn?.errorCategory, null);
 
-    // The scan alone: ten full pages inside the run cap, no Match found.
+    // The scan alone: ten full pages spend the canary's 30-credit run cap
+    // and the next claim is refused on credits, before the twenty-page cap
+    // could apply. No Match found.
     assert.equal(scan?.errorCategory, null);
-    assert.equal(scan?.observations.stopReason, "page_cap");
+    assert.equal(scan?.observations.stopReason, "credit_cap");
     assert.equal(scan?.observations.pageCount, 10);
     assert.equal(scan?.matchCount, 0);
     assert.equal(scan?.observations.hiddenCount, 1_000);
