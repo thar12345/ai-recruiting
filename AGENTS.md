@@ -2009,7 +2009,7 @@ writes the fixture only when every case completed. The fixture's
 `recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
 `gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
 provenance (model, effort, prompt version, template hash, commit; re-recorded on prompt
-v16 for PRO-314 and on v18 for PRO-319, below). The
+v16 for PRO-314; the v18 recording for PRO-319 has not completed, below). The
 evaluation test replays every case through the real adapter and
 `runSourcingChatTurn` with the recording's own model, effort and date, and
 asserts each live case against what its request exists to prove -- a saved spec
@@ -2969,8 +2969,8 @@ schema v5, one more nullable per-requirement key, `companyRoundOn` (an ISO
 day), written as null; migration `20261005010000` admits it beside v1 to v4,
 which the database repositories upgrade on read. Prompt v18 (M4, below) teaches
 the field. The first completed chat turn on a Role whose stored definition
-lacks the key appends one version. The evaluation fixture stayed as recorded on
-v16 until M4 re-recorded it.
+lacks the key appends one version. The evaluation fixture stays as recorded on
+v16 and still replays.
 
 A definition that sets `raisedWithinMonths` is evaluated now (M2, PRO-317; no
 migration). The window is calendar time before the run's as-of date (the
@@ -3055,18 +3055,29 @@ number is one bundled question (within 3, 6 or 12 months, default 6) and is no l
 example of what `find_companies` is for. The reply rule adds that round dates come from the
 company data and can lag an announcement by about a month, that a round up to three months
 outside the window is a near miss, and that an employer with no funding round on record
-reads not known, so near misses may be many. The evaluation fixture holds fifty-six cases,
-fifty-one of them recorded live on v18 ({date}, commit {sha}); {N} of the forty-four
-carried-over cases pass their `expect`, against forty-four of forty-four on v16, and {M} of
-the seven new ones. The recorder's 120-credit Crustdata cap was reached before the new
-cases, so their recorded estimates were refused; a seven-case run on its own ledger gave
-them their estimates ({credits} credits). A named-case recorder run on the prompt row's own
-model now keeps the captured answers in its scratch file.
-`apps/web/e2e/sourcing-attributes.live.spec.ts` gained a Role D that sends "find me an sdr in
-NYC thar are working at companies that have raised serias C in the past year" through the
-real chat and scan workers; on {date} {one sentence: card text, scanned, matches, near
-misses, decided against not known, credits}. No hosted environment has run v18. Rollback is
-a forward migration (Operations runbook).
+reads not known, so near misses may be many. The evaluation fixture holds fifty-six cases.
+Its forty-four carried-over live cases are still the v16 recording, and the seven new live
+cases carry hand-authored answers that the evaluation test lists as awaiting their first
+recording: the v18 recording has not completed. On 2026-10-04 (commit `85a5bd7c9`) a
+seven-case run of the new cases on v18 passed seven of seven (US$0.58, 40.3 credits), each
+drafting case with its estimate. The full recording then stopped at its thirty-third turn on a
+provider failure and wrote no fixture (US$3.53, 111.8 credits): thirty-two of the thirty-three
+carried-over cases it reached passed their `expect`. The thirty-third,
+`sf_startup_answered_with_estimate`, failed in that run and, re-run alone, saved a valid
+checklist without calling `estimate_checklist`, which its `expect` requires; whether that is
+variance or an effect of v18 is not settled, and eleven carried-over cases were not reached. A
+named-case recorder run on the prompt row's own model now keeps the captured answers in its
+scratch file. `apps/web/e2e/sourcing-attributes.live.spec.ts` gained a Role D that sends "find
+me an sdr in NYC thar are working at companies that have raised serias C in the past year"
+through the real chat and scan workers; on 2026-10-04 the card read "raised Series C in the
+last 12 months" and the scan covered 600 of 933 people for 6 matches and 328 near misses
+before the 100-credit cap (18 credits of people search and 82 of company facts), with the
+milestone decided for 7 of 334 kept people and every match carrying a Series C round dated
+inside the window. The fallback Role E (the same request with no city) was also run: 600 of
+73,979 scanned, 8 matches, 311 near misses, 100 credits. Company snapshots are fetched for
+every employer in a kept person's history even when the requirement reads only the current
+employer, which is where most of each scan's credits went. No hosted environment has run v18.
+Rollback is a forward migration (Operations runbook).
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
