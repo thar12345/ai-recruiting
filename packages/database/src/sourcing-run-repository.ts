@@ -673,16 +673,20 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   // filtered page never returns a Hidden (`band = 'hidden'`) row at all, so
   // only "match"/"near_miss"/null ever reach here. S6 (PRO-305): an
   // awaiting_judgement row carries a provisional band with no evidence yet
-  // (no evaluation exists until it settles), so that pairing is exempt.
+  // (no evaluation exists until it settles), so that pairing is exempt. A
+  // duplicate or suppressed row keeps the band it was scanned into but is
+  // settled at persistence and never evaluated, so it carries no evidence.
   const band = value.band;
   const awaitingJudgement = value.eligibility === "awaiting_judgement";
+  const neverEvaluated = !awaitingJudgement && value.eligibility !== "eligible";
   if (
     (band !== null &&
       (typeof band !== "string" || !checklistBands.has(band))) ||
-    (!awaitingJudgement &&
+    (value.eligibility === "eligible" &&
       (band === null) !== (value.checklistEvidence === null)) ||
     (awaitingJudgement &&
       (band === null || value.checklistEvidence !== null)) ||
+    (neverEvaluated && value.checklistEvidence !== null) ||
     (value.displayedScore !== null &&
       (typeof value.displayedScore !== "number" ||
         !Number.isFinite(value.displayedScore))) ||
