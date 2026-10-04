@@ -2004,8 +2004,11 @@ the five it keeps verbatim (the adversarial refusal cases and the
 pipe-named-company case, marked `source: "adversarial_hand_authored"`), and a
 live run needs the exact commit, refuses a dirty tree, captures each real tool
 round in the shape the test's fake ports replay, offers `estimate_checklist`,
-aborts before a turn that could pass its 120-credit or per-model USD cap, and
-writes the fixture only when every case completed. The fixture's
+refuses a paid tool call its 200-credit Crustdata ledger cannot cover (the turn
+is recorded without it), stops before a turn that could pass its per-model USD
+cap, and writes the fixture only when every case completed, trying a turn once
+more when it failed on the provider's side and keeping each failed turn's closed error
+code, failure reason, issue paths and ungrounded-id count in its scratch file. The fixture's
 `recording.status` is `recorded`: the owner ran the recorder on 2026-09-29 on
 `gpt-6-sol` at `medium` effort and prompt v14, and the fixture carries that
 provenance (model, effort, prompt version, template hash, commit; re-recorded on prompt
@@ -2921,7 +2924,7 @@ fixture then held forty-nine cases, forty-four of them recorded live on v16 (202
 forty-two of forty-four: one carried-over case drafted a checklist where it had asked a
 question, and asked again on three re-runs, so it was read as variance and the corpus was
 recorded a second time. The recorder accepts `--cases` with `--out` to run named cases to a scratch file, and
-its per-run Crustdata cap is 120 credits. `apps/web/e2e/sourcing-attributes.live.spec.ts`, run
+its per-run Crustdata cap was then 120 (200 credits since PRO-321). `apps/web/e2e/sourcing-attributes.live.spec.ts`, run
 only through `playwright.live-sourcing.config.ts` against a locally running workflows app and
 Inngest Dev Server, drove the real worker on 2026-10-03: nine sentences on one Role each
 produced the expected Checklist card text; "SDRs who have worked at Series C startups for the
@@ -3057,7 +3060,12 @@ provider failure and wrote no fixture (US$3.53, 111.8 credits): thirty-two of th
 carried-over cases it reached passed their `expect`. The thirty-third,
 `sf_startup_answered_with_estimate`, failed in that run and, re-run alone, saved a valid
 checklist without calling `estimate_checklist`, which its `expect` requires; whether that is
-variance or an effect of v18 is not settled, and eleven carried-over cases were not reached. A
+variance or an effect of v18 is not settled, and eleven carried-over cases were not reached. Two further
+attempts for PRO-321 on 2026-10-04 (commit `281225701`, with the recorder's cap at 200 credits)
+each stopped at their twentieth turn, `yc_batch_resolved`, on `sourcing_chat_output_invalid`, after
+nineteen of nineteen earlier cases had passed (US$1.92 and 55.7 credits; US$1.97 and 54.0 credits).
+Re-run alone that case passed twice, so on v18 it has failed two runs of four and the reason was
+not captured: the recorder kept only the error code until `2c8784d8b`. The recording is still owed. A
 named-case recorder run on the prompt row's own model now keeps the captured answers in its
 scratch file. `apps/web/e2e/sourcing-attributes.live.spec.ts` gained a Role D that sends "find
 me an sdr in NYC thar are working at companies that have raised serias C in the past year"

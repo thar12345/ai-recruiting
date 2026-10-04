@@ -1044,26 +1044,38 @@ turns, and with `--model`, `--effort` and `--out` runs the same cases on another
 model without touching the fixture. It needs the same separate authorization as
 the canary; the owner recorded the fixture live on 2026-09-29, and it was re-recorded on prompt v16
 for PRO-314 on 2026-10-03. A v18 recording for PRO-319 was started on 2026-10-04 and stopped on a
-provider failure before writing the fixture; it is still owed. Its `preview` prints the
+provider failure before writing the fixture. Two more attempts for PRO-321 the same day stopped at
+`yc_batch_resolved` on an invalid answer; the recording is still owed. Its `preview` prints the
 fifty-one cases it would record, the five hand-authored adversarial cases it keeps verbatim and the
-caps (120 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
+caps (200 Crust credits for a run; US$20 for `gpt-6-sol`, US$2 for `gpt-6-luna`,
 US$90 for `gpt-6-astra`).
 
 1. Authorize each run separately, on a clean tree at an exact commit.
 2. Record on the shipped model with
    `pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat "$(git rev-parse HEAD)"`.
-   It refuses a dirty tree and aborts before a turn that could pass either cap.
+   It refuses a dirty tree and stops before a turn that could pass the USD cap.
+   The Crust cap is a ledger: a paid tool call it cannot cover is refused and
+   that turn is recorded without it.
    It writes the fixture only when every case completed, and the fixture's
-   `recording.status` then becomes `recorded`. The Crust key is read from the
+   `recording.status` then becomes `recorded`. A turn that fails on the
+   provider's side (unavailable, timeout or rate limit) is tried once more on
+   the same ledger; a second failure, or any other failure, stops the run with
+   nothing written to the fixture. A stopped run cannot be resumed: its scratch
+   file keeps the answers it captured and each failed turn's closed error code, closed failure reason, issue paths and
+   codes (at most ten) and ungrounded-company-id count, with no message text or
+   ids, and the
+   next recording starts from the first case on a fresh ledger. A recorder run
+   needs a tree with no tracked change, so set a recorded fixture aside before
+   running named cases. The Crust key is read from the
    process environment and the OpenAI key from the worktree's
    `apps/workflows/.env.local`.
    2a. To run named cases only, add
    `--cases <id,id,…> --out .provena-local-sourcing-eval/<name>.json`; a subset
    run never writes the fixture, and on the prompt row's own model its scratch
    file keeps the captured answers.
-   A full recording spends close to the whole 120-credit cap. Cases at the end
-   of the fixture then record a refused pool-size estimate; a named-case run on
-   its own ledger shows their estimates.
+   A full recording can spend most of the 200-credit cap. If the ledger runs
+   out, cases at the end of the fixture record a refused pool-size estimate; a
+   named-case run on its own ledger shows their estimates.
 3. For each comparison model, add `--model <id> --effort medium --out
 .provena-local-sourcing-eval/<name>.json`; the output directory is gitignored.
 4. Run `pnpm local:ai:sourcing-chat:compare -- .provena-local-sourcing-eval/*.json`

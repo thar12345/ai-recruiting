@@ -289,7 +289,8 @@ interface Seen {
 
 function providers(
   seen: Seen,
-  behaviour: (message: string) => "fail" | "ok" = () => "ok",
+  behaviour: (message: string) => "fail" | "invalid" | "ok" | "refuse" = () =>
+    "ok",
 ): SourcingCanaryProviders {
   const agent = (
     onWire: ((exchange: SourcingChatWireExchange) => void) | undefined,
@@ -299,9 +300,35 @@ function providers(
       seen.models.push(request.model);
       seen.efforts.push(request.reasoningEffort);
       seen.schemaVersions.push(request.schemaVersion);
-      if (behaviour(request.memberMessage) === "fail") {
+      const behaved = behaviour(request.memberMessage);
+      if (behaved === "fail") {
         return {
           errorCode: "provider_timeout",
+          outcome: "failed",
+          retryable: false,
+        };
+      }
+      if (behaved === "invalid") {
+        return {
+          errorCode: "sourcing_chat_output_invalid",
+          failureDetail: {
+            companyIds: [101, 102, 103],
+            // Twelve issues; the extra `message` and the free-text path are
+            // what an upstream defect could leak.
+            issues: Array.from({ length: 12 }, (_, index) => ({
+              code: "invalid_type",
+              message: "Expected string, received Secret Person Name",
+              path: index === 0 ? "Secret Person Name" : `filters[${index}]`,
+            })),
+            reason: "spec_company_ungrounded",
+          },
+          outcome: "failed",
+          retryable: false,
+        };
+      }
+      if (behaved === "refuse") {
+        return {
+          errorCode: "provider_refused",
           outcome: "failed",
           retryable: false,
         };
@@ -413,7 +440,7 @@ interface Harness {
 
 function harness(
   overrides: Partial<RecorderDependencies> = {},
-  behaviour?: (message: string) => "fail" | "ok",
+  behaviour?: (message: string) => "fail" | "invalid" | "ok" | "refuse",
   fixture: Fixture = baseFixture(),
 ): Harness {
   const seen: Seen = {
@@ -590,11 +617,138 @@ describe("recordLive: recording the fixture", () => {
       /Case "asks_questions" failed as timeout; aborting the recording without writing a partial fixture/u,
     );
     assert.equal(rig.fixtureWrites.length, 0);
+    // The provider-side failure was tried once more before the run stopped.
+    assert.equal(
+      rig.seen.messages.filter((message) => message.includes("asks_questions"))
+        .length,
+      2,
+    );
     // What it already paid for is still on disk.
     const contents = [...rig.scratch.values()].at(-1)!;
+    const parsed = JSON.parse(contents) as {
+      results: { errorCode: string | null }[];
+      status: string;
+    };
+    assert.equal(parsed.status, "aborted");
+    assert.equal(parsed.results.at(-1)?.errorCode, "provider_timeout");
+  });
+
+  it("retries a turn once after a provider failure and records the retry's answer", async () => {
+    let failed = false;
+    const rig = harness({}, (message) => {
+      if (message.includes("asks_questions") && !failed) {
+        failed = true;
+        return "fail";
+      }
+      return "ok";
+    });
+    const outcome = await recordLive(record, rig.dependencies);
+    assert.equal(outcome.outcome, "completed");
+    assert.equal(rig.fixtureWrites.length, 1);
+    assert.deepEqual(
+      rig.seen.messages.map((message) =>
+        message.includes("asks_questions")
+          ? "asks_questions"
+          : message.includes("resolve_ramp")
+            ? "resolve_ramp"
+            : message,
+      ),
+      ["resolve_ramp", "asks_questions", "asks_questions"],
+    );
+    const contents = [...rig.scratch.values()].at(-1)!;
+    const parsed = JSON.parse(contents) as {
+      results: { errorCategory: string | null }[];
+      retried: {
+        caseId: string;
+        errorCategory: string;
+        errorCode: string;
+      }[];
+    };
+    assert.deepEqual(
+      parsed.retried.map((entry) => [
+        entry.caseId,
+        entry.errorCategory,
+        entry.errorCode,
+      ]),
+      [["asks_questions", "timeout", "provider_timeout"]],
+    );
+    assert.ok(parsed.results.every((entry) => entry.errorCategory === null));
+  });
+
+  it("keeps the closed failure detail of a failed turn, bounded and content-free, and prints one line", async () => {
+    const lines: string[] = [];
+    const rig = harness({ log: (line) => lines.push(line) }, (message) =>
+      message.includes("asks_questions") ? "invalid" : "ok",
+    );
+    const outcome = await recordLive(record, rig.dependencies);
+    assert.equal(outcome.outcome, "aborted");
+    assert.equal(rig.fixtureWrites.length, 0);
+    const contents = [...rig.scratch.values()].at(-1)!;
+    const parsed = JSON.parse(contents) as {
+      results: {
+        errorCode: string | null;
+        failureIssues?: { code: string; path: string }[];
+        failureReason?: string | null;
+        ungroundedCompanyIdCount?: number | null;
+      }[];
+    };
+    const [completed, failed] = parsed.results;
+    assert.equal(completed?.failureReason, undefined);
+    assert.equal(failed?.errorCode, "sourcing_chat_output_invalid");
+    assert.equal(failed?.failureReason, "spec_company_ungrounded");
+    assert.equal(failed?.ungroundedCompanyIdCount, 3);
+    assert.equal(failed?.failureIssues?.length, 10);
+    assert.deepEqual(Object.keys(failed?.failureIssues?.[1] ?? {}).sort(), [
+      "code",
+      "path",
+    ]);
+    assert.equal(failed?.failureIssues?.[0]?.path, "(redacted)");
+    assert.equal(failed?.failureIssues?.[1]?.path, "filters[1]");
+    assert.doesNotMatch(
+      contents,
+      /Secret Person Name|Expected string|"10[123]"/u,
+    );
+    assert.doesNotMatch(contents, /\b10[123]\b/u);
+    const line = lines.find((entry) => entry.startsWith("Failure detail:"));
     assert.equal(
-      (JSON.parse(contents) as { status: string }).status,
-      "aborted",
+      line,
+      "Failure detail: reason=spec_company_ungrounded issues=(redacted):invalid_type,filters[1]:invalid_type,filters[2]:invalid_type,filters[3]:invalid_type,filters[4]:invalid_type,filters[5]:invalid_type,filters[6]:invalid_type,filters[7]:invalid_type,filters[8]:invalid_type,filters[9]:invalid_type ungroundedCompanyIds=3",
+    );
+  });
+
+  it("never retries a refused answer", async () => {
+    const rig = harness({}, (message) =>
+      message.includes("asks_questions") ? "refuse" : "ok",
+    );
+    const outcome = await recordLive(record, rig.dependencies);
+    assert.equal(outcome.outcome, "aborted");
+    assert.match(
+      (outcome as { message: string }).message,
+      /failed as refusal/u,
+    );
+    assert.equal(
+      rig.seen.messages.filter((message) => message.includes("asks_questions"))
+        .length,
+      1,
+    );
+    const parsed = JSON.parse([...rig.scratch.values()].at(-1)!) as {
+      retried: unknown[];
+    };
+    assert.deepEqual(parsed.retried, []);
+  });
+
+  it("does not retry when another turn could pass the USD cap", async () => {
+    // The first turn costs about US$0.004 and a failed turn with no usage is
+    // charged the 0.52 worst case, so a retry would need 0.524 + 0.52 <= 1.0.
+    const rig = harness({ usdCapOverride: 1.0 }, (message) =>
+      message.includes("asks_questions") ? "fail" : "ok",
+    );
+    const outcome = await recordLive(record, rig.dependencies);
+    assert.equal(outcome.outcome, "aborted");
+    assert.equal(
+      rig.seen.messages.filter((message) => message.includes("asks_questions"))
+        .length,
+      1,
     );
   });
 
@@ -723,6 +877,8 @@ describe("recordLive: a comparison run", () => {
     assert.equal(outcome.outcome, "completed");
     if (outcome.outcome !== "completed") return;
     assert.equal(outcome.report.results.length, 2);
+    // A comparison never retries: each case was sent once.
+    assert.equal(rig.seen.messages.length, 2);
     assert.equal(outcome.report.results[0]?.errorCategory, "timeout");
     assert.equal(outcome.report.results[0]?.observedKind, "failed");
     assert.equal(outcome.report.summary.passed, 1);
@@ -863,7 +1019,8 @@ describe("previewLines", () => {
     assert.match(text, /- resolve_ramp \[legacy; resolve\]/u);
     assert.match(text, /Kept verbatim, never re-recorded \(1\)/u);
     assert.match(text, /- hostile/u);
-    assert.match(text, /120 Crust credits/u);
+    assert.match(text, /200 Crust credits/u);
+    assert.match(text, /refused and its turn goes on without it/u);
     assert.match(text, /--cases <id,id,...> --out/u);
     assert.match(text, /gpt-6-astra 90 USD/u);
     assert.match(text, /--model gpt-6-luna --effort medium --out/u);

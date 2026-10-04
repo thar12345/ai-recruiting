@@ -177,9 +177,10 @@ per-case duration and token usage, and sets `recording.status` to `"recorded"`.
 It is never invoked by CI. S7 (PRO-306) reworked it: a live run now captures each
 real tool round, keeps each case's `questions`, offers `estimate_checklist`,
 sends the same `schemaVersion` 5 as production, keeps the five
-`adversarial_hand_authored` cases verbatim, stops before a turn that could pass
-its 120-credit or per-model USD cap and writes the fixture only when every case
-completed. The fixture's `source` labels and data-only `expect` blocks (output
+`adversarial_hand_authored` cases verbatim, refuses a paid tool call its
+200-credit Crustdata ledger cannot cover, stops before a turn that could pass its
+per-model USD cap and writes the fixture only when every case
+completed, after one more try of a turn that failed on the provider's side. The fixture's `source` labels and data-only `expect` blocks (output
 kind and tools) let the evaluation test assert live cases semantically; the
 recorder's `--model`, `--effort` and `--out` flags run other models into
 `.provena-local-sourcing-eval/` (gitignored) for `pnpm

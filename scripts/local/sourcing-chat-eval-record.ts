@@ -80,8 +80,11 @@ import {
  * A comparison run adds `--model <id> --effort <level> --out <path>`: the same
  * turns on another model or effort, written only to a gitignored scratch path
  * and never to the fixture. Both modes hold a Crust credit ledger and a USD
- * tally and stop before a turn that could pass the cap; a recording writes the
- * fixture only when every live case completed. A comparison run may add
+ * tally. A paid tool call the ledger cannot cover is refused and its turn goes
+ * on without it; the run stops before a turn that could pass the USD cap; a
+ * recording writes the fixture only when every live case completed. A
+ * recording tries a turn once more when it failed on the provider's side; a
+ * stopped run cannot be resumed. A comparison run may add
  * `--cases <id,id,...>` to run only the named live cases, in fixture order, so
  * a few new cases can be tried on their own ledger before a full recording.
  * That subset run, on the prompt row's own model and effort, keeps the captured
@@ -466,6 +469,14 @@ async function recordOneCase(
       crustCreditsMilli: execution.crustCreditsUsedMilli,
       durationMs,
       errorCategory: execution.errorCategory,
+      errorCode: execution.errorCode,
+      ...(execution.errorCategory === null
+        ? {}
+        : {
+            failureIssues: execution.failureIssues,
+            failureReason: execution.failureReason,
+            ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
+          }),
       expect: testCase.expect,
       observedKind,
       toolsUsed,
@@ -515,6 +526,10 @@ export interface EvalRunReport {
   readonly promptVersion: number;
   readonly reasoningEffort: ReasoningEffort;
   readonly recordedAt: string;
+  /** First attempts a recording discarded after a provider-side failure and
+   * tried once more; their spend is in the ledger and the USD tally, not in
+   * `results`. */
+  readonly retried: readonly EvalRunCaseResult[];
   readonly results: readonly EvalRunCaseResult[];
   readonly status: "aborted" | "completed";
   readonly summary: EvalRunSummary;
@@ -589,6 +604,31 @@ export function recordedFixtureFrom(
   };
 }
 
+/** Provider-side failures a fresh attempt can clear; the production worker
+ * retries the same ones under a fresh claim. An answer the application
+ * refused, a provider refusal, exhausted credits and missing configuration
+ * are findings or setup faults and are never retried. */
+const retriedErrorCategories: ReadonlySet<string> = new Set([
+  "provider_failure",
+  "rate_limit",
+  "timeout",
+]);
+
+/** One content-free line for a failed turn: the closed reason, the schema
+ * paths and codes of its issues, and a count of ungrounded company ids. */
+function logFailureDetail(
+  log: (line: string) => void,
+  result: EvalRunCaseResult,
+): void {
+  if (result.errorCategory === null) return;
+  const issues = (result.failureIssues ?? [])
+    .map((issue) => `${issue.path}:${issue.code}`)
+    .join(",");
+  log(
+    `Failure detail: reason=${result.failureReason ?? "none"} issues=${issues === "" ? "none" : issues} ungroundedCompanyIds=${result.ungroundedCompanyIdCount ?? 0}`,
+  );
+}
+
 export async function recordLive(
   args: Extract<RecorderArguments, { mode: "record" }>,
   dependencies: RecorderDependencies,
@@ -660,6 +700,7 @@ export async function recordLive(
       : allLiveCases.filter((entry) => requestedCases.includes(entry.id));
   const recorded = new Map<string, RecordedCase>();
   const results: EvalRunCaseResult[] = [];
+  const retried: EvalRunCaseResult[] = [];
 
   const reportOf = (status: EvalRunReport["status"]): EvalRunReport => {
     const scores = results.map((result) => ({
@@ -674,6 +715,7 @@ export async function recordLive(
       promptVersion: prompt.version,
       reasoningEffort: effort,
       recordedAt,
+      retried,
       results,
       status,
       summary: summarizeEvalRun(model, results),
@@ -725,7 +767,7 @@ export async function recordLive(
       };
     }
     dependencies.log(`Recording ${testCase.id}...`);
-    const entry = await recordOneCase(testCase, {
+    const caseOptions = {
       apiKeys: { crust: keys.crustApiKey, openAi: keys.openAiApiKey },
       effort,
       ledger,
@@ -733,10 +775,31 @@ export async function recordLive(
       prompt,
       providers: dependencies.providers,
       store,
-    });
+    };
+    let entry = await recordOneCase(testCase, caseOptions);
     budget.recordTurn(
       evalTurnUsd(model, entry.result.usage, entry.result.usage.webSearches),
     );
+    logFailureDetail(dependencies.log, entry.result);
+    // A provider-side failure says nothing about the answer. A recording tries
+    // the turn once more on the same ledger and cache; a comparison never does,
+    // because a failed turn is the finding it measures.
+    if (
+      args.comparison === null &&
+      entry.errorCategory !== null &&
+      retriedErrorCategories.has(entry.errorCategory) &&
+      budget.canStartAnotherTurn()
+    ) {
+      retried.push(entry.result);
+      dependencies.log(
+        `Retrying ${testCase.id} once after ${entry.errorCategory}.`,
+      );
+      entry = await recordOneCase(testCase, caseOptions);
+      budget.recordTurn(
+        evalTurnUsd(model, entry.result.usage, entry.result.usage.webSearches),
+      );
+      logFailureDetail(dependencies.log, entry.result);
+    }
     results.push(entry.result);
     recorded.set(testCase.id, entry);
     writeScratch("aborted");
@@ -806,7 +869,7 @@ export function previewLines(fixture: Fixture): readonly string[] {
       .map(([model]) => `${model} ${evalUsdCapFor(model) ?? "?"} USD`)
       .join(
         ", ",
-      )}. A run stops before a turn that could pass either, and a recording writes the fixture only when every case completed.`,
+      )}. A paid tool call the Crust ledger cannot cover is refused and its turn goes on without it; a run stops before a turn that could pass the USD cap, and a recording writes the fixture only when every case completed.`,
     "",
     "To record for real, with an owner's go-ahead:",
     "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <exact current commit sha>",
@@ -966,6 +1029,11 @@ export async function main(
         outputTokens: entry.usage.outputTokens,
       })),
     );
+    if (report.retried.length > 0) {
+      dependencies.log(
+        `Retried once after a provider failure: ${report.retried.map((entry) => entry.caseId).join(", ")}.`,
+      );
+    }
     if (outcome.fixtureWritten) {
       dependencies.log(
         "Next: review the fixture diff for personal data, then run the fixture's tests: pnpm --filter @provena/integrations test",
