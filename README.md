@@ -1647,7 +1647,8 @@ months, default 6). Replies say that round dates come from the company data and 
 about a month, that a round up to three months outside the window is a near miss, and that an
 employer with no funding round on record reads "not known". The evaluation fixture holds
 fifty-one live cases; the seven new ones passed a live run on v18 (2026-10-04), and the full v18
-recording has not completed, so the fixture still carries the v16 recording. See `AGENTS.md`.
+recording has not completed (three attempts, the last two stopping on an invalid answer for one
+case), so the fixture still carries the v16 recording. See `AGENTS.md`.
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups

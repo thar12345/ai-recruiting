@@ -3060,7 +3060,12 @@ provider failure and wrote no fixture (US$3.53, 111.8 credits): thirty-two of th
 carried-over cases it reached passed their `expect`. The thirty-third,
 `sf_startup_answered_with_estimate`, failed in that run and, re-run alone, saved a valid
 checklist without calling `estimate_checklist`, which its `expect` requires; whether that is
-variance or an effect of v18 is not settled, and eleven carried-over cases were not reached. A
+variance or an effect of v18 is not settled, and eleven carried-over cases were not reached. Two further
+attempts for PRO-321 on 2026-10-04 (commit `281225701`, with the recorder's cap at 200 credits)
+each stopped at their twentieth turn, `yc_batch_resolved`, on `sourcing_chat_output_invalid`, after
+nineteen of nineteen earlier cases had passed (US$1.92 and 55.7 credits; US$1.97 and 54.0 credits).
+Re-run alone that case passed twice, so on v18 it has failed two runs of four and the reason was
+not captured: the recorder kept only the error code until `2c8784d8b`. The recording is still owed. A
 named-case recorder run on the prompt row's own model now keeps the captured answers in its
 scratch file. `apps/web/e2e/sourcing-attributes.live.spec.ts` gained a Role D that sends "find
 me an sdr in NYC thar are working at companies that have raised serias C in the past year"
