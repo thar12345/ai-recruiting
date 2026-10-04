@@ -7,7 +7,7 @@ import {
 import { sourcingProfileSnapshotSchema } from "./sourcing-profile.ts";
 import {
   sourcingChecklistBands,
-  sourcingChecklistEvidenceSchema,
+  sourcingChecklistEvidenceV5Schema,
 } from "./sourcing-checklist.ts";
 
 /**
@@ -363,7 +363,7 @@ export type SourcingSignalScores = z.infer<typeof sourcingSignalScoresSchema>;
 export const sourcingRunScoredRowSchema = z
   .object({
     band: z.enum(sourcingChecklistBands).nullable(),
-    checklistEvidence: sourcingChecklistEvidenceSchema.nullable(),
+    checklistEvidence: sourcingChecklistEvidenceV5Schema.nullable(),
     contentChecksum: z.string().regex(sha256HexPattern),
     currentCompanyName: z.string().trim().min(1).max(300).nullable(),
     currentTitle: z.string().trim().min(1).max(300).nullable(),

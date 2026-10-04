@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  sourcingChecklistEvidenceV4Schema,
+  sourcingChecklistEvidenceV5Schema,
   sourcingSearchSpecSchema,
   type SourcingChecklistSpec,
 } from "@provena/contracts";
@@ -18,6 +18,7 @@ const RAMP = 4242;
 const allNullDetail = {
   ageBasis: null,
   companyHeadcount: null,
+  companyRoundOn: null,
   companyStage: null,
   definitionId: null,
   employer: null,
@@ -174,7 +175,7 @@ describe("estimated age evidence", () => {
     });
     expect(entry.evidence.estimatedAge).toBe(26);
     expect(
-      sourcingChecklistEvidenceV4Schema.safeParse(result.checklistEvidence)
+      sourcingChecklistEvidenceV5Schema.safeParse(result.checklistEvidence)
         .success,
     ).toBe(true);
   });

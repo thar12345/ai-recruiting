@@ -550,7 +550,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     tier: 1,
     band: "match" as const,
     checklistEvidence: {
-      schemaVersion: 4 as const,
+      schemaVersion: 5 as const,
       closeness: 1,
       judgement: { state: "none" as const },
       requirements: [
@@ -565,6 +565,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             growthPctPerYear: null,
             ageBasis: null,
             companyHeadcount: null,
+            companyRoundOn: null,
             companyStage: null,
             estimatedAge: null,
             graduationYear: null,
@@ -588,6 +589,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             growthPctPerYear: null,
             ageBasis: null,
             companyHeadcount: null,
+            companyRoundOn: null,
             companyStage: null,
             estimatedAge: null,
             graduationYear: null,
@@ -658,6 +660,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     const emptyDetail = {
       ageBasis: null,
       companyHeadcount: null,
+      companyRoundOn: null,
       companyStage: null,
       definitionId: null,
       employer: null,
@@ -871,7 +874,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
       } | null,
       status: "near" | "pass" | "pending_judgement" | "unverified",
     ) => ({
-      schemaVersion: 4 as const,
+      schemaVersion: 5 as const,
       closeness: 1,
       judgement: { state },
       requirements: [
@@ -886,6 +889,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
             growthPctPerYear: null,
             ageBasis: null,
             companyHeadcount: null,
+            companyRoundOn: null,
             companyStage: null,
             estimatedAge: null,
             graduationYear: null,

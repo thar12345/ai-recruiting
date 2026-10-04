@@ -1,8 +1,11 @@
 import type { SourcingChecklistEvidence } from "@provena/application";
 
+/** The per-requirement evidence key schema v5 (PRO-316) added, null. */
+const evidenceV5NullDetail = Object.freeze({ companyRoundOn: null });
+
 /**
  * The eight per-requirement evidence keys schema v4 (PRO-308) added, all null.
- * Spread beneath a stored v1 to v3 detail so every reader sees the v4 shape;
+ * Spread beneath a stored v1 to v3 detail so every reader sees the v5 shape;
  * a stored value for a key always wins over the null.
  */
 const evidenceV4NullDetail = Object.freeze({
@@ -23,7 +26,7 @@ const evidenceV2NullDetail = Object.freeze({
   growthPctPerYear: null,
 });
 
-export function upgradeChecklistEvidenceToV4(
+export function upgradeChecklistEvidenceToV5(
   value: Readonly<Record<string, unknown>>,
   options: Readonly<{ addJudgement: boolean; addV2Detail: boolean }>,
 ): SourcingChecklistEvidence {
@@ -34,6 +37,7 @@ export function upgradeChecklistEvidenceToV4(
       return {
         ...record,
         evidence: {
+          ...evidenceV5NullDetail,
           ...evidenceV4NullDetail,
           ...(options.addV2Detail ? evidenceV2NullDetail : {}),
           ...evidence,
@@ -46,6 +50,6 @@ export function upgradeChecklistEvidenceToV4(
     ...value,
     ...(options.addJudgement ? { judgement: { state: "none" } } : {}),
     requirements,
-    schemaVersion: 4,
+    schemaVersion: 5,
   } as unknown as SourcingChecklistEvidence;
 }

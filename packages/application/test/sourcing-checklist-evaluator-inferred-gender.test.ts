@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  sourcingChecklistEvidenceV4Schema,
+  sourcingChecklistEvidenceV5Schema,
   sourcingSearchSpecSchema,
   type SourcingChecklistEvidence,
   type SourcingChecklistSpec,
@@ -31,6 +31,7 @@ const RAMP = 4242;
 const allNullDetail = {
   ageBasis: null,
   companyHeadcount: null,
+  companyRoundOn: null,
   companyStage: null,
   definitionId: null,
   employer: null,
@@ -145,7 +146,7 @@ describe("inferred gender requirement (PRO-310)", () => {
     });
     expect(result.band).toBe("match");
     expect(
-      sourcingChecklistEvidenceV4Schema.safeParse(result.checklistEvidence)
+      sourcingChecklistEvidenceV5Schema.safeParse(result.checklistEvidence)
         .success,
     ).toBe(true);
   });
@@ -267,7 +268,7 @@ describe("judgement resolution keeps the inferred value (PRO-310)", () => {
           status: "pending_judgement",
         },
       ],
-      schemaVersion: 4,
+      schemaVersion: 5,
     };
     const resolved = resolveSourcingChecklistJudgement({
       assessments: [

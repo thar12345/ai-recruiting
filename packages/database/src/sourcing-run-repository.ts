@@ -30,7 +30,7 @@ import type {
   SourcingChecklistEvidence,
 } from "@provena/application";
 
-import { upgradeChecklistEvidenceToV4 } from "./sourcing-checklist-evidence-upgrade.ts";
+import { upgradeChecklistEvidenceToV5 } from "./sourcing-checklist-evidence-upgrade.ts";
 
 /**
  * Adapts the guarded sourcing-run doors in `private` to the application
@@ -535,11 +535,12 @@ const checklistJudgementStates: ReadonlySet<string> = new Set([
  *
  * Accepts a historical v1 row (no growth or definition keys), a v2 row, a v3
  * row (S6: a per-requirement `judgement` and a top-level `judgement.state`)
- * or the current v4 row (PRO-308: eight more per-requirement detail keys).
- * Every older row is upgraded to v4 at this one read boundary -- new detail
+ * a v4 row (PRO-308: eight more per-requirement detail keys) or the current
+ * v5 row (PRO-316: `companyRoundOn`).
+ * Every older row is upgraded to v5 at this one read boundary -- new detail
  * keys null, and for v1/v2 every requirement's `judgement` null with
- * top-level state "none" -- because `SourcingChecklistEvidence` denotes v4
- * everywhere else in this codebase, so every other reader sees v4 only.
+ * top-level state "none" -- because `SourcingChecklistEvidence` denotes v5
+ * everywhere else in this codebase, so every other reader sees v5 only.
  */
 function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   if (
@@ -547,7 +548,8 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
     (value.schemaVersion !== 1 &&
       value.schemaVersion !== 2 &&
       value.schemaVersion !== 3 &&
-      value.schemaVersion !== 4) ||
+      value.schemaVersion !== 4 &&
+      value.schemaVersion !== 5) ||
     typeof value.closeness !== "number" ||
     value.closeness < 0 ||
     value.closeness > 1 ||
@@ -576,10 +578,10 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   ) {
     throw new Error("Invalid checklist evidence.");
   }
-  if (value.schemaVersion === 4) {
+  if (value.schemaVersion === 5) {
     return value as unknown as SourcingChecklistEvidence;
   }
-  return upgradeChecklistEvidenceToV4(value, {
+  return upgradeChecklistEvidenceToV5(value, {
     addJudgement: (value.schemaVersion as number) < 3,
     addV2Detail: value.schemaVersion === 1,
   });

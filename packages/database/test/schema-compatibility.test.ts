@@ -155,10 +155,15 @@ describe("schema compatibility", () => {
     // card for twenty pages must not run against a database that stops at
     // ten, so the head and the floors raise to it, as every sourcing revision
     // has.
-    expect(MAX_SCHEMA_REVISION).toBe("20261005000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261005000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261005000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261005000000");
+    //
+    // M1 (PRO-316, 20261005010000) widens the checklist evidence constraint and
+    // the two judgement functions to admit schema v5 (`companyRoundOn`). A
+    // build that predates it cannot read a v5 row, so the head and every
+    // floor raise to it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261005010000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261005010000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261005010000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261005010000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

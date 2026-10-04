@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  sourcingChecklistEvidenceV4Schema,
+  sourcingChecklistEvidenceV5Schema,
   sourcingSearchSpecSchema,
   type SourcingChecklistSpec,
 } from "@provena/contracts";
@@ -21,6 +21,7 @@ const RAMP = 4242;
 const allNullDetail = {
   ageBasis: null,
   companyHeadcount: null,
+  companyRoundOn: null,
   companyStage: null,
   definitionId: null,
   employer: null,
@@ -160,16 +161,16 @@ describe("new predicate kinds read as unverified (PRO-308)", () => {
   it.each([
     { kind: "years_since_graduation", min: null, max: 8 },
     { kind: "inferred_gender", value: "female" },
-  ])("$kind alone is unverified with all-null v4 evidence", (rule) => {
+  ])("$kind alone is unverified with all-null v5 evidence", (rule) => {
     const result = only([passingEmployer, rule]);
     const evidence = result.checklistEvidence;
-    expect(evidence.schemaVersion).toBe(4);
+    expect(evidence.schemaVersion).toBe(5);
     const entry = evidence.requirements[1]!;
     expect(entry.status).toBe("unverified");
     expect(entry.closeness).toBeNull();
     expect(entry.evidence).toEqual(allNullDetail);
     expect(result.band).toBe("near_miss");
-    expect(sourcingChecklistEvidenceV4Schema.safeParse(evidence).success).toBe(
+    expect(sourcingChecklistEvidenceV5Schema.safeParse(evidence).success).toBe(
       true,
     );
   });
@@ -295,7 +296,7 @@ describe("company stage, size and minimum stint (PRO-311)", () => {
     expect(result!.checklistEvidence.requirements[0]!.status).toBe("fail");
   });
 
-  it("writes evidence that parses under the v4 schema", () => {
+  it("writes evidence that parses under the v5 schema", () => {
     const [result] = evaluateSourcingChecklist(
       spec([{ ...definitionRule, minMonths: 12 }], [
         highGrowth({ minHeadcount: 10 }),
@@ -307,7 +308,7 @@ describe("company stage, size and minimum stint (PRO-311)", () => {
       },
     );
     expect(
-      sourcingChecklistEvidenceV4Schema.safeParse(result!.checklistEvidence)
+      sourcingChecklistEvidenceV5Schema.safeParse(result!.checklistEvidence)
         .success,
     ).toBe(true);
   });
@@ -345,6 +346,6 @@ describe("a spec with every new predicate parses, compiles and evaluates unverif
     expect(
       result!.checklistEvidence.requirements.map((entry) => entry.status),
     ).toEqual(["near", "unverified", "unverified", "unverified"]);
-    expect(result!.checklistEvidence.schemaVersion).toBe(4);
+    expect(result!.checklistEvidence.schemaVersion).toBe(5);
   });
 });
