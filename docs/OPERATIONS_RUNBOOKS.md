@@ -1144,7 +1144,7 @@ holding the provider keys, start `pnpm dev:inngest` and `pnpm dev:workflows`
 `pnpm --filter @provena/web exec playwright test --config=playwright.live-sourcing.config.ts`.
 Do not use `pnpm test:e2e`: it refuses to run while those ports are open. The
 spec skips when either worker is down and writes
-`apps/web/test-results/live-sourcing/report.json` (counts, captions, requirement
+`apps/web/e2e/test-results/live-sourcing/report.json` (counts, captions, requirement
 ids, statuses, stage tokens and round dates; no names). Stop the two processes afterwards.
 
 ## Runbook: unintended or unsettled domain order

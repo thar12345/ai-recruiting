@@ -881,7 +881,7 @@ test.describe("attribute and funding-milestone requirements through the real wor
     );
   });
 
-  test("Role E: the same request without a city (fallback; run only when Role D finds no Match)", async ({
+  test("Role E: the same request without a city (fallback; run only when the city run finds no Match)", async ({
     page,
     syntheticSession,
   }, testInfo) => {

@@ -910,7 +910,7 @@ One helper, `milestoneRole(page, syntheticSession, testInfo, label, sentence)`, 
 
 - "Role D: the owner's sentence drafts a Series C round in the last 12 months, then a scan inside
   the run cap" (`ownerSentence`).
-- "Role E: the same request without a city (fallback; run only when Role D finds no Match)"
+- "Role E: the same request without a city (fallback; run only when the city run finds no Match)"
   (`fallbackSentence`).
 
 Steps and assertions:
