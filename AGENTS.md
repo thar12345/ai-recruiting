@@ -2955,9 +2955,9 @@ bounds and recorded evidence; its in-memory claim stand-in follows the
 twenty-page stop. ADR 0010 names the backstop as ten pages, its value when
 the decision was accepted. No hosted run has exercised the new caps.
 
-The contract for "raised a round within the last N months" exists, and
-nothing sets or evaluates it yet (M1, PRO-316; migrations `20261005010000`
-and `20261005020000`). A `company_class` definition's predicate gains
+The contract for "raised a round within the last N months" exists; M2 (below)
+evaluates it, and nothing sets it yet (M1, PRO-316; migrations
+`20261005010000` and `20261005020000`). A `company_class` definition's predicate gains
 `raisedWithinMonths` (1 to 120, nullable, default null, so stored specs still
 parse); null places no condition, a value with `fundingStages` means a round
 at one of those stages, a value without means any equity round, and
@@ -2969,13 +2969,41 @@ and the staging bridge's target follows. Stored checklist evidence moves to
 schema v5, one more nullable per-requirement key, `companyRoundOn` (an ISO
 day), written as null; migration `20261005010000` admits it beside v1 to v4,
 which the database repositories upgrade on read. No template teaches the
-field and no form sets it. A definition that carries a value leaves its
-requirement undecided ("Not known") rather than passing on its other fields,
-and a definition edit from the Sourcing tab keeps a stored value. The first
-completed chat turn on a Role whose stored definition lacks the key appends
-one version. The evaluation fixture stays as recorded on v16 and still
-replays. Evaluation, the form field and chips, and the teaching prompt are
-PRO-317 to PRO-319.
+field and no form sets it. A definition edit from the Sourcing tab keeps a
+stored value. The first completed chat turn on a Role whose stored definition
+lacks the key appends one version. The evaluation fixture stays as recorded on
+v16 and still replays. The form field and chips, and the teaching prompt, are
+PRO-318 and PRO-319.
+
+A definition that sets `raisedWithinMonths` is evaluated now (M2, PRO-317; no
+migration). The window is calendar time before the run's as-of date (the
+lineage's pool date on a continuation or rescore), not the stint's dates; the
+requirement's quantifier picks the employers. The round list is the cached
+rounds, the snapshot's dated last round and the IPO date. A wanted round dated
+inside the window passes; one up to three months before it is a Near-miss,
+closeness scaled from 1 to 0.5 across the band. With `fundingStages` null any
+equity round counts, untyped tokens included; debt, grants, secondaries,
+convertible notes and post-IPO debt or secondary rounds do not, and a post-IPO
+round is never the IPO. The requirement fails when the newest round on record
+is older than the band, is a known stage below every wanted one, when the
+company went public before the band, or when cached history that reaches the
+snapshot's last round shows no wanted and no untyped round; each fail rests on
+the snapshot's own last round or the IPO date. Otherwise it is "Not known": no
+funding record at all (which plans no history fetch), a newest round later than
+the wanted stages, neutral or untyped, or a last round with a type and no date.
+For those last cases the 2-credit round history is planned, for `today` and
+`while_there` definitions alike, inside the unchanged page budget, history
+reserve and 25-per-page and 100-per-run limits; an IPO-only milestone is read
+from the IPO date and plans none. The stage condition ignores `measured` when
+the field is set; headcount and growth still follow it. Evidence carries the
+deciding round's stage (null when untyped) and date in `companyStage` and
+`companyRoundOn` with `stageMeasured` null, the newest round on a fail, and
+never a round beside a headcount figure. Limits: a snapshot can be 30 days old,
+so a round announced since is unseen; cached round history is permanent, so a
+company whose cache predates its last round stays "Not known";
+`estimate_checklist` and the rescore read the cache only. The stored audit text
+names the condition. The form field, chips and teaching prompt are PRO-318 and
+PRO-319.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

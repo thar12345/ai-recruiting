@@ -64,8 +64,10 @@ The probes spent about 0.4 Crustdata credits.
   can be missed. Stated in the docs and in the agent's reply; not fixed here.
 - Near-misses will be large for these requests (M-D2). The live check reports
   the split.
-- Round history keeps the 20 newest rounds and is cached permanently; a window
-  ending today reads the newest rounds, so this does not bite.
+- Round history keeps the 20 newest rounds and is cached permanently. The
+  20-round limit does not bite for a window ending today, but staleness does: a
+  cache that predates the snapshot's last round cannot support a "no wanted
+  round" fail, so that company stays "Not known" (M2 R11, follow-up F1).
 
 ## Scope
 
@@ -173,7 +175,7 @@ M0 (caps) ──► M1 (contracts, evidence v5, prompt v17) ──┬──► M
 | --- | -------------------------------------------------------------- | --------------------------------------- | -------------- | ---------- | ----------- | --- |
 | M0  | Run caps of 100 credits and 20 pages                           | `feat/pro-315-m0-run-caps`              | `main`         | N/A        | In progress | N/A |
 | M1  | `raisedWithinMonths`, evidence v5 and prompt v17 (schema only) | `feat/pro-316-m1-contracts-evidence-v5` | M0             | M0         | In progress | N/A |
-| M2  | The milestone is evaluated from company facts                  | `feat/pro-317-m2-milestone-evaluation`  | M1             | M1         | Planned     | N/A |
+| M2  | The milestone is evaluated from company facts                  | `feat/pro-317-m2-milestone-evaluation`  | M1             | M1         | In progress | N/A |
 | M3  | The Sourcing tab shows and edits the milestone                 | `feat/pro-318-m3-sourcing-tab`          | M2             | M1         | Planned     | N/A |
 | M4  | Prompt v18, corpus, docs and the live check                    | `feat/pro-319-m4-prompt-corpus-docs`    | M3             | M2, M3     | Planned     | N/A |
 
@@ -251,6 +253,8 @@ readable by a build that knows v5 only, so revert code and prompt together.
 
 ### M2 — Evaluate the milestone
 
+Implementation plan: [pro-317-m2-milestone-evaluation.md](pro-317-m2-milestone-evaluation.md).
+
 **Outcome:** a definition with `raisedWithinMonths` is decided per employer by
 the evaluation rule above.
 
@@ -318,6 +322,7 @@ check`, both CI workflows.
 | ---------- | ------------------- | ----------------------------------------- | ------------------------------------ |
 | Repository | `pnpm check`        | M0: green locally                         | `7592cced7`, 2026-10-03              |
 | Repository | `pnpm check`        | M1: green locally at both feature commits | `f29b20ac4`, `5725bfd07`, 2026-10-03 |
+| Repository | `pnpm check`        | M2: green locally at both feature commits | `3bf7c2d0f`, `10063acad`, 2026-10-04 |
 | Remote CI  | `CI` and `Database` | Planned                                   |                                      |
 | Live       | M4 recording, check | Planned                                   |                                      |
 
@@ -328,6 +333,9 @@ check`, both CI workflows.
 | M-D4   | Company-first pool narrowing: the exact-match cohort was 533 companies and the recall-safe superset 12,141.           |
 | M-D1   | Headcount milestones.                                                                                                 |
 | M2     | "Was employed there when the round happened".                                                                         |
+| M2 F1  | Refresh cached round history when the snapshot's last round is newer than the newest cached round.                    |
+| M2 F2  | Order or cap milestone history by how decisive it is, if the live check shows the surplus spent on untyped rounds.    |
+| M2 F3  | Scope the truncated-employment guard to the requirement's quantifier.                                                 |
 | T4     | FU1 and FU2 of the attributes plan (history reserve on an exhausted pool; a wider stage normaliser, `series_i`/`_j`). |
 
 ## Progress log
@@ -337,3 +345,4 @@ check`, both CI workflows.
 | 2026-10-03 | `5e73c7bda` | Plan agreed with the owner; five decisions recorded.                                                                                                              | M0        |
 | 2026-10-03 | `7592cced7` | M0 implemented ([plan](pro-315-m0-run-caps.md)): caps, migration `20261005000000`, pins and docs.                                                                 | M0 review |
 | 2026-10-03 | `5725bfd07` | M1 implemented ([plan](pro-316-m1-contracts-evidence-v5.md)): evidence v5, `raisedWithinMonths`, migrations `20261005010000` and `20261005020000`, pins and docs. | M1 review |
+| 2026-10-04 | `10063acad` | M2 implemented ([plan](pro-317-m2-milestone-evaluation.md)): round operand, milestone history planning, evidence `companyRoundOn`, audit text, tests and docs.    | M2 review |

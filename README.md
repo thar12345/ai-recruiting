@@ -1628,8 +1628,10 @@ cap.
 
 A company definition can now store "raised a round within the last N
 months" (`raisedWithinMonths`, PRO-316), and checklist evidence is schema v5
-with a `companyRoundOn` date. Nothing evaluates, teaches or edits the field
-yet: a definition that carries it reads "Not known". See `AGENTS.md`.
+with a `companyRoundOn` date. It is checked in code per employer from the
+cached company facts (PRO-317): a wanted round inside the window passes, one up
+to three months outside is a near miss, and an employer with no funding record
+is "not known". Nothing teaches or edits the field yet. See `AGENTS.md`.
 
 A scan's credit cap now bounds company-facts spend too (S7, PRO-306). Before,
 only the next page's claim compared the cap, so one page's company lookups

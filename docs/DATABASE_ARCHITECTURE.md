@@ -1623,7 +1623,7 @@ update or delete): `company_headcount_history` is unique on
 `(provider_company_id, observed_on)`; `company_funding_rounds` is unique on
 `(provider_company_id, announced_on, round_type)`. Provider-derived and
 recreatable -- neither table is ever backfilled by a migration. Since PRO-311
-`company_funding_rounds` is read by the stage check, through
+`company_funding_rounds` is read by the stage check and the raised-within check (PRO-317), through
 `private.load_company_facts`, together with the snapshot's own dated last
 round.
 
