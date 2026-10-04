@@ -1734,13 +1734,19 @@ PRO-319 then adds `20261005030000`, the teaching sourcing chat prompt v18
 (v17's schema, a new template). The head and every floor follow it, as they did
 for v13 to v17.
 
-The checked database head is `20261005030000`; its effective minimum runtime
-revision, the web minimum and the worker minimum are all `20261005030000`. A
+PRO-320 then adds `20261006000000`, which replaces
+`private.claim_sourcing_run_page` on its unchanged signature again so a
+checklist scan stops at forty pages instead of twenty. Grants are untouched.
+The head and every floor follow it; here the floor also keeps a worker whose
+page loop ends at ordinal 25 off a database that claims past it.
+
+The checked database head is `20261006000000`; its effective minimum runtime
+revision, the web minimum and the worker minimum are all `20261006000000`. A
 clean private replay and a separate normal `supabase db push` from current
-main's 269 applied revisions both reach 285 revisions. The current staging
+main's 269 applied revisions both reach 286 revisions. The current staging
 bridge is pinned to this head: it accepts the exact October 1 source
 (`20261001030000` / `20261001020000`) and the reviewed forward-recovery
-boundaries up to `20261005030000`; the hosted release still requires a
+boundaries up to `20261006000000`; the hosted release still requires a
 maintenance cutover because currently serving runtimes cannot overlap the new
 database floor. Keep Slack's hosted gate off through that cutover and its
 verification.

@@ -558,7 +558,7 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- page_cap: page 11 is claimable; twenty persisted pages force ordinal 21 to
+-- page_cap: page 21 is claimable; forty persisted pages force ordinal 41 to
 -- stop.
 -- ---------------------------------------------------------------------------
 
@@ -566,11 +566,11 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20261005000000'
-      and revision.minimum_runtime_revision = '20261005000000'
+    where revision.revision = '20261006000000'
+      and revision.minimum_runtime_revision = '20261006000000'
       and revision.release_sha is null
   ),
-  'the page cap revision raises the runtime floor to itself'
+  'the forty-page cap revision raises the runtime floor to itself'
 );
 
 select ok(
@@ -616,27 +616,27 @@ insert into app.sourcing_run_pages (
 )
 select :'cap_request_run_id'::uuid, ordinal, 'persisted', pg_catalog.transaction_timestamp(),
   100, 3000, 'cursor-' || ordinal, 'more_available'
-from pg_catalog.generate_series(1, 10) as ordinal;
+from pg_catalog.generate_series(1, 20) as ordinal;
 
 update app.crust_token_rate_gate
 set next_allowed_at = '-infinity', cooldown_until = null
 where singleton;
 
 select outcome, page_ordinal
-from private.claim_sourcing_run_page(:'cap_request_job_id'::uuid, 11)
-\gset page11_
+from private.claim_sourcing_run_page(:'cap_request_job_id'::uuid, 21)
+\gset page21_
 
 select is(
-  :'page11_outcome'::text || ':' || :'page11_page_ordinal'::text,
-  'page:11',
-  'the eleventh page is claimable under a twenty-page cap'
+  :'page21_outcome'::text || ':' || :'page21_page_ordinal'::text,
+  'page:21',
+  'the twenty-first page is claimable under a forty-page cap'
 );
 
 update app.sourcing_run_pages
 set status = 'persisted', settled_at = pg_catalog.transaction_timestamp(),
-  returned_count = 100, credits_used_milli = 3000, cursor_out = 'cursor-11',
+  returned_count = 100, credits_used_milli = 3000, cursor_out = 'cursor-21',
   cursor_state = 'more_available'
-where sourcing_run_id = :'cap_request_run_id'::uuid and page_ordinal = 11;
+where sourcing_run_id = :'cap_request_run_id'::uuid and page_ordinal = 21;
 
 insert into app.sourcing_run_pages (
   sourcing_run_id, page_ordinal, status, settled_at, returned_count,
@@ -644,16 +644,16 @@ insert into app.sourcing_run_pages (
 )
 select :'cap_request_run_id'::uuid, ordinal, 'persisted', pg_catalog.transaction_timestamp(),
   100, 3000, 'cursor-' || ordinal, 'more_available'
-from pg_catalog.generate_series(12, 20) as ordinal;
+from pg_catalog.generate_series(22, 40) as ordinal;
 
 select outcome, stop_reason, claim_token
-from private.claim_sourcing_run_page(:'cap_request_job_id'::uuid, 21)
+from private.claim_sourcing_run_page(:'cap_request_job_id'::uuid, 41)
 \gset page_cap_
 
 select is(
   :'page_cap_outcome'::text || ':' || :'page_cap_stop_reason'::text,
   'stop:page_cap',
-  'the twenty-first page claim stops on page_cap'
+  'the forty-first page claim stops on page_cap'
 );
 
 select outcome
