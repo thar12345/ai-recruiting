@@ -238,8 +238,8 @@ describe("sourcingRunFailFunctionCodes", () => {
 });
 
 describe("checklist scan caps", () => {
-  it("defaults the credit cap to 100 credits, inside the stored range", () => {
-    expect(sourcingRunDefaultCreditCapMilli).toBe(100_000);
+  it("defaults the credit cap to 250 credits, inside the stored range", () => {
+    expect(sourcingRunDefaultCreditCapMilli).toBe(250_000);
     expect(sourcingRunDefaultCreditCapMilli).toBeGreaterThanOrEqual(
       sourcingRunMinimumCreditCapMilli,
     );

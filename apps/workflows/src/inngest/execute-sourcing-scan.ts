@@ -19,7 +19,7 @@ export const sourcingScanRequestedEvent = eventType(
 const maximumWaitHorizonMs = 10 * 60 * 1000;
 /** At most this many waits per page before giving up. */
 const maximumWaitsPerPage = 5;
-/** `claim_sourcing_run_page` stops by the ordinal after the page cap (21).
+/** `claim_sourcing_run_page` stops by the ordinal after the page cap (41).
  * This is only a defensive ceiling on the worker's own loop, a few pages
  * above that stop, and should never be reached. */
 const maximumPageOrdinal = sourcingChecklistScanPageCap + 5;

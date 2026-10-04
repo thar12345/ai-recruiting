@@ -751,6 +751,12 @@ const paginationKeys = [
   "hasNext",
 ] as const;
 
+/** A paged checklist run has no fixed row ceiling: forty pages of one hundred
+ * rows a run, plus every row a continuation carries. This is a sanity bound
+ * on what the database returns, not a product limit (PRO-320; 500, the legacy
+ * batch maximum, before). */
+const maximumResultsRowCount = 100_000;
+
 function mapResultsPage(
   value: unknown,
   requestedPageSize: 25 | 50 | 100,
@@ -852,7 +858,7 @@ function mapResultsPage(
   const rangeEnd = pagination.rangeEnd as number;
   if (
     totalCount < 0 ||
-    totalCount > 500 ||
+    totalCount > maximumResultsRowCount ||
     totalPages !== Math.ceil(totalCount / requestedPageSize) ||
     page < 1 ||
     page > Math.max(1, totalPages) ||
@@ -878,7 +884,7 @@ function mapResultsPage(
   )
     throw new Error("Invalid sourcing result ordering.");
   const seenOptions = new Set<string>();
-  if (envelope.companyOptionsJson.length > 500)
+  if (envelope.companyOptionsJson.length > maximumResultsRowCount)
     throw new Error("Invalid sourcing company options.");
   const options = Object.freeze(
     envelope.companyOptionsJson.map((option: unknown) => {

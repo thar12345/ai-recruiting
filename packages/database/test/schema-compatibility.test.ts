@@ -169,10 +169,17 @@ describe("schema compatibility", () => {
     // 20261005030000 is the teaching chat prompt v18 (M4, PRO-319): v17's schema
     // and a new template. The head and every floor follow it, as they did for
     // v13 to v17.
-    expect(MAX_SCHEMA_REVISION).toBe("20261005030000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261005030000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261005030000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261005030000");
+    //
+    // M5 (PRO-320, 20261006000000) replaces `claim_sourcing_run_page` again on
+    // its unchanged signature so a checklist scan stops at forty pages, not
+    // twenty. The credit cap is still enforced in SQL, but a worker built before
+    // this revision ends its page loop at ordinal 25 and would dead-letter a
+    // scan the new database lets run past it, so the head and every floor raise
+    // to it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261006000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261006000000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261006000000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261006000000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

@@ -1107,10 +1107,59 @@ describe("runSourcingSearchAction", () => {
       expect(result).toEqual({ status: "queued" });
       expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
         expect.objectContaining({
-          creditCapMilli: 100_000,
+          creditCapMilli: 250_000,
           requestedMatchCount: 25,
         }),
       );
+    });
+
+    it("requests 200 matches at a 5% rate with no company spend without an acknowledgement", async () => {
+      // 200 matches at 5% -> 40 pages * 3,000 = 120,000 milli-credits.
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 0,
+            matchCount: 5,
+            sampleSize: 100,
+          }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "200" }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          creditCapMilli: 250_000,
+          requestedMatchCount: 200,
+        }),
+      );
+    });
+
+    it("requests the run at exactly 250 credits", async () => {
+      // 200 matches at 2% -> 40 pages * (3,000 + 3,250) = 250,000 milli-credits.
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 3_250,
+            matchCount: 2,
+            sampleSize: 100,
+          }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "200" }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalled();
     });
 
     it("proceeds without an estimate to project a cap from at all", async () => {
@@ -1132,10 +1181,10 @@ describe("runSourcingSearchAction", () => {
       mocks.loadSourcingWorkspace.mockResolvedValue(
         checklistWorkspace({
           // matchesPer100 = 2 -> 200 requested matches project 100 pages,
-          // capped at 20: 20 * (3,000 + 2,100) = 102,000 milli-credits, over
-          // the 100,000 cap.
+          // capped at 40: 40 * (3,000 + 3,300) = 252,000 milli-credits, over
+          // the 250,000 cap.
           latestEstimate: estimateFixture({
-            companyCreditsMilli: 2_100,
+            companyCreditsMilli: 3_300,
             matchCount: 2,
             sampleSize: 100,
           }),
@@ -1154,12 +1203,13 @@ describe("runSourcingSearchAction", () => {
       expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
     });
 
-    it("requests the run without an acknowledgement for a projection the 30-credit cap used to stop", async () => {
-      // 200 matches at 2% -> 20 pages * (3,000 + 100) = 62,000 milli-credits.
+    it("requests the run without an acknowledgement for a projection the 100-credit cap used to stop", async () => {
+      // 200 matches at 2% -> 40 pages * (3,000 + 2,100) = 204,000
+      // milli-credits (102,000 over twenty pages before).
       mocks.loadSourcingWorkspace.mockResolvedValue(
         checklistWorkspace({
           latestEstimate: estimateFixture({
-            companyCreditsMilli: 100,
+            companyCreditsMilli: 2_100,
             matchCount: 2,
             sampleSize: 100,
           }),
@@ -1175,7 +1225,7 @@ describe("runSourcingSearchAction", () => {
       expect(result).toEqual({ status: "queued" });
       expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
         expect.objectContaining({
-          creditCapMilli: 100_000,
+          creditCapMilli: 250_000,
           requestedMatchCount: 200,
         }),
       );
@@ -1185,7 +1235,7 @@ describe("runSourcingSearchAction", () => {
       mocks.loadSourcingWorkspace.mockResolvedValue(
         checklistWorkspace({
           latestEstimate: estimateFixture({
-            companyCreditsMilli: 2_100,
+            companyCreditsMilli: 3_300,
             matchCount: 2,
             sampleSize: 100,
           }),
@@ -1417,7 +1467,7 @@ describe("findMoreSourcingMatchesAction", () => {
     expect(result).toEqual({ status: "queued" });
     expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
       expect.objectContaining({
-        creditCapMilli: 100_000,
+        creditCapMilli: 250_000,
         idempotencyKey,
         parentRunId: runId,
         poolAsOfDateUtc: "2026-09-20",
@@ -1487,7 +1537,7 @@ describe("findMoreSourcingMatchesAction", () => {
       checklistWorkspace({
         latestRun: checklistLatestRun(),
         latestEstimate: estimateFixture({
-          companyCreditsMilli: 2_100,
+          companyCreditsMilli: 3_300,
           matchCount: 2,
           sampleSize: 100,
         }),
@@ -1504,13 +1554,14 @@ describe("findMoreSourcingMatchesAction", () => {
     expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
   });
 
-  it("continues without an acknowledgement for a projection the 30-credit cap used to stop", async () => {
-    // 200 matches at 2% -> 20 pages * (3,000 + 100) = 62,000 milli-credits.
+  it("continues without an acknowledgement for a projection the 100-credit cap used to stop", async () => {
+    // 200 matches at 2% -> 40 pages * (3,000 + 2,100) = 204,000
+    // milli-credits (102,000 over twenty pages before).
     mocks.loadSourcingWorkspace.mockResolvedValue(
       checklistWorkspace({
         latestRun: checklistLatestRun(),
         latestEstimate: estimateFixture({
-          companyCreditsMilli: 100,
+          companyCreditsMilli: 2_100,
           matchCount: 2,
           sampleSize: 100,
         }),
@@ -1523,7 +1574,7 @@ describe("findMoreSourcingMatchesAction", () => {
     );
     expect(result).toEqual({ status: "queued" });
     expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
-      expect.objectContaining({ creditCapMilli: 100_000 }),
+      expect.objectContaining({ creditCapMilli: 250_000 }),
     );
   });
 
@@ -1532,7 +1583,7 @@ describe("findMoreSourcingMatchesAction", () => {
       checklistWorkspace({
         latestRun: checklistLatestRun(),
         latestEstimate: estimateFixture({
-          companyCreditsMilli: 2_100,
+          companyCreditsMilli: 3_300,
           matchCount: 2,
           sampleSize: 100,
         }),

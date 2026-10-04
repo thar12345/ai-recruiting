@@ -677,7 +677,7 @@ function runEstimateText(
  * fixed credit cap, it opens a confirmation dialog instead of submitting
  * directly. The dialog's own form duplicates the card's hidden fields plus an
  * `acknowledgeCreditCap` flag the server itself requires whenever its own
- * re-projection agrees the cap would be exceeded -- the cap stays at 100
+ * re-projection agrees the cap would be exceeded -- the cap stays at 250
  * credits regardless of what the CPL confirms.
  */
 export function SourcingControls({

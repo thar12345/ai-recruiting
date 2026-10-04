@@ -682,7 +682,7 @@ returns normally and writes nothing further.
 `execute-sourcing-scan-v1` (S2, PRO-301) is the checklist counterpart: a
 checklist strategy version's `request_sourcing_run` (11-arg overload) always
 writes this job type instead, never `execute-sourcing-run-v1`, which keeps
-serving a legacy version's single bounded request byte-for-byte. Because twenty
+serving a legacy version's single bounded request byte-for-byte. Because forty
 pages at up to 30 seconds each cannot fit inside one Vercel/Inngest
 invocation (`route.ts`'s `maxDuration = 300`, the client's `checkpointing.
 maxRuntime = "240s"`), the function loops one `scan-page-${ordinal}` step per

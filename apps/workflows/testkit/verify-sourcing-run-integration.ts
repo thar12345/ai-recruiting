@@ -2689,9 +2689,10 @@ async function exerciseChecklistRescore(
  * bands Jane Doe (current at "Ramp" since 2022-01-01) Match with
  * `while_there` evidence, and spends company credits recorded on the run.
  * A second run over a fresh Role -- same employer, same global cache --
- * proves the cache: zero further provider calls. At the default 100-credit
- * cap page one keeps about 41 credits after reserving nineteen further pages
- * (100,000 - 1,500 - 30 - 57,000), enough for this scenario's history lookup.
+ * proves the cache: zero further provider calls. At the default 250-credit
+ * cap page one keeps about 131 credits after reserving thirty-nine further
+ * pages (250,000 - 1,500 - 30 - 117,000), enough for this scenario's history
+ * lookup.
  *
  * Resets the shared account-wide `app.crust_token_rate_gate` singleton
  * before each of its two scans (mirroring `removeFixture`'s own end-of-file

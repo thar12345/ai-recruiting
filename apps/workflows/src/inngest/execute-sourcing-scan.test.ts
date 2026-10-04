@@ -236,10 +236,10 @@ describe("execute-sourcing-scan-v1", () => {
     expect(serialized).not.toContain("Acme");
   });
 
-  it("scans past ten pages and stops on the twenty-first claim", async () => {
+  it("scans past twenty pages and stops on the forty-first claim", async () => {
     vi.mocked(db.claimSourcingScanPage).mockImplementation(
       async (_jobId: string, pageOrdinal: number) =>
-        pageOrdinal <= 20
+        pageOrdinal <= 40
           ? {
               claimToken: ids.claim,
               companyId: ids.company,
@@ -250,7 +250,7 @@ describe("execute-sourcing-scan-v1", () => {
               pageOrdinal,
               pageSize: 100,
               poolAsOfDate: null,
-              remainingCreditMilli: 100_000,
+              remainingCreditMilli: 250_000,
               roleId: ids.role,
               runId: ids.run,
               specJson: spec,
@@ -272,8 +272,8 @@ describe("execute-sourcing-scan-v1", () => {
       outcome: "completed",
       stopReason: "page_cap",
     });
-    expect(search.requests).toHaveLength(20);
-    expect(db.claimSourcingScanPage).toHaveBeenLastCalledWith(ids.job, 21);
+    expect(search.requests).toHaveLength(40);
+    expect(db.claimSourcingScanPage).toHaveBeenLastCalledWith(ids.job, 41);
   });
 
   it("ends the function on a claim outcome the claim itself already settled", async () => {
