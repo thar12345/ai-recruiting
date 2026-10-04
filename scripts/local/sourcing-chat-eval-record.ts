@@ -30,6 +30,7 @@ import {
   anonymizeProviderProfile,
   recordedToolRoundsFromWire,
   toolsUsedByRounds,
+  webSearchCallStatuses,
   type CapturedToolRound,
 } from "./sourcing-chat-eval-capture.js";
 import {
@@ -476,6 +477,7 @@ async function recordOneCase(
             failureIssues: execution.failureIssues,
             failureReason: execution.failureReason,
             ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
+            webSearchCallStatuses: webSearchCallStatuses(exchanges),
           }),
       expect: testCase.expect,
       observedKind,
@@ -619,7 +621,8 @@ const retriedErrorCategories: ReadonlySet<string> = new Set([
 ]);
 
 /** One content-free line for a failed turn: the closed reason, the schema
- * paths and codes of its issues, and a count of ungrounded company ids. */
+ * paths and codes of its issues, a count of ungrounded company ids and the
+ * status of each hosted search call. */
 function logFailureDetail(
   log: (line: string) => void,
   result: EvalRunCaseResult,
@@ -629,7 +632,7 @@ function logFailureDetail(
     .map((issue) => `${issue.path}:${issue.code}`)
     .join(",");
   log(
-    `Failure detail: reason=${result.failureReason ?? "none"} issues=${issues === "" ? "none" : issues} ungroundedCompanyIds=${result.ungroundedCompanyIdCount ?? 0}`,
+    `Failure detail: reason=${result.failureReason ?? "none"} issues=${issues === "" ? "none" : issues} ungroundedCompanyIds=${result.ungroundedCompanyIdCount ?? 0} webSearchCalls=${(result.webSearchCallStatuses ?? []).join(",") || "none"}`,
   );
 }
 

@@ -700,6 +700,7 @@ describe("recordLive: recording the fixture", () => {
         failureIssues?: { code: string; path: string }[];
         failureReason?: string | null;
         ungroundedCompanyIdCount?: number | null;
+        webSearchCallStatuses?: string[];
       }[];
       retried: unknown[];
     };
@@ -710,6 +711,8 @@ describe("recordLive: recording the fixture", () => {
     );
     const [completed, failed] = parsed.results;
     assert.equal(completed?.failureReason, undefined);
+    assert.equal(completed?.webSearchCallStatuses, undefined);
+    assert.deepEqual(failed?.webSearchCallStatuses, []);
     assert.equal(failed?.errorCode, "sourcing_chat_output_invalid");
     assert.equal(failed?.failureReason, "spec_company_ungrounded");
     assert.equal(failed?.ungroundedCompanyIdCount, 3);
@@ -728,7 +731,7 @@ describe("recordLive: recording the fixture", () => {
     const line = lines.find((entry) => entry.startsWith("Failure detail:"));
     assert.equal(
       line,
-      "Failure detail: reason=spec_company_ungrounded issues=(redacted):invalid_type,filters[1]:invalid_type,filters[2]:invalid_type,filters[3]:invalid_type,filters[4]:invalid_type,filters[5]:invalid_type,filters[6]:invalid_type,filters[7]:invalid_type,filters[8]:invalid_type,filters[9]:invalid_type ungroundedCompanyIds=3",
+      "Failure detail: reason=spec_company_ungrounded issues=(redacted):invalid_type,filters[1]:invalid_type,filters[2]:invalid_type,filters[3]:invalid_type,filters[4]:invalid_type,filters[5]:invalid_type,filters[6]:invalid_type,filters[7]:invalid_type,filters[8]:invalid_type,filters[9]:invalid_type ungroundedCompanyIds=3 webSearchCalls=none",
     );
   });
 

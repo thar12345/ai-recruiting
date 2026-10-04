@@ -150,6 +150,32 @@ function webSearchesOf(
   });
 }
 
+const closedToken = /^[a-z][a-z0-9_]{0,31}$/u;
+const maximumWebSearchCallStatuses = 20;
+
+/** Every hosted `web_search_call` item a turn's responses carried, in wire
+ * order, as `<exchange index>:<action type>:<status>`. `webSearchesOf` keeps
+ * only completed searches, which is what the fixture holds; this keeps what
+ * the adapter's own completed-or-fail check reads, so a turn refused as
+ * `web_search_call_incomplete` shows which call did not complete. Closed
+ * tokens only: anything that is not lowercase snake_case reads `unknown`. */
+export function webSearchCallStatuses(
+  exchanges: readonly SourcingChatWireExchange[],
+): readonly string[] {
+  const token = (value: unknown): string =>
+    typeof value === "string" && closedToken.test(value) ? value : "unknown";
+  return exchanges
+    .flatMap((exchange, index) =>
+      outputItems(exchange)
+        .filter((item) => item["type"] === "web_search_call")
+        .map((item) => {
+          const action = item["action"];
+          return `${index}:${token(isRecord(action) ? action["type"] : undefined)}:${token(item["status"])}`;
+        }),
+    )
+    .slice(0, maximumWebSearchCallStatuses);
+}
+
 const toolNames: ReadonlySet<string> = new Set([
   "estimate_checklist",
   "explore_values",
