@@ -4,7 +4,7 @@
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Status                   | `Active`                                                                                                                                   |
 | Owner                    | Shivam Suri                                                                                                                                |
-| Tracking                 | N/A (no Linear ticket yet); PRD V1-REV-11                                                                                                  |
+| Tracking                 | [PRO-323](https://linear.app/provena-os/issue/PRO-323/candidate-review-card-never-shows-the-provider-profile-photo); PRD V1-REV-11         |
 | Target                   | Candidate review (the screen a Member reaches from a completed Sourcing run)                                                               |
 | Target branch            | `main`                                                                                                                                     |
 | Verified repository base | `f8e08483c09e9eb128d1a8da976f521c239d34c8`                                                                                                 |
