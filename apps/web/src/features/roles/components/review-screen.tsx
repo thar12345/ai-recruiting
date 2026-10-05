@@ -278,7 +278,12 @@ function Profile({
         <CardHeader>
           <div className="flex min-w-0 items-start gap-3">
             <Avatar size="lg">
-              <AvatarImage src={p.photoUrl ?? undefined} alt="" />
+              <AvatarImage
+                alt=""
+                decoding="async"
+                referrerPolicy="no-referrer"
+                src={p.photoUrl ?? undefined}
+              />
               <AvatarFallback>{initials(p.fullName)}</AvatarFallback>
             </Avatar>
             <div className="min-w-0">

@@ -13,7 +13,10 @@
  * month) -- never a bare `YYYY-MM` string. A school entry carries only a
  * bare `start_year`/`end_year` integer, with no full date at all. The degree
  * key is additionally established by official Search response examples; it
- * was present in this synthetic fixture before PRO-269.
+ * was present in this synthetic fixture before PRO-269. The profile photo key
+ * was observed under `basic_profile` on 2026-10-05 (one bounded Search probe,
+ * 0.03 credit; the response had no `professional_network` object), so the
+ * synthetic photo URL sits there too.
  * `packages/application/src/sourcing-run-normalizer.ts` reads exactly this
  * shape (`profileJson.schemaVersion: 4` since S1, PRO-300).
  */
@@ -23,6 +26,7 @@ export const syntheticSourcingSearchRow = Object.freeze({
     headline: "Staff Engineer @ Initech Labs",
     location: "Austin, TX",
     name: "Synthetic Example Person",
+    profile_picture_permalink: "https://cdn.example.com/fixtures/synthetic.jpg",
   }),
   crustdata_person_id: "crust-synthetic-sourcing-1",
   education: Object.freeze({
@@ -72,9 +76,6 @@ export const syntheticSourcingSearchRow = Object.freeze({
         }),
       ]),
     }),
-  }),
-  professional_network: Object.freeze({
-    profile_picture_permalink: "https://cdn.example.com/fixtures/synthetic.jpg",
   }),
   social_handles: Object.freeze({
     professional_network_identifier: Object.freeze({

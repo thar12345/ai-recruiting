@@ -1246,8 +1246,10 @@ review can approve. A Member then selects the publication subset from Outreach's
 Role-wide Ready pool; unselected approvals remain Ready, while rejected and
 skipped candidates are absent from that selection. Review records rejection
 feedback without automatically changing the sourcing strategy or creating
-suppression. Bulk decisions, AI highlights, company logos and paid per-card
-profile enrichment remain deferred. The separate Candidates tab is still
+suppression. The review card shows the saved profile's provider photo, with
+initials when the provider had none (snapshots saved before the 2026-10-05
+normalizer fix carry none). Bulk decisions, AI highlights, company logos and
+paid per-card profile enrichment remain deferred. The separate Candidates tab is still
 fixture-backed. See the [Approval Flow acceptance plan](docs/plans/pro-271-approval-flow-acceptance.md)
 for test coverage, validation status, rollout order and history-preserving
 rollback, and the [Skip/resume contract](docs/plans/pro-268-skip-and-resume-review-runs.md)

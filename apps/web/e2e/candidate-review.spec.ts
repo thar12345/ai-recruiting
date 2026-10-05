@@ -157,6 +157,9 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
   await expect(
     page.locator('img[src="https://images.example.test/alexandra.jpg"]'),
   ).toBeVisible();
+  await expect(
+    page.locator('img[src="https://images.example.test/alexandra.jpg"]'),
+  ).toHaveAttribute("referrerpolicy", "no-referrer");
   expect(
     await page
       .locator('img[src="https://images.example.test/alexandra.jpg"]')

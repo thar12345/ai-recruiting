@@ -23,7 +23,10 @@ so older work remains resumable after a newer run finishes. Approval enters Read
 only the separate, explicit Publish selection creates campaign memberships and
 enrichment intent. Saved rejection feedback does not automatically change the
 sourcing strategy. Review reads the run's saved profile without paid profile
-enrichment; bulk decisions, AI highlights and company logos remain deferred.
+enrichment, and that profile's provider photo renders on the review card with
+initials when the provider had none (snapshots saved before the 2026-10-05
+normalizer fix carry none); bulk decisions, AI highlights and company logos
+remain deferred.
 Most other checked web routes
 still render deterministic fixture-backed product states, and the database layer
 is the generic foundation plus a precreated, default-deny V1 relational

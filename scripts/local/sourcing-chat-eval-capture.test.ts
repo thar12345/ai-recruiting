@@ -114,6 +114,7 @@ const rawPerson = {
     headline: "Real Headline @ Real Employer",
     location: "Chicago, IL",
     name: "Real Personname",
+    profile_picture_permalink: "https://real.example/p.jpg",
   },
   crustdata_person_id: "real-provider-person-id",
   education: {
@@ -146,9 +147,6 @@ const rawPerson = {
         },
       ],
     },
-  },
-  professional_network: {
-    profile_picture_permalink: "https://real.example/p.jpg",
   },
   social_handles: {
     professional_network_identifier: {
