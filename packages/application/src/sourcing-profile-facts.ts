@@ -14,6 +14,7 @@
  * thrown.
  */
 
+import type { SourcingChecklistEmployerQuantifier } from "@provena/contracts";
 import { partialDateDayBounds, partialDateMonthSpan } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
 
@@ -368,6 +369,23 @@ export function buildEmployerStints(
   }
 
   return Object.freeze(stints);
+}
+
+/**
+ * The stints an `employer`/`employer_definition` quantifier reads: `current`
+ * is every stint `buildEmployerStints` marked current (an entry in
+ * `currentEmployment` or with no end date), `past` every other stint, `any`
+ * all of them. The checklist evaluator, the history planner and the snapshot
+ * collector all pick a stint's scope here, so what is fetched and what is read
+ * can never disagree (PRO-324).
+ */
+export function employerStintsForQuantifier(
+  stints: readonly SourcingEmployerStint[],
+  quantifier: SourcingChecklistEmployerQuantifier,
+): readonly SourcingEmployerStint[] {
+  if (quantifier === "any") return stints;
+  const wantCurrent = quantifier === "current";
+  return stints.filter((stint) => stint.isCurrent === wantCurrent);
 }
 
 // ---------------------------------------------------------------------------

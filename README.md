@@ -1500,7 +1500,10 @@ days; an expensive weekly headcount history is fetched only when it decides a
 requirement, capped per run and per page, and cached permanently.
 `execute-sourcing-scan-v1` fetches and caches whatever a page's employers
 still need before evaluating a definition or an `employer_growth` preference;
-a spec with neither makes no company-facts call. See `AGENTS.md`'s own
+a spec with neither makes no company-facts call. A snapshot is bought only for
+the employers the requirement's quantifier reads (PRO-324): `current` buys
+current employers, `past` past ones, `any` and an `employer_growth` preference
+every employer. See `AGENTS.md`'s own
 Sourcing section for the full detail.
 
 A definition can also require a funding stage and a headcount range, and a
@@ -1665,7 +1668,8 @@ headroom, trimming the batch or stopping. A company left unfetched stays
 unverified, so a person who depends on it bands Near-miss or Hidden rather
 than on an invented fact. A page also looks up company facts only for the rows
 they can still decide (a row already failing person facts, or already passing
-its named-employer sibling, costs nothing), and history may use only the budget
+its named-employer sibling, costs nothing) and only the employers those rows'
+definition quantifiers read (PRO-324), and history may use only the budget
 left after reserving every further page's people search. ADR
 [0010](docs/adr/0010-checklist-sourcing-engine.md) records the checklist
 engine's lasting decisions.

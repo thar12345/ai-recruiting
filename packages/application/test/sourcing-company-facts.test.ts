@@ -276,6 +276,68 @@ describe("planCompanyHistoryNeeds", () => {
     ).toEqual([]);
   });
 
+  it("scopes a current-quantifier predicate to current stints", () => {
+    const rowWithPast = {
+      profileJson: {
+        currentEmployment: row.profileJson.currentEmployment,
+        pastEmployment: [
+          {
+            companyId: 2,
+            employerName: "Globex",
+            endDate: { precision: "day", value: "2021-01-01" },
+            startDate: { precision: "day", value: "2018-01-01" },
+            title: "Engineer",
+          },
+        ],
+      },
+    };
+    const factsMap = new Map([
+      [1, facts({ providerCompanyId: 1 })],
+      [2, facts({ providerCompanyId: 2 })],
+    ]);
+    const withQuantifier = (quantifier: "any" | "current" | "past") =>
+      checklistSpecWithDefinition({
+        requirements: [
+          {
+            allowance: { max: null, min: null },
+            id: "req",
+            label: "Meets the definition",
+            origin: "agent",
+            rule: {
+              definitionId: "high-growth",
+              kind: "employer_definition",
+              minMonths: null,
+              quantifier,
+            },
+          },
+        ],
+      });
+    expect(
+      planCompanyHistoryNeeds(
+        withQuantifier("current"),
+        [rowWithPast],
+        factsMap,
+        asOf,
+      ),
+    ).toEqual([1]);
+    expect(
+      planCompanyHistoryNeeds(
+        withQuantifier("past"),
+        [rowWithPast],
+        factsMap,
+        asOf,
+      ),
+    ).toEqual([2]);
+    expect(
+      planCompanyHistoryNeeds(
+        withQuantifier("any"),
+        [rowWithPast],
+        factsMap,
+        asOf,
+      ),
+    ).toEqual([1, 2]);
+  });
+
   it("returns nothing when every definition is measured today", () => {
     const spec = checklistSpecWithDefinition({
       definitions: [

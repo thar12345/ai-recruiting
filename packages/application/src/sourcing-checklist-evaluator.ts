@@ -34,6 +34,7 @@ import {
 import {
   buildEmployerStints,
   careerSpanMonths,
+  employerStintsForQuantifier,
   monthsBetween,
   readProfile,
   selectCurrentRoleEntry,
@@ -217,12 +218,7 @@ function evaluateEmployerDefinitionRule(
   if (definition === undefined) {
     return { closeness: null, evidence: { ...emptyEvidenceDetail } };
   }
-  const scope =
-    rule.quantifier === "current"
-      ? context.stints.filter((stint) => stint.isCurrent)
-      : rule.quantifier === "past"
-        ? context.stints.filter((stint) => !stint.isCurrent)
-        : context.stints;
+  const scope = employerStintsForQuantifier(context.stints, rule.quantifier);
 
   const outcomes = scope.map((stint) =>
     employerDefinitionCloseness(

@@ -716,7 +716,10 @@ page's rows and evaluating the checklist, a spec carrying an
 `ensureCompanyFacts` (`packages/application/src/sourcing-company-facts.ts`)
 against a 120-second phase deadline comfortably inside the page's own 180-second
 lease. Phase 1 fetches a cheap `/company/search`-by-id snapshot for every
-distinct employer on the page (skipping any already fresh within 30 days);
+distinct employer the spec's `employer_definition` quantifiers or
+`employer_growth` preference can read on the rows that still need facts
+(`collectSnapshotCompanyIds`, PRO-324; skipping any already fresh within 30
+days);
 phase 2 fetches the expensive `/company/enrich` weekly headcount history only
 for the companies `planCompanyHistoryNeeds` names as deciding a
 `while_there`-measured definition, capped at 100 per run and 25 per page. Both

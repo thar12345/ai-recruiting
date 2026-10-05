@@ -11,8 +11,10 @@
 
 import {
   forEachSourcingChecklistPredicate,
+  type SourcingChecklistEmployerQuantifier,
   type SourcingChecklistSpec,
 } from "@provena/contracts";
+import type { PartialCalendarDate } from "@provena/domain";
 
 import {
   computeBand,
@@ -20,6 +22,11 @@ import {
   type RequirementResult,
   type SourcingChecklistEvaluatorInputRow,
 } from "./sourcing-checklist-evaluator.ts";
+import {
+  buildEmployerStints,
+  employerStintsForQuantifier,
+  readProfile,
+} from "./sourcing-profile-facts.ts";
 
 export type SourcingCompanyFactsRowSelection<
   Row extends SourcingChecklistEvaluatorInputRow,
@@ -113,4 +120,70 @@ export function selectRowsNeedingCompanyFacts<
     decidingRows: Object.freeze(deciding),
     snapshotRows: Object.freeze(snapshot),
   });
+}
+
+function employerDefinitionQuantifiers(
+  spec: SourcingChecklistSpec,
+): ReadonlySet<SourcingChecklistEmployerQuantifier> {
+  const quantifiers = new Set<SourcingChecklistEmployerQuantifier>();
+  for (const requirement of spec.requirements) {
+    forEachSourcingChecklistPredicate(requirement.rule, (predicate) => {
+      if (predicate.kind === "employer_definition") {
+        quantifiers.add(predicate.quantifier);
+      }
+    });
+  }
+  return quantifiers;
+}
+
+/**
+ * The distinct provider company ids a page's (or sample's) company-facts phase
+ * must hold a snapshot for, from the rows `selectRowsNeedingCompanyFacts`
+ * chose: for every deciding row, the stints the spec's `employer_definition`
+ * quantifiers read (the union across every such leaf, through groups); and,
+ * when the spec ranks by `employer_growth`, every stint of every snapshot row,
+ * because that signal reads every employer. Stint-based, like every reader of
+ * `CompanyFactsView`, so an employer with no dated entry (whose stint has no
+ * `companyId`) is never bought. Sorted ascending, like
+ * `collectEmployerCompanyIds`.
+ *
+ * The union is per spec, not per row's unresolved requirements: a group
+ * evaluates every operand before it combines, and an `or` shows the first
+ * operand at full closeness as its evidence, so skipping the scope of an
+ * already-passed requirement could change which operand's evidence a row
+ * carries.
+ */
+export function collectSnapshotCompanyIds<
+  Row extends SourcingChecklistEvaluatorInputRow,
+>(
+  spec: SourcingChecklistSpec,
+  selection: SourcingCompanyFactsRowSelection<Row>,
+  asOfDateUtc: string,
+): readonly number[] {
+  const asOf: PartialCalendarDate = Object.freeze({
+    precision: "day" as const,
+    value: asOfDateUtc,
+  });
+  const quantifiers = employerDefinitionQuantifiers(spec);
+  const ids = new Set<number>();
+
+  for (const row of selection.decidingRows) {
+    const stints = buildEmployerStints(readProfile(row.profileJson), asOf);
+    for (const quantifier of quantifiers) {
+      for (const stint of employerStintsForQuantifier(stints, quantifier)) {
+        if (stint.companyId !== null) ids.add(stint.companyId);
+      }
+    }
+  }
+  if (ranksByEmployerGrowth(spec)) {
+    for (const row of selection.snapshotRows) {
+      for (const stint of buildEmployerStints(
+        readProfile(row.profileJson),
+        asOf,
+      )) {
+        if (stint.companyId !== null) ids.add(stint.companyId);
+      }
+    }
+  }
+  return Object.freeze([...ids].sort((a, b) => a - b));
 }

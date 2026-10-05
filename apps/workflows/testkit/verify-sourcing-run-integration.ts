@@ -2132,11 +2132,12 @@ async function exerciseChecklistJudgement(
  * since 2022-01-01, so a `while_there` definition's growth needs history
  * anchored near that start date and near today; past at "Stripe" (2019-01 to
  * 2021-12). The `any`-quantifier requirement below only needs Ramp to reach
- * closeness 1, but `collectEmployerCompanyIds` fetches every employer on the
- * profile regardless of which one a requirement names, so Stripe needs its
- * own registered snapshot and history too -- otherwise it would never gain a
- * cached row and would be re-fetched (breaking the "second run makes zero
- * calls" proof) rather than genuinely caching. */
+ * closeness 1, but the requirement's `any` quantifier reads every stint, so
+ * `collectSnapshotCompanyIds` fetches Stripe too (PRO-324 narrows the fetch to
+ * the quantifier's scope; `any` is every employer), and Stripe needs its own
+ * registered snapshot and history -- otherwise it would never gain a cached
+ * row and would be re-fetched (breaking the "second run makes zero calls"
+ * proof) rather than genuinely caching. */
 const companyFactsCompanyId = 5_001_001;
 const companyFactsPastCompanyId = 5_001_002;
 

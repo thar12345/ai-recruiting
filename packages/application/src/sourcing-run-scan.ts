@@ -39,7 +39,6 @@ import {
 } from "./sourcing-search-compiler.ts";
 import { evaluateSourcingChecklist } from "./sourcing-checklist-evaluator.ts";
 import {
-  collectEmployerCompanyIds,
   companyHistoryReserveMilli,
   ensureCompanyFacts,
   peopleSearchMilliPerResult,
@@ -51,7 +50,10 @@ import {
   type CompanyFactsStorePort,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
-import { selectRowsNeedingCompanyFacts } from "./sourcing-company-facts-selection.ts";
+import {
+  collectSnapshotCompanyIds,
+  selectRowsNeedingCompanyFacts,
+} from "./sourcing-company-facts-selection.ts";
 import {
   chunk,
   mapSearchErrorCode,
@@ -524,13 +526,19 @@ export async function runSourcingScanPage(
   ) {
     // Only the rows whose pass/fail company facts can still change need any
     // (plan 8.2): a row already failing on person facts, or already passing
-    // its named-employer sibling, costs no lookup.
+    // its named-employer sibling, costs no lookup -- and, within those rows,
+    // only the employers the spec's definition quantifiers (or an
+    // `employer_growth` preference) read (PRO-324).
     const selection = selectRowsNeedingCompanyFacts(
       parsedSpec,
       inputRows,
       asOfDateUtc,
     );
-    const companyIds = collectEmployerCompanyIds(selection.snapshotRows);
+    const companyIds = collectSnapshotCompanyIds(
+      parsedSpec,
+      selection,
+      asOfDateUtc,
+    );
     const asOf: PartialCalendarDate = Object.freeze({
       precision: "day" as const,
       value: asOfDateUtc,

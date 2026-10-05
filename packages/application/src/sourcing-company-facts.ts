@@ -3,7 +3,8 @@
  * requirement and the `employer_growth` preference read, and the pure
  * planning that decides which employers still need a (paid) weekly headcount
  * history fetch before a run's `employer_definition` requirements can be
- * evaluated confidently.
+ * evaluated confidently. The paid snapshot set is chosen in
+ * `sourcing-company-facts-selection.ts`.
  *
  * Pure and deterministic: no clock, no fetch, no database. `asOfDateUtc` is
  * injected exactly like the F1 compiler's, F7 scorer's and S1 evaluator's own
@@ -26,6 +27,7 @@ import {
 import {
   buildEmployerStints,
   earlierDate,
+  employerStintsForQuantifier,
   monthsBetween,
   readProfile,
   type SourcingEmployerStint,
@@ -78,7 +80,11 @@ export type SourcingCompanyFactsInputRow = Readonly<{ profileJson: unknown }>;
 // ---------------------------------------------------------------------------
 
 /** Every distinct provider company id appearing in any row's employment
- * history -- what a run's phase 1 (cheap snapshot) fetch is keyed on. */
+ * history. A cache read's key set (the rescore, the canary's judgement
+ * staging): it reads more than any evaluator can use, which costs nothing
+ * against the cache. A paid snapshot fetch uses `collectSnapshotCompanyIds`
+ * (`sourcing-company-facts-selection.ts`) instead, which reads only the
+ * employers the spec's quantifiers do (PRO-324). */
 export function collectEmployerCompanyIds(
   rows: readonly SourcingCompanyFactsInputRow[],
 ): readonly number[] {
@@ -1252,12 +1258,7 @@ export function planCompanyHistoryNeeds(
     const profile = readProfile(row.profileJson);
     const stints = buildEmployerStints(profile, asOf);
     for (const { definition, minMonths, quantifier } of relevantPredicates) {
-      const scope =
-        quantifier === "current"
-          ? stints.filter((stint) => stint.isCurrent)
-          : quantifier === "past"
-            ? stints.filter((stint) => !stint.isCurrent)
-            : stints;
+      const scope = employerStintsForQuantifier(stints, quantifier);
       for (const stint of scope) {
         if (stint.companyId === null) continue;
         const snapshot = facts.get(stint.companyId);
