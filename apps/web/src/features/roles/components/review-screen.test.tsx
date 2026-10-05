@@ -1,6 +1,12 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { vi } from "vitest";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
   CandidateReviewDetail,
   CandidateReviewQueue,
@@ -314,6 +320,82 @@ describe("saved candidate profile review", () => {
     expect(
       screen.queryByRole("link", { name: /^Next$/u }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("candidate profile photo", () => {
+  const photoUrl = "https://images.example.test/synthetic-candidate.jpg";
+  let preloads: { referrerPolicy: string; src: string }[];
+
+  beforeEach(() => {
+    preloads = [];
+    // jsdom never loads an image, and Base UI mounts the `<img>` only once its
+    // own preload reports `load`, so stand in for the preload and succeed.
+    class LoadingImage {
+      complete = false;
+      crossOrigin: string | null = null;
+      naturalWidth = 0;
+      onerror: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      referrerPolicy = "";
+      sizes = "";
+      srcset = "";
+      set src(value: string) {
+        preloads.push({ referrerPolicy: this.referrerPolicy, src: value });
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal("Image", LoadingImage);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const renderCandidate = (savedPhotoUrl: string | null) =>
+    renderWithIntl(
+      <ReviewScreen
+        roleId="role"
+        companyName="Company"
+        roleTitle="Role"
+        data={{
+          queue: { outcome: "loaded", queue },
+          detail: {
+            outcome: "loaded",
+            detail: {
+              ...detail,
+              profile: { ...detail.profile, photoUrl: savedPhotoUrl },
+            },
+          },
+        }}
+      />,
+    );
+
+  it("renders the saved provider photo without sending a referrer, decorative for assistive technology", async () => {
+    const { container } = renderCandidate(photoUrl);
+
+    await waitFor(() => {
+      expect(
+        container.querySelector('img[data-slot="avatar-image"]'),
+      ).not.toBeNull();
+    });
+    const image = container.querySelector('img[data-slot="avatar-image"]');
+    expect(image).toHaveAttribute("src", photoUrl);
+    expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(image).toHaveAttribute("decoding", "async");
+    expect(image).toHaveAttribute("alt", "");
+    expect(preloads).toEqual([
+      { referrerPolicy: "no-referrer", src: photoUrl },
+    ]);
+    expect(screen.queryByText("SC")).not.toBeInTheDocument();
+  });
+
+  it("keeps the initials when the provider saved no photo", () => {
+    const { container } = renderCandidate(null);
+
+    expect(screen.getByText("SC")).toBeVisible();
+    expect(container.querySelector("img")).toBeNull();
+    expect(preloads).toEqual([]);
   });
 });
 

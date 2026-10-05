@@ -140,6 +140,13 @@ function syntheticProviderRows(
         headline: `Synthetic worker profile ${ordinal}`,
         location: ordinal === 1 ? "Toronto, Canada" : null,
         name: `Worker Candidate ${String(ordinal).padStart(3, "0")}`,
+        // A real Search response nests the photo under `basic_profile`
+        // (observed 2026-10-05), so the browser lane reaches the review card
+        // through the normalizer's real read path.
+        profile_picture_permalink:
+          ordinal === 1
+            ? "https://images.example.test/worker-candidate-001.jpg"
+            : null,
       }),
       contact: Object.freeze({
         personal_emails: Object.freeze([
@@ -185,12 +192,6 @@ function syntheticProviderRows(
             }),
           ]),
         }),
-      }),
-      professional_network: Object.freeze({
-        profile_picture_permalink:
-          ordinal === 1
-            ? "https://images.example.test/worker-candidate-001.jpg"
-            : null,
       }),
       social_handles: Object.freeze({
         professional_network_identifier: Object.freeze({

@@ -64,7 +64,9 @@ export type SourcingRunSearchFakeScenario =
  * `docs/INTEGRATION_API_READINESS.md` and
  * `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`. Sam
  * Rivera's single dateless current role deliberately keeps one row's history
- * unknown, so fixture-driven tests still exercise that path.
+ * unknown, so fixture-driven tests still exercise that path. Jane Doe's photo
+ * sits under `basic_profile`, the object a real Search response nests it in
+ * (observed 2026-10-05); Sam Rivera has none.
  */
 export const sourcingRunFakeAcceptedProfiles: readonly unknown[] =
   Object.freeze([
@@ -74,6 +76,7 @@ export const sourcingRunFakeAcceptedProfiles: readonly unknown[] =
         headline: "Sales @ Ramp",
         location: "New York, NY",
         name: "Jane Doe",
+        profile_picture_permalink: "https://cdn.example.com/fixtures/jane.jpg",
       }),
       crustdata_person_id: "crust-fake-1",
       education: Object.freeze({
@@ -102,9 +105,6 @@ export const sourcingRunFakeAcceptedProfiles: readonly unknown[] =
             }),
           ]),
         }),
-      }),
-      professional_network: Object.freeze({
-        profile_picture_permalink: "https://cdn.example.com/fixtures/jane.jpg",
       }),
       social_handles: Object.freeze({
         professional_network_identifier: Object.freeze({

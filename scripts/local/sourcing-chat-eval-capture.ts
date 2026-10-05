@@ -580,6 +580,7 @@ export function anonymizeProviderProfile(
         ? { location: basic["location"] }
         : {}),
       name: `Synthetic Recorded Sample ${sample}`,
+      profile_picture_permalink: null,
     },
     crustdata_person_id: `crust-synthetic-eval-${caseId}-${sample}`,
     education: { schools },
@@ -589,7 +590,6 @@ export function anonymizeProviderProfile(
         past: anonymiseEntries(details["past"]),
       },
     },
-    professional_network: { profile_picture_permalink: null },
     social_handles: {
       professional_network_identifier: {
         profile_url: `https://www.linkedin.com/in/synthetic-recorded-${caseId}-${sample}`,

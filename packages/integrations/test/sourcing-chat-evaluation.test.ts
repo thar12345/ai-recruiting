@@ -812,7 +812,8 @@ function previewPortFor(testCase: EvaluationCase): SourcingPeoplePreviewPort {
  * and one Hidden row (thirty-two months past that same cap, comfortably at
  * zero closeness) against a `company_tenure_months` requirement, while a
  * `growthPctTwelveMonthToday` of 25 clears every profile's
- * `employer_definition` floor of 20.
+ * `employer_definition` floor of 20. The photo key sits under `basic_profile`
+ * (null here), where a real Search response nests it (observed 2026-10-05).
  */
 const estimateSampleCompanyId = 8_100_001;
 
@@ -826,6 +827,7 @@ function estimateSampleProfile(
       headline: "Software Engineer @ Estimate Sample Co",
       location: "San Francisco, CA",
       name: `Synthetic Estimate Sample ${index}`,
+      profile_picture_permalink: null,
     }),
     crustdata_person_id: `crust-synthetic-eval-estimate-${index}`,
     education: Object.freeze({ schools: Object.freeze([]) }),
@@ -842,7 +844,6 @@ function estimateSampleProfile(
         past: Object.freeze([]),
       }),
     }),
-    professional_network: Object.freeze({ profile_picture_permalink: null }),
     social_handles: Object.freeze({
       professional_network_identifier: Object.freeze({
         profile_url: `https://www.linkedin.com/in/synthetic-estimate-sample-${index}`,

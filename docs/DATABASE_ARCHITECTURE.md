@@ -481,7 +481,7 @@ Grounding manifest for an AI run: `ai_run_id`, `ordinal`, `source_type`, `source
 
 Global person identity, independent of a Role.
 
-Critical columns: `id`, `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, `country_code`, nullable `current_profile_snapshot_id`, nullable `merged_into_person_id`, `created_at`, `updated_at`. A merged Person cannot receive new Candidacies. Index normalized name only for operator search; names are never dedupe keys.
+Critical columns: `id`, `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, `country_code`, nullable `photo_url`, nullable `current_profile_snapshot_id`, nullable `merged_into_person_id`, `created_at`, `updated_at`. A merged Person cannot receive new Candidacies. Index normalized name only for operator search; names are never dedupe keys.
 
 #### `person_identifiers`
 

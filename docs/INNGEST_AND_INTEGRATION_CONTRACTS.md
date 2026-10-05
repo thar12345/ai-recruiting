@@ -1035,9 +1035,15 @@ Search photo paths have one explicit adapter alias: the durable
 responses. The selected account's free metadata confirms the latter path.
 Exact leaf permission is required; a parent grant or the legacy path alone does
 not grant the wire field, and an explicit denial takes precedence. Profile
-Enrich keeps its independent permission mapping. The normalizer accepts current
-Search photos from `basic_profile`, retains older receipt support, and preserves
-the stable snapshot evidence ID. Stored requests and receipts are not rewritten.
+Enrich keeps its independent permission mapping. A bounded Search read on
+2026-10-05 returned the photo under `basic_profile` with no
+`professional_network` object. The normalizer reads
+`basic_profile.profile_picture_permalink` first, falls back to
+`professional_network.profile_picture_permalink` for any receipt that still
+carries it, and keeps the `basic_profile` value when both are present and
+differ; either path must be an `https:` URL of at most 2048 characters, or the
+photo is stored as absent. It preserves the stable snapshot evidence ID. Stored
+requests, receipts and snapshots are not rewritten.
 
 The Search normalizer also handles the wire formats observed in the selected
 account on September 10, 2026: positive numeric position IDs become canonical

@@ -12,15 +12,13 @@ function rawRow(overrides: Record<string, unknown> = {}): unknown {
       headline: "Sales @ Ramp",
       current_title: "Founding Account Executive",
       location: "New York, NY",
+      profile_picture_permalink: "https://cdn.example.com/jane.jpg",
     },
     crustdata_person_id: "crust-123",
     social_handles: {
       professional_network_identifier: {
         profile_url: "https://www.linkedin.com/in/jane-doe",
       },
-    },
-    professional_network: {
-      profile_picture_permalink: "https://cdn.example.com/jane.jpg",
     },
     experience: {
       employment_details: {
@@ -437,6 +435,118 @@ describe("normalizeSourcingSearchRow", () => {
     expect(first.accepted && second.accepted).toBe(true);
     if (!first.accepted || !second.accepted) return;
     expect(first.row.contentChecksum).not.toBe(second.row.contentChecksum);
+  });
+});
+
+describe("normalizeSourcingSearchRow profile photo", () => {
+  const baseProfile = {
+    headline: "Sales @ Ramp",
+    name: "Jane Doe",
+  };
+
+  async function photoUrlFor(
+    basicPhoto: unknown,
+    networkPhoto: unknown,
+  ): Promise<unknown> {
+    const basicProfile =
+      basicPhoto === undefined
+        ? baseProfile
+        : { ...baseProfile, profile_picture_permalink: basicPhoto };
+    const result = await normalizeSourcingSearchRow(
+      rawRow({
+        basic_profile: basicProfile,
+        professional_network:
+          networkPhoto === undefined
+            ? undefined
+            : { profile_picture_permalink: networkPhoto },
+      }),
+      1,
+    );
+    expect(result.accepted).toBe(true);
+    if (!result.accepted) return undefined;
+    return (result.row.profileJson as Record<string, unknown>).photoUrl;
+  }
+
+  it("reads the photo from basic_profile, where the Search response puts it", async () => {
+    expect(
+      await photoUrlFor("https://cdn.example.com/basic.jpg", undefined),
+    ).toBe("https://cdn.example.com/basic.jpg");
+  });
+
+  it("still reads the photo from professional_network when basic_profile has none", async () => {
+    expect(
+      await photoUrlFor(undefined, "https://cdn.example.com/network.jpg"),
+    ).toBe("https://cdn.example.com/network.jpg");
+    expect(await photoUrlFor(null, "https://cdn.example.com/network.jpg")).toBe(
+      "https://cdn.example.com/network.jpg",
+    );
+  });
+
+  it("stores null when neither object carries a photo", async () => {
+    expect(await photoUrlFor(undefined, undefined)).toBeNull();
+    expect(await photoUrlFor(null, null)).toBeNull();
+  });
+
+  it("refuses a photo that is not an https URL", async () => {
+    expect(
+      await photoUrlFor("http://cdn.example.com/basic.jpg", undefined),
+    ).toBe(null);
+    expect(await photoUrlFor("javascript:alert(1)", undefined)).toBeNull();
+    expect(await photoUrlFor(undefined, "http://cdn.example.com/n.jpg")).toBe(
+      null,
+    );
+    expect(await photoUrlFor(undefined, "javascript:alert(1)")).toBeNull();
+    expect(await photoUrlFor("not a url", undefined)).toBeNull();
+  });
+
+  it("stores null for a photo URL longer than the 2048-character snapshot bound rather than a cut link", async () => {
+    const tooLong = `https://cdn.example.com/${"a".repeat(2_100)}.jpg`;
+    expect(await photoUrlFor(tooLong, undefined)).toBeNull();
+    expect(await photoUrlFor(undefined, tooLong)).toBeNull();
+    const atBound = `https://cdn.example.com/${"a".repeat(2_048 - "https://cdn.example.com/.jpg".length)}.jpg`;
+    expect(atBound).toHaveLength(2_048);
+    expect(await photoUrlFor(atBound, undefined)).toBe(atBound);
+  });
+
+  it("prefers basic_profile when both objects carry a different photo", async () => {
+    expect(
+      await photoUrlFor(
+        "https://cdn.example.com/basic.jpg",
+        "https://cdn.example.com/network.jpg",
+      ),
+    ).toBe("https://cdn.example.com/basic.jpg");
+  });
+
+  it("keeps the v4 profile key set and changes the checksum only through the photo", async () => {
+    const identity = {
+      current_title: "Founding Account Executive",
+      headline: "Sales @ Ramp",
+      location: "New York, NY",
+      name: "Jane Doe",
+    };
+    const withPhoto = await normalizeSourcingSearchRow(
+      rawRow({
+        basic_profile: {
+          ...identity,
+          profile_picture_permalink: "https://cdn.example.com/jane.jpg",
+        },
+      }),
+      1,
+    );
+    const withoutPhoto = await normalizeSourcingSearchRow(
+      rawRow({ basic_profile: identity }),
+      1,
+    );
+    expect(withPhoto.accepted && withoutPhoto.accepted).toBe(true);
+    if (!withPhoto.accepted || !withoutPhoto.accepted) return;
+    expect(withPhoto.row.profileJson).toEqual({
+      ...withoutPhoto.row.profileJson,
+      photoUrl: "https://cdn.example.com/jane.jpg",
+    });
+    expect(withPhoto.row.profileJson.schemaVersion).toBe(4);
+    expect(withPhoto.row.contentChecksum).not.toBe(
+      withoutPhoto.row.contentChecksum,
+    );
   });
 });
 

@@ -529,6 +529,37 @@ async function exercise(
   );
   if (candidacies.rows[0]?.count !== "2") fail();
 
+  // The fake rows nest Jane Doe's photo under `basic_profile`, where a real
+  // Search response puts it, so a non-null snapshot and person photo proves
+  // the normalizer's read path reaches PostgreSQL; Sam Rivera has none.
+  const photos = await owner.query<{
+    person_photo_url: string | null;
+    provider_rank: number;
+    snapshot_photo_url: string | null;
+  }>(
+    `select result_row.provider_rank,
+       snapshot_row.photo_url as snapshot_photo_url,
+       person_row.photo_url as person_photo_url
+     from app.sourcing_run_results as result_row
+     join app.person_profile_snapshots as snapshot_row
+       on snapshot_row.id = result_row.profile_snapshot_id
+     join app.people as person_row on person_row.id = result_row.person_id
+     where result_row.sourcing_run_id = $1::uuid
+     order by result_row.provider_rank asc`,
+    [first.run.runId],
+  );
+  if (
+    photos.rows.length !== 2 ||
+    photos.rows[0]?.snapshot_photo_url !==
+      "https://cdn.example.com/fixtures/jane.jpg" ||
+    photos.rows[0]?.person_photo_url !==
+      "https://cdn.example.com/fixtures/jane.jpg" ||
+    photos.rows[1]?.snapshot_photo_url !== null ||
+    photos.rows[1]?.person_photo_url !== null
+  ) {
+    fail();
+  }
+
   const identifiers = await owner.query<{ count: string }>(
     `select pg_catalog.count(*)::text as count
      from app.person_identifiers as identifier_row

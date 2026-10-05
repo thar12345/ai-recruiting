@@ -883,6 +883,16 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(
       membersCard.getByRole("button", { name: members.publish.open }),
     ).toHaveAttribute("aria-disabled", "true");
+    // The worker fixture's provider row nests the photo under `basic_profile`
+    // exactly as a real Search response does, so this image reaching the card
+    // proves the real normalizer's read path end to end.
+    await page.route("https://images.example.test/**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#96704f"/></svg>',
+      }),
+    );
     await page.getByRole("link", { name: "Sourcing", exact: true }).click();
     await page.getByRole("link", { name: "Review · 55 remaining" }).click();
     await expect(page).toHaveURL(
@@ -894,6 +904,11 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(
       page.getByText("Synthetic robotics research lab"),
     ).toBeVisible();
+    const savedPhoto = page.locator(
+      'img[src="https://images.example.test/worker-candidate-001.jpg"]',
+    );
+    await expect(savedPhoto).toBeVisible();
+    await expect(savedPhoto).toHaveAttribute("referrerpolicy", "no-referrer");
 
     const approvalDrop = committedActionResponseDropper();
     await page.route("**/roles/**/review**", approvalDrop.handler);
