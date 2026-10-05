@@ -68,6 +68,7 @@ function rawProfile(
   employers: readonly Readonly<{ companyId: number; name: string }>[],
   personId: string,
   title = "Engineer",
+  past: readonly Readonly<{ companyId: number; name: string }>[] = [],
 ) {
   return Object.freeze({
     basic_profile: Object.freeze({
@@ -90,7 +91,17 @@ function rawProfile(
             }),
           ),
         ),
-        past: Object.freeze([]),
+        past: Object.freeze(
+          past.map((employer) =>
+            Object.freeze({
+              crustdata_company_id: employer.companyId,
+              end_date: "2021-12",
+              name: employer.name,
+              start_date: "2018-01",
+              title,
+            }),
+          ),
+        ),
       }),
     }),
     professional_network: Object.freeze({}),
@@ -560,6 +571,76 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
     // The two most frequent employers (1 and 2) were the ones fetched.
     const fetchedIds = provider.searchedIds.flat();
     expect(new Set(fetchedIds)).toEqual(new Set([1, 2]));
+  });
+
+  it("prices only the current employers under a current-quantifier definition", async () => {
+    const anySpec = definitionSpec();
+    const spec: SourcingChecklistSpec = {
+      ...anySpec,
+      requirements: anySpec.requirements.map((item) =>
+        item.rule.kind === "employer_definition"
+          ? { ...item, rule: { ...item.rule, quantifier: "current" as const } }
+          : item,
+      ),
+    };
+    // Three people, each with one current and two past employers: only the
+    // three current ones are ever read, so only they are priced and fetched.
+    const profiles = [
+      rawProfile([{ companyId: 1, name: "A" }], "p1", "Engineer", [
+        { companyId: 11, name: "A past one" },
+        { companyId: 12, name: "A past two" },
+      ]),
+      rawProfile([{ companyId: 2, name: "B" }], "p2", "Engineer", [
+        { companyId: 21, name: "B past one" },
+        { companyId: 22, name: "B past two" },
+      ]),
+      rawProfile([{ companyId: 3, name: "C" }], "p3", "Engineer", [
+        { companyId: 31, name: "C past one" },
+        { companyId: 32, name: "C past two" },
+      ]),
+    ];
+    const provider = fakeCompanyFactsProvider();
+    const result = await runSourcingChecklistEstimate({
+      asOfDateUtc,
+      ceilingMilli: 12_000,
+      claimToken: "claim-1",
+      clock: fakeClock(),
+      compiled: compiledOf(spec),
+      deadline: new Date("2026-01-01T00:05:00.000Z"),
+      jobId: "11111111-1111-4111-8111-111111111111",
+      ports: {
+        companyFactsProvider: provider,
+        companyFactsStore: fakeCompanyFactsStore(),
+        preview: previewingPort({
+          previewPeople: vi.fn().mockResolvedValue({
+            creditsUsedMilli: 3_000,
+            dispatched: true,
+            outcome: "accepted" as const,
+            profiles,
+            remarks: [],
+            totalCount: 300,
+            totalCountRelation: null,
+          }),
+        }),
+      },
+      previewContext: {
+        correlationId: "11111111-1111-4111-8111-111111111111",
+        deadline: new Date("2026-01-01T00:05:00.000Z"),
+      },
+      spec,
+    });
+    expect(result.outcome).toBe("estimated");
+    if (result.outcome !== "estimated") return;
+    expect(result.estimate.companyFacts).toEqual({
+      cached: 0,
+      fetched: 3,
+      needed: 3,
+      unfetched: 0,
+    });
+    expect(provider.searchedIds.flat().sort((a, b) => a - b)).toEqual([
+      1, 2, 3,
+    ]);
+    expect(result.estimate.companyCreditsMilli).toBe(90);
   });
 
   it("prices only the employers of rows the definition can still decide", async () => {

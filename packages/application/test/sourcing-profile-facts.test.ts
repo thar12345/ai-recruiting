@@ -6,6 +6,7 @@ import type { PartialCalendarDate } from "@provena/domain";
 import {
   buildEmployerStints,
   careerSpanMonths,
+  employerStintsForQuantifier,
   readProfile,
 } from "../src/sourcing-profile-facts.ts";
 import { scoreSourcingRunRows } from "../src/sourcing-signal-scorer.ts";
@@ -162,6 +163,75 @@ describe("careerSpanMonths", () => {
       { startDate: day("2025-01-01") },
     ]);
     expect(careerSpanMonths(stints, asOf)).toBe(12);
+  });
+});
+
+describe("employerStintsForQuantifier", () => {
+  const asOf: PartialCalendarDate = { precision: "day", value: "2026-01-01" };
+
+  function entry(
+    companyId: number,
+    startDate: PartialCalendarDate | null,
+    endDate: PartialCalendarDate | null,
+  ) {
+    return {
+      companyId,
+      employerName: `Employer ${String(companyId)}`,
+      endDate,
+      startDate,
+      title: "Engineer",
+    };
+  }
+
+  const stints = buildEmployerStints(
+    readProfile({
+      currentEmployment: [
+        entry(1, day("2024-01-01"), null),
+        entry(2, day("2024-06-01"), null),
+      ],
+      pastEmployment: [
+        entry(3, day("2018-01-01"), day("2020-01-01")),
+        // A past-array entry with no end date still reads as ongoing.
+        entry(4, day("2021-01-01"), null),
+        // A rehire: company 1 again, folded into its one current stint.
+        entry(1, day("2016-01-01"), day("2017-01-01")),
+        // No start date: the stint has no dated entry, so no companyId.
+        entry(5, null, day("2015-01-01")),
+      ],
+    }),
+    asOf,
+  );
+
+  const idsOf = (scope: ReturnType<typeof employerStintsForQuantifier>) =>
+    scope.map((stint) => stint.companyId);
+
+  it("folds the fixture into one stint per employer", () => {
+    expect(idsOf(stints)).toEqual([1, 2, 3, 4, null]);
+  });
+
+  it("reads current as every stint marked current, concurrent and rehired ones included", () => {
+    expect(idsOf(employerStintsForQuantifier(stints, "current"))).toEqual([
+      1, 2, 4,
+    ]);
+  });
+
+  it("reads past as every other stint, and never a rehired employer", () => {
+    // The fifth stint is returned too: it is past, with companyId null.
+    expect(idsOf(employerStintsForQuantifier(stints, "past"))).toEqual([
+      3,
+      null,
+    ]);
+    expect(
+      idsOf(employerStintsForQuantifier(stints, "past")).filter(
+        (id) => id !== null,
+      ),
+    ).toEqual([3]);
+  });
+
+  it("reads any as every stint, in buildEmployerStints order", () => {
+    const scope = employerStintsForQuantifier(stints, "any");
+    expect(scope).toBe(stints);
+    expect(idsOf(scope)).toEqual([1, 2, 3, 4, null]);
   });
 });
 

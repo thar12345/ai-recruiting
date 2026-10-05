@@ -26,14 +26,16 @@ import {
 
 import { evaluateSourcingChecklist } from "./sourcing-checklist-evaluator.ts";
 import {
-  collectEmployerCompanyIds,
   ensureCompanyFacts,
   sourcingScanPageCap,
   type CompanyFactsClockPort,
   type CompanyFactsProviderPort,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
-import { selectRowsNeedingCompanyFacts } from "./sourcing-company-facts-selection.ts";
+import {
+  collectSnapshotCompanyIds,
+  selectRowsNeedingCompanyFacts,
+} from "./sourcing-company-facts-selection.ts";
 import { readProfile } from "./sourcing-profile-facts.ts";
 import {
   requirementPassCountsForPage,
@@ -221,11 +223,13 @@ export async function runSourcingChecklistEstimate(
   }));
 
   // Only rows whose pass/fail company facts can still change are priced, so
-  // the estimate charges what a scan page would actually fetch.
+  // the estimate charges what a scan page would actually fetch, which is only
+  // the employers the spec's quantifiers read (PRO-324).
   const neededIds = sourcingChecklistSpecNeedsCompanyFacts(spec)
-    ? collectEmployerCompanyIds(
-        selectRowsNeedingCompanyFacts(spec, evaluatorInputRows, asOfDateUtc)
-          .snapshotRows,
+    ? collectSnapshotCompanyIds(
+        spec,
+        selectRowsNeedingCompanyFacts(spec, evaluatorInputRows, asOfDateUtc),
+        asOfDateUtc,
       )
     : Object.freeze([] as readonly number[]);
 
