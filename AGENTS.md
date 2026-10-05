@@ -2351,7 +2351,11 @@ no company facts, and only rows facts can still decide are looked up
 requirement containing an `employer_definition` predicate is not already `pass`
 and counting every such requirement as `pass` would leave the row above Hidden;
 with an `employer_growth` ranking, rows not Hidden without facts also get
-snapshots. History is planned from the deciding rows alone, and may use only
+snapshots. Within those rows, since PRO-324, snapshots are bought only for the
+employers the spec's `employer_definition` quantifiers read -- a `current`
+requirement buys current employers, `past` past ones, `any` and an
+`employer_growth` preference every employer (`collectSnapshotCompanyIds`, same
+file). History is planned from the deciding rows alone, and may use only
 what is left after reserving the people-search price (`pageSize x 30`
 milli-credits) of every further page up to the forty-page cap
 (`companyHistoryReserveMilli`, passed as `historyReserveMilli`); snapshots keep
@@ -3075,9 +3079,10 @@ last 12 months" and the scan covered 600 of 933 people for 6 matches and 328 nea
 before the 100-credit cap (18 credits of people search and 82 of company facts), with the
 milestone decided for 7 of 334 kept people and every match carrying a Series C round dated
 inside the window. The fallback Role E (the same request with no city) was also run: 600 of
-73,979 scanned, 8 matches, 311 near misses, 100 credits. Company snapshots are fetched for
-every employer in a kept person's history even when the requirement reads only the current
-employer, which is where most of each scan's credits went. No hosted environment has run v18.
+73,979 scanned, 8 matches, 311 near misses, 100 credits. Company snapshots were fetched for
+every employer in a kept person's history even when the requirement read only the current
+employer, which is where most of each scan's credits went; PRO-324 (below) narrowed the fetch to
+the employers the requirement reads. No hosted environment has run v18.
 Rollback is a forward migration (Operations runbook).
 
 A checklist run and a Find N more continuation now stop at 250 credits or
@@ -3100,8 +3105,8 @@ limit); once it is spent, later pages' snapshots come out of the
 people-search reserve. A checklist with a company requirement therefore
 still stops on `credit_cap` well before page 40: the 2026-10-04 live run
 spent 82 of its 100 credits on company facts for 600 people, and fetching
-snapshots only for the employers a requirement reads is a recorded
-follow-up. The results reader's adapter
+snapshots only for the employers a requirement reads was a recorded
+follow-up, done by PRO-324 (below). The results reader's adapter
 (`packages/database/src/sourcing-run-repository.ts`) no longer refuses a run
 that keeps more than 500 people or 500 distinct current companies; that
 limit was the legacy batch maximum, and a sanity bound of 100,000 replaces
@@ -3147,6 +3152,35 @@ v18 used the seniority filter, while the v19 recording and two re-runs expressed
 requirement (an AI-judged one twice, a title rule once); the test requires junior to be expressed
 in the filter or in a requirement and managers to be kept out. No hosted environment has run v19. Rollback is a
 forward migration (Operations runbook).
+
+A checklist scan buys a company snapshot only for the employers the spec can
+read (PRO-324, follow-up M2 F4; no migration). `employerStintsForQuantifier`
+in `packages/application/src/sourcing-profile-facts.ts` is the one reading
+of a quantifier -- `current` is every stint `buildEmployerStints` marks
+current (an entry in `currentEmployment` or with no end date, so concurrent
+current roles are all current and a rehire is one current stint), `past`
+every other stint, `any` all of them -- and the checklist evaluator, the
+history planner and the new `collectSnapshotCompanyIds`
+(`sourcing-company-facts-selection.ts`) all take a stint's scope from it, so
+what is fetched and what is read cannot disagree. For each deciding row the
+collector takes the stints every `employer_definition` leaf's quantifier
+reads (the union across the spec, through `and`/`or`/`not` groups), and with
+an `employer_growth` preference every stint of every snapshot row, because
+that signal reads every employer; it is stint-based, so an employer with no
+dated entry, which no reader can look up, is never bought. The scan page and
+`estimate_checklist` both use it; `collectEmployerCompanyIds` remains the
+key set for cache-only reads (the rescore, the canary's judgement staging).
+History planning already scoped by quantifier and is unchanged. For the same
+profiles and facts every band, status, closeness, evidence figure and "Not
+known" is unchanged on every row a page keeps, which a test proves by
+evaluating over the previous and the narrowed map; the one exception is a
+Hidden row that shares an employer no requirement of a deciding row reads,
+whose definition requirement can now read unverified instead of pass or fail
+(its band stays Hidden, and the run-wide "N scanned so far passed" count for
+that requirement can read lower by such rows). On the 2026-10-04 staging run
+(958 people, 2,300 snapshots for one `current` requirement) about two thirds
+of the snapshots were for employers nothing read; `any` and `employer_growth`
+save nothing. No hosted run has exercised it.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
