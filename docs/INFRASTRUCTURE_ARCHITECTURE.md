@@ -14,8 +14,8 @@ Supabase provisioning, retained S3/KMS backup-foundation IaC, protected
 production backup capture/publication, external backup-health alerting, and
 protected staging and production release paths. Only staging has promoted
 credentialed web/workflow Vercel deployments. Production has separate, unlinked
-web/workflow Vercel projects and a healthy credential-free workflow bootstrap;
-its first web bootstrap failed liveness and awaits replacement from merged code.
+web/workflow Vercel projects and healthy credential-free bootstraps for both;
+the failed first web bootstrap was replaced from merged code.
 Both Node deployables have
 checked Pino, OpenTelemetry/Prisma, and Sentry instrumentation. On August 29,
 2026, the staging release successfully revalidated its already-current hosted
@@ -23,9 +23,12 @@ database, kept the database-independent web bootstrap healthy, verified the
 prior workflow runtime, validated both new candidates at schema head, cut over
 workflows, synced and ran the neutral hosted Inngest canary, then cut over web.
 Both canonical services passed liveness and authenticated readiness.
-The production release is code-complete but cannot run: the private GitHub Team
-repository has no enforceable second-person production reviewer, and production
-release values, Sentry/OTLP resources, and an Inngest app sync are absent. An
+The production release cannot run: its chosen GitHub Team approval gate now has
+a protected `production-release` branch with second-person PR review and an
+exact production environment branch policy, but the reviewed release workflow
+has not reached that branch. Production release values, Sentry DSN/upload and
+OTLP wiring, and an Inngest app sync are absent. The two production Sentry
+projects exist but have no production activity. An
 empty production Supabase Micro project exists without PITR. Backup execution
 is code-complete but not operational: there is no recorded live AWS deployment
 or values in the protected backup environment. Hosted staging

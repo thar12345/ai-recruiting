@@ -202,9 +202,13 @@ test("authenticates cloud Inngest registry probes", () => {
   );
 });
 
-test("keeps one protected manual production release boundary", () => {
-  assert.match(workflow, /workflow_dispatch:/u);
-  assert.match(workflow, /release_sha:/u);
+test("runs production only for a reviewed release-branch request", () => {
+  assert.match(workflow, /on:\s+push:\s+branches:\s+- production-release/u);
+  assert.doesNotMatch(workflow, /workflow_dispatch:/u);
+  assert.doesNotMatch(
+    workflow.slice(0, workflow.indexOf("permissions:")),
+    /paths:/u,
+  );
   assert.match(workflow, /environment: production/u);
   assert.match(workflow, /deployments: read/u);
   assert.match(workflow, /group: release-production/u);
@@ -349,9 +353,26 @@ test("releases only an immutable main commit that passed staging", () => {
     "Authorize staged production release",
     "Check out repository",
   );
-  assert.match(authorization, /GITHUB_REF.*refs\/heads\/main/u);
+  assert.match(authorization, /GITHUB_EVENT_NAME.*push/u);
+  assert.match(authorization, /GITHUB_REF.*refs\/heads\/production-release/u);
+  assert.match(
+    authorization,
+    /RELEASE_BRANCH_BEFORE: \$\{\{ github[.]event[.]before \}\}/u,
+  );
+  assert.match(authorization, /merge-base --is-ancestor/u);
+  assert.match(authorization, /git diff --name-only.*request_file/u);
+  assert.match(authorization, /releaseSha.*bootstrapFoundation/su);
   assert.match(authorization, /\^\[0-9a-f\]\{40\}\$/u);
-  assert.match(authorization, /RELEASE_SHA.*GITHUB_SHA/u);
+  assert.match(authorization, /production-release-ref[.]json/u);
+  assert.match(authorization, /production-main-ref[.]json/u);
+  assert.match(
+    authorization,
+    /--arg sha "\$\{GITHUB_SHA\}" '[.]object[.]sha == \$sha'/u,
+  );
+  assert.match(
+    authorization,
+    /--arg sha "\$\{RELEASE_SHA\}" '[.]object[.]sha == \$sha'/u,
+  );
   assert.doesNotMatch(authorization, /\/compare\//u);
   assert.match(authorization, /STAGING_SUPABASE_PROJECT_REF/u);
   assert.match(
@@ -366,7 +387,14 @@ test("releases only an immutable main commit that passed staging", () => {
     "Check out repository",
     "Verify exact release checkout",
   );
-  assert.match(checkout, /ref: \$\{\{ inputs[.]release_sha \}\}/u);
+  assert.match(
+    checkout,
+    /ref: \$\{\{ steps[.]authorize[.]outputs[.]release_sha \}\}/u,
+  );
+  assert.match(
+    workflow,
+    /- name: Check out reviewed release request[\s\S]*fetch-depth: 0[\s\S]*ref: \$\{\{ github[.]sha \}\}/u,
+  );
   assert.ok(
     workflow.indexOf("- name: Authorize staged production release") <
       workflow.indexOf("- name: Check out repository"),
@@ -375,7 +403,7 @@ test("releases only an immutable main commit that passed staging", () => {
     workflow.indexOf("- name: Verify exact release checkout") <
       workflow.indexOf("- name: Install dependencies"),
   );
-  assert.doesNotMatch(workflow, /github[.]sha/u);
+  assert.doesNotMatch(workflow, /inputs[.](release_sha|bootstrap_foundation)/u);
 });
 
 test("withholds both Slack secrets unless client approval is enabled", () => {
