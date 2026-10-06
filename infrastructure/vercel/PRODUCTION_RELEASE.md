@@ -1,11 +1,16 @@
 # Vercel production release
 
-**Status:** The protected production release path is checked in but cannot run;
-the private repository's current GitHub Team plan cannot enforce environment
-reviewers, and the production GitHub environment, Supabase project, Vercel projects and
-bootstraps, Inngest environment, Sentry/OTLP configuration, and protected
-values are not live<br>
-**Last verified:** August 28, 2026
+**Status:** The protected production release path is checked in but cannot run.
+The private repository's GitHub Team plan cannot enforce environment reviewers.
+The production GitHub environment has an exact `main` branch policy but no
+reviewer or required release values; one optional Instantly secret predates this
+setup. A separate, empty East US PostgreSQL 17
+Supabase Micro project exists without PITR or a recovery project. Both Vercel
+projects exist with two team owners; the workflows credential-free bootstrap
+passed liveness, but the web bootstrap failed liveness and must be replaced from
+merged `main`. The Inngest `production` environment exists without a synced app.
+Production Sentry/OTLP configuration and AWS backups are not live.<br>
+**Last verified:** October 6, 2026
 
 This capability owns generic production deployment infrastructure and applies
 the checked migration history, including dormant product tables. Applying
@@ -57,14 +62,12 @@ Create and independently record these resources before the first dispatch:
 | Inngest     | `production` environment with app `provena-workflows`                                        |
 | Sentry/OTLP | production web/workflow projects, DSNs, release upload identity, and trace endpoints/headers |
 
-Provisioning is currently blocked on these owner decisions rather than CLI
-installation: GitHub Enterprise Cloud plus the production reviewer, Vercel
-billing and a second
-recovery-capable team owner, the Supabase paid plan/compute/HA/PITR/spend policy
-and database-password custody, and production Inngest/Sentry ownership. Do not
-substitute the only repository administrator as their own reviewer, create a
-paid Supabase project with guessed settings, or put live credentials into a
-single-owner Vercel team.
+The remaining first-release decisions are an enforceable second-person GitHub
+reviewer gate, production Sentry ownership, and a backup/PITR policy suitable
+for live data. The owners approved the lower-cost Micro Supabase foundation
+with no HA, deferred PITR and a user-custodied database password. Do not put
+live data into that project or install release credentials behind a
+reviewer-free GitHub environment. The Vercel team now has two owners.
 
 ## Create the GitHub release boundary
 
@@ -451,9 +454,10 @@ bootstrap for each project and record its immutable deployment ID. `/api/health`
 must return exact `200 {"status":"ok"}`. Workflow registration and both
 readiness endpoints remain unavailable until the first credentialed release.
 
-Do not create the production Supabase project until owners have selected the
-paid plan, backup/PITR policy, spend controls, and recovery ownership. Do not
-deploy the AWS backup foundation from a root-derived or expired AWS session.
+Do not run the first release or put live data into the production Supabase
+project until owners have selected and verified the backup/PITR policy, spend
+controls, and recovery ownership. Do not deploy the AWS backup foundation from
+a root-derived or expired AWS session.
 
 ## Protected environment values
 

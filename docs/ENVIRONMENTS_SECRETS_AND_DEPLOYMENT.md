@@ -439,12 +439,13 @@ environment receives no `SUPABASE_ACCESS_TOKEN`, production source database or
 Storage credentials, runtime/product secrets, or long-lived AWS credentials.
 
 GitHub environment boundaries isolate staging, production, backup, and recovery
-values. The live `staging` and `production-backup` environments each have one
-exact custom deployment branch policy for `main`; `production-backup` currently
-has no secrets or variables.
-`production-recovery` does not exist and must be created by a reviewed
-repository administration change with the same exact `main` policy before its
-OIDC trust is deployed. Staging contains every value required by the current
+values. The live `staging`, `production`, `production-backup`, and
+`production-recovery` environments each have one exact custom deployment branch
+policy for `main`; `production-backup` and `production-recovery` currently have
+no secrets or variables. The private repository's Team plan cannot enforce the
+required reviewer on `production`, so it has no required release values and
+cannot be used for an approved release. One optional Instantly secret predates
+this setup. Staging contains every value required by the current
 foundation release workflow, including its database URLs, platform access,
 readiness token, Inngest keys, and Sentry/OTLP configuration. Feature-owned
 product/provider values remain absent until their owning features ship. The
@@ -842,21 +843,20 @@ administration identity. The release result does not independently prove event
 or trace ingestion, source-map symbolication, dashboards, alerting, quotas, or
 retention, so hosted observability is not yet treated as operationally complete.
 
-As of August 29, 2026, backup execution is checked but cannot run against live
-resources. The only Supabase project in the account inventory is staging; a
-paid production project with the required backup/PITR policy and server-side S3
-access has not been created. The AWS CloudFormation foundation has not been
-deployed. The configured `browser-login` AWS session is expired and its current
-login configuration resolves through the root identity, which the AWS runbook
+As of October 6, 2026, backup execution is checked but cannot run against live
+resources. A separate, empty production Supabase Micro project exists in the
+same Pro organization as staging, without PITR or the permanent no-traffic
+recovery project. Those were deferred for the lower-cost foundation and must be
+resolved before live data. Server-side S3 access and the AWS CloudFormation
+foundation have not been deployed. The configured `browser-login` AWS session
+is expired and resolves through the root identity, which the AWS runbook
 forbids; select and authenticate a non-root company role before any change set.
-The `production-backup` GitHub environment exists with the exact `main` branch
-policy but contains zero variables and zero secrets. The permanent no-traffic
-recovery Supabase project and `production-recovery` GitHub environment do not
-exist, and none of their protected values has been provisioned. A company-owned
-alarm distribution email and its primary/backup owners must also be selected
-before the stack can be deployed and the SNS subscription confirmed. The
-checked recovery workflow is code-complete but not activated or operational
-evidence.
+The `production-backup` and `production-recovery` GitHub environments exist
+with exact `main` branch policies but contain no protected values. A
+company-owned alarm distribution email and its primary/backup owners must also
+be selected before the stack can be deployed and the SNS subscription
+confirmed. The checked recovery workflow is code-complete but not activated or
+operational evidence.
 
 Each production platform must have MFA, two recovery-capable Provena owners, least-privilege service identities, spend alerts, and documented ownership before its credentials enter GitHub/Vercel.
 

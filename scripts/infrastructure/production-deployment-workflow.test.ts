@@ -350,7 +350,7 @@ test("releases only an immutable main commit that passed staging", () => {
     "Check out repository",
   );
   assert.match(authorization, /GITHUB_REF.*refs\/heads\/main/u);
-  assert.match(authorization, /\^\[0-9a-f\]\{42\}\$/u);
+  assert.match(authorization, /\^\[0-9a-f\]\{40\}\$/u);
   assert.match(authorization, /RELEASE_SHA.*GITHUB_SHA/u);
   assert.doesNotMatch(authorization, /\/compare\//u);
   assert.match(authorization, /STAGING_SUPABASE_PROJECT_REF/u);

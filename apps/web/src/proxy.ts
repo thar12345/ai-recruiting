@@ -1,7 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { refreshProxySession } from "@/lib/supabase/proxy-session";
-
 const operationalPaths = new Set(["/api/health", "/api/ready"]);
 /**
  * Slack posts here with no Member session; the route authenticates every
@@ -69,6 +67,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     });
   }
 
+  const { refreshProxySession } = await import("@/lib/supabase/proxy-session");
   const session = await refreshProxySession(request);
   const isApi = isHumanApi(pathname);
 
@@ -108,5 +107,5 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  matcher: ["/((?!_next/|brand/).*)"],
+  matcher: ["/((?!_next/|brand/|api/health$|api/ready$|api/slack/events$).*)"],
 };
