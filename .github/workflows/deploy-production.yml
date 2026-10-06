@@ -40,7 +40,7 @@ jobs:
           STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
         run: |
           test "${GITHUB_REF}" = "refs/heads/main"
-          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{42}$ ]]
+          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
           test "${RELEASE_SHA}" = "${GITHUB_SHA}"
           [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
           [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
