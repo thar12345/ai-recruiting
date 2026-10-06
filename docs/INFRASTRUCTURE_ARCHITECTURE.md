@@ -1,7 +1,7 @@
 # Provena OS Infrastructure Architecture
 
 **Status:** Target hosted architecture; workspace, configuration, generic database, local Auth admission/Member access and guarded browser Auth, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, checked AWS backup foundation/execution/recovery monitoring with bound-Member reconciliation, and manual hosted database-and-classified-Storage recovery automation are implemented; hosted Auth/provider/hook activation remains pending<br>
-**Last updated:** August 30, 2026
+**Last updated:** October 6, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
 
@@ -12,24 +12,28 @@ Member binding/bootstrap, typed repository, and recovery substrate, protected
 local Supabase lifecycle commands, application/database CI, guarded hosted
 Supabase provisioning, retained S3/KMS backup-foundation IaC, protected
 production backup capture/publication, external backup-health alerting, and
-protected staging and production release paths. Only staging is backed by live
-web/workflow Vercel projects and promoted credentialed deployments. Both Node deployables have
+protected staging and production release paths. Only staging has promoted
+credentialed web/workflow Vercel deployments. Production has separate, unlinked
+web/workflow Vercel projects and a healthy credential-free workflow bootstrap;
+its first web bootstrap failed liveness and awaits replacement from merged code.
+Both Node deployables have
 checked Pino, OpenTelemetry/Prisma, and Sentry instrumentation. On August 29,
 2026, the staging release successfully revalidated its already-current hosted
 database, kept the database-independent web bootstrap healthy, verified the
 prior workflow runtime, validated both new candidates at schema head, cut over
 workflows, synced and ran the neutral hosted Inngest canary, then cut over web.
 Both canonical services passed liveness and authenticated readiness.
-The production release is code-complete but cannot run until the production
-GitHub environment and Supabase, Vercel, Inngest, Sentry, and OTLP resources and
-protected values exist. Backup execution is code-complete but not
-operational: there is no production Supabase project, no recorded live AWS
-deployment, and no values in the protected backup environment. Hosted staging
+The production release is code-complete but cannot run: the private GitHub Team
+repository has no enforceable second-person production reviewer, and production
+release values, Sentry/OTLP resources, and an Inngest app sync are absent. An
+empty production Supabase Micro project exists without PITR. Backup execution
+is code-complete but not operational: there is no recorded live AWS deployment
+or values in the protected backup environment. Hosted staging
 telemetry ingestion and operational alerting have not been independently
 verified.
 The hosted recovery path is likewise code-complete but inactive: its permanent
-no-traffic recovery Supabase project and `production-recovery` environment do
-not exist, no protected values are populated, and no hosted drill has run.
+no-traffic recovery Supabase project does not exist; its GitHub environment has
+the exact `main` policy but no protected values, and no hosted drill has run.
 The Auth database/TypeScript foundation and guarded browser flow are checked
 locally with synthetic identities; editable membership and hosted provider/hook
 activation remain feature-owned work. Recruiting persistence, Storage buckets, Vault credentials,
