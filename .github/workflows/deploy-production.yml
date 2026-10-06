@@ -1,17 +1,9 @@
 name: Deploy production
 
 on:
-  workflow_dispatch:
-    inputs:
-      release_sha:
-        description: Exact current main SHA already released successfully to staging
-        required: true
-        type: string
-      bootstrap_foundation:
-        description: Allow the recorded database-independent bootstrap deployment
-        required: true
-        default: false
-        type: boolean
+  push:
+    branches:
+      - production-release
 
 permissions:
   contents: read
@@ -32,16 +24,58 @@ jobs:
       VERCEL_CLI_VERSION: "59.3.0"
 
     steps:
+      - name: Check out reviewed release request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
       - name: Authorize staged production release
+        id: authorize
         env:
           GH_TOKEN: ${{ github.token }}
           PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-          RELEASE_SHA: ${{ inputs.release_sha }}
+          RELEASE_BRANCH_BEFORE: ${{ github.event.before }}
           STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
         run: |
-          test "${GITHUB_REF}" = "refs/heads/main"
+          test "${GITHUB_EVENT_NAME}" = "push"
+          test "${GITHUB_REF}" = "refs/heads/production-release"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          [[ "${RELEASE_BRANCH_BEFORE}" =~ ^[0-9a-f]{40}$ ]]
+          test "${RELEASE_BRANCH_BEFORE}" != "0000000000000000000000000000000000000000"
+          git merge-base --is-ancestor "${RELEASE_BRANCH_BEFORE}" "${GITHUB_SHA}"
+          request_file="infrastructure/vercel/production-release.json"
+          test "$(git diff --name-only "${RELEASE_BRANCH_BEFORE}" "${GITHUB_SHA}" -- "${request_file}")" = "${request_file}"
+          jq --exit-status '
+            type == "object" and
+            (keys | sort) == ["bootstrapFoundation", "releaseSha"] and
+            (.releaseSha | type == "string" and test("^[0-9a-f]{40}$")) and
+            (.bootstrapFoundation | type == "boolean")
+          ' "${request_file}" > /dev/null
+          release_sha="$(jq --exit-status --raw-output '.releaseSha' "${request_file}")"
+          bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation' "${request_file}")"
+          RELEASE_SHA="${release_sha}"
           [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
-          test "${RELEASE_SHA}" = "${GITHUB_SHA}"
+
+          release_ref_file="${RUNNER_TEMP}/production-release-ref.json"
+          main_ref_file="${RUNNER_TEMP}/production-main-ref.json"
+          for branch in production-release main; do
+            case "${branch}" in
+              production-release) ref_file="${release_ref_file}" ;;
+              main) ref_file="${main_ref_file}" ;;
+            esac
+            curl --fail-with-body --silent --show-error --location \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/git/ref/heads/${branch}" \
+              --output "${ref_file}"
+          done
+          jq --exit-status --arg sha "${GITHUB_SHA}" '.object.sha == $sha' \
+            "${release_ref_file}" > /dev/null
+          jq --exit-status --arg sha "${RELEASE_SHA}" '.object.sha == $sha' \
+            "${main_ref_file}" > /dev/null
           [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
           [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
           test "${PRODUCTION_SUPABASE_PROJECT_REF}" != "${STAGING_SUPABASE_PROJECT_REF}"
@@ -79,17 +113,19 @@ jobs:
             fi
           done < <(jq --raw-output '.[].id' "${deployments_file}")
           test "${staged_release}" = "true"
+          echo "release_sha=${RELEASE_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "bootstrap_foundation=${bootstrap_foundation}" >> "${GITHUB_OUTPUT}"
 
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
-          ref: ${{ inputs.release_sha }}
+          ref: ${{ steps.authorize.outputs.release_sha }}
 
       - name: Verify exact release checkout
         env:
-          RELEASE_SHA: ${{ inputs.release_sha }}
+          RELEASE_SHA: ${{ steps.authorize.outputs.release_sha }}
         run: test "$(git rev-parse HEAD)" = "${RELEASE_SHA}"
 
       - name: Set up Node.js
@@ -119,7 +155,7 @@ jobs:
         env:
           APP_ENV: production
           APP_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
@@ -321,7 +357,7 @@ jobs:
 
       - name: Build production web candidate
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           NEXT_PUBLIC_APP_ENV: production
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
@@ -395,7 +431,7 @@ jobs:
 
       - name: Build production workflow candidate
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_WORKFLOWS_PROJECT }}
@@ -466,7 +502,7 @@ jobs:
         id: previous_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          BOOTSTRAP_FOUNDATION: ${{ steps.authorize.outputs.bootstrap_foundation }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
           PREVIOUS_DEPLOYMENT_URL: ${{ steps.previous.outputs.url }}
@@ -577,7 +613,7 @@ jobs:
         id: previous_workflows_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          BOOTSTRAP_FOUNDATION: ${{ steps.authorize.outputs.bootstrap_foundation }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
@@ -1035,7 +1071,7 @@ jobs:
       - name: Deploy production workflow candidate
         id: deploy_workflows
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
@@ -1414,7 +1450,7 @@ jobs:
       - name: Sync and verify production workflow registry
         id: inngest_sync
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
@@ -1674,7 +1710,7 @@ jobs:
       - name: Deploy production web candidate
         id: deploy
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -1949,7 +1985,7 @@ jobs:
           {
             echo "### Production release"
             echo
-            echo "- Git SHA: \`${{ inputs.release_sha }}\`"
+            echo "- Git SHA: \`${{ steps.authorize.outputs.release_sha }}\`"
             echo "- Database compatibility window: \`${{ steps.schema.outputs.minimum_runtime }}..${{ steps.schema.outputs.head }}\`"
             echo "- Previous workflow deployment ID: \`${{ steps.previous_workflows.outputs.id }}\`"
             echo "- Previous workflow runtime range: \`${{ steps.previous_workflows_readiness.outputs.runtime_minimum }}..${{ steps.previous_workflows_readiness.outputs.runtime_maximum }}\`"
