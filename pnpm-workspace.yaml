@@ -16,7 +16,14 @@ allowBuilds:
 
 overrides:
   # Keep transitive runtime and tooling packages above their audited floors.
-  sharp: "0.35.4"
+  # The October 2026 advisories reach the lockfile through Next, Inngest,
+  # Sentry, Pino, and the shadcn CLI.
+  sharp: "0.35.5"
+  source-map-js: "1.2.2"
+  proxy-addr: "2.0.8"
+  postcss-selector-parser: "7.1.6"
+  fast-copy: "4.1.0"
+  "@modelcontextprotocol/sdk": "1.31.0"
   js-yaml: "4.3.2"
   # hono below 4.13.7 renders plain strings unescaped in a jsx boundary
   # (GHSA-hxh3-vqpv-xpqv); it reaches the lockfile only through the Inngest SDK.
