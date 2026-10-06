@@ -5,8 +5,9 @@ GitHub Team plan cannot enforce environment reviewers. The chosen replacement
 is a protected `production-release` branch requiring another person's PR
 approval. That branch is now protected with one required fresh review,
 administrator enforcement, and no force push or deletion. The production
-environment accepts only `production-release` and has no required release
-values; one optional Instantly secret predates this
+environment accepts only `production-release`. Verified nonsecret project,
+origin, and bootstrap identifiers are installed, but required release secrets
+are absent; one optional Instantly secret predates this
 setup. A separate, empty East US PostgreSQL 17
 Supabase Micro project exists without PITR or a recovery project. Both Vercel
 projects exist with two team owners; both credential-free bootstraps now pass
@@ -94,7 +95,7 @@ verified on October 6, 2026. Before installing any production release value,
 reverify one required approving PR review, stale-review
 dismissal, approval of the most recent push, conversation resolution, and
 administrator enforcement. Do not allow bypass, direct pushes, force pushes, or
-deletion. Verify another owner has GitHub write access and can review. Configure
+deletion. Verify another human with GitHub write access can review. Configure
 the `production` environment with exactly one custom branch policy,
 `production-release`, replacing the current `main` policy. Keep the environment
 free of required reviewers on Team; the protected PR is the approval gate.
@@ -560,8 +561,8 @@ resolve to the separately recorded bootstrap deployment IDs. Every later
 request uses `false` and requires normal authenticated readiness from both
 serving deployments. Start the request branch from the exact current `main`
 tip, add only the request file below, and open a PR targeting
-`production-release`. A different owner reviews the diff and merges it; that
-merge, and only that merge, triggers the production workflow.
+`production-release`. A different GitHub reviewer with write access approves
+it before merge. The resulting push triggers the production workflow.
 
 ```sh
 export PROVENA_RELEASE_SHA="$(

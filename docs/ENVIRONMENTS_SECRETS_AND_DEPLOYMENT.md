@@ -447,10 +447,11 @@ values. The live `staging`, `production`, `production-backup`, and
 `production-backup` and `production-recovery` currently have
 no secrets or variables. The private repository's Team plan cannot enforce an
 environment reviewer on `production`. The chosen production gate is a protected
-`production-release` branch requiring another owner's PR approval, with the
+`production-release` branch requiring another GitHub collaborator's PR approval, with the
 production environment restricted to that exact branch. The branch and policy
-are installed; production has no required release values and cannot run. One
-optional Instantly secret predates
+are installed; verified nonsecret identifiers and origins are present, but
+required release secrets are absent and production cannot run. One optional
+Instantly secret predates
 this setup. Staging contains every value required by the current
 foundation release workflow, including its database URLs, platform access,
 readiness token, Inngest keys, and Sentry/OTLP configuration. Feature-owned
@@ -462,12 +463,12 @@ preflight and must be installed before the next staging release; the optional
 Instantly key is issued; configure them together. `INSTANTLY_PROVIDER_EXECUTION_ENABLED`
 stays absent/blank through provider-free releases even if that pair is already
 stored.
-The production release capability is checked, but its GitHub environment and
-hosted resources are not live yet. The private repository's current GitHub Team
-plan cannot enforce required environment reviewers; upgrade to GitHub
-Enterprise Cloud before creating the environment, adding values, or dispatching
-a release through the checked workflow. It must retain an exact `main` branch
-policy. The recovery workflow is manual-only, but on the current plan its
+The production environment and empty foundation resources exist, but no
+credentialed release has run. The private repository's GitHub Team plan cannot
+enforce environment reviewers. The protected `production-release` branch now
+requires an independent PR approval, and it is the environment's sole allowed
+branch. The checked release workflow must reach that branch through review
+before credentials are installed. The recovery workflow is manual-only, but on the current plan its
 environment also cannot provide a reviewer gate; do not describe a dispatch as
 two-person approval. The scheduled backup environment cannot
 require a daily human approval, so its default-branch restriction is enforced
