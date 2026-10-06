@@ -1,14 +1,18 @@
 # Vercel production release
 
-**Status:** The protected production release path is checked in but cannot run.
-The private repository's GitHub Team plan cannot enforce environment reviewers.
-The production GitHub environment has an exact `main` branch policy but no
-reviewer or required release values; one optional Instantly secret predates this
+**Status:** The production release path cannot run. The private repository's
+GitHub Team plan cannot enforce environment reviewers. The chosen replacement
+is a protected `production-release` branch requiring another person's PR
+approval. That branch is now protected with one required fresh review,
+administrator enforcement, and no force push or deletion. The production
+environment accepts only `production-release` and has no required release
+values; one optional Instantly secret predates this
 setup. A separate, empty East US PostgreSQL 17
 Supabase Micro project exists without PITR or a recovery project. Both Vercel
-projects exist with two team owners; the workflows credential-free bootstrap
-passed liveness, but the web bootstrap failed liveness and must be replaced from
-merged `main`. The Inngest `production` environment exists without a synced app.
+projects exist with two team owners; both credential-free bootstraps now pass
+liveness from their immutable deployment URLs and canonical domains. The web
+bootstrap was replaced from merged `main` after the first one failed liveness.
+The Inngest `production` environment exists without a synced app.
 Production Sentry/OTLP configuration and AWS backups are not live.<br>
 **Last verified:** October 6, 2026
 
@@ -21,12 +25,18 @@ records.
 ## Release boundary
 
 [`deploy-production.yml`](../../.github/workflows/deploy-production.yml) is a
-manual, non-cancelling `release-production` workflow. It accepts an exact
-40-character `release_sha`, requires the dispatch itself to use `main`, proves
-that SHA equals the current `main` tip, and proves GitHub recorded a successful `staging`
-environment deployment for the same SHA. The job then enters the protected
-`production` environment, whose reviewer and branch policy gate the entire job
-before authorization or any repository command runs.
+non-cancelling `release-production` workflow triggered by pushes to
+`production-release`. It refuses any push that did not change
+`infrastructure/vercel/production-release.json`. The
+branch must require a fresh approval by a different person, apply protection to
+administrators, and disallow bypass, force pushes, and deletion. The production
+environment must allow only that exact branch. The workflow reads the reviewed
+request, proves the triggering commit is the current release-branch tip, proves
+its exact 40-character SHA is the current `main` tip, and proves GitHub recorded
+a successful `staging` environment deployment for the same SHA. A manual
+workflow dispatch is unavailable. The environment scopes credentials to the
+release job, and the authorization step runs before any release code or
+database mutation.
 
 After authorization it follows the checked staging ordering without a new
 deployment abstraction:
@@ -52,79 +62,64 @@ separate `production-backup` environment.
 
 ## Required hosted inventory
 
-Create and independently record these resources before the first dispatch:
+Create and independently record these resources before the first release PR:
 
-| Platform    | Required production resource                                                                 |
-| ----------- | -------------------------------------------------------------------------------------------- |
-| GitHub      | approval-capable `production` environment; exact `main` policy; required reviewer            |
-| Supabase    | East US PostgreSQL 17 project on the selected paid backup/PITR plan                          |
-| Vercel      | `provena-web-production` and `provena-workflows-production` in the Provena team              |
-| Inngest     | `production` environment with app `provena-workflows`                                        |
-| Sentry/OTLP | production web/workflow projects, DSNs, release upload identity, and trace endpoints/headers |
+| Platform    | Required production resource                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------------- |
+| GitHub      | protected `production-release` branch with second-person PR review; exact production environment branch policy |
+| Supabase    | East US PostgreSQL 17 project on the selected paid backup/PITR plan                                            |
+| Vercel      | `provena-web-production` and `provena-workflows-production` in the Provena team                                |
+| Inngest     | `production` environment with app `provena-workflows`                                                          |
+| Sentry/OTLP | production web/workflow projects, DSNs, release upload identity, and trace endpoints/headers                   |
 
-The remaining first-release decisions are an enforceable second-person GitHub
-reviewer gate, production Sentry ownership, and a backup/PITR policy suitable
+The remaining first-release work includes carrying the reviewed release
+workflow onto the protected branch, production Sentry ownership, and a
+backup/PITR policy suitable
 for live data. The owners approved the lower-cost Micro Supabase foundation
 with no HA, deferred PITR and a user-custodied database password. Do not put
-live data into that project or install release credentials behind a
-reviewer-free GitHub environment. The Vercel team now has two owners.
+live data into that project or install release credentials before the protected
+branch and environment policy are verified. The Vercel team now has two owners.
 
 ## Create the GitHub release boundary
 
-GitHub documents that required environment reviewers on Free, Pro, and Team
-plans are available only for public repositories. This repository is private
-and its organization currently uses Team, so do not create a reviewer-free
-production environment and call it approval-protected. Upgrade to GitHub
-Enterprise Cloud first. See [GitHub's deployment environment rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
+GitHub [supports protected branches in private Team repositories](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches),
+although [required environment reviewers need a public repository or a higher
+plan](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
+The `production-release` branch was created from main commit
+`51df7235b9a375ad23953f67a9458cfde8f5a20e` with no release-request file.
+Its protection and the exact production environment branch policy were
+verified on October 6, 2026. Before installing any production release value,
+reverify one required approving PR review, stale-review
+dismissal, approval of the most recent push, conversation resolution, and
+administrator enforcement. Do not allow bypass, direct pushes, force pushes, or
+deletion. Verify another owner has GitHub write access and can review. Configure
+the `production` environment with exactly one custom branch policy,
+`production-release`, replacing the current `main` policy. Keep the environment
+free of required reviewers on Team; the protected PR is the approval gate.
 
-After the plan supports it, select a different human reviewer who has repository
-access, resolve their numeric GitHub user ID, and create the environment plus
-its sole branch policy. The placeholders are required operator inputs:
+Check the hosted settings before installing values and before each release:
 
 ```sh
 export PROVENA_REPOSITORY='provena-eng/provena-os'
-export PROVENA_PRODUCTION_REVIEWER_ID='<numeric-github-user-id>'
+gh api "repos/${PROVENA_REPOSITORY}/branches/production-release/protection" | \
+  jq --exit-status '
+    .enforce_admins.enabled == true and
+    .required_pull_request_reviews.required_approving_review_count >= 1 and
+    .required_pull_request_reviews.dismiss_stale_reviews == true and
+    .required_pull_request_reviews.require_last_push_approval == true and
+    .required_conversation_resolution.enabled == true and
+    .allow_force_pushes.enabled == false and
+    .allow_deletions.enabled == false
+  ' > /dev/null
 
-gh api "repos/${PROVENA_REPOSITORY}/collaborators" --paginate \
-  --jq '.[] | {id, login, permissions}'
-
-jq --null-input \
-  --argjson reviewer_id "${PROVENA_PRODUCTION_REVIEWER_ID}" \
-  '{
-    wait_timer: 0,
-    prevent_self_review: true,
-    reviewers: [{type: "User", id: $reviewer_id}],
-    deployment_branch_policy: {
-      protected_branches: false,
-      custom_branch_policies: true
-    }
-  }' | gh api --method PUT \
-    "repos/${PROVENA_REPOSITORY}/environments/production" \
-    --input - > /dev/null
-
-gh api --method POST \
-  "repos/${PROVENA_REPOSITORY}/environments/production/deployment-branch-policies" \
-  --field name='main' \
-  --field type='branch' > /dev/null
-```
-
-Verify the reviewer gate and exact branch policy before installing any value:
-
-```sh
 gh api "repos/${PROVENA_REPOSITORY}/environments/production" | \
-  jq --exit-status \
-    --argjson reviewer_id "${PROVENA_PRODUCTION_REVIEWER_ID}" '
+  jq --exit-status '
     .name == "production" and
     .deployment_branch_policy == {
       "protected_branches": false,
       "custom_branch_policies": true
     } and
-    any(
-      .protection_rules[];
-      .type == "required_reviewers" and
-      .prevent_self_review == true and
-      any(.reviewers[]; .reviewer.id == $reviewer_id)
-    )
+    ([.protection_rules[] | select(.type == "required_reviewers")] | length) == 0
   ' > /dev/null
 
 gh api \
@@ -132,9 +127,14 @@ gh api \
   jq --exit-status '
     .total_count == 1 and
     .branch_policies == [{id: .branch_policies[0].id,
-      node_id: .branch_policies[0].node_id, name: "main", type: "branch"}]
+      node_id: .branch_policies[0].node_id,
+      name: "production-release", type: "branch"}]
   ' > /dev/null
 ```
+
+GitHub administrators can change repository rules; record who owns that access
+and review protection changes before a release. A direct push to the branch or
+a manual workflow run is not an approved production release.
 
 ## Create and verify Supabase
 
@@ -550,26 +550,32 @@ rotation, recovery, and expiry outside the repository.
 
 ## First release
 
-Do not dispatch until every required value exists and the selected SHA has a
-successful protected staging deployment. The first run may set
-`bootstrap_foundation=true` only while both canonical project domains still
-resolve to the separately recorded bootstrap deployment IDs. Every later run
-uses `false` and requires normal authenticated readiness from both serving
-deployments.
+Do not open a release PR until the branch protection, exact environment policy,
+and every required value are verified and the selected SHA has a successful
+protected staging deployment. The first request may set
+`bootstrapFoundation: true` only while both canonical project domains still
+resolve to the separately recorded bootstrap deployment IDs. Every later
+request uses `false` and requires normal authenticated readiness from both
+serving deployments. Start the request branch from the exact current `main`
+tip, add only the request file below, and open a PR targeting
+`production-release`. A different owner reviews the diff and merges it; that
+merge, and only that merge, triggers the production workflow.
 
 ```sh
 export PROVENA_RELEASE_SHA="$(
   gh api repos/provena-eng/provena-os/commits/main --jq '.sha'
 )"
 [[ "${PROVENA_RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
-gh workflow run deploy-production.yml \
-  --repo provena-eng/provena-os \
-  --ref main \
-  --field release_sha="${PROVENA_RELEASE_SHA}" \
-  --field bootstrap_foundation=true
+jq --null-input --arg release_sha "${PROVENA_RELEASE_SHA}" \
+  '{releaseSha: $release_sha, bootstrapFoundation: true}' \
+  > infrastructure/vercel/production-release.json
 ```
 
-Use `bootstrap_foundation=false` for every subsequent release.
+Use `bootstrapFoundation: false` for every subsequent release. The file belongs
+on the reviewed release PR, not on `main`; never update it by pushing directly
+to `production-release`. The workflow refuses a stale release-branch push, a
+SHA other than the current `main` tip, or a SHA without successful staging
+deployment evidence.
 
 Approval, migration, deployment, Inngest sync, and rollback evidence stay in
 the protected workflow run. The generic canary is the only smoke path here;

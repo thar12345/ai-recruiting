@@ -1,7 +1,7 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local/hosted database tooling, checked feature migrations, guarded Auth/Member behavior, the checked workflow registry, observability, backup/recovery automation, staging Vercel projects, prior staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the current A3 stack, live AI smoke tests, hosted telemetry verification, production/recovery resources, the live AWS backup stack, and the first production dispatch/recovery drill remain pending.<br>
-**Last updated:** September 17, 2026<br>
+**Status:** Accepted target implementation contract; local/hosted database tooling, checked feature migrations, guarded Auth/Member behavior, the checked workflow registry, observability, backup/recovery automation, staging Vercel projects, prior staging evidence, and protected release paths are available. Separate production Supabase Micro and Vercel projects exist with credential-free liveness. A protected production release branch exists, but release credentials are absent. Hosted Auth/provider activation, deployment of the current A3 stack, live AI smoke tests, hosted telemetry verification, the recovery project, live AWS backup stack, and the first production release/recovery drill remain pending.<br>
+**Last updated:** October 6, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
 This document defines environment isolation, every boot-time variable, and the release order. It complements [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) and [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md).
@@ -379,9 +379,11 @@ scoped key when that legacy header does not match the environment's generated sl
 
 `PROVENA_GITHUB_ENVIRONMENT` is a fixed assertion consumed only by the Member
 bootstrap command; it is not a secret and is not sufficient authority on its
-own. The command's production preflight expects canonical-`main` manual-dispatch
-metadata and the production marker. An actual hosted mutation additionally
-requires a future separately approved protected workflow, exact environment,
+own. The existing command's production preflight still expects canonical-`main`
+manual-dispatch metadata and the production marker. That condition is not
+compatible with the new `production-release` environment policy. A future
+separately approved protected bootstrap workflow must reconcile this before any
+hosted mutation; it must also verify the exact environment,
 matching project ref and owner URL, and the hosted-change runbook. No production
 bootstrap workflow or hosted invocation is activated by this stack layer.
 
@@ -440,11 +442,15 @@ Storage credentials, runtime/product secrets, or long-lived AWS credentials.
 
 GitHub environment boundaries isolate staging, production, backup, and recovery
 values. The live `staging`, `production`, `production-backup`, and
-`production-recovery` environments each have one exact custom deployment branch
-policy for `main`; `production-backup` and `production-recovery` currently have
-no secrets or variables. The private repository's Team plan cannot enforce the
-required reviewer on `production`, so it has no required release values and
-cannot be used for an approved release. One optional Instantly secret predates
+`production-recovery` environments have exact custom deployment branch policies:
+`main` for staging, backup, and recovery, and `production-release` for production.
+`production-backup` and `production-recovery` currently have
+no secrets or variables. The private repository's Team plan cannot enforce an
+environment reviewer on `production`. The chosen production gate is a protected
+`production-release` branch requiring another owner's PR approval, with the
+production environment restricted to that exact branch. The branch and policy
+are installed; production has no required release values and cannot run. One
+optional Instantly secret predates
 this setup. Staging contains every value required by the current
 foundation release workflow, including its database URLs, platform access,
 readiness token, Inngest keys, and Sentry/OTLP configuration. Feature-owned
@@ -528,15 +534,15 @@ Validation rules include:
 
 Maintain these workflows:
 
-| Workflow                | Trigger                                        | Responsibility                                                                                                                     |
-| ----------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`                | PR and `main`                                  | secret scan/audit, prose formatting or parallel static/unit/build/browser smoke, required `Verify` including exact Database result |
-| `database.yml`          | every PR and push to `main`                    | core local replay/health/pgTAP/drift/concurrency; recovery smoke for backup tooling changes                                        |
-| `regression.yml`        | nightly and manual                             | complete browser and database/recovery/workflow integration suites in isolated jobs                                                |
-| `deploy-staging.yml`    | manual dispatch of `main`                      | migrate once; verify/cut over workflows then web; sync/run neutral canary                                                          |
-| `deploy-production.yml` | manual dispatch of current `main` with its SHA | approve; verify same SHA passed staging; migrate/deploy; run neutral canary                                                        |
-| `backup-production.yml` | daily cron plus manual dispatch                | verified logical/Storage backup plus immediate workflow-outcome metric                                                             |
-| `recovery-drills.yml`   | manual dispatch of `main` with exact inputs    | current-schema database and classified-Storage restore in the recovery project                                                     |
+| Workflow                | Trigger                                                               | Responsibility                                                                                                                     |
+| ----------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`                | PR and `main`                                                         | secret scan/audit, prose formatting or parallel static/unit/build/browser smoke, required `Verify` including exact Database result |
+| `database.yml`          | every PR and push to `main`                                           | core local replay/health/pgTAP/drift/concurrency; recovery smoke for backup tooling changes                                        |
+| `regression.yml`        | nightly and manual                                                    | complete browser and database/recovery/workflow integration suites in isolated jobs                                                |
+| `deploy-staging.yml`    | manual dispatch of `main`                                             | migrate once; verify/cut over workflows then web; sync/run neutral canary                                                          |
+| `deploy-production.yml` | reviewed PR updates release request on protected `production-release` | verify current `main` SHA passed staging; migrate/deploy; run neutral canary                                                       |
+| `backup-production.yml` | daily cron plus manual dispatch                                       | verified logical/Storage backup plus immediate workflow-outcome metric                                                             |
+| `recovery-drills.yml`   | manual dispatch of `main` with exact inputs                           | current-schema database and classified-Storage restore in the recovery project                                                     |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
 
@@ -832,8 +838,12 @@ before live data for the independent backup copy defined in
 The private repository currently uses GitHub Team. GitHub's
 [deployment environment rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
 make required reviewers available on that plan only for public repositories.
-The checked production workflow therefore requires GitHub Enterprise Cloud; a
-manual self-dispatch is not a second person's approval.
+Its [protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches)
+can require PR review in private Team repositories. The production workflow
+therefore runs only after an independently approved PR changes the request file
+on the protected `production-release` branch; the exact environment branch
+policy remains a separate credential boundary. See the
+[production release runbook](../infrastructure/vercel/PRODUCTION_RELEASE.md).
 
 An authorized owner supplied the staging Sentry project, DSN, OTLP, and release
 configuration accepted by the successful checked release. The installed local
