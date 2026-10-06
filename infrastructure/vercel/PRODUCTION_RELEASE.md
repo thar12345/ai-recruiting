@@ -12,8 +12,10 @@ Supabase Micro project exists without PITR or a recovery project. Both Vercel
 projects exist with two team owners; both credential-free bootstraps now pass
 liveness from their immutable deployment URLs and canonical domains. The web
 bootstrap was replaced from merged `main` after the first one failed liveness.
-The Inngest `production` environment exists without a synced app.
-Production Sentry/OTLP configuration and AWS backups are not live.<br>
+The Inngest `production` environment exists without a synced app. Separate
+`provena-web-production` and `provena-workflows-production` Sentry projects
+exist under `#provena`, but their DSNs, release upload identity, and OTLP
+configuration are not wired. AWS backups are not live.<br>
 **Last verified:** October 6, 2026
 
 This capability owns generic production deployment infrastructure and applies
@@ -73,7 +75,7 @@ Create and independently record these resources before the first release PR:
 | Sentry/OTLP | production web/workflow projects, DSNs, release upload identity, and trace endpoints/headers                   |
 
 The remaining first-release work includes carrying the reviewed release
-workflow onto the protected branch, production Sentry ownership, and a
+workflow onto the protected branch, production Sentry/OTLP wiring, and a
 backup/PITR policy suitable
 for live data. The owners approved the lower-cost Micro Supabase foundation
 with no HA, deferred PITR and a user-custodied database password. Do not put

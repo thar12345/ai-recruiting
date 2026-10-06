@@ -26,8 +26,9 @@ Both canonical services passed liveness and authenticated readiness.
 The production release cannot run: its chosen GitHub Team approval gate now has
 a protected `production-release` branch with second-person PR review and an
 exact production environment branch policy, but the reviewed release workflow
-has not reached that branch. Production release values,
-Sentry/OTLP resources, and an Inngest app sync are absent. An
+has not reached that branch. Production release values, Sentry DSN/upload and
+OTLP wiring, and an Inngest app sync are absent. The two production Sentry
+projects exist but have no production activity. An
 empty production Supabase Micro project exists without PITR. Backup execution
 is code-complete but not operational: there is no recorded live AWS deployment
 or values in the protected backup environment. Hosted staging
