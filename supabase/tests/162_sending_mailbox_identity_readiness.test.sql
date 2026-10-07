@@ -147,9 +147,11 @@ set local role provena_release_operator;
 insert into scoped_results select 'retryAlignment',private.prepare_sending_mailbox_identity_alignment(value,pg_temp.ss(2),pg_temp.ss(1),pg_temp.ss(710),pg_temp.ss(711)) from scoped_results where name='alignmentRequest';
 select is(private.admit_sending_mailbox_identity_alignment((select (value->>'alignmentId')::uuid from scoped_results where name='retryAlignment'),pg_temp.ss(2),pg_temp.ss(1),pg_temp.ss(710),pg_temp.ss(711),1)->>'outcome','admitted','second explicit ticket records an independent single dispatch');
 set local role provena_migrator;
--- Synthetic elapsed lease: no provider transport or real mailbox is involved.
-update app.sending_mailbox_identity_alignments set expires_at=clock_timestamp()-interval '1 second' where id=(select (value->>'alignmentId')::uuid from scoped_results where name='retryAlignment');
-update app.idempotency_records set started_at=clock_timestamp()-interval '61 seconds' where idempotency_key='v1|instantly_mailbox_alignment|'||(select value->>'alignmentId' from scoped_results where name='retryAlignment');
+-- Outlast the wall-clock lease offset so this also exercises a long transaction.
+-- The claim door compares against transaction_timestamp(), not clock_timestamp().
+select pg_sleep(2);
+update app.sending_mailbox_identity_alignments set expires_at=transaction_timestamp()-interval '1 second' where id=(select (value->>'alignmentId')::uuid from scoped_results where name='retryAlignment');
+update app.idempotency_records set started_at=transaction_timestamp()-interval '61 seconds' where idempotency_key='v1|instantly_mailbox_alignment|'||(select value->>'alignmentId' from scoped_results where name='retryAlignment');
 set local role provena_release_operator;
 insert into scoped_results select 'retried',private.prepare_sending_mailbox_identity_alignment(value,pg_temp.ss(2),pg_temp.ss(1),pg_temp.ss(710),pg_temp.ss(711)) from scoped_results where name='alignmentRequest';
 select is((select value->>'mode' from scoped_results where name='retried'),'reconcile_only','expired uncertain dispatch retries as reads only');
