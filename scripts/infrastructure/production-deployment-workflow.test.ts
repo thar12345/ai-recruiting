@@ -178,8 +178,8 @@ test("authenticates cloud Inngest registry probes", () => {
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
   assert.match(previous, /[.]function_count \| type == "number"/u);
-  assert.match(candidate, /[.]function_count == 52/u);
-  assert.match(canonical, /[.]function_count == 52/u);
+  assert.match(candidate, /[.]function_count == 59/u);
+  assert.match(canonical, /[.]function_count == 59/u);
   const recoveryStart = workflow.indexOf(
     "- name: Verify recovered production service",
   );
@@ -776,10 +776,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 52/u);
+  assert.match(sync, /\.data[.]functionCount == 59/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=52/u);
-  assert.match(sync, /\([.]data \| length\) == 52/u);
+  assert.match(sync, /functions\?limit=59/u);
+  assert.match(sync, /\([.]data \| length\) == 59/u);
   assert.match(sync, /"execute-provider-command-v1-failure"/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
@@ -792,7 +792,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"post-submission-card-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1",\s*"sync-slack-threads-v1",\s*"update-submission-card-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"post-submission-card-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1",\s*"sync-slack-threads-v1",\s*"update-submission-card-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
@@ -1046,7 +1046,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
   );
   assert.match(
     verification,
-    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=52[\s\S]*recovered_workflow_registry_manifest='\[\["accept-reply-v1",1\],\["accept-reply-v1-failure",1\],\["check-slack-channels-v1",2\],\["classify-reply-v1",1\],\["classify-reply-v1-failure",1\],\["dispatch-a2-outbox-v1",2\]/u,
+    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=59[\s\S]*recovered_workflow_registry_manifest='\[\["accept-reply-v1",1\],\["accept-reply-v1-failure",1\],\["check-slack-channels-v1",2\],\["classify-reply-v1",1\],\["classify-reply-v1-failure",1\],\["dispatch-a2-outbox-v1",2\]/u,
   );
   const retainedManifestMatch = verification.match(
     /recovered_workflow_registry_manifest='([^']+)'/u,
@@ -1056,7 +1056,21 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     string,
     number,
   ][];
-  assert.equal(retainedManifest.length, 52);
+  assert.equal(retainedManifest.length, 59);
+  for (const id of [
+    "evaluate-sourcing-run-v1",
+    "evaluate-sourcing-run-v1-failure",
+    "execute-sourcing-scan-v1",
+    "execute-sourcing-scan-v1-failure",
+    "redact-filtered-profile-snapshots-v1",
+    "rescore-sourcing-run-v1",
+    "rescore-sourcing-run-v1-failure",
+  ]) {
+    assert.deepEqual(
+      retainedManifest.find(([name]) => name === id),
+      [id, 1],
+    );
+  }
   assert.deepEqual(
     retainedManifest.find(([id]) => id === "raise-pending-client-chases-v1"),
     ["raise-pending-client-chases-v1", 1],
