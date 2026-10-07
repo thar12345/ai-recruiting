@@ -622,6 +622,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",
+    "VERCEL_GIT_COMMIT_REF",
     "WORKER_DATABASE_URL",
     "WORKFLOWS_ORIGIN",
   ]);
@@ -723,6 +724,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_INBOX_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",
+    "VERCEL_GIT_COMMIT_REF",
     "WORKFLOWS_INTERNAL_BASE_URL",
     "WORKFLOWS_ORIGIN",
   ]);
@@ -786,6 +788,23 @@ test("builds workflow source maps without exposing release credentials", () => {
 });
 
 test("syncs the exact neutral registry and runs its hosted canary", () => {
+  const candidate = step(
+    "Check production workflow candidate",
+    "Record production workflow candidate identity",
+  );
+  assert.match(candidate, /[.]env == null and/u);
+  for (const [name, nextName] of [
+    [
+      "Deploy production workflow candidate",
+      "Check production workflow candidate",
+    ],
+    [
+      "Deploy production web candidate",
+      "Check production web candidate liveness",
+    ],
+  ] as const) {
+    assert.match(step(name, nextName), /--env="VERCEL_GIT_COMMIT_REF="/u);
+  }
   const sync = step(
     "Sync and verify production workflow registry",
     "Run hosted infrastructure canary",
