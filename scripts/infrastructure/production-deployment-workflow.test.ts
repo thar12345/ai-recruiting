@@ -794,6 +794,11 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u);
   assert.doesNotMatch(workflow, /--header "X-Inngest-Env:/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
+  assert.match(sync, /if sync_status="\$\(curl --silent --show-error/u);
+  assert.match(sync, /--fail-with-body/u);
+  assert.match(sync, /sync_status.*!= "200"/u);
+  assert.match(sync, /Production Inngest app sync returned HTTP/u);
+  assert.match(sync, /[.]errors\[\] \|/u);
   assert.match(sync, /\.data[.]functionCount == 59/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
   assert.match(sync, /functions\?limit=59/u);

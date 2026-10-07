@@ -1492,7 +1492,7 @@ jobs:
           test "${INNGEST_ENVIRONMENT}" = "production"
           canonical_url="${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest"
           sync_file="${RUNNER_TEMP}/production-inngest-sync.json"
-          sync_status="$(curl --silent --show-error \
+          if sync_status="$(curl --silent --show-error \
             --fail-with-body \
             --retry 3 \
             --retry-all-errors \
@@ -1505,8 +1505,20 @@ jobs:
             --data "$(jq --null-input --compact-output --arg url "${canonical_url}" '{url:$url}')" \
             --output "${sync_file}" \
             --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/syncs")"
-          test "${sync_status}" = "200"
+            "https://api.inngest.com/v2/apps/provena-workflows/syncs")"; then
+            :
+          fi
+          if [[ "${sync_status}" != "200" ]]; then
+            echo "Production Inngest app sync returned HTTP ${sync_status}." >&2
+            jq --raw-output '
+              if (.errors | type) == "array" then
+                [.errors[] | "\(.code // "unknown"): \(.message // "")"] | join("; ")
+              else
+                "\(.error // "unknown"): \(.message // "")"
+              end
+            ' "${sync_file}" >&2 || true
+            exit 1
+          fi
           jq --exit-status '
             .data.appId == "provena-workflows" and
             (.data.status == "success" or .data.status == "duplicate")
@@ -2197,6 +2209,14 @@ jobs:
                   .data.appId == "provena-workflows" and
                   (.data.status == "success" or .data.status == "duplicate")
                 ' "${sync_file}" > /dev/null; then
+                  echo "Production Inngest recovery sync returned HTTP ${sync_status}." >&2
+                  jq --raw-output '
+                    if (.errors | type) == "array" then
+                      [.errors[] | "\(.code // "unknown"): \(.message // "")"] | join("; ")
+                    else
+                      "\(.error // "unknown"): \(.message // "")"
+                    end
+                  ' "${sync_file}" >&2 || true
                   recovery_failed=true
                 else
                   registry_resynced=true
