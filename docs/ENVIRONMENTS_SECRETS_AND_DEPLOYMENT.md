@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; staging and the lower-cost production Supabase/Vercel foundation are provisioned. The protected production release has credentials but has not passed Inngest registry sync. Hosted Auth/provider activation, live AI smoke tests, hosted telemetry verification, the recovery project, live AWS backup stack, and the first production release/recovery drill remain pending.<br>
+**Status:** Accepted target implementation contract; staging and the lower-cost production Supabase/Vercel foundation are provisioned. Production Inngest registry sync and the infrastructure canary have passed, but the first complete production release still awaits the current web readiness contract. Hosted Auth/provider activation, live AI smoke tests, hosted telemetry verification, the recovery project, live AWS backup stack, and the first production recovery drill remain pending.<br>
 **Last updated:** October 7, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
