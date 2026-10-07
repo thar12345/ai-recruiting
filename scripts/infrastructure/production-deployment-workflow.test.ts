@@ -932,6 +932,13 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(inngestPreflight, /v2\/apps\/provena-workflows/u);
   assert.match(inngestPreflight, /test "\$\{http_status\}" = "200"/u);
   assert.match(inngestPreflight, /[.]data[.]id == "provena-workflows"/u);
+  assert.match(inngestPreflight, /functions\?limit=59/u);
+  assert.match(inngestPreflight, /functions_status.*!= "200"/u);
+  assert.match(inngestPreflight, /[.]errors\[\]\?/u);
+  assert.ok(
+    workflow.indexOf("- name: Preflight production Inngest API") <
+      workflow.indexOf("- name: Deploy production workflow candidate"),
+  );
 
   const recoveryStart = workflow.indexOf(
     "- name: Restore canonical deployments after failure",
