@@ -1153,6 +1153,7 @@ jobs:
             --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
             --env="INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}" \
             --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
+            --env="VERCEL_GIT_COMMIT_REF=" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="SENDING_AUTHORITY_POLICY=${SENDING_AUTHORITY_POLICY}" \
@@ -1297,6 +1298,7 @@ jobs:
             .function_count == 59 and
             .has_event_key == true and
             .has_signing_key == true and
+            .env == null and
             .mode == "cloud"
           ' "${registry_file}" > /dev/null
 
@@ -1809,6 +1811,7 @@ jobs:
             --env="OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS}" \
             --env="DATABASE_URL=${WEB_DATABASE_URL}" \
             --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
+            --env="VERCEL_GIT_COMMIT_REF=" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
             --env="INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}" \
             --env="TRIAGE_INBOX_ENABLED=${TRIAGE_INBOX_ENABLED}" \

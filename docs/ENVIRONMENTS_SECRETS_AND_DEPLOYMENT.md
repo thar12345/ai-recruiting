@@ -1,7 +1,7 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local/hosted database tooling, checked feature migrations, guarded Auth/Member behavior, the checked workflow registry, observability, backup/recovery automation, staging Vercel projects, prior staging evidence, and protected release paths are available. Separate production Supabase Micro and Vercel projects exist with credential-free liveness. A protected production release branch and two production Sentry projects exist, but release credentials are absent. Hosted Auth/provider activation, deployment of the current A3 stack, live AI smoke tests, hosted telemetry wiring/verification, the recovery project, live AWS backup stack, and the first production release/recovery drill remain pending.<br>
-**Last updated:** October 6, 2026<br>
+**Status:** Accepted target implementation contract; staging and the lower-cost production Supabase/Vercel foundation are provisioned. The protected production release has credentials but has not passed Inngest registry sync. Hosted Auth/provider activation, live AI smoke tests, hosted telemetry verification, the recovery project, live AWS backup stack, and the first production release/recovery drill remain pending.<br>
+**Last updated:** October 7, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
 This document defines environment isolation, every boot-time variable, and the release order. It complements [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) and [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md).
@@ -377,6 +377,11 @@ enter their output or artifacts.
 production release and maintenance requests must not add `X-Inngest-Env` to
 v2 app, function, or run calls; Inngest rejects a scoped key when that legacy
 header does not match the environment's generated slug.
+For production runtime deployments, the release passes an empty
+`VERCEL_GIT_COMMIT_REF` to both apps so the Inngest SDK does not infer a branch
+environment from Vercel's CLI deployment metadata. The signed workflow registry
+probe requires `env == null`, which targets Inngest's default production
+environment rather than a branch deploy.
 
 `PROVENA_GITHUB_ENVIRONMENT` is a fixed assertion consumed only by the Member
 bootstrap command; it is not a secret and is not sufficient authority on its
