@@ -792,7 +792,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(sync, /INNGEST_API_KEY: \$\{\{ secrets[.]INNGEST_API_KEY \}\}/u);
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u);
-  assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
+  assert.doesNotMatch(workflow, /--header "X-Inngest-Env:/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
   assert.match(sync, /\.data[.]functionCount == 59/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
@@ -930,7 +930,8 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u,
   );
   assert.match(inngestPreflight, /v2\/apps\/provena-workflows/u);
-  assert.match(inngestPreflight, /200\|404/u);
+  assert.match(inngestPreflight, /test "\$\{http_status\}" = "200"/u);
+  assert.match(inngestPreflight, /[.]data[.]id == "provena-workflows"/u);
 
   const recoveryStart = workflow.indexOf(
     "- name: Restore canonical deployments after failure",

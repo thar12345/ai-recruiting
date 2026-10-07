@@ -373,9 +373,10 @@ enter their output or artifacts.
 | `AWS_BACKUP_KMS_KEY_ARN`                   | destination encryption key                                                                                        |
 | `AWS_REGION`                               | `us-east-1`                                                                                                       |
 
-`INNGEST_API_KEY` selects its custom environment through the key's scope. Staging
-release and maintenance requests must not add `X-Inngest-Env`; Inngest rejects a
-scoped key when that legacy header does not match the environment's generated slug.
+`INNGEST_API_KEY` selects its environment through the key's scope. Staging and
+production release and maintenance requests must not add `X-Inngest-Env` to
+v2 app, function, or run calls; Inngest rejects a scoped key when that legacy
+header does not match the environment's generated slug.
 
 `PROVENA_GITHUB_ENVIRONMENT` is a fixed assertion consumed only by the Member
 bootstrap command; it is not a secret and is not sufficient authority on its

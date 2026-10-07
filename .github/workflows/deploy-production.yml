@@ -265,11 +265,12 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${response_file}" \
             --write-out "%{http_code}" \
             "https://api.inngest.com/v2/apps/provena-workflows")"
-          case "${http_status}" in 200|404) ;; *) exit 1 ;; esac
+          test "${http_status}" = "200"
+          jq --exit-status '.data.id == "provena-workflows"' \
+            "${response_file}" > /dev/null
 
       - name: Pull production web project settings
         env:
@@ -766,7 +767,6 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
               "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${previous_function_count}"
             previous_registry_manifest="$(jq --exit-status --compact-output \
@@ -1478,7 +1478,6 @@ jobs:
             --request POST \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "Content-Type: application/json" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --data "$(jq --null-input --compact-output --arg url "${canonical_url}" '{url:$url}')" \
             --output "${sync_file}" \
             --write-out "%{http_code}" \
@@ -1498,7 +1497,6 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${app_file}" \
             "https://api.inngest.com/v2/apps/provena-workflows"
           jq --exit-status \
@@ -1522,7 +1520,6 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
             "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=59"
           jq --exit-status '
@@ -1672,7 +1669,6 @@ jobs:
             --request POST \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "Content-Type: application/json" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --data "$(jq --null-input --compact-output \
               --arg key "production-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
               '{data:{},idempotencyKey:$key}')" \
@@ -1694,7 +1690,6 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${run_file}" \
               --write-out "%{http_code}" \
               "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
@@ -2155,7 +2150,6 @@ jobs:
                   --request POST \
                   --header "Authorization: Bearer ${INNGEST_API_KEY}" \
                   --header "Content-Type: application/json" \
-                  --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
                   --data "$(jq --null-input --compact-output \
                     --arg url "${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest" \
                     '{url:$url}')" \
@@ -2482,7 +2476,6 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
               "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${recovered_workflow_function_count}"
             jq --exit-status \
@@ -2507,7 +2500,6 @@ jobs:
               --request POST \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --header "Content-Type: application/json" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --data "$(jq --null-input --compact-output \
                 --arg key "production-recovery-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
                 '{data:{},idempotencyKey:$key}')" \
@@ -2529,7 +2521,6 @@ jobs:
                 --connect-timeout 10 \
                 --max-time 30 \
                 --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-                --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
                 --output "${run_file}" \
                 --write-out "%{http_code}" \
                 "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
