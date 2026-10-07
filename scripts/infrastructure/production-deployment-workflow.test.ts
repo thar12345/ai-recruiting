@@ -485,6 +485,7 @@ test("migrates once before cutting over workflows and then web", () => {
     "Build production workflow candidate",
     "Preflight serving web deployment compatibility",
     "Preflight serving workflow deployment compatibility",
+    "Test database contracts in disposable local Supabase",
     "Provision hosted database",
     "Recheck serving web deployment after migration",
     "Recheck serving workflow deployment after migration",
@@ -513,6 +514,23 @@ test("migrates once before cutting over workflows and then web", () => {
     workflow.match(/pnpm db:hosted:provision -- production/gu)?.length,
     1,
   );
+});
+
+test("runs production database contracts only on a disposable local database", () => {
+  const setup = step(
+    "Set up Docker for disposable database tests",
+    "Preflight production release configuration",
+  );
+  const databaseTests = step(
+    "Test database contracts in disposable local Supabase",
+    "Provision hosted database",
+  );
+  assert.match(
+    setup,
+    /docker\/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1/u,
+  );
+  assert.match(databaseTests, /pnpm local:setup\s+pnpm db:test/u);
+  assert.doesNotMatch(databaseTests, /DIRECT_URL|--db-url/u);
 });
 
 test("verifies staged production candidates before either canonical cutover", () => {

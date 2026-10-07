@@ -252,7 +252,10 @@ CI job. The hosted provisioner verifies migration history, schema compatibility,
 and runtime permissions/connections; it does not run fixture-writing pgTAP
 suites against shared staging. Those suites intentionally assert fresh seed
 state, which differs from an environment with activated prompts and admitted
-operators. Production provisioning is unchanged by this staging exception.
+operators. Production release runs that same pgTAP suite against a disposable
+local Supabase instance before hosted provisioning. The hosted provisioner
+verifies the live migration history, schema compatibility, and runtime
+permissions/connections without running fixture tests against live data.
 
 ### Non-empty staging contract bridge
 

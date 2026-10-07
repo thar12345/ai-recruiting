@@ -1692,17 +1692,6 @@ export async function runHostedDatabaseProvisioningCli(
       fail();
     }
 
-    if (
-      config.environment === "production" &&
-      !successful(
-        dependencies.runSupabase(
-          ["test", "db", "--db-url", config.directUrl],
-          false,
-        ),
-      )
-    ) {
-      fail();
-    }
     await dependencies.provisionAndVerify(config, inventory);
     dependencies.stdout(
       `Hosted ${environmentName} database provisioning passed.`,

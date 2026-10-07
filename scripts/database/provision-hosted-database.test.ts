@@ -2999,7 +2999,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
     await runHostedDatabaseProvisioningCli(["production"], dependencies),
     0,
   );
-  assert.equal(calls, 9);
+  assert.equal(calls, 8);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(0, 2), [
     "Hosted staging database provisioning passed.",
@@ -3018,7 +3018,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
     ),
     2,
   );
-  assert.equal(calls, 9);
+  assert.equal(calls, 8);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
@@ -3168,17 +3168,11 @@ test("stops when TLS enforcement cannot be proved", async () => {
   assert.equal(provisioned, false);
 });
 
-test("stops when migration, runtime, or database tests fail", async () => {
-  for (const failurePoint of [
-    "dry-run",
-    "apply",
-    "runtime",
-    "database-test",
-  ] as const) {
+test("stops when migration or runtime verification fails", async () => {
+  for (const failurePoint of ["dry-run", "apply", "runtime"] as const) {
     let migrationCalls = 0;
     let provisioned = false;
-    const environment =
-      failurePoint === "database-test" ? "production" : "staging";
+    const environment = "staging";
     const exitCode = await runHostedDatabaseProvisioningCli([environment], {
       loadConfig: () => ({ ...config, environment }),
       nowMilliseconds: () => 0,
@@ -3202,9 +3196,6 @@ test("stops when migration, runtime, or database tests fail", async () => {
           if (failurePoint === "apply" && migrationCalls === 2) {
             return { status: 1 };
           }
-        }
-        if (failurePoint === "database-test" && arguments_[0] === "test") {
-          return { status: 1 };
         }
         return { status: 0 };
       },
