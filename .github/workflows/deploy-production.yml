@@ -1858,6 +1858,8 @@ jobs:
       - name: Check production web candidate readiness
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -1884,6 +1886,8 @@ jobs:
             --write-out "%{http_code}")"
           test "${http_status}" = "200"
           jq --exit-status \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_slack_client_approval_enabled "${EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
@@ -1893,9 +1897,15 @@ jobs:
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
+              "slackClientApprovalEnabled",
               "status"
             ] and
             .status == "ready" and
+            (.sendingReleaseEnabled | type == "boolean") and
+            (.slackClientApprovalEnabled | type == "boolean") and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .slackClientApprovalEnabled == ($expected_slack_client_approval_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
@@ -2001,6 +2011,8 @@ jobs:
 
       - name: Check canonical production web readiness
         env:
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -2023,6 +2035,8 @@ jobs:
             "${canonical_origin}/api/ready")"
           test "${http_status}" = "200"
           jq --exit-status \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_slack_client_approval_enabled "${EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
@@ -2032,9 +2046,15 @@ jobs:
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
+              "slackClientApprovalEnabled",
               "status"
             ] and
             .status == "ready" and
+            (.sendingReleaseEnabled | type == "boolean") and
+            (.slackClientApprovalEnabled | type == "boolean") and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .slackClientApprovalEnabled == ($expected_slack_client_approval_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and

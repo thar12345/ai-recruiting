@@ -326,10 +326,30 @@ test("checks the workflow-only readiness gates across a compatible cutover", () 
     ],
     ["Check canonical production web readiness", "Record deployment evidence"],
   ] as const) {
-    assert.doesNotMatch(
-      step(name, nextName),
-      /contactEnrichmentEnabled|sendingReleaseEnabled/u,
+    const source = step(name, nextName);
+    assert.match(
+      source,
+      /\(keys \| sort\) == \[\s+"minimumRuntimeSchemaRevision",\s+"runtimeMaximumSchemaRevision",\s+"runtimeMinimumSchemaRevision",\s+"schemaRevision",\s+"sendingReleaseEnabled",\s+"slackClientApprovalEnabled",\s+"status"/u,
     );
+    assert.match(
+      source,
+      /EXPECTED_SENDING_RELEASE_ENABLED: \$\{\{ vars[.]SENDING_RELEASE_ENABLED \}\}/u,
+    );
+    assert.match(
+      source,
+      /EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED \}\}/u,
+    );
+    assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+    assert.match(source, /[.]slackClientApprovalEnabled \| type == "boolean"/u);
+    assert.match(
+      source,
+      /[.]sendingReleaseEnabled == \(\$expected_sending_release_enabled == "1"\)/u,
+    );
+    assert.match(
+      source,
+      /[.]slackClientApprovalEnabled == \(\$expected_slack_client_approval_enabled == "1"\)/u,
+    );
+    assert.doesNotMatch(source, /contactEnrichmentEnabled/u);
   }
 });
 
