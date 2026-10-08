@@ -153,6 +153,26 @@ describe("respond-sourcing-chat-v1", () => {
     expect(fn.opts.retries).toBe(2);
   });
 
+  it("serializes by job, so turns on different threads of one Role run together", () => {
+    const fn = createRespondSourcingChat(
+      new Inngest({ id: "respond-sourcing-chat-test", isDev: true }),
+      db,
+      new FakeSourcingChatAgent("canned"),
+      {
+        companyFacts: null,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+    );
+
+    expect(fn.opts.concurrency).toEqual([
+      { limit: 4 },
+      { key: "event.data.recordId", limit: 1 },
+    ]);
+  });
+
   it("persists a canned fake-backed answer and returns no message text", async () => {
     const { agent, engine } = workflow(db, "canned");
     const result = await engine.execute({ events: [event()] });
