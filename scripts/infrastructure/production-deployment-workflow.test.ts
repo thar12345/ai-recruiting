@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -374,6 +377,59 @@ test("accepts the web sending gate across a compatible cutover", () => {
 
   for (const source of [preflight, afterMigration]) {
     assertCompatibleWebReadinessContract(source);
+  }
+});
+
+test("request validation admits both bootstrap modes and refuses malformed requests", () => {
+  const authorization = step(
+    "Authorize staged production release",
+    "Check out repository",
+  );
+  const start = authorization.indexOf("jq --exit-status '");
+  const end = authorization.indexOf("release_ref_file=", start);
+  assert.ok(start >= 0 && end > start);
+  const validation = authorization.slice(start, end);
+  const root = mkdtempSync(path.join(tmpdir(), "provena-release-request-"));
+  const requestFile = path.join(root, "request.json");
+  const releaseSha = "a".repeat(40);
+  const execute = (request: unknown) => {
+    writeFileSync(requestFile, JSON.stringify(request));
+    return spawnSync(
+      "bash",
+      [
+        "-eu",
+        "-c",
+        'request_file="$REQUEST_FILE"\n' +
+          validation +
+          'printf "%s\\n" "${release_sha}" "${bootstrap_foundation}"',
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+          REQUEST_FILE: requestFile,
+        },
+      },
+    );
+  };
+  try {
+    for (const bootstrapFoundation of [true, false]) {
+      const result = execute({ releaseSha, bootstrapFoundation });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, `${releaseSha}\n${bootstrapFoundation}\n`);
+    }
+    for (const request of [
+      { releaseSha, bootstrapFoundation: "false" },
+      { releaseSha, bootstrapFoundation: null },
+      { releaseSha: "main", bootstrapFoundation: false },
+      { releaseSha, bootstrapFoundation: false, extra: true },
+    ]) {
+      const result = execute(request);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.stdout, "");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
