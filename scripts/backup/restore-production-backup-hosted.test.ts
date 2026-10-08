@@ -19,6 +19,7 @@ import {
   type ProductionBackupManifest,
 } from "./manifest.js";
 import {
+  classifyRecoveryDatabaseFailure,
   cleanupHostedProductionBackupRecovery,
   clearHostedRecoveryStorage,
   hostedRecoveryClientConfig,
@@ -101,6 +102,28 @@ const manifest: ProductionBackupManifest = {
 const runner: CommandRunner = {
   run: () => ({ status: 0, stdout: "" }),
 };
+
+test("classifies recovery database failures without returning secret-bearing detail", () => {
+  const secret = "do-not-log-this-password";
+  const failures: ReadonlyArray<readonly [unknown, string]> = [
+    [{ code: "28P01", message: secret }, "authentication_rejected"],
+    [
+      new Error(`password authentication failed for ${secret}`),
+      "authentication_rejected",
+    ],
+    [new Error(`lookup ENOTFOUND ${secret}`), "dns_not_found"],
+    [
+      new Error(`x509: certificate rejected ${secret}`),
+      "tls_validation_failed",
+    ],
+    [new Error(secret), "unclassified"],
+  ];
+  for (const [failure, expected] of failures) {
+    const category = classifyRecoveryDatabaseFailure(failure);
+    assert.equal(category, expected);
+    assert.equal(category.includes(secret), false);
+  }
+});
 
 test("uses the reviewed transport projection for hosted recovery clients", () => {
   const clientConfig = hostedRecoveryClientConfig(

@@ -124,6 +124,46 @@ function reportStage(stage: string, state: "started" | "passed"): void {
   console.log(`Hosted recovery stage ${stage}: ${state}.`);
 }
 
+/** Never include the CLI's raw stderr: it can contain the database URL. */
+export function classifyRecoveryDatabaseFailure(detail: unknown): string {
+  const code =
+    typeof detail === "object" && detail !== null && "code" in detail
+      ? detail.code
+      : undefined;
+  if (code === "28P01" || code === "28000") return "authentication_rejected";
+  if (code === "ENOTFOUND") return "dns_not_found";
+  if (code === "EAI_AGAIN") return "dns_temporary_failure";
+  if (code === "ETIMEDOUT") return "connection_timeout";
+  if (code === "ECONNREFUSED") return "connection_refused";
+  if (code === "ENETUNREACH") return "network_unreachable";
+
+  const message =
+    typeof detail === "string"
+      ? detail
+      : detail instanceof Error
+        ? detail.message
+        : "";
+  if (
+    /password authentication failed|invalid password|SASL.*authentication failed/iu.test(
+      message,
+    )
+  ) {
+    return "authentication_rejected";
+  }
+  if (/no such host|ENOTFOUND/iu.test(message)) return "dns_not_found";
+  if (/EAI_AGAIN/iu.test(message)) return "dns_temporary_failure";
+  if (/timeout|timed out/iu.test(message)) return "connection_timeout";
+  if (/connection refused|ECONNREFUSED/iu.test(message))
+    return "connection_refused";
+  if (/network is unreachable|ENETUNREACH/iu.test(message))
+    return "network_unreachable";
+  if (/certificate|tls|x509/iu.test(message)) return "tls_validation_failed";
+  if (/permission denied|insufficient privilege/iu.test(message)) {
+    return "insufficient_privilege";
+  }
+  return "unclassified";
+}
+
 function checked(
   runner: CommandRunner,
   command: string,
@@ -514,13 +554,42 @@ async function resetHostedRecoveryTarget(
   reportStage("clear_storage", "started");
   clearHostedRecoveryStorage(config, runner);
   reportStage("clear_storage", "passed");
+  reportStage("connect_database", "started");
+  try {
+    await withRecoveryDatabase(
+      config,
+      "provena_hosted_recovery_pre_reset",
+      async (client) => {
+        const result = await client.query<{ readonly database_name: string }>(
+          "select pg_catalog.current_database() as database_name",
+        );
+        if (
+          result.rows.length !== 1 ||
+          result.rows[0]?.database_name !== "postgres"
+        ) {
+          fail();
+        }
+      },
+    );
+  } catch (error) {
+    console.log(
+      `Hosted recovery database connection failure: ${classifyRecoveryDatabaseFailure(error)}.`,
+    );
+    fail();
+  }
+  reportStage("connect_database", "passed");
   reportStage("reset_database", "started");
   withSupabaseRootCertificateFile((rootCertificatePath) => {
-    checked(
-      runner,
+    const result = runner.run(
       process.execPath,
       hostedSupabaseResetArguments(config, rootCertificatePath),
     );
+    if (result.status !== 0) {
+      console.log(
+        `Hosted recovery database reset failure: ${classifyRecoveryDatabaseFailure(result.stderr)}.`,
+      );
+      fail();
+    }
   });
   reportStage("reset_database", "passed");
 }
