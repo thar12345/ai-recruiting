@@ -72,6 +72,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate Prisma client for recovery tooling
+        run: pnpm db:generate
+
       - name: Verify AWS CLI
         run: aws --version 2>&1 | grep --extended-regexp '^aws-cli/2[.]'
 
