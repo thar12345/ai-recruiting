@@ -20,6 +20,7 @@ import {
 } from "./manifest.js";
 import {
   classifyRecoveryDatabaseFailure,
+  classifySupabaseCliResetFailure,
   cleanupHostedProductionBackupRecovery,
   clearHostedRecoveryStorage,
   hostedRecoveryClientConfig,
@@ -123,6 +124,35 @@ test("classifies recovery database failures without returning secret-bearing det
     assert.equal(category, expected);
     assert.equal(category.includes(secret), false);
   }
+});
+
+test("classifies Supabase CLI stdout without reflecting a database URL or password", () => {
+  const secret = "do-not-log-this-password";
+  const output = JSON.stringify({
+    _tag: "Error",
+    error: {
+      code: "LegacyDbResetError",
+      message: `failed to reset postgresql://postgres:do-not-log-this-password@example.test/postgres`,
+    },
+  });
+  const category = classifySupabaseCliResetFailure({
+    status: 1,
+    stderr: "",
+    stdout: output,
+  });
+  assert.equal(category, "supabase_LegacyDbResetError");
+  assert.equal(category.includes(secret), false);
+  assert.equal(
+    classifySupabaseCliResetFailure({
+      status: 1,
+      stderr: "",
+      stdout: JSON.stringify({
+        _tag: "Error",
+        error: { code: "LegacyDbConnectError", message: "dial ECONNREFUSED" },
+      }),
+    }),
+    "connection_refused",
+  );
 });
 
 test("uses the reviewed transport projection for hosted recovery clients", () => {
