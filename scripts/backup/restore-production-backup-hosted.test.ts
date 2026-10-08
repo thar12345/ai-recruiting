@@ -28,6 +28,7 @@ import {
   hostedSupabaseResetArguments,
   restoreHostedProductionBackup,
   restoreHostedRecoveryStorage,
+  resetHostedRecoveryOwnedSchemas,
   runHostedProductionBackupRecoveryCli,
   verifyHostedRecoveryPreflight,
   verifyRecoveryIdentityIsEmpty,
@@ -604,4 +605,21 @@ test("exposes only preflight, restore, and cleanup CLI modes", async () => {
     2,
   );
   assert.equal(configLoads, 3);
+});
+
+test("rolls back an owner or isolation refusal before the CLI reset", async () => {
+  const calls: string[] = [];
+  const refusal = new Error("Hosted recovery schema reset boundary failed");
+  await assert.rejects(
+    resetHostedRecoveryOwnedSchemas({
+      query: async (sql) => {
+        calls.push(sql);
+        if (sql.startsWith("do ")) throw refusal;
+      },
+    }),
+    (error) => error === refusal,
+  );
+  assert.equal(calls[0], "begin");
+  assert.equal(calls.at(-1), "rollback");
+  assert.equal(calls.includes("commit"), false);
 });

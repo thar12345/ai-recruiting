@@ -616,6 +616,46 @@ export function restoreHostedRecoveryStorage(
   }
 }
 
+export async function resetHostedRecoveryOwnedSchemas(client: {
+  readonly query: (sql: string) => Promise<unknown>;
+}): Promise<void> {
+  await client.query("begin");
+  try {
+    await client.query(`do $recovery$
+      begin
+        if current_user <> 'postgres'
+          or pg_catalog.current_database() <> 'postgres'
+          or exists (select 1 from auth.users)
+          or exists (select 1 from auth.identities)
+          or exists (
+            select 1 from pg_catalog.pg_roles
+            where rolcanlogin and rolname ~ '^provena_'
+          )
+          or exists (
+            select 1 from pg_catalog.pg_namespace as namespace
+            join pg_catalog.pg_roles as owner on owner.oid = namespace.nspowner
+            where namespace.nspname in ('app', 'private')
+              and owner.rolname <> 'provena_migrator'
+          ) then
+          raise exception 'Hosted recovery schema reset boundary failed';
+        end if;
+        if exists (
+          select 1 from pg_catalog.pg_namespace
+          where nspname in ('app', 'private')
+        ) then
+          -- The owner grant permits SET ROLE but deliberately disables inheritance.
+          execute 'set local role provena_migrator';
+          execute 'drop schema if exists app, private cascade';
+        end if;
+      end
+    $recovery$`);
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  }
+}
+
 async function resetHostedRecoveryTarget(
   config: HostedProductionRecoveryConfig,
   runner: CommandRunner,
@@ -648,6 +688,18 @@ async function resetHostedRecoveryTarget(
   }
   reportStage("connect_database", "passed");
   reportStage("reset_database", "started");
+  try {
+    await withRecoveryDatabase(
+      config,
+      "provena_hosted_recovery_schema_reset",
+      resetHostedRecoveryOwnedSchemas,
+    );
+  } catch (error) {
+    console.log(
+      `Hosted recovery schema reset failure: ${classifyRecoveryDatabaseFailure(error)}.`,
+    );
+    fail();
+  }
   withSupabaseRootCertificateFile((rootCertificatePath) => {
     const result = runner.run(
       process.execPath,

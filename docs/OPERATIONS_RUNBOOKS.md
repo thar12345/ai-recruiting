@@ -404,6 +404,16 @@ backup execution has produced a retained bundle:
    inventory, zero Auth users/identities, and the same isolation boundary; then
    delete the restored objects, reset, and verify the recovery project again.
    The downloaded bundle is removed and no artifact is uploaded.
+   Each hosted reset first checks that Auth is empty, no `provena_*` role can
+   log in, and existing `app`/`private` schemas belong to `provena_migrator`.
+   It drops those two schemas in one transaction with
+   `SET LOCAL ROLE provena_migrator`, then runs the pinned Supabase reset as
+   `postgres` to rebuild
+   from checked migrations. The owner grant deliberately has `INHERIT FALSE`;
+   ordinary `postgres` cannot drop those schemas without explicitly assuming the
+   owner role. This cleanup preserves that grant rather than expanding privileges.
+   An unexpected owner or identity refuses cleanup and keeps the target quarantined.
+
 6. A failed cleanup or hard cancellation can leave the recovery project
    contaminated. Do not run another drill until the protected, manual-only
    [`recovery-cleanup.yml`](../.github/workflows/recovery-cleanup.yml) workflow
