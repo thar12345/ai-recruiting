@@ -262,6 +262,8 @@ export interface ReadTarget {
   readonly memberId: string;
   readonly roleId: string;
   readonly runId: string;
+  /** PRO-326. The run's thread: both reads are thread-scoped. */
+  readonly strategyId: string;
 }
 
 export interface ReadTimingSummary {
@@ -296,8 +298,10 @@ export async function findChecklistReadTarget(
     member_id: string;
     role_id: string;
     run_id: string;
+    strategy_id: string;
   }>(
     `select r.id::text as run_id, r.role_id::text as role_id,
+            r.strategy_id::text as strategy_id,
             m.id::text as member_id, m.auth_user_id::text as auth_user_id
      from app.sourcing_runs r
      join app.strategy_versions v on v.id = r.strategy_version_id
@@ -321,6 +325,7 @@ export async function findChecklistReadTarget(
         memberId: row.member_id,
         roleId: row.role_id,
         runId: row.run_id,
+        strategyId: row.strategy_id,
       });
 }
 
@@ -331,9 +336,10 @@ const readQueries = Object.freeze([
       target.memberId,
       target.authUserId,
       target.roleId,
+      target.strategyId,
     ],
     sql: `select * from private.load_sourcing_workspace(
-            $1::uuid, $2::uuid, $3::uuid)`,
+            $1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
   }),
   ...(["match", "near_miss"] as const).map((band) =>
     Object.freeze({
@@ -349,10 +355,11 @@ const readQueries = Object.freeze([
         "all",
         "all",
         band,
+        target.strategyId,
       ],
       sql: `select * from private.load_sourcing_run_results_filtered_page(
               $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::int, $6::int,
-              $7::text, $8::text, $9::text, $10::text)`,
+              $7::text, $8::text, $9::text, $10::text, $11::uuid)`,
     }),
   ),
 ] as const);

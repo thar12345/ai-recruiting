@@ -55,6 +55,7 @@ interface ChatFixture {
   readonly roleBrainItemId: string;
   readonly roleBrainVersionId: string;
   readonly roleId: string;
+  readonly strategyId: string;
 }
 
 function fail(): never {
@@ -74,6 +75,7 @@ function fixture(): ChatFixture {
     roleBrainItemId: randomUUID(),
     roleBrainVersionId: randomUUID(),
     roleId: randomUUID(),
+    strategyId: randomUUID(),
   });
 }
 
@@ -114,6 +116,12 @@ async function insertFixture(owner: Client, input: ChatFixture): Promise<void> {
     await owner.query(
       `insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)`,
       [input.roleBrainId, input.roleId],
+    );
+    // A thread exists before its first turn (PRO-326): the Role opens with one
+    // blank thread, which the first message below fills.
+    await owner.query(
+      `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+      [input.strategyId, input.roleId],
     );
     await owner.query(
       `insert into app.role_brain_versions (
@@ -232,7 +240,8 @@ async function exercise(
   worker: Database,
   input: ChatFixture,
 ): Promise<void> {
-  // ---- First turn: creates the strategy root through the real worker. ----
+  // ---- First turn: appends version one to the Role's blank thread through
+  // the real worker. ----
   const requested = await requestSourcingChatTurn(web, {
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
@@ -240,6 +249,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Find founding account executives",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!requested.ok || requested.turn.wasReplayed) fail();
 
@@ -300,6 +310,7 @@ async function exercise(
     web,
     { actorAuthUserId: input.authUserId, actorMemberId: input.memberId },
     input.roleId,
+    input.strategyId,
   );
   if (!reloaded.ok) fail();
   const reloadedTurn = reloaded.snapshot.turns.find(
@@ -338,6 +349,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Make it New York only",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!memoryRequested.ok) fail();
 
@@ -380,6 +392,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Add a ranking signal",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!secondRequested.ok) fail();
 
@@ -482,6 +495,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Find engineers who worked at Ramp",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!resolveRequested.ok) fail();
   const resolvePublisher = new RecordingEventPublisher();
@@ -596,6 +610,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Also require Acme Corp",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!ungroundedRequested.ok) fail();
   const ungroundedPublisher = new RecordingEventPublisher();
@@ -724,6 +739,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Find engineers in a city that does not exist",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!previewRequested.ok) fail();
   const previewPublisher = new RecordingEventPublisher();
@@ -821,6 +837,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Actually, only sales titles",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!discardRequested.ok) fail();
   const discardPublisher = new RecordingEventPublisher();
@@ -910,6 +927,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Try a few different searches",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!cappedRequested.ok) fail();
   const cappedPublisher = new RecordingEventPublisher();
@@ -972,6 +990,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Find founding AEs",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!exploreRequested.ok) fail();
   const explorePublisher = new RecordingEventPublisher();
@@ -1087,6 +1106,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Find engineers from high-growth startups",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!findCompaniesRequested.ok) fail();
   const findCompaniesPublisher = new RecordingEventPublisher();
@@ -1254,6 +1274,7 @@ async function exercise(
     idempotencyKey: randomUUID(),
     message: "Find engineers at this year's YC batch companies",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!webSearchRequested.ok) fail();
   const webSearchPublisher = new RecordingEventPublisher();
@@ -1634,6 +1655,7 @@ async function exerciseChatEstimate(
     idempotencyKey: randomUUID(),
     message: "Find engineers who worked at high-growth companies",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!requested.ok) fail();
   const publisher = new RecordingEventPublisher();
@@ -1711,6 +1733,7 @@ async function exerciseChatEstimate(
     web,
     { actorAuthUserId: input.authUserId, actorMemberId: input.memberId },
     input.roleId,
+    input.strategyId,
   );
   if (
     !reloaded.ok ||
@@ -1729,6 +1752,7 @@ async function exerciseChatEstimate(
     idempotencyKey: randomUUID(),
     message: "How many would that be again?",
     roleId: input.roleId,
+    strategyId: input.strategyId,
   });
   if (!secondRequested.ok) fail();
   const secondPublisher = new RecordingEventPublisher();

@@ -324,6 +324,7 @@ async function requestAndDispatch(
     poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
     providerQuery: { filters: {}, sorts: [] },
     roleId: input.roleId,
+    strategyId: input.strategyId,
     versionId,
     versionLockVersion: null,
   });
@@ -387,6 +388,7 @@ async function requestAndDispatchChecklist(
     providerQuery: { filters: {}, sorts: [] },
     requestedMatchCount: overrides.requestedMatchCount ?? 50,
     roleId: input.roleId,
+    strategyId: input.strategyId,
     versionId: overrides.versionId ?? input.strategyVersionId,
     versionLockVersion: null,
   });
@@ -468,6 +470,7 @@ async function exercise(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: input.roleId,
+    strategyId: input.strategyId,
     runId: first.run.runId,
     page: 1,
     pageSize: 25,
@@ -489,6 +492,7 @@ async function exercise(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: input.roleId,
+    strategyId: input.strategyId,
     runId: first.run.runId,
     page: 99,
     pageSize: 50,
@@ -1336,6 +1340,7 @@ async function exerciseJudgement(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: failedBatchRole.roleId,
+    strategyId: failedBatchRole.strategyId,
     runId: second.run.runId,
     page: 1,
     pageSize: 25,
@@ -1363,6 +1368,7 @@ async function exerciseJudgement(
       actorMemberId: input.memberId,
     },
     failedBatchRole.roleId,
+    failedBatchRole.strategyId,
   );
   if (
     !failedWorkspace.ok ||
@@ -1607,6 +1613,7 @@ async function exerciseChecklist(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: role.roleId,
+    strategyId: role.strategyId,
     runId: requested.run.runId,
     page: 1,
     pageSize: 25,
@@ -1631,6 +1638,7 @@ async function exerciseChecklist(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: role.roleId,
+    strategyId: role.strategyId,
     runId: requested.run.runId,
     page: 1,
     pageSize: 25,
@@ -1945,6 +1953,7 @@ async function exerciseChecklistJudgement(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: failedRole.roleId,
+    strategyId: failedRole.strategyId,
     runId: failedRequested.run.runId,
     page: 1,
     pageSize: 25,
@@ -2036,6 +2045,7 @@ async function exerciseChecklistJudgement(
     expectedLockVersion: null,
     idempotencyKey: randomUUID(),
     roleId: bandsRole.roleId,
+    strategyId: bandsRole.strategyId,
   });
   if (
     !tuning.ok ||
@@ -2365,6 +2375,185 @@ async function insertCompanyFactsRoleFixture(
  * is skipped by the existing same-run duplicate rule rather than duplicated.
  */
 /**
+ * PRO-326. A Role runs one search at a time across its threads. Two threads
+ * request a run at the same moment through the real web port, over and over:
+ * each round exactly one creates a run, the other is refused `run_active`
+ * naming the thread that won, and the Role never holds two open searches.
+ */
+async function exerciseThreadSerialization(
+  owner: Client,
+  web: Database,
+  input: RunFixture,
+): Promise<void> {
+  const scenario = await insertJudgementRoleFixture(owner, input, "threads");
+  const secondStrategyId = randomUUID();
+  const secondVersionId = randomUUID();
+  try {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+        [secondStrategyId, scenario.roleId],
+      );
+      await owner.query(
+        `insert into app.strategy_versions (
+           id, strategy_id, version_number, source, role_brain_version_id,
+           filters_json, filters_display_text, criteria_display_text,
+           change_reason, created_by_member_id
+         ) values (
+           $1::uuid, $2::uuid, 1, 'human_edit', $3::uuid, $4::jsonb,
+           'Founding Account Executive', 'Judgement: has built payments infrastructure (high)',
+           'Synthetic PRO-326 integration fixture.', $5::uuid
+         )`,
+        [
+          secondVersionId,
+          secondStrategyId,
+          scenario.roleBrainVersionId,
+          JSON.stringify(judgementSpec),
+          input.memberId,
+        ],
+      );
+      await owner.query(
+        `update app.strategies
+         set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+         where id = $2::uuid`,
+        [secondVersionId, secondStrategyId],
+      );
+      await owner.query(
+        `insert into app.strategy_approvals (
+           id, strategy_version_id, approved_by_member_id, approved_at
+         ) values (
+           pg_catalog.gen_random_uuid(), $1::uuid, $2::uuid, pg_catalog.transaction_timestamp()
+         )`,
+        [secondVersionId, input.memberId],
+      );
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
+
+    const request = (strategyId: string, versionId: string) =>
+      requestSourcingRun(web, {
+        actorAuthUserId: input.authUserId,
+        actorMemberId: input.memberId,
+        batchSize: 300,
+        correlationId: randomUUID(),
+        idempotencyKey: randomUUID(),
+        poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
+        providerQuery: { filters: {}, sorts: [] },
+        roleId: scenario.roleId,
+        strategyId,
+        versionId,
+        versionLockVersion: null,
+      });
+
+    for (let round = 0; round < 6; round += 1) {
+      const [first, second] = await Promise.all([
+        request(scenario.strategyId, scenario.strategyVersionId),
+        request(secondStrategyId, secondVersionId),
+      ]);
+      if (first.ok === second.ok) fail();
+      const winner = first.ok ? first : second;
+      const loser = first.ok ? second : first;
+      const winnerStrategyId = first.ok
+        ? scenario.strategyId
+        : secondStrategyId;
+      if (
+        !winner.ok ||
+        loser.ok ||
+        loser.error.code !== "run_active" ||
+        loser.error.blockingStrategyId !== winnerStrategyId
+      ) {
+        fail();
+      }
+      const open = await owner.query<{
+        open_count: string;
+        run_strategy: string;
+      }>(
+        `select pg_catalog.count(*)::text as open_count,
+           pg_catalog.min(strategy_id::text) as run_strategy
+         from app.sourcing_runs
+         where role_id = $1::uuid and source = 'crust_search'
+           and status in ('queued', 'running', 'evaluating', 'partially_completed')`,
+        [scenario.roleId],
+      );
+      if (
+        open.rows[0]?.open_count !== "1" ||
+        open.rows[0].run_strategy !== winnerStrategyId
+      ) {
+        fail();
+      }
+      // Free the Role for the next round.
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          `update app.job_runs
+           set status = 'failed'::app.work_status,
+             completed_at = pg_catalog.transaction_timestamp(),
+             error_code = 'workflow_retries_exhausted',
+             claim_token = null, lease_expires_at = null
+           where id = $1::uuid`,
+          [winner.run.jobId],
+        );
+        await owner.query(
+          `update app.sourcing_runs
+           set status = 'failed'::app.run_status,
+             completed_at = pg_catalog.transaction_timestamp(),
+             failure_code = 'workflow_retries_exhausted'
+           where id = $1::uuid`,
+          [winner.run.runId],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        throw error;
+      }
+    }
+  } finally {
+    await owner.query("begin");
+    try {
+      await owner.query("set local session_replication_role = replica");
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `delete from app.outbox_events where aggregate_id in (
+           select id from app.sourcing_runs where strategy_id = $1::uuid
+         )`,
+        [secondStrategyId],
+      );
+      await owner.query(
+        `delete from app.job_runs where subject_id in (
+           select id from app.sourcing_runs where strategy_id = $1::uuid
+         )`,
+        [secondStrategyId],
+      );
+      await owner.query(
+        "delete from app.sourcing_runs where strategy_id = $1::uuid",
+        [secondStrategyId],
+      );
+      await owner.query(
+        `delete from app.strategy_approvals where strategy_version_id = $1::uuid`,
+        [secondVersionId],
+      );
+      await owner.query(
+        "delete from app.strategy_versions where strategy_id = $1::uuid",
+        [secondStrategyId],
+      );
+      await owner.query("delete from app.strategies where id = $1::uuid", [
+        secondStrategyId,
+      ]);
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
+    await removeJudgementRoleFixture(owner, scenario);
+  }
+}
+
+/**
  * A full parent page: `claim_sourcing_run_page` reads a short page as
  * `pool_exhausted` before it ever checks the credit cap, so the parent only
  * stops `credit_cap` (with its cursor still `more_available`) when its first
@@ -2641,6 +2830,7 @@ async function exerciseChecklistRescore(
     web,
     { actorAuthUserId: role.authUserId, actorMemberId: role.memberId },
     role.roleId,
+    role.strategyId,
   );
   if (!workspace.ok || workspace.snapshot.currentVersion === null) fail();
   const currentVersion = workspace.snapshot.currentVersion;
@@ -2659,6 +2849,7 @@ async function exerciseChecklistRescore(
     expectedLockVersion: workspace.snapshot.lockVersion,
     idempotencyKey: randomUUID(),
     roleId: role.roleId,
+    strategyId: role.strategyId,
   });
   if (!tuned.ok || tuned.rescoreRunId === null || tuned.rescoreJobId === null) {
     fail();
@@ -3151,6 +3342,8 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await exerciseChecklist(owner, web, worker, input);
     stage = "exercise";
     await exerciseChecklistJudgement(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseThreadSerialization(owner, web, input);
     stage = "exercise";
     await exerciseContinuation(owner, web, worker, input);
     stage = "exercise";
