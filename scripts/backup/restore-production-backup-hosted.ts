@@ -120,6 +120,10 @@ function fail(): never {
   throw new Error(failureMessage);
 }
 
+function reportStage(stage: string, state: "started" | "passed"): void {
+  console.log(`Hosted recovery stage ${stage}: ${state}.`);
+}
+
 function checked(
   runner: CommandRunner,
   command: string,
@@ -507,7 +511,10 @@ async function resetHostedRecoveryTarget(
   config: HostedProductionRecoveryConfig,
   runner: CommandRunner,
 ): Promise<void> {
+  reportStage("clear_storage", "started");
   clearHostedRecoveryStorage(config, runner);
+  reportStage("clear_storage", "passed");
+  reportStage("reset_database", "started");
   withSupabaseRootCertificateFile((rootCertificatePath) => {
     checked(
       runner,
@@ -515,6 +522,7 @@ async function resetHostedRecoveryTarget(
       hostedSupabaseResetArguments(config, rootCertificatePath),
     );
   });
+  reportStage("reset_database", "passed");
 }
 
 export function hostedSupabaseResetArguments(
@@ -634,6 +642,7 @@ async function verifyCleanHostedRecoveryTarget(
   config: HostedProductionRecoveryConfig,
   inventory: readonly MigrationFile[],
 ): Promise<void> {
+  reportStage("verify_clean_target", "started");
   await withRecoveryDatabase(
     config,
     "provena_hosted_recovery_clean_check",
@@ -649,6 +658,7 @@ async function verifyCleanHostedRecoveryTarget(
       await verifyStorageState(client, 0);
     },
   );
+  reportStage("verify_clean_target", "passed");
 }
 
 async function restoreHostedRecoveryData(
@@ -657,6 +667,7 @@ async function restoreHostedRecoveryData(
   manifest: ProductionBackupManifest,
   runner: CommandRunner,
 ): Promise<void> {
+  reportStage("create_auth_placeholders", "started");
   const boundAuthUserIds = await readBoundAuthUserIds(bundleRoot, manifest);
   await withRecoveryDatabase(
     config,
@@ -665,6 +676,8 @@ async function restoreHostedRecoveryData(
       await createRecoveryAuthUserPlaceholders(client, boundAuthUserIds);
     },
   );
+  reportStage("create_auth_placeholders", "passed");
+  reportStage("restore_database", "started");
   checked(runner, "docker", ["pull", postgresDumpImage]);
   const environmentPath = writeHostedRestoreEnvironment(
     bundleRoot,
@@ -681,6 +694,8 @@ async function restoreHostedRecoveryData(
   } finally {
     unlinkSync(environmentPath);
   }
+  reportStage("restore_database", "passed");
+  reportStage("clear_auth_placeholders", "started");
   await withRecoveryDatabase(
     config,
     "provena_hosted_recovery_auth_cleanup",
@@ -688,7 +703,10 @@ async function restoreHostedRecoveryData(
       await clearRecoveryAuthUserPlaceholders(client, boundAuthUserIds);
     },
   );
+  reportStage("clear_auth_placeholders", "passed");
+  reportStage("restore_storage", "started");
   restoreHostedRecoveryStorage(config, bundleRoot, manifest, runner);
+  reportStage("restore_storage", "passed");
 }
 
 async function verifyRestoredHostedRecoveryTarget(
@@ -696,7 +714,8 @@ async function verifyRestoredHostedRecoveryTarget(
   inventory: readonly MigrationFile[],
   manifest: ProductionBackupManifest,
 ): Promise<number> {
-  return withRecoveryDatabase(
+  reportStage("verify_restored_target", "started");
+  const exportedTables = await withRecoveryDatabase(
     config,
     "provena_hosted_recovery_readback",
     async (client) => {
@@ -717,6 +736,8 @@ async function verifyRestoredHostedRecoveryTarget(
       return Object.keys(counts).length;
     },
   );
+  reportStage("verify_restored_target", "passed");
+  return exportedTables;
 }
 
 const hostedRecoveryDependencies: HostedRecoveryDependencies = {
