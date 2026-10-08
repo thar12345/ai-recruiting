@@ -162,10 +162,13 @@ test.describe("the Sourcing tab's chat", () => {
       .getByRole("button", { name: sourcing.chat.send, exact: true })
       .click();
 
+    // The first message also names the chat's tab, so look in the transcript.
     await expect(
-      page.getByText("Find founding account executives who worked at Ramp", {
-        exact: true,
-      }),
+      page
+        .getByRole("log", { name: sourcing.chat.transcriptLabel })
+        .getByText("Find founding account executives who worked at Ramp", {
+          exact: true,
+        }),
     ).toBeVisible();
     await expect(
       page.getByText(sourcing.chat.thinking.queued, { exact: true }),
@@ -176,10 +179,13 @@ test.describe("the Sourcing tab's chat", () => {
     // still shows the Member's message and the thinking bubble.
     expect((await actionResponse).ok()).toBe(true);
     await page.reload();
+    // The first message also names the chat's tab, so look in the transcript.
     await expect(
-      page.getByText("Find founding account executives who worked at Ramp", {
-        exact: true,
-      }),
+      page
+        .getByRole("log", { name: sourcing.chat.transcriptLabel })
+        .getByText("Find founding account executives who worked at Ramp", {
+          exact: true,
+        }),
     ).toBeVisible();
     await expect(
       page.getByText(sourcing.chat.thinking.queued, { exact: true }),

@@ -399,8 +399,10 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     const repeated = page.getByRole("row", { name: /Match Person 1/u });
     await expect(repeated).toBeVisible();
     await expect(
+      // A later run of the same chat re-finding a person reads the run that
+      // found them first, with the Candidacy's decision (PRO-327).
       repeated.getByRole("cell", {
-        name: sourcing.results.status.duplicate,
+        name: "Also in Run 1 · Pending",
         exact: true,
       }),
     ).toBeVisible();
