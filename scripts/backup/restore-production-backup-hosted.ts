@@ -171,10 +171,12 @@ export function classifySupabaseCliResetFailure(result: CommandResult): string {
   const category = classifyRecoveryDatabaseFailure(output);
   if (category !== "unclassified") return category;
 
-  for (const line of result.stdout.split("\n")) {
-    if (!line.startsWith("{")) continue;
+  let errorCode = "none";
+  for (const line of output.split("\n")) {
+    const candidate = line.trim();
+    if (!candidate.startsWith("{")) continue;
     try {
-      const parsed: unknown = JSON.parse(line);
+      const parsed: unknown = JSON.parse(candidate);
       if (
         typeof parsed === "object" &&
         parsed !== null &&
@@ -183,17 +185,50 @@ export function classifySupabaseCliResetFailure(result: CommandResult): string {
         parsed.error !== null &&
         "code" in parsed.error &&
         typeof parsed.error.code === "string" &&
-        /^(?:Legacy)?(?:Db|Config|Docker|Migration|Network|Project|Auth)[A-Za-z0-9]{0,40}Error$/u.test(
-          parsed.error.code,
-        )
+        /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(parsed.error.code)
       ) {
-        return `supabase_${parsed.error.code}`;
+        errorCode = parsed.error.code;
+        break;
       }
     } catch {
       // Ignore non-JSON output without reflecting any part of it into logs.
     }
   }
-  return result.status === null ? "cli_process_failed" : "unclassified";
+
+  // These markers are fixed literals, never fragments copied from CLI output.
+  const withoutUrls = output.replace(
+    /postgres(?:ql)?:\/\/\S+/giu,
+    "[DATABASE_URL]",
+  );
+  const markers = [
+    ["auth", /\bauth(?:entication)?\b/iu],
+    ["config", /\bconfig(?:uration)?\b/iu],
+    ["docker", /\bdocker\b/iu],
+    ["extension", /\bextension\b/iu],
+    ["filesystem", /\bfile\s*system\b|\bfilesystem\b/iu],
+    ["flag", /\bflag\b/iu],
+    ["function", /\bfunction\b/iu],
+    ["invalid", /\binvalid\b/iu],
+    ["migration", /\bmigration\b/iu],
+    ["parse", /\bpars(?:e|ing)\b/iu],
+    ["permission", /\bpermission\b|\bprivilege\b/iu],
+    ["project", /\bproject\b/iu],
+    ["role", /\brole\b/iu],
+    ["schema", /\bschema\b/iu],
+    ["storage", /\bstorage\b/iu],
+    ["transaction", /\btransaction\b/iu],
+    ["unsupported", /\bunsupported\b/iu],
+  ] as const;
+  const matched = markers
+    .filter(([, pattern]) => pattern.test(withoutUrls))
+    .map(([name]) => name);
+  return [
+    `cli_status_${result.status === null ? "null" : result.status}`,
+    `code_${errorCode}`,
+    `stdout_${result.stdout.length > 0 ? "yes" : "no"}`,
+    `stderr_${(result.stderr?.length ?? 0) > 0 ? "yes" : "no"}`,
+    `markers_${matched.join("_") || "none"}`,
+  ].join("__");
 }
 
 function checked(

@@ -140,7 +140,10 @@ test("classifies Supabase CLI stdout without reflecting a database URL or passwo
     stderr: "",
     stdout: output,
   });
-  assert.equal(category, "supabase_LegacyDbResetError");
+  assert.equal(
+    category,
+    "cli_status_1__code_LegacyDbResetError__stdout_yes__stderr_no__markers_none",
+  );
   assert.equal(category.includes(secret), false);
   assert.equal(
     classifySupabaseCliResetFailure({
@@ -152,6 +155,14 @@ test("classifies Supabase CLI stdout without reflecting a database URL or passwo
       }),
     }),
     "connection_refused",
+  );
+  assert.equal(
+    classifySupabaseCliResetFailure({
+      status: 1,
+      stderr: "FileSystem: invalid project config",
+      stdout: `Resetting database for ${secret}`,
+    }),
+    "cli_status_1__code_none__stdout_yes__stderr_yes__markers_config_filesystem_invalid_project",
   );
 });
 
