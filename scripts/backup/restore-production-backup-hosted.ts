@@ -34,6 +34,7 @@ import {
   postgresDumpImage,
   systemCommandRunner,
   type CommandEnvironment,
+  type CommandResult,
   type CommandRunner,
 } from "./create-production-backup.js";
 import {
@@ -162,6 +163,37 @@ export function classifyRecoveryDatabaseFailure(detail: unknown): string {
     return "insufficient_privilege";
   }
   return "unclassified";
+}
+
+/** The pinned Supabase CLI writes structured errors to stdout. Never log its raw output. */
+export function classifySupabaseCliResetFailure(result: CommandResult): string {
+  const output = `${result.stderr ?? ""}\n${result.stdout}`;
+  const category = classifyRecoveryDatabaseFailure(output);
+  if (category !== "unclassified") return category;
+
+  for (const line of result.stdout.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        "error" in parsed &&
+        typeof parsed.error === "object" &&
+        parsed.error !== null &&
+        "code" in parsed.error &&
+        typeof parsed.error.code === "string" &&
+        /^(?:Legacy)?(?:Db|Config|Docker|Migration|Network|Project|Auth)[A-Za-z0-9]{0,40}Error$/u.test(
+          parsed.error.code,
+        )
+      ) {
+        return `supabase_${parsed.error.code}`;
+      }
+    } catch {
+      // Ignore non-JSON output without reflecting any part of it into logs.
+    }
+  }
+  return result.status === null ? "cli_process_failed" : "unclassified";
 }
 
 function checked(
@@ -586,7 +618,7 @@ async function resetHostedRecoveryTarget(
     );
     if (result.status !== 0) {
       console.log(
-        `Hosted recovery database reset failure: ${classifyRecoveryDatabaseFailure(result.stderr)}.`,
+        `Hosted recovery database reset failure: ${classifySupabaseCliResetFailure(result)}.`,
       );
       fail();
     }
