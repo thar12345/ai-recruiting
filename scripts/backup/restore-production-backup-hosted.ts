@@ -398,6 +398,8 @@ export function hostedPostgresRestoreArguments(
     `${rootCertificatePath}:${postgresRootCertificateContainerPath}:ro`,
     postgresDumpImage,
     "pg_restore",
+    "--dbname",
+    "postgres",
     "--exit-on-error",
     "--single-transaction",
     "--data-only",

@@ -594,6 +594,7 @@ test("uses pinned standard reset and data-only database restore commands", () =>
   try {
     const restore = hostedPostgresRestoreArguments(root, rootCertificatePath);
     assert.deepEqual(restore.slice(0, 2), ["run", "--rm"]);
+    assert.equal(restore[restore.indexOf("--dbname") + 1], "postgres");
     assert.match(restore.join("\n"), /postgres:17[.]6-bookworm@sha256:/u);
     assert.equal(restore.includes(`${root}:/backup:ro`), true);
     assert.equal(restore.includes("PGSSLMODE=verify-full"), true);
