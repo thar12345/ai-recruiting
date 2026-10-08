@@ -100,6 +100,56 @@ function eligibilityText(
   return t(`results.status.${eligibilityKeys[eligibility]}`);
 }
 
+/**
+ * PRO-327. A person this run found who already has a Candidacy on the Role.
+ * The status names where that Candidacy came from -- another chat by its
+ * title, or an earlier run of this same chat by its number -- and what it was
+ * decided, as words, and links there. It offers no review action: the decision
+ * is the Candidacy's, made once, from wherever it was surfaced.
+ */
+function AlsoInStatus({
+  alsoIn,
+  roleId,
+  t,
+  threadId,
+}: Readonly<{
+  alsoIn: NonNullable<SourcingResultsRowView["alsoIn"]>;
+  roleId: string;
+  t: Translate;
+  threadId: string | null;
+}>) {
+  if (
+    alsoIn.runId === null ||
+    alsoIn.strategyId === null ||
+    alsoIn.decision === null
+  ) {
+    return <>{t("results.alsoIn.unknown")}</>;
+  }
+  const decision = t(`results.alsoIn.decision.${alsoIn.decision}`);
+  const href =
+    `/roles/${roleId}/sourcing?thread=${alsoIn.strategyId}&run=${alsoIn.runId}` as Route;
+  const link = (chunks: React.ReactNode) => (
+    <Link className="underline underline-offset-2" href={href}>
+      {chunks}
+    </Link>
+  );
+  return (
+    <>
+      {alsoIn.strategyId === threadId
+        ? t.rich("results.alsoIn.run", {
+            decision,
+            link,
+            run: alsoIn.runNumber ?? 0,
+          })
+        : t.rich("results.alsoIn.chat", {
+            decision,
+            link,
+            title: alsoIn.threadTitle ?? t("threads.untitled"),
+          })}
+    </>
+  );
+}
+
 function matchText(t: Translate, row: SourcingResultsRowView): string {
   if (row.eligibility !== "eligible") return t("results.match.notJudged");
   if (!row.fullyScored) {
@@ -835,7 +885,9 @@ function ResultsTable({
   query,
   navigate,
   href,
+  roleId,
   t,
+  threadId,
   view,
   busy,
   requirementLabels,
@@ -843,7 +895,9 @@ function ResultsTable({
   query: SourcingResultsPageQuery;
   navigate: (next: SourcingResultsPageQuery) => void;
   href: (page: number) => string;
+  roleId: string;
   t: Translate;
+  threadId: string | null;
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
   busy: boolean;
   requirementLabels: Readonly<Record<string, string>>;
@@ -1097,11 +1151,20 @@ function ResultsTable({
                     <span className="sr-only @2xl/results:hidden">
                       {t("results.columns.status")}
                     </span>
-                    {eligibilityText(
-                      t,
-                      row.eligibility,
-                      view.run.status,
-                      row.fullyScored,
+                    {row.alsoIn === null ? (
+                      eligibilityText(
+                        t,
+                        row.eligibility,
+                        view.run.status,
+                        row.fullyScored,
+                      )
+                    ) : (
+                      <AlsoInStatus
+                        alsoIn={row.alsoIn}
+                        roleId={roleId}
+                        t={t}
+                        threadId={threadId}
+                      />
                     )}
                   </TableCell>
                 </TableRow>
@@ -1191,6 +1254,7 @@ export function SourcingResults({
           currentSearch,
           next,
           loadedView.run.id,
+          data.status === "ready" ? (data.threadId ?? undefined) : undefined,
         ) as Route,
         { scroll: false },
       ),
@@ -1265,6 +1329,9 @@ export function SourcingResults({
                 currentSearch,
                 { ...effectiveQuery, page },
                 loadedView!.run.id,
+                data.status === "ready"
+                  ? (data.threadId ?? undefined)
+                  : undefined,
               )
             }
             navigate={navigate}
@@ -1272,7 +1339,9 @@ export function SourcingResults({
             requirementLabels={
               data.status === "ready" ? data.requirementLabels : {}
             }
+            roleId={roleId}
             t={t}
+            threadId={data.status === "ready" ? data.threadId : null}
             view={data.view}
           />
           {data.view.run.eligibleCount > 0 ? (

@@ -52,8 +52,10 @@ export async function deadLetterSourcingChatTurn(
  *
  * The whole answer sits in one `step.run` because it is a single sensitive
  * operation: the claim carries both Brains and the member's message, and
- * Inngest persists step inputs and outputs. The per-Role concurrency key is
- * what keeps a duplicate delivery from racing the one-active-turn index.
+ * Inngest persists step inputs and outputs. The per-job concurrency key
+ * (the event's `recordId`, the job id) is what keeps a duplicate delivery from
+ * racing itself while turns on different threads of one Role run side by side;
+ * the one-active-turn-per-thread index is the database's own rule.
  */
 export function createRespondSourcingChat(
   inngest: Inngest,
@@ -63,7 +65,7 @@ export function createRespondSourcingChat(
 ) {
   return inngest.createFunction(
     {
-      concurrency: [{ limit: 4 }, { key: "event.data.roleId", limit: 1 }],
+      concurrency: [{ limit: 4 }, { key: "event.data.recordId", limit: 1 }],
       id: "respond-sourcing-chat-v1",
       name: "Respond to a Role's sourcing message",
       onFailure: async ({ event, step }) => {

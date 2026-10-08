@@ -230,7 +230,7 @@ async function run(request: Request) {
          turn.result_version_id as "versionId", strategy.current_version_id as "currentVersionId"
        from app.job_runs as job
        join app.sourcing_chat_turns as turn on turn.id = job.subject_id
-       left join app.strategies as strategy on strategy.role_id = turn.role_id
+       left join app.strategies as strategy on strategy.id = turn.strategy_id
        where job.id = $1::uuid and turn.role_id = $2::uuid`,
       [jobId, request.roleId],
     );

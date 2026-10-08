@@ -3,10 +3,12 @@ import "server-only";
 import {
   loadCandidateReviewQueue,
   loadSourcingRunResultsPage,
-  loadSourcingWorkspace,
 } from "@provena/application";
 import type { CandidateReviewQueueOutcome } from "@provena/application";
-import { isSourcingChecklistSpec } from "@provena/contracts";
+import {
+  isSourcingChecklistSpec,
+  type SourcingSearchSpec,
+} from "@provena/contracts";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
@@ -15,6 +17,7 @@ import {
   type SourcingResultsPageQuery,
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
+import { readSourcingWorkspaceForThread } from "@/features/roles/sourcing-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
@@ -28,38 +31,29 @@ export type SourcingResultsData =
        * stale-version read leaves this empty and the column falls back to
        * the raw requirement id rather than failing the whole results read. */
       requirementLabels: Readonly<Record<string, string>>;
+      /** PRO-327. The chat the results belong to: the overlap badge reads a
+       * person already found by this chat's own earlier run as "Run N", and
+       * by any other chat as that chat's title. Null when the Role has none. */
+      threadId: string | null;
     }>
   | Readonly<{ status: "unavailable" }>;
 
-/** Best-effort, on the same connection as the results read: a checklist
- * requirement can be renamed or removed since a given run was searched, so a
- * missing label is an expected, harmless miss rather than a read failure. */
-async function loadChecklistRequirementLabels(
-  database: Database,
-  actor: Readonly<{ authUserId: string; id: string }>,
-  roleId: string,
-): Promise<Readonly<Record<string, string>>> {
-  try {
-    const workspace = await loadSourcingWorkspace(
-      database,
-      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
-      roleId,
-    );
-    const spec = workspace.ok
-      ? (workspace.snapshot.currentVersion?.spec ?? null)
-      : null;
-    if (spec === null || !isSourcingChecklistSpec(spec)) return {};
-    return Object.freeze(
-      Object.fromEntries(
-        spec.requirements.map((requirement) => [
-          requirement.id,
-          requirement.label,
-        ]),
-      ),
-    );
-  } catch {
-    return {};
-  }
+/** The current strategy version's requirement id -> label map, read from the
+ * workspace the thread was resolved from. Best-effort: a requirement can be
+ * renamed or removed since a given run was searched, so a missing label is an
+ * expected, harmless miss rather than a read failure. */
+function checklistRequirementLabels(
+  spec: SourcingSearchSpec | null,
+): Readonly<Record<string, string>> {
+  if (spec === null || !isSourcingChecklistSpec(spec)) return {};
+  return Object.freeze(
+    Object.fromEntries(
+      spec.requirements.map((requirement) => [
+        requirement.id,
+        requirement.label,
+      ]),
+    ),
+  );
 }
 
 /**
@@ -72,6 +66,7 @@ async function loadChecklistRequirementLabels(
  */
 export async function loadSourcingResultsData(
   roleId: string,
+  threadId: string | null,
   page: SourcingResultsPageQuery &
     Readonly<{
       runId: string | null;
@@ -87,6 +82,32 @@ export async function loadSourcingResultsData(
       runtime: "web",
       readDiagnostics: await sourcingReadReporter(),
     });
+    // PRO-327: the chat the URL names, resolved exactly as the strategy card
+    // above resolves it. A Role with no chat has no results to show.
+    const { result: workspace } = await readSourcingWorkspaceForThread(
+      database,
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+      threadId,
+    );
+    if (
+      !workspace.ok &&
+      workspace.error.code !== "sourcing_workspace_thread_not_found"
+    ) {
+      await database.close();
+      return Object.freeze({ status: "unavailable" });
+    }
+    const strategyId = workspace.ok ? workspace.snapshot.strategyId : null;
+    if (strategyId === null) {
+      await database.close();
+      return Object.freeze({
+        review: null,
+        requirementLabels: {},
+        status: "ready",
+        threadId: null,
+        view: Object.freeze({ outcome: "no_completed_run" as const }),
+      });
+    }
     const command = {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
@@ -98,6 +119,7 @@ export async function loadSourcingResultsData(
       band: page.band,
       roleId,
       runId: page.runId,
+      strategyId,
     } as const;
     let result = await loadSourcingRunResultsPage(database, command);
     // A reset can remove a run while a browser tab still has its pinned URL.
@@ -120,6 +142,7 @@ export async function loadSourcingResultsData(
           review: null,
           requirementLabels: {},
           status: "ready",
+          threadId: strategyId,
           view: Object.freeze({ outcome: "no_completed_run" as const }),
         });
       }
@@ -148,8 +171,12 @@ export async function loadSourcingResultsData(
         runId: result.run.id,
         resultId: null,
       }).catch(() => null),
-      result.run.kind === "checklist"
-        ? loadChecklistRequirementLabels(database, actor, roleId)
+      result.run.kind === "checklist" && workspace.ok
+        ? Promise.resolve(
+            checklistRequirementLabels(
+              workspace.snapshot.currentVersion?.spec ?? null,
+            ),
+          )
         : Promise.resolve({}),
     ]);
     await database.close();
@@ -158,6 +185,7 @@ export async function loadSourcingResultsData(
       review,
       requirementLabels,
       status: "ready",
+      threadId: strategyId,
       view: toSourcingResultsView(result),
     });
   } catch {

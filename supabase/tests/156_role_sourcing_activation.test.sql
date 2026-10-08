@@ -402,11 +402,11 @@ values('00000000-0000-4000-8000-000000015682','execute-sourcing-run-v1','bulk',
   'sourcing_run','00000000-0000-4000-8000-000000015683','processing',1,
   'legacy-running','{}'::jsonb,'00000000-0000-4000-8000-000000015684',
   '00000000-0000-4000-8000-000000015685',pg_catalog.transaction_timestamp()+interval '5 minutes');
-insert into app.sourcing_runs(id,role_id,run_number,source,strategy_version_id,
+insert into app.sourcing_runs(id,role_id,strategy_id,run_number,source,strategy_version_id,
   role_brain_version_id,requested_batch_size,status,requested_by_member_id,
   job_run_id,correlation_id)
 values('00000000-0000-4000-8000-000000015683',
-  '00000000-0000-4000-8000-000000015631',2,'crust_search',
+  '00000000-0000-4000-8000-000000015631','00000000-0000-4000-8000-000000015661',2,'crust_search',
   '00000000-0000-4000-8000-000000015671',
   '00000000-0000-4000-8000-000000015651',100,'running',
   '00000000-0000-4000-8000-000000015611',
@@ -440,11 +440,11 @@ insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,statu
 values('00000000-0000-4000-8000-000000015687','evaluate-sourcing-run-v1','bulk',
   'sourcing_run','00000000-0000-4000-8000-000000015688','pending',1,
   'legacy-evaluate','{}'::jsonb,'00000000-0000-4000-8000-000000015689');
-insert into app.sourcing_runs(id,role_id,run_number,source,strategy_version_id,
+insert into app.sourcing_runs(id,role_id,strategy_id,run_number,source,strategy_version_id,
   role_brain_version_id,requested_batch_size,status,requested_by_member_id,
   job_run_id,correlation_id)
 values('00000000-0000-4000-8000-000000015688',
-  '00000000-0000-4000-8000-000000015631',3,'crust_search',
+  '00000000-0000-4000-8000-000000015631','00000000-0000-4000-8000-000000015661',3,'crust_search',
   '00000000-0000-4000-8000-000000015671',
   '00000000-0000-4000-8000-000000015651',100,'evaluating',
   '00000000-0000-4000-8000-000000015611',

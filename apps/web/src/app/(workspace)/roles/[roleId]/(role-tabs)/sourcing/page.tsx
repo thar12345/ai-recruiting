@@ -21,20 +21,36 @@ import { parseScopedId } from "@/features/roles/scoped-review-query";
 import { loadCandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import { UnfinishedReviewRuns } from "@/features/roles/components/sourcing/unfinished-review-runs";
 
+/**
+ * The id no chat has. A `?thread=` that is not even a UUID is read as a chat
+ * that does not exist, so it shows the same "not found" notice on the default
+ * chat that an unknown UUID does, rather than silently ignoring the parameter.
+ */
+const unknownThreadId = "00000000-0000-0000-0000-000000000000";
+
 async function UnfinishedReviewRunsSection({
   beforeRunNumber,
   roleId,
+  threadParam,
 }: {
   beforeRunNumber: number | null;
   roleId: string;
+  threadParam: string | null;
 }) {
   const data = await loadCandidateReviewRunsData(roleId, beforeRunNumber);
-  return <UnfinishedReviewRuns data={data} roleId={roleId} />;
+  return (
+    <UnfinishedReviewRuns
+      data={data}
+      roleId={roleId}
+      threadParam={threadParam}
+    />
+  );
 }
 
 async function SourcingResultsSection({
   page,
   roleId,
+  threadId,
 }: {
   page: SourcingResultsPageQuery &
     Readonly<{
@@ -43,8 +59,9 @@ async function SourcingResultsSection({
       querySignature: string;
     }>;
   roleId: string;
+  threadId: string | null;
 }) {
-  const data = await loadSourcingResultsData(roleId, page);
+  const data = await loadSourcingResultsData(roleId, threadId, page);
   return (
     <SourcingResults
       data={data}
@@ -58,14 +75,16 @@ async function SourcingResultsSection({
 async function SourcingSection({
   resultsSection,
   roleId,
+  threadId,
 }: {
   resultsSection: React.ReactNode;
   roleId: string;
+  threadId: string | null;
 }) {
   const [workspace, sourcing, activation] = await Promise.all([
     loadRoleWorkspaceData(roleId),
-    loadSourcingWorkspaceData(roleId),
-    loadSourcingActivationData(roleId),
+    loadSourcingWorkspaceData(roleId, threadId),
+    loadSourcingActivationData(roleId, threadId),
   ]);
 
   if (workspace.status === "not_found" || sourcing.status === "not_found") {
@@ -86,8 +105,9 @@ async function SourcingSection({
 }
 
 /**
- * The Role Sourcing tab now reads a Role's stored strategy instead of
- * rendering a client-only preview on fixtures. It is wrapped in its own
+ * The Role Sourcing tab reads a Role's stored strategy for the chat `?thread=`
+ * names (the open chat with the most recent activity when it names none) and
+ * scopes the cards and results beneath the chat strip to it. It is wrapped in its own
  * Suspense boundary so the tab shows a skeleton while its read is in flight
  * rather than blocking the route. The results table below it is a second,
  * independent read behind its own Suspense boundary, keyed on the
@@ -102,6 +122,13 @@ export default async function RoleSourcingPage(
   const searchParams = await props.searchParams;
   const pagination = parseSourcingResultsPage(searchParams);
   const parsedRun = parseScopedId(searchParams.run);
+  const parsedThread = parseScopedId(searchParams.thread);
+  const threadId =
+    parsedThread.kind === "valid"
+      ? parsedThread.value
+      : parsedThread.kind === "invalid"
+        ? unknownThreadId
+        : null;
   const beforeReviewRun =
     typeof searchParams.reviewRunsBefore === "string" &&
     /^[1-9]\d{0,9}$/u.test(searchParams.reviewRunsBefore)
@@ -120,16 +147,24 @@ export default async function RoleSourcingPage(
         <SourcingSection
           resultsSection={
             <Suspense fallback={<SourcingResultsSkeleton />}>
-              <SourcingResultsSection page={page} roleId={roleId} />
+              <SourcingResultsSection
+                page={page}
+                roleId={roleId}
+                threadId={threadId}
+              />
             </Suspense>
           }
           roleId={roleId}
+          threadId={threadId}
         />
       </Suspense>
       <Suspense fallback={null}>
         <UnfinishedReviewRunsSection
           beforeRunNumber={beforeReviewRun}
           roleId={roleId}
+          threadParam={
+            parsedThread.kind === "valid" ? parsedThread.value : null
+          }
         />
       </Suspense>
     </div>

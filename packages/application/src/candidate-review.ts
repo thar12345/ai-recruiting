@@ -323,6 +323,11 @@ export type CandidateReviewRunSummary = Readonly<{
   unavailableCount: number;
   entryPass: CandidateReviewPass;
   entryResultId: string;
+  /** PRO-326. The sourcing chat thread that owns the run. */
+  strategyId: string;
+  /** Null until the thread's first message (or a rename) names it. */
+  threadTitle: string | null;
+  threadNumber: number;
 }>;
 export type LoadUnfinishedCandidateReviewRunsCommand = CandidateReviewActor &
   Readonly<{

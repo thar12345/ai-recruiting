@@ -149,6 +149,14 @@ canary and the evaluation recorder that measures it, are recorded in
 [ADR 0010](./0010-checklist-sourcing-engine.md). The canary has still not been
 executed.
 
+A Role may own several strategies (PRO-326, [the threads plan](../plans/sourcing-chat-threads.md)).
+This ADR describes one strategy per Role, but only its pointers were ever the decision; the
+one-row-per-Role unique constraint was never an ADR. Each chat thread is now its own
+`app.strategies` row with its own turns, versions, approvals and runs, up to ten open per Role.
+Nothing above changes within a thread. Across threads, the Candidacy, the Ready pool, review
+decisions, suppression, the Publish gate and the rule that a Role runs one search at a time stay
+Role-wide.
+
 See [Inngest and Integration Contracts](../INNGEST_AND_INTEGRATION_CONTRACTS.md),
 [Database Architecture](../DATABASE_ARCHITECTURE.md), and
 [the implementation plan](../plans/sourcing-chat.md).

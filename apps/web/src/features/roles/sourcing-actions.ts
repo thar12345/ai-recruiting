@@ -5,14 +5,18 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  archiveSourcingChatThread,
   compileSourcingSearch,
   activateRoleForSourcing,
+  createSourcingChatThread,
   loadSourcingWorkspace,
   projectSourcingChecklistScan,
   removeSourcingStrategyFilter,
+  renameSourcingChatThread,
   requestSourcingChatTurn,
   requestSourcingRun,
   requestSourcingRunRescore,
+  restoreSourcingChatThread,
   saveSourcingChecklistTuning,
   setSourcingStrategyApproval,
   type SourcingChecklistTuningEdit,
@@ -31,6 +35,7 @@ import {
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { refresh, revalidatePath } from "next/cache";
+import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -43,6 +48,7 @@ import type {
   SourcingChecklistTuningActionState,
   SourcingRunActionState,
   SourcingRescoreActionState,
+  SourcingThreadActionState,
 } from "@/features/roles/sourcing-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
@@ -165,6 +171,8 @@ const removeChipInputSchema = z
         .refine((value) => BigInt(value) <= maximumPostgresBigint),
     ]),
     roleId: z.uuid(),
+    /** PRO-327. The chat the chip is removed from. */
+    threadId: z.uuid(),
   })
   .strict();
 
@@ -204,6 +212,11 @@ async function executeSourcingCommand<T>(
   }
 }
 
+type SourcingSession = Readonly<{
+  actorAuthUserId: string;
+  actorMemberId: string;
+}>;
+
 function state(
   value: Exclude<SourcingActionState, { status: "idle" }>,
 ): SourcingActionState {
@@ -224,6 +237,7 @@ export async function removeSourcingStrategyFilterAction(
         "idempotencyKey",
         "lockVersion",
         "roleId",
+        "threadId",
       ]),
     ),
   );
@@ -231,10 +245,13 @@ export async function removeSourcingStrategyFilterAction(
     return state({ code: "invalid-request", status: "error" });
   }
 
-  const result = await executeSourcingCommand((database) =>
-    removeSourcingStrategyFilter(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
+  const session = {
+    actorAuthUserId: actor.authUserId,
+    actorMemberId: actor.id,
+  };
+  const result = await executeSourcingCommand(async (database) => {
+    return removeSourcingStrategyFilter(database, {
+      ...session,
       chipKey: input.data.chipKey,
       correlationId: randomUUID(),
       expectedCurrentVersionId:
@@ -243,8 +260,9 @@ export async function removeSourcingStrategyFilterAction(
         input.data.lockVersion === "" ? null : BigInt(input.data.lockVersion),
       idempotencyKey: input.data.idempotencyKey,
       roleId: input.data.roleId,
-    }),
-  );
+      strategyId: input.data.threadId,
+    });
+  });
   if (result === null) return state({ code: "unavailable", status: "error" });
 
   if (!result.ok) {
@@ -264,7 +282,12 @@ export async function removeSourcingStrategyFilterAction(
       case "sourcing_workspace_role_brain_not_approved":
         return state({ code: "role-brain-not-approved", status: "error" });
       case "sourcing_workspace_role_not_found":
+      case "sourcing_workspace_thread_not_found":
         return state({ code: "not-found", status: "error" });
+      case "sourcing_workspace_thread_archived":
+        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+        refresh();
+        return state({ code: "conflict", status: "error" });
       case "sourcing_workspace_filter_not_found":
         return state({ code: "not-found", status: "error" });
       case "sourcing_workspace_invalid_spec":
@@ -306,6 +329,8 @@ const tuningCommonSchema = z.object({
       .refine((value) => BigInt(value) <= maximumPostgresBigint),
   ]),
   roleId: z.uuid(),
+  /** PRO-327. The chat the edit is about. */
+  threadId: z.uuid(),
 });
 
 const allowanceMonthsFieldSchema = z.union([
@@ -333,6 +358,7 @@ const tuningAllowanceKeys = new Set([
   "lockVersion",
   "requirementId",
   "roleId",
+  "threadId",
 ]);
 
 const tuningWeightSchema = tuningCommonSchema
@@ -349,6 +375,7 @@ const tuningWeightKeys = new Set([
   "kind",
   "lockVersion",
   "roleId",
+  "threadId",
   "weight",
 ]);
 
@@ -433,6 +460,7 @@ const tuningDefinitionKeys = new Set([
   "notPublic",
   "raisedWithinMonths",
   "roleId",
+  "threadId",
 ]);
 
 /**
@@ -533,10 +561,13 @@ export async function saveSourcingChecklistTuningAction(
             },
           };
 
-  const result = await executeSourcingCommand((database) =>
-    saveSourcingChecklistTuning(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
+  const session = {
+    actorAuthUserId: actor.authUserId,
+    actorMemberId: actor.id,
+  };
+  const result = await executeSourcingCommand(async (database) => {
+    return saveSourcingChecklistTuning(database, {
+      ...session,
       correlationId: randomUUID(),
       edit,
       expectedCurrentVersionId:
@@ -545,8 +576,9 @@ export async function saveSourcingChecklistTuningAction(
         data.lockVersion === "" ? null : BigInt(data.lockVersion),
       idempotencyKey: data.idempotencyKey,
       roleId: data.roleId,
-    }),
-  );
+      strategyId: data.threadId,
+    });
+  });
   if (result === null)
     return tuningState({ code: "unavailable", status: "error" });
 
@@ -567,10 +599,15 @@ export async function saveSourcingChecklistTuningAction(
           status: "error",
         });
       case "sourcing_workspace_role_not_found":
+      case "sourcing_workspace_thread_not_found":
       case "sourcing_workspace_definition_not_found":
       case "sourcing_workspace_requirement_not_found":
       case "sourcing_workspace_criterion_not_found":
         return tuningState({ code: "not-found", status: "error" });
+      case "sourcing_workspace_thread_archived":
+        revalidatePath(`/roles/${data.roleId}/sourcing`);
+        refresh();
+        return tuningState({ code: "conflict", status: "error" });
       case "sourcing_workspace_invalid_spec":
         return tuningState({ code: "invalid-request", status: "error" });
       case "sourcing_workspace_run_active":
@@ -600,6 +637,8 @@ const approvalInputSchema = z
         .refine((value) => BigInt(value) <= maximumPostgresBigint),
     ]),
     roleId: z.uuid(),
+    /** PRO-327. The chat whose current version is approved or withdrawn. */
+    threadId: z.uuid(),
     versionId: z.uuid(),
   })
   .strict();
@@ -627,25 +666,29 @@ export async function setSourcingStrategyApprovalAction(
   const input = approvalInputSchema.safeParse(
     exactFormData(
       formData,
-      new Set(["approved", "lockVersion", "roleId", "versionId"]),
+      new Set(["approved", "lockVersion", "roleId", "threadId", "versionId"]),
     ),
   );
   if (!input.success) {
     return approvalState({ code: "invalid-request", status: "error" });
   }
 
-  const result = await executeSourcingCommand((database) =>
-    setSourcingStrategyApproval(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
+  const session = {
+    actorAuthUserId: actor.authUserId,
+    actorMemberId: actor.id,
+  };
+  const result = await executeSourcingCommand(async (database) => {
+    return setSourcingStrategyApproval(database, {
+      ...session,
       approved: input.data.approved === "true",
       correlationId: randomUUID(),
       expectedCurrentVersionId: input.data.versionId,
       expectedLockVersion:
         input.data.lockVersion === "" ? null : BigInt(input.data.lockVersion),
       roleId: input.data.roleId,
-    }),
-  );
+      strategyId: input.data.threadId,
+    });
+  });
   if (result === null)
     return approvalState({ code: "unavailable", status: "error" });
 
@@ -668,7 +711,12 @@ export async function setSourcingStrategyApprovalAction(
           status: "error",
         });
       case "sourcing_workspace_role_not_found":
+      case "sourcing_workspace_thread_not_found":
         return approvalState({ code: "not-found", status: "error" });
+      case "sourcing_workspace_thread_archived":
+        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+        refresh();
+        return approvalState({ code: "conflict", status: "error" });
       case "sourcing_workspace_strategy_empty":
         return approvalState({ code: "strategy-empty", status: "error" });
       case "sourcing_workspace_run_active":
@@ -693,6 +741,9 @@ const sendMessageInputSchema = z
     idempotencyKey: z.uuid(),
     message: z.string().trim().min(1).max(maximumChatMessageLength),
     roleId: z.uuid(),
+    /** PRO-327. The chat the message goes to; empty when the Role had no open
+     * chat when the Member loaded the page, so the first message opens one. */
+    threadId: z.union([z.literal(""), z.uuid()]),
   })
   .strict();
 
@@ -700,6 +751,84 @@ function chatState(
   value: Exclude<SourcingChatActionState, { status: "idle" }>,
 ): SourcingChatActionState {
   return Object.freeze(value);
+}
+
+function chatRefusal(
+  code:
+    | "role_locked"
+    | "sourcing_chat_turn_forbidden"
+    | "sourcing_chat_turn_role_not_found"
+    | "sourcing_chat_turn_thread_not_found",
+  kind: "conflict" | "forbidden" | "not_found",
+) {
+  return Object.freeze({
+    error: Object.freeze({ code, kind }),
+    ok: false as const,
+  });
+}
+
+const chatThreadNotFound = chatRefusal(
+  "sourcing_chat_turn_thread_not_found",
+  "not_found",
+);
+
+/**
+ * The thread a message goes to: the one the form names. An empty id means the
+ * Role had no open chat when the Member loaded the page; a thread is created
+ * before its first turn rather than by it, so the first message opens the
+ * Role's first one -- or goes to the chat that has appeared since, never a
+ * second. The creating key is derived from the message's own, so a retried
+ * send finds the thread already there instead of opening another.
+ */
+async function threadForMessage(
+  database: Database,
+  session: SourcingSession,
+  roleId: string,
+  threadId: string,
+  idempotencyKey: string,
+  correlationId: string,
+  openFirstThread: boolean,
+) {
+  if (threadId !== "") {
+    return Object.freeze({ ok: true as const, strategyId: threadId });
+  }
+  if (!openFirstThread) return chatThreadNotFound;
+  const existing = await loadSourcingWorkspace(database, session, roleId, null);
+  if (!existing.ok) {
+    switch (existing.error.code) {
+      case "sourcing_workspace_forbidden":
+        return chatRefusal("sourcing_chat_turn_forbidden", "forbidden");
+      case "sourcing_workspace_role_not_found":
+        return chatRefusal("sourcing_chat_turn_role_not_found", "not_found");
+      default:
+        return chatThreadNotFound;
+    }
+  }
+  if (existing.snapshot.strategyId !== null) {
+    return Object.freeze({
+      ok: true as const,
+      strategyId: existing.snapshot.strategyId,
+    });
+  }
+  const created = await createSourcingChatThread(database, {
+    ...session,
+    correlationId,
+    idempotencyKey: `thread:${idempotencyKey}`,
+    roleId,
+  });
+  if (created.ok) {
+    return Object.freeze({ ok: true as const, strategyId: created.strategyId });
+  }
+  switch (created.error.code) {
+    case "sourcing_workspace_forbidden":
+      return chatRefusal("sourcing_chat_turn_forbidden", "forbidden");
+    case "sourcing_workspace_role_locked":
+      return chatRefusal("role_locked", "conflict");
+    case "sourcing_workspace_role_not_found":
+      return chatRefusal("sourcing_chat_turn_role_not_found", "not_found");
+    default:
+      return chatThreadNotFound;
+  }
 }
 
 /**
@@ -718,23 +847,40 @@ export async function sendSourcingMessageAction(
 ): Promise<SourcingChatActionState> {
   const actor = await requireActiveMember();
   const input = sendMessageInputSchema.safeParse(
-    exactFormData(formData, new Set(["idempotencyKey", "message", "roleId"])),
+    exactFormData(
+      formData,
+      new Set(["idempotencyKey", "message", "roleId", "threadId"]),
+    ),
   );
   if (!input.success) {
     return chatState({ code: "invalid-request", status: "error" });
   }
 
   const correlationId = randomUUID();
-  const result = await executeSourcingCommand((database) =>
-    requestSourcingChatTurn(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
+  const session = {
+    actorAuthUserId: actor.authUserId,
+    actorMemberId: actor.id,
+  };
+  const result = await executeSourcingCommand(async (database) => {
+    const thread = await threadForMessage(
+      database,
+      session,
+      input.data.roleId,
+      input.data.threadId,
+      input.data.idempotencyKey,
+      correlationId,
+      true,
+    );
+    if (!thread.ok) return thread;
+    return requestSourcingChatTurn(database, {
+      ...session,
       correlationId,
       idempotencyKey: input.data.idempotencyKey,
       message: input.data.message,
       roleId: input.data.roleId,
-    }),
-  );
+      strategyId: thread.strategyId,
+    });
+  });
   if (result === null)
     return chatState({ code: "unavailable", status: "error" });
 
@@ -750,6 +896,9 @@ export async function sendSourcingMessageAction(
       case "role_locked":
         return chatState({ code: "role-locked", status: "error" });
       case "sourcing_chat_turn_role_not_found":
+      case "sourcing_chat_turn_thread_not_found":
+        return chatState({ code: "not-found", status: "error" });
+      case "sourcing_chat_turn_thread_archived":
         return chatState({ code: "not-found", status: "error" });
       case "sourcing_chat_turn_unavailable":
         return chatState({ code: "unavailable", status: "error" });
@@ -787,6 +936,8 @@ const answerQuestionsInputSchema = z
     idempotencyKey: z.uuid(),
     questionTurnId: z.uuid(),
     roleId: z.uuid(),
+    /** PRO-327. The chat the question was asked in. */
+    threadId: z.uuid(),
   })
   .strict();
 
@@ -814,7 +965,13 @@ export async function answerSourcingChatQuestionsAction(
   const input = answerQuestionsInputSchema.safeParse(
     exactFormData(
       formData,
-      new Set(["answers", "idempotencyKey", "questionTurnId", "roleId"]),
+      new Set([
+        "answers",
+        "idempotencyKey",
+        "questionTurnId",
+        "roleId",
+        "threadId",
+      ]),
     ),
   );
   if (!input.success) {
@@ -835,18 +992,34 @@ export async function answerSourcingChatQuestionsAction(
   }
 
   const correlationId = randomUUID();
-  const result = await executeSourcingCommand((database) =>
-    requestSourcingChatTurn(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
+  const session = {
+    actorAuthUserId: actor.authUserId,
+    actorMemberId: actor.id,
+  };
+  const result = await executeSourcingCommand(async (database) => {
+    // Answering responds to a turn that already lives on a thread.
+    const thread = await threadForMessage(
+      database,
+      session,
+      input.data.roleId,
+      input.data.threadId,
+      input.data.idempotencyKey,
+      correlationId,
+      false,
+    );
+    if (!thread.ok) return thread;
+    const strategyId = thread.strategyId;
+    return requestSourcingChatTurn(database, {
+      ...session,
       answers: parsedAnswers,
       correlationId,
       idempotencyKey: input.data.idempotencyKey,
       message: "",
       questionTurnId: input.data.questionTurnId,
       roleId: input.data.roleId,
-    }),
-  );
+      strategyId,
+    });
+  });
   if (result === null)
     return chatAnswerState({ code: "unavailable", status: "error" });
 
@@ -865,6 +1038,9 @@ export async function answerSourcingChatQuestionsAction(
       case "role_locked":
         return chatAnswerState({ code: "role-locked", status: "error" });
       case "sourcing_chat_turn_role_not_found":
+      case "sourcing_chat_turn_thread_not_found":
+        return chatAnswerState({ code: "not-found", status: "error" });
+      case "sourcing_chat_turn_thread_archived":
         return chatAnswerState({ code: "not-found", status: "error" });
       case "sourcing_chat_turn_unavailable":
         return chatAnswerState({ code: "unavailable", status: "error" });
@@ -900,6 +1076,8 @@ const runInputSchema = z
       .pipe(sourcingRunRequestedMatchCountSchema)
       .optional(),
     roleId: z.uuid(),
+    /** PRO-327. The chat whose current version is searched. */
+    threadId: z.uuid(),
   })
   .strict();
 
@@ -909,11 +1087,17 @@ function runState(
   return Object.freeze(value);
 }
 
-const runBatchSizeKeys = ["batchSize", "idempotencyKey", "roleId"] as const;
+const runBatchSizeKeys = [
+  "batchSize",
+  "idempotencyKey",
+  "roleId",
+  "threadId",
+] as const;
 const runMatchCountKeys = [
   "idempotencyKey",
   "requestedMatchCount",
   "roleId",
+  "threadId",
 ] as const;
 
 /**
@@ -967,9 +1151,13 @@ export async function runSourcingSearchAction(
       database,
       session,
       input.data.roleId,
+      input.data.threadId,
     );
     if (!workspace.ok) return workspace;
-    if (workspace.snapshot.currentVersion === null) {
+    if (
+      workspace.snapshot.currentVersion === null ||
+      workspace.snapshot.strategyId === null
+    ) {
       return Object.freeze({
         error: Object.freeze({
           code: "sourcing_strategy_not_approved" as const,
@@ -1067,6 +1255,7 @@ export async function runSourcingSearchAction(
         ? (input.data.requestedMatchCount ?? null)
         : null,
       roleId: input.data.roleId,
+      strategyId: workspace.snapshot.strategyId,
       versionId: workspace.snapshot.currentVersionId!,
       versionLockVersion: workspace.snapshot.lockVersion,
     });
@@ -1091,7 +1280,13 @@ export async function runSourcingSearchAction(
         return runState({ code: "strategy-not-approved", status: "error" });
       case "sourcing_run_role_not_found":
       case "sourcing_workspace_role_not_found":
+      case "sourcing_workspace_thread_not_found":
+      case "sourcing_run_thread_not_found":
         return runState({ code: "not-found", status: "error" });
+      case "sourcing_run_thread_archived":
+        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+        refresh();
+        return runState({ code: "conflict", status: "error" });
       case "sourcing_run_spec_invalid":
         return runState({ code: "invalid-request", status: "error" });
       case "sourcing_run_credit_cap_acknowledgement_required":
@@ -1135,11 +1330,13 @@ const findMoreInputSchema = z
       .number()
       .pipe(sourcingRunRequestedMatchCountSchema),
     roleId: z.uuid(),
+    /** PRO-327. The chat whose newest completed run is continued. */
+    threadId: z.uuid(),
   })
   .strict();
 
 /**
- * S5a (PRO-303). Continues the Role's newest completed checklist run's own
+ * S5a (PRO-303). Continues the chat's newest completed checklist run's own
  * stored provider cursor into a child run ("Find N more"). Like `run
  * SourcingSearchAction`, the browser posts identifiers and the chosen match
  * count only: this re-reads the workspace fresh, compiles the current spec
@@ -1165,11 +1362,17 @@ export async function findMoreSourcingMatchesAction(
         "idempotencyKey",
         "requestedMatchCount",
         "roleId",
+        "threadId",
       ]),
     ) ??
       exactFormData(
         formData,
-        new Set(["idempotencyKey", "requestedMatchCount", "roleId"]),
+        new Set([
+          "idempotencyKey",
+          "requestedMatchCount",
+          "roleId",
+          "threadId",
+        ]),
       ),
   );
   if (!input.success) {
@@ -1187,11 +1390,14 @@ export async function findMoreSourcingMatchesAction(
       database,
       session,
       input.data.roleId,
+      input.data.threadId,
     );
     if (!workspace.ok) return workspace;
     const currentVersion = workspace.snapshot.currentVersion;
     const latestRun = workspace.snapshot.latestRun;
+    const strategyId = workspace.snapshot.strategyId;
     if (
+      strategyId === null ||
       currentVersion === null ||
       latestRun === null ||
       !isSourcingChecklistSpec(currentVersion.spec)
@@ -1268,6 +1474,7 @@ export async function findMoreSourcingMatchesAction(
       providerQuery: compiled.value,
       requestedMatchCount: input.data.requestedMatchCount,
       roleId: input.data.roleId,
+      strategyId,
       versionId: workspace.snapshot.currentVersionId!,
       versionLockVersion: workspace.snapshot.lockVersion,
     });
@@ -1292,7 +1499,13 @@ export async function findMoreSourcingMatchesAction(
         return runState({ code: "strategy-not-approved", status: "error" });
       case "sourcing_run_role_not_found":
       case "sourcing_workspace_role_not_found":
+      case "sourcing_workspace_thread_not_found":
+      case "sourcing_run_thread_not_found":
         return runState({ code: "not-found", status: "error" });
+      case "sourcing_run_thread_archived":
+        revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+        refresh();
+        return runState({ code: "conflict", status: "error" });
       case "sourcing_run_spec_invalid":
         return runState({ code: "invalid-request", status: "error" });
       case "sourcing_run_credit_cap_acknowledgement_required":
@@ -1401,4 +1614,226 @@ export async function requestSourcingRunRescoreAction(
     conflict: "conflict",
   } as const;
   return Object.freeze({ status: "error", code: codes[result.outcome] });
+}
+
+// ---------------------------------------------------------------------------
+// PRO-327: the chat strip's commands
+// ---------------------------------------------------------------------------
+
+function threadState(
+  value: Exclude<SourcingThreadActionState, { status: "idle" }>,
+): SourcingThreadActionState {
+  return Object.freeze(value);
+}
+
+type SourcingThreadRefusalCode =
+  | "sourcing_workspace_conflict"
+  | "sourcing_workspace_forbidden"
+  | "sourcing_workspace_invalid_spec"
+  | "sourcing_workspace_role_locked"
+  | "sourcing_workspace_role_not_found"
+  | "sourcing_workspace_run_active"
+  | "sourcing_workspace_thread_archived"
+  | "sourcing_workspace_thread_limit"
+  | "sourcing_workspace_thread_not_found"
+  | "sourcing_workspace_turn_in_flight";
+
+/** The one mapping from a thread door's refusal to what the strip reads. */
+function threadRefusal(
+  code: SourcingThreadRefusalCode,
+  roleId: string,
+): SourcingThreadActionState {
+  if (code === "sourcing_workspace_forbidden") {
+    return redirect("/not-authorized");
+  }
+  switch (code) {
+    case "sourcing_workspace_conflict":
+    case "sourcing_workspace_thread_archived":
+      // Another Member's rename or archive landed first: show the strip as it
+      // is now, so the Member sees who won before being told they lost.
+      revalidatePath(`/roles/${roleId}/sourcing`);
+      refresh();
+      return threadState({ code: "conflict", status: "error" });
+    case "sourcing_workspace_invalid_spec":
+      return threadState({ code: "invalid-request", status: "error" });
+    case "sourcing_workspace_role_locked":
+      return threadState({ code: "role-locked", status: "error" });
+    case "sourcing_workspace_role_not_found":
+    case "sourcing_workspace_thread_not_found":
+      return threadState({ code: "not-found", status: "error" });
+    case "sourcing_workspace_run_active":
+      return threadState({ code: "run-active", status: "error" });
+    case "sourcing_workspace_thread_limit":
+      return threadState({ code: "thread-limit", status: "error" });
+    case "sourcing_workspace_turn_in_flight":
+      return threadState({ code: "turn-in-flight", status: "error" });
+  }
+}
+
+function sourcingThreadHref(roleId: string, threadId: string | ""): Route {
+  return (
+    threadId === ""
+      ? `/roles/${roleId}/sourcing`
+      : `/roles/${roleId}/sourcing?thread=${threadId}`
+  ) as Route;
+}
+
+const createThreadInputSchema = z
+  .object({ idempotencyKey: z.uuid(), roleId: z.uuid() })
+  .strict();
+
+/**
+ * Open a blank chat and land on it. Each press carries its own key, minted in
+ * the client, so a lost response replays the chat it made rather than opening
+ * a second.
+ */
+export async function createSourcingChatThreadAction(
+  _previousState: SourcingThreadActionState,
+  formData: FormData,
+): Promise<SourcingThreadActionState> {
+  const actor = await requireActiveMember();
+  const input = createThreadInputSchema.safeParse(
+    exactFormData(formData, new Set(["idempotencyKey", "roleId"])),
+  );
+  if (!input.success) {
+    return threadState({ code: "invalid-request", status: "error" });
+  }
+  const result = await executeSourcingCommand((database) =>
+    createSourcingChatThread(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      idempotencyKey: input.data.idempotencyKey,
+      roleId: input.data.roleId,
+    }),
+  );
+  if (result === null) {
+    return threadState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) return threadRefusal(result.error.code, input.data.roleId);
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  return redirect(sourcingThreadHref(input.data.roleId, result.strategyId));
+}
+
+const renameThreadInputSchema = z
+  .object({
+    lockVersion: decimalLockSchema,
+    roleId: z.uuid(),
+    threadId: z.uuid(),
+    // The database trims, bounds and rejects control characters; this only
+    // keeps an absurd body out of the request.
+    title: z.string().max(400),
+  })
+  .strict();
+
+/** Rename an open chat on the lock the Member read it with. */
+export async function renameSourcingChatThreadAction(
+  _previousState: SourcingThreadActionState,
+  formData: FormData,
+): Promise<SourcingThreadActionState> {
+  const actor = await requireActiveMember();
+  const input = renameThreadInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set(["lockVersion", "roleId", "threadId", "title"]),
+    ),
+  );
+  if (!input.success) {
+    return threadState({ code: "invalid-request", status: "error" });
+  }
+  const result = await executeSourcingCommand((database) =>
+    renameSourcingChatThread(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      expectedLockVersion: BigInt(input.data.lockVersion),
+      roleId: input.data.roleId,
+      strategyId: input.data.threadId,
+      title: input.data.title,
+    }),
+  );
+  if (result === null) {
+    return threadState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) return threadRefusal(result.error.code, input.data.roleId);
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  refresh();
+  return threadState({ status: "success" });
+}
+
+const archiveThreadInputSchema = z
+  .object({
+    /** The chat to land on afterwards; empty for none. */
+    landOnThreadId: z.union([z.literal(""), z.uuid()]),
+    roleId: z.uuid(),
+    threadId: z.uuid(),
+  })
+  .strict();
+
+/**
+ * Close a chat's tab: archive it, refused while it has a turn or a search in
+ * flight. On success the Member lands on the chat the tab strip chose, which is
+ * the one they were already on when they closed a different tab.
+ */
+export async function archiveSourcingChatThreadAction(
+  _previousState: SourcingThreadActionState,
+  formData: FormData,
+): Promise<SourcingThreadActionState> {
+  const actor = await requireActiveMember();
+  const input = archiveThreadInputSchema.safeParse(
+    exactFormData(formData, new Set(["landOnThreadId", "roleId", "threadId"])),
+  );
+  if (!input.success) {
+    return threadState({ code: "invalid-request", status: "error" });
+  }
+  const result = await executeSourcingCommand((database) =>
+    archiveSourcingChatThread(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      roleId: input.data.roleId,
+      strategyId: input.data.threadId,
+    }),
+  );
+  if (result === null) {
+    return threadState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) return threadRefusal(result.error.code, input.data.roleId);
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  return redirect(
+    sourcingThreadHref(input.data.roleId, input.data.landOnThreadId),
+  );
+}
+
+const restoreThreadInputSchema = z
+  .object({ roleId: z.uuid(), threadId: z.uuid() })
+  .strict();
+
+/** Reopen an archived chat, refused above ten open chats, and land on it. */
+export async function restoreSourcingChatThreadAction(
+  _previousState: SourcingThreadActionState,
+  formData: FormData,
+): Promise<SourcingThreadActionState> {
+  const actor = await requireActiveMember();
+  const input = restoreThreadInputSchema.safeParse(
+    exactFormData(formData, new Set(["roleId", "threadId"])),
+  );
+  if (!input.success) {
+    return threadState({ code: "invalid-request", status: "error" });
+  }
+  const result = await executeSourcingCommand((database) =>
+    restoreSourcingChatThread(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      roleId: input.data.roleId,
+      strategyId: input.data.threadId,
+    }),
+  );
+  if (result === null) {
+    return threadState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) return threadRefusal(result.error.code, input.data.roleId);
+  revalidatePath(`/roles/${input.data.roleId}/sourcing`);
+  return redirect(sourcingThreadHref(input.data.roleId, input.data.threadId));
 }

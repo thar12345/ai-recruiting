@@ -17,6 +17,7 @@ const ids = {
   member: "22222222-2222-4222-8222-222222222222",
   role: "33333333-3333-4333-8333-333333333333",
   run: "99999999-9999-4999-8999-999999999999",
+  strategy: "44444444-4444-4444-8444-444444444444",
   version: "55555555-5555-4555-8555-555555555555",
 } as const;
 
@@ -42,6 +43,7 @@ const requestCommand: RequestSourcingRunCommand = Object.freeze({
   poolAsOfDateUtc: "2026-09-28",
   providerQuery: { filters: {} },
   roleId: ids.role,
+  strategyId: ids.strategy,
   versionId: ids.version,
   versionLockVersion: 1n,
 });
@@ -50,6 +52,7 @@ describe("requestSourcingRun", () => {
   it("maps a created row", async () => {
     const { port } = repository([
       {
+        blockingStrategyId: null,
         companyId: ids.company,
         jobId: ids.job,
         outboxEventId: ids.claim,
@@ -71,6 +74,7 @@ describe("requestSourcingRun", () => {
   it("maps a replayed row with a null outbox event id", async () => {
     const { port } = repository([
       {
+        blockingStrategyId: null,
         companyId: ids.company,
         jobId: ids.job,
         outboxEventId: null,
@@ -88,6 +92,7 @@ describe("requestSourcingRun", () => {
   it("maps a refusal row without throwing", async () => {
     const { port } = repository([
       {
+        blockingStrategyId: ids.strategy,
         companyId: null,
         jobId: null,
         outboxEventId: null,
@@ -99,7 +104,61 @@ describe("requestSourcingRun", () => {
       },
     ]);
     const result = await port.requestSourcingRun(requestCommand);
-    expect(result).toEqual({ outcome: "run_active" });
+    expect(result).toEqual({
+      blockingStrategyId: ids.strategy,
+      outcome: "run_active",
+    });
+  });
+
+  it.each(["thread_archived", "thread_not_found", "thread_required"])(
+    "maps a %s refusal",
+    async (outcome) => {
+      const { port } = repository([
+        {
+          blockingStrategyId: null,
+          companyId: null,
+          jobId: null,
+          outboxEventId: null,
+          outcome,
+          roleId: null,
+          runId: null,
+          runNumber: null,
+          wasReplayed: false,
+        },
+      ]);
+      expect(await port.requestSourcingRun(requestCommand)).toEqual({
+        outcome,
+      });
+    },
+  );
+
+  it("sends the thread as the last operand", async () => {
+    const { execute, port } = repository([
+      {
+        blockingStrategyId: null,
+        companyId: null,
+        jobId: null,
+        outboxEventId: null,
+        outcome: "not_approved",
+        roleId: null,
+        runId: null,
+        runNumber: null,
+        wasReplayed: false,
+      },
+    ]);
+    await port.requestSourcingRun(requestCommand);
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values[values.length - 1]).toBe(ids.strategy);
+  });
+
+  it("refuses locally on a thread that is not a UUID without querying", async () => {
+    const { port, execute } = repository([]);
+    const result = await port.requestSourcingRun({
+      ...requestCommand,
+      strategyId: "nope",
+    });
+    expect(result).toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("refuses locally on a malformed idempotency key without querying", async () => {
@@ -296,6 +355,7 @@ describe("loadSourcingRunResultsPage", () => {
     actorMemberId: ids.member,
     roleId: ids.role,
     runId: ids.run,
+    strategyId: ids.strategy,
     page: 2,
     pageSize: 25 as const,
     company: "name:ramp",
@@ -312,6 +372,7 @@ describe("loadSourcingRunResultsPage", () => {
     schemaVersion: 1,
   };
   const row = {
+    alsoIn: null,
     resultId: ids.claim,
     candidacyId: ids.member,
     currentCompanyName: "Ramp",
@@ -404,6 +465,113 @@ describe("loadSourcingRunResultsPage", () => {
     });
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]).toContain("name:ramp");
+  });
+
+  describe("the overlap facet", () => {
+    const duplicate = {
+      ...row,
+      candidacyId: null,
+      eligibility: "duplicate",
+      evaluatedScore: null,
+      evaluationKind: null,
+      fullyScored: false,
+      rankingReason: null,
+      tier: null,
+    };
+    const origin = {
+      decision: "approved",
+      runId: ids.job,
+      runNumber: 2,
+      strategyId: ids.member,
+      threadNumber: 1,
+      threadTitle: "Fintech SDRs",
+    };
+
+    it("maps the thread, run and shared decision a duplicate row points at", async () => {
+      const { port } = repository(
+        envelope({ rowsJson: [{ ...duplicate, alsoIn: origin }] }),
+      );
+      const result = await port.loadSourcingRunResultsPage(command);
+      expect(
+        result.outcome === "loaded" ? result.rows[0]?.alsoIn : null,
+      ).toEqual(origin);
+    });
+
+    it("maps an untitled thread and a Candidacy no sourcing run opened", async () => {
+      const untitled = repository(
+        envelope({
+          rowsJson: [
+            { ...duplicate, alsoIn: { ...origin, threadTitle: null } },
+          ],
+        }),
+      );
+      const untitledResult =
+        await untitled.port.loadSourcingRunResultsPage(command);
+      expect(
+        untitledResult.outcome === "loaded"
+          ? untitledResult.rows[0]?.alsoIn?.threadTitle
+          : undefined,
+      ).toBeNull();
+
+      const legacy = {
+        decision: null,
+        runId: null,
+        runNumber: null,
+        strategyId: null,
+        threadNumber: null,
+        threadTitle: null,
+      };
+      const outside = repository(
+        envelope({ rowsJson: [{ ...duplicate, alsoIn: legacy }] }),
+      );
+      const outsideResult =
+        await outside.port.loadSourcingRunResultsPage(command);
+      expect(
+        outsideResult.outcome === "loaded"
+          ? outsideResult.rows[0]?.alsoIn
+          : undefined,
+      ).toEqual(legacy);
+    });
+
+    it("refuses a facet on a row that is not a duplicate", async () => {
+      const { port } = repository(
+        envelope({ rowsJson: [{ ...row, alsoIn: origin }] }),
+      );
+      await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    });
+
+    it("refuses a row without the key and a half-named origin", async () => {
+      const withoutKey = Object.fromEntries(
+        Object.entries(duplicate).filter(([key]) => key !== "alsoIn"),
+      );
+      const samples = [
+        withoutKey,
+        { ...duplicate, alsoIn: { ...origin, decision: null } },
+        { ...duplicate, alsoIn: { ...origin, decision: "deleted" } },
+        { ...duplicate, alsoIn: { ...origin, runNumber: 0 } },
+        { ...duplicate, alsoIn: { ...origin, runId: "not-a-uuid" } },
+        { ...duplicate, alsoIn: { ...origin, extra: true } },
+        {
+          ...duplicate,
+          alsoIn: {
+            decision: "approved",
+            runId: null,
+            runNumber: null,
+            strategyId: null,
+            threadNumber: null,
+            threadTitle: null,
+          },
+        },
+      ];
+      for (const sample of samples) {
+        const { port } = repository(envelope({ rowsJson: [sample] }));
+        await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow(
+          safeDatabaseError,
+        );
+      }
+    });
   });
 
   it("maps a null completed timestamp while a run is evaluating", async () => {

@@ -1,3 +1,4 @@
+import { soleThreadView } from "@/test/sourcing-thread-view";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -69,6 +70,7 @@ const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
 
 const baseView: SourcingWorkspaceView = Object.freeze({
+  ...soleThreadView,
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,
@@ -1518,5 +1520,226 @@ describe("SourcingControls judgement scoring (S6, PRO-305)", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Re-checking/u)).toBeNull();
+  });
+});
+
+describe("SourcingControls chats (PRO-327)", () => {
+  const otherChat = "55555555-5555-4555-8555-555555555555";
+  const searchInOtherChat = Object.freeze({
+    ownedByViewedThread: false,
+    runId: "66666666-6666-4666-8666-666666666666",
+    runNumber: 4,
+    status: "running" as const,
+    strategyId: otherChat,
+    threadNumber: 1,
+    threadTitle: "Fintech SDRs",
+  });
+  const blockedByOtherChat: SourcingWorkspaceView = Object.freeze({
+    ...approvedView,
+    activeRun: searchInOtherChat,
+    runActive: true,
+    runBlockedReason: "other_thread_run_active" as const,
+  });
+
+  it("names the chat whose search is running, links to it and disables Run", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={blockedByOtherChat}
+      />,
+    );
+
+    const link = screen.getByRole("link", { name: "“Fintech SDRs”" });
+    expect(link).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?thread=${otherChat}`,
+    );
+    expect(link.parentElement).toHaveTextContent(
+      "A search is running in “Fintech SDRs”. Run and Find more wait until it finishes.",
+    );
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute("aria-describedby", link.parentElement!.id);
+  });
+
+  it("reads an untitled chat as New chat", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...blockedByOtherChat,
+          activeRun: { ...searchInOtherChat, threadTitle: null },
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "“New chat”" })).toBeVisible();
+  });
+
+  it("disables Find more with the same reason and still lets this chat's approval be undone", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...blockedByOtherChat,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun(),
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Find more" })).toBeDisabled();
+    expect(
+      screen.getAllByRole("link", { name: "“Fintech SDRs”" }),
+    ).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Undo approval" })).toBeEnabled();
+  });
+
+  it("posts the chat on Approve, Run and Find more", async () => {
+    setSourcingStrategyApprovalAction.mockClear();
+    runSourcingSearchAction.mockClear();
+    findMoreSourcingMatchesAction.mockClear();
+    const { unmount } = renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{ ...baseView, approval: { kind: "not_approved" } }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve strategy" }));
+    await waitFor(() =>
+      expect(setSourcingStrategyApprovalAction).toHaveBeenCalledOnce(),
+    );
+    expect(
+      setSourcingStrategyApprovalAction.mock.calls[0]![1].get("threadId"),
+    ).toBe(soleThreadView.threadId);
+    unmount();
+
+    const second = renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={approvedView}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(runSourcingSearchAction).toHaveBeenCalledOnce());
+    expect(runSourcingSearchAction.mock.calls[0]![1].get("threadId")).toBe(
+      soleThreadView.threadId,
+    );
+    second.unmount();
+
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          isChecklist: true,
+          latestRun: checklistCompletedLatestRun(),
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Find more" }));
+    await waitFor(() =>
+      expect(findMoreSourcingMatchesAction).toHaveBeenCalledOnce(),
+    );
+    expect(
+      findMoreSourcingMatchesAction.mock.calls[0]![1].get("threadId"),
+    ).toBe(soleThreadView.threadId);
+  });
+
+  it("reads an archived chat as read-only with its own reason, not the Role's", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{ ...approvedView, threadArchived: true }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Undo approval" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(
+      screen.getAllByText(
+        "This chat is archived, so its strategy cannot be approved. Restore it first.",
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/This Role is archived/u)).toBeNull();
+  });
+
+  it("points an unapproved chat at the approved one when activating", () => {
+    renderWithIntl(
+      <SourcingControls
+        activation={{
+          status: "ready",
+          view: {
+            ...draftActivation.view,
+            readiness: "strategy_not_approved",
+          },
+        }}
+        archived={false}
+        view={{
+          ...baseView,
+          otherApprovedThread: {
+            id: otherChat,
+            threadNumber: 2,
+            title: "NYC sellers",
+          },
+        }}
+      />,
+    );
+
+    const link = screen.getByRole("link", { name: "“NYC sellers”" });
+    expect(link).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?thread=${otherChat}`,
+    );
+    expect(link.parentElement).toHaveTextContent(
+      "This chat's strategy isn't approved yet. “NYC sellers” is: activate from there.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Activate Role" }),
+    ).toBeDisabled();
+  });
+
+  it("stays quiet about other chats once this one is ready, and for an active Role", () => {
+    const { unmount } = renderWithIntl(
+      <SourcingControls
+        activation={draftActivation}
+        archived={false}
+        view={{
+          ...approvedView,
+          otherApprovedThread: {
+            id: otherChat,
+            threadNumber: 2,
+            title: "NYC sellers",
+          },
+        }}
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "“NYC sellers”" })).toBeNull();
+    unmount();
+
+    renderWithIntl(
+      <SourcingControls
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...baseView,
+          otherApprovedThread: {
+            id: otherChat,
+            threadNumber: 2,
+            title: "NYC sellers",
+          },
+        }}
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "“NYC sellers”" })).toBeNull();
   });
 });

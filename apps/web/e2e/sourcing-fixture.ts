@@ -542,12 +542,43 @@ export async function readRoleActivationFootprint(roleId: string) {
  * import the contracts package so it stays a browser-side dependency edge
  * rather than reaching into product code.
  */
+/**
+ * PRO-326. The thread a fixture helper acts on: the one named, else the
+ * Role's first open thread by number. Every Role migrated into exactly one
+ * thread, and the tab opens the Role's first one on its first message, so a
+ * spec that never names a thread keeps working unchanged.
+ */
+async function firstOpenThread(
+  owner: Client,
+  roleId: string,
+  strategyId: string | undefined,
+  lock = false,
+): Promise<
+  Readonly<{ currentVersionId: string | null; id: string }> | undefined
+> {
+  const found = await owner.query<{
+    currentVersionId: string | null;
+    id: string;
+  }>(
+    `select id, current_version_id as "currentVersionId"
+     from app.strategies
+     where role_id = $1::uuid
+       and ($2::uuid is null or id = $2::uuid)
+       and archived_at is null
+     order by thread_number
+     limit 1${lock ? " for update" : ""}`,
+    [roleId, strategyId ?? null],
+  );
+  return found.rows[0];
+}
+
 export async function seedSourcingStrategy(
   roleId: string,
   memberId: string,
   spec: unknown,
   filtersDisplayText: string,
   criteriaDisplayText: string,
+  strategyIdArgument?: string,
 ): Promise<Readonly<{ strategyId: string; versionId: string }>> {
   return withOwnerClient(
     "provena_e2e_sourcing_strategy_seed",
@@ -567,14 +598,26 @@ export async function seedSourcingStrategy(
           );
         }
 
-        const strategyId = randomUUID();
         const versionId = randomUUID();
-        // `current_version_id` starts null because `strategy_versions_strategy_id_fkey`
-        // is not deferrable: the version row needs its parent strategy to exist first.
-        await owner.query(
-          `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
-          [strategyId, roleId],
+        // The strategy is the Role's blank thread when it has one (the tab
+        // opens it on a first message), else a new thread. `current_version_id`
+        // starts null because `strategy_versions_strategy_id_fkey` is not
+        // deferrable: the version row needs its parent strategy to exist first.
+        const existing = await firstOpenThread(
+          owner,
+          roleId,
+          strategyIdArgument,
         );
+        let strategyId = existing?.id;
+        if (strategyId === undefined) {
+          strategyId = randomUUID();
+          await owner.query(
+            `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+            [strategyId, roleId],
+          );
+        } else if (existing?.currentVersionId !== null) {
+          fail(new Error("The thread already has a strategy version"));
+        }
         await owner.query(
           `insert into app.strategy_versions (
            id, strategy_id, version_number, source, role_brain_version_id,
@@ -620,6 +663,7 @@ export async function appendConcurrentStrategyVersion(
   filtersDisplayText: string,
   criteriaDisplayText: string,
   changeReason: string,
+  strategyId?: string,
 ): Promise<void> {
   return withOwnerClient(
     "provena_e2e_sourcing_concurrent_edit",
@@ -627,16 +671,16 @@ export async function appendConcurrentStrategyVersion(
       await owner.query("begin");
       try {
         await owner.query("set local role provena_migrator");
-        const strategy = await owner.query<{
-          currentVersionId: string;
-          id: string;
-        }>(
-          `select id, current_version_id as "currentVersionId"
-         from app.strategies where role_id = $1::uuid for update`,
-          [roleId],
+        const strategyRow = await firstOpenThread(
+          owner,
+          roleId,
+          strategyId,
+          true,
         );
-        const strategyRow = strategy.rows[0];
-        if (strategyRow === undefined) {
+        if (
+          strategyRow === undefined ||
+          strategyRow.currentVersionId === null
+        ) {
           fail(new Error("No strategy root to race a concurrent edit against"));
         }
 
@@ -700,20 +744,19 @@ export async function appendConcurrentStrategyVersion(
 export async function seedActiveSourcingRun(
   roleId: string,
   memberId: string,
+  strategyId?: string,
 ): Promise<string> {
   return withOwnerClient("provena_e2e_sourcing_run_seed", async (owner) => {
     await owner.query("begin");
     try {
       await owner.query("set local role provena_migrator");
-      const strategy = await owner.query<{
-        currentVersionId: string | null;
-      }>(
-        `select current_version_id as "currentVersionId"
-         from app.strategies where role_id = $1::uuid`,
-        [roleId],
-      );
-      const currentVersionId = strategy.rows[0]?.currentVersionId;
-      if (currentVersionId === undefined || currentVersionId === null) {
+      const strategy = await firstOpenThread(owner, roleId, strategyId);
+      const currentVersionId = strategy?.currentVersionId;
+      if (
+        strategy === undefined ||
+        currentVersionId === undefined ||
+        currentVersionId === null
+      ) {
         fail(new Error("A strategy root is needed before seeding a run"));
       }
 
@@ -743,11 +786,11 @@ export async function seedActiveSourcingRun(
       );
       await owner.query(
         `insert into app.sourcing_runs (
-           id, role_id, run_number, source, strategy_version_id,
+           id, role_id, strategy_id, run_number, source, strategy_version_id,
            role_brain_version_id, requested_batch_size, status,
            requested_by_member_id, job_run_id, correlation_id
          ) values (
-           $1::uuid, $2::uuid,
+           $1::uuid, $2::uuid, $8::uuid,
            coalesce(
              (
                select max(run_number) + 1
@@ -767,6 +810,7 @@ export async function seedActiveSourcingRun(
           memberId,
           jobId,
           correlationId,
+          strategy.id,
         ],
       );
       await owner.query("commit");
@@ -1842,6 +1886,7 @@ export async function seedSourcingChatTurn(
   companyId: string,
   memberId: string,
   message: string,
+  threadId?: string,
 ): Promise<SeededSourcingChatTurn> {
   return withOwnerClient(
     "provena_e2e_sourcing_chat_turn_seed",
@@ -1861,16 +1906,19 @@ export async function seedSourcingChatTurn(
           );
         }
 
-        const strategy = await owner.query<{
-          currentVersionId: string | null;
-          id: string | null;
-        }>(
-          `select id, current_version_id as "currentVersionId"
-         from app.strategies where role_id = $1::uuid`,
-          [roleId],
-        );
-        const strategyId = strategy.rows[0]?.id ?? null;
-        const baseVersionId = strategy.rows[0]?.currentVersionId ?? null;
+        // A turn belongs to a thread, and a thread exists before its first
+        // turn: seed a blank one when the Role has none.
+        let thread = await firstOpenThread(owner, roleId, threadId);
+        if (thread === undefined) {
+          const openedThreadId = randomUUID();
+          await owner.query(
+            `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+            [openedThreadId, roleId],
+          );
+          thread = { currentVersionId: null, id: openedThreadId };
+        }
+        const strategyId = thread.id;
+        const baseVersionId = thread.currentVersionId;
 
         const prompt = await owner.query<{
           id: string;
@@ -2404,6 +2452,186 @@ export async function completeClaimedSourcingChatTurn(
         await worker.query("rollback").catch(() => undefined);
         fail(error);
       }
+    },
+  );
+}
+
+export type SourcingThreadFixture = Readonly<{
+  archivedAt: Date | null;
+  id: string;
+  lockVersion: string;
+  threadNumber: number;
+  title: string | null;
+}>;
+
+/**
+ * PRO-327. A second (or later) blank chat on the Role, written the way
+ * `private.create_sourcing_chat_thread` leaves one: a bare `app.strategies`
+ * row, numbered after the Role's highest by the `before insert` trigger, with
+ * no version. The tab's own New chat button is exercised through the browser;
+ * this seeds the chats a spec needs to start from.
+ */
+export async function createSourcingChatThread(
+  roleId: string,
+  title: string | null = null,
+): Promise<SourcingThreadFixture> {
+  return withOwnerClient("provena_e2e_sourcing_thread_seed", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const inserted = await owner.query<{ id: string }>(
+        `insert into app.strategies (role_id, title)
+         values ($1::uuid, $2::text)
+         returning id`,
+        [roleId, title],
+      );
+      await owner.query("commit");
+      const id = inserted.rows[0]?.id;
+      if (id === undefined) fail(new Error("The thread was not created"));
+      const threads = await readSourcingThreads(roleId);
+      const thread = threads.find((candidate) => candidate.id === id);
+      if (thread === undefined) fail(new Error("The thread was not found"));
+      return thread;
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/** PRO-327. Every chat of the Role, open and archived, by number. */
+export async function readSourcingThreads(
+  roleId: string,
+): Promise<readonly SourcingThreadFixture[]> {
+  return withOwnerClient("provena_e2e_sourcing_thread_read", async (owner) => {
+    const found = await owner.query<{
+      archivedAt: Date | null;
+      id: string;
+      lockVersion: string;
+      threadNumber: number;
+      title: string | null;
+    }>(
+      `select id, thread_number as "threadNumber", title,
+         archived_at as "archivedAt", lock_version::text as "lockVersion"
+       from app.strategies
+       where role_id = $1::uuid
+       order by thread_number`,
+      [roleId],
+    );
+    return Object.freeze(found.rows.map((row) => Object.freeze(row)));
+  });
+}
+
+/**
+ * PRO-327. Another Member's rename landing first, from the browser's point of
+ * view: the chat's compare-and-swap lock moves under an open tab.
+ */
+export async function bumpSourcingThreadLock(
+  strategyId: string,
+): Promise<void> {
+  return withOwnerClient("provena_e2e_sourcing_thread_lock", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `update app.strategies set lock_version = lock_version + 1
+         where id = $1::uuid`,
+        [strategyId],
+      );
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/**
+ * PRO-327. A review decision made on a person's shared Candidacy, as the
+ * review screen's Approve or Reject leaves it, so a spec can ask what another
+ * chat then shows for that person without driving the whole review flow.
+ */
+export async function setCandidacyPipelineStateByFullName(
+  roleId: string,
+  fullName: string,
+  state: "cpl_approved" | "cpl_rejected",
+): Promise<void> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_candidacy_decision",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const updated = await owner.query(
+          `update app.candidacies as candidacy
+           set current_pipeline_state = $3::app.candidate_pipeline_state
+           from app.people as person
+           where person.id = candidacy.person_id
+             and candidacy.role_id = $1::uuid
+             and person.full_name = $2::text`,
+          [roleId, fullName, state],
+        );
+        if (updated.rowCount !== 1) {
+          fail(new Error("Exactly one Candidacy should have been decided"));
+        }
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * PRO-327. What the Role holds for a person: how many Candidacies, the
+ * state of the one there is, and every result row naming them with the run
+ * and chat it belongs to. A duplicate row proves a second chat finding the
+ * person added a row but no Candidacy and moved no decision.
+ */
+export async function readCandidacyFootprintByFullName(
+  roleId: string,
+  fullName: string,
+): Promise<
+  Readonly<{
+    candidacies: number;
+    results: readonly Readonly<{
+      eligibility: string;
+      runNumber: number;
+      strategyId: string;
+    }>[];
+    state: string | null;
+  }>
+> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_candidacy_footprint",
+    async (owner) => {
+      const candidacies = await owner.query<{ state: string }>(
+        `select candidacy.current_pipeline_state::text as state
+         from app.candidacies as candidacy
+         join app.people as person on person.id = candidacy.person_id
+         where candidacy.role_id = $1::uuid and person.full_name = $2::text`,
+        [roleId, fullName],
+      );
+      const results = await owner.query<{
+        eligibility: string;
+        runNumber: number;
+        strategyId: string;
+      }>(
+        `select result_row.eligibility, run_row.run_number as "runNumber",
+           run_row.strategy_id as "strategyId"
+         from app.sourcing_run_results as result_row
+         join app.sourcing_runs as run_row on run_row.id = result_row.sourcing_run_id
+         join app.people as person on person.id = result_row.person_id
+         where run_row.role_id = $1::uuid and person.full_name = $2::text
+         order by run_row.run_number`,
+        [roleId, fullName],
+      );
+      return Object.freeze({
+        candidacies: candidacies.rows.length,
+        results: Object.freeze(results.rows.map((row) => Object.freeze(row))),
+        state: candidacies.rows[0]?.state ?? null,
+      });
     },
   );
 }

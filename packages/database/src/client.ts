@@ -3194,6 +3194,46 @@ export function createDatabase(
       }
       return sourcingWorkspace.setSourcingStrategyApproval(...arguments_);
     },
+    createSourcingChatThread: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["createSourcingChatThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.createSourcingChatThread(...arguments_);
+    },
+    renameSourcingChatThread: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["renameSourcingChatThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.renameSourcingChatThread(...arguments_);
+    },
+    archiveSourcingChatThread: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["archiveSourcingChatThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.archiveSourcingChatThread(...arguments_);
+    },
+    restoreSourcingChatThread: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["restoreSourcingChatThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.restoreSourcingChatThread(...arguments_);
+    },
     requestSourcingChatTurn: async (
       ...arguments_: Parameters<SourcingChatTurnPort["requestSourcingChatTurn"]>
     ) => {

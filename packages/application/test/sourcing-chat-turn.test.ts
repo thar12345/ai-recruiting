@@ -63,6 +63,7 @@ function command(
     idempotencyKey: ids.idempotency,
     message: "Find founding account executives who worked at Ramp",
     roleId: ids.role,
+    strategyId: ids.strategy,
     ...overrides,
   };
 }

@@ -329,6 +329,11 @@ set current_version_id = '00000000-0000-4000-8000-000000014951',
   latest_approved_version_id = '00000000-0000-4000-8000-000000014951'
 where id = '00000000-0000-4000-8000-000000014941';
 
+-- PRO-326: a thread exists before its first turn, so the Role opens with one
+-- blank thread (no versions yet).
+insert into app.strategies (role_id)
+values ('00000000-0000-4000-8000-000000014931');
+
 insert into app.role_brain_items (
   id, role_brain_version_id, stable_key, section, display_text, ordinal,
   origin_kind, created_by_member_id, evidence_exemption_reason
@@ -463,12 +468,15 @@ select is(
 
 select is(
   (
-    select pg_catalog.count(*)::integer
+    select pg_catalog.count(distinct strategy_row.id)::text
+      || ':' || pg_catalog.count(version_row.id)::text
     from app.strategies as strategy_row
+    left join app.strategy_versions as version_row
+      on version_row.strategy_id = strategy_row.id
     where strategy_row.role_id = '00000000-0000-4000-8000-000000014931'
   ),
-  0,
-  'a first turn that only asks a question creates no strategy root'
+  '1:0',
+  'a first turn that only asks a question adds no version and no second thread'
 );
 
 select is(
@@ -547,7 +555,7 @@ limit 1;
 select is(
   (select completed.outcome from second_turn_completion as completed),
   'completed',
-  'a real spec on a first strategy creates the root and appends version one'
+  'a real spec on a blank thread appends version one to it'
 );
 
 select is(

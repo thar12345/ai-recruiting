@@ -1,5 +1,13 @@
 import type {
+  ArchiveSourcingChatThreadPortCommand,
+  ArchiveSourcingChatThreadPortResult,
+  CreateSourcingChatThreadPortCommand,
+  CreateSourcingChatThreadPortResult,
   LoadSourcingWorkspacePortResult,
+  RenameSourcingChatThreadPortCommand,
+  RenameSourcingChatThreadPortResult,
+  RestoreSourcingChatThreadPortCommand,
+  RestoreSourcingChatThreadPortResult,
   SaveSourcingChecklistTuningPortCommand,
   SaveSourcingChecklistTuningPortResult,
   SaveSourcingStrategyEditPortCommand,
@@ -8,8 +16,10 @@ import type {
   SetSourcingStrategyApprovalPortResult,
   SourcingWorkspaceActor,
   SourcingWorkspacePort,
+  SourcingWorkspacePortActiveRun,
   SourcingWorkspacePortApproval,
   SourcingWorkspacePortLatestRun,
+  SourcingWorkspacePortThread,
   SourcingWorkspacePortTurn,
   SourcingWorkspacePortVersion,
 } from "@provena/application";
@@ -63,7 +73,34 @@ const loadKeys = Object.freeze([
   "approval",
   "runActive",
   "latestEstimate",
+  "threads",
+  "activeRun",
 ] as const);
+
+const threadKeys = Object.freeze([
+  "id",
+  "threadNumber",
+  "title",
+  "createdAt",
+  "archivedAt",
+  "archivedByName",
+  "lockVersion",
+  "approved",
+  "hasActiveTurn",
+  "lastActivityAt",
+] as const);
+
+const activeRunKeys = Object.freeze([
+  "runId",
+  "runNumber",
+  "status",
+  "strategyId",
+  "threadNumber",
+  "threadTitle",
+] as const);
+
+const maximumThreadTitleLength = 80;
+const maximumThreadNumber = 2_147_483_647;
 
 const latestRunKeys = Object.freeze([
   "id",
@@ -167,6 +204,7 @@ const loadOutcomes = Object.freeze([
   "actor_forbidden",
   "loaded",
   "role_not_found",
+  "thread_not_found",
 ] as const);
 
 const saveOutcomes = Object.freeze([
@@ -178,6 +216,9 @@ const saveOutcomes = Object.freeze([
   "role_locked",
   "role_not_found",
   "saved",
+  "thread_archived",
+  "thread_not_found",
+  "thread_required",
 ] as const);
 
 const checklistTuningSaveKeys = Object.freeze([
@@ -200,6 +241,9 @@ const checklistTuningSaveOutcomes = Object.freeze([
   "role_not_found",
   "run_active",
   "saved",
+  "thread_archived",
+  "thread_not_found",
+  "thread_required",
 ] as const);
 
 const approvalSaveKeys = Object.freeze([
@@ -219,7 +263,80 @@ const approvalOutcomes = Object.freeze([
   "role_not_found",
   "run_active",
   "strategy_empty",
+  "thread_archived",
+  "thread_not_found",
+  "thread_required",
   "withdrawn",
+] as const);
+
+const createThreadKeys = Object.freeze([
+  "outcome",
+  "strategyId",
+  "threadNumber",
+  "lockVersion",
+  "wasReplayed",
+] as const);
+
+const createThreadOutcomes = Object.freeze([
+  "actor_forbidden",
+  "created",
+  "invalid_request",
+  "replayed",
+  "role_locked",
+  "role_not_found",
+  "thread_limit",
+] as const);
+
+const renameThreadKeys = Object.freeze([
+  "outcome",
+  "strategyId",
+  "title",
+  "lockVersion",
+] as const);
+
+const renameThreadOutcomes = Object.freeze([
+  "actor_forbidden",
+  "conflict",
+  "invalid_request",
+  "renamed",
+  "role_locked",
+  "role_not_found",
+  "thread_archived",
+  "thread_not_found",
+] as const);
+
+const archiveThreadKeys = Object.freeze([
+  "outcome",
+  "strategyId",
+  "lockVersion",
+  "archivedAt",
+] as const);
+
+const archiveThreadOutcomes = Object.freeze([
+  "actor_forbidden",
+  "archived",
+  "invalid_request",
+  "role_locked",
+  "role_not_found",
+  "run_active",
+  "thread_not_found",
+  "turn_in_flight",
+] as const);
+
+const restoreThreadKeys = Object.freeze([
+  "outcome",
+  "strategyId",
+  "lockVersion",
+] as const);
+
+const restoreThreadOutcomes = Object.freeze([
+  "actor_forbidden",
+  "invalid_request",
+  "restored",
+  "role_locked",
+  "role_not_found",
+  "thread_limit",
+  "thread_not_found",
 ] as const);
 
 function fail(): never {
@@ -479,6 +596,45 @@ function mapLatestRun(value: unknown): SourcingWorkspacePortLatestRun | null {
   });
 }
 
+function mapThread(value: unknown): SourcingWorkspacePortThread {
+  if (!isRecord(value) || !hasExactKeys(value, threadKeys)) fail();
+  return Object.freeze({
+    approved: readBoolean(value.approved),
+    archivedAt:
+      value.archivedAt === null ? null : readIsoDate(value.archivedAt),
+    archivedByName: readNullableText(
+      value.archivedByName,
+      maximumMemberNameLength,
+    ),
+    createdAt: readIsoDate(value.createdAt),
+    hasActiveTurn: readBoolean(value.hasActiveTurn),
+    id: readUuid(value.id),
+    lastActivityAt: readIsoDate(value.lastActivityAt),
+    // The lock crosses jsonb as a number; an integer past 2^53 is not one.
+    lockVersion: readBigInt(value.lockVersion),
+    threadNumber: readInteger(value.threadNumber, 1, maximumThreadNumber),
+    title: readNullableText(value.title, maximumThreadTitleLength),
+  });
+}
+
+function mapThreads(value: unknown): readonly SourcingWorkspacePortThread[] {
+  if (!Array.isArray(value)) fail();
+  return Object.freeze(value.map(mapThread));
+}
+
+function mapActiveRun(value: unknown): SourcingWorkspacePortActiveRun | null {
+  if (value === null) return null;
+  if (!isRecord(value) || !hasExactKeys(value, activeRunKeys)) fail();
+  return Object.freeze({
+    runId: readUuid(value.runId),
+    runNumber: readInteger(value.runNumber, 1, maximumRunNumber),
+    status: readText(value.status, maximumSourceLength),
+    strategyId: readUuid(value.strategyId),
+    threadNumber: readInteger(value.threadNumber, 1, maximumThreadNumber),
+    threadTitle: readNullableText(value.threadTitle, maximumThreadTitleLength),
+  });
+}
+
 export function createSourcingWorkspaceRepository(
   execute: SourcingWorkspaceQueryExecutor,
   createError: SourcingWorkspaceErrorFactory,
@@ -487,16 +643,23 @@ export function createSourcingWorkspaceRepository(
     loadSourcingWorkspace: async (
       actor: SourcingWorkspaceActor,
       roleId: string,
+      strategyId: string | null,
     ): Promise<LoadSourcingWorkspacePortResult> => {
       try {
         const actorMemberId = normalizeUuidInput(actor.actorMemberId);
         const actorAuthUserId = normalizeUuidInput(actor.actorAuthUserId);
         const normalizedRoleId = normalizeUuidInput(roleId);
+        const normalizedStrategyId =
+          strategyId === null ? null : normalizeUuidInput(strategyId);
         if (actorMemberId === null || actorAuthUserId === null) fail();
         // A Role identifier that is not a UUID cannot name a Role, so the
         // caller is told the Role is absent without spending a query.
         if (normalizedRoleId === null) {
           return Object.freeze({ outcome: "role_not_found" });
+        }
+        // Likewise a thread identifier that is not a UUID names no thread.
+        if (strategyId !== null && normalizedStrategyId === null) {
+          return Object.freeze({ outcome: "thread_not_found" });
         }
 
         const rows = await execute`
@@ -512,17 +675,21 @@ export function createSourcingWorkspaceRepository(
             loaded.latest_run_json as "latestRun",
             loaded.approval_json as "approval",
             loaded.run_active as "runActive",
-            loaded.latest_estimate_json as "latestEstimate"
+            loaded.latest_estimate_json as "latestEstimate",
+            loaded.threads_json as "threads",
+            loaded.active_run_json as "activeRun"
           from private.load_sourcing_workspace(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
-            ${normalizedRoleId}::pg_catalog.uuid
+            ${normalizedRoleId}::pg_catalog.uuid,
+            ${normalizedStrategyId}::pg_catalog.uuid
           ) as loaded
         `;
         const row = readSingleRow(rows, loadKeys);
         const outcome = readMember(row.outcome, loadOutcomes);
         if (outcome !== "loaded") return Object.freeze({ outcome });
         return Object.freeze({
+          activeRun: mapActiveRun(row.activeRun),
           approval: mapApproval(row.approval),
           currentVersion: mapVersion(row.currentVersion),
           currentVersionId: readNullableUuid(row.currentVersionId),
@@ -539,6 +706,7 @@ export function createSourcingWorkspaceRepository(
           roleBrainApproved: readBoolean(row.roleBrainApproved),
           runActive: readBoolean(row.runActive),
           strategyId: readNullableUuid(row.strategyId),
+          threads: mapThreads(row.threads),
           turns: mapTurns(row.turns),
         });
       } catch {
@@ -553,6 +721,7 @@ export function createSourcingWorkspaceRepository(
         const actorMemberId = normalizeUuidInput(command.actorMemberId);
         const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
         const roleId = normalizeUuidInput(command.roleId);
+        const strategyId = normalizeUuidInput(command.strategyId);
         const correlationId = normalizeUuidInput(command.correlationId);
         const expectedCurrentVersionId =
           command.expectedCurrentVersionId === null
@@ -562,6 +731,7 @@ export function createSourcingWorkspaceRepository(
           actorMemberId === null ||
           actorAuthUserId === null ||
           roleId === null ||
+          strategyId === null ||
           correlationId === null ||
           (command.expectedCurrentVersionId !== null &&
             expectedCurrentVersionId === null) ||
@@ -594,7 +764,8 @@ export function createSourcingWorkspaceRepository(
             ${command.criteriaDisplayText}::pg_catalog.text,
             ${command.changeReason}::pg_catalog.text,
             ${command.idempotencyKey}::pg_catalog.text,
-            ${correlationId}::pg_catalog.uuid
+            ${correlationId}::pg_catalog.uuid,
+            ${strategyId}::pg_catalog.uuid
           ) as saved
         `;
         const row = readSingleRow(rows, saveKeys);
@@ -621,6 +792,7 @@ export function createSourcingWorkspaceRepository(
         const actorMemberId = normalizeUuidInput(command.actorMemberId);
         const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
         const roleId = normalizeUuidInput(command.roleId);
+        const strategyId = normalizeUuidInput(command.strategyId);
         const correlationId = normalizeUuidInput(command.correlationId);
         const expectedCurrentVersionId =
           command.expectedCurrentVersionId === null
@@ -630,6 +802,7 @@ export function createSourcingWorkspaceRepository(
           actorMemberId === null ||
           actorAuthUserId === null ||
           roleId === null ||
+          strategyId === null ||
           correlationId === null ||
           (command.expectedCurrentVersionId !== null &&
             expectedCurrentVersionId === null) ||
@@ -664,7 +837,8 @@ export function createSourcingWorkspaceRepository(
             ${command.criteriaDisplayText}::pg_catalog.text,
             ${command.changeReason}::pg_catalog.text,
             ${command.idempotencyKey}::pg_catalog.text,
-            ${correlationId}::pg_catalog.uuid
+            ${correlationId}::pg_catalog.uuid,
+            ${strategyId}::pg_catalog.uuid
           ) as saved
         `;
         const row = readSingleRow(rows, checklistTuningSaveKeys);
@@ -693,6 +867,7 @@ export function createSourcingWorkspaceRepository(
         const actorMemberId = normalizeUuidInput(command.actorMemberId);
         const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
         const roleId = normalizeUuidInput(command.roleId);
+        const strategyId = normalizeUuidInput(command.strategyId);
         const correlationId = normalizeUuidInput(command.correlationId);
         const expectedCurrentVersionId = normalizeUuidInput(
           command.expectedCurrentVersionId,
@@ -701,6 +876,7 @@ export function createSourcingWorkspaceRepository(
           actorMemberId === null ||
           actorAuthUserId === null ||
           roleId === null ||
+          strategyId === null ||
           correlationId === null ||
           expectedCurrentVersionId === null
         ) {
@@ -720,7 +896,8 @@ export function createSourcingWorkspaceRepository(
             ${command.expectedLockVersion}::pg_catalog.int8,
             ${expectedCurrentVersionId}::pg_catalog.uuid,
             ${command.approved}::pg_catalog.bool,
-            ${correlationId}::pg_catalog.uuid
+            ${correlationId}::pg_catalog.uuid,
+            ${strategyId}::pg_catalog.uuid
           ) as approval
         `;
         const row = readSingleRow(rows, approvalSaveKeys);
@@ -730,6 +907,215 @@ export function createSourcingWorkspaceRepository(
           ),
           lockVersion: readNullableBigInt(row.lockVersion),
           outcome: readMember(row.outcome, approvalOutcomes),
+          strategyId: readNullableUuid(row.strategyId),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    createSourcingChatThread: async (
+      command: CreateSourcingChatThreadPortCommand,
+    ): Promise<CreateSourcingChatThreadPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          correlationId === null ||
+          command.idempotencyKey.trim() === "" ||
+          command.idempotencyKey.length > maximumIdempotencyKeyLength
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            created.outcome,
+            created.strategy_id as "strategyId",
+            created.thread_number as "threadNumber",
+            created.lock_version as "lockVersion",
+            created.was_replayed as "wasReplayed"
+          from private.create_sourcing_chat_thread(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${command.idempotencyKey}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as created
+        `;
+        const row = readSingleRow(rows, createThreadKeys);
+        const outcome = readMember(row.outcome, createThreadOutcomes);
+        const strategyId = readNullableUuid(row.strategyId);
+        const threadNumber = readNullableInteger(
+          row.threadNumber,
+          1,
+          maximumThreadNumber,
+        );
+        const lockVersion = readNullableBigInt(row.lockVersion);
+        const wasReplayed = readBoolean(row.wasReplayed);
+        // The thread is named exactly when the door wrote or replayed one.
+        const named = outcome === "created" || outcome === "replayed";
+        if (
+          named !==
+            (strategyId !== null &&
+              threadNumber !== null &&
+              lockVersion !== null) ||
+          wasReplayed !== (outcome === "replayed")
+        ) {
+          fail();
+        }
+        return Object.freeze({
+          lockVersion,
+          outcome,
+          strategyId,
+          threadNumber,
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    renameSourcingChatThread: async (
+      command: RenameSourcingChatThreadPortCommand,
+    ): Promise<RenameSourcingChatThreadPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const strategyId = normalizeUuidInput(command.strategyId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          strategyId === null ||
+          correlationId === null ||
+          command.expectedLockVersion < BigInt(0)
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            renamed.outcome,
+            renamed.strategy_id as "strategyId",
+            renamed.title,
+            renamed.lock_version as "lockVersion"
+          from private.rename_sourcing_chat_thread(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${strategyId}::pg_catalog.uuid,
+            ${command.expectedLockVersion}::pg_catalog.int8,
+            ${command.title}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as renamed
+        `;
+        const row = readSingleRow(rows, renameThreadKeys);
+        return Object.freeze({
+          lockVersion: readNullableBigInt(row.lockVersion),
+          outcome: readMember(row.outcome, renameThreadOutcomes),
+          strategyId: readNullableUuid(row.strategyId),
+          title: readNullableText(row.title, maximumThreadTitleLength),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    archiveSourcingChatThread: async (
+      command: ArchiveSourcingChatThreadPortCommand,
+    ): Promise<ArchiveSourcingChatThreadPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const strategyId = normalizeUuidInput(command.strategyId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          strategyId === null ||
+          correlationId === null
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            archived.outcome,
+            archived.strategy_id as "strategyId",
+            archived.lock_version as "lockVersion",
+            archived.archived_at as "archivedAt"
+          from private.archive_sourcing_chat_thread(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${strategyId}::pg_catalog.uuid,
+            ${correlationId}::pg_catalog.uuid
+          ) as archived
+        `;
+        const row = readSingleRow(rows, archiveThreadKeys);
+        const archivedAt = row.archivedAt;
+        if (
+          archivedAt !== null &&
+          (!(archivedAt instanceof Date) || Number.isNaN(archivedAt.getTime()))
+        ) {
+          fail();
+        }
+        return Object.freeze({
+          archivedAt: archivedAt as Date | null,
+          lockVersion: readNullableBigInt(row.lockVersion),
+          outcome: readMember(row.outcome, archiveThreadOutcomes),
+          strategyId: readNullableUuid(row.strategyId),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    restoreSourcingChatThread: async (
+      command: RestoreSourcingChatThreadPortCommand,
+    ): Promise<RestoreSourcingChatThreadPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const strategyId = normalizeUuidInput(command.strategyId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          strategyId === null ||
+          correlationId === null
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            restored.outcome,
+            restored.strategy_id as "strategyId",
+            restored.lock_version as "lockVersion"
+          from private.restore_sourcing_chat_thread(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${strategyId}::pg_catalog.uuid,
+            ${correlationId}::pg_catalog.uuid
+          ) as restored
+        `;
+        const row = readSingleRow(rows, restoreThreadKeys);
+        return Object.freeze({
+          lockVersion: readNullableBigInt(row.lockVersion),
+          outcome: readMember(row.outcome, restoreThreadOutcomes),
           strategyId: readNullableUuid(row.strategyId),
         });
       } catch {

@@ -24,7 +24,7 @@ on:
         default: false
         type: boolean
       slack_contract_bridge:
-        description: Bridge the exact October 4 staging schema to the reviewed October 7 head after snapshot and worker retirement
+        description: Bridge the exact October 4 staging schema to the reviewed October 8 head after snapshot and worker retirement
         required: true
         default: false
         type: boolean
@@ -523,8 +523,8 @@ jobs:
           if [[ "${SLACK_CONTRACT_BRIDGE}" == "true" ]]; then
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
-            test "${TARGET_SCHEMA_HEAD}" = "20261007000000"
-            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261007000000"
+            test "${TARGET_SCHEMA_HEAD}" = "20261008010000"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261008010000"
             test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"
             test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
             test "${EXPECTED_SENDING_RELEASE_ENABLED}" != "1"
@@ -623,10 +623,10 @@ jobs:
                 expected_sha="${GITHUB_SHA}"
                 jq --exit-status --arg minimum "${target_minimum}" '
                   .status == "ready" and
-                  .schemaRevision == "20261007000000" and
-                  .minimumRuntimeSchemaRevision == "20261007000000" and
+                  .schemaRevision == "20261008010000" and
+                  .minimumRuntimeSchemaRevision == "20261008010000" and
                   .runtimeMinimumSchemaRevision == $minimum and
-                  .runtimeMaximumSchemaRevision == "20261007000000" and
+                  .runtimeMaximumSchemaRevision == "20261008010000" and
                   .sendingReleaseEnabled == false and
                   .slackClientApprovalEnabled == false
                 ' "${source_file}" > /dev/null

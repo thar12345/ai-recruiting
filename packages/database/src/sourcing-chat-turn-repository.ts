@@ -140,6 +140,9 @@ const requestRefusals: ReadonlySet<string> = new Set([
   "role_brain_not_approved",
   "role_locked",
   "role_not_found",
+  "thread_archived",
+  "thread_not_found",
+  "thread_required",
   "turn_in_flight",
 ]);
 
@@ -170,7 +173,7 @@ function mapRequest(
   const outboxEventId = readUuid(row.outboxEventId);
   const roleId = readUuid(row.roleId);
   const companyId = readUuid(row.companyId);
-  const strategyId = readNullableUuid(row.strategyId);
+  const strategyId = readUuid(row.strategyId);
   if (
     (row.outcome !== "created" && row.outcome !== "replayed") ||
     turnId === null ||
@@ -179,8 +182,9 @@ function mapRequest(
     outboxEventId === null ||
     roleId === null ||
     companyId === null ||
-    strategyId === undefined ||
+    strategyId === null ||
     roleId !== command.roleId.toLowerCase() ||
+    strategyId !== command.strategyId.toLowerCase() ||
     row.wasReplayed !== (row.outcome === "replayed")
   ) {
     throw new Error("Invalid sourcing chat turn request result.");
@@ -626,6 +630,7 @@ export function createSourcingChatTurnRepository(
           command.actorAuthUserId,
           command.roleId,
           command.correlationId,
+          command.strategyId,
         ].map(normalizeUuid);
         const questionTurnId =
           command.questionTurnId === undefined ||
@@ -660,7 +665,8 @@ export function createSourcingChatTurnRepository(
             ${command.idempotencyKey}::pg_catalog.text,
             ${identifiers[3]}::pg_catalog.uuid,
             ${questionTurnId}::pg_catalog.uuid,
-            ${answers === null ? null : JSON.stringify(answers)}::pg_catalog.jsonb
+            ${answers === null ? null : JSON.stringify(answers)}::pg_catalog.jsonb,
+            ${identifiers[4]}::pg_catalog.uuid
           )
         `;
         return mapRequest(rows, command);

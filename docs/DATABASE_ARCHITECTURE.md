@@ -1186,13 +1186,25 @@ baseline and that reset is dead history for these nine tables.
 
 #### `strategies`
 
-One row per Role: `id`, `role_id` (UQ), nullable `current_version_id`,
-nullable `latest_approved_version_id`, `lock_version`, `created_at`,
-`updated_at`. `current_version_id` and `latest_approved_version_id` are
+One row per sourcing chat thread (PRO-326; one row per Role before it): `id`,
+`role_id`, `thread_number` (the per-Role ordinal, UQ with `role_id`, assigned
+once and never reused), nullable `title` (1-80 trimmed characters, no control
+characters; null until the first message names the thread or a Member renames
+it, and read as "New chat"), nullable `created_by_member_id` (null for a
+thread the migration made from a Role's existing strategy), nullable
+`archived_at`/`archived_by_member_id` (set together), nullable
+`current_version_id`, nullable `latest_approved_version_id`, `lock_version`,
+`created_at`, `updated_at`. A Role owns up to ten open (unarchived) threads;
+the limit is the create and restore doors' policy under a Role row lock, not a
+constraint. `current_version_id` and `latest_approved_version_id` are
 deferrable FKs into `strategy_versions(id, strategy_id)`. Approval is this
 pointer, never a boolean: it stops matching `current_version_id` the moment a
 later edit lands, and the launch/run gate shuts by arithmetic with no
-separate write (F5).
+separate write (F5). A thread is created blank by
+`private.create_sourcing_chat_thread` (or by the PRO-326 migration), never by
+a completed turn. Candidacies, the Ready pool, review decisions, suppression
+and the Publish gate stay Role-wide: a person two threads find is one
+Candidacy, and the second thread's result row is a read-only `duplicate`.
 
 #### `strategy_versions`
 
@@ -1247,10 +1259,15 @@ nullable `company_brain_version_id`, `requested_batch_size` (100-500 for
 partially_completed | completed | failed | cancelled`), `returned_count`,
 `net_new_count`, `qualified_count`, `requested_by_member_id`, nullable
 `failure_code`/`failure_detail`, and F6's `credits_used_milli`, `job_run_id`
-(UQ), `correlation_id`. A unique partial index on `(role_id) WHERE source =
-'crust_search' AND status IN (queued, running, evaluating,
-partially_completed)` enforces one active search per Role, the row lock F5's
-approval and F6's run request take in the same order to serialize.
+(UQ), `correlation_id`. PRO-326 adds `strategy_id`, the run's thread, bound to
+its version by the composite FK `(strategy_version_id, strategy_id)` into
+`strategy_versions(id, strategy_id)` (which replaces the single-column version
+FK); run numbers stay Role-wide. A unique partial index on `(role_id) WHERE
+source = 'crust_search' AND status IN (queued, running, evaluating,
+partially_completed)` enforces one active search per Role across its threads;
+the run request locks the Role row (`for no key update`) before it reads the
+active run, so two threads' requests serialize there, and the refusal names the
+blocking run's thread.
 `evaluating` and `partially_completed` are both leftover `app.run_status`
 members from the deleted A4/A5 engine with no writer before this rebuild;
 `partially_completed` still has none, but F13's `complete_sourcing_run` is now
@@ -1418,11 +1435,14 @@ nullable `error_code`, `ai_run_id` (UQ), `job_run_id` (UQ),
 `credits_used_milli`, `tool_call_count`, `assumptions_json` (array, at most 8
 entries), nullable `progress_detail` (required, bounded and sanitized exactly
 when `progress_label = 'looking_up'`), nullable `preview_json` (at most 5
-samples), `web_sources_json` (array, at most 10 entries). A generated
-`active_role_id` column (`role_id` when `status IN (pending, processing)`,
-else null) backs a unique index enforcing one live turn per Role.
-`base_version_id is null or strategy_id is not null` -- a turn against an
-existing strategy always names its base.
+samples), `web_sources_json` (array, at most 10 entries). PRO-326 makes
+`strategy_id` required (a turn is requested on a thread, so the base and
+result version composite FKs always bind) and replaces the per-Role generated
+column with `active_strategy_id` (`strategy_id` when `status IN (pending,
+processing)`, else null), whose plain unique index enforces one live turn per
+thread -- a generated column rather than a partial index so the Prisma
+projection stays correct (PRO-92). Turns on different threads of one Role run
+concurrently.
 
 S4 (PRO-304) adds `questions_json` (a bundle of one to three questions the
 agent asked instead of guessing) and `answers_json` (this turn's own resolved
@@ -1510,7 +1530,18 @@ and made no backup-classification change of its own.
 `claim_sourcing_chat_turn`, `complete_sourcing_chat_turn`,
 `fail_sourcing_chat_turn`, `dead_letter_sourcing_chat_turn`,
 `record_sourcing_chat_turn_progress`, and `admit_sourcing_chat_lookup` (F3,
-F8) -- S4 (PRO-304) adds an 8-arg `request_sourcing_chat_turn` overload
+F8) -- PRO-326 adds `create_sourcing_chat_thread`, `rename_sourcing_chat_thread`,
+`archive_sourcing_chat_thread` and `restore_sourcing_chat_thread`, and gives
+`load_sourcing_workspace`, `request_sourcing_chat_turn`,
+`save_sourcing_strategy_edit`, `save_sourcing_checklist_tuning`,
+`set_sourcing_strategy_approval`, `request_sourcing_run`,
+`load_sourcing_run_results_filtered_page` and `load_role_sourcing_activation`
+a thread operand (`p_strategy_id`, last) as overloads, each previous signature
+staying as a wrapper that resolves the Role's only open thread and answers
+`thread_required` when there are none or several; `claim_sourcing_chat_turn`
+and `complete_sourcing_chat_turn` read and complete a turn on its own thread, and
+`load_unfinished_candidate_review_runs` names each run's thread. S4
+(PRO-304) adds an 8-arg `request_sourcing_chat_turn` overload
 (`p_question_turn_id`, `p_answers`) resolving an answer against the Role's
 exact newest question turn (refusing `question_turn_stale` or
 `answers_invalid`) and a 16-arg `complete_sourcing_chat_turn` overload
@@ -1790,7 +1821,7 @@ all six counts before deriving a total. The command retains its other gates,
 authorization, lock/version handling and local write effects. No provider
 request or new outbox intent is added.
 
-`set_sourcing_strategy_approval(actor_member_id, actor_auth_user_id, role_id, expected_lock_version, expected_current_version_id, approved, correlation_id)` approves or withdraws approval of a Role's exact current sourcing strategy version, mirroring `set_campaign_client_review`'s pointer design. Approving re-checks the approved-and-current Role Brain form and refuses a version with no filters as `strategy_empty`; withdrawing is the fail-safe direction, gated on neither, and is refused only while a search is active on the Role (`run_active`) — a policy this command owns rather than a constraint, so a future run request must take the same `app.strategies` row lock to serialize against it. Outcomes are `approved`, `withdrawn`, `conflict`, `role_locked`, `role_brain_not_approved`, `role_not_found`, `strategy_empty`, `run_active`, `invalid_request` and `actor_forbidden`; approving or withdrawing a version already in that state is a no-op that writes nothing. `load_sourcing_workspace` carries the approval pointer's version, timestamp and approver name whenever it is set, plus whether a search is currently active, so the Sourcing tab's control and Run's own reason come from the one read.
+`set_sourcing_strategy_approval(actor_member_id, actor_auth_user_id, role_id, expected_lock_version, expected_current_version_id, approved, correlation_id)` approves or withdraws approval of a Role's exact current sourcing strategy version, mirroring `set_campaign_client_review`'s pointer design. Approving re-checks the approved-and-current Role Brain form and refuses a version with no filters as `strategy_empty`; withdrawing is the fail-safe direction, gated on neither, and is refused only while a search is active on the Role (`run_active`) — a policy this command owns rather than a constraint, so a future run request must take the same `app.strategies` row lock to serialize against it. Outcomes are `approved`, `withdrawn`, `conflict`, `role_locked`, `role_brain_not_approved`, `role_not_found`, `strategy_empty`, `run_active`, `invalid_request` and `actor_forbidden`; approving or withdrawing a version already in that state is a no-op that writes nothing. PRO-326 makes the door thread-scoped (adding `thread_required`, `thread_not_found` and `thread_archived`), and `run_active` is then refused only while that thread's own search is open. `load_sourcing_workspace` carries the approval pointer's version, timestamp and approver name whenever it is set, plus whether a search is currently active, so the Sourcing tab's control and Run's own reason come from the one read.
 
 Define privileged functions with an empty `search_path`, fully qualify every referenced object, revoke `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`, and grant it only to the runtime role that needs the command. Do not give application code permission to bypass them for protected columns.
 

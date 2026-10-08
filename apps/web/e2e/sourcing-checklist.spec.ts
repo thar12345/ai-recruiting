@@ -983,11 +983,14 @@ test.describe("origin and safe-narrowing pool chips at phone width (S4, PRO-304)
     );
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
 
+    // Scoped to the page's main region: a streamed Suspense boundary can leave
+    // a hidden copy of its content in the document until it is swapped in.
+    const main = page.getByRole("main");
     await expect(
-      page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
+      main.getByText(sourcing.checklist.origin.chosen, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
+      main.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
     ).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(

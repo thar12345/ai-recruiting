@@ -67,6 +67,19 @@ const storedTurn = Object.freeze({
   webSources: Object.freeze([]),
 });
 
+const storedThread = Object.freeze({
+  approved: true,
+  archivedAt: null,
+  archivedByName: null,
+  createdAt: "2026-09-17T00:00:00.000Z",
+  hasActiveTurn: false,
+  id: strategyId,
+  lastActivityAt: "2026-09-18T00:12:00.000Z",
+  lockVersion: 1,
+  threadNumber: 1,
+  title: "Fintech SDRs",
+});
+
 const storedApproval = Object.freeze({
   approvedAt: "2026-09-18T00:10:00.000Z",
   approvedByName: "Sam Whitfield",
@@ -122,6 +135,8 @@ const loadedRow = Object.freeze({
   roleBrainApproved: true,
   runActive: false,
   strategyId,
+  threads: Object.freeze([storedThread]),
+  activeRun: null,
   turns: Object.freeze([storedTurn]),
 });
 
@@ -144,6 +159,7 @@ const command: SaveSourcingStrategyEditPortCommand = Object.freeze({
   idempotencyKey: "save-1",
   roleId,
   spec,
+  strategyId,
 });
 
 function repository(rows: unknown) {
@@ -162,7 +178,7 @@ function repository(rows: unknown) {
 describe("reading a stored strategy", () => {
   it("maps the current version and its pointers", async () => {
     const { port } = repository([loadedRow]);
-    const result = await port.loadSourcingWorkspace(actor, roleId);
+    const result = await port.loadSourcingWorkspace(actor, roleId, null);
     expect(result).toEqual({
       approval: {
         approvedAt: new Date("2026-09-18T00:10:00.000Z"),
@@ -224,6 +240,21 @@ describe("reading a stored strategy", () => {
       roleBrainApproved: true,
       runActive: false,
       strategyId,
+      threads: [
+        {
+          approved: true,
+          archivedAt: null,
+          archivedByName: null,
+          createdAt: new Date("2026-09-17T00:00:00.000Z"),
+          hasActiveTurn: false,
+          id: strategyId,
+          lastActivityAt: new Date("2026-09-18T00:12:00.000Z"),
+          lockVersion: 1n,
+          threadNumber: 1,
+          title: "Fintech SDRs",
+        },
+      ],
+      activeRun: null,
       turns: [
         {
           agentReply: "I added a title filter.",
@@ -262,10 +293,12 @@ describe("reading a stored strategy", () => {
         roleBrainApproved: true,
         runActive: false,
         strategyId: null,
+        threads: Object.freeze([]),
+        activeRun: null,
         turns: Object.freeze([]),
       }),
     ]);
-    const result = await port.loadSourcingWorkspace(actor, roleId);
+    const result = await port.loadSourcingWorkspace(actor, roleId, null);
     expect(result).toEqual({
       approval: null,
       currentVersion: null,
@@ -278,6 +311,8 @@ describe("reading a stored strategy", () => {
       roleBrainApproved: true,
       runActive: false,
       strategyId: null,
+      threads: [],
+      activeRun: null,
       turns: [],
     });
   });
@@ -296,16 +331,18 @@ describe("reading a stored strategy", () => {
         roleBrainApproved: null,
         runActive: null,
         strategyId: null,
+        threads: null,
+        activeRun: null,
         turns: null,
       }),
     ]);
-    const result = await port.loadSourcingWorkspace(actor, roleId);
+    const result = await port.loadSourcingWorkspace(actor, roleId, null);
     expect(result).toEqual({ outcome: "actor_forbidden" });
   });
 
   it("answers role_not_found without a query for a non-UUID Role id", async () => {
     const { execute, port } = repository([]);
-    const result = await port.loadSourcingWorkspace(actor, "not-a-uuid");
+    const result = await port.loadSourcingWorkspace(actor, "not-a-uuid", null);
     expect(result).toEqual({ outcome: "role_not_found" });
     expect(execute).not.toHaveBeenCalled();
   });
@@ -314,9 +351,9 @@ describe("reading a stored strategy", () => {
     const { port } = repository([
       Object.freeze({ ...loadedRow, roleBrainApproved: "not-a-boolean" }),
     ]);
-    await expect(port.loadSourcingWorkspace(actor, roleId)).rejects.toThrow(
-      safeDatabaseError,
-    );
+    await expect(
+      port.loadSourcingWorkspace(actor, roleId, null),
+    ).rejects.toThrow(safeDatabaseError);
   });
 });
 
@@ -364,6 +401,7 @@ const approvalCommand: SetSourcingStrategyApprovalPortCommand = Object.freeze({
   expectedCurrentVersionId: versionId,
   expectedLockVersion: 1n,
   roleId,
+  strategyId,
 });
 
 const approvedRow = Object.freeze({
@@ -441,5 +479,357 @@ describe("approving a strategy version", () => {
     await expect(
       port.setSourcingStrategyApproval(approvalCommand),
     ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("reading one thread", () => {
+  it("passes the named thread to the thread reader", async () => {
+    const { execute, port } = repository([loadedRow]);
+    await port.loadSourcingWorkspace(actor, roleId, strategyId);
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values).toEqual([memberId, authUserId, roleId, strategyId]);
+  });
+
+  it("passes no thread when the default is wanted", async () => {
+    const { execute, port } = repository([loadedRow]);
+    await port.loadSourcingWorkspace(actor, roleId, null);
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values).toEqual([memberId, authUserId, roleId, null]);
+  });
+
+  it("answers thread_not_found without a query for a non-UUID thread id", async () => {
+    const { execute, port } = repository([]);
+    expect(await port.loadSourcingWorkspace(actor, roleId, "nope")).toEqual({
+      outcome: "thread_not_found",
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("maps a thread_not_found refusal", async () => {
+    const { port } = repository([
+      Object.freeze({
+        ...loadedRow,
+        outcome: "thread_not_found",
+        threads: null,
+        activeRun: null,
+      }),
+    ]);
+    expect(await port.loadSourcingWorkspace(actor, roleId, strategyId)).toEqual(
+      {
+        outcome: "thread_not_found",
+      },
+    );
+  });
+
+  it("maps the Role's active search and the thread that owns it", async () => {
+    const { port } = repository([
+      Object.freeze({
+        ...loadedRow,
+        activeRun: Object.freeze({
+          runId: "44444444-4444-4444-8444-444444444444",
+          runNumber: 3,
+          status: "running",
+          strategyId,
+          threadNumber: 1,
+          threadTitle: null,
+        }),
+        runActive: true,
+      }),
+    ]);
+    const result = await port.loadSourcingWorkspace(actor, roleId, strategyId);
+    expect(result).toMatchObject({
+      activeRun: {
+        runId: "44444444-4444-4444-8444-444444444444",
+        runNumber: 3,
+        status: "running",
+        strategyId,
+        threadNumber: 1,
+        threadTitle: null,
+      },
+      runActive: true,
+    });
+  });
+
+  it("refuses a thread row carrying a key it does not know", async () => {
+    const { port } = repository([
+      Object.freeze({
+        ...loadedRow,
+        threads: Object.freeze([{ ...storedThread, surprise: true }]),
+      }),
+    ]);
+    await expect(
+      port.loadSourcingWorkspace(actor, roleId, strategyId),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses a title over eighty characters", async () => {
+    const { port } = repository([
+      Object.freeze({
+        ...loadedRow,
+        threads: Object.freeze([{ ...storedThread, title: "t".repeat(81) }]),
+      }),
+    ]);
+    await expect(
+      port.loadSourcingWorkspace(actor, roleId, strategyId),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("the thread operand on a command", () => {
+  it("sends the thread as the last operand of an edit", async () => {
+    const { execute, port } = repository([savedRow]);
+    await port.saveSourcingStrategyEdit(command);
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values[values.length - 1]).toBe(strategyId);
+  });
+
+  it("sends the thread as the last operand of an approval", async () => {
+    const { execute, port } = repository([approvedRow]);
+    await port.setSourcingStrategyApproval(approvalCommand);
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values[values.length - 1]).toBe(strategyId);
+  });
+
+  it("refuses an edit whose thread is not a UUID before the database", async () => {
+    const { execute, port } = repository([savedRow]);
+    await expect(
+      port.saveSourcingStrategyEdit({ ...command, strategyId: "nope" }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(["thread_archived", "thread_not_found", "thread_required"])(
+    "maps a %s edit refusal",
+    async (outcome) => {
+      const { port } = repository([
+        {
+          lockVersion: null,
+          outcome,
+          strategyId: null,
+          versionId: null,
+          versionNumber: null,
+        },
+      ]);
+      expect((await port.saveSourcingStrategyEdit(command)).outcome).toBe(
+        outcome,
+      );
+    },
+  );
+});
+
+describe("opening, renaming, archiving and restoring a thread", () => {
+  const threadCommand = Object.freeze({
+    ...actor,
+    correlationId,
+    roleId,
+    strategyId,
+  });
+
+  it("maps a created thread and checks it is fully named", async () => {
+    const { port } = repository([
+      {
+        lockVersion: 0n,
+        outcome: "created",
+        strategyId,
+        threadNumber: 2,
+        wasReplayed: false,
+      },
+    ]);
+    expect(
+      await port.createSourcingChatThread({
+        ...actor,
+        correlationId,
+        idempotencyKey: "thread-1",
+        roleId,
+      }),
+    ).toEqual({
+      lockVersion: 0n,
+      outcome: "created",
+      strategyId,
+      threadNumber: 2,
+    });
+  });
+
+  it("maps a thread_limit refusal that names no thread", async () => {
+    const { port } = repository([
+      {
+        lockVersion: null,
+        outcome: "thread_limit",
+        strategyId: null,
+        threadNumber: null,
+        wasReplayed: false,
+      },
+    ]);
+    const result = await port.createSourcingChatThread({
+      ...actor,
+      correlationId,
+      idempotencyKey: "thread-1",
+      roleId,
+    });
+    expect(result.outcome).toBe("thread_limit");
+    expect(result.strategyId).toBeNull();
+  });
+
+  it("refuses a created row that names no thread", async () => {
+    const { port } = repository([
+      {
+        lockVersion: null,
+        outcome: "created",
+        strategyId: null,
+        threadNumber: null,
+        wasReplayed: false,
+      },
+    ]);
+    await expect(
+      port.createSourcingChatThread({
+        ...actor,
+        correlationId,
+        idempotencyKey: "thread-1",
+        roleId,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses a replay flag that disagrees with the outcome", async () => {
+    const { port } = repository([
+      {
+        lockVersion: 0n,
+        outcome: "created",
+        strategyId,
+        threadNumber: 2,
+        wasReplayed: true,
+      },
+    ]);
+    await expect(
+      port.createSourcingChatThread({
+        ...actor,
+        correlationId,
+        idempotencyKey: "thread-1",
+        roleId,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses a blank idempotency key before the database", async () => {
+    const { execute, port } = repository([]);
+    await expect(
+      port.createSourcingChatThread({
+        ...actor,
+        correlationId,
+        idempotencyKey: " ",
+        roleId,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("renames on the caller's lock", async () => {
+    const { execute, port } = repository([
+      {
+        lockVersion: 4n,
+        outcome: "renamed",
+        strategyId,
+        title: "Fintech SDRs",
+      },
+    ]);
+    const result = await port.renameSourcingChatThread({
+      ...threadCommand,
+      expectedLockVersion: 3n,
+      title: "Fintech SDRs",
+    });
+    expect(result).toEqual({
+      lockVersion: 4n,
+      outcome: "renamed",
+      strategyId,
+      title: "Fintech SDRs",
+    });
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values).toContain(3n);
+    expect(values).toContain("Fintech SDRs");
+  });
+
+  it("maps a stale rename as a conflict carrying the winner", async () => {
+    const { port } = repository([
+      { lockVersion: 5n, outcome: "conflict", strategyId, title: "Other" },
+    ]);
+    const result = await port.renameSourcingChatThread({
+      ...threadCommand,
+      expectedLockVersion: 3n,
+      title: "Fintech SDRs",
+    });
+    expect(result).toMatchObject({
+      lockVersion: 5n,
+      outcome: "conflict",
+      title: "Other",
+    });
+  });
+
+  it("maps an archive and its refusals", async () => {
+    const archived = repository([
+      {
+        archivedAt: new Date("2026-10-08T00:00:00.000Z"),
+        lockVersion: 3n,
+        outcome: "archived",
+        strategyId,
+      },
+    ]);
+    expect(
+      await archived.port.archiveSourcingChatThread(threadCommand),
+    ).toEqual({
+      archivedAt: new Date("2026-10-08T00:00:00.000Z"),
+      lockVersion: 3n,
+      outcome: "archived",
+      strategyId,
+    });
+    for (const outcome of ["turn_in_flight", "run_active"]) {
+      const refused = repository([
+        { archivedAt: null, lockVersion: 2n, outcome, strategyId },
+      ]);
+      expect(
+        (await refused.port.archiveSourcingChatThread(threadCommand)).outcome,
+      ).toBe(outcome);
+    }
+  });
+
+  it("refuses an archive timestamp that is not a date", async () => {
+    const { port } = repository([
+      {
+        archivedAt: "yesterday",
+        lockVersion: 3n,
+        outcome: "archived",
+        strategyId,
+      },
+    ]);
+    await expect(port.archiveSourcingChatThread(threadCommand)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
+  it("maps a restore and the limit refusal", async () => {
+    const restored = repository([
+      { lockVersion: 4n, outcome: "restored", strategyId },
+    ]);
+    expect(
+      await restored.port.restoreSourcingChatThread(threadCommand),
+    ).toEqual({
+      lockVersion: 4n,
+      outcome: "restored",
+      strategyId,
+    });
+    const refused = repository([
+      { lockVersion: 2n, outcome: "thread_limit", strategyId },
+    ]);
+    expect(
+      (await refused.port.restoreSourcingChatThread(threadCommand)).outcome,
+    ).toBe("thread_limit");
+  });
+
+  it("wraps an unrecognised outcome as the caller's runtime error", async () => {
+    const { port } = repository([
+      { lockVersion: 4n, outcome: "elsewhere", strategyId },
+    ]);
+    await expect(port.restoreSourcingChatThread(threadCommand)).rejects.toThrow(
+      safeDatabaseError,
+    );
   });
 });

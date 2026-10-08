@@ -1,6 +1,8 @@
 "use client";
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import {
@@ -83,6 +85,7 @@ type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
  * alike. */
 type SourcingControlBlockedReason =
   | "archived"
+  | "thread_archived"
   | SourcingApprovalBlockedReason
   | SourcingRunBlockedReason
   | SourcingUndoBlockedReason;
@@ -94,6 +97,12 @@ function blockedReasonText(
   switch (reason) {
     case "archived":
       return t("approval.blocked.archived");
+    case "thread_archived":
+      return t("approval.blocked.threadArchived");
+    case "other_thread_run_active":
+      // The Run card names the chat with a link; where only a line of text
+      // fits, it says which kind of search blocks without naming it.
+      return t("run.blocked.otherThreadPlain");
     case "brain_not_approved":
       return t("approval.blocked.brainNotApproved");
     case "empty_strategy":
@@ -457,11 +466,79 @@ function ActivationFeedback({
   );
 }
 
+/**
+ * PRO-327. A Role activates from the chat being viewed, so this chat's own
+ * strategy must be approved. When it is not but another open chat's is, the
+ * card says so and links there rather than leaving the Member to look.
+ */
+function OtherApprovedThreadNote({
+  id,
+  roleId,
+  thread,
+}: Readonly<{
+  id: string;
+  roleId: string;
+  thread: NonNullable<SourcingWorkspaceView["otherApprovedThread"]>;
+}>) {
+  const t = useTranslations("Product.Role.sourcing");
+  return (
+    <p className="type-caption text-muted-foreground" id={id}>
+      {t.rich("activation.otherThreadApproved", {
+        chat: (chunks) => (
+          <Link
+            className="underline underline-offset-2"
+            href={`/roles/${roleId}/sourcing?thread=${thread.id}` as Route}
+          >
+            {chunks}
+          </Link>
+        ),
+        title: thread.title ?? t("threads.untitled"),
+      })}
+    </p>
+  );
+}
+
+/**
+ * PRO-327. The Role's one active search runs in a different chat: Run and
+ * Find N more here wait for it, and the line says whose it is and links there.
+ */
+function OtherThreadRunNote({
+  id,
+  roleId,
+  run,
+}: Readonly<{
+  id: string;
+  roleId: string;
+  run: NonNullable<SourcingWorkspaceView["activeRun"]>;
+}>) {
+  const t = useTranslations("Product.Role.sourcing");
+  return (
+    <p className="type-caption text-muted-foreground" id={id}>
+      {t.rich("run.blocked.otherThread", {
+        chat: (chunks) => (
+          <Link
+            className="underline underline-offset-2"
+            href={`/roles/${roleId}/sourcing?thread=${run.strategyId}` as Route}
+          >
+            {chunks}
+          </Link>
+        ),
+        title: run.threadTitle ?? t("threads.untitled"),
+      })}
+    </p>
+  );
+}
+
 function SourcingActivationControl({
   activation,
-}: Readonly<{ activation: SourcingActivationData }>) {
+  otherApprovedThread,
+}: Readonly<{
+  activation: SourcingActivationData;
+  otherApprovedThread: SourcingWorkspaceView["otherApprovedThread"];
+}>) {
   const t = useTranslations("Product.Role.sourcing");
   const reasonId = useId();
+  const otherThreadId = useId();
   const feedbackId = useId();
   const timeZoneId = useId();
   const timeZoneDescriptionId = useId();
@@ -548,6 +625,16 @@ function SourcingActivationControl({
             <p className="type-caption text-muted-foreground" id={reasonId}>
               {reason}
             </p>
+            {view !== null &&
+            view.roleStatus === "draft" &&
+            view.readiness !== "ready" &&
+            otherApprovedThread !== null ? (
+              <OtherApprovedThreadNote
+                id={otherThreadId}
+                roleId={view.roleId}
+                thread={otherApprovedThread}
+              />
+            ) : null}
             {view?.roleStatus === "active" && view.timeZone ? (
               <p className="type-caption text-muted-foreground">
                 {t("activation.timeZone", { timeZone: view.timeZone })}
@@ -591,12 +678,18 @@ function SourcingActivationControl({
  */
 function runReadyLineText(
   t: Translate,
-  archived: boolean,
+  readOnlyReason: "archived" | "thread_archived" | null,
   runBlockedReason: SourcingRunBlockedReason | null,
 ): string {
-  const reason: SourcingControlBlockedReason | null = archived
-    ? "archived"
-    : runBlockedReason;
+  // Another chat's search is named by its own line below, with a link.
+  if (
+    readOnlyReason === null &&
+    runBlockedReason === "other_thread_run_active"
+  ) {
+    return " ";
+  }
+  const reason: SourcingControlBlockedReason | null =
+    readOnlyReason ?? runBlockedReason;
   return reason === null ? " " : blockedReasonText(t, reason);
 }
 
@@ -682,7 +775,7 @@ function runEstimateText(
  */
 export function SourcingControls({
   activation,
-  archived,
+  archived: roleArchived,
   view,
 }: Readonly<{
   activation: SourcingActivationData;
@@ -692,6 +785,17 @@ export function SourcingControls({
   const t = useTranslations("Product.Role.sourcing");
   const format = useFormatter();
   const router = useRouter();
+  // PRO-327: an archived chat is as read-only as an archived Role, with its
+  // own reason.
+  const readOnlyReason = roleArchived
+    ? ("archived" as const)
+    : view.threadArchived
+      ? ("thread_archived" as const)
+      : null;
+  const archived = readOnlyReason !== null;
+  const otherThreadRun =
+    view.runBlockedReason === "other_thread_run_active" ? view.activeRun : null;
+  const otherThreadRunId = useId();
   const feedbackId = useId();
   const approveReasonId = useId();
   const undoReasonId = useId();
@@ -789,7 +893,7 @@ export function SourcingControls({
   // blocked only while a search runs, per `set_sourcing_strategy_approval`'s
   // own guard order -- neither is gated on the other's operand.
   const actionBlockedReason: SourcingControlBlockedReason | null = archived
-    ? "archived"
+    ? readOnlyReason
     : isApproved
       ? view.undoBlockedReason
       : view.approveBlockedReason;
@@ -816,7 +920,7 @@ export function SourcingControls({
     // `unavailable` (no strategy yet) and `not_approved` both offer the same
     // Approve control, disabled for the same reasons an edit is: the Brain,
     // or a spec with nothing to approve.
-    const blocked = archived ? "archived" : view.approveBlockedReason;
+    const blocked = archived ? readOnlyReason : view.approveBlockedReason;
     return blocked === null
       ? t("approval.status.notApproved")
       : blockedReasonText(t, blocked);
@@ -840,6 +944,7 @@ export function SourcingControls({
         aria-describedby={feedbackId}
       >
         <input name="roleId" type="hidden" value={view.roleId} />
+        <input name="threadId" type="hidden" value={view.threadId ?? ""} />
         <input
           name="versionId"
           type="hidden"
@@ -891,10 +996,14 @@ export function SourcingControls({
 
       <Separator />
 
-      <SourcingActivationControl activation={activation} />
+      <SourcingActivationControl
+        activation={activation}
+        otherApprovedThread={view.otherApprovedThread}
+      />
 
       <form action={runFormAction} aria-busy={isRunPending}>
         <input name="roleId" type="hidden" value={view.roleId} />
+        <input name="threadId" type="hidden" value={view.threadId ?? ""} />
         {view.isChecklist ? (
           <input
             name="requestedMatchCount"
@@ -912,9 +1021,16 @@ export function SourcingControls({
               {!roleActive
                 ? t("run.roleInactive")
                 : view.latestRun === null
-                  ? runReadyLineText(t, archived, view.runBlockedReason)
+                  ? runReadyLineText(t, readOnlyReason, view.runBlockedReason)
                   : runStatusText(t, view.latestRun)}
             </p>
+            {otherThreadRun === null ? null : (
+              <OtherThreadRunNote
+                id={otherThreadRunId}
+                roleId={view.roleId}
+                run={otherThreadRun}
+              />
+            )}
             {view.isChecklist && view.latestEstimate !== null ? (
               <p className="type-caption text-muted-foreground">
                 {runEstimateText(t, view.latestEstimate, runProjection)}
@@ -987,7 +1103,9 @@ export function SourcingControls({
               </>
             )}
             <Button
-              aria-describedby={runReasonId}
+              aria-describedby={
+                otherThreadRun === null ? runReasonId : otherThreadRunId
+              }
               disabled={
                 isRunPending ||
                 view.runActive ||
@@ -1031,6 +1149,7 @@ export function SourcingControls({
           <Separator />
           <form action={findMoreFormAction} aria-busy={isFindMorePending}>
             <input name="roleId" type="hidden" value={view.roleId} />
+            <input name="threadId" type="hidden" value={view.threadId ?? ""} />
             <input
               name="requestedMatchCount"
               type="hidden"
@@ -1044,6 +1163,13 @@ export function SourcingControls({
                     ? " "
                     : findMoreUnavailableText(t, findMore.reason)}
                 </p>
+                {otherThreadRun === null ? null : (
+                  <OtherThreadRunNote
+                    id={`${otherThreadRunId}-find-more`}
+                    roleId={view.roleId}
+                    run={otherThreadRun}
+                  />
+                )}
               </div>
               {canFindMore ? (
                 <div className="flex items-center gap-2">
@@ -1138,6 +1264,11 @@ export function SourcingControls({
             >
               <input name="roleId" type="hidden" value={view.roleId} />
               <input
+                name="threadId"
+                type="hidden"
+                value={view.threadId ?? ""}
+              />
+              <input
                 name="requestedMatchCount"
                 type="hidden"
                 value={findMoreMatchCount}
@@ -1198,6 +1329,11 @@ export function SourcingControls({
               className="contents"
             >
               <input name="roleId" type="hidden" value={view.roleId} />
+              <input
+                name="threadId"
+                type="hidden"
+                value={view.threadId ?? ""}
+              />
               {view.isChecklist ? (
                 <input
                   name="requestedMatchCount"

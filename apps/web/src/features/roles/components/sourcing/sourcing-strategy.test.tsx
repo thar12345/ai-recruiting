@@ -1,3 +1,4 @@
+import { soleThreadView } from "@/test/sourcing-thread-view";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -25,6 +26,7 @@ const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
 
 const view: SourcingWorkspaceView = Object.freeze({
+  ...soleThreadView,
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,
@@ -99,6 +101,7 @@ describe("SourcingStrategy", () => {
       "current_title|include|Founding Account Executive",
     );
     expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("threadId")).toBe(soleThreadView.threadId);
     expect(formData.get("currentVersionId")).toBe(versionId);
     expect(formData.get("lockVersion")).toBe("1");
     expect(typeof formData.get("idempotencyKey")).toBe("string");
@@ -186,7 +189,7 @@ describe("SourcingStrategy", () => {
       />,
     );
     expect(
-      screen.getByText("This Role has no sourcing strategy yet."),
+      screen.getByText("This chat has no sourcing strategy yet."),
     ).toBeInTheDocument();
   });
 });

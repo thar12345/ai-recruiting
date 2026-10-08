@@ -21,6 +21,7 @@ import type {
   SourcingRunFailFunctionCode,
   SourcingRunFailureCode,
   SourcingRunPort,
+  SourcingRunResultAlsoIn,
   SourcingRunResultRow,
   SourcingRunResultsPageCommand,
   SourcingRunScanPort,
@@ -126,6 +127,7 @@ function readJsonTimestamp(value: unknown): Date | null {
 }
 
 const requestKeys = [
+  "blockingStrategyId",
   "companyId",
   "jobId",
   "outboxEventId",
@@ -146,7 +148,9 @@ const requestRefusals: ReadonlySet<string> = new Set([
   "role_brain_not_approved",
   "role_locked",
   "role_not_found",
-  "run_active",
+  "thread_archived",
+  "thread_not_found",
+  "thread_required",
 ]);
 
 const sourcingRunPoolAsOfDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
@@ -164,11 +168,23 @@ function mapRequest(value: unknown): RequestSourcingRunPortResult {
   if (row.outcome === "idempotency_conflict") {
     return Object.freeze({ outcome: "conflict" as const });
   }
+  // The Role runs one search at a time across threads; the refusal names the
+  // thread that owns the open one.
+  if (row.outcome === "run_active") {
+    const blockingStrategyId = readNullableUuid(row.blockingStrategyId);
+    if (blockingStrategyId === undefined) {
+      throw new Error("Invalid sourcing run request result.");
+    }
+    return Object.freeze({
+      blockingStrategyId,
+      outcome: "run_active" as const,
+    });
+  }
   if (typeof row.outcome === "string" && requestRefusals.has(row.outcome)) {
     return Object.freeze({
       outcome: row.outcome as Exclude<
         RequestSourcingRunPortResult["outcome"],
-        "created" | "replayed"
+        "created" | "replayed" | "run_active"
       >,
     });
   }
@@ -488,6 +504,7 @@ function validCompanyToken(value: string): boolean {
 }
 
 const resultRowKeys = [
+  "alsoIn",
   "resultId",
   "candidacyId",
   "currentCompanyName",
@@ -584,6 +601,75 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   return upgradeChecklistEvidenceToV5(value, {
     addJudgement: (value.schemaVersion as number) < 3,
     addV2Detail: value.schemaVersion === 1,
+  });
+}
+
+const alsoInKeys = [
+  "decision",
+  "runId",
+  "runNumber",
+  "strategyId",
+  "threadNumber",
+  "threadTitle",
+] as const;
+const alsoInDecisions: ReadonlySet<string> = new Set([
+  "approved",
+  "pending",
+  "rejected",
+  "skipped",
+]);
+
+/**
+ * PRO-327. The overlap facet is all-or-nothing about its origin: either the
+ * thread and run that opened the Candidacy are all named, with a decision, or
+ * none of the six is.
+ */
+function readAlsoIn(value: unknown): SourcingRunResultAlsoIn | null {
+  if (value === null) return null;
+  if (!hasKeys(value, alsoInKeys)) throw new Error("Invalid also-in facet.");
+  if (value.runId === null) {
+    if (
+      value.decision !== null ||
+      value.runNumber !== null ||
+      value.strategyId !== null ||
+      value.threadNumber !== null ||
+      value.threadTitle !== null
+    ) {
+      throw new Error("Invalid also-in facet.");
+    }
+    return Object.freeze({
+      decision: null,
+      runId: null,
+      runNumber: null,
+      strategyId: null,
+      threadNumber: null,
+      threadTitle: null,
+    });
+  }
+  const runId = readUuid(value.runId);
+  const strategyId = readUuid(value.strategyId);
+  if (
+    runId === null ||
+    strategyId === null ||
+    typeof value.decision !== "string" ||
+    !alsoInDecisions.has(value.decision) ||
+    !Number.isSafeInteger(value.runNumber) ||
+    (value.runNumber as number) < 1 ||
+    !Number.isSafeInteger(value.threadNumber) ||
+    (value.threadNumber as number) < 1 ||
+    (value.threadTitle !== null && typeof value.threadTitle !== "string")
+  ) {
+    throw new Error("Invalid also-in facet.");
+  }
+  return Object.freeze({
+    decision: value.decision as NonNullable<
+      SourcingRunResultAlsoIn["decision"]
+    >,
+    runId,
+    runNumber: value.runNumber as number,
+    strategyId,
+    threadNumber: value.threadNumber as number,
+    threadTitle: value.threadTitle as string | null,
   });
 }
 
@@ -694,7 +780,13 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   ) {
     throw new Error("Invalid sourcing checklist band.");
   }
+  // PRO-327: only a duplicate row can point at an existing Candidacy.
+  const alsoIn = readAlsoIn(value.alsoIn);
+  if (alsoIn !== null && value.eligibility !== "duplicate") {
+    throw new Error("Invalid also-in facet.");
+  }
   return Object.freeze({
+    alsoIn,
     resultId,
     candidacyId,
     currentCompanyName: value.currentCompanyName as string | null,
@@ -774,6 +866,8 @@ function mapResultsPage(
     envelope.outcome === "actor_forbidden" ||
     envelope.outcome === "role_not_found" ||
     envelope.outcome === "run_not_found" ||
+    envelope.outcome === "thread_not_found" ||
+    envelope.outcome === "thread_required" ||
     envelope.outcome === "no_completed_run"
   ) {
     if (
@@ -1424,6 +1518,7 @@ export function createSourcingRunRepository(
           command.roleId,
           command.versionId,
           command.correlationId,
+          command.strategyId,
         ].map(normalizeUuid);
         const parentRunId =
           command.parentRunId === null || command.parentRunId === undefined
@@ -1446,7 +1541,8 @@ export function createSourcingRunRepository(
           select outcome, run_id as "runId", job_id as "jobId",
             run_number as "runNumber", role_id as "roleId",
             company_id as "companyId", was_replayed as "wasReplayed",
-            outbox_event_id as "outboxEventId"
+            outbox_event_id as "outboxEventId",
+            blocking_strategy_id as "blockingStrategyId"
           from private.request_sourcing_run(
             ${identifiers[0]}::pg_catalog.uuid,
             ${identifiers[1]}::pg_catalog.uuid,
@@ -1465,7 +1561,8 @@ export function createSourcingRunRepository(
             ${requestedMatchCount}::pg_catalog.int4,
             ${creditCapMilli}::pg_catalog.int8,
             ${parentRunId}::pg_catalog.uuid,
-            ${command.poolAsOfDateUtc}::pg_catalog.date
+            ${command.poolAsOfDateUtc}::pg_catalog.date,
+            ${identifiers[5]}::pg_catalog.uuid
           )
         `;
         return mapRequest(rows);
@@ -1654,6 +1751,7 @@ export function createSourcingRunRepository(
           command.actorMemberId,
           command.actorAuthUserId,
           command.roleId,
+          command.strategyId,
           ...(typeof command.runId === "string" ? [command.runId] : []),
         ].map(normalizeUuid);
         if (
@@ -1680,15 +1778,16 @@ export function createSourcingRunRepository(
             ${identifiers[0]}::pg_catalog.uuid,
             ${identifiers[1]}::pg_catalog.uuid,
             ${identifiers[2]}::pg_catalog.uuid,
-            ${identifiers[3] ?? null}::pg_catalog.uuid,
+            ${identifiers[4] ?? null}::pg_catalog.uuid,
             ${command.page}::pg_catalog.int4,
             ${command.pageSize}::pg_catalog.int4,
             ${command.company}::pg_catalog.text,
             ${command.tier}::pg_catalog.text,
             ${command.score}::pg_catalog.text,
-            ${command.band ?? "all"}::pg_catalog.text
+            ${command.band ?? "all"}::pg_catalog.text,
+            ${identifiers[3]}::pg_catalog.uuid
           )`;
-        return mapResultsPage(rows, command.pageSize, identifiers[3] ?? null);
+        return mapResultsPage(rows, command.pageSize, identifiers[4] ?? null);
       } catch {
         throw createError();
       }

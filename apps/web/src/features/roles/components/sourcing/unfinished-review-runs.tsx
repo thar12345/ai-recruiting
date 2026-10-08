@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { Route } from "next";
 import { useTranslations } from "next-intl";
 import { CircleAlertIcon } from "lucide-react";
 import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
@@ -12,8 +13,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 export function UnfinishedReviewRuns({
   data,
   roleId,
-}: Readonly<{ data: CandidateReviewRunsData; roleId: string }>) {
+  threadParam = null,
+}: Readonly<{
+  data: CandidateReviewRunsData;
+  roleId: string;
+  /** PRO-327. The chat the page is showing, kept when the Member pages the
+   * Role-wide list so paging does not move them to another chat. */
+  threadParam?: string | null;
+}>) {
   const t = useTranslations("Product.Role.sourcing.reviewRuns");
+  const untitledChat = useTranslations("Product.Role.sourcing")(
+    "threads.untitled",
+  );
   if (data.status === "unavailable") {
     return (
       <Alert variant="destructive">
@@ -26,6 +37,11 @@ export function UnfinishedReviewRuns({
   if (data.result.outcome !== "loaded") return null;
   if (data.result.runs.length === 0) return null;
   const last = data.result.runs.at(-1)!;
+  const olderRunsParams = new URLSearchParams();
+  if (threadParam !== null) olderRunsParams.set("thread", threadParam);
+  olderRunsParams.set("reviewRunsBefore", String(last.runNumber));
+  const olderRunsHref =
+    `/roles/${roleId}/sourcing?${olderRunsParams.toString()}` as Route;
   return (
     <Card className="min-w-0">
       <CardHeader>
@@ -43,6 +59,11 @@ export function UnfinishedReviewRuns({
               <div>
                 <p className="font-medium">
                   {t("run", { run: run.runNumber })}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {t("thread", {
+                    title: run.threadTitle ?? untitledChat,
+                  })}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {t("counts", {
@@ -67,7 +88,7 @@ export function UnfinishedReviewRuns({
                 </Link>
                 <Link
                   className={buttonVariants({ size: "sm", variant: "outline" })}
-                  href={`/roles/${roleId}/sourcing?run=${run.runId}`}
+                  href={`/roles/${roleId}/sourcing?thread=${run.strategyId}&run=${run.runId}`}
                 >
                   {t("results")}
                 </Link>
@@ -78,7 +99,7 @@ export function UnfinishedReviewRuns({
         {data.result.hasMore ? (
           <Link
             className={buttonVariants({ size: "sm", variant: "ghost" })}
-            href={`/roles/${roleId}/sourcing?reviewRunsBefore=${last.runNumber}`}
+            href={olderRunsHref}
           >
             {t("more")}
           </Link>

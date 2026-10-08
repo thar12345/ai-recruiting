@@ -213,12 +213,14 @@ function actionFeedback(
  * time from a single Member's browser.
  */
 export function SourcingStrategy({
-  archived,
+  archived: roleArchived,
   view,
 }: {
   archived: boolean;
   view: SourcingWorkspaceView;
 }) {
+  // PRO-327: an archived chat is as read-only as an archived Role.
+  const archived = roleArchived || view.threadArchived;
   const t = useTranslations("Product.Role.sourcing");
   // The key is minted per submission rather than rendered into the form: a
   // key shared between chips would let a lost response for one removal replay
@@ -283,6 +285,11 @@ export function SourcingStrategy({
               <input type="hidden" name="roleId" value={view.roleId} />
               <input
                 type="hidden"
+                name="threadId"
+                value={view.threadId ?? ""}
+              />
+              <input
+                type="hidden"
                 name="currentVersionId"
                 value={view.currentVersionId ?? ""}
               />
@@ -320,9 +327,11 @@ export function SourcingStrategy({
           )}
           {view.hasStrategy && !canRemove ? (
             <p className="pt-4 type-caption text-muted-foreground">
-              {archived
+              {roleArchived
                 ? t("strategy.notEditableArchived")
-                : t("strategy.notEditableBrainNotApproved")}
+                : view.threadArchived
+                  ? t("strategy.notEditableThreadArchived")
+                  : t("strategy.notEditableBrainNotApproved")}
             </p>
           ) : null}
           <div className="flex flex-wrap items-center gap-4 pt-6 type-caption text-muted-foreground">

@@ -1192,6 +1192,29 @@ changes. The evaluation fixture then needs re-recording. The change that lets a 
 an unfinished web search is code, not this prompt: reverting that commit brings back the
 terminal `sourcing_chat_output_invalid` failure and is not part of a prompt rollback.
 
+### Sourcing chat threads (PRO-326)
+
+Migration `20261008000000` lets a Role own several sourcing chat threads and moves the schema
+head and every runtime floor, so it needs the same maintenance cutover the current head does:
+retire old workers before the migration, because the turns table's one-active-turn index and its
+generated column change under them. The migration asserts its own backfill (no turn or run left
+without a thread, every run's thread equal to its version's) and aborts the whole transaction on
+a mismatch; repair by a forward migration, never by editing it.
+
+To roll back, ship a code revert plus a forward migration. That migration can restore
+`strategies_role_id_key` only while no Role has more than one `strategies` row, archived ones
+included. Until the tab can open a second thread (PRO-327) every Role has at most one, so a
+rollback of this change alone is data-safe. After PRO-327 has shipped and a Role holds two
+threads there is no merge of two threads into one: that needs an owner-approved manual repair
+before the unique constraint can return. The floor rolls back only with that forward migration.
+
+Migration `20261008010000` (PRO-327) only replaces the results reader and adds an index, and moves
+the head and floors so a web build that rejects the new row key cannot overlap it. To roll back the
+tab, revert the web code and ship a forward migration that replaces the reader without `alsoIn`
+(and may drop `sourcing_run_results_candidacy_idx`); chats created meanwhile remain in the
+database. A web build from before the tabs, against a Role that has two open chats, answers
+`thread_required` and shows the unavailable card until it is redeployed.
+
 ### Live attribute check
 
 `apps/web/e2e/sourcing-attributes.live.spec.ts` drives the real chat and scan

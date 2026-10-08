@@ -1268,8 +1268,13 @@ agent (PRO-254): sending a message writes a durable turn through
 `packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts` -- selected
 only when the shared `OPENAI_API_KEY` is configured, otherwise the turn settles
 `configuration_unavailable` and nothing is spent -- appending an immutable
-`prompt_generated` version, creating the strategy root on a Role's first turn,
-or leaving the spec unchanged, and naming one of six failure states otherwise.
+`prompt_generated` version to the chat's thread, or leaving the spec unchanged,
+and naming one of six failure states otherwise. A Role may own several chat
+threads, each its own strategy with its own turns, versions, approvals and runs
+(PRO-326, up to ten open; PRO-327 shows them as tabs on the Sourcing tab, with
+New chat, rename, close-as-archive and restore, and an "Also in" status on a
+person another chat already found), and still runs one search at a time across
+them.
 A first turn's genuinely ambiguous request may return a null spec and one
 clarifying question instead of guessing. The claim reloads the exact Role and
 Company Brain sources (recorded on the AI run through `app.ai_run_sources`) and

@@ -427,7 +427,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `generate-role-brain-v1`                          | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                  |
 | `generate-role-brain-diff-v1`                     | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                  |
 | `draft-campaign-copy-v1` (live)                   | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
-| `respond-sourcing-chat-v1` (live)                 | sourcing chat turn event                            | interactive | 2       | 4 total; 1 per Role                  |
+| `respond-sourcing-chat-v1` (live)                 | sourcing chat turn event                            | interactive | 2       | 4 total; 1 per job (PRO-326)         |
 | `execute-sourcing-run-v1` (live)                  | sourcing run event                                  | bulk        | 0       | 2 total; 1 per Role                  |
 | `execute-sourcing-scan-v1` (live, S2, PRO-301)    | checklist scan event                                | bulk        | 3       | 2 total; 1 per Role                  |
 | `evaluate-sourcing-run-v1` (live)                 | sourcing run evaluation event                       | bulk        | 3       | 2 total; 1 per Role                  |

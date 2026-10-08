@@ -24,6 +24,7 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/candidate-review.spec.ts 'opens a completed run as pinned saved profiles across the whole run' 'Candidate review'
     run_selected playwright.config.ts e2e/company-suppression.spec.ts 'adds a person from the modal and keeps the list searchable' 'Suppression'
     run_selected playwright.config.ts e2e/sourcing-approval.spec.ts 'approves the current version and survives reload, and Run becomes available' 'Sourcing approval'
+    run_selected playwright.config.ts e2e/sourcing-threads.spec.ts 'opens a second chat, keeps the two apart, then closes and restores it' 'Sourcing chats'
     run_selected playwright.config.ts e2e/outreach-publish.spec.ts 'publishes the chosen candidate, shows the stored batch and survives a reload' 'Publish eligibility'
     ;;
   gates)

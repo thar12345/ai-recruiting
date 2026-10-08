@@ -16,6 +16,40 @@ import {
 const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
 const strategyId = "33333333-3333-4333-8333-333333333333";
+const otherStrategyId = "44444444-4444-4444-8444-444444444444";
+
+function threadSnapshot(
+  id: string,
+  threadNumber: number,
+  overrides: Partial<SourcingWorkspaceSnapshot["threads"][number]> = {},
+): SourcingWorkspaceSnapshot["threads"][number] {
+  return Object.freeze({
+    approved: false,
+    archivedAt: null,
+    archivedByName: null,
+    createdAt: new Date("2026-10-01T00:00:00.000Z"),
+    hasActiveTurn: false,
+    id,
+    lastActivityAt: new Date("2026-10-02T00:00:00.000Z"),
+    lockVersion: BigInt(threadNumber),
+    threadNumber,
+    title: null,
+    ...overrides,
+  });
+}
+
+function activeRunIn(
+  owner: string,
+): NonNullable<SourcingWorkspaceSnapshot["activeRun"]> {
+  return Object.freeze({
+    runId: "55555555-5555-4555-8555-555555555555",
+    runNumber: 4,
+    status: "running" as const,
+    strategyId: owner,
+    threadNumber: owner === strategyId ? 1 : 2,
+    threadTitle: owner === strategyId ? "Fintech SDRs" : "NYC sellers",
+  });
+}
 
 const spec = sourcingSearchSpecSchema.parse({
   filters: [
@@ -59,6 +93,7 @@ function snapshot(
   overrides: Partial<SourcingWorkspaceSnapshot> = {},
 ): SourcingWorkspaceSnapshot {
   return Object.freeze({
+    activeRun: null,
     approval: null,
     currentVersion: Object.freeze({
       changeReason: null,
@@ -80,6 +115,7 @@ function snapshot(
     roleBrainApproved: true,
     runActive: false,
     strategyId,
+    threads: [] as const,
     turns: [] as const,
     ...overrides,
   });
@@ -300,10 +336,30 @@ describe("toSourcingWorkspaceView approval", () => {
     expect(view.approveBlockedReason).toBeNull();
   });
 
-  it("blocks undo while a search is active", () => {
-    const view = toSourcingWorkspaceView(snapshot({ runActive: true }), roleId);
+  it("blocks undo while this chat's own search is active", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ activeRun: activeRunIn(strategyId), runActive: true }),
+      roleId,
+    );
     expect(view.undoBlockedReason).toBe("run_active");
+    expect(view.runBlockedReason).toBe("run_active");
     expect(view.runActive).toBe(true);
+    expect(view.activeRun?.ownedByViewedThread).toBe(true);
+  });
+
+  it("lets undo through while another chat's search is active, but not Run", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({ activeRun: activeRunIn(otherStrategyId), runActive: true }),
+      roleId,
+    );
+    expect(view.undoBlockedReason).toBeNull();
+    expect(view.runBlockedReason).toBe("other_thread_run_active");
+    expect(view.runActive).toBe(true);
+    expect(view.activeRun).toMatchObject({
+      ownedByViewedThread: false,
+      strategyId: otherStrategyId,
+      threadTitle: "NYC sellers",
+    });
   });
 
   it("allows undo when no search is active", () => {
@@ -810,5 +866,131 @@ describe("checklist views (S1, PRO-300)", () => {
     const view = toSourcingWorkspaceView(snapshot(), roleId);
     expect(view.isChecklist).toBe(false);
     expect(view.checklistRequirements).toEqual([]);
+  });
+});
+
+describe("toSourcingWorkspaceView chats", () => {
+  it("lists every chat with its lock and says which one is viewed", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        threads: [
+          threadSnapshot(strategyId, 1, { title: "Fintech SDRs" }),
+          threadSnapshot(otherStrategyId, 2),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.threadId).toBe(strategyId);
+    expect(view.threadTitle).toBe("Fintech SDRs");
+    expect(view.threadNumber).toBe(1);
+    expect(view.threadLockVersion).toBe("1");
+    expect(view.threadArchived).toBe(false);
+    expect(view.threads.map((thread) => thread.id)).toEqual([
+      strategyId,
+      otherStrategyId,
+    ]);
+    expect(view.threads[1]?.title).toBeNull();
+    expect(view.threadNotFound).toBe(false);
+  });
+
+  it("reads an archived chat as read-only and keeps it out of the open count", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        threads: [
+          threadSnapshot(strategyId, 1, {
+            archivedAt: new Date("2026-10-05T00:00:00.000Z"),
+            archivedByName: "Sam Whitfield",
+            title: "Fintech SDRs",
+          }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.threadArchived).toBe(true);
+    expect(view.threads[0]?.archivedAt).toBe("2026-10-05T00:00:00.000Z");
+    expect(view.threadsBlockedReason).toBeNull();
+  });
+
+  it("blocks another chat at ten open chats and not before", () => {
+    const open = (count: number) =>
+      toSourcingWorkspaceView(
+        snapshot({
+          threads: Array.from({ length: count }, (_, index) =>
+            threadSnapshot(
+              index === 0
+                ? strategyId
+                : `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+              index + 1,
+            ),
+          ),
+        }),
+        roleId,
+      );
+    expect(open(9).threadsBlockedReason).toBeNull();
+    expect(open(10).threadsBlockedReason).toBe("limit_reached");
+    expect(open(10).threadLimit).toBe(10);
+  });
+
+  it("offers an approved sibling when the viewed chat is not approved", () => {
+    const threads = [
+      threadSnapshot(strategyId, 1),
+      threadSnapshot(otherStrategyId, 2, {
+        approved: true,
+        title: "NYC sellers",
+      }),
+    ];
+    const notApproved = toSourcingWorkspaceView(snapshot({ threads }), roleId);
+    expect(notApproved.otherApprovedThread).toEqual({
+      id: otherStrategyId,
+      threadNumber: 2,
+      title: "NYC sellers",
+    });
+    const approved = toSourcingWorkspaceView(
+      Object.freeze({
+        ...approvedSnapshot(),
+        threads,
+      }),
+      roleId,
+    );
+    expect(approved.otherApprovedThread).toBeNull();
+  });
+
+  it("never offers an archived sibling's approval", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        threads: [
+          threadSnapshot(strategyId, 1),
+          threadSnapshot(otherStrategyId, 2, {
+            approved: true,
+            archivedAt: new Date("2026-10-05T00:00:00.000Z"),
+          }),
+        ],
+      }),
+      roleId,
+    );
+    expect(view.otherApprovedThread).toBeNull();
+  });
+
+  it("carries a stale ?thread= notice", () => {
+    const view = toSourcingWorkspaceView(snapshot(), roleId, {
+      threadNotFound: true,
+    });
+    expect(view.threadNotFound).toBe(true);
+  });
+
+  it("has no chat at all for a Role that has never been chatted with", () => {
+    const view = toSourcingWorkspaceView(
+      snapshot({
+        currentVersion: null,
+        currentVersionId: null,
+        lockVersion: null,
+        strategyId: null,
+        threads: [],
+      }),
+      roleId,
+    );
+    expect(view.threadId).toBeNull();
+    expect(view.threadLockVersion).toBeNull();
+    expect(view.threads).toEqual([]);
   });
 });

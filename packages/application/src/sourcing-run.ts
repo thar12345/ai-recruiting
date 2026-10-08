@@ -70,6 +70,8 @@ export type RequestSourcingRunCommand = SourcingRunActor &
      * recompiles from the pinned spec at claim time and is the authority. */
     providerQuery: unknown;
     roleId: string;
+    /** PRO-326. The thread whose current approved version is searched. */
+    strategyId: string;
     versionId: string;
     versionLockVersion: bigint | null;
     /** S2 (PRO-301): set together, only for a checklist version -- the door
@@ -109,7 +111,9 @@ export type RequestSourcingRunPortResult =
         | "role_brain_not_approved"
         | "role_locked"
         | "role_not_found"
-        | "run_active"
+        | "thread_archived"
+        | "thread_not_found"
+        | "thread_required"
         /** S5a (PRO-303): the named parent is not the Role's own newest
          * completed crust_search run, has no more_available cursor, its
          * lineage's newest paged run did not stop target_reached/credit_cap/
@@ -118,6 +122,12 @@ export type RequestSourcingRunPortResult =
         /** S5a (PRO-303): the compiled provider query is byte-different from
          * the parent lineage's own paged query. */
         | "pool_changed";
+    }>
+  | Readonly<{
+      /** PRO-326. The Role runs one search at a time across threads; this
+       * is the thread that owns the open one (null if it could not be read). */
+      blockingStrategyId: string | null;
+      outcome: "run_active";
     }>;
 
 export type RequestSourcingRunResult =
@@ -135,8 +145,13 @@ export type RequestSourcingRunResult =
           | "role_locked"
           | "run_active"
           | "sourcing_run_continuation_unavailable"
-          | "sourcing_run_pool_changed";
+          | "sourcing_run_pool_changed"
+          | "sourcing_run_thread_archived"
+          | "sourcing_run_thread_not_found";
         kind: "conflict" | "forbidden" | "not_found" | "validation";
+        /** Set only with `run_active`: the thread whose search blocks this
+         * one. */
+        blockingStrategyId?: string | null;
       }>;
       ok: false;
     }>;
@@ -535,9 +550,31 @@ export type SourcingRunResultsPageCommand = SourcingRunActor &
     band?: SourcingResultsBandFilter;
     roleId: string;
     runId?: string | null;
+    /** PRO-326. The thread whose run is read. */
+    strategyId: string;
   }>;
 
+/**
+ * PRO-327. A duplicate row's pointer at the Candidacy that already exists on
+ * the Role for this person: the thread and run that opened it, and the
+ * Candidacy's shared decision. Every field but `decision` is null when no
+ * sourcing run opened the Candidacy (a legacy or outside-Sourcing one), and
+ * `decision` is then null too. The decision is the Candidacy's, not this
+ * run's: a duplicate row carries no review action of its own.
+ */
+export type SourcingRunResultAlsoIn = Readonly<{
+  decision: "approved" | "pending" | "rejected" | "skipped" | null;
+  runId: string | null;
+  runNumber: number | null;
+  strategyId: string | null;
+  threadNumber: number | null;
+  threadTitle: string | null;
+}>;
+
 export type SourcingRunResultRow = Readonly<{
+  /** PRO-327. Set on a duplicate (`existing_candidacy`) row whose person has
+   * a Candidacy on the Role; null on every other row. */
+  alsoIn: SourcingRunResultAlsoIn | null;
   resultId: string;
   candidacyId: string | null;
   currentCompanyName: string | null;
@@ -649,7 +686,9 @@ export type LoadSourcingRunResultsPagePortResult =
         | "actor_forbidden"
         | "no_completed_run"
         | "role_not_found"
-        | "run_not_found";
+        | "run_not_found"
+        | "thread_not_found"
+        | "thread_required";
     }>;
 
 export type SourcingRunResultsPageResult =
@@ -666,7 +705,8 @@ export type SourcingRunResultsPageResult =
           | "sourcing_run_results_forbidden"
           | "sourcing_run_results_no_completed_run"
           | "sourcing_run_results_role_not_found"
-          | "sourcing_run_results_run_not_found";
+          | "sourcing_run_results_run_not_found"
+          | "sourcing_run_results_thread_not_found";
         kind: "forbidden" | "not_found";
       }>;
       ok: false;
@@ -703,6 +743,14 @@ export async function loadSourcingRunResultsPage(
       code: "sourcing_run_results_run_not_found" as const,
       kind: "not_found" as const,
     },
+    thread_not_found: {
+      code: "sourcing_run_results_thread_not_found" as const,
+      kind: "not_found" as const,
+    },
+    thread_required: {
+      code: "sourcing_run_results_thread_not_found" as const,
+      kind: "not_found" as const,
+    },
   } as const;
   return Object.freeze({
     error: Object.freeze(errors[result.outcome]),
@@ -736,7 +784,18 @@ const requestErrors = {
     code: "sourcing_run_role_not_found" as const,
     kind: "not_found" as const,
   },
-  run_active: { code: "run_active" as const, kind: "conflict" as const },
+  thread_archived: {
+    code: "sourcing_run_thread_archived" as const,
+    kind: "conflict" as const,
+  },
+  thread_not_found: {
+    code: "sourcing_run_thread_not_found" as const,
+    kind: "not_found" as const,
+  },
+  thread_required: {
+    code: "sourcing_run_thread_not_found" as const,
+    kind: "not_found" as const,
+  },
   continuation_unavailable: {
     code: "sourcing_run_continuation_unavailable" as const,
     kind: "conflict" as const,
@@ -759,6 +818,7 @@ function validRequest(command: RequestSourcingRunCommand): boolean {
     command.correlationId,
     command.idempotencyKey,
     command.roleId,
+    command.strategyId,
     command.versionId,
   ];
   const requestedMatchCount = command.requestedMatchCount ?? null;
@@ -808,6 +868,17 @@ export async function requestSourcingRun(
         runNumber: result.runNumber,
         wasReplayed: result.wasReplayed,
       }),
+    });
+  }
+
+  if (result.outcome === "run_active") {
+    return Object.freeze({
+      error: Object.freeze({
+        code: "run_active" as const,
+        kind: "conflict" as const,
+        blockingStrategyId: result.blockingStrategyId,
+      }),
+      ok: false,
     });
   }
 

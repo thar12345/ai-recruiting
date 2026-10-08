@@ -699,10 +699,8 @@ select throws_ok(
   'fail_sourcing_run refuses the dead-letter-only code: it is never a direct failure'
 );
 
-insert into app.strategies (id, role_id, current_version_id, latest_approved_version_id)
-values ('00000000-0000-4000-8000-000000014864', '00000000-0000-4000-8000-000000014831', '00000000-0000-4000-8000-000000014871', '00000000-0000-4000-8000-000000014871')
-on conflict do nothing;
-
+-- Role 14831 already has its one thread (14861); the rolling-compatibility
+-- run door below resolves it.
 select created.job_id, created.run_id from private.request_sourcing_run(
   '00000000-0000-4000-8000-000000014811', '00000000-0000-4000-8000-000000014801',
   '00000000-0000-4000-8000-000000014831', '00000000-0000-4000-8000-000000014871',

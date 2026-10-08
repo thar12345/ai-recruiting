@@ -6,6 +6,7 @@ import type {
   SourcingResultsTierFilter,
 } from "@provena/contracts";
 import type {
+  SourcingRunResultAlsoIn,
   SourcingRunResultEligibility,
   SourcingRunResultsPageResult,
   SourcingSignalScores,
@@ -42,6 +43,9 @@ export type SourcingResultsTrajectoryView =
 export type SourcingResultsTenureView = SourcingSignalScores["facts"]["tenure"];
 
 export type SourcingResultsRowView = Readonly<{
+  /** PRO-327. On a duplicate row: where the person's existing Candidacy came
+   * from and what it was decided. Null on every other row. */
+  alsoIn: SourcingRunResultAlsoIn | null;
   resultId: string;
   candidacyId: string | null;
   currentCompanyName: string | null;
@@ -136,6 +140,7 @@ export function toSourcingResultsView(
     rows: Object.freeze(
       result.rows.map((row) =>
         Object.freeze({
+          alsoIn: row.alsoIn,
           resultId: row.resultId,
           candidacyId: row.candidacyId,
           currentCompanyName: row.currentCompanyName,
@@ -261,12 +266,18 @@ export function sourcingResultsHref(
   currentSearch: string,
   state: SourcingResultsPageQuery,
   pinRunId?: string,
+  pinThreadId?: string,
 ): string {
   const params = new URLSearchParams(currentSearch);
   for (const key of sourcingResultsQueryKeys) {
     if (key !== "run") params.delete(key);
   }
   if (pinRunId !== undefined) params.set("run", pinRunId);
+  // PRO-327: a pinned run belongs to one chat, so the chat is pinned with it;
+  // `thread` is otherwise left exactly as the URL has it.
+  if (pinThreadId !== undefined && !params.has("thread")) {
+    params.set("thread", pinThreadId);
+  }
   if (state.page !== 1) params.set("resultsPage", String(state.page));
   if (state.pageSize !== 25)
     params.set("resultsPageSize", String(state.pageSize));
@@ -284,12 +295,19 @@ export function sourcingResultsHref(
 }
 
 /** Only these keys determine which server result belongs to the live URL.
- * Independent review-list pagination may change without invalidating this read. */
+ * Independent review-list pagination may change without invalidating this
+ * read. PRO-327: the chat is one of them, because the same run query reads a
+ * different chat's results. */
+const sourcingResultsSignatureKeys = [
+  ...sourcingResultsQueryKeys,
+  "thread",
+] as const;
+
 export function sourcingResultsQuerySignature(
   params:
     Readonly<Record<string, string | string[] | undefined>> | URLSearchParams,
 ): string {
-  const values = sourcingResultsQueryKeys.map((key) => {
+  const values = sourcingResultsSignatureKeys.map((key) => {
     if (params instanceof URLSearchParams) return params.getAll(key);
     const value = params[key];
     return value === undefined ? [] : Array.isArray(value) ? value : [value];

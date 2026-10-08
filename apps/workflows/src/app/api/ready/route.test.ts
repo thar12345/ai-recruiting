@@ -291,6 +291,29 @@ function databaseHandle(
       outcome: "actor_forbidden",
       strategyId: null,
     }),
+    createSourcingChatThread: vi.fn().mockResolvedValue({
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+      threadNumber: null,
+    }),
+    renameSourcingChatThread: vi.fn().mockResolvedValue({
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+      title: null,
+    }),
+    archiveSourcingChatThread: vi.fn().mockResolvedValue({
+      archivedAt: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+    }),
+    restoreSourcingChatThread: vi.fn().mockResolvedValue({
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+    }),
     loadCampaignSendingState: vi.fn().mockResolvedValue({
       kind: "unavailable",
     }),

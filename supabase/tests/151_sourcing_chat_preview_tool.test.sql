@@ -168,6 +168,11 @@ set current_version_id = '00000000-0000-4000-8000-000000015151',
   latest_approved_version_id = '00000000-0000-4000-8000-000000015151'
 where id = '00000000-0000-4000-8000-000000015141';
 
+-- PRO-326: a thread exists before its first turn, so the Role opens with one
+-- blank thread (no versions yet).
+insert into app.strategies (role_id)
+values ('00000000-0000-4000-8000-000000015131');
+
 insert into app.role_brain_items (
   id, role_brain_version_id, stable_key, section, display_text, ordinal,
   origin_kind, created_by_member_id, evidence_exemption_reason
