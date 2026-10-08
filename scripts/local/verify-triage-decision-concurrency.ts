@@ -570,12 +570,13 @@ async function main(): Promise<void> {
         ids.versionC,
       ],
     );
+    // The race can run during 23:59 UTC; keep its synthetic window open for that final minute.
     await owner.query(
       `insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
        policy_snapshot_json,send_time_zone,window_start_at,window_end_at,
        total_allowance,ramp_day,sent_count)
        values($1,$2,$3,$4,'UTC',date_trunc('day',now()),
-       date_trunc('day',now())+interval '23 hours 59 minutes',10,1,0)`,
+       date_trunc('day',now())+interval '1 day'-interval '1 microsecond',10,1,0)`,
       [
         ids.company,
         ids.inboxC,
@@ -650,7 +651,7 @@ async function main(): Promise<void> {
       `update app.provider_campaigns set authorization_state='confirmed',
        authorized_ledger_day=$2,authorized_transition_id=$3,confirmed_daily_limit=10,
        confirmed_window_start_at=date_trunc('day',now()),
-       confirmed_window_end_at=date_trunc('day',now())+interval '23 hours 59 minutes',
+       confirmed_window_end_at=date_trunc('day',now())+interval '1 day'-interval '1 microsecond',
        authorization_confirmed_at=now() where id=$1`,
       [ids.providerCampaignC, policyDay, ids.authorizeTransitionC],
     );
