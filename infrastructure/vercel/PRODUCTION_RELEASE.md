@@ -58,6 +58,16 @@ deployment abstraction:
 7. write the schema/runtime windows and immutable deployment identities to the
    GitHub job summary.
 
+The web deployment forwards the reviewed `SENDING_RELEASE_ENABLED` and
+`SLACK_CLIENT_APPROVAL_ENABLED` GitHub variables. Its Slack bot token and signing
+secret are populated only when the approval gate is exact `1`; core Slack
+Member IDs and AI/provider credentials remain workflows-only. Candidate and
+canonical readiness must agree with the reviewed web gate values. Recovery
+accepts the captured legacy, window, Sending and Slack readiness formats while
+checking their exact key sets, boolean gate types and stored schema windows;
+it does not require the recovered deployment to adopt the failed candidate's
+gates.
+
 The workflow forwards only each runtime's allowlisted values. `DIRECT_URL`,
 `SUPABASE_ACCESS_TOKEN`, `INNGEST_API_KEY`, `SENTRY_AUTH_TOKEN`, and the Vercel
 token never enter either runtime. AWS backup credentials belong only to the

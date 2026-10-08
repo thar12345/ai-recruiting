@@ -1779,6 +1779,10 @@ jobs:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
@@ -1814,6 +1818,10 @@ jobs:
             --env="VERCEL_GIT_COMMIT_REF=" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
             --env="INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}" \
+            --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
+            --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
+            --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
+            --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
             --env="TRIAGE_INBOX_ENABLED=${TRIAGE_INBOX_ENABLED}" \
             --env="TRIAGE_CLASSIFIER_ENABLED=${TRIAGE_CLASSIFIER_ENABLED}" \
             --env="TRIAGE_REPLY_SEND_ENABLED=${TRIAGE_REPLY_SEND_ENABLED}" \
@@ -2350,20 +2358,25 @@ jobs:
                 .status == "ready" and .schemaRevision == $floor
               ' "${web_readiness_file}" > /dev/null
               ;;
-            window)
+            window|sending|slack)
               test "${web_readiness_status}" = "200"
               jq --exit-status \
+                --arg format "${PREVIOUS_WEB_FORMAT}" \
                 --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
                 --arg head "${TARGET_SCHEMA_HEAD}" \
                 --arg runtime_maximum "${PREVIOUS_WEB_RUNTIME_MAXIMUM}" \
                 --arg runtime_minimum "${PREVIOUS_WEB_RUNTIME_MINIMUM}" '
-                (keys | sort) == [
+                (keys | sort) == (([
                   "minimumRuntimeSchemaRevision",
                   "runtimeMaximumSchemaRevision",
                   "runtimeMinimumSchemaRevision",
                   "schemaRevision",
                   "status"
-                ] and
+                ] + (if $format == "sending" then ["sendingReleaseEnabled"]
+                  elif $format == "slack" then ["sendingReleaseEnabled", "slackClientApprovalEnabled"]
+                  else [] end)) | sort) and
+                ($format == "window" or (.sendingReleaseEnabled | type == "boolean")) and
+                ($format != "slack" or (.slackClientApprovalEnabled | type == "boolean")) and
                 .status == "ready" and
                 .minimumRuntimeSchemaRevision == $floor and
                 .runtimeMaximumSchemaRevision == $runtime_maximum and

@@ -503,6 +503,11 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
       "Check production workflow candidate",
       true,
     ],
+    [
+      "Deploy production web candidate",
+      "Check production web candidate liveness",
+      true,
+    ],
   ] as const) {
     const source = step(name, nextName);
     assert.match(
@@ -526,7 +531,7 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
     "Deploy production web candidate",
     "Check production web candidate liveness",
   );
-  assert.doesNotMatch(webDeployment, /SLACK_/u);
+  assert.doesNotMatch(webDeployment, /SLACK_CORE_MEMBER_USER_IDS/u);
 });
 
 test("passes the three core Slack members only to gated workflows", () => {
@@ -805,7 +810,11 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENDING_RELEASE_ENABLED",
     "SENTRY_DSN",
+    "SLACK_BOT_TOKEN",
+    "SLACK_CLIENT_APPROVAL_ENABLED",
+    "SLACK_SIGNING_SECRET",
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_INBOX_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",
@@ -824,6 +833,8 @@ test("builds and deploys the complete generic web runtime projection", () => {
   );
   assert.doesNotMatch(deployment, /SENTRY_WORKFLOWS_(?:DSN|OTLP)/u);
   for (const gate of [
+    "SENDING_RELEASE_ENABLED",
+    "SLACK_CLIENT_APPROVAL_ENABLED",
     "TRIAGE_INBOX_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",
@@ -1299,4 +1310,150 @@ test("Member bootstrap uses the branch allowed by the production environment", (
     memberBootstrapWorkflow,
     /GITHUB_REF.*refs\/heads\/main/u,
   );
+});
+
+test("web deploy forwards reviewed gates and the gated Slack credentials", () => {
+  const deployment = step(
+    "Deploy production web candidate",
+    "Check production web candidate liveness",
+  );
+  const marker = "        run: |\n";
+  const start = deployment.indexOf(marker);
+  assert.ok(start >= 0);
+  const script = deployment.slice(start + marker.length);
+  const root = mkdtempSync(path.join(tmpdir(), "provena-web-deploy-"));
+  const argsFile = path.join(root, "arguments.txt");
+  writeFileSync(
+    path.join(root, "pnpm"),
+    '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGUMENT_FILE"\nprintf "%s\\n" "https://synthetic.vercel.app"\n',
+    { mode: 0o755 },
+  );
+  try {
+    for (const gate of ["", "1", "true"]) {
+      const environment = Object.fromEntries(
+        [...script.matchAll(/\$\{([A-Z_]+)(?:%\/)?\}/gu)].map((match) => [
+          match[1]!,
+          "synthetic",
+        ]),
+      );
+      const result = spawnSync("bash", ["-eu", "-c", script], {
+        encoding: "utf8",
+        env: {
+          ...environment,
+          PATH: `${root}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+          ARGUMENT_FILE: argsFile,
+          GITHUB_OUTPUT: path.join(root, "output.txt"),
+          SENDING_RELEASE_ENABLED: gate,
+          SLACK_CLIENT_APPROVAL_ENABLED: gate,
+          SLACK_BOT_TOKEN: gate === "1" ? "synthetic-bot" : "",
+          SLACK_SIGNING_SECRET: gate === "1" ? "synthetic-signing" : "",
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const runtime = new Map(
+        readFileSync(argsFile, "utf8")
+          .trimEnd()
+          .split("\n")
+          .filter((arg) => arg.startsWith("--env="))
+          .map((arg) => {
+            const assignment = arg.slice("--env=".length);
+            const split = assignment.indexOf("=");
+            return [assignment.slice(0, split), assignment.slice(split + 1)];
+          }),
+      );
+      assert.equal(runtime.get("SENDING_RELEASE_ENABLED"), gate);
+      assert.equal(runtime.get("SLACK_CLIENT_APPROVAL_ENABLED"), gate);
+      assert.equal(
+        runtime.get("SLACK_BOT_TOKEN"),
+        gate === "1" ? "synthetic-bot" : "",
+      );
+      assert.equal(
+        runtime.get("SLACK_SIGNING_SECRET"),
+        gate === "1" ? "synthetic-signing" : "",
+      );
+      assert.equal(runtime.has("SLACK_CORE_MEMBER_USER_IDS"), false);
+      assert.equal(runtime.has("OPENAI_API_KEY"), false);
+      assert.equal(runtime.has("INSTANTLY_API_KEY"), false);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rollback admits supported web readiness formats and refuses invalid evidence", () => {
+  const recovery = workflow.slice(
+    workflow.indexOf("- name: Verify recovered production service"),
+  );
+  const start = recovery.indexOf('case "${PREVIOUS_WEB_FORMAT}" in');
+  const end = recovery.indexOf("esac", start);
+  assert.ok(start >= 0 && end > start);
+  const script =
+    'web_readiness_file="$READINESS_FILE"\nweb_readiness_status="$HTTP_STATUS"\n' +
+    recovery.slice(start, end + "esac".length);
+  const root = mkdtempSync(path.join(tmpdir(), "provena-web-recovery-"));
+  const readinessFile = path.join(root, "readiness.json");
+  const revision = "20261007000000";
+  const window = {
+    minimumRuntimeSchemaRevision: revision,
+    runtimeMaximumSchemaRevision: revision,
+    runtimeMinimumSchemaRevision: revision,
+    schemaRevision: revision,
+    status: "ready",
+  };
+  const execute = (format: string, response: unknown, httpStatus = "200") => {
+    writeFileSync(readinessFile, JSON.stringify(response));
+    return spawnSync("bash", ["-eu", "-c", script], {
+      encoding: "utf8",
+      env: {
+        PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+        READINESS_FILE: readinessFile,
+        HTTP_STATUS: httpStatus,
+        PREVIOUS_WEB_FORMAT: format,
+        PREVIOUS_WEB_RUNTIME_MAXIMUM: revision,
+        PREVIOUS_WEB_RUNTIME_MINIMUM: revision,
+        TARGET_SCHEMA_HEAD: revision,
+        TARGET_SCHEMA_MINIMUM_RUNTIME: revision,
+      },
+    });
+  };
+  try {
+    for (const [format, response, status] of [
+      ["bootstrap", { reason: "initializing", status: "unavailable" }, "503"],
+      ["legacy", { schemaRevision: revision, status: "ready" }, "200"],
+      ["window", window, "200"],
+    ] as const) {
+      const result = execute(format, response, status);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    for (const sendingReleaseEnabled of [true, false]) {
+      const sending = { ...window, sendingReleaseEnabled };
+      assert.equal(execute("sending", sending).status, 0);
+      for (const slackClientApprovalEnabled of [true, false]) {
+        assert.equal(
+          execute("slack", { ...sending, slackClientApprovalEnabled }).status,
+          0,
+        );
+      }
+    }
+    const slack = {
+      ...window,
+      sendingReleaseEnabled: false,
+      slackClientApprovalEnabled: true,
+    };
+    for (const response of [
+      { ...window, sendingReleaseEnabled: false },
+      { ...slack, sendingReleaseEnabled: "false" },
+      { ...slack, slackClientApprovalEnabled: null },
+      { ...slack, schemaRevision: "20261006000000" },
+      { ...slack, runtimeMaximumSchemaRevision: "20261006000000" },
+      { ...slack, status: "unavailable" },
+      { ...slack, extra: true },
+    ]) {
+      assert.notEqual(execute("slack", response).status, 0);
+    }
+    assert.notEqual(execute("slack", slack, "503").status, 0);
+    assert.notEqual(execute("future", slack).status, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
