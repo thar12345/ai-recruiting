@@ -45,6 +45,8 @@ where id='00000000-0000-4000-8000-000000016041';
 insert into app.strategies(id,role_id,current_version_id,latest_approved_version_id)
 values ('00000000-0000-4000-8000-000000016061','00000000-0000-4000-8000-000000016031',
   '00000000-0000-4000-8000-000000016071','00000000-0000-4000-8000-000000016071');
+-- PRO-326: the second Role has a blank thread and no run yet.
+insert into app.strategies(role_id) values ('00000000-0000-4000-8000-000000016032');
 insert into app.strategy_versions(id,strategy_id,version_number,source,
   role_brain_version_id,filters_json,filters_display_text,criteria_display_text,
   change_reason,created_by_member_id)
@@ -231,7 +233,7 @@ select is((select outcome from private.load_sourcing_run_results_filtered_page(
 select is((select outcome from private.load_sourcing_run_results_filtered_page(
   '00000000-0000-4000-8000-000000016011','00000000-0000-4000-8000-000000016001',
   '00000000-0000-4000-8000-000000016032',null,1,25,null,'all','all')),
-  'no_completed_run','a real Role with no run gets a distinct no-run outcome');
+  'no_completed_run','a real Role with a thread and no run gets a distinct no-run outcome');
 select is((select pagination_json->>'totalCount' from private.load_sourcing_run_results_filtered_page(
   '00000000-0000-4000-8000-000000016011','00000000-0000-4000-8000-000000016001',
   '00000000-0000-4000-8000-000000016031',:'page_run_id'::uuid,1,25,null,'1','all')),

@@ -278,6 +278,14 @@ values (
   'Synthetic fixture evidence.'
 );
 
+-- PRO-326: a thread exists before its first turn. The First Turn and
+-- Unapproved Roles each have one blank thread; nothing creates a strategy
+-- root any more except the create door and the migration.
+insert into app.strategies (id, role_id)
+values
+  ('00000000-0000-4000-8000-000000013972', '00000000-0000-4000-8000-000000013931'),
+  ('00000000-0000-4000-8000-000000013973', '00000000-0000-4000-8000-000000013933');
+
 -- The Existing Strategy Role already has a strategy root and version, the way
 -- a real F3 completion would have created one on a previous turn.
 insert into app.strategies (id, role_id, current_version_id)
@@ -401,7 +409,7 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- The first turn: no strategy root yet
+-- The first turn: a blank thread, no version yet
 -- ---------------------------------------------------------------------------
 
 create temporary table first_turn_request on commit drop as
@@ -418,13 +426,13 @@ from private.request_sourcing_chat_turn(
 select is(
   (select created.outcome || ':' || created.was_replayed::text from first_turn_request as created),
   'created:false',
-  'the first message on a Role with no strategy opens a turn'
+  'the first message on a blank thread opens a turn'
 );
 
 select is(
   (
     select turn_row.status || ':' || turn_row.progress_label
-      || ':' || (turn_row.strategy_id is null)::text
+      || ':' || (turn_row.strategy_id = '00000000-0000-4000-8000-000000013972')::text
       || ':' || (turn_row.base_version_id is null)::text
       || ':' || turn_row.member_message
       || ':' || turn_row.role_brain_version_id::text
@@ -434,7 +442,7 @@ select is(
   ),
   'pending:queued:true:true:Find founding account executives who worked at Ramp'
   || ':00000000-0000-4000-8000-000000013951:true',
-  'the turn records the message and the exact Brain version, with no root or base yet'
+  'the turn records the message, its thread and the exact Brain version, with no base yet'
 );
 
 select is(

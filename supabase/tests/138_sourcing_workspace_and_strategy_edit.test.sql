@@ -3,7 +3,7 @@
 -- asserted here.
 begin;
 
-select plan(30);
+select plan(32);
 
 select ok(
   exists (
@@ -254,9 +254,18 @@ update app.role_brains
 set current_version_id = '00000000-0000-4000-8000-000000013855'
 where id = '00000000-0000-4000-8000-000000013844';
 
+-- PRO-326: a Role's chat is a thread, and a thread exists before its first
+-- turn. The No Strategy and Unapproved Roles each have one blank thread (no
+-- version yet); the Archived Role has none, which the 4-argument reader
+-- reports as an empty strategy.
+insert into app.strategies (id, role_id)
+values
+  ('00000000-0000-4000-8000-000000013862', '00000000-0000-4000-8000-000000013831'),
+  ('00000000-0000-4000-8000-000000013863', '00000000-0000-4000-8000-000000013833');
+
 -- A strategy root and its first version, standing in for F3's future agent
--- turn: nothing yet creates one, so the fixture writes it directly the way
--- `outreach-fixture.ts` writes sequence rows for a slice it does not own.
+-- turn: the fixture writes it directly the way `outreach-fixture.ts` writes
+-- sequence rows for a slice it does not own.
 insert into app.strategies (
   id, role_id, current_version_id, latest_approved_version_id
 )
@@ -326,8 +335,38 @@ select is(
       '00000000-0000-4000-8000-000000013831'
     ) as loaded
   ),
-  'loaded:true:[]:true',
-  'a Role with no strategy root loads as an empty strategy, not an error'
+  'loaded:false:[]:true',
+  'a Role whose only thread is blank loads as an empty strategy, not an error'
+);
+
+select is(
+  (
+    select loaded.outcome
+      || ':' || (loaded.strategy_id is null)::text
+      || ':' || (loaded.turns_json)::text
+      || ':' || (loaded.threads_json)::text
+    from private.load_sourcing_workspace(
+      '00000000-0000-4000-8000-000000013811',
+      '00000000-0000-4000-8000-000000013801',
+      '00000000-0000-4000-8000-000000013832',
+      null::uuid
+    ) as loaded
+  ),
+  'loaded:true:[]:[]',
+  'a Role with no thread at all loads as an empty workspace through the thread reader'
+);
+
+select is(
+  (
+    select loaded.outcome
+    from private.load_sourcing_workspace(
+      '00000000-0000-4000-8000-000000013811',
+      '00000000-0000-4000-8000-000000013801',
+      '00000000-0000-4000-8000-000000013832'
+    ) as loaded
+  ),
+  'thread_required',
+  'the rolling-compatibility reader refuses a Role with no thread rather than guessing'
 );
 
 select is(
@@ -336,7 +375,8 @@ select is(
     from private.load_sourcing_workspace(
       '00000000-0000-4000-8000-000000013811',
       '00000000-0000-4000-8000-000000013801',
-      '00000000-0000-4000-8000-000000013832'
+      '00000000-0000-4000-8000-000000013832',
+      null::uuid
     ) as loaded
   ),
   'loaded:true',

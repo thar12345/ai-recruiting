@@ -412,12 +412,14 @@ begin
   );
   begin
     insert into app.sourcing_runs (
-      id, role_id, run_number, source, strategy_version_id, role_brain_version_id,
+      id, role_id, strategy_id, run_number, source, strategy_version_id,
+      role_brain_version_id,
       requested_batch_size, status, requested_by_member_id, job_run_id, correlation_id,
       parent_run_id, lineage_kind, lineage_root_run_id, page_size, requested_match_count,
       completed_at
     ) values (
-      pg_catalog.gen_random_uuid(), '00000000-0000-4000-8000-000000017804', 999,
+      pg_catalog.gen_random_uuid(), '00000000-0000-4000-8000-000000017804',
+      '00000000-0000-4000-8000-000000017807', 999,
       'crust_search', '00000000-0000-4000-8000-000000017808',
       '00000000-0000-4000-8000-000000017806', 100, 'completed'::app.run_status,
       '00000000-0000-4000-8000-000000017802', new_job_id, pg_catalog.gen_random_uuid(),

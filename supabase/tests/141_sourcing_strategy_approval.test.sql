@@ -257,6 +257,13 @@ update app.role_brains
 set current_version_id = '00000000-0000-4000-8000-000000014153'
 where id = '00000000-0000-4000-8000-000000014143';
 
+-- PRO-326: a thread exists before its first version. The No Strategy and
+-- Unapproved Roles each have one blank thread.
+insert into app.strategies (id, role_id)
+values
+  ('00000000-0000-4000-8000-000000014163', '00000000-0000-4000-8000-000000014131'),
+  ('00000000-0000-4000-8000-000000014164', '00000000-0000-4000-8000-000000014133');
+
 -- The Empty Spec Role's strategy has a current version with no filters.
 insert into app.strategies (id, role_id, current_version_id)
 values (
@@ -411,7 +418,7 @@ select is(
     ) as refused
   ),
   'conflict',
-  'a Role with no strategy root has nothing to approve'
+  'a blank thread has nothing to approve'
 );
 
 select is(
@@ -739,13 +746,14 @@ insert into app.job_runs (
 );
 
 insert into app.sourcing_runs (
-  id, role_id, run_number, source, strategy_version_id, role_brain_version_id,
-  requested_batch_size, status, requested_by_member_id, job_run_id,
-  correlation_id
+  id, role_id, strategy_id, run_number, source, strategy_version_id,
+  role_brain_version_id, requested_batch_size, status, requested_by_member_id,
+  job_run_id, correlation_id
 )
 values (
   '00000000-0000-4000-8000-000000014181',
   '00000000-0000-4000-8000-000000014135',
+  '00000000-0000-4000-8000-000000014162',
   1,
   'crust_search'::app.run_source,
   :'edit_version_id'::uuid,

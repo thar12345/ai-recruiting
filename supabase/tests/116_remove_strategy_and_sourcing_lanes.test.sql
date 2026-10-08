@@ -8,7 +8,9 @@
 -- additive scan columns on `sourcing_runs` (20260926120000), and S5a
 -- (PRO-303)'s six lineage columns on `sourcing_runs` plus one on
 -- `sourcing_run_results` (20260929000000), and S6 (PRO-305)'s staged
--- code_checklist_evidence_json on `sourcing_run_results` (20260930000000).
+-- code_checklist_evidence_json on `sourcing_run_results` (20260930000000), and
+-- PRO-326's five thread columns on `strategies` and `strategy_id` on
+-- `sourcing_runs` (20261008000000).
 begin;
 
 select no_plan();
@@ -147,6 +149,11 @@ values
   ('strategies', 5, 'lock_version'),
   ('strategies', 6, 'created_at'),
   ('strategies', 7, 'updated_at'),
+  ('strategies', 8, 'thread_number'),
+  ('strategies', 9, 'title'),
+  ('strategies', 10, 'created_by_member_id'),
+  ('strategies', 11, 'archived_at'),
+  ('strategies', 12, 'archived_by_member_id'),
   ('strategy_versions', 1, 'id'),
   ('strategy_versions', 2, 'strategy_id'),
   ('strategy_versions', 3, 'version_number'),
@@ -248,6 +255,7 @@ values
   ('sourcing_runs', 39, 'pool_as_of_date'),
   ('sourcing_runs', 40, 'carried_result_count'),
   ('sourcing_runs', 41, 'carried_requirement_pass_counts_json'),
+  ('sourcing_runs', 42, 'strategy_id'),
   ('sourcing_run_results', 1, 'id'),
   ('sourcing_run_results', 2, 'sourcing_run_id'),
   ('sourcing_run_results', 3, 'role_id'),

@@ -103,6 +103,11 @@ set current_version_id = '00000000-0000-4000-8000-000000017751',
   latest_approved_version_id = '00000000-0000-4000-8000-000000017751'
 where id = '00000000-0000-4000-8000-000000017741';
 
+-- PRO-326: a thread exists before its first turn, so the Role opens with one
+-- blank thread (no versions yet).
+insert into app.strategies (role_id)
+values ('00000000-0000-4000-8000-000000017731');
+
 -- ---------------------------------------------------------------------------
 -- Turn 1: an ordinary message the agent answers with a question bundle
 -- ---------------------------------------------------------------------------

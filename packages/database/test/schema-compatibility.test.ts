@@ -180,10 +180,15 @@ describe("schema compatibility", () => {
     // 20261007000000 is chat prompt v19 (M7, PRO-322): v18's schema and one
     // changed template paragraph. The head and every floor follow it, as they
     // did for v13 to v18.
-    expect(MAX_SCHEMA_REVISION).toBe("20261007000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261007000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261007000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261007000000");
+    //
+    // 20261008000000 is sourcing chat threads (PRO-326): a Role owns several
+    // strategies, and the workspace read, the turns table's generated column
+    // and the run request's lock change under any older build, so the head and
+    // every floor raise to it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261008000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261008000000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261008000000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261008000000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
