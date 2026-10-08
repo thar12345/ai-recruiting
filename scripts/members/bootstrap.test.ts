@@ -29,7 +29,7 @@ const approvedProductionEnvironment = {
   DIRECT_URL: productionHostedUrl,
   GITHUB_ACTIONS: "true",
   GITHUB_EVENT_NAME: "workflow_dispatch",
-  GITHUB_REF: "refs/heads/main",
+  GITHUB_REF: "refs/heads/production-release",
   GITHUB_REPOSITORY: "provena-eng/provena-os",
   PROVENA_GITHUB_ENVIRONMENT: "production",
   SUPABASE_PROJECT_REF: productionProjectRef,
@@ -169,6 +169,7 @@ test("requires every protected production workflow gate", () => {
   for (const unsafeGate of [
     { GITHUB_ACTIONS: "false" },
     { GITHUB_EVENT_NAME: "push" },
+    { GITHUB_REF: "refs/heads/main" },
     { GITHUB_REF: "refs/heads/feature" },
     { GITHUB_REPOSITORY: "example/fork" },
     { PROVENA_GITHUB_ENVIRONMENT: "staging" },

@@ -38,7 +38,7 @@ jobs:
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
         run: |
-          test "${GITHUB_REF}" = "refs/heads/main"
+          test "${GITHUB_REF}" = "refs/heads/production-release"
           test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
           test "${GITHUB_REPOSITORY}" = "provena-eng/provena-os"
           [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]

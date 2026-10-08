@@ -299,7 +299,7 @@ test("checks retained completion evidence hourly with least privilege", () => {
   assert.equal(monitor.Properties.Handler, "index.handler");
   assert.equal(monitor.Properties.MemorySize, 256);
   assert.equal(monitor.Properties.Timeout, 30);
-  assert.equal(monitor.Properties.ReservedConcurrentExecutions, 1);
+  assert.equal(monitor.Properties.ReservedConcurrentExecutions, undefined);
   assert.equal(schedule.Properties.ScheduleExpression, "cron(47 * * * ? *)");
   assert.equal(schedule.Properties.State, "ENABLED");
   const targets = array(schedule.Properties.Targets);

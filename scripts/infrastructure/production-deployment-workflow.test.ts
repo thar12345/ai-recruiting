@@ -9,6 +9,15 @@ const workflow = readFileSync(
   ),
   "utf8",
 );
+const memberBootstrapWorkflow = readFileSync(
+  fileURLToPath(
+    new URL(
+      "../../.github/workflows/bootstrap-production-member.yml",
+      import.meta.url,
+    ),
+  ),
+  "utf8",
+);
 
 function step(name: string, nextName: string): string {
   const start = workflow.indexOf(`- name: ${name}`);
@@ -1222,4 +1231,16 @@ test("forwards scoped Sending policy only to workflow runtime and release prefli
     "Check production web candidate",
   );
   assert.doesNotMatch(web, /SENDING_AUTHORITY_POLICY|SENDING_SCOPED_GRANT_ID/u);
+});
+
+test("Member bootstrap uses the branch allowed by the production environment", () => {
+  assert.match(memberBootstrapWorkflow, /environment: production/u);
+  assert.match(
+    memberBootstrapWorkflow,
+    /GITHUB_REF.*refs\/heads\/production-release/u,
+  );
+  assert.doesNotMatch(
+    memberBootstrapWorkflow,
+    /GITHUB_REF.*refs\/heads\/main/u,
+  );
 });

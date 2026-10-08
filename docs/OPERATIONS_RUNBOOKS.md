@@ -81,11 +81,11 @@ company-controlled Google OAuth client. For staging first, the operator must:
    credential-bearing database URL. For production, set the intended first
    Member email as the `BOOTSTRAP_MEMBER_EMAIL` secret in the protected
    `production` GitHub environment, then dispatch
-   `bootstrap-production-member.yml` from `main` and type the exact production
-   Supabase project ref into its confirmation input. The workflow checks the
-   current `main` SHA, repository, protected environment, distinct project refs,
-   region and TLS owner connection before calling the checked command. Remove
-   the temporary email secret after its successful run.
+   `bootstrap-production-member.yml` from `production-release` and type the
+   exact production Supabase project ref into its confirmation input. The
+   workflow checks the protected release branch checkout, repository, distinct
+   project refs, region and TLS owner connection before calling the checked
+   command. Remove the temporary email secret after its successful run.
 3. In the target Google client, set the sole environment-specific authorized
    redirect URI to the target Supabase `/auth/v1/callback` endpoint. Do not use a
    wildcard, production client, or broader scopes than identity/profile/email.
