@@ -204,6 +204,22 @@ export type SourcingResultsBandFilter = z.infer<
   typeof sourcingResultsBandFilterSchema
 >;
 
+/** PRO-329 (D7): the Decision filter over a run's review disposition,
+ * applied in SQL before pagination. "undecided" is a stored `pending` or
+ * `skipped` disposition (D4: a skipped row reads as undecided). */
+export const sourcingResultsReviewFilters = [
+  "all",
+  "undecided",
+  "approved",
+  "rejected",
+] as const;
+export const sourcingResultsReviewFilterSchema = z.enum(
+  sourcingResultsReviewFilters,
+);
+export type SourcingResultsReviewFilter = z.infer<
+  typeof sourcingResultsReviewFilterSchema
+>;
+
 /** `linkedin.com/in/<slug>` canonicalized with the `https://www.` scheme this
  * feature stores, mirroring `normalizeSuppressionLinkedInUrl`'s own slug
  * character set (`packages/domain/src/company-suppression.ts`). */
