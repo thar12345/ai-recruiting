@@ -1388,9 +1388,8 @@ judged against the evaluation corpus in
 fixture, which S7 (PRO-306) re-recorded live (see the recorder paragraph below).
 
 A Role owns one or more sourcing chat threads, each an `app.strategies` row
-with its own turns, versions, approvals and runs (PRO-326, T1: the database and
-application layer; the Sourcing tab does not yet show a second one, which is
-PRO-327). A thread has a per-Role number, a title that is null until the first
+with its own turns, versions, approvals and runs (PRO-326: the database and
+application layer; PRO-327: the Sourcing tab). A thread has a per-Role number, a title that is null until the first
 message names it (60 characters at a word boundary, derived once in SQL by
 `private.derive_sourcing_chat_thread_title`, or a Member's rename), and archive
 state. `private.create_sourcing_chat_thread`, `rename_sourcing_chat_thread`,
@@ -1413,13 +1412,36 @@ thread, and a tuning edit that would request a rescore is refused while any
 search is open on the Role. Candidacies, the Ready pool, review decisions,
 suppression, the Publish gate and the unfinished-review list stay Role-wide
 (the list now names each run's thread); a person two threads find is one
-Candidacy and the second thread's row is a read-only `duplicate`. The web
-passes the Role's default thread (the open one with the most recent activity,
-which is its only one until PRO-327) to every read and command, and a Role's
-first message opens its first thread. Activation checks readiness for the
-thread it is activated from. The schema head and every runtime floor are
-`20261008000000`; the maintenance cutover and rollback are in the Operations
-runbook.
+Candidacy and the second thread's row is a read-only `duplicate`. Activation
+checks readiness for the thread it is activated from.
+
+The Sourcing tab shows them (PRO-327). A strip of the Role's open threads sits
+above the chat, as links whose selected one is `?thread=` (the open thread with
+the most recent activity when it names none; an id that is not the Role's, or
+not a UUID, reads the default thread with a dismissible notice; an archived id
+opens read-only with Restore). Every read and command names its thread:
+`loadSourcingWorkspaceData`, the results and activation loaders and every
+Server Action take it from the URL or a hidden `threadId` field, and the page
+keys the chat, strategy card, controls and results by it so no draft or alert
+crosses chats. New chat, rename (in place, on the thread's lock), close
+(archive, with a confirmation, refused while a turn or search is in flight) and
+Restore are Server Actions over the PRO-326 doors; the Archived chats menu lists
+archived threads. A Role with no thread keeps today's behaviour: its first
+message opens thread 1. The Role's one active search blocks Run and Find N more
+in every other thread with a reason that names and links the owning thread;
+Undo approval is blocked only by the thread's own search; chatting is never
+blocked by another thread's search. An unapproved thread's activation card names
+and links an approved sibling. `private.load_sourcing_run_results_filtered_page`
+returns `alsoIn` on a duplicate (`existing_candidacy`) row, read for the selected
+page only: the thread and run that opened the Candidacy (the lowest-numbered run
+holding one of its eligible rows) and its shared decision, with every field null
+for a Candidacy no sourcing run opened. The table reads it as "Also in “<chat>”
+· Approved" (or "Also in Run N" for the same thread) linking to `?thread=&run=`,
+with no review control; it writes nothing and moves no decision. Carried rows of
+a continuation are `eligible` and carry no facet. Pinning a run in the results
+URL pins its thread too. The schema head and every runtime floor are
+`20261008010000` (the results row reader checks its keys exactly); the
+maintenance cutover and rollback are in the Operations runbook.
 
 Approving the current strategy version is live too (F5, PRO-255). An active
 Member approves or withdraws approval through

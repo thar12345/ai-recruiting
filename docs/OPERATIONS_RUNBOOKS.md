@@ -1208,6 +1208,13 @@ rollback of this change alone is data-safe. After PRO-327 has shipped and a Role
 threads there is no merge of two threads into one: that needs an owner-approved manual repair
 before the unique constraint can return. The floor rolls back only with that forward migration.
 
+Migration `20261008010000` (PRO-327) only replaces the results reader and adds an index, and moves
+the head and floors so a web build that rejects the new row key cannot overlap it. To roll back the
+tab, revert the web code and ship a forward migration that replaces the reader without `alsoIn`
+(and may drop `sourcing_run_results_candidacy_idx`); chats created meanwhile remain in the
+database. A web build from before the tabs, against a Role that has two open chats, answers
+`thread_required` and shows the unavailable card until it is redeployed.
+
 ### Live attribute check
 
 `apps/web/e2e/sourcing-attributes.live.spec.ts` drives the real chat and scan

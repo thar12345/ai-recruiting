@@ -1754,13 +1754,19 @@ wrappers answering `thread_required`), four thread doors are added, and the run
 request locks the Role row. The workspace read's shape grew and the turns index
 changed under any older build, so the head and every floor follow it.
 
-The checked database head is `20261008000000`; its effective minimum runtime
-revision, the web minimum and the worker minimum are all `20261008000000`. A
+PRO-327 then adds `20261008010000`, the overlap facet: the thread-scoped results reader
+returns `alsoIn` on a duplicate row (the thread and run that opened the Role's Candidacy for that
+person and its shared decision, read for the selected page only) and
+`sourcing_run_results_candidacy_idx` serves the lookup. The web row reader checks its keys exactly,
+so the head and every floor follow it.
+
+The checked database head is `20261008010000`; its effective minimum runtime
+revision, the web minimum and the worker minimum are all `20261008010000`. A
 clean private replay and a separate normal `supabase db push` from current
-main's 270 applied revisions both reach 288 revisions. The current staging
+main's 270 applied revisions both reach 289 revisions. The current staging
 bridge is pinned to this head: it accepts the exact October 1 source
 (`20261001030000` / `20261001020000`) and the reviewed forward-recovery
-boundaries up to `20261008000000`; the hosted release still requires a
+boundaries up to `20261008010000`; the hosted release still requires a
 maintenance cutover because currently serving runtimes cannot overlap the new
 database floor. Keep Slack's hosted gate off through that cutover and its
 verification.
