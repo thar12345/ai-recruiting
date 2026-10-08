@@ -1372,12 +1372,12 @@ one closed reason, bounded zod issues or an offending company id, recorded in
 optional trailing parameters, alongside the model's rejected envelope in
 `output_json` when one was parsed; an older five-argument caller still works,
 since both default to null. `private.complete_sourcing_chat_turn` locks `app.strategies` for
-the Role, fails as `sourcing_chat_base_stale` with the strategy untouched when
+the turn's own thread (PRO-326; the Role's one strategy before), fails as `sourcing_chat_base_stale` with the strategy untouched when
 the current pointer has moved since the turn's base, succeeds with no version
-appended when the spec is null or byte-identical to the base -- a first turn's
-clarifying question creates no strategy root -- and otherwise creates the
-strategy root when none exists and appends one immutable `prompt_generated`
-version, storing the agent's assumptions on the turn either way.
+appended when the spec is null or byte-identical to the base -- a blank
+thread's clarifying question appends no version -- and otherwise appends one
+immutable `prompt_generated` version, storing the agent's assumptions on the
+turn either way.
 `apps/workflows/src/inngest/respond-sourcing-chat.ts` is the worker,
 registered on the generic outbox lane alongside campaign copy drafting; its
 `onFailure` is the sole writer of `workflow_retries_exhausted` for this job
@@ -1387,11 +1387,39 @@ judged against the evaluation corpus in
 `packages/integrations/test/sourcing-chat-evaluation.test.ts` and its
 fixture, which S7 (PRO-306) re-recorded live (see the recorder paragraph below).
 
-Neither the request nor the strategy-edit door creates a strategy root by
-itself outside a completed chat turn: `app.strategies` and
-`app.strategy_versions` are the same precreated shells F2 found, with no new
-table or column, and a Role with none reads as empty and refuses a human edit
-as `conflict`.
+A Role owns one or more sourcing chat threads, each an `app.strategies` row
+with its own turns, versions, approvals and runs (PRO-326, T1: the database and
+application layer; the Sourcing tab does not yet show a second one, which is
+PRO-327). A thread has a per-Role number, a title that is null until the first
+message names it (60 characters at a word boundary, derived once in SQL by
+`private.derive_sourcing_chat_thread_title`, or a Member's rename), and archive
+state. `private.create_sourcing_chat_thread`, `rename_sourcing_chat_thread`,
+`archive_sourcing_chat_thread` and `restore_sourcing_chat_thread` are the only
+writers of a strategy root besides the migration: a thread exists before its
+first turn, a completed turn never creates one, and a Role may keep ten open
+threads (archived ones do not count). Archive is refused `turn_in_flight` or
+`run_active` while the thread has either in flight and never cancels work. The
+turn, edit, tuning, approval, run-request, results and activation doors each
+take the thread as a last operand and answer `thread_not_found` for another
+Role's and `thread_archived` for an archived one; every previous signature
+stays as a wrapper that resolves the Role's only open thread and answers
+`thread_required` when there are none or several, so existing callers keep
+working. One chat turn is open per thread (the generated `active_strategy_id`
+and its unique index), so threads of a Role chat concurrently, and
+`respond-sourcing-chat-v1` serializes by job id rather than Role. A Role still
+runs one search at a time across its threads: the run request locks the Role
+row before it reads the active run, `run_active` names the blocking run's
+thread, and a tuning edit that would request a rescore is refused while any
+search is open on the Role. Candidacies, the Ready pool, review decisions,
+suppression, the Publish gate and the unfinished-review list stay Role-wide
+(the list now names each run's thread); a person two threads find is one
+Candidacy and the second thread's row is a read-only `duplicate`. The web
+passes the Role's default thread (the open one with the most recent activity,
+which is its only one until PRO-327) to every read and command, and a Role's
+first message opens its first thread. Activation checks readiness for the
+thread it is activated from. The schema head and every runtime floor are
+`20261008000000`; the maintenance cutover and rollback are in the Operations
+runbook.
 
 Approving the current strategy version is live too (F5, PRO-255). An active
 Member approves or withdraws approval through

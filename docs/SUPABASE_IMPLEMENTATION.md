@@ -1743,13 +1743,24 @@ page loop ends at ordinal 25 off a database that claims past it.
 PRO-322 then adds `20261007000000`, sourcing chat prompt v19 (v18's schema, one changed
 template paragraph). The head and every floor follow it, as they did for v13 to v18.
 
-The checked database head is `20261007000000`; its effective minimum runtime
-revision, the web minimum and the worker minimum are all `20261007000000`. A
+PRO-326 then adds `20261008000000`, sourcing chat threads: `app.strategies` loses
+its one-row-per-Role unique and gains a per-Role number, a title, archive state
+and a creator; `sourcing_chat_turns.strategy_id` becomes required and its
+one-active-turn index moves from the generated `active_role_id` to
+`active_strategy_id`; `sourcing_runs` gains `strategy_id` bound to its version
+by a composite FK. One transaction migrates every Role into thread 1 and asserts
+the counts. The sourcing doors gain thread overloads (the old signatures stay as
+wrappers answering `thread_required`), four thread doors are added, and the run
+request locks the Role row. The workspace read's shape grew and the turns index
+changed under any older build, so the head and every floor follow it.
+
+The checked database head is `20261008000000`; its effective minimum runtime
+revision, the web minimum and the worker minimum are all `20261008000000`. A
 clean private replay and a separate normal `supabase db push` from current
-main's 269 applied revisions both reach 287 revisions. The current staging
+main's 270 applied revisions both reach 288 revisions. The current staging
 bridge is pinned to this head: it accepts the exact October 1 source
 (`20261001030000` / `20261001020000`) and the reviewed forward-recovery
-boundaries up to `20261007000000`; the hosted release still requires a
+boundaries up to `20261008000000`; the hosted release still requires a
 maintenance cutover because currently serving runtimes cannot overlap the new
 database floor. Keep Slack's hosted gate off through that cutover and its
 verification.

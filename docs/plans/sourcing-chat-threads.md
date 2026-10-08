@@ -454,10 +454,10 @@ state, Run's `notApproved` reason and the results `no_completed_run` state.
 T1 threads in the database and every door ─► T2 tabs on the Sourcing tab and the "Also in <chat>" overlap badge
 ```
 
-| ID  | Outcome                                                                                                                                                                        | Branch                          | Base branch/PR | Base SHA                                   | Depends on | Owner | Status  | PR  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- | -------------- | ------------------------------------------ | ---------- | ----- | ------- | --- |
-| T1  | Many strategies per Role: migration, thread doors, thread-scoped overloads with wrappers, floor move; the tab reads unchanged                                                  | `feat/sourcing-chat-threads-db` | `main`         | `b4df761732c362d92a14c71c399e1399243e05b8` | N/A        | TBD   | Planned | N/A |
-| T2  | Browser-like chat tabs: New chat, rename, archive/restore, `?thread=`, scoped cards, one-active-search reason, concurrent turns; "Also in <chat> · decision" on duplicate rows | `feat/sourcing-chat-threads-ui` | T1's PR        | T1's head at branch time                   | T1         | TBD   | Planned | N/A |
+| ID  | Outcome                                                                                                                                                                        | Branch                                       | Base branch/PR | Base SHA                                | Depends on | Owner | Status                        | PR  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | -------------- | --------------------------------------- | ---------- | ----- | ----------------------------- | --- |
+| T1  | Many strategies per Role: migration, thread doors, thread-scoped overloads with wrappers, floor move; the tab reads unchanged                                                  | `feat/pro-326-sourcing-chat-threads-backend` | `main`         | `9605a8f49` (planned against `b4df761`) | N/A        | TBD   | Implemented locally, unpushed | N/A |
+| T2  | Browser-like chat tabs: New chat, rename, archive/restore, `?thread=`, scoped cards, one-active-search reason, concurrent turns; "Also in <chat> · decision" on duplicate rows | `feat/sourcing-chat-threads-ui`              | T1's PR        | T1's head at branch time                | T1         | TBD   | Planned                       | N/A |
 
 Sizing: T1 large (one migration, about fourteen SQL doors touched, four new,
 pgTAP, four repositories, three application modules, one worker line); T2 large
@@ -630,6 +630,56 @@ strategy_id)` but asserted anyway); the wider Role lock in the run request
 **Handoff:** revision and floor values, drift result, the gate results, and the
 wrapper outcomes list.
 
+**As built (PRO-326).** Revision, head and all three floors are `20261008000000`;
+the staging bridge targets it. What differs from, or adds to, the plan above:
+
+- A null `p_strategy_id` is not an error on the workspace read: it reads the Role's
+  default thread (D6: the open thread with the most recent activity, else none), and
+  returns that thread's id, so the web needs one read instead of two. On the activation
+  read a null thread means "no strategy". On every write door, and on the results read,
+  null is `thread_required`, which is also what the wrappers answer for zero or several
+  open threads. The 3-argument readers reach their 4-argument form through the nil UUID,
+  so a Role with none or several threads answers `thread_required` rather than guessing.
+- `thread_number` is assigned explicitly by the create door under the Role lock, and a
+  `before insert` trigger gives a direct insert (fixtures, repair scripts) the next number.
+- Run requests lock the Role row `for no key update`, not `for update`: it serializes the
+  creators identically but does not block foreign-key checks on the Role. The outer
+  `request_sourcing_run` door takes that same mode first so a share lock is never
+  upgraded. The thread door's return gains `blocking_strategy_id`; wrappers strip it. A
+  `unique_violation` on the one-active-search index inside the insert block answers
+  `run_active` as a backstop.
+- `save_sourcing_checklist_tuning` takes the Role lock too, and refuses `run_active`
+  (naming the blocking thread in its `strategy_id` column) when its own thread's search
+  is in flight, and also when any search is open on the Role and the edit would request a
+  rescore, because a rescore is itself a `crust_search` run. The plan said only "the
+  thread's own runs"; that would have let the rescore insert trip the unique index.
+- Rename, archive and restore bump the thread's `lock_version`. Archive and restore are
+  state-based (archiving an archived thread, or restoring an open one, changes nothing)
+  rather than idempotency-keyed; create is keyed. Archive uses the request door's lease
+  rule for the turn (a stale open turn is dead-lettered, as the request door does) and
+  the same in-flight rule for runs (`private.sourcing_run_in_flight`).
+- An archived thread reads as `strategy_not_approved` on the activation read and door, so
+  no new activation outcome crosses the closed unions in T1.
+- A thread's audit events record the thread number and never the title, because the title
+  is derived from a client-confidential search request.
+- `sourcing_runs`' single-column version FK is replaced by the composite
+  `(strategy_version_id, strategy_id)` FK rather than added beside it.
+- The turn request's idempotency hash now includes the thread, so a request retried
+  across the cutover within its 24 hours is an `idempotency_conflict`, not a replay.
+- The web: the Role's first message opens its first thread (key `thread:<message key>`);
+  results and activation loaders read the default thread from one workspace read;
+  new action error codes map to the existing closed states (`thread_archived` reads as a
+  conflict or not found), since no UI can reach them before T2.
+- Because a thread now exists before its first turn, the existing pgTAP suites whose
+  fixtures asked a Role with no strategy for a first turn now open a blank thread first,
+  and the cases that read a Role with no thread through a wrapper now expect
+  `thread_required` or use the 4-argument reader.
+- The "two requests from A and B serialize" proof is `exerciseThreadSerialization` in the
+  provider-free sourcing run integration check (real web port, six concurrent rounds),
+  because pgTAP is one session.
+- Backfill proof: the migration asserts its counts, and `183_…` replays its backfill
+  statements over rows seeded in the pre-thread shape.
+
 ### T2 — Browser-like chat tabs on the Sourcing tab, with the "Also in <chat>" badge
 
 **Outcome:** the tab strip, New chat, rename, archive and restore, `?thread=`,
@@ -788,11 +838,11 @@ runs outside T1's migration.
 
 ## Validation evidence
 
-| Scope      | Command or evidence                                              | Result  | SHA/date | Owner |
-| ---------- | ---------------------------------------------------------------- | ------- | -------- | ----- |
-| Narrow     | `pnpm db:test` (`183_…` in T1, `184_…` in T2), package tests     | Planned |          |       |
-| Repository | `pnpm check`; `pnpm check:database:core`; `pnpm test:e2e` (both) | Planned |          |       |
-| Remote CI  | `CI` and `Database` workflows on each PR head                    | Planned |          |       |
+| Scope      | Command or evidence                                              | Result                                                                                                              | SHA/date   | Owner          |
+| ---------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------- | -------------- |
+| Narrow     | `pnpm db:test` (`183_…` in T1, `184_…` in T2), package tests     | T1: `db:test` 145 files / 7,006 tests pass; application 3,081, database 2,434, web and workflows package tests pass | 2026-10-08 | T1 implementer |
+| Repository | `pnpm check`; `pnpm check:database:core`; `pnpm test:e2e` (both) | T1: see the T1 handoff below; T2 planned                                                                            | 2026-10-08 | T1 implementer |
+| Remote CI  | `CI` and `Database` workflows on each PR head                    | Planned                                                                                                             |            |                |
 
 ## Open decisions
 
@@ -804,10 +854,11 @@ None. Every question this plan raised was answered or accepted by the owner on
 
 ## Progress log
 
-| Date         | SHA       | Change or evidence                                                                                                                                                                                                                                                                                                                                                               | Next step                                                      |
-| ------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `2026-10-08` | `b4df761` | Plan drafted against the verified base; no code change                                                                                                                                                                                                                                                                                                                           | Owner answers the open decisions; create T1                    |
-| `2026-10-08` | `b4df761` | Owner decided: concurrent turns per thread, ten open threads per Role, two slices (the overlap badge folded into T2), same-thread duplicates badged "Also in Run N"; accepted the defaults for activation (D4), title derivation (D3), archiving the last open thread and the blocking smoke case. Open decisions emptied; T2 absorbed the former T3's scope, tests and rollback | Create the T1 and T2 tickets; branch T1 from the verified base |
+| Date         | SHA         | Change or evidence                                                                                                                                                                                                                                                                                                                                                                                                      | Next step                                                      |
+| ------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `2026-10-08` | `b4df761`   | Plan drafted against the verified base; no code change                                                                                                                                                                                                                                                                                                                                                                  | Owner answers the open decisions; create T1                    |
+| `2026-10-08` | `b4df761`   | Owner decided: concurrent turns per thread, ten open threads per Role, two slices (the overlap badge folded into T2), same-thread duplicates badged "Also in Run N"; accepted the defaults for activation (D4), title derivation (D3), archiving the last open thread and the blocking smoke case. Open decisions emptied; T2 absorbed the former T3's scope, tests and rollback                                        | Create the T1 and T2 tickets; branch T1 from the verified base |
+| `2026-10-08` | `9605a8f49` | T1 (PRO-326) implemented on `feat/pro-326-sourcing-chat-threads-backend`, unpushed: migration `20261008000000` with `183_sourcing_chat_threads.test.sql`, the Prisma projection, the thread-scoped application ports and repositories, the chat worker's job-id concurrency key, the web passing the Role's default thread, the e2e fixture's optional thread, and the docs. Deviations are listed under T1 "As built". | Push, open the PR, then T2                                     |
 
 ## Completion and archive
 
