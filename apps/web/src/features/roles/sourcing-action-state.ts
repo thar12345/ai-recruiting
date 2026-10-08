@@ -212,3 +212,30 @@ export type SourcingActivationActionState =
 export const idleSourcingActivationActionState = Object.freeze({
   status: "idle",
 } as const satisfies SourcingActivationActionState);
+
+/**
+ * PRO-327. What opening, renaming, archiving or restoring a chat tells the
+ * Member who did it. Creating and restoring navigate to the chat they land on,
+ * so only a refusal reaches the client for those; renaming and archiving
+ * report their outcome. `turn-in-flight` and `run-active` are archive's two
+ * refusals: archiving never cancels work. `thread-limit` is the ten-open-chats
+ * ceiling, which New chat and Restore both meet.
+ */
+export type SourcingThreadActionErrorCode =
+  | "conflict"
+  | "invalid-request"
+  | "not-found"
+  | "role-locked"
+  | "run-active"
+  | "thread-limit"
+  | "turn-in-flight"
+  | "unavailable";
+
+export type SourcingThreadActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SourcingThreadActionErrorCode; status: "error" }>
+  | Readonly<{ status: "success" }>;
+
+export const idleSourcingThreadActionState = Object.freeze({
+  status: "idle",
+} as const satisfies SourcingThreadActionState);

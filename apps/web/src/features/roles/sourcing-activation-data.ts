@@ -2,12 +2,12 @@ import "server-only";
 
 import {
   loadRoleSourcingActivation,
-  loadSourcingWorkspace,
   type RoleSourcingActivationSnapshot,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
+import { readSourcingWorkspaceForThread } from "@/features/roles/sourcing-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 export type SourcingActivationData =
@@ -31,6 +31,7 @@ export type SourcingActivationData =
 
 export async function loadSourcingActivationData(
   roleId: string,
+  threadId: string | null = null,
 ): Promise<SourcingActivationData> {
   const actor = await requireActiveMember();
   let database: Database | undefined;
@@ -42,13 +43,13 @@ export async function loadSourcingActivationData(
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
     };
-    // PRO-326 (T1): readiness is the Role's default thread's, the one the
-    // strategy card above shows. A Role with no thread has no strategy.
-    const workspace = await loadSourcingWorkspace(
+    // PRO-327: readiness is the viewed chat's, the one the strategy card above
+    // shows. A Role with no chat has no strategy.
+    const { result: workspace } = await readSourcingWorkspaceForThread(
       database,
       session,
       roleId,
-      null,
+      threadId,
     );
     const result = await loadRoleSourcingActivation(
       database,

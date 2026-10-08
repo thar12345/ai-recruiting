@@ -68,7 +68,10 @@ describe("unfinished candidate review runs", () => {
     for (const [index, run] of [pendingRun, skippedRun].entries()) {
       expect(
         within(rows[index]!).getByRole("link", { name: "View results" }),
-      ).toHaveAttribute("href", `/roles/${roleId}/sourcing?run=${run.runId}`);
+      ).toHaveAttribute(
+        "href",
+        `/roles/${roleId}/sourcing?thread=${run.strategyId}&run=${run.runId}`,
+      );
     }
     expect(screen.queryByRole("link", { name: "Show older runs" })).toBeNull();
   });
@@ -90,6 +93,59 @@ describe("unfinished candidate review runs", () => {
     expect(
       screen.getByRole("link", { name: "Show older runs" }),
     ).toHaveAttribute("href", `/roles/${roleId}/sourcing?reviewRunsBefore=3`);
+  });
+
+  it("keeps the chat the page is showing when paging older runs", () => {
+    const chatId = "77777777-7777-4777-8777-777777777777";
+    renderWithIntl(
+      <UnfinishedReviewRuns
+        roleId={roleId}
+        threadParam={chatId}
+        data={{
+          status: "ready",
+          result: {
+            outcome: "loaded",
+            runs: [pendingRun, skippedRun],
+            hasMore: true,
+          },
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "Show older runs" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?thread=${chatId}&reviewRunsBefore=3`,
+    );
+  });
+
+  it("labels each run with the chat that ran it and opens its results in that chat", () => {
+    const otherChat = "88888888-8888-4888-8888-888888888888";
+    renderWithIntl(
+      <UnfinishedReviewRuns
+        roleId={roleId}
+        data={{
+          status: "ready",
+          result: {
+            outcome: "loaded",
+            runs: [
+              { ...pendingRun, threadTitle: "Fintech SDRs" },
+              { ...skippedRun, strategyId: otherChat, threadTitle: null },
+            ],
+            hasMore: false,
+          },
+        }}
+      />,
+    );
+    const rows = screen.getAllByRole("listitem");
+    expect(within(rows[0]!).getByText("Chat: Fintech SDRs")).toBeVisible();
+    expect(within(rows[1]!).getByText("Chat: New chat")).toBeVisible();
+    expect(
+      within(rows[1]!).getByRole("link", { name: "View results" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?thread=${otherChat}&run=${skippedRun.runId}`,
+    );
   });
 
   it("reports a failed read without inventing an empty queue or resume destination", () => {

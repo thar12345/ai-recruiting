@@ -690,7 +690,8 @@
             "roleLocked": "This Role is archived, so chat is unavailable.",
             "turnInFlight": "A message is already being answered.",
             "unavailable": "The answer could not be sent. Try again."
-          }
+          },
+          "notEditableThreadArchived": "This chat is archived. Restore it to keep chatting."
         },
         "strategy": {
           "tabsLabel": "Search strategy",
@@ -704,7 +705,7 @@
           "removeFilter": "Remove {value}",
           "removingFilter": "Removing {value}…",
           "filtersEmpty": "No strategy yet.",
-          "filtersEmptyDescription": "This Role has no sourcing strategy yet.",
+          "filtersEmptyDescription": "This chat has no sourcing strategy yet.",
           "groups": {
             "currentTitle": "Current title",
             "pastTitle": "Past title",
@@ -802,7 +803,8 @@
           "versionMetaUnknownAuthor": "Version {number, number}",
           "versionMetaFromChat": "Version {number, number} · from your message",
           "notEditableArchived": "This Role is archived, so its strategy cannot be edited.",
-          "notEditableBrainNotApproved": "The Role Brain must be approved before the strategy can be edited."
+          "notEditableBrainNotApproved": "The Role Brain must be approved before the strategy can be edited.",
+          "notEditableThreadArchived": "This chat is archived, so its filters can't be changed. Restore it to edit them."
         },
         "checklist": {
           "title": "Checklist",
@@ -987,7 +989,8 @@
             "archived": "This Role is archived, so its strategy cannot be approved.",
             "brainNotApproved": "The Role Brain must be approved before the strategy can be approved.",
             "emptyStrategy": "Add at least one filter before approving.",
-            "runActive": "A search is currently running against this strategy; undo isn't available until it finishes."
+            "runActive": "A search is currently running against this strategy; undo isn't available until it finishes.",
+            "threadArchived": "This chat is archived, so its strategy cannot be approved. Restore it first."
           },
           "feedback": {
             "refusedTitle": "That didn't go through",
@@ -1038,7 +1041,8 @@
             "strategyNotApproved": "Approve the current sourcing strategy before activation.",
             "strategyEmpty": "Add at least one supported filter before activation.",
             "unavailable": "Activation is temporarily unavailable. Nothing changed."
-          }
+          },
+          "otherThreadApproved": "This chat's strategy isn't approved yet. <chat>“{title}”</chat> is: activate from there."
         },
         "run": {
           "title": "Run the search",
@@ -1125,6 +1129,10 @@
               "notApproved": "Approve the current strategy before finding more matches.",
               "poolChangedPossible": "The strategy has changed since this search ran. Run a new search to use the current pool."
             }
+          },
+          "blocked": {
+            "otherThread": "A search is running in <chat>“{title}”</chat>. Run and Find more wait until it finishes.",
+            "otherThreadPlain": "A search is running in another chat."
           }
         },
         "results": {
@@ -1285,7 +1293,18 @@
             "description": "Open the saved profiles from completed Run {run, number}.",
             "counts": "{pending, number} pending · {skipped, number} skipped"
           },
-          "caption": "Candidates from this completed search, {returnedCount, number} returned."
+          "caption": "Candidates from this completed search, {returnedCount, number} returned.",
+          "alsoIn": {
+            "chat": "Also in <link>“{title}”</link> · {decision}",
+            "run": "Also in <link>Run {run, number}</link> · {decision}",
+            "unknown": "Also a candidacy on this Role",
+            "decision": {
+              "pending": "Pending",
+              "skipped": "Skipped",
+              "approved": "Approved",
+              "rejected": "Rejected"
+            }
+          }
         },
         "reviewRuns": {
           "title": "Unfinished candidate reviews",
@@ -1296,7 +1315,8 @@
           "results": "View results",
           "more": "Show older runs",
           "unavailableTitle": "Saved review runs aren't available right now",
-          "unavailableDescription": "Results above remain available. Reload to try this review history again."
+          "unavailableDescription": "Results above remain available. Reload to try this review history again.",
+          "thread": "Chat: {title}"
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
@@ -1311,6 +1331,48 @@
           "runActive": "A search is currently running for this Role; edits aren't saved until it finishes.",
           "tuningSaved": "Version {number, number} saved.",
           "tuningSavedRescoring": "Version {number, number} saved · re-checking scanned people."
+        },
+        "threads": {
+          "navLabel": "Chats",
+          "untitled": "New chat",
+          "new": "New chat",
+          "newPending": "Opening…",
+          "limitReached": "You can keep {count, number} chats open. Close one to start another.",
+          "menuLabel": "Options for {title}",
+          "rename": "Rename",
+          "renameField": "Chat name",
+          "renameSave": "Save name",
+          "renameCancel": "Cancel rename",
+          "close": "Close chat",
+          "archivedBadge": "Archived",
+          "archivedMenu": "Archived chats ({count, number})",
+          "archivedMenuHeading": "Archived chats",
+          "archivedOn": "Closed {date}",
+          "archivedBanner": "“{title}” is archived and read-only. Restore it to keep working in it.",
+          "restore": "Restore chat",
+          "restorePending": "Restoring…",
+          "notFound": "That chat wasn't found, so the most recent chat is shown.",
+          "dismissNotice": "Dismiss",
+          "archiveDialog": {
+            "title": "Close “{title}”?",
+            "description": "Closing archives this chat. Its messages, strategy and results are kept, and you can restore it from Archived chats.",
+            "confirm": "Close chat",
+            "confirmPending": "Closing…",
+            "cancel": "Keep open",
+            "closeDialog": "Close dialog"
+          },
+          "error": {
+            "conflict": "Someone else changed this chat first. The strip is up to date.",
+            "invalidRequest": "That name couldn't be saved. Use 1 to 80 characters.",
+            "notFound": "This chat could no longer be found.",
+            "roleLocked": "This Role is archived, so its chats can't be changed.",
+            "runActive": "A search is running in this chat. Close it once the search finishes.",
+            "threadLimit": "You already have the maximum number of chats open. Close one first.",
+            "turnInFlight": "The agent is still answering in this chat. Close it once the answer arrives.",
+            "unavailable": "That didn't go through. Try again."
+          },
+          "tabWorking": "{title}, answering a message",
+          "tabSearching": "{title}, search running"
         }
       },
       "review": {

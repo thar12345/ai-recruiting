@@ -89,7 +89,7 @@ describe("sourcing results data", () => {
   });
 
   it("passes the exact filtered page to the protected application read", async () => {
-    const result = await loadSourcingResultsData("role-id", page);
+    const result = await loadSourcingResultsData("role-id", null, page);
     expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledWith(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
@@ -134,7 +134,7 @@ describe("sourcing results data", () => {
         hasNext: false,
       },
     });
-    const result = await loadSourcingResultsData("role-id", {
+    const result = await loadSourcingResultsData("role-id", null, {
       ...page,
       page: 1,
     });
@@ -163,7 +163,7 @@ describe("sourcing results data", () => {
         run: { ...read.run, id: "latest-run" },
       });
 
-    const result = await loadSourcingResultsData("role-id", page);
+    const result = await loadSourcingResultsData("role-id", null, page);
 
     expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledTimes(2);
     expect(mocks.loadSourcingRunResultsPage).toHaveBeenNthCalledWith(
@@ -183,7 +183,10 @@ describe("sourcing results data", () => {
 
   it("fails closed for a malformed explicit run before opening a database", async () => {
     expect(
-      await loadSourcingResultsData("role-id", { ...page, runInvalid: true }),
+      await loadSourcingResultsData("role-id", null, {
+        ...page,
+        runInvalid: true,
+      }),
     ).toEqual({ status: "unavailable" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
@@ -206,7 +209,7 @@ describe("sourcing results data", () => {
           pagination: { ...read.pagination, totalCount: 3 },
         });
 
-      const result = await loadSourcingResultsData("role-id", page);
+      const result = await loadSourcingResultsData("role-id", null, page);
 
       expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledTimes(2);
       expect(mocks.loadSourcingRunResultsPage).toHaveBeenNthCalledWith(
@@ -231,7 +234,10 @@ describe("sourcing results data", () => {
         run: checklistRun,
       });
 
-      await loadSourcingResultsData("role-id", { ...page, band: "near_miss" });
+      await loadSourcingResultsData("role-id", null, {
+        ...page,
+        band: "near_miss",
+      });
 
       expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledTimes(1);
     });
@@ -273,7 +279,7 @@ describe("sourcing results data", () => {
         },
       });
 
-      const result = await loadSourcingResultsData("role-id", {
+      const result = await loadSourcingResultsData("role-id", null, {
         ...page,
         band: "match",
       });
@@ -296,7 +302,7 @@ describe("sourcing results data", () => {
         run: checklistRun,
       });
 
-      const result = await loadSourcingResultsData("role-id", {
+      const result = await loadSourcingResultsData("role-id", null, {
         ...page,
         band: "match",
       });
@@ -310,7 +316,7 @@ describe("sourcing results data", () => {
 
   describe("the Role's thread (PRO-326)", () => {
     it("reads results for the Role's default thread", async () => {
-      await loadSourcingResultsData("role-id", page);
+      await loadSourcingResultsData("role-id", null, page);
 
       expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
         database,
@@ -330,7 +336,7 @@ describe("sourcing results data", () => {
         snapshot: { currentVersion: null, strategyId: null },
       });
 
-      const result = await loadSourcingResultsData("role-id", page);
+      const result = await loadSourcingResultsData("role-id", null, page);
 
       expect(mocks.loadSourcingRunResultsPage).not.toHaveBeenCalled();
       expect(result).toMatchObject({
@@ -342,10 +348,78 @@ describe("sourcing results data", () => {
     it("is unavailable when the thread cannot be resolved", async () => {
       mocks.loadSourcingWorkspace.mockRejectedValue(new Error("boom"));
 
-      expect(await loadSourcingResultsData("role-id", page)).toEqual({
+      expect(await loadSourcingResultsData("role-id", null, page)).toEqual({
         status: "unavailable",
       });
       expect(mocks.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the chat the URL names (PRO-327)", () => {
+    const chatId = "30000000-0000-4000-8000-000000000001";
+
+    it("reads the named chat and reads its run through that chat", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({
+        ok: true,
+        snapshot: { currentVersion: null, strategyId: chatId },
+      });
+
+      const result = await loadSourcingResultsData("role-id", chatId, page);
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
+        database,
+        { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+        "role-id",
+        chatId,
+      );
+      expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledWith(
+        database,
+        expect.objectContaining({ strategyId: chatId }),
+      );
+      expect(result).toMatchObject({ status: "ready", threadId: chatId });
+    });
+
+    it("falls back to the default chat when the named one is not the Role's, and says which", async () => {
+      mocks.loadSourcingWorkspace
+        .mockResolvedValueOnce({
+          error: { code: "sourcing_workspace_thread_not_found" },
+          ok: false,
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          snapshot: { currentVersion: null, strategyId: "default-chat" },
+        });
+
+      const result = await loadSourcingResultsData("role-id", chatId, page);
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenNthCalledWith(
+        2,
+        database,
+        { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+        "role-id",
+        null,
+      );
+      expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledWith(
+        database,
+        expect.objectContaining({ strategyId: "default-chat" }),
+      );
+      expect(result).toMatchObject({ threadId: "default-chat" });
+    });
+
+    it("shows the empty state, with no chat, for a Role that has none", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({
+        ok: true,
+        snapshot: { currentVersion: null, strategyId: null },
+      });
+
+      const result = await loadSourcingResultsData("role-id", null, page);
+
+      expect(mocks.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        status: "ready",
+        threadId: null,
+        view: { outcome: "no_completed_run" },
+      });
     });
   });
 });

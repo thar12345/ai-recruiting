@@ -1,3 +1,4 @@
+import { soleThreadView } from "@/test/sourcing-thread-view";
 import {
   act,
   fireEvent,
@@ -45,6 +46,7 @@ const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
 
 const view: SourcingWorkspaceView = Object.freeze({
+  ...soleThreadView,
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,
@@ -829,6 +831,7 @@ describe("SourcingChecklist", () => {
     const [, formData] = removeSourcingStrategyFilterAction.mock.calls[0]!;
     expect(formData.get("chipKey")).toBe("requirement|worked-at-ramp");
     expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("threadId")).toBe(soleThreadView.threadId);
     expect(formData.get("currentVersionId")).toBe(versionId);
     expect(formData.get("lockVersion")).toBe("1");
   });

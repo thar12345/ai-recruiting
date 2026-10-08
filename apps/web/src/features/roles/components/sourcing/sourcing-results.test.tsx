@@ -24,6 +24,7 @@ import type { SourcingResultsData } from "@/features/roles/sourcing-results-data
 import {
   sourcingResultsQuerySignature,
   type SourcingResultsPageQuery,
+  type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { SourcingResults } from "./sourcing-results";
@@ -48,6 +49,7 @@ const signalScores = Object.freeze({
   }),
 });
 const row = Object.freeze({
+  alsoIn: null,
   resultId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   candidacyId: "22222222-2222-4222-8222-222222222222",
   currentCompanyName: "Ramp",
@@ -72,6 +74,7 @@ const row = Object.freeze({
   notFullyScored: false,
   ...signalScores,
 });
+const threadId = "99999999-9999-4999-8999-999999999999";
 const run = Object.freeze({
   batchSize: 300,
   eligibleCount: 1,
@@ -102,6 +105,7 @@ function data(
   return {
     status: "ready",
     requirementLabels,
+    threadId,
     view: {
       outcome: "loaded",
       rows: [row],
@@ -217,6 +221,101 @@ describe("SourcingResults", () => {
     expect(screen.getByText("Not scored")).toBeInTheDocument();
   });
 
+  describe("the Also in badge (PRO-327)", () => {
+    const duplicateRow = (alsoIn: SourcingResultsRowView["alsoIn"]) => ({
+      ...row,
+      alsoIn,
+      candidacyId: null,
+      eligibility: "duplicate" as const,
+      evaluatedScore: null,
+      evaluationKind: null,
+      fullName: "Dana Duplicate",
+      fullyScored: false,
+      rankingReason: null,
+      resultId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      tier: null,
+    });
+    const origin = {
+      decision: "approved" as const,
+      runId: idsOtherRun,
+      runNumber: 3,
+      strategyId: "77777777-7777-4777-8777-777777777777",
+      threadNumber: 2,
+      threadTitle: "Fintech SDRs",
+    };
+
+    it("names another chat and the shared decision, links to its run and offers no review action", () => {
+      render(data({ rows: [duplicateRow(origin)] }));
+      const link = screen.getByRole("link", { name: "“Fintech SDRs”" });
+      expect(link).toHaveAttribute(
+        "href",
+        `/roles/${roleId}/sourcing?thread=${origin.strategyId}&run=${idsOtherRun}`,
+      );
+      expect(link.parentElement).toHaveTextContent(
+        "Also in “Fintech SDRs” · Approved",
+      );
+      expect(screen.queryByText("Already a candidacy")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /approve|reject|skip/iu }),
+      ).toBeNull();
+    });
+
+    it.each([
+      ["pending", "Pending"],
+      ["skipped", "Skipped"],
+      ["rejected", "Rejected"],
+    ] as const)("reads a %s decision as words", (decision, word) => {
+      render(data({ rows: [duplicateRow({ ...origin, decision })] }));
+      expect(
+        screen.getByText(new RegExp(`· ${word}$`, "u")),
+      ).toBeInTheDocument();
+    });
+
+    it("reads an earlier run of the same chat as Run N", () => {
+      render(
+        data({
+          rows: [duplicateRow({ ...origin, strategyId: threadId })],
+        }),
+      );
+      const link = screen.getByRole("link", { name: "Run 3" });
+      expect(link).toHaveAttribute(
+        "href",
+        `/roles/${roleId}/sourcing?thread=${threadId}&run=${idsOtherRun}`,
+      );
+      expect(link.parentElement).toHaveTextContent("Also in Run 3 · Approved");
+    });
+
+    it("reads an untitled chat as New chat", () => {
+      render(data({ rows: [duplicateRow({ ...origin, threadTitle: null })] }));
+      expect(screen.getByRole("link", { name: "“New chat”" })).toBeVisible();
+    });
+
+    it("says only that the person is a candidacy when no chat opened it", () => {
+      render(
+        data({
+          rows: [
+            duplicateRow({
+              decision: null,
+              runId: null,
+              runNumber: null,
+              strategyId: null,
+              threadNumber: null,
+              threadTitle: null,
+            }),
+          ],
+        }),
+      );
+      expect(
+        screen.getByText("Also a candidacy on this Role"),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps the plain status for a duplicate row without a facet", () => {
+      render(data({ rows: [duplicateRow(null)] }));
+      expect(screen.getByText("Already a candidacy")).toBeInTheDocument();
+    });
+  });
+
   it("renders localized filter values on a restored deep link", () => {
     mocks.search =
       "run=" +
@@ -285,7 +384,7 @@ describe("SourcingResults", () => {
     );
     expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute(
       "href",
-      `/roles/${roleId}/sourcing?reviewRunsBefore=3&run=${runId}&resultsPage=2&resultsPageSize=50&resultsCompany=name%3ARamp`,
+      `/roles/${roleId}/sourcing?reviewRunsBefore=3&run=${runId}&thread=${threadId}&resultsPage=2&resultsPageSize=50&resultsCompany=name%3ARamp`,
     );
     expect(screen.getByText("1–50 of 124 candidates")).toBeInTheDocument();
     mocks.search = "";
@@ -333,7 +432,13 @@ describe("SourcingResults", () => {
     expect(filtered.status).toBe("ready");
     if (filtered.status !== "ready") throw new Error("Fixture must be ready.");
     render(
-      { status: "ready", view: filtered.view, review, requirementLabels: {} },
+      {
+        status: "ready",
+        view: filtered.view,
+        review,
+        requirementLabels: {},
+        threadId,
+      },
       { ...query, score: "below_50" },
     );
     expect(screen.getByText("No matching candidates")).toBeInTheDocument();
@@ -522,6 +627,7 @@ describe("SourcingResults", () => {
           status: "ready",
           view: { outcome: "no_completed_run" },
           requirementLabels: {},
+          threadId,
         }}
         roleId={roleId}
         query={query}
@@ -1011,7 +1117,7 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     );
     fireEvent.click(screen.getByRole("tab", { name: "Near misses (1)" }));
     expect(mocks.push).toHaveBeenCalledWith(
-      `/roles/${roleId}/sourcing?run=${runId}&resultsBand=near_miss`,
+      `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}&resultsBand=near_miss`,
       { scroll: false },
     );
   });

@@ -406,6 +406,7 @@ function QuestionBundle({
   roleId,
   superseded,
   t,
+  threadId,
 }: {
   canAnswer: boolean;
   questions: readonly SourcingChatQuestionView[];
@@ -413,6 +414,7 @@ function QuestionBundle({
   roleId: string;
   superseded: boolean;
   t: Translate;
+  threadId: string;
 }) {
   const [selections, setSelections] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -441,6 +443,7 @@ function QuestionBundle({
           event.preventDefault();
           const formData = new FormData();
           formData.set("roleId", roleId);
+          formData.set("threadId", threadId);
           formData.set("questionTurnId", questionTurnId);
           formData.set(
             "answers",
@@ -528,6 +531,7 @@ function TurnBubbles({
   resendPending,
   roleId,
   t,
+  threadId,
   turn,
 }: {
   answeringAnswers: readonly SourcingChatAnswerView[] | null;
@@ -540,6 +544,7 @@ function TurnBubbles({
   resendPending: boolean;
   roleId: string;
   t: Translate;
+  threadId: string;
   turn: SourcingChatTurnView;
 }) {
   return (
@@ -566,6 +571,7 @@ function TurnBubbles({
               roleId={roleId}
               superseded={questionsSuperseded}
               t={t}
+              threadId={threadId}
             />
           )}
         </AgentBubble>
@@ -603,12 +609,15 @@ function TurnBubbles({
  * never this plumbing.
  */
 export function SourcingChat({
-  archived,
+  archived: roleArchived,
   view,
 }: {
   archived: boolean;
   view: SourcingWorkspaceView;
 }) {
+  // PRO-327: an archived chat is as read-only as an archived Role, with its
+  // own reason (Restore, not "this Role is archived").
+  const archived = roleArchived || view.threadArchived;
   const t = useTranslations("Product.Role.sourcing");
   const router = useRouter();
   const [message, setMessage] = useState("");
@@ -670,6 +679,7 @@ export function SourcingChat({
   const resend = (previousMessage: string) => {
     const formData = new FormData();
     formData.set("roleId", view.roleId);
+    formData.set("threadId", view.threadId ?? "");
     formData.set("message", previousMessage);
     formData.set("idempotencyKey", crypto.randomUUID());
     startMessageTransition(() => {
@@ -686,6 +696,7 @@ export function SourcingChat({
     if (trimmed.length === 0) return;
     const formData = new FormData();
     formData.set("roleId", view.roleId);
+    formData.set("threadId", view.threadId ?? "");
     formData.set("message", trimmed);
     formData.set("idempotencyKey", crypto.randomUUID());
     setMessage("");
@@ -707,11 +718,13 @@ export function SourcingChat({
   const activeTurn = view.turns.find((turn) => turn.isActive) ?? null;
   const sendFeedback =
     state.status === "error" ? t(sendErrorKeys[state.code]) : null;
-  const disabledReason = archived
+  const disabledReason = roleArchived
     ? t("chat.notEditableArchived")
-    : !view.brainApproved
-      ? t("chat.notEditableBrainNotApproved")
-      : null;
+    : view.threadArchived
+      ? t("chat.notEditableThreadArchived")
+      : !view.brainApproved
+        ? t("chat.notEditableBrainNotApproved")
+        : null;
 
   return (
     <Card className="min-h-0 gap-0 py-0">
@@ -766,6 +779,7 @@ export function SourcingChat({
                   resendPending={pendingMessage !== null}
                   roleId={view.roleId}
                   t={t}
+                  threadId={view.threadId ?? ""}
                   turn={turn}
                 />
               );

@@ -116,6 +116,34 @@ describe("Sourcing results URL", () => {
     });
     expect(href).toBe("/roles/role-1/sourcing?resultsBand=near_miss");
   });
+  it("keeps the chat in the URL and pins it beside a pinned run (PRO-327)", () => {
+    // A chat already in the URL is never touched, whatever else changes.
+    expect(
+      sourcingResultsHref(
+        "role-1",
+        "thread=chat-a&resultsPage=4",
+        defaults,
+        "run-a",
+        "chat-b",
+      ),
+    ).toBe("/roles/role-1/sourcing?thread=chat-a&run=run-a");
+    // A pinned run with no chat in the URL pins the chat the run belongs to.
+    expect(sourcingResultsHref("role-1", "", defaults, "run-a", "chat-a")).toBe(
+      "/roles/role-1/sourcing?run=run-a&thread=chat-a",
+    );
+    // Nothing is pinned unless asked.
+    expect(
+      sourcingResultsHref("role-1", "", defaults, undefined, "chat-a"),
+    ).toBe("/roles/role-1/sourcing?thread=chat-a");
+  });
+  it("does not match a signature across chats (PRO-327)", () => {
+    expect(sourcingResultsQuerySignature({ thread: "chat-a" })).not.toBe(
+      sourcingResultsQuerySignature(new URLSearchParams("thread=chat-b")),
+    );
+    expect(sourcingResultsQuerySignature({ thread: "chat-a" })).toBe(
+      sourcingResultsQuerySignature(new URLSearchParams("thread=chat-a")),
+    );
+  });
   it("matches server and live URL signatures only for the same results state", () => {
     expect(sourcingResultsQuerySignature({ run: "r", resultsPage: "2" })).toBe(
       sourcingResultsQuerySignature(new URLSearchParams("resultsPage=2&run=r")),
@@ -143,6 +171,7 @@ describe("toSourcingResultsView", () => {
       },
       rows: [
         {
+          alsoIn: null,
           resultId: "33333333-3333-4333-8333-333333333333",
           candidacyId: null,
           currentCompanyName: "Ramp",

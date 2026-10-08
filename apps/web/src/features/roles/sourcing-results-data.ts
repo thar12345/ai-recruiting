@@ -3,7 +3,6 @@ import "server-only";
 import {
   loadCandidateReviewQueue,
   loadSourcingRunResultsPage,
-  loadSourcingWorkspace,
 } from "@provena/application";
 import type { CandidateReviewQueueOutcome } from "@provena/application";
 import {
@@ -18,6 +17,7 @@ import {
   type SourcingResultsPageQuery,
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
+import { readSourcingWorkspaceForThread } from "@/features/roles/sourcing-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
@@ -31,6 +31,10 @@ export type SourcingResultsData =
        * stale-version read leaves this empty and the column falls back to
        * the raw requirement id rather than failing the whole results read. */
       requirementLabels: Readonly<Record<string, string>>;
+      /** PRO-327. The chat the results belong to: the overlap badge reads a
+       * person already found by this chat's own earlier run as "Run N", and
+       * by any other chat as that chat's title. Null when the Role has none. */
+      threadId: string | null;
     }>
   | Readonly<{ status: "unavailable" }>;
 
@@ -62,6 +66,7 @@ function checklistRequirementLabels(
  */
 export async function loadSourcingResultsData(
   roleId: string,
+  threadId: string | null,
   page: SourcingResultsPageQuery &
     Readonly<{
       runId: string | null;
@@ -77,13 +82,13 @@ export async function loadSourcingResultsData(
       runtime: "web",
       readDiagnostics: await sourcingReadReporter(),
     });
-    // PRO-326 (T1): the Role's default thread, as the strategy card reads it.
-    // A Role with no thread has no results to show.
-    const workspace = await loadSourcingWorkspace(
+    // PRO-327: the chat the URL names, resolved exactly as the strategy card
+    // above resolves it. A Role with no chat has no results to show.
+    const { result: workspace } = await readSourcingWorkspaceForThread(
       database,
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
       roleId,
-      null,
+      threadId,
     );
     if (
       !workspace.ok &&
@@ -99,6 +104,7 @@ export async function loadSourcingResultsData(
         review: null,
         requirementLabels: {},
         status: "ready",
+        threadId: null,
         view: Object.freeze({ outcome: "no_completed_run" as const }),
       });
     }
@@ -136,6 +142,7 @@ export async function loadSourcingResultsData(
           review: null,
           requirementLabels: {},
           status: "ready",
+          threadId: strategyId,
           view: Object.freeze({ outcome: "no_completed_run" as const }),
         });
       }
@@ -178,6 +185,7 @@ export async function loadSourcingResultsData(
       review,
       requirementLabels,
       status: "ready",
+      threadId: strategyId,
       view: toSourcingResultsView(result),
     });
   } catch {

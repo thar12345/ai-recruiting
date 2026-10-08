@@ -12,6 +12,39 @@ import {
 } from "@/features/roles/sourcing-view-model";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
+/**
+ * PRO-327. Reads a Role's workspace scoped to the chat the URL names. `null`
+ * reads the Role's default chat (the open one with the most recent activity).
+ * A chat id that is not this Role's reads the default chat instead and says so
+ * through `threadNotFound`, so a stale bookmark shows a notice rather than an
+ * error. The results and activation loaders resolve the chat the same way, so
+ * every region of the tab is about the same one.
+ */
+export async function readSourcingWorkspaceForThread(
+  database: Database,
+  session: Readonly<{ actorAuthUserId: string; actorMemberId: string }>,
+  roleId: string,
+  requestedThreadId: string | null,
+) {
+  const requested = await loadSourcingWorkspace(
+    database,
+    session,
+    roleId,
+    requestedThreadId,
+  );
+  if (
+    !requested.ok &&
+    requestedThreadId !== null &&
+    requested.error.code === "sourcing_workspace_thread_not_found"
+  ) {
+    return Object.freeze({
+      result: await loadSourcingWorkspace(database, session, roleId, null),
+      threadNotFound: true as const,
+    });
+  }
+  return Object.freeze({ result: requested, threadNotFound: false as const });
+}
+
 export type SourcingWorkspaceData =
   | Readonly<{ status: "ready"; view: SourcingWorkspaceView }>
   | Readonly<{ status: "not_found" }>
@@ -29,6 +62,7 @@ export type SourcingWorkspaceData =
  */
 export async function loadSourcingWorkspaceData(
   roleId: string,
+  threadId: string | null = null,
 ): Promise<SourcingWorkspaceData> {
   const actor = await requireActiveMember();
   let database: Database | undefined;
@@ -42,14 +76,11 @@ export async function loadSourcingWorkspaceData(
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
     };
-    const result = await loadSourcingWorkspace(
+    const { result, threadNotFound } = await readSourcingWorkspaceForThread(
       database,
       session,
       roleId,
-      // PRO-326 (T1): the tab does not yet let a Member choose a thread, so it
-      // reads the Role's default one: the open thread with the most recent
-      // activity, which is its only one until a second can be opened.
-      null,
+      threadId,
     );
     await database.close();
 
@@ -57,7 +88,9 @@ export async function loadSourcingWorkspaceData(
 
     return Object.freeze({
       status: "ready",
-      view: toSourcingWorkspaceView(result.snapshot, roleId),
+      view: toSourcingWorkspaceView(result.snapshot, roleId, {
+        threadNotFound,
+      }),
     });
   } catch {
     await database?.close().catch(() => undefined);

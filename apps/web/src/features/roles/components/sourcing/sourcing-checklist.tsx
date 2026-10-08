@@ -572,6 +572,7 @@ function AllowanceEditor({
   lockVersion,
   requirement,
   roleId,
+  threadId,
   t,
 }: {
   canEdit: boolean;
@@ -581,6 +582,7 @@ function AllowanceEditor({
   lockVersion: string | null;
   requirement: SourcingChecklistRequirementView;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const [state, formAction, isPending] = useActionState(
@@ -623,6 +625,7 @@ function AllowanceEditor({
     const data = new FormData();
     data.set("kind", "allowance");
     data.set("roleId", roleId);
+    data.set("threadId", threadId);
     data.set("currentVersionId", currentVersionId ?? "");
     data.set("lockVersion", lockVersion ?? "");
     data.set("requirementId", requirement.id);
@@ -711,6 +714,7 @@ function RequirementRow({
   passedCount,
   requirement,
   roleId,
+  threadId,
   t,
 }: {
   canRemove: boolean;
@@ -724,6 +728,7 @@ function RequirementRow({
   passedCount: number | null;
   requirement: SourcingChecklistRequirementView;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const allowanceText = describeAllowance(t, requirement);
@@ -802,6 +807,7 @@ function RequirementRow({
             lockVersion={lockVersion}
             requirement={requirement}
             roleId={roleId}
+            threadId={threadId}
             t={t}
           />
         )}
@@ -832,6 +838,7 @@ function WeightEditor({
   currentVersionId,
   lockVersion,
   roleId,
+  threadId,
   t,
 }: {
   canEdit: boolean;
@@ -839,6 +846,7 @@ function WeightEditor({
   currentVersionId: string | null;
   lockVersion: string | null;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const [state, formAction, isPending] = useActionState(
@@ -874,6 +882,7 @@ function WeightEditor({
     const data = new FormData();
     data.set("kind", "weight");
     data.set("roleId", roleId);
+    data.set("threadId", threadId);
     data.set("currentVersionId", currentVersionId ?? "");
     data.set("lockVersion", lockVersion ?? "");
     data.set("criterionKey", criterion.key);
@@ -933,6 +942,7 @@ function PreferenceRow({
   isPending,
   lockVersion,
   roleId,
+  threadId,
   t,
 }: {
   canRemove: boolean;
@@ -941,6 +951,7 @@ function PreferenceRow({
   isPending: boolean;
   lockVersion: string | null;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const label =
@@ -964,6 +975,7 @@ function PreferenceRow({
         currentVersionId={currentVersionId}
         lockVersion={lockVersion}
         roleId={roleId}
+        threadId={threadId}
         t={t}
       />
       {canRemove ? (
@@ -1109,6 +1121,7 @@ function DefinitionRow({
   format,
   lockVersion,
   roleId,
+  threadId,
   t,
 }: {
   canEdit: boolean;
@@ -1117,6 +1130,7 @@ function DefinitionRow({
   format: Format;
   lockVersion: string | null;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const [editing, setEditing] = useState(false);
@@ -1224,6 +1238,7 @@ function DefinitionRow({
       >
         <input type="hidden" name="kind" value="definition" />
         <input type="hidden" name="roleId" value={roleId} />
+        <input type="hidden" name="threadId" value={threadId} />
         <input
           type="hidden"
           name="currentVersionId"
@@ -1468,12 +1483,14 @@ function DefinitionRow({
  * region, following `SourcingStrategy`'s own "one request in flight" choice.
  */
 export function SourcingChecklist({
-  archived,
+  archived: roleArchived,
   view,
 }: {
   archived: boolean;
   view: SourcingWorkspaceView;
 }) {
+  // PRO-327: an archived chat is as read-only as an archived Role.
+  const archived = roleArchived || view.threadArchived;
   const t = useTranslations("Product.Role.sourcing");
   const format = useFormatter();
   const [state, formAction, isPending] = useActionState(
@@ -1512,6 +1529,7 @@ export function SourcingChecklist({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <form action={formAction} className="flex flex-col gap-6 p-4">
           <input type="hidden" name="roleId" value={view.roleId} />
+          <input type="hidden" name="threadId" value={view.threadId ?? ""} />
           <input
             type="hidden"
             name="currentVersionId"
@@ -1594,6 +1612,7 @@ export function SourcingChecklist({
                     passedCount={requirementPassedCount(view, requirement.id)}
                     requirement={requirement}
                     roleId={view.roleId}
+                    threadId={view.threadId ?? ""}
                     t={t}
                   />
                 ))}
@@ -1632,6 +1651,7 @@ export function SourcingChecklist({
                   definition={definition}
                   format={format}
                   roleId={view.roleId}
+                  threadId={view.threadId ?? ""}
                   currentVersionId={view.currentVersionId}
                   lockVersion={view.lockVersion}
                   t={t}
@@ -1643,6 +1663,7 @@ export function SourcingChecklist({
 
         <form action={formAction} className="flex flex-col gap-6 p-4 pt-6">
           <input type="hidden" name="roleId" value={view.roleId} />
+          <input type="hidden" name="threadId" value={view.threadId ?? ""} />
           <input
             type="hidden"
             name="currentVersionId"
@@ -1679,6 +1700,7 @@ export function SourcingChecklist({
                     isPending={isPending}
                     lockVersion={view.lockVersion}
                     roleId={view.roleId}
+                    threadId={view.threadId ?? ""}
                     t={t}
                   />
                 ))}
@@ -1690,9 +1712,11 @@ export function SourcingChecklist({
 
       {view.hasStrategy && !canRemove ? (
         <p className="px-4 pb-4 type-caption text-muted-foreground">
-          {archived
+          {roleArchived
             ? t("strategy.notEditableArchived")
-            : t("strategy.notEditableBrainNotApproved")}
+            : view.threadArchived
+              ? t("strategy.notEditableThreadArchived")
+              : t("strategy.notEditableBrainNotApproved")}
         </p>
       ) : null}
 

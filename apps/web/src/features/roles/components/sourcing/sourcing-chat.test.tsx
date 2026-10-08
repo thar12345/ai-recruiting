@@ -1,3 +1,4 @@
+import { soleThreadView } from "@/test/sourcing-thread-view";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -47,6 +48,7 @@ function baseView(
   overrides: Partial<SourcingWorkspaceView> = {},
 ): SourcingWorkspaceView {
   return Object.freeze({
+    ...soleThreadView,
     approval: Object.freeze({ kind: "unavailable" as const }),
     approveBlockedReason: "empty_strategy" as const,
     brainApproved: true,
@@ -115,6 +117,36 @@ describe("SourcingChat", () => {
     expect(screen.getByLabelText("Message the sourcing agent")).toBeEnabled();
   });
 
+  it("disables the composer and names an archived chat's own reason", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ threadArchived: true })}
+      />,
+    );
+    expect(screen.getByLabelText("Message the sourcing agent")).toBeDisabled();
+    expect(
+      screen.getByText("This chat is archived. Restore it to keep chatting."),
+    ).toBeVisible();
+    expect(screen.queryByText(/This Role is archived/u)).toBeNull();
+  });
+
+  it("posts no chat for a Role that has none yet, so the first message opens one", async () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({ threadId: null, threads: [] })}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Message the sourcing agent"), {
+      target: { value: "Find founding AEs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sendSourcingMessageAction).toHaveBeenCalled());
+    const [, formData] = sendSourcingMessageAction.mock.calls.at(-1)!;
+    expect(formData.get("threadId")).toBe("");
+  });
+
   it("disables the composer and names why on an archived Role", () => {
     renderWithIntl(<SourcingChat archived view={baseView()} />);
     expect(screen.getByLabelText("Message the sourcing agent")).toBeDisabled();
@@ -173,6 +205,7 @@ describe("SourcingChat", () => {
     );
     const [, formData] = sendSourcingMessageAction.mock.calls[0]!;
     expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("threadId")).toBe(soleThreadView.threadId);
     expect(formData.get("message")).toBe("Find founding AEs");
     expect(typeof formData.get("idempotencyKey")).toBe("string");
     expect(formData.get("idempotencyKey")).not.toBe("");
