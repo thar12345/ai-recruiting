@@ -1,9 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import type {
+  SourcingReviewFacetsRow,
+  SourcingRunResultsPageResult,
+} from "@provena/application";
 import {
   parseSourcingResultsPage,
   sourcingResultsHref,
   sourcingResultsQuerySignature,
+  toSourcingResultsReviewRowView,
   toSourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
@@ -14,6 +19,8 @@ const defaults = {
   tier: "all",
   score: "all",
   band: "all",
+  review: "all",
+  view: "table",
 } as const;
 
 describe("Sourcing results URL", () => {
@@ -48,6 +55,33 @@ describe("Sourcing results URL", () => {
       expect(parsed.tier).toBe("all");
     },
   );
+  it.each(["undecided", "approved", "rejected"])(
+    "accepts the Decision filter %s (PRO-329)",
+    (review) => {
+      expect(parseSourcingResultsPage({ resultsReview: review }).review).toBe(
+        review,
+      );
+    },
+  );
+  it.each(["all", "bogus", "", "Undecided"])(
+    "reads the Decision filter %j as all (PRO-329)",
+    (review) => {
+      expect(parseSourcingResultsPage({ resultsReview: review }).review).toBe(
+        "all",
+      );
+    },
+  );
+  it("reads resultsView=cards as cards and anything else as the table (PRO-329)", () => {
+    expect(parseSourcingResultsPage({ resultsView: "cards" }).view).toBe(
+      "cards",
+    );
+    expect(parseSourcingResultsPage({ resultsView: "grid" }).view).toBe(
+      "table",
+    );
+    expect(
+      parseSourcingResultsPage({ resultsView: ["cards", "table"] }).view,
+    ).toBe("table");
+  });
   it("ignores an unrecognized Band value", () => {
     expect(parseSourcingResultsPage({ resultsBand: "bogus" }).band).toBe("all");
   });
@@ -95,6 +129,8 @@ describe("Sourcing results URL", () => {
         tier: "2",
         score: "50_to_80",
         band: "all",
+        review: "all",
+        view: "table",
       },
       "new",
     );
@@ -115,6 +151,49 @@ describe("Sourcing results URL", () => {
       tier: "2",
     });
     expect(href).toBe("/roles/role-1/sourcing?resultsBand=near_miss");
+  });
+  it("emits the Decision filter and the view only when they are not the defaults (PRO-329)", () => {
+    expect(
+      sourcingResultsHref("role-1", "", { ...defaults, review: "undecided" }),
+    ).toBe("/roles/role-1/sourcing?resultsReview=undecided");
+    expect(
+      sourcingResultsHref("role-1", "", { ...defaults, view: "cards" }),
+    ).toBe("/roles/role-1/sourcing?resultsView=cards");
+    expect(sourcingResultsHref("role-1", "", defaults)).toBe(
+      "/roles/role-1/sourcing",
+    );
+  });
+  it("round-trips the Decision filter and the view through parse and href (PRO-329)", () => {
+    const parsed = parseSourcingResultsPage({
+      resultsReview: "undecided",
+      resultsView: "cards",
+    });
+    expect(parsed).toEqual({ ...defaults, review: "undecided", view: "cards" });
+    expect(sourcingResultsHref("role-1", "", parsed)).toBe(
+      "/roles/role-1/sourcing?resultsReview=undecided&resultsView=cards",
+    );
+  });
+  it("replaces a stale Decision filter and view from the current search (PRO-329)", () => {
+    expect(
+      sourcingResultsHref(
+        "role-1",
+        "resultsReview=rejected&resultsView=cards&run=r",
+        defaults,
+      ),
+    ).toBe("/roles/role-1/sourcing?run=r");
+  });
+  it("changes the results signature when the Decision filter or the view changes (PRO-329)", () => {
+    const base = sourcingResultsQuerySignature(new URLSearchParams("run=r"));
+    expect(
+      sourcingResultsQuerySignature(
+        new URLSearchParams("run=r&resultsReview=approved"),
+      ),
+    ).not.toBe(base);
+    expect(
+      sourcingResultsQuerySignature(
+        new URLSearchParams("run=r&resultsView=cards"),
+      ),
+    ).not.toBe(base);
   });
   it("keeps the chat in the URL and pins it beside a pinned run (PRO-327)", () => {
     // A chat already in the URL is never touched, whatever else changes.
@@ -154,82 +233,85 @@ describe("Sourcing results URL", () => {
   });
 });
 
+const resultId = "33333333-3333-4333-8333-333333333333";
+const pageResult: SourcingRunResultsPageResult & Readonly<{ ok: true }> = {
+  ok: true,
+  companyOptions: [{ value: "name:ramp", label: "Ramp" }],
+  pagination: {
+    page: 2,
+    pageSize: 25,
+    totalCount: 26,
+    totalPages: 2,
+    rangeStart: 26,
+    rangeEnd: 26,
+    hasPrevious: true,
+    hasNext: false,
+  },
+  rows: [
+    {
+      alsoIn: null,
+      resultId,
+      candidacyId: null,
+      currentCompanyName: "Ramp",
+      currentTitle: "AE",
+      eligibility: "eligible",
+      evaluationKind: "judgement",
+      evaluatedScore: 79.9999,
+      fullName: "Jane Doe",
+      fullyScored: true,
+      headline: null,
+      linkedinUrl: null,
+      matchRank: 26,
+      matchScore: 79.9999,
+      providerRank: 26,
+      rankingReason: "Saved evidence",
+      tier: 2,
+      band: null,
+      checklistEvidence: null,
+      displayedScore: 79.9999,
+      scoringState: null,
+      notFullyScored: false,
+      signalScores: {
+        criteria: [],
+        facts: {
+          tenure: {
+            averageMonths: null,
+            currentMonths: null,
+            employers: 0,
+          },
+          trajectory: { label: "unknown", promotions: 0, spanMonths: null },
+        },
+        judgementPending: 1,
+        schemaVersion: 1,
+      },
+    },
+  ],
+  run: {
+    batchSize: 200,
+    completedAt: new Date("2026-09-18T09:12:00.000Z"),
+    createdAt: new Date("2026-09-18T09:10:00.000Z"),
+    failureCode: null,
+    eligibleCount: 124,
+    scoredCount: 124,
+    missingCount: 0,
+    evaluationJobId: null,
+    id: "22222222-2222-4222-8222-222222222222",
+    judgementCriteriaCount: 1,
+    netNewCount: 124,
+    returnedCount: 124,
+    runNumber: 2,
+    status: "completed",
+    kind: "legacy",
+    matchCount: 0,
+    nearMissCount: 0,
+    hiddenCount: 0,
+    pendingJudgementCount: 0,
+  },
+};
+
 describe("toSourcingResultsView", () => {
   it("preserves run-wide summary and exact evaluated score on a filtered row", () => {
-    const view = toSourcingResultsView({
-      ok: true,
-      companyOptions: [{ value: "name:ramp", label: "Ramp" }],
-      pagination: {
-        page: 2,
-        pageSize: 25,
-        totalCount: 26,
-        totalPages: 2,
-        rangeStart: 26,
-        rangeEnd: 26,
-        hasPrevious: true,
-        hasNext: false,
-      },
-      rows: [
-        {
-          alsoIn: null,
-          resultId: "33333333-3333-4333-8333-333333333333",
-          candidacyId: null,
-          currentCompanyName: "Ramp",
-          currentTitle: "AE",
-          eligibility: "eligible",
-          evaluationKind: "judgement",
-          evaluatedScore: 79.9999,
-          fullName: "Jane Doe",
-          fullyScored: true,
-          headline: null,
-          linkedinUrl: null,
-          matchRank: 26,
-          matchScore: 79.9999,
-          providerRank: 26,
-          rankingReason: "Saved evidence",
-          tier: 2,
-          band: null,
-          checklistEvidence: null,
-          displayedScore: 79.9999,
-          scoringState: null,
-          notFullyScored: false,
-          signalScores: {
-            criteria: [],
-            facts: {
-              tenure: {
-                averageMonths: null,
-                currentMonths: null,
-                employers: 0,
-              },
-              trajectory: { label: "unknown", promotions: 0, spanMonths: null },
-            },
-            judgementPending: 1,
-            schemaVersion: 1,
-          },
-        },
-      ],
-      run: {
-        batchSize: 200,
-        completedAt: new Date("2026-09-18T09:12:00.000Z"),
-        createdAt: new Date("2026-09-18T09:10:00.000Z"),
-        failureCode: null,
-        eligibleCount: 124,
-        scoredCount: 124,
-        missingCount: 0,
-        evaluationJobId: null,
-        id: "22222222-2222-4222-8222-222222222222",
-        judgementCriteriaCount: 1,
-        netNewCount: 124,
-        returnedCount: 124,
-        runNumber: 2,
-        status: "completed",
-        kind: "legacy",
-        matchCount: 0,
-        nearMissCount: 0,
-        hiddenCount: 0,
-        pendingJudgementCount: 0,
-      },
-    });
+    const view = toSourcingResultsView(pageResult);
     expect(view).toMatchObject({
       outcome: "loaded",
       pagination: { page: 2, rangeStart: 26 },
@@ -245,5 +327,74 @@ describe("toSourcingResultsView", () => {
       ],
       run: { eligibleCount: 124, pendingJudgementCount: 0 },
     });
+  });
+
+  const facet: SourcingReviewFacetsRow = {
+    candidacyId: "44444444-4444-4444-8444-444444444444",
+    candidacyLockVersion: "0",
+    decision: {
+      action: "reject",
+      actorDisplayName: "Facet Reviewer",
+      actorMemberId: "55555555-5555-4555-8555-555555555555",
+      feedback: {
+        note: "Leadership scope",
+        sourceKind: "standard",
+        sourceText: "Too senior",
+      },
+      occurredAt: new Date("2026-10-08T23:29:44.628Z"),
+    },
+    profile: null,
+    profileSnapshotId: "66666666-6666-4666-8666-666666666666",
+    resultId,
+    reviewable: false,
+    reviewDisposition: "rejected",
+    strategyVersionId: "77777777-7777-4777-8777-777777777777",
+    unavailableReason: "already_decided",
+  };
+
+  it("attaches the facet to the matching row and null to an unmatched one (PRO-329)", () => {
+    const matched = toSourcingResultsView(
+      pageResult,
+      new Map([[resultId, facet]]),
+    );
+    const unmatched = toSourcingResultsView(
+      pageResult,
+      new Map([["88888888-8888-4888-8888-888888888888", facet]]),
+    );
+    const withoutFacets = toSourcingResultsView(pageResult);
+    if (
+      matched.outcome !== "loaded" ||
+      unmatched.outcome !== "loaded" ||
+      withoutFacets.outcome !== "loaded"
+    ) {
+      throw new Error("unreachable");
+    }
+    expect(matched.rows[0]?.review).toMatchObject({
+      candidacyLockVersion: "0",
+      reviewable: false,
+      unavailableReason: "already_decided",
+    });
+    expect(unmatched.rows[0]?.review).toBeNull();
+    expect(withoutFacets.rows[0]?.review).toBeNull();
+  });
+
+  it("turns a stored decision into ISO time and splits feedback into reason and note (PRO-329)", () => {
+    expect(toSourcingResultsReviewRowView(facet).decision).toEqual({
+      action: "reject",
+      actorDisplayName: "Facet Reviewer",
+      actorMemberId: "55555555-5555-4555-8555-555555555555",
+      note: "Leadership scope",
+      occurredAt: "2026-10-08T23:29:44.628Z",
+      reasonText: "Too senior",
+    });
+    expect(
+      toSourcingResultsReviewRowView({
+        ...facet,
+        decision: { ...facet.decision!, feedback: null },
+      }).decision,
+    ).toMatchObject({ note: null, reasonText: null });
+    expect(
+      toSourcingResultsReviewRowView({ ...facet, decision: null }).decision,
+    ).toBeNull();
   });
 });

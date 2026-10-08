@@ -38,6 +38,8 @@ const page = {
   tier: "2" as const,
   score: "50_to_80" as const,
   band: "all" as const,
+  review: "all" as const,
+  view: "table" as const,
   runId: "selected-run",
   runInvalid: false,
 };

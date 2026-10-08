@@ -39,6 +39,8 @@ const query: SourcingResultsPageQuery = Object.freeze({
   tier: "all",
   score: "all",
   band: "all",
+  review: "all",
+  view: "table",
 });
 const signalScores = Object.freeze({
   tenure: Object.freeze({ averageMonths: 35, currentMonths: 35, employers: 1 }),
@@ -72,6 +74,7 @@ const row = Object.freeze({
   displayedScore: 83.2,
   scoringState: null,
   notFullyScored: false,
+  review: null,
   ...signalScores,
 });
 const threadId = "99999999-9999-4999-8999-999999999999";
