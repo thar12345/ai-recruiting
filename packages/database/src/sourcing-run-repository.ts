@@ -126,6 +126,7 @@ function readJsonTimestamp(value: unknown): Date | null {
 }
 
 const requestKeys = [
+  "blockingStrategyId",
   "companyId",
   "jobId",
   "outboxEventId",
@@ -146,7 +147,9 @@ const requestRefusals: ReadonlySet<string> = new Set([
   "role_brain_not_approved",
   "role_locked",
   "role_not_found",
-  "run_active",
+  "thread_archived",
+  "thread_not_found",
+  "thread_required",
 ]);
 
 const sourcingRunPoolAsOfDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
@@ -164,11 +167,23 @@ function mapRequest(value: unknown): RequestSourcingRunPortResult {
   if (row.outcome === "idempotency_conflict") {
     return Object.freeze({ outcome: "conflict" as const });
   }
+  // The Role runs one search at a time across threads; the refusal names the
+  // thread that owns the open one.
+  if (row.outcome === "run_active") {
+    const blockingStrategyId = readNullableUuid(row.blockingStrategyId);
+    if (blockingStrategyId === undefined) {
+      throw new Error("Invalid sourcing run request result.");
+    }
+    return Object.freeze({
+      blockingStrategyId,
+      outcome: "run_active" as const,
+    });
+  }
   if (typeof row.outcome === "string" && requestRefusals.has(row.outcome)) {
     return Object.freeze({
       outcome: row.outcome as Exclude<
         RequestSourcingRunPortResult["outcome"],
-        "created" | "replayed"
+        "created" | "replayed" | "run_active"
       >,
     });
   }
@@ -774,6 +789,8 @@ function mapResultsPage(
     envelope.outcome === "actor_forbidden" ||
     envelope.outcome === "role_not_found" ||
     envelope.outcome === "run_not_found" ||
+    envelope.outcome === "thread_not_found" ||
+    envelope.outcome === "thread_required" ||
     envelope.outcome === "no_completed_run"
   ) {
     if (
@@ -1424,6 +1441,7 @@ export function createSourcingRunRepository(
           command.roleId,
           command.versionId,
           command.correlationId,
+          command.strategyId,
         ].map(normalizeUuid);
         const parentRunId =
           command.parentRunId === null || command.parentRunId === undefined
@@ -1446,7 +1464,8 @@ export function createSourcingRunRepository(
           select outcome, run_id as "runId", job_id as "jobId",
             run_number as "runNumber", role_id as "roleId",
             company_id as "companyId", was_replayed as "wasReplayed",
-            outbox_event_id as "outboxEventId"
+            outbox_event_id as "outboxEventId",
+            blocking_strategy_id as "blockingStrategyId"
           from private.request_sourcing_run(
             ${identifiers[0]}::pg_catalog.uuid,
             ${identifiers[1]}::pg_catalog.uuid,
@@ -1465,7 +1484,8 @@ export function createSourcingRunRepository(
             ${requestedMatchCount}::pg_catalog.int4,
             ${creditCapMilli}::pg_catalog.int8,
             ${parentRunId}::pg_catalog.uuid,
-            ${command.poolAsOfDateUtc}::pg_catalog.date
+            ${command.poolAsOfDateUtc}::pg_catalog.date,
+            ${identifiers[5]}::pg_catalog.uuid
           )
         `;
         return mapRequest(rows);
@@ -1654,6 +1674,7 @@ export function createSourcingRunRepository(
           command.actorMemberId,
           command.actorAuthUserId,
           command.roleId,
+          command.strategyId,
           ...(typeof command.runId === "string" ? [command.runId] : []),
         ].map(normalizeUuid);
         if (
@@ -1680,15 +1701,16 @@ export function createSourcingRunRepository(
             ${identifiers[0]}::pg_catalog.uuid,
             ${identifiers[1]}::pg_catalog.uuid,
             ${identifiers[2]}::pg_catalog.uuid,
-            ${identifiers[3] ?? null}::pg_catalog.uuid,
+            ${identifiers[4] ?? null}::pg_catalog.uuid,
             ${command.page}::pg_catalog.int4,
             ${command.pageSize}::pg_catalog.int4,
             ${command.company}::pg_catalog.text,
             ${command.tier}::pg_catalog.text,
             ${command.score}::pg_catalog.text,
-            ${command.band ?? "all"}::pg_catalog.text
+            ${command.band ?? "all"}::pg_catalog.text,
+            ${identifiers[3]}::pg_catalog.uuid
           )`;
-        return mapResultsPage(rows, command.pageSize, identifiers[3] ?? null);
+        return mapResultsPage(rows, command.pageSize, identifiers[4] ?? null);
       } catch {
         throw createError();
       }

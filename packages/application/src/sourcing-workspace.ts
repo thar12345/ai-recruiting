@@ -1,6 +1,8 @@
 /**
- * A Role's chat-driven sourcing strategy: read the version it is on, and
- * remove one filter chip by hand.
+ * A sourcing chat thread's strategy: read the version it is on, and remove
+ * one filter chip by hand. PRO-326: a Role owns up to ten open threads, each
+ * one `app.strategies` row, and every command here names the thread it is
+ * about.
  *
  * F2 proves database round-tripping with no AI: nothing here drafts a
  * strategy or calls a provider. `turns` is always empty until F3 gives it a
@@ -160,7 +162,42 @@ export type SourcingRunFindMoreSnapshot = Readonly<{
   reason: SourcingRunFindMoreUnavailableReason | "none";
 }>;
 
+/**
+ * PRO-326. One chat thread of a Role as the workspace lists it: open and
+ * archived alike, ordered by number.
+ */
+export type SourcingChatThreadSnapshot = Readonly<{
+  approved: boolean;
+  archivedAt: Date | null;
+  archivedByName: string | null;
+  createdAt: Date;
+  /** Whether a chat turn is pending or processing on this thread. */
+  hasActiveTurn: boolean;
+  id: string;
+  lastActivityAt: Date;
+  /** The thread's compare-and-swap lock, which rename takes. */
+  lockVersion: bigint;
+  threadNumber: number;
+  /** Null until the first message names the thread; read as "New chat". */
+  title: string | null;
+}>;
+
+/**
+ * PRO-326. The Role's one active search, wherever it lives. Every thread's
+ * Run card is blocked by it; only the thread that owns it is busy.
+ */
+export type SourcingActiveRunSnapshot = Readonly<{
+  runId: string;
+  runNumber: number;
+  status: SourcingRunStatus;
+  strategyId: string;
+  threadNumber: number;
+  threadTitle: string | null;
+}>;
+
 export type SourcingWorkspaceSnapshot = Readonly<{
+  /** PRO-326. The Role's one active search and the thread that owns it. */
+  activeRun: SourcingActiveRunSnapshot | null;
   /** Null while the approval pointer is unset, or points at an old version. */
   approval: SourcingStrategyApprovalSnapshot | null;
   /** Null while the Role's strategy has not been opened by anything. */
@@ -175,10 +212,13 @@ export type SourcingWorkspaceSnapshot = Readonly<{
   lockVersion: bigint | null;
   /** The A2 operand this door re-checks rather than trusts from a lock. */
   roleBrainApproved: boolean;
-  /** Whether a search is currently running against this Role's strategy. */
+  /** Whether a search is currently running anywhere on this Role. */
   runActive: boolean;
+  /** The thread this snapshot is scoped to; null when the Role has none. */
   strategyId: string | null;
-  /** The newest twenty chat turns on this Role, oldest first. */
+  /** PRO-326. Every open and archived thread of the Role, by number. */
+  threads: readonly SourcingChatThreadSnapshot[];
+  /** The newest twenty chat turns on this thread, oldest first. */
   turns: readonly SourcingChatTurnSnapshot[];
 }>;
 
@@ -281,8 +321,33 @@ export type SourcingWorkspacePortTurn = Readonly<{
   webSources: unknown;
 }>;
 
+/** What the database handed back for a thread, before it is narrowed. */
+export type SourcingWorkspacePortThread = Readonly<{
+  approved: boolean;
+  archivedAt: Date | null;
+  archivedByName: string | null;
+  createdAt: Date;
+  hasActiveTurn: boolean;
+  id: string;
+  lastActivityAt: Date;
+  lockVersion: bigint;
+  threadNumber: number;
+  title: string | null;
+}>;
+
+/** What the database handed back for the Role's active search. */
+export type SourcingWorkspacePortActiveRun = Readonly<{
+  runId: string;
+  runNumber: number;
+  status: string;
+  strategyId: string;
+  threadNumber: number;
+  threadTitle: string | null;
+}>;
+
 export type LoadSourcingWorkspacePortResult =
   | Readonly<{
+      activeRun: SourcingWorkspacePortActiveRun | null;
       approval: SourcingWorkspacePortApproval | null;
       currentVersion: SourcingWorkspacePortVersion | null;
       currentVersionId: string | null;
@@ -298,9 +363,12 @@ export type LoadSourcingWorkspacePortResult =
       roleBrainApproved: boolean;
       runActive: boolean;
       strategyId: string | null;
+      threads: readonly SourcingWorkspacePortThread[];
       turns: readonly SourcingWorkspacePortTurn[];
     }>
-  | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }>;
+  | Readonly<{
+      outcome: "actor_forbidden" | "role_not_found" | "thread_not_found";
+    }>;
 
 export type SaveSourcingStrategyEditPortCommand = SourcingWorkspaceActor &
   Readonly<{
@@ -313,6 +381,8 @@ export type SaveSourcingStrategyEditPortCommand = SourcingWorkspaceActor &
     idempotencyKey: string;
     roleId: string;
     spec: SourcingSearchSpec;
+    /** PRO-326. The thread the edit is about. */
+    strategyId: string;
   }>;
 
 export type SaveSourcingStrategyEditPortResult = Readonly<{
@@ -325,7 +395,10 @@ export type SaveSourcingStrategyEditPortResult = Readonly<{
     | "role_brain_not_approved"
     | "role_locked"
     | "role_not_found"
-    | "saved";
+    | "saved"
+    | "thread_archived"
+    | "thread_not_found"
+    | "thread_required";
   strategyId: string | null;
   versionId: string | null;
   versionNumber: number | null;
@@ -338,6 +411,8 @@ export type SetSourcingStrategyApprovalPortCommand = SourcingWorkspaceActor &
     expectedCurrentVersionId: string;
     expectedLockVersion: bigint | null;
     roleId: string;
+    /** PRO-326. The thread whose current version is approved or withdrawn. */
+    strategyId: string;
   }>;
 
 export type SetSourcingStrategyApprovalPortResult = Readonly<{
@@ -353,6 +428,9 @@ export type SetSourcingStrategyApprovalPortResult = Readonly<{
     | "role_not_found"
     | "run_active"
     | "strategy_empty"
+    | "thread_archived"
+    | "thread_not_found"
+    | "thread_required"
     | "withdrawn";
   strategyId: string | null;
 }>;
@@ -374,7 +452,10 @@ export type SaveSourcingChecklistTuningPortResult = Readonly<{
     | "role_locked"
     | "role_not_found"
     | "run_active"
-    | "saved";
+    | "saved"
+    | "thread_archived"
+    | "thread_not_found"
+    | "thread_required";
   rescoreJobId: string | null;
   rescoreRunId: string | null;
   strategyId: string | null;
@@ -382,11 +463,110 @@ export type SaveSourcingChecklistTuningPortResult = Readonly<{
   versionNumber: number | null;
 }>;
 
+/** PRO-326. The four Member commands on a thread. */
+export type CreateSourcingChatThreadPortCommand = SourcingWorkspaceActor &
+  Readonly<{
+    correlationId: string;
+    idempotencyKey: string;
+    roleId: string;
+  }>;
+
+export type CreateSourcingChatThreadPortResult = Readonly<{
+  lockVersion: bigint | null;
+  outcome:
+    | "actor_forbidden"
+    | "created"
+    | "invalid_request"
+    | "replayed"
+    | "role_locked"
+    | "role_not_found"
+    | "thread_limit";
+  strategyId: string | null;
+  threadNumber: number | null;
+}>;
+
+export type RenameSourcingChatThreadPortCommand = SourcingWorkspaceActor &
+  Readonly<{
+    correlationId: string;
+    expectedLockVersion: bigint;
+    roleId: string;
+    strategyId: string;
+    title: string;
+  }>;
+
+export type RenameSourcingChatThreadPortResult = Readonly<{
+  lockVersion: bigint | null;
+  outcome:
+    | "actor_forbidden"
+    | "conflict"
+    | "invalid_request"
+    | "renamed"
+    | "role_locked"
+    | "role_not_found"
+    | "thread_archived"
+    | "thread_not_found";
+  strategyId: string | null;
+  title: string | null;
+}>;
+
+export type ArchiveSourcingChatThreadPortCommand = SourcingWorkspaceActor &
+  Readonly<{
+    correlationId: string;
+    roleId: string;
+    strategyId: string;
+  }>;
+
+export type ArchiveSourcingChatThreadPortResult = Readonly<{
+  archivedAt: Date | null;
+  lockVersion: bigint | null;
+  outcome:
+    | "actor_forbidden"
+    | "archived"
+    | "invalid_request"
+    | "role_locked"
+    | "role_not_found"
+    | "run_active"
+    | "thread_not_found"
+    | "turn_in_flight";
+  strategyId: string | null;
+}>;
+
+export type RestoreSourcingChatThreadPortCommand =
+  ArchiveSourcingChatThreadPortCommand;
+
+export type RestoreSourcingChatThreadPortResult = Readonly<{
+  lockVersion: bigint | null;
+  outcome:
+    | "actor_forbidden"
+    | "invalid_request"
+    | "restored"
+    | "role_locked"
+    | "role_not_found"
+    | "thread_limit"
+    | "thread_not_found";
+  strategyId: string | null;
+}>;
+
 export interface SourcingWorkspacePort {
+  readonly archiveSourcingChatThread: (
+    command: ArchiveSourcingChatThreadPortCommand,
+  ) => Promise<ArchiveSourcingChatThreadPortResult>;
+  readonly createSourcingChatThread: (
+    command: CreateSourcingChatThreadPortCommand,
+  ) => Promise<CreateSourcingChatThreadPortResult>;
+  /** `strategyId` null reads the Role's default thread (the open one with
+   * the most recent activity, else none). */
   readonly loadSourcingWorkspace: (
     actor: SourcingWorkspaceActor,
     roleId: string,
+    strategyId: string | null,
   ) => Promise<LoadSourcingWorkspacePortResult>;
+  readonly renameSourcingChatThread: (
+    command: RenameSourcingChatThreadPortCommand,
+  ) => Promise<RenameSourcingChatThreadPortResult>;
+  readonly restoreSourcingChatThread: (
+    command: RestoreSourcingChatThreadPortCommand,
+  ) => Promise<RestoreSourcingChatThreadPortResult>;
   readonly saveSourcingChecklistTuning: (
     command: SaveSourcingChecklistTuningPortCommand,
   ) => Promise<SaveSourcingChecklistTuningPortResult>;
@@ -464,6 +644,31 @@ export type SourcingWorkspaceRunActive = Readonly<{
   kind: "conflict";
 }>;
 
+/** PRO-326: the thread a command named is not one of this Role's (or none was
+ * named and the Role has no single thread to resolve). */
+export type SourcingWorkspaceThreadNotFound = Readonly<{
+  code: "sourcing_workspace_thread_not_found";
+  kind: "not_found";
+}>;
+
+/** PRO-326: an archived thread accepts no turn, edit, approval or run. */
+export type SourcingWorkspaceThreadArchived = Readonly<{
+  code: "sourcing_workspace_thread_archived";
+  kind: "conflict";
+}>;
+
+/** PRO-326: a Role keeps at most ten open threads. */
+export type SourcingWorkspaceThreadLimit = Readonly<{
+  code: "sourcing_workspace_thread_limit";
+  kind: "conflict";
+}>;
+
+/** PRO-326: the thread has a chat turn in flight; archive never cancels one. */
+export type SourcingWorkspaceTurnInFlight = Readonly<{
+  code: "sourcing_workspace_turn_in_flight";
+  kind: "conflict";
+}>;
+
 const workspaceForbidden = Object.freeze({
   code: "sourcing_workspace_forbidden",
   kind: "forbidden",
@@ -503,6 +708,26 @@ const workspaceRunActive = Object.freeze({
   code: "sourcing_workspace_run_active",
   kind: "conflict",
 } as const satisfies SourcingWorkspaceRunActive);
+
+const workspaceThreadNotFound = Object.freeze({
+  code: "sourcing_workspace_thread_not_found",
+  kind: "not_found",
+} as const satisfies SourcingWorkspaceThreadNotFound);
+
+const workspaceThreadArchived = Object.freeze({
+  code: "sourcing_workspace_thread_archived",
+  kind: "conflict",
+} as const satisfies SourcingWorkspaceThreadArchived);
+
+const workspaceThreadLimit = Object.freeze({
+  code: "sourcing_workspace_thread_limit",
+  kind: "conflict",
+} as const satisfies SourcingWorkspaceThreadLimit);
+
+const workspaceTurnInFlight = Object.freeze({
+  code: "sourcing_workspace_turn_in_flight",
+  kind: "conflict",
+} as const satisfies SourcingWorkspaceTurnInFlight);
 
 const workspaceDefinitionNotFound = Object.freeze({
   code: "sourcing_workspace_definition_not_found",
@@ -737,10 +962,42 @@ function toApprovalSnapshot(
   });
 }
 
+function toThreadSnapshot(
+  thread: SourcingWorkspacePortThread,
+): SourcingChatThreadSnapshot {
+  return Object.freeze({
+    approved: thread.approved,
+    archivedAt: thread.archivedAt,
+    archivedByName: thread.archivedByName,
+    createdAt: thread.createdAt,
+    hasActiveTurn: thread.hasActiveTurn,
+    id: thread.id,
+    lastActivityAt: thread.lastActivityAt,
+    lockVersion: thread.lockVersion,
+    threadNumber: thread.threadNumber,
+    title: thread.title,
+  });
+}
+
+function toActiveRunSnapshot(
+  activeRun: SourcingWorkspacePortActiveRun | null,
+): SourcingActiveRunSnapshot | null {
+  if (activeRun === null) return null;
+  return Object.freeze({
+    runId: activeRun.runId,
+    runNumber: activeRun.runNumber,
+    status: readRunStatus(activeRun.status),
+    strategyId: activeRun.strategyId,
+    threadNumber: activeRun.threadNumber,
+    threadTitle: activeRun.threadTitle,
+  });
+}
+
 function toSnapshot(
   result: Extract<LoadSourcingWorkspacePortResult, { outcome: "loaded" }>,
 ): SourcingWorkspaceSnapshot {
   return Object.freeze({
+    activeRun: toActiveRunSnapshot(result.activeRun),
     approval: toApprovalSnapshot(result.approval),
     currentVersion:
       result.currentVersion === null
@@ -764,6 +1021,7 @@ function toSnapshot(
     roleBrainApproved: result.roleBrainApproved,
     runActive: result.runActive,
     strategyId: result.strategyId,
+    threads: Object.freeze(result.threads.map(toThreadSnapshot)),
     turns: Object.freeze(result.turns.map(toTurnSnapshot)),
   });
 }
@@ -771,16 +1029,26 @@ function toSnapshot(
 export type LoadSourcingWorkspaceResult =
   | Readonly<{ ok: true; snapshot: SourcingWorkspaceSnapshot }>
   | Readonly<{
-      error: SourcingWorkspaceForbidden | SourcingWorkspaceRoleNotFound;
+      error:
+        | SourcingWorkspaceForbidden
+        | SourcingWorkspaceRoleNotFound
+        | SourcingWorkspaceThreadNotFound;
       ok: false;
     }>;
 
+/**
+ * Read a Role's workspace scoped to one thread. `strategyId` null reads the
+ * Role's default thread: the open one with the most recent activity, else
+ * none -- the snapshot then carries no strategy and an empty chat, and its
+ * `threads` still list every thread the Role has.
+ */
 export async function loadSourcingWorkspace(
   port: SourcingWorkspacePort,
   actor: SourcingWorkspaceActor,
   roleId: string,
+  strategyId: string | null,
 ): Promise<LoadSourcingWorkspaceResult> {
-  const result = await port.loadSourcingWorkspace(actor, roleId);
+  const result = await port.loadSourcingWorkspace(actor, roleId, strategyId);
   switch (result.outcome) {
     case "loaded":
       return Object.freeze({ ok: true, snapshot: toSnapshot(result) });
@@ -788,6 +1056,8 @@ export async function loadSourcingWorkspace(
       return Object.freeze({ error: workspaceForbidden, ok: false });
     case "role_not_found":
       return Object.freeze({ error: workspaceRoleNotFound, ok: false });
+    case "thread_not_found":
+      return Object.freeze({ error: workspaceThreadNotFound, ok: false });
   }
 }
 
@@ -1256,6 +1526,7 @@ export type RemoveSourcingStrategyFilterCommand = SourcingWorkspaceActor &
     expectedLockVersion: bigint | null;
     idempotencyKey: string;
     roleId: string;
+    strategyId: string;
   }>;
 
 export type RemoveSourcingStrategyFilterResult =
@@ -1274,7 +1545,9 @@ export type RemoveSourcingStrategyFilterResult =
         | SourcingWorkspaceInvalidSpec
         | SourcingWorkspaceRoleBrainNotApproved
         | SourcingWorkspaceRoleLocked
-        | SourcingWorkspaceRoleNotFound;
+        | SourcingWorkspaceRoleNotFound
+        | SourcingWorkspaceThreadArchived
+        | SourcingWorkspaceThreadNotFound;
       ok: false;
     }>;
 
@@ -1298,6 +1571,7 @@ export async function removeSourcingStrategyFilter(
       actorMemberId: command.actorMemberId,
     },
     command.roleId,
+    command.strategyId,
   );
   if (!loaded.ok) return Object.freeze({ error: loaded.error, ok: false });
 
@@ -1355,6 +1629,7 @@ export async function removeSourcingStrategyFilter(
     idempotencyKey: command.idempotencyKey,
     roleId: command.roleId,
     spec: parsed.data,
+    strategyId: command.strategyId,
   });
 
   switch (result.outcome) {
@@ -1390,6 +1665,11 @@ export async function removeSourcingStrategyFilter(
       return Object.freeze({ error: workspaceConflict, ok: false });
     case "invalid_request":
       return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+    case "thread_archived":
+      return Object.freeze({ error: workspaceThreadArchived, ok: false });
+    case "thread_not_found":
+    case "thread_required":
+      return Object.freeze({ error: workspaceThreadNotFound, ok: false });
   }
 }
 
@@ -1538,6 +1818,7 @@ export type SaveSourcingChecklistTuningCommand = SourcingWorkspaceActor &
     expectedLockVersion: bigint | null;
     idempotencyKey: string;
     roleId: string;
+    strategyId: string;
   }>;
 
 export type SaveSourcingChecklistTuningResult =
@@ -1564,7 +1845,9 @@ export type SaveSourcingChecklistTuningResult =
         | SourcingWorkspaceRoleBrainNotApproved
         | SourcingWorkspaceRoleLocked
         | SourcingWorkspaceRoleNotFound
-        | SourcingWorkspaceRunActive;
+        | SourcingWorkspaceRunActive
+        | SourcingWorkspaceThreadArchived
+        | SourcingWorkspaceThreadNotFound;
       ok: false;
     }>;
 
@@ -1672,6 +1955,7 @@ export async function saveSourcingChecklistTuning(
       actorMemberId: command.actorMemberId,
     },
     command.roleId,
+    command.strategyId,
   );
   if (!loaded.ok) return Object.freeze({ error: loaded.error, ok: false });
 
@@ -1718,6 +2002,7 @@ export async function saveSourcingChecklistTuning(
     idempotencyKey: command.idempotencyKey,
     roleId: command.roleId,
     spec: parsed.data,
+    strategyId: command.strategyId,
   });
 
   switch (result.outcome) {
@@ -1757,6 +2042,11 @@ export async function saveSourcingChecklistTuning(
       return Object.freeze({ error: workspaceInvalidSpec, ok: false });
     case "run_active":
       return Object.freeze({ error: workspaceRunActive, ok: false });
+    case "thread_archived":
+      return Object.freeze({ error: workspaceThreadArchived, ok: false });
+    case "thread_not_found":
+    case "thread_required":
+      return Object.freeze({ error: workspaceThreadNotFound, ok: false });
   }
 }
 
@@ -1770,6 +2060,7 @@ export type EditSourcingChecklistDefinitionCommand = SourcingWorkspaceActor &
     name: string;
     predicate: SourcingChecklistDefinitionEditablePredicate;
     roleId: string;
+    strategyId: string;
   }>;
 
 export type EditSourcingChecklistDefinitionResult =
@@ -1796,7 +2087,9 @@ export type EditSourcingChecklistDefinitionResult =
         | SourcingWorkspaceRoleBrainNotApproved
         | SourcingWorkspaceRoleLocked
         | SourcingWorkspaceRoleNotFound
-        | SourcingWorkspaceRunActive;
+        | SourcingWorkspaceRunActive
+        | SourcingWorkspaceThreadArchived
+        | SourcingWorkspaceThreadNotFound;
       ok: false;
     }>;
 
@@ -1827,6 +2120,7 @@ export async function editSourcingChecklistDefinition(
     expectedLockVersion: command.expectedLockVersion,
     idempotencyKey: command.idempotencyKey,
     roleId: command.roleId,
+    strategyId: command.strategyId,
   });
   if (result.ok) {
     return Object.freeze({
@@ -1847,6 +2141,7 @@ export type SetSourcingStrategyApprovalCommand = SourcingWorkspaceActor &
     expectedCurrentVersionId: string;
     expectedLockVersion: bigint | null;
     roleId: string;
+    strategyId: string;
   }>;
 
 export type SetSourcingStrategyApprovalResult =
@@ -1866,7 +2161,9 @@ export type SetSourcingStrategyApprovalResult =
         | SourcingWorkspaceRoleLocked
         | SourcingWorkspaceRoleNotFound
         | SourcingWorkspaceRunActive
-        | SourcingWorkspaceStrategyEmpty;
+        | SourcingWorkspaceStrategyEmpty
+        | SourcingWorkspaceThreadArchived
+        | SourcingWorkspaceThreadNotFound;
       ok: false;
     }>;
 
@@ -1893,6 +2190,7 @@ export async function setSourcingStrategyApproval(
       actorMemberId: command.actorMemberId,
     },
     command.roleId,
+    command.strategyId,
   );
   if (!loaded.ok) return Object.freeze({ error: loaded.error, ok: false });
 
@@ -1918,6 +2216,7 @@ export async function setSourcingStrategyApproval(
     expectedCurrentVersionId: command.expectedCurrentVersionId,
     expectedLockVersion: command.expectedLockVersion,
     roleId: command.roleId,
+    strategyId: command.strategyId,
   });
 
   switch (result.outcome) {
@@ -1950,6 +2249,242 @@ export async function setSourcingStrategyApproval(
       return Object.freeze({ error: workspaceStrategyEmpty, ok: false });
     case "run_active":
       return Object.freeze({ error: workspaceRunActive, ok: false });
+    case "invalid_request":
+      return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+    case "thread_archived":
+      return Object.freeze({ error: workspaceThreadArchived, ok: false });
+    case "thread_not_found":
+    case "thread_required":
+      return Object.freeze({ error: workspaceThreadNotFound, ok: false });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PRO-326: opening, renaming, archiving and restoring a thread
+// ---------------------------------------------------------------------------
+
+export type CreateSourcingChatThreadCommand =
+  CreateSourcingChatThreadPortCommand;
+
+export type CreateSourcingChatThreadResult =
+  | Readonly<{
+      lockVersion: bigint;
+      ok: true;
+      replayed: boolean;
+      strategyId: string;
+      threadNumber: number;
+    }>
+  | Readonly<{
+      error:
+        | SourcingWorkspaceForbidden
+        | SourcingWorkspaceInvalidSpec
+        | SourcingWorkspaceRoleLocked
+        | SourcingWorkspaceRoleNotFound
+        | SourcingWorkspaceThreadLimit;
+      ok: false;
+    }>;
+
+/** Open a blank thread: no title, no versions. The first message names it. */
+export async function createSourcingChatThread(
+  port: SourcingWorkspacePort,
+  command: CreateSourcingChatThreadCommand,
+): Promise<CreateSourcingChatThreadResult> {
+  const result = await port.createSourcingChatThread(command);
+  switch (result.outcome) {
+    case "created":
+    case "replayed":
+      if (
+        result.strategyId === null ||
+        result.threadNumber === null ||
+        result.lockVersion === null
+      ) {
+        return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+      }
+      return Object.freeze({
+        lockVersion: result.lockVersion,
+        ok: true,
+        replayed: result.outcome === "replayed",
+        strategyId: result.strategyId,
+        threadNumber: result.threadNumber,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: workspaceForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: workspaceRoleNotFound, ok: false });
+    case "role_locked":
+      return Object.freeze({ error: workspaceRoleLocked, ok: false });
+    case "thread_limit":
+      return Object.freeze({ error: workspaceThreadLimit, ok: false });
+    case "invalid_request":
+      return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+  }
+}
+
+export type RenameSourcingChatThreadCommand =
+  RenameSourcingChatThreadPortCommand;
+
+export type RenameSourcingChatThreadResult =
+  | Readonly<{
+      lockVersion: bigint;
+      ok: true;
+      strategyId: string;
+      title: string;
+    }>
+  | Readonly<{
+      error:
+        | SourcingWorkspaceConflict
+        | SourcingWorkspaceForbidden
+        | SourcingWorkspaceInvalidSpec
+        | SourcingWorkspaceRoleLocked
+        | SourcingWorkspaceRoleNotFound
+        | SourcingWorkspaceThreadArchived
+        | SourcingWorkspaceThreadNotFound;
+      ok: false;
+    }>;
+
+/** Rename an open thread on its lock; a stale lock is a conflict. */
+export async function renameSourcingChatThread(
+  port: SourcingWorkspacePort,
+  command: RenameSourcingChatThreadCommand,
+): Promise<RenameSourcingChatThreadResult> {
+  const result = await port.renameSourcingChatThread(command);
+  switch (result.outcome) {
+    case "renamed":
+      if (
+        result.strategyId === null ||
+        result.title === null ||
+        result.lockVersion === null
+      ) {
+        return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+      }
+      return Object.freeze({
+        lockVersion: result.lockVersion,
+        ok: true,
+        strategyId: result.strategyId,
+        title: result.title,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: workspaceForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: workspaceRoleNotFound, ok: false });
+    case "role_locked":
+      return Object.freeze({ error: workspaceRoleLocked, ok: false });
+    case "conflict":
+      return Object.freeze({ error: workspaceConflict, ok: false });
+    case "thread_archived":
+      return Object.freeze({ error: workspaceThreadArchived, ok: false });
+    case "thread_not_found":
+      return Object.freeze({ error: workspaceThreadNotFound, ok: false });
+    case "invalid_request":
+      return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+  }
+}
+
+export type ArchiveSourcingChatThreadCommand =
+  ArchiveSourcingChatThreadPortCommand;
+
+export type ArchiveSourcingChatThreadResult =
+  | Readonly<{
+      archivedAt: Date;
+      lockVersion: bigint;
+      ok: true;
+      strategyId: string;
+    }>
+  | Readonly<{
+      error:
+        | SourcingWorkspaceForbidden
+        | SourcingWorkspaceInvalidSpec
+        | SourcingWorkspaceRoleLocked
+        | SourcingWorkspaceRoleNotFound
+        | SourcingWorkspaceRunActive
+        | SourcingWorkspaceThreadNotFound
+        | SourcingWorkspaceTurnInFlight;
+      ok: false;
+    }>;
+
+/**
+ * Archive an open thread. Refused while the thread has a chat turn or a
+ * search in flight: archiving never cancels work.
+ */
+export async function archiveSourcingChatThread(
+  port: SourcingWorkspacePort,
+  command: ArchiveSourcingChatThreadCommand,
+): Promise<ArchiveSourcingChatThreadResult> {
+  const result = await port.archiveSourcingChatThread(command);
+  switch (result.outcome) {
+    case "archived":
+      if (
+        result.strategyId === null ||
+        result.archivedAt === null ||
+        result.lockVersion === null
+      ) {
+        return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+      }
+      return Object.freeze({
+        archivedAt: result.archivedAt,
+        lockVersion: result.lockVersion,
+        ok: true,
+        strategyId: result.strategyId,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: workspaceForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: workspaceRoleNotFound, ok: false });
+    case "role_locked":
+      return Object.freeze({ error: workspaceRoleLocked, ok: false });
+    case "run_active":
+      return Object.freeze({ error: workspaceRunActive, ok: false });
+    case "turn_in_flight":
+      return Object.freeze({ error: workspaceTurnInFlight, ok: false });
+    case "thread_not_found":
+      return Object.freeze({ error: workspaceThreadNotFound, ok: false });
+    case "invalid_request":
+      return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+  }
+}
+
+export type RestoreSourcingChatThreadCommand =
+  RestoreSourcingChatThreadPortCommand;
+
+export type RestoreSourcingChatThreadResult =
+  | Readonly<{ lockVersion: bigint; ok: true; strategyId: string }>
+  | Readonly<{
+      error:
+        | SourcingWorkspaceForbidden
+        | SourcingWorkspaceInvalidSpec
+        | SourcingWorkspaceRoleLocked
+        | SourcingWorkspaceRoleNotFound
+        | SourcingWorkspaceThreadLimit
+        | SourcingWorkspaceThreadNotFound;
+      ok: false;
+    }>;
+
+/** Reopen an archived thread, refused above ten open threads. */
+export async function restoreSourcingChatThread(
+  port: SourcingWorkspacePort,
+  command: RestoreSourcingChatThreadCommand,
+): Promise<RestoreSourcingChatThreadResult> {
+  const result = await port.restoreSourcingChatThread(command);
+  switch (result.outcome) {
+    case "restored":
+      if (result.strategyId === null || result.lockVersion === null) {
+        return Object.freeze({ error: workspaceInvalidSpec, ok: false });
+      }
+      return Object.freeze({
+        lockVersion: result.lockVersion,
+        ok: true,
+        strategyId: result.strategyId,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: workspaceForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: workspaceRoleNotFound, ok: false });
+    case "role_locked":
+      return Object.freeze({ error: workspaceRoleLocked, ok: false });
+    case "thread_limit":
+      return Object.freeze({ error: workspaceThreadLimit, ok: false });
+    case "thread_not_found":
+      return Object.freeze({ error: workspaceThreadNotFound, ok: false });
     case "invalid_request":
       return Object.freeze({ error: workspaceInvalidSpec, ok: false });
   }

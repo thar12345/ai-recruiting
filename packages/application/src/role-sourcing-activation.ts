@@ -56,12 +56,18 @@ export type ActivateRoleForSourcingOutcome =
   | "strategy_empty";
 
 export interface RoleSourcingActivationPort {
+  /** PRO-326. Readiness is the named thread's. A null thread reads as a Role
+   * with no strategy; an id that is not one of the Role's threads is
+   * `thread_not_found`. */
   loadRoleSourcingActivation: (
     actor: RoleSourcingActivationActor,
     roleId: string,
+    strategyId: string | null,
   ) => Promise<
     | Readonly<{ outcome: "loaded"; snapshot: RoleSourcingActivationSnapshot }>
-    | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }>
+    | Readonly<{
+        outcome: "actor_forbidden" | "role_not_found" | "thread_not_found";
+      }>
   >;
   activateRoleForSourcing: (command: ActivateRoleForSourcingCommand) => Promise<
     Readonly<{
@@ -77,8 +83,9 @@ export async function loadRoleSourcingActivation(
   port: RoleSourcingActivationPort,
   actor: RoleSourcingActivationActor,
   roleId: string,
+  strategyId: string | null,
 ) {
-  return port.loadRoleSourcingActivation(actor, roleId);
+  return port.loadRoleSourcingActivation(actor, roleId, strategyId);
 }
 
 export async function activateRoleForSourcing(

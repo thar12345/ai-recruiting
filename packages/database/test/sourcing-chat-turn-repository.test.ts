@@ -33,6 +33,7 @@ const command: RequestSourcingChatTurnCommand = Object.freeze({
   idempotencyKey: ids.idempotency,
   message: "Find founding account executives",
   roleId: ids.role,
+  strategyId: ids.strategy,
 });
 
 function repository(rows: unknown) {
@@ -82,7 +83,7 @@ describe("requesting a sourcing chat turn", () => {
         outboxEventId: ids.outbox,
         outcome: "created",
         roleId: ids.role,
-        strategyId: null,
+        strategyId: ids.strategy,
         turnId: ids.turn,
         wasReplayed: false,
       },
@@ -95,7 +96,7 @@ describe("requesting a sourcing chat turn", () => {
       outboxEventId: ids.outbox,
       outcome: "created",
       roleId: ids.role,
-      strategyId: null,
+      strategyId: ids.strategy,
       turnId: ids.turn,
       wasReplayed: false,
     });

@@ -17,6 +17,7 @@ const ids = {
   member: "22222222-2222-4222-8222-222222222222",
   role: "33333333-3333-4333-8333-333333333333",
   run: "99999999-9999-4999-8999-999999999999",
+  strategy: "44444444-4444-4444-8444-444444444444",
   version: "55555555-5555-4555-8555-555555555555",
 } as const;
 
@@ -42,6 +43,7 @@ const requestCommand: RequestSourcingRunCommand = Object.freeze({
   poolAsOfDateUtc: "2026-09-28",
   providerQuery: { filters: {} },
   roleId: ids.role,
+  strategyId: ids.strategy,
   versionId: ids.version,
   versionLockVersion: 1n,
 });
@@ -50,6 +52,7 @@ describe("requestSourcingRun", () => {
   it("maps a created row", async () => {
     const { port } = repository([
       {
+        blockingStrategyId: null,
         companyId: ids.company,
         jobId: ids.job,
         outboxEventId: ids.claim,
@@ -71,6 +74,7 @@ describe("requestSourcingRun", () => {
   it("maps a replayed row with a null outbox event id", async () => {
     const { port } = repository([
       {
+        blockingStrategyId: null,
         companyId: ids.company,
         jobId: ids.job,
         outboxEventId: null,
@@ -88,6 +92,7 @@ describe("requestSourcingRun", () => {
   it("maps a refusal row without throwing", async () => {
     const { port } = repository([
       {
+        blockingStrategyId: ids.strategy,
         companyId: null,
         jobId: null,
         outboxEventId: null,
@@ -99,7 +104,61 @@ describe("requestSourcingRun", () => {
       },
     ]);
     const result = await port.requestSourcingRun(requestCommand);
-    expect(result).toEqual({ outcome: "run_active" });
+    expect(result).toEqual({
+      blockingStrategyId: ids.strategy,
+      outcome: "run_active",
+    });
+  });
+
+  it.each(["thread_archived", "thread_not_found", "thread_required"])(
+    "maps a %s refusal",
+    async (outcome) => {
+      const { port } = repository([
+        {
+          blockingStrategyId: null,
+          companyId: null,
+          jobId: null,
+          outboxEventId: null,
+          outcome,
+          roleId: null,
+          runId: null,
+          runNumber: null,
+          wasReplayed: false,
+        },
+      ]);
+      expect(await port.requestSourcingRun(requestCommand)).toEqual({
+        outcome,
+      });
+    },
+  );
+
+  it("sends the thread as the last operand", async () => {
+    const { execute, port } = repository([
+      {
+        blockingStrategyId: null,
+        companyId: null,
+        jobId: null,
+        outboxEventId: null,
+        outcome: "not_approved",
+        roleId: null,
+        runId: null,
+        runNumber: null,
+        wasReplayed: false,
+      },
+    ]);
+    await port.requestSourcingRun(requestCommand);
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values[values.length - 1]).toBe(ids.strategy);
+  });
+
+  it("refuses locally on a thread that is not a UUID without querying", async () => {
+    const { port, execute } = repository([]);
+    const result = await port.requestSourcingRun({
+      ...requestCommand,
+      strategyId: "nope",
+    });
+    expect(result).toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("refuses locally on a malformed idempotency key without querying", async () => {
@@ -296,6 +355,7 @@ describe("loadSourcingRunResultsPage", () => {
     actorMemberId: ids.member,
     roleId: ids.role,
     runId: ids.run,
+    strategyId: ids.strategy,
     page: 2,
     pageSize: 25 as const,
     company: "name:ramp",

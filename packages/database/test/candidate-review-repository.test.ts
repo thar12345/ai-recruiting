@@ -1147,6 +1147,9 @@ describe("candidate Skip and resumable run database boundaries", () => {
           unavailableCount: 1,
           entryPass: "pending",
           entryResultId: ids.resultId,
+          strategyId: ids.runId,
+          threadTitle: "Fintech SDRs",
+          threadNumber: 1,
         },
       },
     ]);
@@ -1161,7 +1164,15 @@ describe("candidate Skip and resumable run database boundaries", () => {
     ).resolves.toMatchObject({
       outcome: "loaded",
       hasMore: true,
-      runs: [{ runNumber: 2, completedAt: new Date(completedAt) }],
+      runs: [
+        {
+          runNumber: 2,
+          completedAt: new Date(completedAt),
+          strategyId: ids.runId,
+          threadTitle: "Fintech SDRs",
+          threadNumber: 1,
+        },
+      ],
     });
   });
 });

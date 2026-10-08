@@ -856,9 +856,15 @@ export function createCandidateReviewRepository(
             value.approvedCount,
             value.rejectedCount,
             value.unavailableCount,
+            value.threadNumber,
           ];
           if (
             id(value.runId) === null ||
+            id(value.strategyId) === null ||
+            (value.threadTitle !== null &&
+              (typeof value.threadTitle !== "string" ||
+                value.threadTitle.length === 0 ||
+                value.threadTitle.length > 80)) ||
             id(value.entryResultId) === null ||
             (value.entryPass !== "pending" && value.entryPass !== "skipped") ||
             Number.isNaN(completedAt.getTime()) ||
@@ -880,6 +886,9 @@ export function createCandidateReviewRepository(
               unavailableCount: value.unavailableCount as number,
               entryPass: value.entryPass,
               entryResultId: value.entryResultId as string,
+              strategyId: value.strategyId as string,
+              threadTitle: value.threadTitle as string | null,
+              threadNumber: value.threadNumber as number,
             }),
           );
         }

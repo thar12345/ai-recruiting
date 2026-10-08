@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  archiveSourcingChatThread,
+  createSourcingChatThread,
   describeRemovedChip,
   describeSourcingSearchChips,
   editSourcingChecklistDefinition,
   loadSourcingWorkspace,
   removeSourcingSearchChip,
   removeSourcingStrategyFilter,
+  renameSourcingChatThread,
   renderSourcingStrategyText,
   replaceSourcingChecklistDefinition,
+  restoreSourcingChatThread,
   saveSourcingChecklistTuning,
   setSourcingChecklistAllowance,
   setSourcingPreferenceWeight,
@@ -109,6 +113,7 @@ function loadedResult(
   > = {},
 ): LoadSourcingWorkspacePortResult {
   return Object.freeze({
+    activeRun: null,
     approval: null,
     currentVersion:
       spec === null
@@ -133,6 +138,7 @@ function loadedResult(
     roleBrainApproved: true,
     runActive: false,
     strategyId: spec === null ? null : strategyId,
+    threads: Object.freeze([]),
     turns: Object.freeze([]),
     ...overrides,
   });
@@ -142,9 +148,48 @@ function port(
   overrides: Partial<SourcingWorkspacePort> = {},
 ): SourcingWorkspacePort {
   return Object.freeze({
+    archiveSourcingChatThread: vi
+      .fn<SourcingWorkspacePort["archiveSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          archivedAt: new Date("2026-10-08T00:00:00.000Z"),
+          lockVersion: BigInt(3),
+          outcome: "archived",
+          strategyId,
+        }),
+      ),
+    createSourcingChatThread: vi
+      .fn<SourcingWorkspacePort["createSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(0),
+          outcome: "created",
+          strategyId,
+          threadNumber: 2,
+        }),
+      ),
     loadSourcingWorkspace: vi
       .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
       .mockResolvedValue(loadedResult(null)),
+    renameSourcingChatThread: vi
+      .fn<SourcingWorkspacePort["renameSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "renamed",
+          strategyId,
+          title: "Fintech SDRs",
+        }),
+      ),
+    restoreSourcingChatThread: vi
+      .fn<SourcingWorkspacePort["restoreSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(4),
+          outcome: "restored",
+          strategyId,
+        }),
+      ),
     saveSourcingChecklistTuning: vi
       .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
       .mockResolvedValue(
@@ -185,11 +230,12 @@ function port(
 
 describe("loadSourcingWorkspace", () => {
   it("returns an empty strategy for a Role with no root", async () => {
-    const result = await loadSourcingWorkspace(port(), actor, roleId);
+    const result = await loadSourcingWorkspace(port(), actor, roleId, null);
     expect(result).toEqual(
       Object.freeze({
         ok: true,
         snapshot: Object.freeze({
+          activeRun: null,
           approval: null,
           currentVersion: null,
           currentVersionId: null,
@@ -200,6 +246,7 @@ describe("loadSourcingWorkspace", () => {
           roleBrainApproved: true,
           runActive: false,
           strategyId: null,
+          threads: Object.freeze([]),
           turns: Object.freeze([]),
         }),
       }),
@@ -215,6 +262,7 @@ describe("loadSourcingWorkspace", () => {
       }),
       actor,
       roleId,
+      null,
     );
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("unreachable");
@@ -265,6 +313,7 @@ describe("loadSourcingWorkspace", () => {
       }),
       actor,
       roleId,
+      null,
     );
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("unreachable");
@@ -326,6 +375,7 @@ describe("loadSourcingWorkspace", () => {
         }),
         actor,
         roleId,
+        null,
       ),
     ).rejects.toThrow("Unknown sourcing run failure code: unknown_code");
   });
@@ -342,6 +392,7 @@ describe("loadSourcingWorkspace", () => {
         }),
         actor,
         roleId,
+        null,
       ),
     ).rejects.toThrow();
   });
@@ -355,6 +406,7 @@ describe("loadSourcingWorkspace", () => {
       }),
       actor,
       roleId,
+      null,
     );
     expect(result).toEqual(
       Object.freeze({
@@ -376,6 +428,7 @@ describe("loadSourcingWorkspace", () => {
       }),
       actor,
       roleId,
+      null,
     );
     expect(result).toEqual(
       Object.freeze({
@@ -638,6 +691,7 @@ describe("removeSourcingStrategyFilter", () => {
       expectedLockVersion: BigInt(1),
       idempotencyKey: "88888888-8888-4888-8888-888888888888",
       roleId,
+      strategyId,
       ...overrides,
     };
   }
@@ -987,6 +1041,7 @@ describe("setSourcingStrategyApproval", () => {
       expectedCurrentVersionId: versionId,
       expectedLockVersion: BigInt(1),
       roleId,
+      strategyId,
       ...overrides,
     };
   }
@@ -1329,6 +1384,7 @@ describe("saveSourcingChecklistTuning", () => {
       expectedLockVersion: BigInt(1),
       idempotencyKey: "tuning-idem-key",
       roleId,
+      strategyId,
       ...overrides,
     };
   }
@@ -1627,6 +1683,7 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
           raisedWithinMonths: null,
         },
         roleId,
+        strategyId,
       },
     );
     // The narrower result carries no rescore identifiers, even though the
@@ -1685,6 +1742,7 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
           raisedWithinMonths: null,
         },
         roleId,
+        strategyId,
       },
     );
     expect(result).toEqual(
@@ -2014,6 +2072,7 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
       expectedLockVersion: BigInt(1),
       idempotencyKey: "pro-313-idem-key",
       roleId,
+      strategyId,
     };
   }
 
@@ -2154,5 +2213,410 @@ describe("PRO-308 stored audit text and the definition-edit merge", () => {
     expect(call.criteriaDisplayText).toContain(
       "25-35 years of estimated age (±-2yr/+3yr)",
     );
+  });
+});
+
+describe("sourcing chat threads (PRO-326)", () => {
+  const otherStrategyId = "99999999-9999-4999-8999-999999999999";
+  const threadCommand = {
+    ...actor,
+    correlationId: "77777777-7777-4777-8777-777777777777",
+    roleId,
+    strategyId,
+  };
+
+  it("reads the named thread and lists every thread of the Role", async () => {
+    const load = vi
+      .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+      .mockResolvedValue(
+        loadedResult(specWithTwoTitles, {
+          activeRun: Object.freeze({
+            runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            runNumber: 4,
+            status: "running",
+            strategyId: otherStrategyId,
+            threadNumber: 2,
+            threadTitle: null,
+          }),
+          runActive: true,
+          threads: Object.freeze([
+            Object.freeze({
+              approved: true,
+              archivedAt: null,
+              archivedByName: null,
+              createdAt: new Date("2026-10-08T00:00:00.000Z"),
+              hasActiveTurn: false,
+              id: strategyId,
+              lastActivityAt: new Date("2026-10-08T01:00:00.000Z"),
+              lockVersion: BigInt(3),
+              threadNumber: 1,
+              title: "Fintech SDRs",
+            }),
+            Object.freeze({
+              approved: false,
+              archivedAt: new Date("2026-10-08T02:00:00.000Z"),
+              archivedByName: "Test CPL",
+              createdAt: new Date("2026-10-08T00:30:00.000Z"),
+              hasActiveTurn: false,
+              id: otherStrategyId,
+              lastActivityAt: new Date("2026-10-08T01:30:00.000Z"),
+              lockVersion: BigInt(5),
+              threadNumber: 2,
+              title: null,
+            }),
+          ]),
+        }),
+      );
+    const result = await loadSourcingWorkspace(
+      port({ loadSourcingWorkspace: load }),
+      actor,
+      roleId,
+      strategyId,
+    );
+    expect(load).toHaveBeenCalledWith(actor, roleId, strategyId);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.threads.map((thread) => thread.title)).toEqual([
+      "Fintech SDRs",
+      null,
+    ]);
+    expect(result.snapshot.threads[1]?.archivedAt).toEqual(
+      new Date("2026-10-08T02:00:00.000Z"),
+    );
+    expect(result.snapshot.activeRun).toEqual({
+      runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      runNumber: 4,
+      status: "running",
+      strategyId: otherStrategyId,
+      threadNumber: 2,
+      threadTitle: null,
+    });
+    expect(result.snapshot.runActive).toBe(true);
+  });
+
+  it("maps an unknown thread to a not-found error", async () => {
+    const result = await loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(Object.freeze({ outcome: "thread_not_found" })),
+      }),
+      actor,
+      roleId,
+      otherStrategyId,
+    );
+    expect(result).toEqual({
+      error: {
+        code: "sourcing_workspace_thread_not_found",
+        kind: "not_found",
+      },
+      ok: false,
+    });
+  });
+
+  it("refuses an unknown active-run status rather than guessing", async () => {
+    await expect(
+      loadSourcingWorkspace(
+        port({
+          loadSourcingWorkspace: vi
+            .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+            .mockResolvedValue(
+              loadedResult(null, {
+                activeRun: Object.freeze({
+                  runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                  runNumber: 1,
+                  status: "paused",
+                  strategyId,
+                  threadNumber: 1,
+                  threadTitle: null,
+                }),
+              }),
+            ),
+        }),
+        actor,
+        roleId,
+        null,
+      ),
+    ).rejects.toThrow("Unknown sourcing run status: paused");
+  });
+
+  it("reads and saves a chip removal against the command's own thread", async () => {
+    const load = vi
+      .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+      .mockResolvedValue(loadedResult(specWithTwoTitles));
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }),
+      );
+    await removeSourcingStrategyFilter(
+      port({ loadSourcingWorkspace: load, saveSourcingStrategyEdit: save }),
+      {
+        ...actor,
+        chipKey: "current_title|include|Account Executive",
+        correlationId: threadCommand.correlationId,
+        expectedCurrentVersionId: versionId,
+        expectedLockVersion: BigInt(1),
+        idempotencyKey: "88888888-8888-4888-8888-888888888888",
+        roleId,
+        strategyId,
+      },
+    );
+    expect(load).toHaveBeenCalledWith(actor, roleId, strategyId);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId }),
+    );
+  });
+
+  it.each([
+    ["thread_archived", "sourcing_workspace_thread_archived", "conflict"],
+    ["thread_not_found", "sourcing_workspace_thread_not_found", "not_found"],
+    ["thread_required", "sourcing_workspace_thread_not_found", "not_found"],
+  ] as const)("maps an edit refused %s", async (outcome, code, kind) => {
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        saveSourcingStrategyEdit: vi
+          .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: null,
+              outcome,
+              strategyId: null,
+              versionId: null,
+              versionNumber: null,
+            }),
+          ),
+      }),
+      {
+        ...actor,
+        chipKey: "current_title|include|Account Executive",
+        correlationId: threadCommand.correlationId,
+        expectedCurrentVersionId: versionId,
+        expectedLockVersion: BigInt(1),
+        idempotencyKey: "88888888-8888-4888-8888-888888888888",
+        roleId,
+        strategyId,
+      },
+    );
+    expect(result).toEqual({ error: { code, kind }, ok: false });
+  });
+
+  it("maps an approval refused on an archived thread", async () => {
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        setSourcingStrategyApproval: vi
+          .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              latestApprovedVersionId: null,
+              lockVersion: BigInt(1),
+              outcome: "thread_archived",
+              strategyId,
+            }),
+          ),
+      }),
+      {
+        ...actor,
+        approved: true,
+        correlationId: threadCommand.correlationId,
+        expectedCurrentVersionId: versionId,
+        expectedLockVersion: BigInt(1),
+        roleId,
+        strategyId,
+      },
+    );
+    expect(result).toEqual({
+      error: { code: "sourcing_workspace_thread_archived", kind: "conflict" },
+      ok: false,
+    });
+  });
+
+  it("opens a blank thread and reports a replay as one", async () => {
+    const create = vi
+      .fn<SourcingWorkspacePort["createSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(0),
+          outcome: "replayed",
+          strategyId,
+          threadNumber: 3,
+        }),
+      );
+    const result = await createSourcingChatThread(
+      port({ createSourcingChatThread: create }),
+      {
+        ...actor,
+        correlationId: threadCommand.correlationId,
+        idempotencyKey: "create-1",
+        roleId,
+      },
+    );
+    expect(result).toEqual({
+      lockVersion: BigInt(0),
+      ok: true,
+      replayed: true,
+      strategyId,
+      threadNumber: 3,
+    });
+  });
+
+  it.each([
+    ["thread_limit", "sourcing_workspace_thread_limit", "conflict"],
+    ["role_locked", "sourcing_workspace_role_locked", "conflict"],
+    ["role_not_found", "sourcing_workspace_role_not_found", "not_found"],
+    ["actor_forbidden", "sourcing_workspace_forbidden", "forbidden"],
+  ] as const)("maps a refused new thread %s", async (outcome, code, kind) => {
+    const result = await createSourcingChatThread(
+      port({
+        createSourcingChatThread: vi
+          .fn<SourcingWorkspacePort["createSourcingChatThread"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: null,
+              outcome,
+              strategyId: null,
+              threadNumber: null,
+            }),
+          ),
+      }),
+      {
+        ...actor,
+        correlationId: threadCommand.correlationId,
+        idempotencyKey: "create-1",
+        roleId,
+      },
+    );
+    expect(result).toEqual({ error: { code, kind }, ok: false });
+  });
+
+  it("treats a created thread the database did not name as a failure", async () => {
+    const result = await createSourcingChatThread(
+      port({
+        createSourcingChatThread: vi
+          .fn<SourcingWorkspacePort["createSourcingChatThread"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: null,
+              outcome: "created",
+              strategyId: null,
+              threadNumber: null,
+            }),
+          ),
+      }),
+      {
+        ...actor,
+        correlationId: threadCommand.correlationId,
+        idempotencyKey: "create-1",
+        roleId,
+      },
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it("renames on the lock the caller read and maps a stale one to a conflict", async () => {
+    const rename = vi.fn<SourcingWorkspacePort["renameSourcingChatThread"]>();
+    rename.mockResolvedValueOnce(
+      Object.freeze({
+        lockVersion: BigInt(4),
+        outcome: "renamed",
+        strategyId,
+        title: "Fintech SDRs",
+      }),
+    );
+    rename.mockResolvedValueOnce(
+      Object.freeze({
+        lockVersion: BigInt(4),
+        outcome: "conflict",
+        strategyId,
+        title: "Fintech SDRs",
+      }),
+    );
+    const workspacePort = port({ renameSourcingChatThread: rename });
+    const command = {
+      ...threadCommand,
+      expectedLockVersion: BigInt(3),
+      title: "Fintech SDRs",
+    };
+    expect(await renameSourcingChatThread(workspacePort, command)).toEqual({
+      lockVersion: BigInt(4),
+      ok: true,
+      strategyId,
+      title: "Fintech SDRs",
+    });
+    expect(await renameSourcingChatThread(workspacePort, command)).toEqual({
+      error: { code: "sourcing_workspace_conflict", kind: "conflict" },
+      ok: false,
+    });
+    expect(rename).toHaveBeenCalledWith(command);
+  });
+
+  it.each([
+    ["turn_in_flight", "sourcing_workspace_turn_in_flight", "conflict"],
+    ["run_active", "sourcing_workspace_run_active", "conflict"],
+    ["thread_not_found", "sourcing_workspace_thread_not_found", "not_found"],
+  ] as const)("maps an archive refused %s", async (outcome, code, kind) => {
+    const result = await archiveSourcingChatThread(
+      port({
+        archiveSourcingChatThread: vi
+          .fn<SourcingWorkspacePort["archiveSourcingChatThread"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              archivedAt: null,
+              lockVersion: BigInt(1),
+              outcome,
+              strategyId,
+            }),
+          ),
+      }),
+      threadCommand,
+    );
+    expect(result).toEqual({ error: { code, kind }, ok: false });
+  });
+
+  it("archives and restores a thread", async () => {
+    const workspacePort = port();
+    expect(
+      await archiveSourcingChatThread(workspacePort, threadCommand),
+    ).toEqual({
+      archivedAt: new Date("2026-10-08T00:00:00.000Z"),
+      lockVersion: BigInt(3),
+      ok: true,
+      strategyId,
+    });
+    expect(
+      await restoreSourcingChatThread(workspacePort, threadCommand),
+    ).toEqual({ lockVersion: BigInt(4), ok: true, strategyId });
+  });
+
+  it("maps a restore refused above the open-thread limit", async () => {
+    const result = await restoreSourcingChatThread(
+      port({
+        restoreSourcingChatThread: vi
+          .fn<SourcingWorkspacePort["restoreSourcingChatThread"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: BigInt(1),
+              outcome: "thread_limit",
+              strategyId,
+            }),
+          ),
+      }),
+      threadCommand,
+    );
+    expect(result).toEqual({
+      error: { code: "sourcing_workspace_thread_limit", kind: "conflict" },
+      ok: false,
+    });
   });
 });

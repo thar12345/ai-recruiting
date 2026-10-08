@@ -89,13 +89,19 @@ export function createRoleSourcingActivationRepository(
     async loadRoleSourcingActivation(
       actor: RoleSourcingActivationActor,
       roleId: string,
+      strategyId: string | null,
     ) {
       try {
         const memberId = normalizeUuidInput(actor.actorMemberId);
         const authUserId = normalizeUuidInput(actor.actorAuthUserId);
         const scopedRoleId = normalizeUuidInput(roleId);
+        const scopedStrategyId =
+          strategyId === null ? null : normalizeUuidInput(strategyId);
         if (memberId === null || authUserId === null || scopedRoleId === null)
           throw new Error();
+        if (strategyId !== null && scopedStrategyId === null) {
+          return Object.freeze({ outcome: "thread_not_found" as const });
+        }
         const rows = await execute`
           select loaded.outcome, loaded.role_status as "roleStatus",
             loaded.role_lock_version as "roleLockVersion", loaded.time_zone as "timeZone",
@@ -105,12 +111,14 @@ export function createRoleSourcingActivationRepository(
             loaded.strategy_lock_version as "strategyLockVersion", loaded.readiness
           from private.load_role_sourcing_activation(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
-            ${scopedRoleId}::pg_catalog.uuid) as loaded
+            ${scopedRoleId}::pg_catalog.uuid,
+            ${scopedStrategyId}::pg_catalog.uuid) as loaded
         `;
         const row = readSingleRow(rows, readKeys);
         if (
           row.outcome === "actor_forbidden" ||
-          row.outcome === "role_not_found"
+          row.outcome === "role_not_found" ||
+          row.outcome === "thread_not_found"
         ) {
           return Object.freeze({ outcome: row.outcome });
         }

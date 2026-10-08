@@ -30,6 +30,7 @@ function requestCommand(
     idempotencyKey: "44444444-4444-4444-8444-444444444444",
     providerQuery: { filters: {} },
     roleId: "55555555-5555-4555-8555-555555555555",
+    strategyId: "77777777-7777-4777-8777-777777777777",
     versionId: "66666666-6666-4666-8666-666666666666",
     versionLockVersion: 1n,
     poolAsOfDateUtc: "2026-09-28",
@@ -436,6 +437,7 @@ describe("loadSourcingRunResultsPage", () => {
       tier: "all",
       score: "all",
       roleId: "role-1",
+      strategyId: "77777777-7777-4777-8777-777777777777",
     });
     expect(result.ok).toBe(true);
   });
@@ -454,6 +456,7 @@ describe("loadSourcingRunResultsPage", () => {
       tier: "all",
       score: "all",
       roleId: "role-1",
+      strategyId: "77777777-7777-4777-8777-777777777777",
     });
     expect(result).toMatchObject({
       error: { code: "sourcing_run_results_no_completed_run" },
