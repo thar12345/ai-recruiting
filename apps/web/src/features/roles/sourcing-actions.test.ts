@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   activateRoleForSourcing: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
+  createSourcingChatThread: vi.fn(),
   loadSourcingWorkspace: vi.fn(),
   redirect: vi.fn(),
   refresh: vi.fn(),
@@ -132,6 +133,7 @@ function removeChipForm(
 
 function loadedWorkspace() {
   return Object.freeze({
+    activeRun: null,
     approval: null,
     currentVersion: Object.freeze({
       changeReason: null,
@@ -153,6 +155,7 @@ function loadedWorkspace() {
     roleBrainApproved: true,
     runActive: false,
     strategyId,
+    threads: Object.freeze([]),
     turns: Object.freeze([]),
   });
 }
@@ -166,6 +169,7 @@ function setUpDatabase() {
     Object.freeze({
       close: mocks.close,
       activateRoleForSourcing: mocks.activateRoleForSourcing,
+      createSourcingChatThread: mocks.createSourcingChatThread,
       loadSourcingWorkspace: mocks.loadSourcingWorkspace,
       requestSourcingChatTurn: mocks.requestSourcingChatTurn,
       requestSourcingRun: mocks.requestSourcingRun,
@@ -2193,5 +2197,254 @@ describe("saveSourcingChecklistTuningAction", () => {
       tuningAllowanceForm(),
     );
     expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+});
+
+describe("the Role's thread (PRO-326)", () => {
+  const newThreadId = "00000000-0000-4000-8000-000000000999";
+  const createdTurn = {
+    aiRunId,
+    companyId: "00000000-0000-4000-8000-000000000705",
+    jobId,
+    outboxEventId,
+    outcome: "created",
+    roleId,
+    strategyId,
+    turnId,
+    wasReplayed: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+    mocks.loadSourcingWorkspace.mockResolvedValue(loadedWorkspace());
+  });
+
+  it("sends a message on the Role's default thread", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue(createdTurn);
+
+    await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm(),
+    );
+
+    expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
+      { actorAuthUserId, actorMemberId },
+      roleId,
+      null,
+    );
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId }),
+    );
+    expect(mocks.createSourcingChatThread).not.toHaveBeenCalled();
+  });
+
+  it("opens the Role's first thread for its first message", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      ...loadedWorkspace(),
+      currentVersion: null,
+      currentVersionId: null,
+      lockVersion: null,
+      strategyId: null,
+    });
+    mocks.createSourcingChatThread.mockResolvedValue({
+      lockVersion: BigInt(0),
+      outcome: "created",
+      strategyId: newThreadId,
+      threadNumber: 1,
+    });
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      ...createdTurn,
+      strategyId: newThreadId,
+    });
+
+    const result = await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm(),
+    );
+
+    expect(result).toEqual({ status: "sent" });
+    expect(mocks.createSourcingChatThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: `thread:${idempotencyKey}`,
+        roleId,
+      }),
+    );
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ strategyId: newThreadId }),
+    );
+  });
+
+  it("reports a Role locked while opening its first thread", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      ...loadedWorkspace(),
+      strategyId: null,
+    });
+    mocks.createSourcingChatThread.mockResolvedValue({
+      lockVersion: null,
+      outcome: "role_locked",
+      strategyId: null,
+      threadNumber: null,
+    });
+
+    const result = await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm(),
+    );
+
+    expect(result).toEqual({ code: "role-locked", status: "error" });
+    expect(mocks.requestSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("redirects a forbidden actor found while resolving the thread", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm(),
+    );
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+    expect(mocks.requestSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("answers a question on the thread that asked it, never opening one", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      ...loadedWorkspace(),
+      strategyId: null,
+    });
+
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm(),
+    );
+
+    expect(result).toEqual({ code: "not-found", status: "error" });
+    expect(mocks.createSourcingChatThread).not.toHaveBeenCalled();
+    expect(mocks.requestSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("names the default thread on a chip removal, an approval and a tuning edit", async () => {
+    mocks.saveSourcingStrategyEdit.mockResolvedValue({
+      lockVersion: BigInt(2),
+      outcome: "saved",
+      strategyId,
+      versionId,
+      versionNumber: 2,
+    });
+    mocks.setSourcingStrategyApproval.mockResolvedValue({
+      latestApprovedVersionId: versionId,
+      lockVersion: BigInt(2),
+      outcome: "approved",
+      strategyId,
+    });
+
+    await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm(),
+    );
+    await setSourcingStrategyApprovalAction(
+      idleSourcingApprovalActionState,
+      approveForm(),
+    );
+
+    expect(mocks.saveSourcingStrategyEdit).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId }),
+    );
+    expect(mocks.setSourcingStrategyApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId }),
+    );
+  });
+
+  it("refuses a chip removal, an approval and a tuning edit on a Role with no thread", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      ...loadedWorkspace(),
+      currentVersion: null,
+      currentVersionId: null,
+      lockVersion: null,
+      strategyId: null,
+    });
+
+    expect(
+      await removeSourcingStrategyFilterAction(
+        idleSourcingActionState,
+        removeChipForm(),
+      ),
+    ).toEqual({ code: "not-found", status: "error" });
+    expect(
+      await setSourcingStrategyApprovalAction(
+        idleSourcingApprovalActionState,
+        approveForm(),
+      ),
+    ).toEqual({ code: "not-found", status: "error" });
+    expect(
+      await saveSourcingChecklistTuningAction(
+        idleSourcingChecklistTuningActionState,
+        tuningAllowanceForm(),
+      ),
+    ).toEqual({ code: "not-found", status: "error" });
+    expect(mocks.saveSourcingStrategyEdit).not.toHaveBeenCalled();
+    expect(mocks.setSourcingStrategyApproval).not.toHaveBeenCalled();
+    expect(mocks.saveSourcingChecklistTuning).not.toHaveBeenCalled();
+  });
+
+  it("maps a thread archived under an edit to a conflict and refreshes the page", async () => {
+    mocks.saveSourcingStrategyEdit.mockResolvedValue({
+      lockVersion: null,
+      outcome: "thread_archived",
+      strategyId: null,
+      versionId: null,
+      versionNumber: null,
+    });
+
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm(),
+    );
+
+    expect(result).toEqual({ code: "conflict", status: "error" });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+  });
+
+  it("names the default thread on a Run and refuses one on a Role with no thread", async () => {
+    mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+    await runSourcingSearchAction(idleSourcingRunActionState, runForm());
+    expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId }),
+    );
+
+    mocks.requestSourcingRun.mockClear();
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      ...loadedWorkspace(),
+      currentVersion: null,
+      currentVersionId: null,
+      lockVersion: null,
+      strategyId: null,
+    });
+    const refused = await runSourcingSearchAction(
+      idleSourcingRunActionState,
+      runForm(),
+    );
+    expect(refused).toEqual({ code: "strategy-not-approved", status: "error" });
+    expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("maps a Run refused because another thread's search is open", async () => {
+    mocks.requestSourcingRun.mockResolvedValue({
+      blockingStrategyId: "00000000-0000-4000-8000-000000000998",
+      outcome: "run_active",
+    });
+
+    const result = await runSourcingSearchAction(
+      idleSourcingRunActionState,
+      runForm(),
+    );
+
+    expect(result).toEqual({ code: "run-active", status: "error" });
   });
 });

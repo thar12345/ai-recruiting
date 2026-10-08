@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   loadRoleSourcingActivation,
+  loadSourcingWorkspace,
   type RoleSourcingActivationSnapshot,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -37,13 +38,23 @@ export async function loadSourcingActivationData(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
+    const session = {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+    };
+    // PRO-326 (T1): readiness is the Role's default thread's, the one the
+    // strategy card above shows. A Role with no thread has no strategy.
+    const workspace = await loadSourcingWorkspace(
+      database,
+      session,
+      roleId,
+      null,
+    );
     const result = await loadRoleSourcingActivation(
       database,
-      {
-        actorAuthUserId: actor.authUserId,
-        actorMemberId: actor.id,
-      },
+      session,
       roleId,
+      workspace.ok ? workspace.snapshot.strategyId : null,
     );
     await database.close();
     if (result.outcome !== "loaded")

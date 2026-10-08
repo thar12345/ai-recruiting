@@ -6,7 +6,10 @@ import {
   loadSourcingWorkspace,
 } from "@provena/application";
 import type { CandidateReviewQueueOutcome } from "@provena/application";
-import { isSourcingChecklistSpec } from "@provena/contracts";
+import {
+  isSourcingChecklistSpec,
+  type SourcingSearchSpec,
+} from "@provena/contracts";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
@@ -31,35 +34,22 @@ export type SourcingResultsData =
     }>
   | Readonly<{ status: "unavailable" }>;
 
-/** Best-effort, on the same connection as the results read: a checklist
- * requirement can be renamed or removed since a given run was searched, so a
- * missing label is an expected, harmless miss rather than a read failure. */
-async function loadChecklistRequirementLabels(
-  database: Database,
-  actor: Readonly<{ authUserId: string; id: string }>,
-  roleId: string,
-): Promise<Readonly<Record<string, string>>> {
-  try {
-    const workspace = await loadSourcingWorkspace(
-      database,
-      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
-      roleId,
-    );
-    const spec = workspace.ok
-      ? (workspace.snapshot.currentVersion?.spec ?? null)
-      : null;
-    if (spec === null || !isSourcingChecklistSpec(spec)) return {};
-    return Object.freeze(
-      Object.fromEntries(
-        spec.requirements.map((requirement) => [
-          requirement.id,
-          requirement.label,
-        ]),
-      ),
-    );
-  } catch {
-    return {};
-  }
+/** The current strategy version's requirement id -> label map, read from the
+ * workspace the thread was resolved from. Best-effort: a requirement can be
+ * renamed or removed since a given run was searched, so a missing label is an
+ * expected, harmless miss rather than a read failure. */
+function checklistRequirementLabels(
+  spec: SourcingSearchSpec | null,
+): Readonly<Record<string, string>> {
+  if (spec === null || !isSourcingChecklistSpec(spec)) return {};
+  return Object.freeze(
+    Object.fromEntries(
+      spec.requirements.map((requirement) => [
+        requirement.id,
+        requirement.label,
+      ]),
+    ),
+  );
 }
 
 /**
@@ -87,6 +77,31 @@ export async function loadSourcingResultsData(
       runtime: "web",
       readDiagnostics: await sourcingReadReporter(),
     });
+    // PRO-326 (T1): the Role's default thread, as the strategy card reads it.
+    // A Role with no thread has no results to show.
+    const workspace = await loadSourcingWorkspace(
+      database,
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+      null,
+    );
+    if (
+      !workspace.ok &&
+      workspace.error.code !== "sourcing_workspace_thread_not_found"
+    ) {
+      await database.close();
+      return Object.freeze({ status: "unavailable" });
+    }
+    const strategyId = workspace.ok ? workspace.snapshot.strategyId : null;
+    if (strategyId === null) {
+      await database.close();
+      return Object.freeze({
+        review: null,
+        requirementLabels: {},
+        status: "ready",
+        view: Object.freeze({ outcome: "no_completed_run" as const }),
+      });
+    }
     const command = {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
@@ -98,6 +113,7 @@ export async function loadSourcingResultsData(
       band: page.band,
       roleId,
       runId: page.runId,
+      strategyId,
     } as const;
     let result = await loadSourcingRunResultsPage(database, command);
     // A reset can remove a run while a browser tab still has its pinned URL.
@@ -148,8 +164,12 @@ export async function loadSourcingResultsData(
         runId: result.run.id,
         resultId: null,
       }).catch(() => null),
-      result.run.kind === "checklist"
-        ? loadChecklistRequirementLabels(database, actor, roleId)
+      result.run.kind === "checklist" && workspace.ok
+        ? Promise.resolve(
+            checklistRequirementLabels(
+              workspace.snapshot.currentVersion?.spec ?? null,
+            ),
+          )
         : Promise.resolve({}),
     ]);
     await database.close();

@@ -18,6 +18,9 @@ const pendingRun: CandidateReviewRunSummary = {
   unavailableCount: 0,
   entryPass: "pending",
   entryResultId: "33333333-3333-4333-8333-333333333333",
+  strategyId: "66666666-6666-4666-8666-666666666666",
+  threadTitle: null,
+  threadNumber: 1,
 };
 const skippedRun: CandidateReviewRunSummary = {
   ...pendingRun,

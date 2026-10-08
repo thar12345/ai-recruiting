@@ -82,8 +82,8 @@ describe("sourcing results data", () => {
       .mockReset()
       .mockResolvedValue({ outcome: "no_pending_candidates" });
     mocks.loadSourcingWorkspace.mockReset().mockResolvedValue({
-      ok: false,
-      error: { code: "sourcing_workspace_role_not_found", kind: "not_found" },
+      ok: true,
+      snapshot: { currentVersion: null, strategyId: "strategy-id" },
     });
     mocks.requireActiveMember.mockReset().mockResolvedValue(actor);
   });
@@ -101,6 +101,7 @@ describe("sourcing results data", () => {
       tier: "2",
       score: "50_to_80",
       band: "all",
+      strategyId: "strategy-id",
     });
     expect(result).toMatchObject({
       status: "ready",
@@ -243,6 +244,7 @@ describe("sourcing results data", () => {
       mocks.loadSourcingWorkspace.mockResolvedValue({
         ok: true,
         snapshot: {
+          strategyId: "strategy-id",
           currentVersion: {
             spec: {
               kind: "checklist",
@@ -280,6 +282,7 @@ describe("sourcing results data", () => {
         database,
         { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
         "role-id",
+        null,
       );
       expect(result).toMatchObject({
         status: "ready",
@@ -287,12 +290,11 @@ describe("sourcing results data", () => {
       });
     });
 
-    it("falls back to no labels when the requirement-label read fails", async () => {
+    it("falls back to no labels when the current version is not a checklist", async () => {
       mocks.loadSourcingRunResultsPage.mockResolvedValue({
         ...read,
         run: checklistRun,
       });
-      mocks.loadSourcingWorkspace.mockRejectedValue(new Error("boom"));
 
       const result = await loadSourcingResultsData("role-id", {
         ...page,
@@ -303,6 +305,47 @@ describe("sourcing results data", () => {
         status: "ready",
         requirementLabels: {},
       });
+    });
+  });
+
+  describe("the Role's thread (PRO-326)", () => {
+    it("reads results for the Role's default thread", async () => {
+      await loadSourcingResultsData("role-id", page);
+
+      expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
+        database,
+        { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+        "role-id",
+        null,
+      );
+      expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledWith(
+        database,
+        expect.objectContaining({ strategyId: "strategy-id" }),
+      );
+    });
+
+    it("has no results to read for a Role with no thread", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue({
+        ok: true,
+        snapshot: { currentVersion: null, strategyId: null },
+      });
+
+      const result = await loadSourcingResultsData("role-id", page);
+
+      expect(mocks.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        status: "ready",
+        view: { outcome: "no_completed_run" },
+      });
+    });
+
+    it("is unavailable when the thread cannot be resolved", async () => {
+      mocks.loadSourcingWorkspace.mockRejectedValue(new Error("boom"));
+
+      expect(await loadSourcingResultsData("role-id", page)).toEqual({
+        status: "unavailable",
+      });
+      expect(mocks.loadSourcingRunResultsPage).not.toHaveBeenCalled();
     });
   });
 });

@@ -59,6 +59,7 @@ function snapshot(
   overrides: Partial<SourcingWorkspaceSnapshot> = {},
 ): SourcingWorkspaceSnapshot {
   return Object.freeze({
+    activeRun: null,
     approval: null,
     currentVersion: Object.freeze({
       changeReason: null,
@@ -80,6 +81,7 @@ function snapshot(
     roleBrainApproved: true,
     runActive: false,
     strategyId,
+    threads: [] as const,
     turns: [] as const,
     ...overrides,
   });

@@ -542,12 +542,43 @@ export async function readRoleActivationFootprint(roleId: string) {
  * import the contracts package so it stays a browser-side dependency edge
  * rather than reaching into product code.
  */
+/**
+ * PRO-326. The thread a fixture helper acts on: the one named, else the
+ * Role's first open thread by number. Every Role migrated into exactly one
+ * thread, and the tab opens the Role's first one on its first message, so a
+ * spec that never names a thread keeps working unchanged.
+ */
+async function firstOpenThread(
+  owner: Client,
+  roleId: string,
+  strategyId: string | undefined,
+  lock = false,
+): Promise<
+  Readonly<{ currentVersionId: string | null; id: string }> | undefined
+> {
+  const found = await owner.query<{
+    currentVersionId: string | null;
+    id: string;
+  }>(
+    `select id, current_version_id as "currentVersionId"
+     from app.strategies
+     where role_id = $1::uuid
+       and ($2::uuid is null or id = $2::uuid)
+       and archived_at is null
+     order by thread_number
+     limit 1${lock ? " for update" : ""}`,
+    [roleId, strategyId ?? null],
+  );
+  return found.rows[0];
+}
+
 export async function seedSourcingStrategy(
   roleId: string,
   memberId: string,
   spec: unknown,
   filtersDisplayText: string,
   criteriaDisplayText: string,
+  strategyIdArgument?: string,
 ): Promise<Readonly<{ strategyId: string; versionId: string }>> {
   return withOwnerClient(
     "provena_e2e_sourcing_strategy_seed",
@@ -567,14 +598,26 @@ export async function seedSourcingStrategy(
           );
         }
 
-        const strategyId = randomUUID();
         const versionId = randomUUID();
-        // `current_version_id` starts null because `strategy_versions_strategy_id_fkey`
-        // is not deferrable: the version row needs its parent strategy to exist first.
-        await owner.query(
-          `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
-          [strategyId, roleId],
+        // The strategy is the Role's blank thread when it has one (the tab
+        // opens it on a first message), else a new thread. `current_version_id`
+        // starts null because `strategy_versions_strategy_id_fkey` is not
+        // deferrable: the version row needs its parent strategy to exist first.
+        const existing = await firstOpenThread(
+          owner,
+          roleId,
+          strategyIdArgument,
         );
+        let strategyId = existing?.id;
+        if (strategyId === undefined) {
+          strategyId = randomUUID();
+          await owner.query(
+            `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+            [strategyId, roleId],
+          );
+        } else if (existing?.currentVersionId !== null) {
+          fail(new Error("The thread already has a strategy version"));
+        }
         await owner.query(
           `insert into app.strategy_versions (
            id, strategy_id, version_number, source, role_brain_version_id,
@@ -620,6 +663,7 @@ export async function appendConcurrentStrategyVersion(
   filtersDisplayText: string,
   criteriaDisplayText: string,
   changeReason: string,
+  strategyId?: string,
 ): Promise<void> {
   return withOwnerClient(
     "provena_e2e_sourcing_concurrent_edit",
@@ -627,16 +671,16 @@ export async function appendConcurrentStrategyVersion(
       await owner.query("begin");
       try {
         await owner.query("set local role provena_migrator");
-        const strategy = await owner.query<{
-          currentVersionId: string;
-          id: string;
-        }>(
-          `select id, current_version_id as "currentVersionId"
-         from app.strategies where role_id = $1::uuid for update`,
-          [roleId],
+        const strategyRow = await firstOpenThread(
+          owner,
+          roleId,
+          strategyId,
+          true,
         );
-        const strategyRow = strategy.rows[0];
-        if (strategyRow === undefined) {
+        if (
+          strategyRow === undefined ||
+          strategyRow.currentVersionId === null
+        ) {
           fail(new Error("No strategy root to race a concurrent edit against"));
         }
 
@@ -700,20 +744,19 @@ export async function appendConcurrentStrategyVersion(
 export async function seedActiveSourcingRun(
   roleId: string,
   memberId: string,
+  strategyId?: string,
 ): Promise<string> {
   return withOwnerClient("provena_e2e_sourcing_run_seed", async (owner) => {
     await owner.query("begin");
     try {
       await owner.query("set local role provena_migrator");
-      const strategy = await owner.query<{
-        currentVersionId: string | null;
-      }>(
-        `select current_version_id as "currentVersionId"
-         from app.strategies where role_id = $1::uuid`,
-        [roleId],
-      );
-      const currentVersionId = strategy.rows[0]?.currentVersionId;
-      if (currentVersionId === undefined || currentVersionId === null) {
+      const strategy = await firstOpenThread(owner, roleId, strategyId);
+      const currentVersionId = strategy?.currentVersionId;
+      if (
+        strategy === undefined ||
+        currentVersionId === undefined ||
+        currentVersionId === null
+      ) {
         fail(new Error("A strategy root is needed before seeding a run"));
       }
 
@@ -743,11 +786,11 @@ export async function seedActiveSourcingRun(
       );
       await owner.query(
         `insert into app.sourcing_runs (
-           id, role_id, run_number, source, strategy_version_id,
+           id, role_id, strategy_id, run_number, source, strategy_version_id,
            role_brain_version_id, requested_batch_size, status,
            requested_by_member_id, job_run_id, correlation_id
          ) values (
-           $1::uuid, $2::uuid,
+           $1::uuid, $2::uuid, $8::uuid,
            coalesce(
              (
                select max(run_number) + 1
@@ -767,6 +810,7 @@ export async function seedActiveSourcingRun(
           memberId,
           jobId,
           correlationId,
+          strategy.id,
         ],
       );
       await owner.query("commit");
@@ -1842,6 +1886,7 @@ export async function seedSourcingChatTurn(
   companyId: string,
   memberId: string,
   message: string,
+  threadId?: string,
 ): Promise<SeededSourcingChatTurn> {
   return withOwnerClient(
     "provena_e2e_sourcing_chat_turn_seed",
@@ -1861,16 +1906,19 @@ export async function seedSourcingChatTurn(
           );
         }
 
-        const strategy = await owner.query<{
-          currentVersionId: string | null;
-          id: string | null;
-        }>(
-          `select id, current_version_id as "currentVersionId"
-         from app.strategies where role_id = $1::uuid`,
-          [roleId],
-        );
-        const strategyId = strategy.rows[0]?.id ?? null;
-        const baseVersionId = strategy.rows[0]?.currentVersionId ?? null;
+        // A turn belongs to a thread, and a thread exists before its first
+        // turn: seed a blank one when the Role has none.
+        let thread = await firstOpenThread(owner, roleId, threadId);
+        if (thread === undefined) {
+          const openedThreadId = randomUUID();
+          await owner.query(
+            `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+            [openedThreadId, roleId],
+          );
+          thread = { currentVersionId: null, id: openedThreadId };
+        }
+        const strategyId = thread.id;
+        const baseVersionId = thread.currentVersionId;
 
         const prompt = await owner.query<{
           id: string;

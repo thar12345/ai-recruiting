@@ -42,7 +42,15 @@ export async function loadSourcingWorkspaceData(
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
     };
-    const result = await loadSourcingWorkspace(database, session, roleId);
+    const result = await loadSourcingWorkspace(
+      database,
+      session,
+      roleId,
+      // PRO-326 (T1): the tab does not yet let a Member choose a thread, so it
+      // reads the Role's default one: the open thread with the most recent
+      // activity, which is its only one until a second can be opened.
+      null,
+    );
     await database.close();
 
     if (!result.ok) return Object.freeze({ status: "not_found" });
