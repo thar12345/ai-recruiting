@@ -1440,7 +1440,7 @@ for a Candidacy no sourcing run opened. The table reads it as "Also in “<chat>
 with no review control; it writes nothing and moves no decision. Carried rows of
 a continuation are `eligible` and carry no facet. Pinning a run in the results
 URL pins its thread too. The schema head and every runtime floor are
-`20261008010000` (the results row reader checks its keys exactly); the
+`20261009000000` (the results row reader checks its keys exactly and the web adapter calls the 12-argument results overload); the
 maintenance cutover and rollback are in the Operations runbook.
 
 Approving the current strategy version is live too (F5, PRO-255). An active

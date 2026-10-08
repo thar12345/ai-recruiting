@@ -1540,7 +1540,7 @@ a thread operand (`p_strategy_id`, last) as overloads, each previous signature
 staying as a wrapper that resolves the Role's only open thread and answers
 `thread_required` when there are none or several; `claim_sourcing_chat_turn`
 and `complete_sourcing_chat_turn` read and complete a turn on its own thread, and
-`load_unfinished_candidate_review_runs` names each run's thread. S4
+`load_unfinished_candidate_review_runs` names each run's thread. PRO-329 adds `load_sourcing_run_review_facets` and a `p_review` overload of `load_sourcing_run_results_filtered_page`. S4
 (PRO-304) adds an 8-arg `request_sourcing_chat_turn` overload
 (`p_question_turn_id`, `p_answers`) resolving an answer against the Role's
 exact newest question turn (refusing `question_turn_stale` or
