@@ -597,6 +597,7 @@ function databaseHandle(
     reassignEnrollment: vi.fn(),
     resumeMailboxSends: vi.fn(),
     loadCandidateReviewQueue: vi.fn(),
+    loadSourcingRunReviewFacets: vi.fn(),
     loadCandidateReviewDetail: vi.fn(),
     approveReviewedCandidate: vi.fn(),
     rejectReviewedCandidate: vi.fn(),

@@ -1766,6 +1766,9 @@ export function createSourcingRunRepository(
           !["all", "80_plus", "50_to_80", "below_50"].includes(command.score) ||
           !["all", "match", "near_miss"].includes(command.band ?? "all") ||
           ((command.band ?? "all") !== "all" && command.tier !== "all") ||
+          !["all", "undecided", "approved", "rejected"].includes(
+            command.review ?? "all",
+          ) ||
           (command.company !== null && !validCompanyToken(command.company))
         ) {
           return Object.freeze({ outcome: "role_not_found" as const });
@@ -1785,7 +1788,8 @@ export function createSourcingRunRepository(
             ${command.tier}::pg_catalog.text,
             ${command.score}::pg_catalog.text,
             ${command.band ?? "all"}::pg_catalog.text,
-            ${identifiers[3]}::pg_catalog.uuid
+            ${identifiers[3]}::pg_catalog.uuid,
+            ${command.review ?? "all"}::pg_catalog.text
           )`;
         return mapResultsPage(rows, command.pageSize, identifiers[4] ?? null);
       } catch {

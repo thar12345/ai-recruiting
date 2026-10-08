@@ -574,6 +574,37 @@ describe("loadSourcingRunResultsPage", () => {
     });
   });
 
+  it("passes the Decision filter as the twelfth argument, defaulting to all", async () => {
+    const defaulted = repository(envelope());
+    await defaulted.port.loadSourcingRunResultsPage(command);
+    const defaultedValues = defaulted.execute.mock.calls[0]!.slice(1);
+    expect(defaultedValues).toHaveLength(12);
+    expect(defaultedValues[11]).toBe("all");
+    expect(String(defaulted.execute.mock.calls[0]![0].join("?"))).toContain(
+      "load_sourcing_run_results_filtered_page",
+    );
+
+    const undecided = repository(envelope());
+    await undecided.port.loadSourcingRunResultsPage({
+      ...command,
+      review: "undecided",
+    });
+    const undecidedValues = undecided.execute.mock.calls[0]!.slice(1);
+    expect(undecidedValues).toHaveLength(12);
+    expect(undecidedValues[11]).toBe("undecided");
+  });
+
+  it("refuses an unknown Decision filter before SQL", async () => {
+    const { port, execute } = repository([]);
+    expect(
+      await port.loadSourcingRunResultsPage({
+        ...command,
+        review: "bogus",
+      } as unknown as typeof command),
+    ).toEqual({ outcome: "role_not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("maps a null completed timestamp while a run is evaluating", async () => {
     const { port } = repository(
       envelope({

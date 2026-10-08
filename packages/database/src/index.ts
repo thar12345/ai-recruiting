@@ -6,6 +6,11 @@ export {
 } from "./candidate-review-repository.ts";
 
 export {
+  createSourcingReviewFacetsRepository,
+  type SourcingReviewFacetsQueryExecutor,
+} from "./sourcing-review-facets-repository.ts";
+
+export {
   createLocalOutreachAcceptanceRepository,
   LocalOutreachAcceptanceRepositoryError,
   type CreateLocalOutreachAcceptanceRunInput,
