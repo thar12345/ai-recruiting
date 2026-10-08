@@ -398,7 +398,9 @@ backup execution has produced a retained bundle:
    clean migration/classification and empty classified-Storage baseline, zero Auth users/identities,
    and absence of login-capable `provena_*` roles; create only the cataloged
    UUID-only Auth placeholders; restore the data-only `app` archive with pinned
-   PostgreSQL 17.6; clear every Member/Auth binding and remove the placeholders;
+   PostgreSQL 17.6, explicitly targeting the verified `postgres` database with
+   `pg_restore --dbname postgres` under `provena_migrator` in one transaction;
+   clear every Member/Auth binding and remove the placeholders;
    upload each classified Storage object from its verified bundle path; verify
    migration state, schema, table readability, exact Storage bucket/key/byte/ETag
    inventory, zero Auth users/identities, and the same isolation boundary; then

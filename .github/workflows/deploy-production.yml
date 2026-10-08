@@ -54,7 +54,7 @@ jobs:
             (.bootstrapFoundation | type == "boolean")
           ' "${request_file}" > /dev/null
           release_sha="$(jq --exit-status --raw-output '.releaseSha' "${request_file}")"
-          bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation' "${request_file}")"
+          bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation | tostring' "${request_file}")"
           RELEASE_SHA="${release_sha}"
           [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
 
