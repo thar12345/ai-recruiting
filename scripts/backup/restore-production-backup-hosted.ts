@@ -543,10 +543,7 @@ export function clearHostedRecoveryStorage(
 ): void {
   const expectedBuckets = expectedStorageBucketNames();
   const actualBuckets = storageBucketNames(runner, config);
-  if (
-    actualBuckets.length !== 0 &&
-    JSON.stringify(actualBuckets) !== JSON.stringify(expectedBuckets)
-  ) {
+  if (actualBuckets.some((bucket) => !expectedBuckets.includes(bucket))) {
     fail();
   }
   for (const bucket of actualBuckets) {
@@ -566,7 +563,15 @@ export function clearHostedRecoveryStorage(
       );
     }
     if (storageObjects(runner, config, bucket).length !== 0) fail();
+    // Hosted reset preserves Storage; migrations recreate these classified buckets.
+    checked(
+      runner,
+      "aws",
+      storageArguments(config, ["s3api", "delete-bucket", "--bucket", bucket]),
+      storageEnvironment(config),
+    );
   }
+  if (storageBucketNames(runner, config).length !== 0) fail();
 }
 
 export function restoreHostedRecoveryStorage(

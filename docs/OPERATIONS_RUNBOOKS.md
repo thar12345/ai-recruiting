@@ -404,7 +404,13 @@ backup execution has produced a retained bundle:
    inventory, zero Auth users/identities, and the same isolation boundary; then
    delete the restored objects, reset, and verify the recovery project again.
    The downloaded bundle is removed and no artifact is uploaded.
-   Each hosted reset first checks that Auth is empty, no `provena_*` role can
+   Each hosted reset deletes only classified recovery Storage objects, verifies
+   each bucket is empty, then deletes those buckets through the S3 API and
+   requires an empty bucket readback. A classified subset is accepted after a
+   partial reset; an unknown bucket refuses cleanup before any deletion.
+   Supabase's hosted database reset preserves Storage buckets, so leaving them
+   behind would collide with the checked bucket-creation migrations.
+   The database reset first checks that Auth is empty, no `provena_*` role can
    log in, and existing `app`/`private` schemas belong to `provena_migrator`.
    It drops those two schemas in one transaction with
    `SET LOCAL ROLE provena_migrator`, then runs the pinned Supabase reset as

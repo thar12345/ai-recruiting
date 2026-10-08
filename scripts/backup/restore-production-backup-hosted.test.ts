@@ -215,6 +215,11 @@ test("restores and clears exact classified Storage objects with in-memory creden
     ],
   };
   const objects: Array<{ ETag: string; Key: string; Size: number }> = [];
+  const buckets = [
+    "candidate-imports",
+    "heyreach-exports",
+    "intake-transcripts",
+  ];
   const calls: string[][] = [];
   const storageRunner: CommandRunner = {
     run: (_command, arguments_, environment) => {
@@ -228,11 +233,7 @@ test("restores and clears exact classified Storage objects with in-memory creden
         return {
           status: 0,
           stdout: JSON.stringify({
-            Buckets: [
-              { Name: "candidate-imports" },
-              { Name: "heyreach-exports" },
-              { Name: "intake-transcripts" },
-            ],
+            Buckets: buckets.map((Name) => ({ Name })),
           }),
         };
       }
@@ -256,6 +257,12 @@ test("restores and clears exact classified Storage objects with in-memory creden
         objects.splice(0);
         return { status: 0, stdout: "{}" };
       }
+      if (operation.includes("s3api delete-bucket")) {
+        const bucket = arguments_[arguments_.indexOf("--bucket") + 1]!;
+        if (bucket === "intake-transcripts") assert.equal(objects.length, 0);
+        buckets.splice(buckets.indexOf(bucket), 1);
+        return { status: 0, stdout: "{}" };
+      }
       return { status: 1, stdout: "" };
     },
   };
@@ -265,6 +272,7 @@ test("restores and clears exact classified Storage objects with in-memory creden
     assert.equal(objects.length, 1);
     clearHostedRecoveryStorage(config, storageRunner);
     assert.equal(objects.length, 0);
+    assert.equal(buckets.length, 0);
     assert.equal(
       calls
         .flat()
@@ -273,6 +281,77 @@ test("restores and clears exact classified Storage objects with in-memory creden
     );
   } finally {
     rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("recovery Storage cleanup accepts a classified subset after partial reset", () => {
+  const buckets = ["intake-transcripts"];
+  const calls: string[] = [];
+  clearHostedRecoveryStorage(config, {
+    run: (_command, arguments_) => {
+      const operation = arguments_[arguments_.indexOf("s3api") + 1]!;
+      calls.push(operation);
+      if (operation === "list-buckets") {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            Buckets: buckets.map((Name) => ({ Name })),
+          }),
+        };
+      }
+      if (operation === "list-objects-v2") return { status: 0, stdout: "{}" };
+      if (operation === "delete-bucket") {
+        buckets.splice(0);
+        return { status: 0, stdout: "" };
+      }
+      return { status: 1, stdout: "" };
+    },
+  });
+  assert.deepEqual(calls, [
+    "list-buckets",
+    "list-objects-v2",
+    "list-objects-v2",
+    "delete-bucket",
+    "list-buckets",
+  ]);
+});
+
+test("recovery Storage cleanup refuses unknown buckets before any deletion", () => {
+  const calls: string[] = [];
+  assert.throws(() =>
+    clearHostedRecoveryStorage(config, {
+      run: (_command, arguments_) => {
+        calls.push(arguments_[arguments_.indexOf("s3api") + 1]!);
+        return {
+          status: 0,
+          stdout: JSON.stringify({ Buckets: [{ Name: "unclassified" }] }),
+        };
+      },
+    }),
+  );
+  assert.deepEqual(calls, ["list-buckets"]);
+});
+
+test("recovery Storage cleanup requires bucket deletion success and empty readback", () => {
+  for (const status of [1, 0]) {
+    assert.throws(() =>
+      clearHostedRecoveryStorage(config, {
+        run: (_command, arguments_) => {
+          if (arguments_[arguments_.indexOf("s3api") + 1] === "list-buckets")
+            return {
+              status: 0,
+              stdout: JSON.stringify({
+                Buckets: [{ Name: "intake-transcripts" }],
+              }),
+            };
+          if (arguments_[arguments_.indexOf("s3api") + 1] === "list-objects-v2")
+            return { status: 0, stdout: "{}" };
+          if (arguments_[arguments_.indexOf("s3api") + 1] === "delete-bucket")
+            return { status, stdout: "" };
+          return { status: 1, stdout: "" };
+        },
+      }),
+    );
   }
 });
 
