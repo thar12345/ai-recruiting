@@ -3116,6 +3116,7 @@ model sourcing_run_results {
   @@unique([sourcing_run_id, carried_from_result_id], map: "sourcing_run_results_run_carried_key")
   @@index([sourcing_run_id, eligibility, review_disposition, provider_rank], map: "sourcing_run_results_review_queue_idx")
   @@index([created_at, profile_snapshot_id], map: "sourcing_run_results_filtered_snapshot_idx", where: raw("(eligibility = 'filtered'::text)"))
+  @@index([candidacy_id], map: "sourcing_run_results_candidacy_idx", where: raw("(candidacy_id IS NOT NULL)"))
   @@schema("app")
 }
 

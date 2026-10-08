@@ -1925,6 +1925,7 @@ export {
   type SourcingRunFailureCode,
   type SourcingRunNormalizedRow,
   type SourcingRunPort,
+  type SourcingRunResultAlsoIn,
   type SourcingRunResultEligibility,
   type SourcingRunResultRow,
   type SourcingRunResultsPageCommand,

@@ -554,7 +554,27 @@ export type SourcingRunResultsPageCommand = SourcingRunActor &
     strategyId: string;
   }>;
 
+/**
+ * PRO-327. A duplicate row's pointer at the Candidacy that already exists on
+ * the Role for this person: the thread and run that opened it, and the
+ * Candidacy's shared decision. Every field but `decision` is null when no
+ * sourcing run opened the Candidacy (a legacy or outside-Sourcing one), and
+ * `decision` is then null too. The decision is the Candidacy's, not this
+ * run's: a duplicate row carries no review action of its own.
+ */
+export type SourcingRunResultAlsoIn = Readonly<{
+  decision: "approved" | "pending" | "rejected" | "skipped" | null;
+  runId: string | null;
+  runNumber: number | null;
+  strategyId: string | null;
+  threadNumber: number | null;
+  threadTitle: string | null;
+}>;
+
 export type SourcingRunResultRow = Readonly<{
+  /** PRO-327. Set on a duplicate (`existing_candidacy`) row whose person has
+   * a Candidacy on the Role; null on every other row. */
+  alsoIn: SourcingRunResultAlsoIn | null;
   resultId: string;
   candidacyId: string | null;
   currentCompanyName: string | null;

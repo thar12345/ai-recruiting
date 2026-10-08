@@ -21,6 +21,7 @@ import type {
   SourcingRunFailFunctionCode,
   SourcingRunFailureCode,
   SourcingRunPort,
+  SourcingRunResultAlsoIn,
   SourcingRunResultRow,
   SourcingRunResultsPageCommand,
   SourcingRunScanPort,
@@ -503,6 +504,7 @@ function validCompanyToken(value: string): boolean {
 }
 
 const resultRowKeys = [
+  "alsoIn",
   "resultId",
   "candidacyId",
   "currentCompanyName",
@@ -599,6 +601,75 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   return upgradeChecklistEvidenceToV5(value, {
     addJudgement: (value.schemaVersion as number) < 3,
     addV2Detail: value.schemaVersion === 1,
+  });
+}
+
+const alsoInKeys = [
+  "decision",
+  "runId",
+  "runNumber",
+  "strategyId",
+  "threadNumber",
+  "threadTitle",
+] as const;
+const alsoInDecisions: ReadonlySet<string> = new Set([
+  "approved",
+  "pending",
+  "rejected",
+  "skipped",
+]);
+
+/**
+ * PRO-327. The overlap facet is all-or-nothing about its origin: either the
+ * thread and run that opened the Candidacy are all named, with a decision, or
+ * none of the six is.
+ */
+function readAlsoIn(value: unknown): SourcingRunResultAlsoIn | null {
+  if (value === null) return null;
+  if (!hasKeys(value, alsoInKeys)) throw new Error("Invalid also-in facet.");
+  if (value.runId === null) {
+    if (
+      value.decision !== null ||
+      value.runNumber !== null ||
+      value.strategyId !== null ||
+      value.threadNumber !== null ||
+      value.threadTitle !== null
+    ) {
+      throw new Error("Invalid also-in facet.");
+    }
+    return Object.freeze({
+      decision: null,
+      runId: null,
+      runNumber: null,
+      strategyId: null,
+      threadNumber: null,
+      threadTitle: null,
+    });
+  }
+  const runId = readUuid(value.runId);
+  const strategyId = readUuid(value.strategyId);
+  if (
+    runId === null ||
+    strategyId === null ||
+    typeof value.decision !== "string" ||
+    !alsoInDecisions.has(value.decision) ||
+    !Number.isSafeInteger(value.runNumber) ||
+    (value.runNumber as number) < 1 ||
+    !Number.isSafeInteger(value.threadNumber) ||
+    (value.threadNumber as number) < 1 ||
+    (value.threadTitle !== null && typeof value.threadTitle !== "string")
+  ) {
+    throw new Error("Invalid also-in facet.");
+  }
+  return Object.freeze({
+    decision: value.decision as NonNullable<
+      SourcingRunResultAlsoIn["decision"]
+    >,
+    runId,
+    runNumber: value.runNumber as number,
+    strategyId,
+    threadNumber: value.threadNumber as number,
+    threadTitle: value.threadTitle as string | null,
   });
 }
 
@@ -709,7 +780,13 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   ) {
     throw new Error("Invalid sourcing checklist band.");
   }
+  // PRO-327: only a duplicate row can point at an existing Candidacy.
+  const alsoIn = readAlsoIn(value.alsoIn);
+  if (alsoIn !== null && value.eligibility !== "duplicate") {
+    throw new Error("Invalid also-in facet.");
+  }
   return Object.freeze({
+    alsoIn,
     resultId,
     candidacyId,
     currentCompanyName: value.currentCompanyName as string | null,

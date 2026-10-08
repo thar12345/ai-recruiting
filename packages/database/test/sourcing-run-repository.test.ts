@@ -372,6 +372,7 @@ describe("loadSourcingRunResultsPage", () => {
     schemaVersion: 1,
   };
   const row = {
+    alsoIn: null,
     resultId: ids.claim,
     candidacyId: ids.member,
     currentCompanyName: "Ramp",
@@ -464,6 +465,113 @@ describe("loadSourcingRunResultsPage", () => {
     });
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]).toContain("name:ramp");
+  });
+
+  describe("the overlap facet", () => {
+    const duplicate = {
+      ...row,
+      candidacyId: null,
+      eligibility: "duplicate",
+      evaluatedScore: null,
+      evaluationKind: null,
+      fullyScored: false,
+      rankingReason: null,
+      tier: null,
+    };
+    const origin = {
+      decision: "approved",
+      runId: ids.job,
+      runNumber: 2,
+      strategyId: ids.member,
+      threadNumber: 1,
+      threadTitle: "Fintech SDRs",
+    };
+
+    it("maps the thread, run and shared decision a duplicate row points at", async () => {
+      const { port } = repository(
+        envelope({ rowsJson: [{ ...duplicate, alsoIn: origin }] }),
+      );
+      const result = await port.loadSourcingRunResultsPage(command);
+      expect(
+        result.outcome === "loaded" ? result.rows[0]?.alsoIn : null,
+      ).toEqual(origin);
+    });
+
+    it("maps an untitled thread and a Candidacy no sourcing run opened", async () => {
+      const untitled = repository(
+        envelope({
+          rowsJson: [
+            { ...duplicate, alsoIn: { ...origin, threadTitle: null } },
+          ],
+        }),
+      );
+      const untitledResult =
+        await untitled.port.loadSourcingRunResultsPage(command);
+      expect(
+        untitledResult.outcome === "loaded"
+          ? untitledResult.rows[0]?.alsoIn?.threadTitle
+          : undefined,
+      ).toBeNull();
+
+      const legacy = {
+        decision: null,
+        runId: null,
+        runNumber: null,
+        strategyId: null,
+        threadNumber: null,
+        threadTitle: null,
+      };
+      const outside = repository(
+        envelope({ rowsJson: [{ ...duplicate, alsoIn: legacy }] }),
+      );
+      const outsideResult =
+        await outside.port.loadSourcingRunResultsPage(command);
+      expect(
+        outsideResult.outcome === "loaded"
+          ? outsideResult.rows[0]?.alsoIn
+          : undefined,
+      ).toEqual(legacy);
+    });
+
+    it("refuses a facet on a row that is not a duplicate", async () => {
+      const { port } = repository(
+        envelope({ rowsJson: [{ ...row, alsoIn: origin }] }),
+      );
+      await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    });
+
+    it("refuses a row without the key and a half-named origin", async () => {
+      const withoutKey = Object.fromEntries(
+        Object.entries(duplicate).filter(([key]) => key !== "alsoIn"),
+      );
+      const samples = [
+        withoutKey,
+        { ...duplicate, alsoIn: { ...origin, decision: null } },
+        { ...duplicate, alsoIn: { ...origin, decision: "deleted" } },
+        { ...duplicate, alsoIn: { ...origin, runNumber: 0 } },
+        { ...duplicate, alsoIn: { ...origin, runId: "not-a-uuid" } },
+        { ...duplicate, alsoIn: { ...origin, extra: true } },
+        {
+          ...duplicate,
+          alsoIn: {
+            decision: "approved",
+            runId: null,
+            runNumber: null,
+            strategyId: null,
+            threadNumber: null,
+            threadTitle: null,
+          },
+        },
+      ];
+      for (const sample of samples) {
+        const { port } = repository(envelope({ rowsJson: [sample] }));
+        await expect(port.loadSourcingRunResultsPage(command)).rejects.toThrow(
+          safeDatabaseError,
+        );
+      }
+    });
   });
 
   it("maps a null completed timestamp while a run is evaluating", async () => {
