@@ -356,8 +356,7 @@ backup execution has produced a retained bundle:
    reviewed repository administration change, with custom deployment branches
    and exactly one `main` branch policy. Verify that policy before deploying or
    updating the checked AWS foundation with its exact `production-recovery`
-   GitHub OIDC trust. This environment and the recovery project do not exist
-   today. The private repository's current GitHub Team plan cannot enforce an
+   GitHub OIDC trust. The private repository's current GitHub Team plan cannot enforce an
    environment reviewer, so the workflow remains an explicit manual operator
    action rather than evidence of two-person approval.
 3. Populate `production-recovery` with exactly these values:
@@ -405,10 +404,23 @@ backup execution has produced a retained bundle:
    inventory, zero Auth users/identities, and the same isolation boundary; then
    delete the restored objects, reset, and verify the recovery project again.
    The downloaded bundle is removed and no artifact is uploaded.
-6. A hard cancellation can interrupt GitHub's `always()` cleanup. Until an
-   operator has rerun and verified the cleanup command below from a reviewed
-   protected shell, treat the recovery project as contaminated and do not use
-   it for another drill:
+6. A failed cleanup or hard cancellation can leave the recovery project
+   contaminated. Do not run another drill until the protected, manual-only
+   [`recovery-cleanup.yml`](../.github/workflows/recovery-cleanup.yml) workflow
+   has completed successfully from current `main` with the exact recovery ref:
+
+   ```sh
+   gh workflow run recovery-cleanup.yml --ref main \
+     -f confirm_recovery_project_ref='<20-character-recovery-project-ref>'
+   gh run list --workflow recovery-cleanup.yml --branch main --limit 1
+   gh run watch '<run-id>' --exit-status
+   ```
+
+   The cleanup workflow shares the drill's concurrency group, uses only the
+   protected recovery environment credentials, and verifies the clean target.
+   If it fails, keep the project quarantined and investigate its content-free
+   stage markers. The same cleanup command can also run from a reviewed
+   protected shell with the recovery-only credentials injected privately:
 
    ```sh
    export DIRECT_URL='<recovery owner direct-or-session TLS URL on port 5432>'
