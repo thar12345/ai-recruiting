@@ -289,7 +289,7 @@ async function exercise(
        strategy_row.current_version_id as strategy_current_version_id,
        version_row.source::text as version_source
      from app.sourcing_chat_turns as turn_row
-     left join app.strategies as strategy_row on strategy_row.role_id = turn_row.role_id
+     left join app.strategies as strategy_row on strategy_row.id = turn_row.strategy_id
      left join app.strategy_versions as version_row
        on version_row.id = turn_row.result_version_id
      where turn_row.id = $1::uuid`,
