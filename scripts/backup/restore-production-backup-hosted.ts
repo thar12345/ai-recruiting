@@ -159,7 +159,9 @@ export function classifyRecoveryDatabaseFailure(detail: unknown): string {
   if (/network is unreachable|ENETUNREACH/iu.test(message))
     return "network_unreachable";
   if (/certificate|tls|x509/iu.test(message)) return "tls_validation_failed";
-  if (/permission denied|insufficient privilege/iu.test(message)) {
+  if (
+    /permission denied|insufficient privilege|must be owner of/iu.test(message)
+  ) {
     return "insufficient_privilege";
   }
   return "unclassified";
@@ -673,6 +675,9 @@ export function hostedSupabaseResetArguments(
     verifiedSupabaseCliDatabaseUrl(config.directUrl, rootCertificatePath),
     "--no-seed",
     "--yes",
+    // CI defaults to text output; request the structured error envelope explicitly.
+    "--output-format",
+    "json",
     "--workdir",
     repositoryRoot,
   ];

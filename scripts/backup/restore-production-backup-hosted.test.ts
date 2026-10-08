@@ -118,6 +118,7 @@ test("classifies recovery database failures without returning secret-bearing det
       "tls_validation_failed",
     ],
     [new Error(secret), "unclassified"],
+    [new Error(`must be owner of schema ${secret}`), "insufficient_privilege"],
   ];
   for (const [failure, expected] of failures) {
     const category = classifyRecoveryDatabaseFailure(failure);
@@ -507,6 +508,7 @@ test("uses pinned standard reset and data-only database restore commands", () =>
   for (const option of ["--db-url", "--no-seed", "--yes", "--workdir"]) {
     assert.equal(reset.includes(option), true);
   }
+  assert.equal(reset[reset.indexOf("--output-format") + 1], "json");
 
   const root = mkdtempSync(path.join(tmpdir(), "provena-hosted-command-"));
   try {
