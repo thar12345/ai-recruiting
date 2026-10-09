@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +26,23 @@ function harness(t: TestContext) {
   writeFileSync(path.join(directory, ".node-version"), "24.19.0\n");
   const bin = path.join(directory, "bin");
   mkdirSync(bin);
+  // The PATH holds only fakes and these system tools: CI runners ship a real
+  // dockerd in /usr/bin, which must never stand in for a missing fake.
+  for (const tool of [
+    "cat",
+    "dirname",
+    "mktemp",
+    "nohup",
+    "sleep",
+    "touch",
+    "uname",
+  ]) {
+    const source = ["/usr/bin", "/bin"]
+      .map((system) => path.join(system, tool))
+      .find((candidate) => existsSync(candidate));
+    assert.ok(source, `${tool} is required by the hook`);
+    symlinkSync(source, path.join(bin, tool));
+  }
   const trace = path.join(directory, "calls");
   const daemonMarker = path.join(directory, "daemon-running");
   const executable = (name: string, body: string) =>
@@ -46,12 +64,12 @@ sleep 5`,
   );
   executable("timeout", 'shift; exec "$@"');
   const run = (env: Record<string, string>) =>
-    spawnSync("bash", [path.join(scripts, "session-start.sh")], {
+    spawnSync("/bin/bash", [path.join(scripts, "session-start.sh")], {
       cwd: directory,
       encoding: "utf8",
       timeout: 15_000,
       env: {
-        PATH: `${bin}:/usr/bin:/bin`,
+        PATH: bin,
         PROVENA_TEST_TRACE: trace,
         PROVENA_DAEMON_MARKER: daemonMarker,
         ...env,
