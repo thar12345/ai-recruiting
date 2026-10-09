@@ -229,7 +229,7 @@ describe("activateRoleForSourcingAction", () => {
       "layout",
     );
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/review`,
+      `/roles/${roleId}/sourcing`,
     );
     expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
     expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
@@ -1299,7 +1299,7 @@ describe("requestSourcingRunRescoreAction", () => {
     setUpDatabase();
   });
 
-  it("posts only the exact run and job fence, wakes one new outbox event, and refreshes review", async () => {
+  it("posts only the exact run and job fence, wakes one new outbox event, and refreshes Sourcing", async () => {
     mocks.requestSourcingRunRescore.mockResolvedValue({
       outcome: "created",
       runId,
@@ -1331,7 +1331,7 @@ describe("requestSourcingRunRescoreAction", () => {
       expect.objectContaining({ outboxEventId: runOutboxEventId }),
     );
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/review`,
+      `/roles/${roleId}/sourcing`,
     );
   });
 

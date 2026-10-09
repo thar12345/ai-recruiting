@@ -35,7 +35,7 @@ const skippedRun: CandidateReviewRunSummary = {
 };
 
 describe("unfinished candidate review runs", () => {
-  it("pins pending and skipped entry links and result links to each saved run", () => {
+  it("counts pending and skipped rows as undecided and opens each run on Decision = Undecided", () => {
     renderWithIntl(
       <UnfinishedReviewRuns
         roleId={roleId}
@@ -52,19 +52,23 @@ describe("unfinished candidate review runs", () => {
 
     const rows = screen.getAllByRole("listitem");
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]!).getByText("57 pending · 3 skipped")).toBeVisible();
+    expect(within(rows[0]!).getByText("60 undecided")).toBeVisible();
+    expect(within(rows[1]!).getByText("2 undecided")).toBeVisible();
     expect(
-      within(rows[0]!).getByRole("link", { name: "Resume review" }),
+      within(rows[0]!).getByRole("link", { name: "Review undecided · 60" }),
     ).toHaveAttribute(
       "href",
-      `/roles/${roleId}/review?run=${pendingRun.runId}&pass=pending&candidate=${pendingRun.entryResultId}`,
+      `/roles/${roleId}/sourcing?thread=${pendingRun.strategyId}&run=${pendingRun.runId}&resultsReview=undecided`,
     );
     expect(
-      within(rows[1]!).getByRole("link", { name: "Review skipped" }),
+      within(rows[1]!).getByRole("link", { name: "Review undecided · 2" }),
     ).toHaveAttribute(
       "href",
-      `/roles/${roleId}/review?run=${skippedRun.runId}&pass=skipped&candidate=${skippedRun.entryResultId}`,
+      `/roles/${roleId}/sourcing?thread=${skippedRun.strategyId}&run=${skippedRun.runId}&resultsReview=undecided`,
     );
+    expect(
+      screen.queryByRole("link", { name: /Resume review|Review skipped/u }),
+    ).toBeNull();
     for (const [index, run] of [pendingRun, skippedRun].entries()) {
       expect(
         within(rows[index]!).getByRole("link", { name: "View results" }),

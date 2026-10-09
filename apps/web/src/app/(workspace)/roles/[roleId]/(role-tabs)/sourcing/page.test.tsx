@@ -76,7 +76,11 @@ const mocks = vi.hoisted(() => ({
   >(async () => ({ status: "unavailable" })),
   loadCandidateReviewRunsData: vi.fn(async () => ({
     status: "ready" as const,
-    view: { nextBeforeRunNumber: null, runs: [] },
+    result: {
+      outcome: "loaded" as const,
+      runs: [],
+      hasMore: false,
+    },
   })),
   loadRoleWorkspaceData: vi.fn<() => Promise<RoleWorkspaceDataState>>(),
   loadSourcingResultsData: vi.fn(async () => ({
@@ -334,7 +338,7 @@ describe("Role Sourcing route", () => {
       });
     });
 
-    it("keeps the chat on the Role-wide review list", async () => {
+    it("keeps the chat on the Role-wide unfinished-reviews list", async () => {
       const page = await renderPage({ thread: chatId });
       const review = Children.toArray(page.props.children)[1] as ReactElement<{
         children: ReactElement<{ threadParam: string | null }>;

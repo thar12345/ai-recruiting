@@ -195,10 +195,14 @@ describe("schema compatibility", () => {
     // and a 12-argument results reader whose `p_review` narrows by decision.
     // The web adapter calls the overload, so a build from before this revision
     // cannot overlap it and the head and every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261009000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261009000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261009000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261009000000");
+    //
+    // 20261010000000 retires the candidate review Skip command and the queue and
+    // detail reads (PRO-333). A build from before PRO-332 called them, so the
+    // head and every floor raise to it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261010000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

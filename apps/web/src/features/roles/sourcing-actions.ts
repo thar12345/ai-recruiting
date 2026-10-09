@@ -134,7 +134,6 @@ export async function activateRoleForSourcingAction(
     revalidatePath("/roles");
     revalidatePath(`/roles/${data.roleId}`, "layout");
     revalidatePath(`/roles/${data.roleId}/sourcing`);
-    revalidatePath(`/roles/${data.roleId}/review`);
     refresh();
     return Object.freeze({ status: "success" });
   }
@@ -1589,7 +1588,6 @@ export async function requestSourcingRunRescoreAction(
     result.outcome === "already_complete"
   ) {
     revalidatePath(`/roles/${input.data.roleId}/sourcing`);
-    revalidatePath(`/roles/${input.data.roleId}/review`);
     refresh();
     if (result.outcome === "created" || result.outcome === "replayed") {
       return result.jobId === null

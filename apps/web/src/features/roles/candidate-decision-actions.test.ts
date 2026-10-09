@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   rejectReviewedCandidate: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
-  loadCandidateReviewDetail: vi.fn(),
+  loadSourcingRunReviewFacets: vi.fn(),
   loadWebServerConfig: vi.fn(),
   requireActiveMember: vi.fn(),
   revalidatePath: vi.fn(),
@@ -71,7 +71,7 @@ function database() {
   return {
     approveReviewedCandidate: mocks.approveReviewedCandidate,
     rejectReviewedCandidate: mocks.rejectReviewedCandidate,
-    loadCandidateReviewDetail: mocks.loadCandidateReviewDetail,
+    loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
     close: mocks.close,
   };
 }
@@ -226,14 +226,25 @@ describe("approveCandidateFromResultsAction", () => {
     mocks.approveReviewedCandidate.mockResolvedValueOnce({
       outcome: "state_conflict",
     });
-    mocks.loadCandidateReviewDetail.mockResolvedValueOnce({
+    mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
       outcome: "loaded",
-      detail: {
-        decision: {
-          action: "reject",
-          feedback: { note: "Context", sourceText: "Too senior" },
+      run: {},
+      rows: [
+        {
+          resultId: fields.resultId,
+          decision: {
+            action: "reject",
+            actorMemberId: actor.id,
+            actorDisplayName: "Other",
+            occurredAt: new Date("2026-09-21T00:00:00Z"),
+            feedback: {
+              sourceKind: "standard",
+              sourceText: "Too senior",
+              note: "Context",
+            },
+          },
         },
-      },
+      ],
     });
     await expect(
       approveCandidateFromResultsAction(idle, form()),
@@ -242,6 +253,26 @@ describe("approveCandidateFromResultsAction", () => {
       code: "conflict",
       existingDecision: { action: "reject", reason: "Too senior — Context" },
     });
+    expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        roleId: fields.roleId,
+        runId: fields.runId,
+        resultIds: [fields.resultId],
+        includeProfiles: false,
+      }),
+    );
+  });
+
+  it("reports a conflict without a decision when the facets read refuses", async () => {
+    mocks.approveReviewedCandidate.mockResolvedValueOnce({
+      outcome: "state_conflict",
+    });
+    mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+      outcome: "run_not_found",
+    });
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).resolves.toEqual({ status: "error", code: "conflict" });
   });
 
   it("reports an uncertain command exception as unavailable", async () => {
@@ -496,9 +527,21 @@ describe("rejectCandidateFromResultsAction", () => {
     mocks.rejectReviewedCandidate.mockResolvedValueOnce({
       outcome: "state_conflict",
     });
-    mocks.loadCandidateReviewDetail.mockResolvedValueOnce({
+    mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
       outcome: "loaded",
-      detail: { decision: { action: "approve", feedback: null } },
+      run: {},
+      rows: [
+        {
+          resultId: fields.resultId,
+          decision: {
+            action: "approve",
+            actorMemberId: actor.id,
+            actorDisplayName: "Other",
+            occurredAt: new Date("2026-09-21T00:00:00Z"),
+            feedback: null,
+          },
+        },
+      ],
     });
     await expect(
       rejectCandidateFromResultsAction(

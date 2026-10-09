@@ -11,6 +11,8 @@
 | Last verified            | `2026-10-05`                                                                                                                               |
 | Review cadence           | Re-verify section 2 after any change to the Search normalizer, the Crust search adapter, the snapshot contract or the review screen header |
 
+> **Update (2026-10-08, PRO-332):** the review screen (`review-screen.tsx`) was removed; the photo now renders on the results card view (PRO-331). References below to the review screen are dated evidence.
+
 ## 1. Outcome
 
 A Member reviewing a sourced candidate sees that candidate's LinkedIn profile

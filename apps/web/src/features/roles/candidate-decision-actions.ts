@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import {
   approveReviewedCandidate,
-  loadCandidateReviewDetail,
+  loadSourcingRunReviewFacets,
   rejectReviewedCandidate,
 } from "@provena/application";
 import {
@@ -19,8 +19,9 @@ import type { CandidateDecisionActionState } from "@/features/roles/candidate-de
 import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-results-view-model";
 
 /**
- * PRO-329. Approve and Reject from a results row. They write exactly what the
- * review screen's commands write, but stay on the page: a confirmed save
+ * PRO-329. Approve and Reject from a results row. They write exactly what
+ * `approve_reviewed_candidate` and `reject_reviewed_candidate` write, and stay
+ * on the page: a confirmed save
  * returns the stored decision for the row to show, and the screen refreshes to
  * reconcile counts. Nothing here redirects.
  */
@@ -83,23 +84,27 @@ async function existingDecision(
   target: Readonly<{ roleId: string; runId: string; resultId: string }>,
 ) {
   try {
-    const detail = await loadCandidateReviewDetail(database, {
+    const facets = await loadSourcingRunReviewFacets(database, {
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
-      ...target,
+      roleId: target.roleId,
+      runId: target.runId,
+      resultIds: [target.resultId],
+      includeProfiles: false,
     });
-    if (detail.outcome !== "loaded" || detail.detail.decision === null)
-      return undefined;
-    const sourceText = detail.detail.decision.feedback?.sourceText ?? null;
-    const note = detail.detail.decision.feedback?.note ?? null;
+    if (facets.outcome !== "loaded") return undefined;
+    const decision =
+      facets.rows.find((row) => row.resultId === target.resultId)?.decision ??
+      null;
+    if (decision === null) return undefined;
     return {
-      action: detail.detail.decision.action,
+      action: decision.action,
       reason:
-        sourceText === null
-          ? note
-          : note === null
-            ? sourceText
-            : `${sourceText} — ${note}`,
+        decision.feedback === null
+          ? null
+          : decision.feedback.note === null
+            ? decision.feedback.sourceText
+            : `${decision.feedback.sourceText} — ${decision.feedback.note}`,
     } as const;
   } catch {
     return undefined;

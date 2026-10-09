@@ -1,31 +1,16 @@
 begin;
 
-select plan(70);
+select plan(62);
 
-select has_function('private','load_candidate_review_queue',array['uuid','uuid','uuid','uuid','uuid'],'candidate review queue function exists');
-select has_function('private','load_candidate_review_detail',array['uuid','uuid','uuid','uuid','uuid'],'candidate review detail function exists');
 select has_function('private','load_sourcing_run_results_for_run_page',array['uuid','uuid','uuid','uuid','integer','integer','integer'],'run-scoped results function exists');
 
-select function_privs_are('private','load_candidate_review_queue',array['uuid','uuid','uuid','uuid','uuid'],'provena_web',array['EXECUTE'],'web can execute queue read');
-select function_privs_are('private','load_candidate_review_detail',array['uuid','uuid','uuid','uuid','uuid'],'provena_web',array['EXECUTE'],'web can execute detail read');
 select function_privs_are('private','load_sourcing_run_results_for_run_page',array['uuid','uuid','uuid','uuid','integer','integer','integer'],'provena_web',array['EXECUTE'],'web can execute scoped results read');
-select function_privs_are('private','load_candidate_review_queue',array['uuid','uuid','uuid','uuid','uuid'],'authenticated',array[]::text[],'browser role cannot execute queue read');
-select function_privs_are('private','load_candidate_review_detail',array['uuid','uuid','uuid','uuid','uuid'],'provena_worker',array[]::text[],'worker cannot execute detail read');
 select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'],'provena_web',array['EXECUTE'],'only web receives the approval command');
 
 grant provena_web to postgres with inherit false, set true;
 set local role provena_web;
 
-select results_eq(
-  $$select outcome from private.load_candidate_review_queue('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004',null)$$,
-  $$values ('actor_forbidden'::text)$$,
-  'queue fails closed for an inactive actor'
-);
-select results_eq(
-  $$select outcome from private.load_candidate_review_detail('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005')$$,
-  $$values ('actor_forbidden'::text)$$,
-  'detail fails closed for an inactive actor'
-);
+select results_eq($$select outcome from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004',array['00000000-0000-4000-8000-000000000005'::uuid],false)$$, $$values ('actor_forbidden'::text)$$, 'the review facets read fails closed for an inactive actor');
 
 reset role;
 
@@ -114,29 +99,15 @@ select is(
   1,'v3 persistence stores exactly one snapshot with its source detail');
 
 set local role provena_web;
-select is(
-  (select outcome||':'||(queue_json->>'storedCount')||':'||(queue_json->>'pendingCount')||':'||(queue_json->>'selectedPosition')
-   from private.load_candidate_review_queue('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,null)),
-  'loaded:55:55:1','the queue counts and selects across the whole run');
+select is((select (run_json->>'undecidedCount')||':'||(run_json->>'approvedCount')||':'||(run_json->>'rejectedCount')||':'||(run_json->>'unavailableCount') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,array[]::uuid[],false) where run_json is not null), '55:0:0:0', 'the facets read counts the whole run before any decision');
 select is(
   (select pg_catalog.array_agg((row_json->>'matchRank')::integer order by (row_json->>'matchRank')::integer)::text
    from private.load_sourcing_run_results_for_run_page('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,50,null,50)),
   '{51,52,53,54,55}','the run-scoped reader reaches stable ranks beyond the first fifty');
-select is(
-  (select queue_json->>'nextResultId' from private.load_candidate_review_queue(
-    '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
-    :'rank55_id'::uuid)),
-  null,'the final reviewable candidate does not wrap to the first');
-select is(
-  (select outcome||':'||(detail_json->>'resultId')||':'||(detail_json->>'strategyVersionNumber')
-   from private.load_candidate_review_detail('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid)),
-  'loaded:'||:'rank1_id'::text||':2','detail pins the exact run result, profile and strategy version');
-select is(
-  (select (detail_json->>'profileSchemaVersion')||':'||(detail_json#>>'{profile,schools,0,degree}')
-   from private.load_candidate_review_detail('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid)),
-  '3:Bachelor of Science','the protected detail reader returns the result-pinned v3 education evidence');
-select detail_json->>'candidacyId' candidacy_id,detail_json->>'profileSnapshotId' profile_snapshot_id,detail_json->>'strategyVersionId' strategy_version_id
-from private.load_candidate_review_detail('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid) \gset approve_
+select is((select (row_json->>'resultId')||':'||(row_json->>'strategyVersionId')||':'||(row_json->>'reviewable') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,array[:'rank1_id'::uuid],false) where row_json is not null), :'rank1_id'::text||':00000000-0000-4000-8000-000000015671:true', 'the facets row pins the exact run result and strategy version');
+select is((select (row_json->>'profileSchemaVersion')||':'||(row_json#>>'{profile,schools,0,degree}') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,array[:'rank1_id'::uuid],true) where row_json is not null), '3:Bachelor of Science', 'the facets read returns the result-pinned v3 education evidence when profiles are asked for');
+select row_json->>'candidacyId' candidacy_id,row_json->>'profileSnapshotId' profile_snapshot_id,row_json->>'strategyVersionId' strategy_version_id
+from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,array[:'rank1_id'::uuid],false) where row_json is not null \gset approve_
 select outcome,receipt_json from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid,
   :'approve_candidacy_id'::uuid,:'approve_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,0,'pending',
@@ -328,21 +299,14 @@ delete from app.company_suppressions where id='00000000-0000-4000-8000-000000015
 reset role;
 
 set local role provena_web;
-select is(
-  (select outcome from private.load_candidate_review_detail('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631','00000000-0000-4000-8000-000000015699',:'rank1_id'::uuid)),
-  'not_found','detail refuses a result paired with a foreign run');
+select is((select outcome from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631','00000000-0000-4000-8000-000000015699',array[:'rank1_id'::uuid],false)), 'run_not_found', 'the facets read refuses a foreign run');
 reset role;
 
 set local role provena_migrator;
 update app.candidacies set current_pipeline_state='cpl_approved'
 where id=(select candidacy_id from app.sourcing_run_results where id=:'rank2_id'::uuid);
 set local role provena_web;
-select is(
-  (select outcome||':'||coalesce(queue_json->>'selectedPosition','')||':'||
-    ((queue_json->>'nextResultId')=:'rank3_id'::text)::text
-   from private.load_candidate_review_queue('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
-    :'rank2_id'::uuid)),
-  'selected_not_reviewable::true','an unavailable selected row has no synthetic position and recovers forward');
+select is((select (row_json->>'reviewable')||':'||(row_json->>'unavailableReason') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,array[:'rank2_id'::uuid],false) where row_json is not null), 'false:candidate_changed', 'a row whose Candidacy has moved on offers no decision');
 reset role;
 
 set local role provena_migrator;
@@ -357,13 +321,8 @@ select created.job_id,created.run_id from private.request_sourcing_run(
   '00000000-0000-4000-8000-000000015631','00000000-0000-4000-8000-000000015671',
   null,300,null,'review-run-3',pg_catalog.gen_random_uuid()) created \gset unfinished_
 set local role provena_web;
-select is((select outcome||':'||coalesce(queue_json->>'selectedPosition','') from private.load_candidate_review_queue(
-  '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'empty_run_id'::uuid,null)),
-  'empty_run:','a completed empty run returns an explicit empty state with no position');
-select is((select outcome||':'||(queue_json->>'runStatus')||':'||coalesce(queue_json->>'selectedResultId','') from private.load_candidate_review_queue(
-  '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'unfinished_run_id'::uuid,
-  :'rank1_id'::uuid)),
-  'run_not_finished:queued:','an unfinished run returns its own typed envelope without binding a candidate');
+select is((select pg_catalog.count(*)::text||':'||pg_catalog.max(run_json->>'undecidedCount') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'empty_run_id'::uuid,array[]::uuid[],false)), '1:0', 'a completed empty run reads as one run facet with nothing undecided');
+select is((select pg_catalog.count(*)::text||':'||pg_catalog.max(run_json->>'undecidedCount') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'unfinished_run_id'::uuid,array[:'rank1_id'::uuid],false)), '1:0', 'an unfinished run returns its run facet and binds no candidate');
 reset role;
 
 set local role provena_migrator;
@@ -403,10 +362,7 @@ where sourcing_run_id=:'review_run_id'::uuid and match_rank=4;
 update app.sourcing_run_results set candidacy_id=null
 where sourcing_run_id=:'review_run_id'::uuid and match_rank=5;
 set local role provena_web;
-select is((select outcome from private.load_candidate_review_queue(
-  '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601',
-  '00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,null)),
-  'run_not_finished','a completed run with corrupt eligible evidence refuses review');
+select is((select (row_json->>'reviewable')||':'||(row_json->>'unavailableReason') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,array[:'rank3_id'::uuid],false) where row_json is not null), 'false:candidate_changed', 'a completed run with corrupt eligible evidence offers no decision');
 set local role provena_migrator;
 -- Keep the older queue-filter scenario: an unlinked duplicate is unavailable
 -- but is not an eligible profile that could make a completed run scoreless.
@@ -420,23 +376,15 @@ select '00000000-0000-4000-8000-000000015691','00000000-0000-4000-8000-000000015
   person_id,'client_dnc','cpl_manual',true,'member','00000000-0000-4000-8000-000000015611'
 from app.sourcing_run_results where sourcing_run_id=:'review_run_id'::uuid and match_rank=6;
 set local role provena_web;
-select is(
-  (select (queue_json->>'pendingCount')||':'||(queue_json->>'unavailableCount')
-   from private.load_candidate_review_queue('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,null)),
-  '50:4','current-state, decided, duplicate, unlinked and suppressed candidates are excluded and counted unavailable');
+select is((select (run_json->>'undecidedCount')||':'||(run_json->>'unavailableCount') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,array[]::uuid[],false) where run_json is not null), '50:4', 'current-state, decided, duplicate, unlinked and suppressed candidates are excluded and counted unavailable');
 reset role;
 
 set local role provena_migrator;
 update app.candidacies set current_pipeline_state='cpl_approved'
 where role_id='00000000-0000-4000-8000-000000015631';
 set local role provena_web;
-select is(
-  (select outcome||':'||(queue_json->>'pendingCount')||':'||(queue_json->>'unavailableCount')||':'||coalesce(queue_json->>'selectedPosition','')
-   from private.load_candidate_review_queue('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,null)),
-  'no_pending_candidates:0:54:','an all-unreviewable run with one decision reports no pending candidates');
-select is(
-  (select outcome from private.load_candidate_review_queue('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'empty_run_id'::uuid,:'rank1_id'::uuid)),
-  'result_not_found','a candidate from another run is refused');
+select is((select (run_json->>'undecidedCount')||':'||(run_json->>'unavailableCount') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,array[]::uuid[],false) where run_json is not null), '0:54', 'an all-unreviewable run with one decision has nothing undecided');
+select is((select pg_catalog.count(*)::integer from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'empty_run_id'::uuid,array[:'rank1_id'::uuid],false)), 1, 'a candidate from another run is omitted rather than bound');
 reset role;
 
 select * from finish();

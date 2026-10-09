@@ -129,7 +129,7 @@ out everywhere” note remains a target rather than a claim about current code.
 | Login / unauthorized      | `/login`, `/not-authorized`                                |
 | Roles home / Create Role  | `/roles`                                                   |
 | Role Overview             | `/roles/[roleId]`                                          |
-| Sourcing / Review Queue   | `/roles/[roleId]/sourcing`, `/roles/[roleId]/review`       |
+| Sourcing (strategy, results table, card view, review) | `/roles/[roleId]/sourcing` |
 | Candidates                | `/roles/[roleId]/candidates`                               |
 | Outreach state machine    | `/roles/[roleId]/outreach`                                 |
 | Triage state machine      | `/triage`                                                  |

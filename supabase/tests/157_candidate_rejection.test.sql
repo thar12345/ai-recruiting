@@ -74,10 +74,9 @@ select count(*) suppression_count from app.company_suppressions \gset before_
 select count(*) outbox_count from app.outbox_events \gset before_
 
 set local role provena_web;
-select is((select (detail_json #>> '{rejectionReasons,standardCatalogVersion}')||':'||
-  (detail_json #>> '{rejectionReasons,brain,0,text}') from private.load_candidate_review_detail(
-  '00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,:'r1'::uuid)),
-  '1:Moves too often for this team','detail returns the versioned standard catalog and exact current Brain reason');
+select is((select (run_json #>> '{rejectionReasons,standardCatalogVersion}')||':'||
+  (run_json #>> '{rejectionReasons,brain,0,text}') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,array[]::uuid[],false) where run_json is not null),
+  '1:Moves too often for this team','the facets read returns the versioned standard catalog and exact current Brain reason');
 
 select outcome,receipt_json from private.reject_reviewed_candidate(
   '00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,
@@ -181,12 +180,10 @@ select is((select count(*)::integer from app.review_actions where sourcing_run_r
 select is((select count(*)::integer from app.feedback_events where kind='cpl_rejection' and role_id='00000000-0000-4000-8000-000000015731'),3,'exactly one rejection feedback exists per rejected result');
 select is((select count(*)::integer from app.candidate_state_events where candidacy_id in (:'c1'::uuid,:'c2'::uuid,:'c3'::uuid) and to_state='cpl_rejected'),3,'each rejection has exactly one state event');
 set local role provena_web;
-select is((select (queue_json->>'approvedCount')||':'||(queue_json->>'rejectedCount') from private.load_candidate_review_queue(
-  '00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,:'r3'::uuid)),
-  '1:3','queue counts agree with terminal dispositions');
-select is((select detail_json->'decision'->'feedback'->>'sourceText' from private.load_candidate_review_detail(
-  '00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,:'r1'::uuid)),
-  'Too senior','detail reads the historical snapshot rather than translating the code');
+select is((select (run_json->>'approvedCount')||':'||(run_json->>'rejectedCount') from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,array[]::uuid[],false) where run_json is not null),
+  '1:3','facet counts agree with terminal dispositions');
+select is((select row_json->'decision'->'feedback'->>'sourceText' from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,array[:'r1'::uuid],false) where row_json is not null),
+  'Too senior','the facets read the historical snapshot rather than translating the code');
 reset role;
 select is((select count(*) from app.company_suppressions),:'before_suppression_count'::bigint,'rejection does not change Company suppression');
 select is((select count(*) from app.outbox_events),:'before_outbox_count'::bigint,'rejection creates no provider or worker intent');

@@ -1539,6 +1539,12 @@ Where the code differs from the text above, the code is the contract:
   footer link it clicked is gone).
 - `pnpm --filter @provena/web typecheck` runs `next typegen`, which regenerates the
   typed message keys; a bare `tsc` reports new keys as missing until it has run.
+- **`existingDecision()` moved to the facets read in PRO-332**, not PRO-333:
+  PRO-333 must not touch `apps/web`, and PRO-332's handoff grep needs the web
+  app free of `loadCandidateReviewDetail`. The readiness route tests in both
+  apps still name `loadCandidateReviewQueue`, `loadCandidateReviewDetail` and
+  `skipReviewedCandidate` because their stubs `satisfies Database`; PRO-333
+  removes those members together with the port.
 
 ## 12. Validation evidence
 

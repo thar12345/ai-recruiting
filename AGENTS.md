@@ -9,24 +9,39 @@ Provena OS is internal recruiting operations software for one role end to end:
 intake, sourcing, CPL review, outreach, reply triage, and client approval through
 a Slack-native experience.
 
-Keep current behavior distinct from target architecture. Completed Sourcing runs
-can be browsed through their persisted, run-pinned candidate profiles and scoring
-evidence; an active Member can approve an eligible pending or skipped result into the
-existing Ready pool or reject it with a required standard, approved Role Brain,
-or custom reason. Rejection atomically saves feedback and a terminal decision
-for that Role's candidacy, without suppression or outreach. Skip records an
-attributed review action and defers the result while leaving the candidacy
-surfaced. Pending and skipped review passes share persisted run-wide counts;
-the skipped pass advances through a finite cursor and requires an explicit new
-pass to revisit deferred candidates. Sourcing lists unfinished completed runs
-so older work remains resumable after a newer run finishes. Approval enters Ready;
-only the separate, explicit Publish selection creates campaign memberships and
-enrichment intent. Saved rejection feedback does not automatically change the
-sourcing strategy. Review reads the run's saved profile without paid profile
-enrichment, and that profile's provider photo renders on the review card with
-initials when the provider had none (snapshots saved before the 2026-10-05
-normalizer fix carry none); bulk decisions, AI highlights and company logos
-remain deferred.
+Keep current behavior distinct from target architecture. Candidate review
+happens on the Sourcing tab's results section (PRO-329, PRO-331, PRO-332): a
+completed run's rows are read from their persisted, run-pinned profile
+snapshots and scoring evidence, in the results table or, with
+`?resultsView=cards`, as profile cards of the same server-filtered page.
+Every reviewable row — run completed and not superseded, result eligible,
+candidacy surfaced, not suppressed, Role active, Role Brain approved and
+current — offers Approve and Reject; an active Member approves the candidate
+into the existing Ready pool or rejects them with a required standard,
+approved Role Brain anti-pattern, or custom reason, and the row then shows
+the stored decision in the controls' place — Approved or Rejected, the
+reason, who decided and when — read back through
+`private.load_sourcing_run_review_facets`. Rejection atomically saves
+feedback and a terminal decision for that Role's candidacy, without
+suppression or outreach; a stored decision cannot be reversed in this
+release. There is no Skip and no review pass: a Decision filter (All,
+Undecided, Approved, Rejected) narrows the run in SQL before pagination, and
+a row stored as `skipped` before Skip was removed reads and counts as
+undecided — `skipped` stays a legal stored value that nothing writes again.
+`/roles/[roleId]/review` is a redirect onto the run's results for one
+release. Sourcing lists unfinished completed runs with their undecided count
+and opens each on its results with Decision = Undecided, so older work
+remains resumable after a newer run finishes. Approval enters Ready; only
+the separate, explicit Publish selection creates campaign memberships and
+enrichment intent. Saved rejection feedback does not automatically change
+the sourcing strategy. Review reads the run's saved profile without paid
+profile enrichment, and that profile's provider photo renders on the
+candidate card with initials when the provider had none (snapshots saved
+before the 2026-10-05 normalizer fix carry none); bulk decisions, AI
+highlights and company logos remain deferred. PRO-333 dropped
+`private.skip_reviewed_candidate`, both `load_candidate_review_queue`
+overloads and `load_candidate_review_detail` at revision `20261010000000`;
+stored `skipped` rows remain and are approved or rejected like pending ones.
 Most other checked web routes
 still render deterministic fixture-backed product states, and the database layer
 is the generic foundation plus a precreated, default-deny V1 relational
@@ -586,7 +601,7 @@ coordinates one repeatable-read, read-only connection with savepoints for
 independently unavailable reads. Counts and batch summaries remain available
 independently of page rows. Approval and publication remain explicit steps:
 approving a reviewed candidate puts it
-in Ready without publishing, and completed or partial review links to the
+in Ready without publishing, and the results section's Ready count links to the
 Role-wide selector without filtering or preselecting the source run. A Member
 then selects and confirms the exact publication subset.
 The Outreach Members card reads that protected
@@ -1411,7 +1426,7 @@ row before it reads the active run, `run_active` names the blocking run's
 thread, and a tuning edit that would request a rescore is refused while any
 search is open on the Role. Candidacies, the Ready pool, review decisions,
 suppression, the Publish gate and the unfinished-review list stay Role-wide
-(the list now names each run's thread); a person two threads find is one
+(the list names each run's thread and opens its results on Decision = Undecided); a person two threads find is one
 Candidacy and the second thread's row is a read-only `duplicate`. Activation
 checks readiness for the thread it is activated from.
 
@@ -1440,7 +1455,7 @@ for a Candidacy no sourcing run opened. The table reads it as "Also in “<chat>
 with no review control; it writes nothing and moves no decision. Carried rows of
 a continuation are `eligible` and carry no facet. Pinning a run in the results
 URL pins its thread too. The schema head and every runtime floor are
-`20261009000000` (the results row reader checks its keys exactly and the web adapter calls the 12-argument results overload); the
+`20261010000000` (the results row reader checks its keys exactly, the web adapter calls the 12-argument results overload, and the Skip command and per-candidate review reads no longer exist); the
 maintenance cutover and rollback are in the Operations runbook.
 
 Approving the current strategy version is live too (F5, PRO-255). An active
@@ -1551,9 +1566,9 @@ from `crustdata_company_id`, and `start_date`/`end_date` at month precision;
 a school entry carries bare `start_year`/`end_year` at year precision plus
 verified `degree`, `description`, and `location.raw` source text. It records
 field truncation and collection loss within the existing first-ten limits;
-v1/v2 snapshots remain readable with unknown loss metadata. Review renders
-the saved school detail as plain source text from the run-pinned snapshot and
-makes no enrichment call. The scorer and the chat-preview/profile-judgement
+v1/v2 snapshots remain readable with unknown loss metadata. The
+candidate card view renders the saved school detail as plain source text from
+the run-pinned snapshot and makes no enrichment call. The scorer and the chat-preview/profile-judgement
 paths retain their previous structural inputs through an explicit nested
 allow-list. Search role descriptions and `field_of_study` remain excluded
 until their returned shapes are proven. `years_at_company_raw`,
@@ -2591,7 +2606,7 @@ row's current value (a decision made on the parent while the child ran is
 kept) and advances a `surfaced` Candidacy's `latest_evaluation_id` to the
 child's own evaluation. `private.load_unfinished_candidate_review_runs` lists
 only lineage tips (a run with no completed child), so a lineage appears once
-per Role, and `approve/reject/skip_reviewed_candidate` all refuse
+per Role, and `approve/reject_reviewed_candidate` both refuse
 `run_superseded` once their run has a completed child, so a stale tab cannot
 decide on a superseded row. S5b (PRO-303) carries that refusal through the web
 layer too -- `CandidateReviewPort`'s outcome union, the database repository's
