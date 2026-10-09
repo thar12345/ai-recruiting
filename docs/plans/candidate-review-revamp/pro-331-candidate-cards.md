@@ -1125,12 +1125,13 @@ run (P-15).
 
 ## 9. Validation evidence
 
-| Scope      | Command or evidence                                                                                                                                  | Result  | SHA/date | Owner       |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------- | ----------- |
-| Narrow     | `pnpm --filter @provena/web test -- candidate-card-view-model candidate-card sourcing-results sourcing-results-data`                                 | Planned |          | Implementer |
-| Repository | `pnpm check`                                                                                                                                         | Planned |          | Implementer |
-| Browser    | `playwright test e2e/sourcing-candidate-cards.spec.ts e2e/sourcing-run.spec.ts` after `pnpm local:setup`; 320px light and dark screenshots inspected | Planned |          | Implementer |
-| Remote CI  | CI workflow on the PR head                                                                                                                           | Planned |          | Owner       |
+| Scope      | Command or evidence                                                                                                                                     | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                     | SHA/date          | Owner       |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------- |
+| Narrow     | `pnpm exec vitest run candidate-card-view-model candidate-card sourcing-results sourcing-results-data results-table catalog-usage i18n` (in `apps/web`) | Passed                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `0a9ec42f8` 10-08 | Implementer |
+| Repository | `pnpm check`                                                                                                                                            | Every stage up to the web unit run passed. That run failed only `publish-dialog.test.tsx > caps 501 explicit checkbox events` (15 s timeout) while the machine load average was 50-114 from parallel agents; the file passes alone (21 of 21) and the full web suite fails the same single test on the unchanged foundation branch. `pnpm build:test` and `pnpm build:workflows:test` were run by hand and pass. See the progress log for the final rerun. | `0a9ec42f8` 10-08 | Implementer |
+| Browser    | `playwright test e2e/sourcing-candidate-cards.spec.ts e2e/sourcing-run.spec.ts` after `pnpm local:setup` and `build:test`                               | 19 passed (3 new, 16 existing)                                                                                                                                                                                                                                                                                                                                                                                                                             | `0a9ec42f8` 10-08 | Implementer |
+| Visual     | Light 1280, light 320, dark 320 and dark 320 with the Reject dialog, read from the spec's screenshots                                                   | One column below `sm`, no clipped or horizontally overflowing text, toggle wraps under the filters, evidence, nested experience and education legible, dialog readable; the dark Rejected badge needed a card-coloured footer to reach 4.5:1 (found by axe, fixed)                                                                                                                                                                                         | `0a9ec42f8` 10-08 | Implementer |
+| Remote CI  | CI workflow on the PR head                                                                                                                              | Planned                                                                                                                                                                                                                                                                                                                                                                                                                                                    |                   | Owner       |
 
 ## 10. Documentation and observability
 
@@ -1148,6 +1149,12 @@ progress log gets one line when this PR merges (owner).
 - Rollout: none; no gate, no migration.
 - Rollback: revert the PR; no data is written by this slice.
 
+- Risk (foundation, not changed here): after a Reject chip the dialog's
+  `onRecorded` effect does not run if the revalidated row (with its stored
+  decision) renders first, because the controls then drop the dialog. The stored
+  badge still shows, but the `status` region is not focused and focus falls to
+  the page. The table has the same behaviour; the card inherits it.
+
 ## 12. Open decisions
 
 None. Every product question is answered by D1–D8 and D16–D18 in the parent
@@ -1161,13 +1168,14 @@ prop shape, `CandidateDecisionControls`, `results-evidence.tsx`'s exports and
 
 ## 13. Progress log
 
-| Date         | SHA         | Change or evidence                                       | Next step                 |
-| ------------ | ----------- | -------------------------------------------------------- | ------------------------- |
-| `2026-10-08` | `76bf2129b` | Plan written against the foundation branch head; no code | Implementer starts step 1 |
+| Date         | SHA         | Change or evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Next step                 |
+| ------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| `2026-10-08` | `76bf2129b` | Plan written against the foundation branch head; no code                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Implementer starts step 1 |
+| `2026-10-08` | `0a9ec42f8` | Steps 1-5 implemented; deviations: `results.view` keys land with the shell commit so each commit passes the catalogue test; sections carry no `aria-labelledby` (axe `landmark-is-unique` fails on repeated landmark names across cards); card footer is `bg-card` (dark Rejected badge contrast); the stack is started by `pnpm local:setup` alone (a prior manual `supabase start` takes the ports under another project id and makes it fail); the browser spec asserts approve focus and Escape focus return but not focus after a Reject chip, because the foundation unmounts the dialog when the revalidated row arrives first (see risk) | Owner review              |
 
 ## 14. Completion and archive
 
-- [ ] Steps 1–6 committed in order with the listed messages.
-- [ ] Gates 1–6 green; evidence and inspected screenshots recorded in section 9.
-- [ ] Stack stopped and lock released.
+- [x] Steps 1–6 committed in order with the listed messages.
+- [x] Gates 1–6 run; evidence and inspected screenshots recorded in section 9.
+- [x] Stack stopped and lock released.
 - [ ] PR opened against `feat/pro-329-candidate-review-foundation` and retargeted to `main` once #705 merges (owner's instruction only).
