@@ -44,9 +44,6 @@ const IGNORED_DIRECTORIES = new Set([
   ".vercel",
   "blob-report",
   "coverage",
-  // Generated design-canvas artifact; browser-only, never executed in any
-  // deployed environment.
-  "design_handoff_provena_os",
   "node_modules",
   "out",
   "playwright-report",
@@ -72,7 +69,6 @@ const REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS = new Map<
 ]);
 
 const CONFIG_BOOTSTRAP_PATHS = new Set([
-  "packages/config/src/a5-scoring-probe.ts",
   "packages/config/src/crust-probe.ts",
   "packages/config/src/backup.ts",
   "packages/config/src/staging-backup.ts",
@@ -351,23 +347,6 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/seed/seed.ts", new Set(["argv", "exitCode"])],
   [
-    "scripts/providers/instantly-observe.ts",
-    new Set(["argv", "exit", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/instantly-reply-spike.ts",
-    new Set(["argv", "exitCode", "stdout"]),
-  ],
-  [
-    "scripts/local/slack-connect-spike.ts",
-    new Set(["argv", "exitCode", "on", "stdout"]),
-  ],
-  [
-    "scripts/providers/outreach-spikes/crust-probe.mjs",
-    new Set(["argv", "exit"]),
-  ],
-  ["scripts/providers/outreach-spikes/instantly-spike.mjs", new Set(["exit"])],
-  [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),
   ],
@@ -490,7 +469,6 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
       "TRIAGE_REPLY_SEND_ENABLED",
     ]),
   ],
-  ["packages/config/src/a5-scoring-probe.ts", new Set(["OPENAI_API_KEY"])],
   ["packages/config/src/crust-probe.ts", new Set(["CRUSTDATA_API_KEY"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
   [
@@ -517,25 +495,6 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
-  ["scripts/providers/instantly-observe.ts", new Set(["INSTANTLY_API_KEY"])],
-  // TRI-13's owner-run spike reads only its key, once, and only under `--go`.
-  ["scripts/local/instantly-reply-spike.ts", new Set(["INSTANTLY_API_KEY"])],
-  // ADR 0004's owner-run Slack Connect spike reads its sandbox app's two
-  // secrets from the shell; no app or worker reads them.
-  [
-    "scripts/local/slack-connect-spike.ts",
-    new Set(["SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"]),
-  ],
-  // Historical, manually invoked evidence tools. Each reads only its own key once;
-  // these entries do not grant any runtime import or provider-call capability.
-  [
-    "scripts/providers/outreach-spikes/crust-probe.mjs",
-    new Set(["CRUSTDATA_API_KEY"]),
-  ],
-  [
-    "scripts/providers/outreach-spikes/instantly-spike.mjs",
-    new Set(["INSTANTLY_API_KEY"]),
-  ],
   [
     "scripts/members/bootstrap.ts",
     new Set([
@@ -593,23 +552,6 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   [
     "apps/workflows/src/sentry.server.config.ts",
     new Set(["APP_ENV", "APP_VERSION", "SENTRY_DSN"]),
-  ],
-  // Server-only live-local permit composition boundary. These actual process
-  // facts fail closed for production and known hosted runtimes; callers cannot
-  // assert or inject an environment classification into permit verification.
-  [
-    "packages/integrations/src/outreach/live-local-permit.ts",
-    new Set([
-      "APP_ENV",
-      "AWS_LAMBDA_FUNCTION_NAME",
-      "FLY_APP_NAME",
-      "K_SERVICE",
-      "NODE_ENV",
-      "RAILWAY_ENVIRONMENT",
-      "RENDER",
-      "VERCEL_ENV",
-      "VITEST",
-    ]),
   ],
   [
     "packages/config/src/staging-backup.ts",
@@ -1751,16 +1693,6 @@ function verifyRuleFixtures(): number {
       source: "const executable = process.execPath;",
     },
     {
-      path: "scripts/providers/outreach-spikes/crust-probe.mjs",
-      source:
-        "const configuredKey = process.env.CRUSTDATA_API_KEY; const args = process.argv; process.exit(2);",
-    },
-    {
-      path: "scripts/providers/outreach-spikes/instantly-spike.mjs",
-      source:
-        "const configuredKey = process.env.INSTANTLY_API_KEY; process.exit(2);",
-    },
-    {
       path: "apps/web/playwright.shared.ts",
       source: "const ci = process.env.CI;",
     },
@@ -2034,20 +1966,8 @@ function verifyRuleFixtures(): number {
       source: "const arguments_ = process.argv;",
     },
     {
-      path: "scripts/providers/outreach-spikes/crust-probe.mjs",
+      path: "scripts/providers/unreviewed.mjs",
       source: "const secret = process.env.INSTANTLY_API_KEY;",
-    },
-    {
-      path: "scripts/providers/outreach-spikes/instantly-spike.mjs",
-      source: "const secret = process.env.CRUSTDATA_API_KEY;",
-    },
-    {
-      path: "scripts/providers/outreach-spikes/unreviewed.mjs",
-      source: "const secret = process.env.INSTANTLY_API_KEY;",
-    },
-    {
-      path: "scripts/providers/outreach-spikes/crust-probe.mjs",
-      source: "const environment = process.env;",
     },
     { source: "const secret = process.env.DATABASE_URL;" },
     { source: 'const secret = process.env["DATABASE_URL"];' },
