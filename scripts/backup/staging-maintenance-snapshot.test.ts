@@ -368,3 +368,39 @@ test("live maintenance preflight refuses active apps, open Auth or a substituted
     await assert.rejects(verifyStagingMaintenance(environment, fetchApi));
   }
 });
+
+test("production snapshot is confined to the reviewed Sourcing project and closed gates", () => {
+  const project = "rnhlaavrhzcjalzhsomi";
+  const production = {
+    ...environment,
+    APP_ENV: "production",
+    GITHUB_REF: "refs/heads/production-release",
+    SUPABASE_PROJECT_REF: project,
+    INNGEST_ENVIRONMENT: "production",
+    DIRECT_URL: `postgresql://postgres:synthetic@db.${project}.supabase.co:5432/postgres`,
+  };
+  const capture = {
+    ...request,
+    projectRef: project,
+    sourceProfile: "sourcing" as const,
+  };
+  assert.doesNotThrow(() =>
+    validateStagingSnapshotRequest(capture, production),
+  );
+  for (const patch of [
+    { GITHUB_REF: "refs/heads/main" },
+    { SUPABASE_PROJECT_REF: projectRef },
+    { SLACK_CLIENT_APPROVAL_ENABLED: "1" },
+    { TRIAGE_REPLY_SEND_ENABLED: "1" },
+  ])
+    assert.throws(() =>
+      validateStagingSnapshotRequest(capture, { ...production, ...patch }),
+    );
+  for (const profile of ["sending", "slack"] as const)
+    assert.throws(() =>
+      validateStagingSnapshotRequest(
+        { ...capture, sourceProfile: profile },
+        production,
+      ),
+    );
+});

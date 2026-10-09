@@ -124,6 +124,12 @@ from (
 ) as first_turn
 where first_turn.role_id = strategy_row.role_id;
 
+-- Existing strategies queue deferred aggregate checks during the backfill.
+-- Complete those checks before ALTER TABLE, and keep later turn/run backfills
+-- immediate so their following table changes have no pending trigger events.
+-- This changes only checking order in this migration transaction.
+set constraints all immediate;
+
 alter table app.strategies
   alter column thread_number set not null,
   drop constraint strategies_role_id_key,

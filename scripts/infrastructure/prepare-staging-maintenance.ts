@@ -16,6 +16,7 @@ import { verifiedPostgresConnection } from "@provena/database/transport-security
 import { loadStagingBackupEnvironment } from "../../packages/config/src/staging-backup.js";
 import { verifyStagingMaintenance } from "../backup/staging-maintenance-snapshot.js";
 import {
+  maintenanceEnvironmentMatches,
   stagingMaintenanceSourceProfile,
   stagingMaintenanceSources,
   type StagingMaintenanceSourceProfile,
@@ -189,13 +190,20 @@ export async function prepareStagingMaintenance(
   const sourceHead = source.head;
   const sourceFloor = source.floor;
   if (
-    env.APP_ENV !== "staging" ||
-    env.GITHUB_REF !== "refs/heads/main" ||
-    env.INNGEST_ENVIRONMENT !== "staging" ||
+    !maintenanceEnvironmentMatches(
+      env.APP_ENV,
+      env.GITHUB_REF,
+      profile,
+      request.projectRef,
+    ) ||
+    env.INNGEST_ENVIRONMENT !== env.APP_ENV ||
     !/^[a-f0-9]{40}$/.test(env.APP_VERSION ?? "") ||
     !/^[a-z0-9]{20}$/.test(request.projectRef) ||
-    request.projectRef !== stagingMaintenanceProjectRef ||
     request.projectRef !== env.SUPABASE_PROJECT_REF ||
+    request.projectRef !==
+      (env.APP_ENV === "production"
+        ? "rnhlaavrhzcjalzhsomi"
+        : stagingMaintenanceProjectRef) ||
     !/^dpl_[a-zA-Z0-9]+$/.test(request.expectedWebDeploymentId) ||
     !/^dpl_[a-zA-Z0-9]+$/.test(request.expectedWorkflowDeploymentId) ||
     request.workersDrained !== true ||
@@ -206,7 +214,7 @@ export async function prepareStagingMaintenance(
       env.SND06_INACTIVE_CAMPAIGN_ENABLED,
       env.TRIAGE_REPLY_SEND_ENABLED,
     ].some((value) => value === "1") ||
-    (profile === "slack" && env.SLACK_CLIENT_APPROVAL_ENABLED === "1")
+    (profile !== "sending" && env.SLACK_CLIENT_APPROVAL_ENABLED === "1")
   )
     throw failure();
   for (const value of [
@@ -277,9 +285,9 @@ export async function prepareStagingMaintenance(
       ([key]) => key.startsWith("external_") && key.endsWith("_enabled"),
     );
     if (
-      auth.site_url !== "https://provena-web-staging.vercel.app" ||
+      auth.site_url !== `https://provena-web-${env.APP_ENV}.vercel.app` ||
       auth.uri_allow_list !==
-        "https://provena-web-staging.vercel.app/auth/callback" ||
+        `https://provena-web-${env.APP_ENV}.vercel.app/auth/callback` ||
       auth.hook_before_user_created_enabled !== true ||
       auth.hook_before_user_created_uri !==
         "pg-functions://postgres/private/before_user_created" ||
@@ -320,7 +328,7 @@ export async function prepareStagingMaintenance(
   };
   const runtimes = [
     {
-      name: "provena-workflows-staging",
+      name: `provena-workflows-${env.APP_ENV}`,
       projectId: env.VERCEL_WORKFLOWS_PROJECT_ID!,
       bootstrap: env.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID!,
       expected: request.expectedWorkflowDeploymentId,
@@ -328,7 +336,7 @@ export async function prepareStagingMaintenance(
       worker: true,
     },
     {
-      name: "provena-web-staging",
+      name: `provena-web-${env.APP_ENV}`,
       projectId: env.VERCEL_WEB_PROJECT_ID!,
       bootstrap: env.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID!,
       expected: request.expectedWebDeploymentId,
@@ -463,7 +471,7 @@ export async function prepareStagingMaintenance(
         if (readiness.runtimeMaximumSchemaRevision !== sourceHead)
           throw failure();
         stage = "source_readiness_sending_release";
-        if (readiness.sendingReleaseEnabled !== (profile === "slack"))
+        if (readiness.sendingReleaseEnabled !== (profile !== "sending"))
           throw failure();
       }
     } catch {
