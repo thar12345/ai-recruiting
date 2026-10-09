@@ -139,8 +139,11 @@ export async function verifyStagingRestoreBundle(
     manifest.environment === "staging" ||
       (manifest.environment === "production" &&
         manifest.projectRef === "rnhlaavrhzcjalzhsomi" &&
-        manifest.database.currentRevision === "20261007000000" &&
-        manifest.database.minimumRuntimeRevision === "20261007000000"),
+        ["20261007000000", "20261008010000"].includes(
+          manifest.database.currentRevision,
+        ) &&
+        manifest.database.minimumRuntimeRevision ===
+          manifest.database.currentRevision),
   );
   assert.equal(manifest.projectRef, expectedProjectRef);
   assert.match(manifest.gitSha, /^[0-9a-f]{40}$/);

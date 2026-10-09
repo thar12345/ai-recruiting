@@ -37,3 +37,33 @@ export async function verifySourcingProductionMaintenance(
     throw new Error("sourcing_production_maintenance_preflight_failed");
   await verifyPlatform(environment);
 }
+
+/** Read-only admission for the reviewed October 8 to October 10 transition. */
+export async function verifyCandidateReviewProductionMaintenance(
+  environment: Environment,
+  verifyPlatform = verifyStagingMaintenance,
+): Promise<void> {
+  const target: string = MAX_SCHEMA_REVISION;
+  const floor: string = MINIMUM_RUNTIME_SCHEMA_REVISION;
+  if (
+    environment.APP_ENV !== "production" ||
+    !maintenanceEnvironmentMatches(
+      environment.APP_ENV,
+      environment.GITHUB_REF,
+      "review",
+      environment.SUPABASE_PROJECT_REF,
+    ) ||
+    environment.INNGEST_ENVIRONMENT !== "production" ||
+    target !== "20261010000000" ||
+    floor !== target ||
+    [
+      environment.SENDING_RELEASE_ENABLED,
+      environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,
+      environment.SND06_INACTIVE_CAMPAIGN_ENABLED,
+      environment.TRIAGE_REPLY_SEND_ENABLED,
+      environment.SLACK_CLIENT_APPROVAL_ENABLED,
+    ].some((value) => value === "1")
+  )
+    throw new Error("candidate_review_production_maintenance_preflight_failed");
+  await verifyPlatform(environment);
+}

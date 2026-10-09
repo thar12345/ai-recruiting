@@ -12,6 +12,12 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261007000000",
     workerMinimum: "20261007000000",
   },
+  review: {
+    head: "20261008010000",
+    floor: "20261008010000",
+    webMinimum: "20261008010000",
+    workerMinimum: "20261008010000",
+  },
   slack: {
     head: "20261004050000",
     floor: "20261004050000",
@@ -26,7 +32,12 @@ export type StagingMaintenanceSourceProfile =
 export function stagingMaintenanceSourceProfile(
   value: unknown,
 ): StagingMaintenanceSourceProfile {
-  if (value === "sending" || value === "slack" || value === "sourcing")
+  if (
+    value === "sending" ||
+    value === "slack" ||
+    value === "sourcing" ||
+    value === "review"
+  )
     return value;
   throw new Error("staging_maintenance_source_profile_invalid");
 }
@@ -35,14 +46,14 @@ export function stagingMaintenanceSourceFromLedger(
   head: string,
   floor: string,
 ): StagingMaintenanceSourceProfile {
-  for (const profile of ["sending", "slack", "sourcing"] as const) {
+  for (const profile of ["sending", "slack", "sourcing", "review"] as const) {
     const source = stagingMaintenanceSources[profile];
     if (head === source.head && floor === source.floor) return profile;
   }
   throw new Error("staging_maintenance_source_ledger_invalid");
 }
 
-/** Production is admitted only for the pinned Sourcing maintenance source. */
+/** Production is admitted only for the reviewed, project-pinned maintenance sources. */
 export function maintenanceEnvironmentMatches(
   environment: string | undefined,
   ref: string | undefined,
@@ -52,10 +63,11 @@ export function maintenanceEnvironmentMatches(
   return (
     (environment === "staging" &&
       ref === "refs/heads/main" &&
-      (profile !== "sourcing" || projectRef === "awlmdhtbmdygijyshhyp")) ||
+      ((profile !== "sourcing" && profile !== "review") ||
+        projectRef === "awlmdhtbmdygijyshhyp")) ||
     (environment === "production" &&
       ref === "refs/heads/production-release" &&
-      profile === "sourcing" &&
+      (profile === "sourcing" || profile === "review") &&
       projectRef === "rnhlaavrhzcjalzhsomi")
   );
 }

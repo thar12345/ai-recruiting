@@ -11,7 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { stagingFileRecord } from "./staging-maintenance-inventory.js";
+import {
+  stagingFileRecord,
+  type StagingDatabaseInventory,
+} from "./staging-maintenance-inventory.js";
 import {
   restoreRoleCreationStatements,
   restoreRoleStatements,
@@ -23,6 +26,11 @@ import {
   verifyRestoredStorageObjects,
   verifyStagingRestoreBundle,
 } from "./staging-maintenance-restore.js";
+
+import {
+  stagingMaintenanceSources,
+  type StagingMaintenanceSourceProfile,
+} from "./staging-maintenance-source-profile.js";
 
 const ref = "abcdefghijklmnopqrst";
 
@@ -75,33 +83,21 @@ test("recognizes only transaction wrappers after leading SQL comments", () => {
     }),
   );
 });
-async function bundle(profile: "sending" | "slack" | "sourcing" = "sending") {
+async function bundle(profile: StagingMaintenanceSourceProfile = "sending") {
   const root = await mkdtemp(path.join(tmpdir(), "staging-restore-test-"));
   await Promise.all([
     mkdir(path.join(root, "database")),
     mkdir(path.join(root, "platform")),
     mkdir(path.join(root, "storage/objects"), { recursive: true }),
   ]);
-  const database = {
-    currentRevision:
-      profile === "sourcing"
-        ? "20261007000000"
-        : profile === "slack"
-          ? "20261004050000"
-          : "20260924060000",
-    minimumRuntimeRevision:
-      profile === "sourcing"
-        ? "20261007000000"
-        : profile === "slack"
-          ? "20261004050000"
-          : "20260923073824",
-    migrationVersions: [
-      profile === "sourcing"
-        ? "20261007000000"
-        : profile === "slack"
-          ? "20261004050000"
-          : "20260924060000",
-    ],
+  const database: {
+    -readonly [
+      K in keyof StagingDatabaseInventory
+    ]: StagingDatabaseInventory[K];
+  } = {
+    currentRevision: stagingMaintenanceSources[profile].head,
+    minimumRuntimeRevision: stagingMaintenanceSources[profile].floor,
+    migrationVersions: [stagingMaintenanceSources[profile].head],
     tables: [],
     security: {},
   };
@@ -421,25 +417,28 @@ test("restore container has no network, published port, mutable backup mount, or
   );
 });
 
-test("production restore preserves the full bundle only for the pinned Sourcing source", async () => {
-  const f = await bundle("sourcing");
-  const project = "rnhlaavrhzcjalzhsomi";
-  try {
-    f.manifest.environment = "production";
-    f.manifest.projectRef = project;
-    await f.save();
-    assert.deepEqual(
-      await verifyStagingRestoreBundle(f.root, project),
-      f.manifest,
-    );
-    f.manifest.database.minimumRuntimeRevision = "20261008000000";
-    await f.save();
-    await assert.rejects(verifyStagingRestoreBundle(f.root, project));
-    f.manifest.database.minimumRuntimeRevision = "20261007000000";
-    f.manifest.projectRef = ref;
-    await f.save();
-    await assert.rejects(verifyStagingRestoreBundle(f.root, ref));
-  } finally {
-    await rm(f.root, { recursive: true, force: true });
+test("production restore preserves full bundles for the two reviewed sources only", async () => {
+  for (const profile of ["sourcing", "review"] as const) {
+    const f = await bundle(profile);
+    const project = "rnhlaavrhzcjalzhsomi";
+    try {
+      f.manifest.environment = "production";
+      f.manifest.projectRef = project;
+      await f.save();
+      assert.deepEqual(
+        await verifyStagingRestoreBundle(f.root, project),
+        f.manifest,
+      );
+      f.manifest.database.minimumRuntimeRevision = "20261008000000";
+      await f.save();
+      await assert.rejects(verifyStagingRestoreBundle(f.root, project));
+      f.manifest.database.minimumRuntimeRevision =
+        stagingMaintenanceSources[profile].floor;
+      f.manifest.projectRef = ref;
+      await f.save();
+      await assert.rejects(verifyStagingRestoreBundle(f.root, ref));
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
   }
 });
