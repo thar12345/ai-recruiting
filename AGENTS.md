@@ -169,6 +169,12 @@ services use fixed ports and shared Docker state; serialize destructive database
 or server-backed tests when multiple agents share a checkout. Stop only
 processes you started.
 
+In a Claude Code on the web session, `scripts/claude-cloud/setup.sh` is the
+environment setup script and the checked `SessionStart` hook in
+`.claude/settings.json` starts Docker Engine (it is a no-op locally). Do not
+start `dockerd` by hand or touch container marker files there; if the hook
+reported no Docker, use GitHub CI for database and browser validation.
+
 For a Codex cloud checkout, use the scripts in `scripts/codex/`. The managed
 environment uses `bash scripts/codex/managed.sh` for setup and maintenance. It
 installs tools without attempting a database reset; the managed runtime tested
