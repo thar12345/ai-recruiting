@@ -3335,20 +3335,6 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
     },
-    loadCandidateReviewQueue: async (
-      ...arguments_: Parameters<CandidateReviewPort["loadCandidateReviewQueue"]>
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return candidateReview.loadCandidateReviewQueue(...arguments_);
-    },
-    loadCandidateReviewDetail: async (
-      ...arguments_: Parameters<
-        CandidateReviewPort["loadCandidateReviewDetail"]
-      >
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return candidateReview.loadCandidateReviewDetail(...arguments_);
-    },
     approveReviewedCandidate: async (
       ...arguments_: Parameters<CandidateReviewPort["approveReviewedCandidate"]>
     ) => {
@@ -3360,12 +3346,6 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return candidateReview.rejectReviewedCandidate(...arguments_);
-    },
-    skipReviewedCandidate: async (
-      ...arguments_: Parameters<CandidateReviewPort["skipReviewedCandidate"]>
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return candidateReview.skipReviewedCandidate(...arguments_);
     },
     loadUnfinishedCandidateReviewRuns: async (
       ...arguments_: Parameters<

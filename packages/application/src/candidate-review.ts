@@ -3,76 +3,19 @@ import {
   partialDateDayBounds,
 } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
-import type {
-  CandidateReviewRejectionReason,
-  CandidateReviewStandardReasonCode,
-} from "@provena/domain";
+import type { CandidateReviewRejectionReason } from "@provena/domain";
 import {
   sourcingProfileMaximumDegreeLength,
   sourcingProfileMaximumDescriptionLength,
   sourcingProfileMaximumEducationLocationLength,
   sourcingProfileMaximumEmploymentEntries,
   sourcingProfileMaximumSchoolEntries,
-  sourcingSignalScoresSchema,
-  type SourcingSignalScores,
 } from "@provena/contracts";
 
 export type CandidateReviewActor = Readonly<{
   actorMemberId: string;
   actorAuthUserId: string;
 }>;
-export type CandidateReviewCommand = CandidateReviewActor &
-  Readonly<{
-    roleId: string;
-    runId: string;
-    resultId: string | null;
-    pass?: CandidateReviewPass;
-    afterResultId?: string | null;
-  }>;
-export type CandidateReviewPass = "pending" | "skipped";
-export type CandidateReviewQueue = Readonly<{
-  runId: string;
-  runNumber: number;
-  runStatus: string;
-  strategyVersionId: string;
-  storedCount: number;
-  pendingCount: number;
-  approvedCount: number;
-  rejectedCount: number;
-  skippedCount: number;
-  unavailableCount: number;
-  readyCount: number;
-  pass: CandidateReviewPass;
-  afterResultId: string | null;
-  recoveryAfterResultId: string | null;
-  selectedResultId: string | null;
-  selectedReviewable: boolean;
-  selectedPosition: number | null;
-  previousResultId: string | null;
-  nextResultId: string | null;
-}>;
-export type CandidateReviewQueueOutcome =
-  | Readonly<{
-      outcome:
-        | "loaded"
-        | "empty_run"
-        | "no_reviewable_candidates"
-        | "no_pending_candidates"
-        | "selected_not_reviewable"
-        | "pass_exhausted"
-        | "run_not_finished";
-      queue: CandidateReviewQueue;
-    }>
-  | Readonly<{
-      outcome:
-        | "actor_forbidden"
-        | "role_not_found"
-        | "run_not_found"
-        | "result_not_found"
-        | "cursor_not_found"
-        | "invalid_request";
-    }>;
-
 export type CandidateReviewPosition = Readonly<{
   employerName: string | null;
   title: string | null;
@@ -113,111 +56,13 @@ export type CandidateReviewProfile = Readonly<{
     schools: CandidateReviewCollectionEvidence;
   }>;
 }>;
-export type CandidateReviewCriterion = Readonly<{
-  criterionId: string;
-  label: string;
-  outcome: string;
-  scoreContribution: number;
-  explanation: string;
-  evidence: unknown;
-}>;
-export type CandidateReviewDetail = Readonly<{
-  resultId: string;
-  runId: string;
-  runNumber: number;
-  strategyVersionId: string;
-  strategyVersionNumber: number;
-  profileSnapshotId: string;
-  candidacyId: string | null;
-  pipelineState: string | null;
-  candidacyLockVersion: string | null;
-  reviewDisposition: string;
-  approvalAvailability: Readonly<{
-    available: boolean;
-    reason:
-      | "already_decided"
-      | "role_inactive"
-      | "role_brain_not_approved"
-      | "ineligible"
-      | "candidate_changed"
-      | "suppressed"
-      | null;
-  }>;
-  rejectionReasons: Readonly<{
-    standardCatalogVersion: number;
-    standards: readonly CandidateReviewStandardReasonCode[];
-    brainVersionId: string | null;
-    brain: readonly Readonly<{
-      itemId: string;
-      stableKey: string;
-      text: string;
-    }>[];
-  }>;
-  decision: null | Readonly<{
-    id: string;
-    action: "approve" | "reject";
-    actorMemberId: string;
-    occurredAt: Date;
-    feedback: null | Readonly<{
-      id: string;
-      sourceKind: "standard" | "brain" | "custom";
-      sourceCode: string | null;
-      sourceCatalogVersion: number | null;
-      sourceItemId: string | null;
-      sourceVersionId: string | null;
-      sourceStableKey: string | null;
-      sourceText: string;
-      note: string | null;
-    }>;
-  }>;
-  latestSkip: null | Readonly<{
-    id: string;
-    actorMemberId: string;
-    occurredAt: Date;
-  }>;
-  profileSchemaVersion: number;
-  profile: CandidateReviewProfile;
-  observedAt: Date;
-  matchScore: number | null;
-  signalScores: SourcingSignalScores;
-  evaluation: null | Readonly<{
-    id: string;
-    /** S1 (PRO-300): a `checklist` evaluation carries no `criteria` -- its
-     * per-requirement evidence lives on the sourcing run result, not here. */
-    evaluationKind: "judgement" | "deterministic" | "not_ranked" | "checklist";
-    score: number | null;
-    tier: number | null;
-    rankingReason: string;
-    criteria: readonly CandidateReviewCriterion[];
-  }>;
-}>;
-export type CandidateReviewDetailOutcome =
-  | Readonly<{ outcome: "loaded"; detail: CandidateReviewDetail }>
-  | Readonly<{
-      outcome:
-        | "actor_forbidden"
-        | "role_not_found"
-        | "not_found"
-        | "inconsistent_evidence"
-        | "unsupported_profile";
-    }>;
-
 export interface CandidateReviewPort {
-  loadCandidateReviewQueue(
-    command: CandidateReviewCommand,
-  ): Promise<CandidateReviewQueueOutcome>;
-  loadCandidateReviewDetail(
-    command: CandidateReviewCommand & Readonly<{ resultId: string }>,
-  ): Promise<CandidateReviewDetailOutcome>;
   approveReviewedCandidate(
     command: ApproveReviewedCandidateCommand,
   ): Promise<ApproveReviewedCandidateOutcome>;
   rejectReviewedCandidate(
     command: RejectReviewedCandidateCommand,
   ): Promise<RejectReviewedCandidateOutcome>;
-  skipReviewedCandidate(
-    command: SkipReviewedCandidateCommand,
-  ): Promise<SkipReviewedCandidateOutcome>;
   loadUnfinishedCandidateReviewRuns(
     command: LoadUnfinishedCandidateReviewRunsCommand,
   ): Promise<LoadUnfinishedCandidateReviewRunsOutcome>;
@@ -294,23 +139,6 @@ export type RejectReviewedCandidateOutcome =
         | "reason_too_long"
         | "reason_stale";
     }>;
-export type SkipReviewedCandidateCommand = ApproveReviewedCandidateCommand;
-export type CandidateSkipReceipt = Omit<
-  CandidateApprovalReceipt,
-  "stateEventId"
->;
-export type SkipReviewedCandidateOutcome =
-  | Readonly<{
-      outcome: "skipped" | "replayed";
-      receipt: CandidateSkipReceipt;
-    }>
-  | Readonly<{
-      outcome: Exclude<
-        ApproveReviewedCandidateOutcome["outcome"],
-        "approved" | "replayed"
-      >;
-    }>;
-
 export type CandidateReviewRunSummary = Readonly<{
   runId: string;
   runNumber: number;
@@ -321,7 +149,7 @@ export type CandidateReviewRunSummary = Readonly<{
   approvedCount: number;
   rejectedCount: number;
   unavailableCount: number;
-  entryPass: CandidateReviewPass;
+  entryPass: "pending" | "skipped";
   entryResultId: string;
   /** PRO-326. The sourcing chat thread that owns the run. */
   strategyId: string;
@@ -352,30 +180,10 @@ export const rejectReviewedCandidate = (
   port: CandidateReviewPort,
   command: RejectReviewedCandidateCommand,
 ) => port.rejectReviewedCandidate(command);
-export const skipReviewedCandidate = (
-  port: CandidateReviewPort,
-  command: SkipReviewedCandidateCommand,
-) => port.skipReviewedCandidate(command);
 export const loadUnfinishedCandidateReviewRuns = (
   port: CandidateReviewPort,
   command: LoadUnfinishedCandidateReviewRunsCommand,
 ) => port.loadUnfinishedCandidateReviewRuns(command);
-
-export const loadCandidateReviewQueue = (
-  port: CandidateReviewPort,
-  command: CandidateReviewCommand,
-) => port.loadCandidateReviewQueue(command);
-export const loadCandidateReviewDetail = (
-  port: CandidateReviewPort,
-  command: CandidateReviewCommand & Readonly<{ resultId: string }>,
-) => port.loadCandidateReviewDetail(command);
-
-export function decodeCandidateReviewSignalScores(
-  value: unknown,
-): SourcingSignalScores | null {
-  const parsed = sourcingSignalScoresSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

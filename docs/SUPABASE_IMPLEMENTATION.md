@@ -1767,13 +1767,22 @@ PRO-329 then adds `20261009000000`, the review facets: `private.load_sourcing_ru
 before pagination, the 11-argument signature staying as a wrapper pinned to `all`. The web adapter
 calls the overload, so the head and every floor follow it.
 
-The checked database head is `20261009000000`; its effective minimum runtime
-revision, the web minimum and the worker minimum are all `20261009000000`. A
+PRO-333 then adds `20261010000000`, which drops
+`private.skip_reviewed_candidate`, both `private.load_candidate_review_queue`
+overloads with `load_candidate_review_queue_unchecked`, and
+`private.load_candidate_review_detail` with `load_candidate_review_detail_unchecked`.
+Review runs on `load_sourcing_run_review_facets` alone; `skipped` stays a
+legal stored disposition and Approve/Reject still accept it (D4). A web
+build from before PRO-332 called the dropped functions, so the head and
+every floor follow it.
+
+The checked database head is `20261010000000`; its effective minimum runtime
+revision, the web minimum and the worker minimum are all `20261010000000`. A
 clean private replay and a separate normal `supabase db push` from current
-main's 270 applied revisions both reach 290 revisions. The current staging
+main's 270 applied revisions both reach 291 revisions. The current staging
 bridge is pinned to this head: it accepts the exact October 1 source
 (`20261001030000` / `20261001020000`) and the reviewed forward-recovery
-boundaries up to `20261009000000`; the hosted release still requires a
+boundaries up to `20261010000000`; the hosted release still requires a
 maintenance cutover because currently serving runtimes cannot overlap the new
 database floor. Keep Slack's hosted gate off through that cutover and its
 verification.
