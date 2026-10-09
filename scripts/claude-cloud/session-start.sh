@@ -31,7 +31,10 @@ fi
 log_directory="$(mktemp -d /tmp/provena-claude-dockerd.XXXXXX)"
 nohup dockerd --host=unix:///var/run/docker.sock --pidfile=/var/run/docker.pid \
   >"${log_directory}/daemon.log" 2>&1 </dev/null &
-for _ in $(seq 1 60); do
+# A wall-clock deadline, not an attempt count, keeps the wait inside the hook's
+# 90-second timeout in .claude/settings.json even when each probe is slow.
+deadline=$((SECONDS + 60))
+while ((SECONDS < deadline)); do
   if timeout 2 docker info --format 'Docker Engine {{.ServerVersion}} started.' 2>/dev/null; then
     exit 0
   fi
