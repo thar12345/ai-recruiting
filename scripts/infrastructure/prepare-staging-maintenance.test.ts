@@ -10,6 +10,11 @@ import {
   type StagingMaintenanceRequest,
 } from "./prepare-staging-maintenance.js";
 
+import {
+  stagingMaintenanceSources,
+  type StagingMaintenanceSourceProfile,
+} from "../backup/staging-maintenance-source-profile.js";
+
 const projectRef = stagingMaintenanceProjectRef;
 const request: StagingMaintenanceRequest = {
   projectRef,
@@ -42,10 +47,14 @@ const env = {
   TRIAGE_REPLY_SEND_ENABLED: "0",
   SLACK_CLIENT_APPROVAL_ENABLED: "0",
 };
-function fixture(initialFault = "", profile: "sending" | "slack" = "sending") {
+function fixture(
+  initialFault = "",
+  profile: StagingMaintenanceSourceProfile = "sending",
+  surfaceEnv = env,
+) {
   let fault = initialFault;
-  const sourceHead = profile === "slack" ? "20261001030000" : "20260924060000";
-  const sourceFloor = profile === "slack" ? "20261001020000" : "20260923073824";
+  const sourceHead = stagingMaintenanceSources[profile].head;
+  const sourceFloor = stagingMaintenanceSources[profile].floor;
   const canonical = { web: "dpl_oldweb", worker: "dpl_oldworker" };
   const posts: string[] = [];
   const gets: string[] = [];
@@ -107,16 +116,15 @@ function fixture(initialFault = "", profile: "sending" | "slack" = "sending") {
       if (url.hostname === "api.supabase.com") {
         data = url.pathname.endsWith("/config/auth")
           ? {
-              site_url: "https://provena-web-staging.vercel.app",
-              uri_allow_list:
-                "https://provena-web-staging.vercel.app/auth/callback",
+              site_url: `https://provena-web-${surfaceEnv.APP_ENV}.vercel.app`,
+              uri_allow_list: `https://provena-web-${surfaceEnv.APP_ENV}.vercel.app/auth/callback`,
               hook_before_user_created_enabled: true,
               hook_before_user_created_uri:
                 "pg-functions://postgres/private/before_user_created",
               external_google_enabled: fault === "auth",
             }
           : {
-              id: projectRef,
+              id: surfaceEnv.SUPABASE_PROJECT_REF,
               organization_id: env.SUPABASE_ORG_ID,
               region: env.SUPABASE_REGION,
               status: "ACTIVE_HEALTHY",
@@ -132,8 +140,8 @@ function fixture(initialFault = "", profile: "sending" | "slack" = "sending") {
           : "web";
         const name =
           runtime === "worker"
-            ? "provena-workflows-staging"
-            : "provena-web-staging";
+            ? `provena-workflows-${surfaceEnv.APP_ENV}`
+            : `provena-web-${surfaceEnv.APP_ENV}`;
         const projectId = runtime === "worker" ? "prj_worker" : "prj_web";
         if (url.pathname.startsWith("/v13/deployments/")) {
           const isCanonical = url.pathname.endsWith(".vercel.app");
@@ -189,13 +197,14 @@ function fixture(initialFault = "", profile: "sending" | "slack" = "sending") {
             schemaRevision: sourceHead,
             minimumRuntimeSchemaRevision: sourceFloor,
             runtimeMinimumSchemaRevision:
-              profile === "slack"
+              profile !== "sending"
                 ? sourceFloor
                 : runtime === "worker"
                   ? "20260923140000"
                   : "20260924060000",
             runtimeMaximumSchemaRevision: sourceHead,
-            sendingReleaseEnabled: false,
+            sendingReleaseEnabled:
+              fault === "source_gate" ? false : profile !== "sending",
           };
       } else assert.fail("unexpected hosted destination");
       return new Response(JSON.stringify(data), {
@@ -235,8 +244,8 @@ test("prepares only the exact Slack current-main source with the hosted Slack ga
   const f = fixture("", "slack");
   const slackRequest = { ...request, sourceProfile: "slack" as const };
   const result = await prepareStagingMaintenance(slackRequest, env, f.ports);
-  assert.equal(result.sourceHead, "20261001030000");
-  assert.equal(result.sourceFloor, "20261001020000");
+  assert.equal(result.sourceHead, "20261004050000");
+  assert.equal(result.sourceFloor, "20261004050000");
   assert.equal(result.sourceProfile, "slack");
   assert.equal(f.posts.length, 2);
   const gated = fixture("", "slack");
@@ -253,6 +262,11 @@ test("prepares only the exact Slack current-main source with the hosted Slack ga
     prepareStagingMaintenance(slackRequest, env, wrongSource.ports),
   );
   assert.deepEqual(wrongSource.posts, []);
+  const wrongGate = fixture("source_gate", "slack");
+  await assert.rejects(
+    prepareStagingMaintenance(slackRequest, env, wrongGate.ports),
+  );
+  assert.deepEqual(wrongGate.posts, []);
 });
 for (const fault of [
   "floor",
@@ -437,4 +451,59 @@ test("reads protected schema state as the migrator before returning to the direc
     source,
     /set local role provena_migrator[\s\S]*private[.]current_schema_state\(\)[\s\S]*reset role[\s\S]*supabase_migrations[.]schema_migrations/u,
   );
+});
+
+test("prepares reviewed Sourcing and candidate review sources on both hosted environments", async () => {
+  for (const profile of ["sourcing", "review"] as const) {
+    for (const production of [false, true]) {
+      const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
+      const surface = {
+        ...env,
+        APP_ENV: production ? "production" : "staging",
+        INNGEST_ENVIRONMENT: production ? "production" : "staging",
+        GITHUB_REF: production
+          ? "refs/heads/production-release"
+          : "refs/heads/main",
+        SUPABASE_PROJECT_REF: project,
+        DIRECT_URL: `postgresql://postgres:synthetic@db.${project}.supabase.co:5432/postgres`,
+      };
+      const f = fixture("", profile, surface);
+      await prepareStagingMaintenance(
+        { ...request, projectRef: project, sourceProfile: profile },
+        surface,
+        f.ports,
+      );
+      assert.equal(f.posts.length, 2);
+      assert.deepEqual(f.canonical, {
+        web: "dpl_bootweb",
+        worker: "dpl_bootworker",
+      });
+    }
+  }
+});
+
+test("production cannot admit legacy maintenance profiles or a substituted project", async () => {
+  for (const profile of ["sending", "slack"] as const) {
+    const surface = {
+      ...env,
+      APP_ENV: "production",
+      INNGEST_ENVIRONMENT: "production",
+      GITHUB_REF: "refs/heads/production-release",
+      SUPABASE_PROJECT_REF: "rnhlaavrhzcjalzhsomi",
+    };
+    const f = fixture("", profile, surface);
+    await assert.rejects(
+      prepareStagingMaintenance(
+        {
+          ...request,
+          projectRef: surface.SUPABASE_PROJECT_REF,
+          sourceProfile: profile,
+        },
+        surface,
+        f.ports,
+      ),
+    );
+    assert.equal(f.posts.length, 0);
+    assert.equal(f.gets.length, 0);
+  }
 });

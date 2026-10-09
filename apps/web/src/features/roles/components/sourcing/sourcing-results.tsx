@@ -6,970 +6,140 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { CircleAlertIcon, UsersIcon } from "lucide-react";
+import { CircleAlertIcon, LayoutGridIcon, Table2Icon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-
-import type {
-  SourcingChecklistRequirementStatus,
-  SourcingProfileJudgementVerdict,
-} from "@provena/contracts";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type {
   SourcingResultsPageQuery,
-  SourcingResultsRowView,
-  SourcingResultsView,
+  SourcingResultsReviewRunView,
 } from "@/features/roles/sourcing-results-view-model";
-import {
-  sourcingResultsHref,
-  sourcingResultsQuerySignature,
-} from "@/features/roles/sourcing-results-view-model";
-import { candidateReviewHref } from "@/features/roles/scoped-review-query";
+import { sourcingResultsHref } from "@/features/roles/sourcing-results-view-model";
+import { sourcingResultsQuerySignature } from "@/features/roles/sourcing-results-view-model";
 import { requestSourcingRunRescoreAction } from "@/features/roles/sourcing-actions";
 import {
   idleSourcingRescoreActionState,
   type SourcingRescoreActionState,
 } from "@/features/roles/sourcing-action-state";
 
-import { currentRoleText } from "./sourcing-current-role-text";
+import { CandidateCardGrid } from "./candidate-card-grid";
+import { ResultsBandTabs } from "./results-band-tabs";
+import type { Translate } from "./results-evidence";
+import { ResultsFilters } from "./results-filters";
+import { ResultsPagination } from "./results-pagination";
+import { ResultsEmptyCard, ResultsTable } from "./results-table";
 
-// `useTranslations` is generic over the namespace it is called with; without
-// pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
-// against the whole message tree, following `sourcing-controls.tsx`.
-type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
-
-const eligibilityKeys = {
-  duplicate: "duplicate",
-  eligible: "eligible",
-  error: "error",
-  recent_contact: "recentContact",
-  suppressed: "suppressed",
-} as const;
-
-function eligibilityText(
-  t: Translate,
-  eligibility: SourcingResultsRowView["eligibility"],
-  runStatus: string,
-  fullyScored: boolean,
-): string {
-  // S6 (PRO-305): a checklist survivor of a judgement-bearing version reads
-  // "Scoring…" while awaiting its verdict, the same copy an eligible row
-  // shows mid-evaluation.
-  if (eligibility === "awaiting_judgement") return t("results.status.scoring");
-  if (eligibility === "eligible" && runStatus === "evaluating") {
-    if (fullyScored) return t("results.status.scoredRunIncomplete");
-    return t("results.status.scoring");
-  }
-  if (eligibility === "eligible" && runStatus === "failed") {
-    return t(
-      fullyScored
-        ? "results.status.scoredRunIncomplete"
-        : "results.status.scoringIncomplete",
+/**
+ * PRO-329 (D10). Why no row of this run can be decided, once for the page
+ * rather than as a caption on every row. Null when decisions are open.
+ */
+function ReviewBanner({
+  roleId,
+  run,
+  t,
+  threadId,
+}: Readonly<{
+  roleId: string;
+  run: SourcingResultsReviewRunView;
+  t: Translate;
+  threadId: string | null;
+}>) {
+  const linkClassName = "underline underline-offset-2";
+  if (!run.roleActive) {
+    return (
+      <Alert variant="warning">
+        <CircleAlertIcon aria-hidden="true" />
+        <AlertTitle>
+          {t("results.decision.banner.roleInactiveTitle")}
+        </AlertTitle>
+        <AlertDescription>
+          {t("results.decision.banner.roleInactive")}
+        </AlertDescription>
+      </Alert>
     );
   }
-  return t(`results.status.${eligibilityKeys[eligibility]}`);
-}
-
-function matchText(t: Translate, row: SourcingResultsRowView): string {
-  if (row.eligibility !== "eligible") return t("results.match.notJudged");
-  if (!row.fullyScored) {
-    return row.matchScore === null
-      ? t("results.match.provisionalNotRanked")
-      : t("results.match.provisionalScore", {
-          score: scoreText(row.matchScore),
-        });
+  if (!run.roleBrainApproved) {
+    return (
+      <Alert variant="warning">
+        <CircleAlertIcon aria-hidden="true" />
+        <AlertTitle>
+          {t("results.decision.banner.roleBrainNotApprovedTitle")}
+        </AlertTitle>
+        <AlertDescription>
+          {t("results.decision.banner.roleBrainNotApproved")}
+          <span className="block">
+            <Link className={linkClassName} href={`/roles/${roleId}` as Route}>
+              {t("results.decision.banner.roleBrainLink")}
+            </Link>
+          </span>
+        </AlertDescription>
+      </Alert>
+    );
   }
-  return row.evaluatedScore === null
-    ? t("results.match.notRanked")
-    : t("results.match.score", { score: scoreText(row.evaluatedScore) });
-}
-
-/** Stored scores have four decimal places; preserve threshold-neighbor values. */
-function scoreText(score: number): string {
-  return new Intl.NumberFormat("en", { maximumFractionDigits: 4 }).format(
-    score,
-  );
-}
-
-/** S1 (PRO-300). A checklist row's evaluation is written synchronously at
- * persistence time, so an eligible row is always fully scored -- unlike a
- * legacy run, there is no "evaluating" state to account for here. */
-/** The Score/Match column header and cells share one key resolution, kept
- * out of JSX: the lint rule guarding catalog-backed copy flags a ternary of
- * two message-key literals written directly inside a `t()` call in JSX. */
-function matchOrScoreColumnKey(
-  isChecklist: boolean,
-): "results.columns.match" | "results.columns.score" {
-  return isChecklist ? "results.columns.score" : "results.columns.match";
-}
-
-function checklistScoreText(t: Translate, row: SourcingResultsRowView): string {
-  // S6 (PRO-305): a survivor awaiting the AI judge shows its code-only score
-  // as provisional; the judge can still lower it or hide the row.
-  if (row.eligibility === "awaiting_judgement") {
-    return row.displayedScore === null
-      ? t("results.match.provisionalNotRanked")
-      : t("results.match.provisionalChecklist", {
-          score: scoreText(row.displayedScore),
-        });
+  if (run.runSuperseded) {
+    const newestRunHref = (
+      threadId === null
+        ? `/roles/${roleId}/sourcing`
+        : `/roles/${roleId}/sourcing?thread=${threadId}`
+    ) as Route;
+    return (
+      <Alert variant="warning">
+        <CircleAlertIcon aria-hidden="true" />
+        <AlertTitle>{t("results.decision.banner.supersededTitle")}</AlertTitle>
+        <AlertDescription>
+          {t("results.decision.banner.superseded")}
+          <span className="block">
+            <Link className={linkClassName} href={newestRunHref}>
+              {t("results.decision.banner.supersededLink")}
+            </Link>
+          </span>
+        </AlertDescription>
+      </Alert>
+    );
   }
-  if (row.eligibility !== "eligible") return t("results.match.notJudged");
-  return row.displayedScore === null
-    ? t("results.match.notRanked")
-    : t("results.match.score", { score: scoreText(row.displayedScore) });
+  return null;
 }
 
-/** S6 (PRO-305): the judge's four verdicts as plain words, keyed like
- * `whyStatusKey` rather than a template-literal `t()` call the locale-catalog
- * lint rule cannot verify. */
-const whyVerdictKey = {
-  met: "results.why.verdict.met",
-  not: "results.why.verdict.not",
-  not_enough_evidence: "results.why.verdict.notEnoughEvidence",
-  partly: "results.why.verdict.partly",
-} as const satisfies Record<SourcingProfileJudgementVerdict, string>;
-
-const whyBadgeVariant = {
-  fail: "destructive",
-  near: "warning",
-  pass: "success",
-  pending_judgement: "outline",
-  unverified: "outline",
-} as const satisfies Record<SourcingChecklistRequirementStatus, string>;
-
-const whyStatusKey = {
-  fail: "results.why.notMet",
-  near: "results.why.near",
-  pass: "results.why.met",
-  pending_judgement: "results.why.pending",
-  unverified: "results.why.unverified",
-} as const satisfies Record<SourcingChecklistRequirementStatus, string>;
-
-/** S3 (PRO-302): which of the two growth labels a `WhyChips` growth chip
- * uses, keyed the same way `whyStatusKey` is rather than a ternary `t()`
- * call the locale-catalog lint rule cannot statically verify. */
-const growthMeasuredKey = {
-  today: "results.why.growthToday",
-  while_there: "results.why.growthWhileThere",
-} as const satisfies Record<"today" | "while_there", string>;
-
-/** S1 (PRO-300). One chip per requirement, never colour alone: the badge
- * variant is a supplementary visual cue, but the label and status word are
- * both plain text a screen reader announces the same way a sighted Member
- * reads them. A requirement id the current strategy no longer carries (it
- * was removed or renamed since this row was searched) falls back to the raw
- * id rather than failing the whole row. */
-function WhyChips({
-  requirementLabels,
-  row,
+/** PRO-331 (D6, P-8). Table or cards, in the URL alone. */
+function ResultsViewToggle({
+  busy,
+  navigate,
+  query,
   t,
 }: Readonly<{
-  requirementLabels: Readonly<Record<string, string>>;
-  row: SourcingResultsRowView;
+  busy: boolean;
+  navigate: (next: SourcingResultsPageQuery) => void;
+  query: SourcingResultsPageQuery;
   t: Translate;
 }>) {
-  // S6 (PRO-305): a survivor awaiting the AI judge carries no stored
-  // evidence yet -- one "Scoring…" chip stands in for the whole row.
-  if (row.checklistEvidence === null) {
-    return row.scoringState === "pending" ? (
-      <ul className="flex flex-wrap gap-1.5">
-        <li>
-          <Badge variant="outline">{t("results.why.pending")}</Badge>
-        </li>
-      </ul>
-    ) : null;
-  }
   return (
-    <ul className="flex flex-wrap gap-1.5">
-      {row.checklistEvidence.requirements.map((item) => {
-        const label = requirementLabels[item.id] ?? item.id;
-        // S6 (PRO-305): a judged requirement names the judge's verdict, and
-        // its one-sentence explanation stays visible beneath the chip. A
-        // judgement requirement the judge never resolved reads "Not judged"
-        // on a not-fully-scored row and "Scoring…" otherwise.
-        if (item.judgement !== null) {
-          const verdict = t(whyVerdictKey[item.judgement.verdict]);
-          return (
-            <li className="max-w-full space-y-0.5" key={item.id}>
-              <Badge variant={whyBadgeVariant[item.status]}>
-                {t("results.why.chip", { label, status: verdict })}
-              </Badge>
-              <p className="type-caption text-muted-foreground">
-                {item.judgement.explanation}
-              </p>
-            </li>
-          );
+    <ToggleGroup
+      aria-label={t("results.view.label")}
+      disabled={busy}
+      onValueChange={(value) => {
+        // Pressing the pressed item would otherwise empty the group.
+        const [next] = value;
+        if ((next === "table" || next === "cards") && next !== query.view) {
+          navigate({ ...query, view: next });
         }
-        const status =
-          item.status === "pending_judgement" && row.notFullyScored
-            ? t("results.why.notJudged")
-            : t(whyStatusKey[item.status]);
-        // S3 (PRO-302): a requirement an `employer_definition` branch decided
-        // carries a growth figure and whether it was measured while the
-        // person was there or against today's snapshot.
-        const growthPercent = item.evidence.growthPctPerYear;
-        const growthMeasured = item.evidence.growthMeasured;
-        const text =
-          growthPercent === null || growthMeasured === null
-            ? t("results.why.chip", { label, status })
-            : t("results.why.chipWithGrowth", {
-                growth: t(growthMeasuredKey[growthMeasured], {
-                  percent: growthPercent,
-                }),
-                label,
-                status,
-              });
-        return (
-          <li key={item.id}>
-            <Badge variant={whyBadgeVariant[item.status]}>{text}</Badge>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** A row without saved Tier evidence may still be evaluating, may be
- * ineligible, or may be missing a complete evaluation. */
-function unscoredKind(
-  row: SourcingResultsRowView,
-  runStatus: string,
-): "notFullyScored" | "notJudged" | "pending" {
-  if (row.eligibility !== "eligible") return "notJudged";
-  return runStatus === "evaluating" ? "pending" : "notFullyScored";
-}
-
-function tierText(
-  t: Translate,
-  row: SourcingResultsRowView,
-  runStatus: string,
-): string {
-  return row.tier === null
-    ? row.fullyScored && row.evaluationKind === "not_ranked"
-      ? t("results.match.notRanked")
-      : t(`results.tier.${unscoredKind(row, runStatus)}`)
-    : t("results.tier.value", { tier: row.tier });
-}
-
-function reasonText(
-  t: Translate,
-  row: SourcingResultsRowView,
-  runStatus: string,
-): string {
-  return (
-    row.rankingReason ?? t(`results.reason.${unscoredKind(row, runStatus)}`)
-  );
-}
-
-/** One decimal place, e.g. "2.9" -- `results.trajectory.detail` and
- * `results.tenure.average` interpolate this as plain text, not an ICU
- * `{years, number}` placeholder, so the rounding happens here. */
-function monthsToYearsText(months: number): string {
-  return (Math.round((months / 12) * 10) / 10).toFixed(1);
-}
-
-function trajectoryText(t: Translate, row: SourcingResultsRowView): string {
-  if (
-    row.trajectory.label === "unknown" ||
-    row.trajectory.spanMonths === null
-  ) {
-    return t("results.trajectory.unknown");
-  }
-  const label = t(`results.trajectory.${row.trajectory.label}`);
-  const detail = t("results.trajectory.detail", {
-    promotions: row.trajectory.promotions,
-    years: monthsToYearsText(row.trajectory.spanMonths),
-  });
-  return `${label}${detail}`;
-}
-
-function tenureText(t: Translate, row: SourcingResultsRowView): string {
-  if (row.tenure.averageMonths === null) return t("results.tenure.unknown");
-  return t("results.tenure.average", {
-    years: monthsToYearsText(row.tenure.averageMonths),
-  });
-}
-
-function EmptyCard({
-  description,
-  title,
-}: Readonly<{ description: string; title: string }>) {
-  return (
-    <Empty className="min-h-36 border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <UsersIcon aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
-}
-
-function ResultsFilters({
-  query,
-  view,
-  navigate,
-  t,
-  busy,
-  hideTier,
-}: Readonly<{
-  query: SourcingResultsPageQuery;
-  view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
-  navigate: (next: SourcingResultsPageQuery) => void;
-  t: Translate;
-  busy: boolean;
-  /** S1 (PRO-300): a checklist run's own Match/Near-miss tabs replace the
-   * legacy Tier filter, which the database also refuses alongside a band. */
-  hideTier: boolean;
-}>) {
-  const companyOptions = [...view.companyOptions];
-  if (
-    query.company !== null &&
-    !companyOptions.some((item) => item.value === query.company)
-  ) {
-    companyOptions.push({
-      value: query.company,
-      label: t("results.filters.unknownSelectedCompany"),
-    });
-  }
-  const change = (patch: Partial<SourcingResultsPageQuery>) =>
-    navigate({ ...query, ...patch, page: 1 });
-  const hasFilters =
-    query.company !== null ||
-    (!hideTier && query.tier !== "all") ||
-    query.score !== "all";
-  const companyItems = [
-    { value: "all", label: t("results.filters.all") },
-    ...companyOptions.map((option) => ({
-      value: option.value,
-      label:
-        option.value === "unknown"
-          ? t("results.filters.companyNotRecorded")
-          : option.label,
-    })),
-  ];
-  const tierItems = [
-    { value: "all", label: t("results.filters.all") },
-    ...([1, 2, 3] as const).map((tier) => ({
-      value: String(tier),
-      label: t("results.tier.value", { tier }),
-    })),
-    { value: "not_fully_scored", label: t("results.tier.notFullyScored") },
-  ];
-  const scoreItems = [
-    { value: "all", label: t("results.filters.all") },
-    { value: "80_plus", label: t("results.filters.score80Plus") },
-    { value: "50_to_80", label: t("results.filters.score50To80") },
-    { value: "below_50", label: t("results.filters.scoreBelow50") },
-  ];
-  const pageSizeItems = ([25, 50, 100] as const).map((size) => ({
-    value: String(size),
-    label: String(size),
-  }));
-  return (
-    <div
-      className="flex flex-wrap items-end gap-3"
-      role="group"
-      aria-label={t("results.filters.title")}
+      }}
+      size="sm"
+      value={[query.view]}
+      variant="outline"
     >
-      <div className="min-w-40 flex-1 space-y-1 sm:max-w-64">
-        <label
-          className="type-label font-medium"
-          htmlFor="sourcing-results-company"
-        >
-          {t("results.filters.company")}
-        </label>
-        <Select
-          disabled={busy}
-          items={companyItems}
-          value={query.company ?? "all"}
-          onValueChange={(value) =>
-            change({ company: value === "all" ? null : value })
-          }
-        >
-          <SelectTrigger
-            className="w-full"
-            id="sourcing-results-company"
-            size="sm"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {companyItems.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {hideTier ? null : (
-        <div className="min-w-36 space-y-1">
-          <label
-            className="type-label font-medium"
-            htmlFor="sourcing-results-tier"
-          >
-            {t("results.filters.tier")}
-          </label>
-          <Select
-            disabled={busy}
-            items={tierItems}
-            value={query.tier}
-            onValueChange={(value) =>
-              change({ tier: value as SourcingResultsPageQuery["tier"] })
-            }
-          >
-            <SelectTrigger
-              className="w-full"
-              id="sourcing-results-tier"
-              size="sm"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start">
-              {tierItems.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      <div className="min-w-40 space-y-1">
-        <label
-          className="type-label font-medium"
-          htmlFor="sourcing-results-score"
-        >
-          {t("results.filters.score")}
-        </label>
-        <Select
-          disabled={busy}
-          items={scoreItems}
-          value={query.score}
-          onValueChange={(value) =>
-            change({ score: value as SourcingResultsPageQuery["score"] })
-          }
-        >
-          <SelectTrigger
-            className="w-full"
-            id="sourcing-results-score"
-            size="sm"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {scoreItems.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="min-w-32 space-y-1">
-        <label
-          className="type-label font-medium"
-          htmlFor="sourcing-results-size"
-        >
-          {t("results.filters.pageSize")}
-        </label>
-        <Select
-          disabled={busy}
-          items={pageSizeItems}
-          value={String(query.pageSize)}
-          onValueChange={(value) =>
-            change({
-              pageSize: Number(value) as SourcingResultsPageQuery["pageSize"],
-            })
-          }
-        >
-          <SelectTrigger
-            className="w-full"
-            id="sourcing-results-size"
-            size="sm"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {pageSizeItems.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {hasFilters ? (
-        <Button
-          disabled={busy}
-          onClick={() => change({ company: null, tier: "all", score: "all" })}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          {t("results.filters.clear")}
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
-function ResultsPagination({
-  query,
-  view,
-  href,
-  navigate,
-  t,
-  busy,
-}: Readonly<{
-  query: SourcingResultsPageQuery;
-  view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
-  href: (page: number) => string;
-  navigate: (next: SourcingResultsPageQuery) => void;
-  t: Translate;
-  busy: boolean;
-}>) {
-  const { pagination } = view;
-  const pageNumbers = Array.from(
-    { length: pagination.totalPages },
-    (_, index) => index + 1,
-  );
-  return (
-    <nav
-      aria-label={t("results.pagination.label")}
-      className="flex flex-wrap items-center justify-between gap-3"
-    >
-      <p className="type-caption text-muted-foreground" role="status">
-        {t("results.pagination.range", {
-          start: pagination.rangeStart,
-          end: pagination.rangeEnd,
-          total: pagination.totalCount,
-        })}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        {pagination.hasPrevious && !busy ? (
-          <Link
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            href={href(pagination.page - 1) as Route}
-            prefetch={false}
-            scroll={false}
-          >
-            {t("results.pagination.previous")}
-          </Link>
-        ) : (
-          <Button disabled size="sm" type="button" variant="outline">
-            {t("results.pagination.previous")}
-          </Button>
-        )}
-        <label className="type-label" htmlFor="sourcing-results-page">
-          {t("results.pagination.pageLabel")}
-        </label>
-        <Select
-          items={pageNumbers.map((page) => ({
-            value: String(page),
-            label: String(page),
-          }))}
-          value={String(pagination.page)}
-          disabled={pagination.totalPages === 0 || busy}
-          onValueChange={(value) => navigate({ ...query, page: Number(value) })}
-        >
-          <SelectTrigger id="sourcing-results-page" size="sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {pageNumbers.map((page) => (
-              <SelectItem key={page} value={String(page)}>
-                {page}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <span className="type-caption text-muted-foreground">
-          {t("results.pagination.ofPages", { pages: pagination.totalPages })}
-        </span>
-        {pagination.hasNext && !busy ? (
-          <Link
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            href={href(pagination.page + 1) as Route}
-            prefetch={false}
-            scroll={false}
-          >
-            {t("results.pagination.next")}
-          </Link>
-        ) : (
-          <Button disabled size="sm" type="button" variant="outline">
-            {t("results.pagination.next")}
-          </Button>
-        )}
-      </div>
-    </nav>
-  );
-}
-
-/** S1 (PRO-300). The Matches / Near-misses tabs above a checklist run's own
- * table: `band` is already resolved (never "all") by the caller, and
- * counts come from the run summary, independent of the requested band or
- * visible page. */
-function ResultsBandTabs({
-  band,
-  busy,
-  navigate,
-  query,
-  t,
-  view,
-}: Readonly<{
-  band: "match" | "near_miss";
-  busy: boolean;
-  navigate: (next: SourcingResultsPageQuery) => void;
-  query: SourcingResultsPageQuery;
-  t: Translate;
-  view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
-}>) {
-  return (
-    <Tabs
-      value={band}
-      onValueChange={(value) =>
-        navigate({
-          ...query,
-          band: value as "match" | "near_miss",
-          page: 1,
-          tier: "all",
-        })
-      }
-    >
-      <TabsList aria-label={t("results.band.tabsLabel")}>
-        <TabsTrigger value="match" disabled={busy} className="px-3">
-          {t("results.band.matchWithCount", { count: view.run.matchCount })}
-        </TabsTrigger>
-        <TabsTrigger value="near_miss" disabled={busy} className="px-3">
-          {t("results.band.nearMissWithCount", {
-            count: view.run.nearMissCount,
-          })}
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
-  );
-}
-
-function ResultsTable({
-  query,
-  navigate,
-  href,
-  t,
-  view,
-  busy,
-  requirementLabels,
-}: Readonly<{
-  query: SourcingResultsPageQuery;
-  navigate: (next: SourcingResultsPageQuery) => void;
-  href: (page: number) => string;
-  t: Translate;
-  view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
-  busy: boolean;
-  requirementLabels: Readonly<Record<string, string>>;
-}>) {
-  // Judgement-only reasons are absent in signal-only runs; deterministic Tier
-  // is still real saved evaluation evidence and remains visible.
-  const hasJudgement = view.run.judgementCriteriaCount > 0;
-  const isChecklist = view.run.kind === "checklist";
-  const band: "match" | "near_miss" =
-    query.band === "near_miss" ? "near_miss" : "match";
-
-  return (
-    <div aria-busy={busy} className="@container/results min-w-0 space-y-3">
-      <p className="type-caption text-muted-foreground">
-        {isChecklist
-          ? t("results.summaryChecklist", {
-              hiddenCount: view.run.hiddenCount,
-              matchCount: view.run.matchCount,
-              nearMissCount: view.run.nearMissCount,
-              runNumber: view.run.runNumber,
-            })
-          : t("results.summary", {
-              netNewCount: view.run.netNewCount,
-              returnedCount: view.run.returnedCount,
-              runNumber: view.run.runNumber,
-            })}
-        {view.run.status === "evaluating"
-          ? view.run.pendingJudgementCount > 0
-            ? t("results.scoringNoteJudgement", {
-                pendingCount: view.run.pendingJudgementCount,
-              })
-            : t("results.scoringNote")
-          : null}
-      </p>
-      {isChecklist ? (
-        <ResultsBandTabs
-          band={band}
-          busy={busy}
-          navigate={navigate}
-          query={query}
-          t={t}
-          view={view}
-        />
-      ) : null}
-      <ResultsFilters
-        busy={busy}
-        hideTier={isChecklist}
-        query={query}
-        view={view}
-        navigate={navigate}
-        t={t}
-      />
-      {view.rows.length === 0 ? (
-        <EmptyCard
-          description={
-            view.pagination.totalCount === 0 &&
-            (query.company !== null ||
-              (!isChecklist && query.tier !== "all") ||
-              query.score !== "all")
-              ? t("results.filters.noMatchesDescription")
-              : isChecklist
-                ? t("results.band.emptyDescription")
-                : t("results.emptyAfterRunDescription")
-          }
-          title={
-            view.pagination.totalCount === 0 &&
-            (query.company !== null ||
-              (!isChecklist && query.tier !== "all") ||
-              query.score !== "all")
-              ? t("results.filters.noMatchesTitle")
-              : isChecklist
-                ? t("results.band.emptyTitle")
-                : t("results.emptyAfterRunTitle")
-          }
-        />
-      ) : (
-        <Table
-          className="block @2xl/results:table @2xl/results:min-w-[1080px] @2xl/results:table-auto"
-          role="table"
-          scrollRegionLabel={t("results.tableScrollLabel")}
-        >
-          <TableCaption className="sr-only">
-            {t("results.caption", { returnedCount: view.run.returnedCount })}
-          </TableCaption>
-          <TableHeader
-            className="sr-only @2xl/results:not-sr-only @2xl/results:table-header-group"
-            role="rowgroup"
-          >
-            <TableRow role="row">
-              <TableHead
-                className="w-[20%] min-w-44 whitespace-normal"
-                role="columnheader"
-                scope="col"
-              >
-                {t("results.columns.candidate")}
-              </TableHead>
-              <TableHead role="columnheader" scope="col">
-                {t("results.columns.currentRole")}
-              </TableHead>
-              <TableHead role="columnheader" scope="col">
-                {t(matchOrScoreColumnKey(isChecklist))}
-              </TableHead>
-              {isChecklist ? (
-                <TableHead
-                  className="min-w-40 whitespace-normal"
-                  role="columnheader"
-                  scope="col"
-                >
-                  {t("results.columns.why")}
-                </TableHead>
-              ) : (
-                <TableHead
-                  className="min-w-20 whitespace-normal"
-                  role="columnheader"
-                  scope="col"
-                >
-                  {t("results.columns.tier")}
-                </TableHead>
-              )}
-              {!isChecklist && hasJudgement ? (
-                <TableHead role="columnheader" scope="col">
-                  {t("results.columns.reason")}
-                </TableHead>
-              ) : null}
-              <TableHead
-                className="min-w-36 whitespace-normal"
-                role="columnheader"
-                scope="col"
-              >
-                {t("results.columns.trajectory")}
-              </TableHead>
-              <TableHead
-                className="min-w-28 whitespace-normal"
-                role="columnheader"
-                scope="col"
-              >
-                {t("results.columns.tenure")}
-              </TableHead>
-              <TableHead role="columnheader" scope="col">
-                {t("results.columns.status")}
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody
-            className="block @2xl/results:table-row-group"
-            role="rowgroup"
-          >
-            {view.rows.map((row) => {
-              return (
-                <TableRow
-                  className="block py-3 @2xl/results:table-row @2xl/results:py-0"
-                  key={row.resultId}
-                  role="row"
-                >
-                  <TableCell
-                    className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
-                    role="cell"
-                  >
-                    <p className="font-medium">{row.fullName}</p>
-                    {row.linkedinUrl === null ? null : (
-                      <a
-                        className="type-caption text-muted-foreground underline underline-offset-2"
-                        href={row.linkedinUrl}
-                        rel="noreferrer"
-                        target="_blank"
-                      >
-                        {t("results.linkedinLink", { name: row.fullName })}
-                      </a>
-                    )}
-                  </TableCell>
-                  <TableCell
-                    className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
-                    role="cell"
-                  >
-                    {currentRoleText(row) ?? t("results.noCurrentRole")}
-                  </TableCell>
-                  <TableCell
-                    className="block whitespace-normal @2xl/results:table-cell"
-                    role="cell"
-                  >
-                    <span className="sr-only @2xl/results:hidden">
-                      {t(matchOrScoreColumnKey(isChecklist))}
-                    </span>
-                    {isChecklist
-                      ? checklistScoreText(t, row)
-                      : matchText(t, row)}
-                    {isChecklist && row.notFullyScored ? (
-                      <span className="block type-caption text-muted-foreground">
-                        {t("results.tier.notFullyScored")}
-                      </span>
-                    ) : null}
-                  </TableCell>
-                  {isChecklist ? (
-                    <TableCell
-                      className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
-                      role="cell"
-                    >
-                      <span className="sr-only @2xl/results:hidden">
-                        {t("results.columns.why")}
-                      </span>
-                      <WhyChips
-                        requirementLabels={requirementLabels}
-                        row={row}
-                        t={t}
-                      />
-                    </TableCell>
-                  ) : (
-                    <TableCell
-                      className="block whitespace-normal @2xl/results:table-cell"
-                      role="cell"
-                    >
-                      <span className="sr-only @2xl/results:hidden">
-                        {t("results.columns.tier")}
-                      </span>
-                      {tierText(t, row, view.run.status)}
-                    </TableCell>
-                  )}
-                  {!isChecklist && hasJudgement ? (
-                    <TableCell
-                      className="block min-w-0 break-words whitespace-normal @2xl/results:table-cell"
-                      role="cell"
-                    >
-                      <span className="sr-only @2xl/results:hidden">
-                        {t("results.columns.reason")}
-                      </span>
-                      {reasonText(t, row, view.run.status)}
-                    </TableCell>
-                  ) : null}
-                  <TableCell
-                    className="block whitespace-normal @2xl/results:table-cell"
-                    role="cell"
-                  >
-                    <span className="sr-only @2xl/results:hidden">
-                      {t("results.columns.trajectory")}
-                    </span>
-                    {trajectoryText(t, row)}
-                  </TableCell>
-                  <TableCell
-                    className="block whitespace-normal @2xl/results:table-cell"
-                    role="cell"
-                  >
-                    <span className="sr-only @2xl/results:hidden">
-                      {t("results.columns.tenure")}
-                    </span>
-                    {tenureText(t, row)}
-                  </TableCell>
-                  <TableCell
-                    className="block whitespace-normal @2xl/results:table-cell"
-                    role="cell"
-                  >
-                    <span className="sr-only @2xl/results:hidden">
-                      {t("results.columns.status")}
-                    </span>
-                    {eligibilityText(
-                      t,
-                      row.eligibility,
-                      view.run.status,
-                      row.fullyScored,
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      )}
-      <ResultsPagination
-        busy={busy}
-        href={href}
-        navigate={navigate}
-        query={query}
-        view={view}
-        t={t}
-      />
-    </div>
+      <ToggleGroupItem value="table">
+        <Table2Icon aria-hidden="true" />
+        {t("results.view.table")}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="cards">
+        <LayoutGridIcon aria-hidden="true" />
+        {t("results.view.cards")}
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 
@@ -1033,6 +203,12 @@ export function SourcingResults({
         : query,
     [loadedView, query],
   );
+  const reviewRun =
+    data.status === "ready" && data.review.status === "ready"
+      ? data.review.run
+      : null;
+  const band: "match" | "near_miss" =
+    effectiveQuery.band === "near_miss" ? "near_miss" : "match";
   const navigate = (next: SourcingResultsPageQuery) => {
     if (loadedView === null) return;
     startNavigation(() =>
@@ -1042,6 +218,7 @@ export function SourcingResults({
           currentSearch,
           next,
           loadedView.run.id,
+          data.status === "ready" ? (data.threadId ?? undefined) : undefined,
         ) as Route,
         { scroll: false },
       ),
@@ -1102,30 +279,125 @@ export function SourcingResults({
           </AlertDescription>
         </Alert>
       ) : data.view.outcome === "no_completed_run" ? (
-        <EmptyCard
+        <ResultsEmptyCard
           description={t("results.emptyDescription")}
           title={t("results.emptyTitle")}
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <ResultsTable
-            busy={navigationPending}
-            href={(page) =>
-              sourcingResultsHref(
-                roleId,
-                currentSearch,
-                { ...effectiveQuery, page },
-                loadedView!.run.id,
-              )
-            }
-            navigate={navigate}
-            query={effectiveQuery}
-            requirementLabels={
-              data.status === "ready" ? data.requirementLabels : {}
-            }
-            t={t}
-            view={data.view}
-          />
+          <div
+            aria-busy={navigationPending}
+            className="@container/results min-w-0 space-y-3"
+          >
+            <p className="type-caption text-muted-foreground">
+              {data.view.run.kind === "checklist"
+                ? t("results.summaryChecklist", {
+                    hiddenCount: data.view.run.hiddenCount,
+                    matchCount: data.view.run.matchCount,
+                    nearMissCount: data.view.run.nearMissCount,
+                    runNumber: data.view.run.runNumber,
+                  })
+                : t("results.summary", {
+                    netNewCount: data.view.run.netNewCount,
+                    returnedCount: data.view.run.returnedCount,
+                    runNumber: data.view.run.runNumber,
+                  })}
+              {data.view.run.status === "evaluating"
+                ? data.view.run.pendingJudgementCount > 0
+                  ? t("results.scoringNoteJudgement", {
+                      pendingCount: data.view.run.pendingJudgementCount,
+                    })
+                  : t("results.scoringNote")
+                : null}
+            </p>
+            {data.view.run.kind === "checklist" ? (
+              <ResultsBandTabs
+                band={band}
+                busy={navigationPending}
+                navigate={navigate}
+                query={effectiveQuery}
+                t={t}
+                view={data.view}
+              />
+            ) : null}
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <ResultsFilters
+                busy={navigationPending}
+                hideTier={data.view.run.kind === "checklist"}
+                query={effectiveQuery}
+                view={data.view}
+                navigate={navigate}
+                t={t}
+              />
+              <ResultsViewToggle
+                busy={navigationPending}
+                navigate={navigate}
+                query={effectiveQuery}
+                t={t}
+              />
+            </div>
+            {data.view.run.status !== "completed" ? null : data.review
+                .status === "unavailable" ? (
+              <Alert variant="warning">
+                <CircleAlertIcon aria-hidden="true" />
+                <AlertTitle>
+                  {t("results.decision.unavailableTitle")}
+                </AlertTitle>
+                <AlertDescription>
+                  {t("results.decision.unavailableDescription")}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <ReviewBanner
+                roleId={roleId}
+                run={data.review.run}
+                t={t}
+                threadId={data.threadId}
+              />
+            )}
+            {effectiveQuery.view === "cards" ? (
+              <CandidateCardGrid
+                asOfUtc={data.asOfUtc}
+                query={effectiveQuery}
+                requirementLabels={data.requirementLabels}
+                review={reviewRun}
+                roleId={roleId}
+                t={t}
+                threadId={data.threadId}
+                view={data.view}
+              />
+            ) : (
+              <ResultsTable
+                query={effectiveQuery}
+                requirementLabels={
+                  data.status === "ready" ? data.requirementLabels : {}
+                }
+                review={reviewRun}
+                roleId={roleId}
+                t={t}
+                threadId={data.status === "ready" ? data.threadId : null}
+                view={data.view}
+              />
+            )}
+            <ResultsPagination
+              busy={navigationPending}
+              href={(page) =>
+                sourcingResultsHref(
+                  roleId,
+                  currentSearch,
+                  { ...effectiveQuery, page },
+                  loadedView!.run.id,
+                  data.status === "ready"
+                    ? (data.threadId ?? undefined)
+                    : undefined,
+                )
+              }
+              navigate={navigate}
+              query={effectiveQuery}
+              view={data.view}
+              t={t}
+            />
+          </div>
           {data.view.run.eligibleCount > 0 ? (
             <p className="px-4 text-sm text-muted-foreground">
               {t("results.scoredCount", {
@@ -1168,57 +440,20 @@ export function SourcingResults({
               ) : null}
             </div>
           ) : null}
-          {data.review?.outcome === "loaded" &&
-          data.view.run.status === "completed" &&
-          data.review.queue.selectedResultId !== null ? (
+          {reviewRun !== null && data.view.run.status === "completed" ? (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <p className="text-sm text-muted-foreground">
-                {t("results.review.description", {
-                  run: data.review.queue.runNumber,
-                })}
-                <span className="block">
-                  {t("results.review.counts", {
-                    pending: data.review.queue.pendingCount,
-                    skipped: data.review.queue.skippedCount,
-                  })}
-                </span>
-              </p>
-              <Link
-                className={buttonVariants()}
-                href={candidateReviewHref(roleId, {
-                  runId: data.review.queue.runId,
-                  pass: "pending",
-                  afterResultId: null,
-                  candidateId: data.review.queue.selectedResultId,
-                })}
-              >
-                {t("results.review.action", {
-                  count: data.review.queue.pendingCount,
-                })}
-              </Link>
-            </div>
-          ) : data.view.run.status === "completed" &&
-            data.review?.outcome === "no_pending_candidates" &&
-            data.review.queue.skippedCount > 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground" role="status">
                 {t("results.review.counts", {
-                  pending: data.review.queue.pendingCount,
-                  skipped: data.review.queue.skippedCount,
+                  undecided: reviewRun.undecidedCount,
+                  approved: reviewRun.approvedCount,
+                  rejected: reviewRun.rejectedCount,
                 })}
               </p>
               <Link
-                className={buttonVariants()}
-                href={candidateReviewHref(roleId, {
-                  runId: data.review.queue.runId,
-                  pass: "skipped",
-                  afterResultId: null,
-                  candidateId: null,
-                })}
+                className={buttonVariants({ variant: "outline" })}
+                href={`/roles/${roleId}/outreach` as Route}
               >
-                {t("results.review.reviewSkipped", {
-                  count: data.review.queue.skippedCount,
-                })}
+                {t("results.review.outreach", { count: reviewRun.readyCount })}
               </Link>
             </div>
           ) : null}

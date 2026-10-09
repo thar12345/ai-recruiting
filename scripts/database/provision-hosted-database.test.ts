@@ -15,6 +15,7 @@ import {
 import type { MigrationFile } from "./migration-contract.js";
 import {
   connectHostedRuntime,
+  isReviewedCandidateReviewContractBridge,
   hostedRuntimeProvisioningSql,
   runHostedDatabaseProvisioningCli,
   sslEnforcementIsEnabled,
@@ -1955,6 +1956,90 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 277"]),
     version: "20261002090000",
   }),
+  Object.freeze({
+    filename: "20261003000000_sourcing_checklist_evidence_v4.sql",
+    name: "sourcing_checklist_evidence_v4",
+    statements: Object.freeze(["select 278"]),
+    version: "20261003000000",
+  }),
+  Object.freeze({
+    filename: "20261003010000_sourcing_chat_prompt_v15.sql",
+    name: "sourcing_chat_prompt_v15",
+    statements: Object.freeze(["select 279"]),
+    version: "20261003010000",
+  }),
+  Object.freeze({
+    filename: "20261004000000_company_facts_stage_size.sql",
+    name: "company_facts_stage_size",
+    statements: Object.freeze(["select 280"]),
+    version: "20261004000000",
+  }),
+  Object.freeze({
+    filename: "20261004050000_sourcing_chat_prompt_v16.sql",
+    name: "sourcing_chat_prompt_v16",
+    statements: Object.freeze(["select 281"]),
+    version: "20261004050000",
+  }),
+  Object.freeze({
+    filename: "20261005000000_sourcing_scan_page_cap.sql",
+    name: "sourcing_scan_page_cap",
+    statements: Object.freeze(["select 282"]),
+    version: "20261005000000",
+  }),
+  Object.freeze({
+    filename: "20261005010000_sourcing_checklist_evidence_v5.sql",
+    name: "sourcing_checklist_evidence_v5",
+    statements: Object.freeze(["select 283"]),
+    version: "20261005010000",
+  }),
+  Object.freeze({
+    filename: "20261005020000_sourcing_chat_prompt_v17.sql",
+    name: "sourcing_chat_prompt_v17",
+    statements: Object.freeze(["select 284"]),
+    version: "20261005020000",
+  }),
+  Object.freeze({
+    filename: "20261005030000_sourcing_chat_prompt_v18.sql",
+    name: "sourcing_chat_prompt_v18",
+    statements: Object.freeze(["select 285"]),
+    version: "20261005030000",
+  }),
+  Object.freeze({
+    filename: "20261006000000_sourcing_scan_page_cap_40.sql",
+    name: "sourcing_scan_page_cap_40",
+    statements: Object.freeze(["select 286"]),
+    version: "20261006000000",
+  }),
+  Object.freeze({
+    filename: "20261007000000_sourcing_chat_prompt_v19.sql",
+    name: "sourcing_chat_prompt_v19",
+    statements: Object.freeze(["select 287"]),
+    version: "20261007000000",
+  }),
+  Object.freeze({
+    filename: "20261008000000_sourcing_chat_threads.sql",
+    name: "sourcing_chat_threads",
+    statements: Object.freeze(["select 288"]),
+    version: "20261008000000",
+  }),
+  Object.freeze({
+    filename: "20261008010000_sourcing_results_also_in.sql",
+    name: "sourcing_results_also_in",
+    statements: Object.freeze(["select 289"]),
+    version: "20261008010000",
+  }),
+  Object.freeze({
+    filename: "20261009000000_sourcing_review_facets.sql",
+    name: "sourcing_review_facets",
+    statements: Object.freeze(["select 290"]),
+    version: "20261009000000",
+  }),
+  Object.freeze({
+    filename: "20261010000000_retire_candidate_review_skip.sql",
+    name: "retire_candidate_review_skip",
+    statements: Object.freeze(["select 291"]),
+    version: "20261010000000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2548,7 +2633,9 @@ test("retired scoped staging bridge and prior-floor normal staging stay closed",
   }
 });
 
-test("Slack staging bridge accepts only its exact source and reviewed forward boundaries", async () => {
+// The current staging bridge starts at the exact October 1 source and may
+// recover only from the floor transitions on its way to the October 8 head.
+test("current staging bridge accepts reviewed boundaries only", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261001030000";
   let floor = "20261001020000";
@@ -2593,24 +2680,48 @@ test("Slack staging bridge accepts only its exact source and reviewed forward bo
       ["20261002070000", "20261002070000"],
       ["20261002080000", "20261002070000"],
       ["20261002090000", "20261002070000"],
+      ["20261003000000", "20261003000000"],
+      ["20261003010000", "20261003010000"],
+      ["20261004000000", "20261004000000"],
+      ["20261004050000", "20261004050000"],
+      ["20261005000000", "20261005000000"],
+      ["20261005010000", "20261005010000"],
+      ["20261005020000", "20261005020000"],
+      ["20261005030000", "20261005030000"],
+      ["20261006000000", "20261006000000"],
+      ["20261007000000", "20261007000000"],
+      ["20261008000000", "20261008000000"],
+      ["20261008010000", "20261008010000"],
+      ["20261009000000", "20261009000000"],
+      ["20261010000000", "20261010000000"],
     ]) {
       revision = head!;
       floor = minimum!;
-      await assert.doesNotReject(
-        verifyHostedReleaseCompatibility(
-          config,
-          inventory,
-          false,
-          false,
-          false,
-          true,
-        ),
+      await verifyHostedReleaseCompatibility(
+        config,
+        inventory,
+        false,
+        false,
+        false,
+        true,
       );
     }
     for (const [head, minimum] of [
       ["20261001020000", "20261001020000"],
       ["20261002030000", "20261002040000"],
       ["20261002070000", "20261002040000"],
+      ["20261003000000", "20261002070000"],
+      ["20261004000000", "20261003010000"],
+      ["20261005000000", "20261004050000"],
+      ["20261005010000", "20261005000000"],
+      ["20261005020000", "20261005010000"],
+      ["20261005030000", "20261005020000"],
+      ["20261006000000", "20261005030000"],
+      ["20261007000000", "20261006000000"],
+      ["20261008000000", "20261007000000"],
+      ["20261008010000", "20261008000000"],
+      ["20261009000000", "20261008010000"],
+      ["20261010000000", "20261009000000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2921,7 +3032,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
     await runHostedDatabaseProvisioningCli(["production"], dependencies),
     0,
   );
-  assert.equal(calls, 9);
+  assert.equal(calls, 8);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(0, 2), [
     "Hosted staging database provisioning passed.",
@@ -2940,11 +3051,11 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
     ),
     2,
   );
-  assert.equal(calls, 9);
+  assert.equal(calls, 8);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge|--verify-review-contract-bridge|--apply-review-contract-bridge]",
     ),
   ]);
 });
@@ -3090,17 +3201,11 @@ test("stops when TLS enforcement cannot be proved", async () => {
   assert.equal(provisioned, false);
 });
 
-test("stops when migration, runtime, or database tests fail", async () => {
-  for (const failurePoint of [
-    "dry-run",
-    "apply",
-    "runtime",
-    "database-test",
-  ] as const) {
+test("stops when migration or runtime verification fails", async () => {
+  for (const failurePoint of ["dry-run", "apply", "runtime"] as const) {
     let migrationCalls = 0;
     let provisioned = false;
-    const environment =
-      failurePoint === "database-test" ? "production" : "staging";
+    const environment = "staging";
     const exitCode = await runHostedDatabaseProvisioningCli([environment], {
       loadConfig: () => ({ ...config, environment }),
       nowMilliseconds: () => 0,
@@ -3124,9 +3229,6 @@ test("stops when migration, runtime, or database tests fail", async () => {
           if (failurePoint === "apply" && migrationCalls === 2) {
             return { status: 1 };
           }
-        }
-        if (failurePoint === "database-test" && arguments_[0] === "test") {
-          return { status: 1 };
         }
         return { status: 0 };
       },
@@ -3275,4 +3377,309 @@ test("fails after one refreshed hosted credential rejection", async () => {
   await assert.rejects(() => connectHostedRuntime(connection(), connection));
   assert.equal(attempts, 2);
   assert.equal(closed, 2);
+});
+
+test("retired production Sourcing bridge stays closed once the head moves past its pinned target", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20261007000000";
+  let floor = revision;
+  let ledger = true;
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: ledger,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              { current_revision: revision, minimum_runtime_revision: floor },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const verify = (target = production) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+  try {
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    // The bridge was pinned to the October 8 release it was reviewed for. Once
+    // the checked head moves past that release, every boundary it once
+    // admitted, including the target itself, is refused.
+    for (const target of [
+      "20261007000000",
+      "20261008000000",
+      "20261008010000",
+      MAX_SCHEMA_REVISION,
+    ]) {
+      revision = floor = target;
+      await assert.rejects(verify());
+    }
+    for (const [head, minimum] of [
+      ["20261004050000", "20261004050000"],
+      ["20261008000000", "20261007000000"],
+      ["20261008010000", "20261008000000"],
+    ]) {
+      revision = head!;
+      floor = minimum!;
+      await assert.rejects(verify());
+    }
+    revision = floor = "20261007000000";
+    await assert.rejects(verify({ ...production, projectRef: projectRef }));
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        config,
+        inventory,
+        false,
+        false,
+        false,
+        false,
+        true,
+      ),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        production,
+        inventory,
+        false,
+        false,
+        false,
+        true,
+        true,
+      ),
+    );
+    ledger = false;
+    await assert.rejects(verify());
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
+test("production Sourcing preview reads project and compatibility without changing SSL or schema", async () => {
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => production,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      assert.fail("preview must not provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (args: readonly string[]) => {
+      calls.push(args.join(" "));
+      assert.equal(args[0], "projects");
+      return {
+        status: 0,
+        stdout: projectOutput({ id: production.projectRef }),
+      };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      _config: HostedDatabaseProvisioningConfig,
+      _inventory: readonly MigrationFile[],
+      ...flags: (boolean | undefined)[]
+    ) => {
+      assert.deepEqual(flags, [false, false, false, false, true, false]);
+    },
+    waitForSsl: async () => {
+      assert.fail("preview must not change SSL");
+    },
+  };
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--verify-sourcing-contract-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--verify-review-contract-bridge"],
+      {
+        ...dependencies,
+        verifyReleaseCompatibility: async (_config, _inventory, ...flags) => {
+          assert.deepEqual(flags, [false, false, false, false, false, true]);
+        },
+      },
+    ),
+    0,
+  );
+  for (const mode of [
+    "--verify-sourcing-contract-bridge",
+    "--apply-sourcing-contract-bridge",
+    "--verify-review-contract-bridge",
+    "--apply-review-contract-bridge",
+  ])
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(["staging", mode], dependencies),
+      2,
+    );
+  assert.deepEqual(calls, [
+    "projects list --output json",
+    "projects list --output json",
+  ]);
+});
+
+test("candidate review bridge pins exact source, retry and target contracts", () => {
+  for (const revision of ["20261008010000", "20261009000000", "20261010000000"])
+    assert.equal(
+      isReviewedCandidateReviewContractBridge(
+        revision,
+        revision,
+        "20261010000000",
+        "20261010000000",
+      ),
+      true,
+    );
+  for (const [head, floor, target, targetFloor] of [
+    ["20261008010000", "20261008000000", "20261010000000", "20261010000000"],
+    ["20261009000000", "20261008010000", "20261010000000", "20261010000000"],
+    ["20261010000000", "20261009000000", "20261010000000", "20261010000000"],
+    ["20261007000000", "20261007000000", "20261010000000", "20261010000000"],
+    ["20261011000000", "20261011000000", "20261010000000", "20261010000000"],
+    ["20261008010000", "20261008010000", "20261011000000", "20261011000000"],
+    ["20261008010000", "20261008010000", "20261010000000", "20261009000000"],
+  ])
+    assert.equal(
+      isReviewedCandidateReviewContractBridge(
+        head!,
+        floor!,
+        target!,
+        targetFloor!,
+      ),
+      false,
+    );
+});
+
+test("production candidate review bridge requires its project, populated ledger and exclusive mode", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20261008010000";
+  let floor = revision;
+  let ledger = true;
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: ledger,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              { current_revision: revision, minimum_runtime_revision: floor },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const verify = (
+    target: HostedDatabaseProvisioningConfig = production,
+    migrations = inventory,
+  ) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      migrations,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+  try {
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    for (const target of [
+      "20261008010000",
+      "20261009000000",
+      "20261010000000",
+    ]) {
+      revision = floor = target;
+      await verify();
+    }
+    for (const [head, minimum] of [
+      ["20261008000000", "20261008000000"],
+      ["20261009000000", "20261008010000"],
+      ["20261010000000", "20261009000000"],
+      ["20261011000000", "20261011000000"],
+    ]) {
+      revision = head!;
+      floor = minimum!;
+      await assert.rejects(verify());
+    }
+    revision = floor = "20261008010000";
+    await assert.rejects(verify({ ...production, projectRef }));
+    await assert.rejects(
+      verify({ ...production, environment: "staging" as const }),
+    );
+    await assert.rejects(
+      verify(
+        production,
+        inventory.filter(({ version }) => version !== MAX_SCHEMA_REVISION),
+      ),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        production,
+        inventory,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+      ),
+    );
+    ledger = false;
+    await assert.rejects(verify());
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
 });

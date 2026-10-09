@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { candidateRow, reviewCountsLine } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   finishSourcingScanRun,
@@ -13,6 +14,7 @@ import {
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
+const decision = sourcing.results.decision;
 
 /**
  * S5a (PRO-303). One recall-safe pool filter and one numeric requirement
@@ -171,25 +173,26 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
     expect(parentFinish.stopReason).toBe("target_reached");
     await page.reload();
 
-    await expect(
-      page.getByRole("link", { name: "Review · 100 remaining" }),
-    ).toBeVisible();
+    await expect(page.getByText(reviewCountsLine(100, 0, 0))).toBeVisible();
 
     // Approve the very first candidate before continuing the search --
     // owner decision 1 (carry forward) means this decision must survive
-    // into the child run without the candidate ever showing as pending
+    // into the child run without the candidate ever showing as undecided
     // again.
     const actionResponse = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
-        new URL(response.url()).pathname.endsWith("/review"),
+        new URL(response.url()).pathname.endsWith("/sourcing"),
     );
-    await page.getByRole("link", { name: "Review · 100 remaining" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Match Person 1" }),
-    ).toBeFocused();
-    await page.getByRole("button", { name: "Approve" }).click();
+    await candidateRow(page, "Match Person 1")
+      .getByRole("button", { name: decision.approve })
+      .click();
     expect((await actionResponse).ok()).toBe(true);
+    await expect(
+      candidateRow(page, "Match Person 1").getByText(decision.approved, {
+        exact: true,
+      }),
+    ).toBeVisible();
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
@@ -224,12 +227,32 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
       ),
     ).toBeVisible();
 
-    // The lineage tip's own review queue excludes the person already
-    // decided on the parent -- 159 remaining, not 160, and no duplicate
-    // decision.
+    // The lineage tip counts the person already decided on the parent as
+    // approved, not undecided -- 159 undecided, not 160 -- and its row reads
+    // the carried decision with no control to decide it twice.
+    await expect(page.getByText(reviewCountsLine(159, 1, 0))).toBeVisible();
+    // Match Person 1 is not on the first page of 160 equal scores; the
+    // Decision filter brings the carried decision to it.
+    await page
+      .getByRole("combobox", {
+        name: sourcing.results.filters.decision,
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole("option", {
+        name: sourcing.results.filters.decisionApproved,
+        exact: true,
+      })
+      .click();
+    await expect(page).toHaveURL(/resultsReview=approved/u);
+    const carried = candidateRow(page, "Match Person 1");
     await expect(
-      page.getByRole("link", { name: "Review · 159 remaining" }),
+      carried.getByText(decision.approved, { exact: true }),
     ).toBeVisible();
+    await expect(
+      carried.getByRole("button", { name: decision.approve }),
+    ).toHaveCount(0);
   });
 });
 

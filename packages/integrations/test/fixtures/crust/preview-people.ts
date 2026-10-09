@@ -28,6 +28,10 @@
  * `packages/integrations/src/crust/professional-search-contract.ts` tolerates
  * a response with no `remarks` at all and drops an individual malformed or
  * oversized remark rather than failing an otherwise-valid response.
+ *
+ * The profile photo key was observed under `basic_profile` on 2026-10-05 (one
+ * bounded Search probe, 0.03 credit; the response had no `professional_network`
+ * object), so the synthetic envelope carries it there, null.
  */
 
 export const syntheticPreviewPeopleZeroResultResponse = Object.freeze({
@@ -56,6 +60,7 @@ export const syntheticPreviewPeopleMatchedResponse = Object.freeze({
         headline: "Founding AE @ Synthetic Fintech Co",
         location: "New York, NY",
         name: "Synthetic Sample Person",
+        profile_picture_permalink: null,
       }),
       crustdata_person_id: "crust-synthetic-preview-1",
       education: Object.freeze({ schools: Object.freeze([]) }),
@@ -71,9 +76,6 @@ export const syntheticPreviewPeopleMatchedResponse = Object.freeze({
           ]),
           past: Object.freeze([]),
         }),
-      }),
-      professional_network: Object.freeze({
-        profile_picture_permalink: null,
       }),
       social_handles: Object.freeze({
         professional_network_identifier: Object.freeze({

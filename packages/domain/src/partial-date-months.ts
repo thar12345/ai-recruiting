@@ -76,6 +76,25 @@ export function wholeMonthsBetweenDays(
 }
 
 /**
+ * The calendar day `months` whole months before `day`. A day the target month
+ * does not have is clamped to that month's last day: 31 May less three months
+ * is 28 (or 29) February.
+ */
+export function calendarDayMonthsBefore(
+  day: CalendarDay,
+  months: number,
+): CalendarDay {
+  const monthIndex = day.year * 12 + (day.month - 1) - months;
+  const year = Math.floor(monthIndex / 12);
+  const month = monthIndex - year * 12 + 1;
+  return Object.freeze({
+    day: Math.min(day.day, daysInMonth(year, month)),
+    month,
+    year,
+  });
+}
+
+/**
  * Whole months from a partial start to a partial end, as the tightest bounds
  * both precisions allow. Returns null when the end certainly precedes the
  * start or either date is malformed.

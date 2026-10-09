@@ -33,6 +33,7 @@ import type {
   RetryEnrichmentBatchPort,
   CampaignCopyDraftPort,
   CandidateReviewPort,
+  SourcingReviewFacetsPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
   CampaignSendingStatePort,
@@ -168,6 +169,7 @@ import {
   type SourcingProfileRedactionStore,
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
+import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
@@ -342,6 +344,7 @@ export interface Database
     SourcingRunScanPort,
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
+    SourcingReviewFacetsPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
@@ -699,6 +702,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const candidateReview = createCandidateReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingReviewFacets = createSourcingReviewFacetsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3194,6 +3201,46 @@ export function createDatabase(
       }
       return sourcingWorkspace.setSourcingStrategyApproval(...arguments_);
     },
+    createSourcingChatThread: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["createSourcingChatThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.createSourcingChatThread(...arguments_);
+    },
+    renameSourcingChatThread: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["renameSourcingChatThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.renameSourcingChatThread(...arguments_);
+    },
+    archiveSourcingChatThread: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["archiveSourcingChatThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.archiveSourcingChatThread(...arguments_);
+    },
+    restoreSourcingChatThread: async (
+      ...arguments_: Parameters<
+        SourcingWorkspacePort["restoreSourcingChatThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingWorkspace.restoreSourcingChatThread(...arguments_);
+    },
     requestSourcingChatTurn: async (
       ...arguments_: Parameters<SourcingChatTurnPort["requestSourcingChatTurn"]>
     ) => {
@@ -3280,19 +3327,13 @@ export function createDatabase(
       }
       return sourcingRun.loadSourcingRunResultsPage(...arguments_);
     },
-    loadCandidateReviewQueue: async (
-      ...arguments_: Parameters<CandidateReviewPort["loadCandidateReviewQueue"]>
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return candidateReview.loadCandidateReviewQueue(...arguments_);
-    },
-    loadCandidateReviewDetail: async (
+    loadSourcingRunReviewFacets: async (
       ...arguments_: Parameters<
-        CandidateReviewPort["loadCandidateReviewDetail"]
+        SourcingReviewFacetsPort["loadSourcingRunReviewFacets"]
       >
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return candidateReview.loadCandidateReviewDetail(...arguments_);
+      return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
     },
     approveReviewedCandidate: async (
       ...arguments_: Parameters<CandidateReviewPort["approveReviewedCandidate"]>
@@ -3305,12 +3346,6 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return candidateReview.rejectReviewedCandidate(...arguments_);
-    },
-    skipReviewedCandidate: async (
-      ...arguments_: Parameters<CandidateReviewPort["skipReviewedCandidate"]>
-    ) => {
-      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
-      return candidateReview.skipReviewedCandidate(...arguments_);
     },
     loadUnfinishedCandidateReviewRuns: async (
       ...arguments_: Parameters<

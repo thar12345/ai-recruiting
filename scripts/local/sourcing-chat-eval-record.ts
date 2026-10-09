@@ -30,6 +30,7 @@ import {
   anonymizeProviderProfile,
   recordedToolRoundsFromWire,
   toolsUsedByRounds,
+  webSearchCallStatuses,
   type CapturedToolRound,
 } from "./sourcing-chat-eval-capture.js";
 import {
@@ -80,8 +81,15 @@ import {
  * A comparison run adds `--model <id> --effort <level> --out <path>`: the same
  * turns on another model or effort, written only to a gitignored scratch path
  * and never to the fixture. Both modes hold a Crust credit ledger and a USD
- * tally and stop before a turn that could pass the cap; a recording writes the
- * fixture only when every live case completed.
+ * tally. A paid tool call the ledger cannot cover is refused and its turn goes
+ * on without it; the run stops before a turn that could pass the USD cap; a
+ * recording writes the fixture only when every live case completed. A
+ * recording tries a turn once more when it failed on the provider's side or its
+ * answer was refused as invalid output; a stopped run cannot be resumed. A comparison run may add
+ * `--cases <id,id,...>` to run only the named live cases, in fixture order, so
+ * a few new cases can be tried on their own ledger before a full recording.
+ * That subset run, on the prompt row's own model and effort, keeps the captured
+ * answers in its scratch file; a run on another model or effort never does.
  */
 
 // ---------------------------------------------------------------------------
@@ -156,6 +164,8 @@ export type RecorderArguments =
       commit: string;
       /** Set for a comparison run: the fixture is never touched. */
       comparison: Readonly<{
+        /** The live case ids to run, or null for every live case. */
+        cases: readonly string[] | null;
         effort: ReasoningEffort | null;
         model: PricedOpenAiModel | null;
         outPath: string;
@@ -165,7 +175,7 @@ export type RecorderArguments =
   | Readonly<{ message: string; mode: "usage" }>;
 
 const usageText =
-  "Usage: pnpm local:ai:sourcing-chat:record [-- preview | --confirm-record-sourcing-chat <exact current commit sha> [--model <id> --effort <level> --out <path under .provena-local-sourcing-eval>]]";
+  "Usage: pnpm local:ai:sourcing-chat:record [-- preview | --confirm-record-sourcing-chat <exact current commit sha> [--model <id> --effort <level> --cases <id,id,...> --out <path under .provena-local-sourcing-eval>]]";
 
 export function parseRecorderArguments(
   argv: readonly string[],
@@ -190,13 +200,17 @@ export function parseRecorderArguments(
   let model: PricedOpenAiModel | null = null;
   let effort: ReasoningEffort | null = null;
   let outPath: string | null = null;
+  let cases: readonly string[] | null = null;
   const rest = arguments_.slice(2);
   const seen = new Set<string>();
   for (let index = 0; index < rest.length; index += 2) {
     const flag = rest[index];
     const value = rest[index + 1];
     if (
-      (flag !== "--model" && flag !== "--effort" && flag !== "--out") ||
+      (flag !== "--model" &&
+        flag !== "--effort" &&
+        flag !== "--cases" &&
+        flag !== "--out") ||
       value === undefined ||
       value.startsWith("--") ||
       seen.has(flag)
@@ -212,6 +226,12 @@ export function parseRecorderArguments(
         };
       }
       model = value as PricedOpenAiModel;
+    } else if (flag === "--cases") {
+      const ids = value.split(",");
+      if (ids.some((id) => id === "") || new Set(ids).size !== ids.length) {
+        return { message: usageText, mode: "usage" };
+      }
+      cases = ids;
     } else if (flag === "--effort") {
       if (!efforts.includes(value as ReasoningEffort)) {
         return { message: usageText, mode: "usage" };
@@ -230,15 +250,19 @@ export function parseRecorderArguments(
     }
   }
   if (outPath === null) {
-    return (model ?? effort) === null
+    return (model ?? effort ?? cases) === null
       ? { commit, comparison: null, mode: "record" }
       : {
           message:
-            "Refusing --model/--effort without --out: a run on another model or effort must never overwrite the fixture.",
+            "Refusing --model/--effort/--cases without --out: a run on another model or effort, or on a subset of cases, must never overwrite the fixture.",
           mode: "usage",
         };
   }
-  return { commit, comparison: { effort, model, outPath }, mode: "record" };
+  return {
+    commit,
+    comparison: { cases, effort, model, outPath },
+    mode: "record",
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -428,6 +452,7 @@ async function recordOneCase(
     execution.completion,
     execution.errorCategory,
   );
+  const searchStatuses = webSearchCallStatuses(exchanges);
   const toolsUsed = [
     ...new Set([
       ...toolsUsedByRounds(rounds),
@@ -446,6 +471,21 @@ async function recordOneCase(
       crustCreditsMilli: execution.crustCreditsUsedMilli,
       durationMs,
       errorCategory: execution.errorCategory,
+      errorCode: execution.errorCode,
+      ...(execution.errorCategory === null
+        ? {}
+        : {
+            failureIssues: execution.failureIssues,
+            failureReason: execution.failureReason,
+            ungroundedCompanyIdCount: execution.ungroundedCompanyIdCount,
+            webSearchCallStatuses: searchStatuses,
+          }),
+      // After PRO-322 a turn goes on past a search the provider did not
+      // finish, so a completed turn keeps the statuses only when one did not.
+      ...(execution.errorCategory === null &&
+      searchStatuses.some((status) => !status.endsWith(":completed"))
+        ? { webSearchCallStatuses: searchStatuses }
+        : {}),
       expect: testCase.expect,
       observedKind,
       toolsUsed,
@@ -495,6 +535,10 @@ export interface EvalRunReport {
   readonly promptVersion: number;
   readonly reasoningEffort: ReasoningEffort;
   readonly recordedAt: string;
+  /** First attempts a recording discarded after a provider-side failure or a
+   * refused answer and tried once more; their spend is in the ledger and the
+   * USD tally, not in `results`. */
+  readonly retried: readonly EvalRunCaseResult[];
   readonly results: readonly EvalRunCaseResult[];
   readonly status: "aborted" | "completed";
   readonly summary: EvalRunSummary;
@@ -569,6 +613,50 @@ export function recordedFixtureFrom(
   };
 }
 
+/** Failures a recording tries once more on the same ledger and cache. The
+ * first three are provider-side, and the production worker retries them under
+ * a fresh claim. `invalid_output` is terminal in production; a recording
+ * retries it because one refused answer would otherwise cost the whole run,
+ * and it keeps the refused attempt with its closed failure detail in
+ * `retried`, so the retry is reported and never hidden. A provider refusal,
+ * exhausted credits and missing configuration are never retried. */
+const retriedErrorCategories: ReadonlySet<string> = new Set([
+  "invalid_output",
+  "provider_failure",
+  "rate_limit",
+  "timeout",
+]);
+
+/** One content-free line for a failed turn: the closed reason, the schema
+ * paths and codes of its issues, a count of ungrounded company ids and the
+ * status of each hosted search call. */
+function logFailureDetail(
+  log: (line: string) => void,
+  result: EvalRunCaseResult,
+): void {
+  if (result.errorCategory === null) return;
+  const issues = (result.failureIssues ?? [])
+    .map((issue) => `${issue.path}:${issue.code}`)
+    .join(",");
+  log(
+    `Failure detail: reason=${result.failureReason ?? "none"} issues=${issues === "" ? "none" : issues} ungroundedCompanyIds=${result.ungroundedCompanyIdCount ?? 0} webSearchCalls=${(result.webSearchCallStatuses ?? []).join(",") || "none"}`,
+  );
+}
+
+/** One content-free line for a completed turn that carried a hosted search the
+ * provider did not finish (PRO-322): the turn went on, and this is the only
+ * place the run shows it. */
+function logUnfinishedSearch(
+  log: (line: string) => void,
+  result: EvalRunCaseResult,
+): void {
+  if (result.errorCategory !== null) return;
+  if (result.webSearchCallStatuses === undefined) return;
+  log(
+    `Hosted search not completed in ${result.caseId}; the turn went on: webSearchCalls=${result.webSearchCallStatuses.join(",")}`,
+  );
+}
+
 export async function recordLive(
   args: Extract<RecorderArguments, { mode: "record" }>,
   dependencies: RecorderDependencies,
@@ -621,9 +709,26 @@ export async function recordLive(
     dependencies.providers.companyFactsClock,
   );
 
-  const liveCases = fixture.cases.filter((entry) => entry.source === "live");
+  const allLiveCases = fixture.cases.filter((entry) => entry.source === "live");
+  const requestedCases = args.comparison?.cases ?? null;
+  const unknownCases =
+    requestedCases?.filter(
+      (id) => !allLiveCases.some((entry) => entry.id === id),
+    ) ?? [];
+  if (unknownCases.length > 0) {
+    return {
+      message: `Refusing to run: ${unknownCases.join(", ")} ${unknownCases.length === 1 ? "is" : "are"} not a live case of the fixture. Nothing was called.`,
+      outcome: "aborted",
+      scratchPath: null,
+    };
+  }
+  const liveCases =
+    requestedCases === null
+      ? allLiveCases
+      : allLiveCases.filter((entry) => requestedCases.includes(entry.id));
   const recorded = new Map<string, RecordedCase>();
   const results: EvalRunCaseResult[] = [];
+  const retried: EvalRunCaseResult[] = [];
 
   const reportOf = (status: EvalRunReport["status"]): EvalRunReport => {
     const scores = results.map((result) => ({
@@ -638,6 +743,7 @@ export async function recordLive(
       promptVersion: prompt.version,
       reasoningEffort: effort,
       recordedAt,
+      retried,
       results,
       status,
       summary: summarizeEvalRun(model, results),
@@ -645,6 +751,14 @@ export async function recordLive(
       usdCap,
     };
   };
+  // A named-case run on the prompt row's own model is a rehearsal of the
+  // recording, so it keeps what the model answered; a run on another model or
+  // effort is measurement only.
+  const keepsCaptured =
+    args.comparison === null ||
+    (args.comparison.cases !== null &&
+      args.comparison.model === null &&
+      args.comparison.effort === null);
   const writeScratch = (status: EvalRunReport["status"]): void => {
     dependencies.writeScratch(
       scratchPath,
@@ -653,8 +767,9 @@ export async function recordLive(
           ...reportOf(status),
           // A recording keeps the captured outputs beside the metadata so a
           // run that stops part-way does not lose what it already paid for. A
-          // comparison never does: it is measurement, not content.
-          ...(args.comparison === null
+          // comparison on another model or effort never does: it is
+          // measurement, not content.
+          ...(keepsCaptured
             ? {
                 captured: [...recorded.values()].map((entry) => ({
                   caseId: entry.caseId,
@@ -680,7 +795,7 @@ export async function recordLive(
       };
     }
     dependencies.log(`Recording ${testCase.id}...`);
-    const entry = await recordOneCase(testCase, {
+    const caseOptions = {
       apiKeys: { crust: keys.crustApiKey, openAi: keys.openAiApiKey },
       effort,
       ledger,
@@ -688,10 +803,34 @@ export async function recordLive(
       prompt,
       providers: dependencies.providers,
       store,
-    });
+    };
+    let entry = await recordOneCase(testCase, caseOptions);
     budget.recordTurn(
       evalTurnUsd(model, entry.result.usage, entry.result.usage.webSearches),
     );
+    logFailureDetail(dependencies.log, entry.result);
+    logUnfinishedSearch(dependencies.log, entry.result);
+    // A provider-side failure says nothing about the answer, and one refused
+    // answer is not yet a finding. A recording tries the turn once more on the
+    // same ledger and cache; a comparison or named-case run never does, because
+    // a failed turn is the finding it measures.
+    if (
+      args.comparison === null &&
+      entry.errorCategory !== null &&
+      retriedErrorCategories.has(entry.errorCategory) &&
+      budget.canStartAnotherTurn()
+    ) {
+      retried.push(entry.result);
+      dependencies.log(
+        `Retrying ${testCase.id} once after ${entry.errorCategory}.`,
+      );
+      entry = await recordOneCase(testCase, caseOptions);
+      budget.recordTurn(
+        evalTurnUsd(model, entry.result.usage, entry.result.usage.webSearches),
+      );
+      logFailureDetail(dependencies.log, entry.result);
+      logUnfinishedSearch(dependencies.log, entry.result);
+    }
     results.push(entry.result);
     recorded.set(testCase.id, entry);
     writeScratch("aborted");
@@ -761,12 +900,14 @@ export function previewLines(fixture: Fixture): readonly string[] {
       .map(([model]) => `${model} ${evalUsdCapFor(model) ?? "?"} USD`)
       .join(
         ", ",
-      )}. A run stops before a turn that could pass either, and a recording writes the fixture only when every case completed.`,
+      )}. A paid tool call the Crust ledger cannot cover is refused and its turn goes on without it; a run stops before a turn that could pass the USD cap, and a recording writes the fixture only when every case completed.`,
     "",
     "To record for real, with an owner's go-ahead:",
     "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <exact current commit sha>",
     "To compare another model or effort (results go under .provena-local-sourcing-eval/ and never touch the fixture):",
     "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <sha> --model gpt-6-luna --effort medium --out .provena-local-sourcing-eval/luna-medium.json",
+    "To run named live cases only, on the active prompt (a scratch file with the captured answers, never the fixture):",
+    "  pnpm local:ai:sourcing-chat:record -- --confirm-record-sourcing-chat <sha> --cases <id,id,...> --out .provena-local-sourcing-eval/subset.json",
     "  pnpm local:ai:sourcing-chat:compare -- .provena-local-sourcing-eval/*.json",
   ];
 }
@@ -919,6 +1060,16 @@ export async function main(
         outputTokens: entry.usage.outputTokens,
       })),
     );
+    if (report.retried.length > 0) {
+      dependencies.log(
+        `Retried once: ${report.retried
+          .map(
+            (entry) =>
+              `${entry.caseId} (${entry.failureReason ?? entry.errorCode ?? "failed"})`,
+          )
+          .join(", ")}.`,
+      );
+    }
     if (outcome.fixtureWritten) {
       dependencies.log(
         "Next: review the fixture diff for personal data, then run the fixture's tests: pnpm --filter @provena/integrations test",

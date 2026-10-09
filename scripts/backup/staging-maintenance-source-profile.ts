@@ -1,4 +1,4 @@
-/** Explicit source contracts for the two reviewed staging maintenance paths. */
+/** Explicit source contracts for the reviewed maintenance paths. */
 export const stagingMaintenanceSources = {
   sending: {
     head: "20260924060000",
@@ -6,11 +6,23 @@ export const stagingMaintenanceSources = {
     webMinimum: "20260924060000",
     workerMinimum: "20260923140000",
   },
+  sourcing: {
+    head: "20261007000000",
+    floor: "20261007000000",
+    webMinimum: "20261007000000",
+    workerMinimum: "20261007000000",
+  },
+  review: {
+    head: "20261008010000",
+    floor: "20261008010000",
+    webMinimum: "20261008010000",
+    workerMinimum: "20261008010000",
+  },
   slack: {
-    head: "20261001030000",
-    floor: "20261001020000",
-    webMinimum: "20261001020000",
-    workerMinimum: "20261001020000",
+    head: "20261004050000",
+    floor: "20261004050000",
+    webMinimum: "20261004050000",
+    workerMinimum: "20261004050000",
   },
 } as const;
 
@@ -20,7 +32,13 @@ export type StagingMaintenanceSourceProfile =
 export function stagingMaintenanceSourceProfile(
   value: unknown,
 ): StagingMaintenanceSourceProfile {
-  if (value === "sending" || value === "slack") return value;
+  if (
+    value === "sending" ||
+    value === "slack" ||
+    value === "sourcing" ||
+    value === "review"
+  )
+    return value;
   throw new Error("staging_maintenance_source_profile_invalid");
 }
 
@@ -28,9 +46,28 @@ export function stagingMaintenanceSourceFromLedger(
   head: string,
   floor: string,
 ): StagingMaintenanceSourceProfile {
-  for (const profile of ["sending", "slack"] as const) {
+  for (const profile of ["sending", "slack", "sourcing", "review"] as const) {
     const source = stagingMaintenanceSources[profile];
     if (head === source.head && floor === source.floor) return profile;
   }
   throw new Error("staging_maintenance_source_ledger_invalid");
+}
+
+/** Production is admitted only for the reviewed, project-pinned maintenance sources. */
+export function maintenanceEnvironmentMatches(
+  environment: string | undefined,
+  ref: string | undefined,
+  profile: StagingMaintenanceSourceProfile,
+  projectRef: string | undefined,
+): boolean {
+  return (
+    (environment === "staging" &&
+      ref === "refs/heads/main" &&
+      ((profile !== "sourcing" && profile !== "review") ||
+        projectRef === "awlmdhtbmdygijyshhyp")) ||
+    (environment === "production" &&
+      ref === "refs/heads/production-release" &&
+      (profile === "sourcing" || profile === "review") &&
+      projectRef === "rnhlaavrhzcjalzhsomi")
+  );
 }

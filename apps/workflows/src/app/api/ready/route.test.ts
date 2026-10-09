@@ -291,6 +291,29 @@ function databaseHandle(
       outcome: "actor_forbidden",
       strategyId: null,
     }),
+    createSourcingChatThread: vi.fn().mockResolvedValue({
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+      threadNumber: null,
+    }),
+    renameSourcingChatThread: vi.fn().mockResolvedValue({
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+      title: null,
+    }),
+    archiveSourcingChatThread: vi.fn().mockResolvedValue({
+      archivedAt: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+    }),
+    restoreSourcingChatThread: vi.fn().mockResolvedValue({
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+    }),
     loadCampaignSendingState: vi.fn().mockResolvedValue({
       kind: "unavailable",
     }),
@@ -449,12 +472,10 @@ function databaseHandle(
     resumeEnrollment: vi.fn(),
     reassignEnrollment: vi.fn(),
     resumeMailboxSends: vi.fn(),
-    loadCandidateReviewQueue: vi.fn(),
-    loadCandidateReviewDetail: vi.fn(),
+    loadSourcingRunReviewFacets: vi.fn(),
     loadUnfinishedCandidateReviewRuns: vi.fn(),
     approveReviewedCandidate: vi.fn(),
     rejectReviewedCandidate: vi.fn(),
-    skipReviewedCandidate: vi.fn(),
     loadMailboxSendingBlock: vi.fn(),
     listMailboxHealthEvaluationCandidates: vi.fn().mockResolvedValue([]),
     evaluateMailboxHealth: vi.fn().mockResolvedValue({

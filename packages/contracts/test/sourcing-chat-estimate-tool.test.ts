@@ -77,6 +77,25 @@ describe("estimate_checklist tool contract (S4, PRO-304)", () => {
       "uniqueItems",
     );
   });
+
+  it("carries the PRO-308 predicate kinds and definition fields through the shared $defs", () => {
+    const defs = estimateChecklistToolJsonSchema.$defs;
+    expect(defs.checklistRulePredicate.properties.kind.enum).toEqual(
+      expect.arrayContaining([
+        "estimated_age",
+        "years_since_graduation",
+        "inferred_gender",
+      ]),
+    );
+    expect(defs.checklistDefinition.properties.predicate.required).toEqual(
+      expect.arrayContaining([
+        "fundingStages",
+        "minHeadcount",
+        "maxHeadcount",
+        "raisedWithinMonths",
+      ]),
+    );
+  });
 });
 
 function estimate(overrides: Partial<Record<string, unknown>> = {}) {

@@ -24,7 +24,6 @@
     "./slack/compose": "./src/slack/compose/index.ts",
     "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts",
     "./sourcing-chat/openai": "./src/sourcing-chat/openai-sourcing-chat.ts",
-    "./sourcing-chat/canned": "./src/sourcing-chat/canned.ts",
     "./sourcing-judgement/openai": "./src/sourcing-judgement/openai-sourcing-profile-judge.ts",
     "./triage/openai-message-drafter": "./src/triage/openai-message-drafter.ts",
     "./triage/openai-reply-classifier": "./src/triage/openai-reply-classifier.ts",

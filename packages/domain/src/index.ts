@@ -1,23 +1,4 @@
 export {
-  canonicalLiveLocalOutreachPermitClaimsBytes,
-  canonicalLiveLocalSendingPlanBytes,
-  canonicalLiveLocalTestRecipientAddress,
-  liveLocalOutreachAbsoluteBounds,
-  liveLocalOutreachCapabilities,
-  liveLocalOutreachPermitAudience,
-  liveLocalOutreachPermitMaximumTtlMs,
-  liveLocalOutreachPermitPhases,
-  liveLocalOutreachPermitSchemaVersion,
-  parseLiveLocalOutreachPermitClaimsV1,
-  parseLiveLocalSendingPlanV1,
-  type LiveLocalOutreachCapability,
-  type LiveLocalOutreachPermitBounds,
-  type LiveLocalOutreachPermitClaimsV1,
-  type LiveLocalOutreachPermitPhase,
-  type LiveLocalOutreachPermitSubject,
-  type LiveLocalSendingPlanV1,
-} from "./live-local-outreach-permit.ts";
-export {
   compareCompanyBrainEdit,
   normalizeCompanyBrainEditSnapshot,
   type CompanyBrainEditComparison,
@@ -47,6 +28,7 @@ export {
 } from "./company-brain.ts";
 export { normalizePublicSourceUrl } from "./public-source-url.ts";
 export {
+  calendarDayMonthsBefore,
   partialDateDayBounds,
   partialDateMonthSpan,
   wholeMonthsBetweenDays,

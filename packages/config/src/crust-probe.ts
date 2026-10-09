@@ -1,6 +1,5 @@
 import "server-only";
 import { parseCrustProbeEnv } from "./internal/crust-probe-env.ts";
-export { loadA5ScoringEnvironmentSelection } from "./a5-scoring-probe.ts";
 
 function readEnvironment() {
   return { CRUSTDATA_API_KEY: process.env.CRUSTDATA_API_KEY };

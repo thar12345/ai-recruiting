@@ -21,9 +21,10 @@ case "${1:-}" in
   production)
     run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop' 'Auth and keyboard access'
     run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'persists pasted and uploaded transcript versions through the private intake boundary' 'Persisted Role'
-    run_selected playwright.config.ts e2e/candidate-review.spec.ts 'opens a completed run as pinned saved profiles across the whole run' 'Candidate review'
+    run_selected playwright.config.ts e2e/sourcing-unfinished-reviews.spec.ts 'lists an unfinished run as undecided and opens it on Decision = Undecided' 'Candidate review'
     run_selected playwright.config.ts e2e/company-suppression.spec.ts 'adds a person from the modal and keeps the list searchable' 'Suppression'
     run_selected playwright.config.ts e2e/sourcing-approval.spec.ts 'approves the current version and survives reload, and Run becomes available' 'Sourcing approval'
+    run_selected playwright.config.ts e2e/sourcing-threads.spec.ts 'opens a second chat, keeps the two apart, then closes and restores it' 'Sourcing chats'
     run_selected playwright.config.ts e2e/outreach-publish.spec.ts 'publishes the chosen candidate, shows the stored batch and survives a reload' 'Publish eligibility'
     ;;
   gates)

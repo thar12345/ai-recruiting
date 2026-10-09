@@ -71,6 +71,7 @@ describe("Role sourcing activation repository", () => {
         actorMemberId: ids.member,
       },
       ids.role,
+      null,
     );
     expect(result).toMatchObject({
       outcome: "loaded",
@@ -85,6 +86,7 @@ describe("Role sourcing activation repository", () => {
       ids.member,
       ids.user,
       ids.role,
+      null,
     ]);
   });
 
@@ -136,9 +138,40 @@ describe("Role sourcing activation repository", () => {
             actorMemberId: ids.member,
           },
           ids.role,
+          null,
         ),
       ).rejects.toThrow("database unavailable");
     }
+  });
+
+  it("reads the named thread and refuses one that is not a UUID or not the Role's", async () => {
+    const named = repository([loaded]);
+    await named.port.loadRoleSourcingActivation(
+      { actorAuthUserId: ids.user, actorMemberId: ids.member },
+      ids.role,
+      ids.strategy,
+    );
+    const [, ...values] = named.execute.mock.calls[0]!;
+    expect(values[values.length - 1]).toBe(ids.strategy);
+
+    const malformed = repository([]);
+    expect(
+      await malformed.port.loadRoleSourcingActivation(
+        { actorAuthUserId: ids.user, actorMemberId: ids.member },
+        ids.role,
+        "nope",
+      ),
+    ).toEqual({ outcome: "thread_not_found" });
+    expect(malformed.execute).not.toHaveBeenCalled();
+
+    const foreign = repository([{ ...loaded, outcome: "thread_not_found" }]);
+    expect(
+      await foreign.port.loadRoleSourcingActivation(
+        { actorAuthUserId: ids.user, actorMemberId: ids.member },
+        ids.role,
+        ids.strategy,
+      ),
+    ).toEqual({ outcome: "thread_not_found" });
   });
 
   it("rejects false success and malformed refusal rows", async () => {

@@ -76,10 +76,14 @@ export function createInMemoryCompanyFactsStore(
   const blank = (providerCompanyId: number): CompanyFactsView =>
     Object.freeze({
       acquisitionStatus: null,
+      fundingRounds: Object.freeze([]),
       growthPctTwelveMonthToday: null,
+      headcountTotal: null,
       history: Object.freeze([]),
       historyStatus: "none" as const,
       ipoOn: null,
+      lastFundraiseOn: null,
+      lastRoundType: null,
       providerCompanyId,
       snapshotObservedAt: null,
       totalInvestmentUsd: null,
@@ -122,6 +126,16 @@ export function createInMemoryCompanyFactsStore(
         params.companyId,
         Object.freeze({
           ...existing,
+          fundingRounds:
+            params.write === null
+              ? existing.fundingRounds
+              : Object.freeze(
+                  [...params.write.rounds].sort(
+                    (left, right) =>
+                      left.announcedOn.localeCompare(right.announcedOn) ||
+                      left.roundType.localeCompare(right.roundType),
+                  ),
+                ),
           history: Object.freeze(params.write?.history ?? existing.history),
           historyStatus: params.status,
         }),
@@ -141,7 +155,10 @@ export function createInMemoryCompanyFactsStore(
             ...existing,
             acquisitionStatus: snapshot.acquisitionStatus,
             growthPctTwelveMonthToday: snapshot.growthPctTwelveMonthToday,
+            headcountTotal: snapshot.headcountTotal,
             ipoOn: snapshot.ipoOn,
+            lastFundraiseOn: snapshot.lastFundraiseOn,
+            lastRoundType: snapshot.lastRoundType,
             snapshotObservedAt: observedAt,
             totalInvestmentUsd: snapshot.totalInvestmentUsd,
             yearFounded: snapshot.yearFounded,

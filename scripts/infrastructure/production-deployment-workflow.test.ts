@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const workflow = readFileSync(
   fileURLToPath(
     new URL("../../.github/workflows/deploy-production.yml", import.meta.url),
+  ),
+  "utf8",
+);
+const memberBootstrapWorkflow = readFileSync(
+  fileURLToPath(
+    new URL(
+      "../../.github/workflows/bootstrap-production-member.yml",
+      import.meta.url,
+    ),
   ),
   "utf8",
 );
@@ -178,8 +190,8 @@ test("authenticates cloud Inngest registry probes", () => {
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
   assert.match(previous, /[.]function_count \| type == "number"/u);
-  assert.match(candidate, /[.]function_count == 52/u);
-  assert.match(canonical, /[.]function_count == 52/u);
+  assert.match(candidate, /[.]function_count == 59/u);
+  assert.match(canonical, /[.]function_count == 59/u);
   const recoveryStart = workflow.indexOf(
     "- name: Verify recovered production service",
   );
@@ -202,9 +214,13 @@ test("authenticates cloud Inngest registry probes", () => {
   );
 });
 
-test("keeps one protected manual production release boundary", () => {
-  assert.match(workflow, /workflow_dispatch:/u);
-  assert.match(workflow, /release_sha:/u);
+test("runs production only for a reviewed release-branch request", () => {
+  assert.match(workflow, /on:\s+push:\s+branches:\s+- production-release/u);
+  assert.doesNotMatch(workflow, /workflow_dispatch:/u);
+  assert.doesNotMatch(
+    workflow.slice(0, workflow.indexOf("permissions:")),
+    /paths:/u,
+  );
   assert.match(workflow, /environment: production/u);
   assert.match(workflow, /deployments: read/u);
   assert.match(workflow, /group: release-production/u);
@@ -322,10 +338,30 @@ test("checks the workflow-only readiness gates across a compatible cutover", () 
     ],
     ["Check canonical production web readiness", "Record deployment evidence"],
   ] as const) {
-    assert.doesNotMatch(
-      step(name, nextName),
-      /contactEnrichmentEnabled|sendingReleaseEnabled/u,
+    const source = step(name, nextName);
+    assert.match(
+      source,
+      /\(keys \| sort\) == \[\s+"minimumRuntimeSchemaRevision",\s+"runtimeMaximumSchemaRevision",\s+"runtimeMinimumSchemaRevision",\s+"schemaRevision",\s+"sendingReleaseEnabled",\s+"slackClientApprovalEnabled",\s+"status"/u,
     );
+    assert.match(
+      source,
+      /EXPECTED_SENDING_RELEASE_ENABLED: \$\{\{ vars[.]SENDING_RELEASE_ENABLED \}\}/u,
+    );
+    assert.match(
+      source,
+      /EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: \$\{\{ vars[.]SLACK_CLIENT_APPROVAL_ENABLED \}\}/u,
+    );
+    assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+    assert.match(source, /[.]slackClientApprovalEnabled \| type == "boolean"/u);
+    assert.match(
+      source,
+      /[.]sendingReleaseEnabled == \(\$expected_sending_release_enabled == "1"\)/u,
+    );
+    assert.match(
+      source,
+      /[.]slackClientApprovalEnabled == \(\$expected_slack_client_approval_enabled == "1"\)/u,
+    );
+    assert.doesNotMatch(source, /contactEnrichmentEnabled/u);
   }
 });
 
@@ -344,14 +380,129 @@ test("accepts the web sending gate across a compatible cutover", () => {
   }
 });
 
+test("request validation admits both bootstrap modes and refuses malformed requests", () => {
+  const authorization = step(
+    "Authorize staged production release",
+    "Check out repository",
+  );
+  const start = authorization.indexOf("jq --exit-status '");
+  const end = authorization.indexOf("release_ref_file=", start);
+  assert.ok(start >= 0 && end > start);
+  const validation = authorization.slice(start, end);
+  const root = mkdtempSync(path.join(tmpdir(), "provena-release-request-"));
+  const requestFile = path.join(root, "request.json");
+  const releaseSha = "a".repeat(40);
+  const execute = (request: unknown) => {
+    writeFileSync(requestFile, JSON.stringify(request));
+    return spawnSync(
+      "bash",
+      [
+        "-eu",
+        "-c",
+        'request_file="$REQUEST_FILE"\n' +
+          validation +
+          'printf "%s\\n" "${release_sha}" "${bootstrap_foundation}" "${sourcing_contract_bridge}"',
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+          REQUEST_FILE: requestFile,
+        },
+      },
+    );
+  };
+  try {
+    for (const bootstrapFoundation of [true, false]) {
+      const result = execute({ releaseSha, bootstrapFoundation });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        result.stdout,
+        `${releaseSha}\n${bootstrapFoundation}\nfalse\n`,
+      );
+    }
+    for (const candidateReviewContractBridge of [true, false]) {
+      const result = execute({
+        releaseSha,
+        bootstrapFoundation: false,
+        candidateReviewContractBridge,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        result.stdout,
+        `${releaseSha}\nfalse\n${candidateReviewContractBridge}\n`,
+      );
+    }
+    assert.equal(
+      execute({
+        releaseSha,
+        bootstrapFoundation: false,
+        sourcingContractBridge: false,
+      }).status,
+      0,
+    );
+    for (const request of [
+      { releaseSha, bootstrapFoundation: false, sourcingContractBridge: true },
+      {
+        releaseSha,
+        bootstrapFoundation: true,
+        candidateReviewContractBridge: true,
+      },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        candidateReviewContractBridge: "true",
+      },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        candidateReviewContractBridge: null,
+      },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        candidateReviewContractBridge: true,
+        sourcingContractBridge: false,
+      },
+      { releaseSha, bootstrapFoundation: "false" },
+      { releaseSha, bootstrapFoundation: null },
+      { releaseSha: "main", bootstrapFoundation: false },
+      { releaseSha, bootstrapFoundation: false, extra: true },
+    ]) {
+      const result = execute(request);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.stdout, "");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("releases only an immutable main commit that passed staging", () => {
   const authorization = step(
     "Authorize staged production release",
     "Check out repository",
   );
-  assert.match(authorization, /GITHUB_REF.*refs\/heads\/main/u);
-  assert.match(authorization, /\^\[0-9a-f\]\{42\}\$/u);
-  assert.match(authorization, /RELEASE_SHA.*GITHUB_SHA/u);
+  assert.match(authorization, /GITHUB_EVENT_NAME.*push/u);
+  assert.match(authorization, /GITHUB_REF.*refs\/heads\/production-release/u);
+  assert.match(
+    authorization,
+    /RELEASE_BRANCH_BEFORE: \$\{\{ github[.]event[.]before \}\}/u,
+  );
+  assert.match(authorization, /merge-base --is-ancestor/u);
+  assert.match(authorization, /git diff --name-only.*request_file/u);
+  assert.match(authorization, /releaseSha.*bootstrapFoundation/su);
+  assert.match(authorization, /\^\[0-9a-f\]\{40\}\$/u);
+  assert.match(authorization, /production-release-ref[.]json/u);
+  assert.match(authorization, /production-main-ref[.]json/u);
+  assert.match(
+    authorization,
+    /--arg sha "\$\{GITHUB_SHA\}" '[.]object[.]sha == \$sha'/u,
+  );
+  assert.match(
+    authorization,
+    /--arg sha "\$\{RELEASE_SHA\}" '[.]object[.]sha == \$sha'/u,
+  );
   assert.doesNotMatch(authorization, /\/compare\//u);
   assert.match(authorization, /STAGING_SUPABASE_PROJECT_REF/u);
   assert.match(
@@ -366,7 +517,14 @@ test("releases only an immutable main commit that passed staging", () => {
     "Check out repository",
     "Verify exact release checkout",
   );
-  assert.match(checkout, /ref: \$\{\{ inputs[.]release_sha \}\}/u);
+  assert.match(
+    checkout,
+    /ref: \$\{\{ steps[.]authorize[.]outputs[.]release_sha \}\}/u,
+  );
+  assert.match(
+    workflow,
+    /- name: Check out reviewed release request[\s\S]*fetch-depth: 0[\s\S]*ref: \$\{\{ github[.]sha \}\}/u,
+  );
   assert.ok(
     workflow.indexOf("- name: Authorize staged production release") <
       workflow.indexOf("- name: Check out repository"),
@@ -375,7 +533,7 @@ test("releases only an immutable main commit that passed staging", () => {
     workflow.indexOf("- name: Verify exact release checkout") <
       workflow.indexOf("- name: Install dependencies"),
   );
-  assert.doesNotMatch(workflow, /github[.]sha/u);
+  assert.doesNotMatch(workflow, /inputs[.](release_sha|bootstrap_foundation)/u);
 });
 
 test("withholds both Slack secrets unless client approval is enabled", () => {
@@ -388,6 +546,11 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
     [
       "Deploy production workflow candidate",
       "Check production workflow candidate",
+      true,
+    ],
+    [
+      "Deploy production web candidate",
+      "Check production web candidate liveness",
       true,
     ],
   ] as const) {
@@ -413,7 +576,7 @@ test("withholds both Slack secrets unless client approval is enabled", () => {
     "Deploy production web candidate",
     "Check production web candidate liveness",
   );
-  assert.doesNotMatch(webDeployment, /SLACK_/u);
+  assert.doesNotMatch(webDeployment, /SLACK_CORE_MEMBER_USER_IDS/u);
 });
 
 test("passes the three core Slack members only to gated workflows", () => {
@@ -457,6 +620,7 @@ test("migrates once before cutting over workflows and then web", () => {
     "Build production workflow candidate",
     "Preflight serving web deployment compatibility",
     "Preflight serving workflow deployment compatibility",
+    "Test database contracts in disposable local Supabase",
     "Provision hosted database",
     "Recheck serving web deployment after migration",
     "Recheck serving workflow deployment after migration",
@@ -483,8 +647,25 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.equal(
     workflow.match(/pnpm db:hosted:provision -- production/gu)?.length,
-    1,
+    3,
   );
+});
+
+test("runs production database contracts only on a disposable local database", () => {
+  const setup = step(
+    "Set up Docker for disposable database tests",
+    "Preflight production release configuration",
+  );
+  const databaseTests = step(
+    "Test database contracts in disposable local Supabase",
+    "Provision hosted database",
+  );
+  assert.match(
+    setup,
+    /docker\/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1/u,
+  );
+  assert.match(databaseTests, /pnpm local:setup\s+pnpm db:test/u);
+  assert.doesNotMatch(databaseTests, /DIRECT_URL|--db-url/u);
 });
 
 test("verifies staged production candidates before either canonical cutover", () => {
@@ -576,6 +757,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",
+    "VERCEL_GIT_COMMIT_REF",
     "WORKER_DATABASE_URL",
     "WORKFLOWS_ORIGIN",
   ]);
@@ -673,10 +855,15 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENDING_RELEASE_ENABLED",
     "SENTRY_DSN",
+    "SLACK_BOT_TOKEN",
+    "SLACK_CLIENT_APPROVAL_ENABLED",
+    "SLACK_SIGNING_SECRET",
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_INBOX_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",
+    "VERCEL_GIT_COMMIT_REF",
     "WORKFLOWS_INTERNAL_BASE_URL",
     "WORKFLOWS_ORIGIN",
   ]);
@@ -691,6 +878,8 @@ test("builds and deploys the complete generic web runtime projection", () => {
   );
   assert.doesNotMatch(deployment, /SENTRY_WORKFLOWS_(?:DSN|OTLP)/u);
   for (const gate of [
+    "SENDING_RELEASE_ENABLED",
+    "SLACK_CLIENT_APPROVAL_ENABLED",
     "TRIAGE_INBOX_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",
     "TRIAGE_REPLY_SEND_ENABLED",
@@ -740,18 +929,40 @@ test("builds workflow source maps without exposing release credentials", () => {
 });
 
 test("syncs the exact neutral registry and runs its hosted canary", () => {
+  const candidate = step(
+    "Check production workflow candidate",
+    "Record production workflow candidate identity",
+  );
+  assert.match(candidate, /[.]env == null and/u);
+  for (const [name, nextName] of [
+    [
+      "Deploy production workflow candidate",
+      "Check production workflow candidate",
+    ],
+    [
+      "Deploy production web candidate",
+      "Check production web candidate liveness",
+    ],
+  ] as const) {
+    assert.match(step(name, nextName), /--env="VERCEL_GIT_COMMIT_REF="/u);
+  }
   const sync = step(
     "Sync and verify production workflow registry",
     "Run hosted infrastructure canary",
   );
   assert.match(sync, /INNGEST_API_KEY: \$\{\{ secrets[.]INNGEST_API_KEY \}\}/u);
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u);
-  assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
+  assert.doesNotMatch(workflow, /--header "X-Inngest-Env:/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 52/u);
+  assert.match(sync, /if sync_status="\$\(curl --silent --show-error/u);
+  assert.match(sync, /--fail-with-body/u);
+  assert.match(sync, /sync_status.*!= "200"/u);
+  assert.match(sync, /Production Inngest app sync returned HTTP/u);
+  assert.match(sync, /[.]errors\[\] \|/u);
+  assert.match(sync, /\.data[.]functionCount == 59/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=52/u);
-  assert.match(sync, /\([.]data \| length\) == 52/u);
+  assert.match(sync, /functions\?limit=59/u);
+  assert.match(sync, /\([.]data \| length\) == 59/u);
   assert.match(sync, /"execute-provider-command-v1-failure"/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
@@ -764,7 +975,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"post-submission-card-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1",\s*"sync-slack-threads-v1",\s*"update-submission-card-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"accept-reply-v1",\s*"accept-reply-v1-failure",\s*"check-slack-channels-v1",\s*"classify-reply-v1",\s*"classify-reply-v1-failure",\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"evaluate-sourcing-run-v1",\s*"evaluate-sourcing-run-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"execute-sourcing-scan-v1",\s*"execute-sourcing-scan-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-message-draft-v1",\s*"generate-message-draft-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"invite-slack-channel-member-v1",\s*"invite-slack-channel-member-v1-failure",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"post-submission-card-v1",\s*"process-slack-inbox-v1",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"provision-slack-channel-v1",\s*"provision-slack-channel-v1-failure",\s*"raise-pending-client-chases-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-scoped-sending-stops-v1",\s*"redact-filtered-profile-snapshots-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"rescore-sourcing-run-v1",\s*"rescore-sourcing-run-v1-failure",\s*"respond-sourcing-chat-v1",\s*"respond-sourcing-chat-v1-failure",\s*"send-triage-reply-v1",\s*"send-triage-reply-v1-failure",\s*"stop-enrollment-v1",\s*"sync-slack-threads-v1",\s*"update-submission-card-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
@@ -884,7 +1095,15 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u,
   );
   assert.match(inngestPreflight, /v2\/apps\/provena-workflows/u);
-  assert.match(inngestPreflight, /200\|404/u);
+  assert.match(inngestPreflight, /test "\$\{http_status\}" = "200"/u);
+  assert.match(inngestPreflight, /[.]data[.]id == "provena-workflows"/u);
+  assert.match(inngestPreflight, /functions\?limit=59/u);
+  assert.match(inngestPreflight, /functions_status.*!= "200"/u);
+  assert.match(inngestPreflight, /[.]errors\[\]\?/u);
+  assert.ok(
+    workflow.indexOf("- name: Preflight production Inngest API") <
+      workflow.indexOf("- name: Deploy production workflow candidate"),
+  );
 
   const recoveryStart = workflow.indexOf(
     "- name: Restore canonical deployments after failure",
@@ -1018,7 +1237,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
   );
   assert.match(
     verification,
-    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=52[\s\S]*recovered_workflow_registry_manifest='\[\["accept-reply-v1",1\],\["accept-reply-v1-failure",1\],\["check-slack-channels-v1",2\],\["classify-reply-v1",1\],\["classify-reply-v1-failure",1\],\["dispatch-a2-outbox-v1",2\]/u,
+    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=59[\s\S]*recovered_workflow_registry_manifest='\[\["accept-reply-v1",1\],\["accept-reply-v1-failure",1\],\["check-slack-channels-v1",2\],\["classify-reply-v1",1\],\["classify-reply-v1-failure",1\],\["dispatch-a2-outbox-v1",2\]/u,
   );
   const retainedManifestMatch = verification.match(
     /recovered_workflow_registry_manifest='([^']+)'/u,
@@ -1028,7 +1247,21 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     string,
     number,
   ][];
-  assert.equal(retainedManifest.length, 52);
+  assert.equal(retainedManifest.length, 59);
+  for (const id of [
+    "evaluate-sourcing-run-v1",
+    "evaluate-sourcing-run-v1-failure",
+    "execute-sourcing-scan-v1",
+    "execute-sourcing-scan-v1-failure",
+    "redact-filtered-profile-snapshots-v1",
+    "rescore-sourcing-run-v1",
+    "rescore-sourcing-run-v1-failure",
+  ]) {
+    assert.deepEqual(
+      retainedManifest.find(([name]) => name === id),
+      [id, 1],
+    );
+  }
   assert.deepEqual(
     retainedManifest.find(([id]) => id === "raise-pending-client-chases-v1"),
     ["raise-pending-client-chases-v1", 1],
@@ -1081,7 +1314,9 @@ test("allows only the two recorded liveness bootstraps", () => {
   assert.match(workflow, /VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID/u);
   assert.match(workflow, /VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID/u);
   assert.equal(
-    workflow.match(/test "\$\{BOOTSTRAP_FOUNDATION\}" = "true"/gu)?.length,
+    workflow.match(
+      /\[\[ "\$\{BOOTSTRAP_FOUNDATION\}" == "true" \|\| "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]/gu,
+    )?.length,
     2,
   );
   assert.match(
@@ -1110,4 +1345,281 @@ test("forwards scoped Sending policy only to workflow runtime and release prefli
     "Check production web candidate",
   );
   assert.doesNotMatch(web, /SENDING_AUTHORITY_POLICY|SENDING_SCOPED_GRANT_ID/u);
+});
+
+test("Member bootstrap uses the branch allowed by the production environment", () => {
+  assert.match(memberBootstrapWorkflow, /environment: production/u);
+  assert.match(
+    memberBootstrapWorkflow,
+    /GITHUB_REF.*refs\/heads\/production-release/u,
+  );
+  assert.doesNotMatch(
+    memberBootstrapWorkflow,
+    /GITHUB_REF.*refs\/heads\/main/u,
+  );
+});
+
+test("web deploy forwards reviewed gates and the gated Slack credentials", () => {
+  const deployment = step(
+    "Deploy production web candidate",
+    "Check production web candidate liveness",
+  );
+  const marker = "        run: |\n";
+  const start = deployment.indexOf(marker);
+  assert.ok(start >= 0);
+  const script = deployment.slice(start + marker.length);
+  const root = mkdtempSync(path.join(tmpdir(), "provena-web-deploy-"));
+  const argsFile = path.join(root, "arguments.txt");
+  writeFileSync(
+    path.join(root, "pnpm"),
+    '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGUMENT_FILE"\nprintf "%s\\n" "https://synthetic.vercel.app"\n',
+    { mode: 0o755 },
+  );
+  try {
+    for (const gate of ["", "1", "true"]) {
+      const environment = Object.fromEntries(
+        [...script.matchAll(/\$\{([A-Z_]+)(?:%\/)?\}/gu)].map((match) => [
+          match[1]!,
+          "synthetic",
+        ]),
+      );
+      const result = spawnSync("bash", ["-eu", "-c", script], {
+        encoding: "utf8",
+        env: {
+          ...environment,
+          PATH: `${root}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+          ARGUMENT_FILE: argsFile,
+          GITHUB_OUTPUT: path.join(root, "output.txt"),
+          SENDING_RELEASE_ENABLED: gate,
+          SLACK_CLIENT_APPROVAL_ENABLED: gate,
+          SLACK_BOT_TOKEN: gate === "1" ? "synthetic-bot" : "",
+          SLACK_SIGNING_SECRET: gate === "1" ? "synthetic-signing" : "",
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const runtime = new Map(
+        readFileSync(argsFile, "utf8")
+          .trimEnd()
+          .split("\n")
+          .filter((arg) => arg.startsWith("--env="))
+          .map((arg) => {
+            const assignment = arg.slice("--env=".length);
+            const split = assignment.indexOf("=");
+            return [assignment.slice(0, split), assignment.slice(split + 1)];
+          }),
+      );
+      assert.equal(runtime.get("SENDING_RELEASE_ENABLED"), gate);
+      assert.equal(runtime.get("SLACK_CLIENT_APPROVAL_ENABLED"), gate);
+      assert.equal(
+        runtime.get("SLACK_BOT_TOKEN"),
+        gate === "1" ? "synthetic-bot" : "",
+      );
+      assert.equal(
+        runtime.get("SLACK_SIGNING_SECRET"),
+        gate === "1" ? "synthetic-signing" : "",
+      );
+      assert.equal(runtime.has("SLACK_CORE_MEMBER_USER_IDS"), false);
+      assert.equal(runtime.has("OPENAI_API_KEY"), false);
+      assert.equal(runtime.has("INSTANTLY_API_KEY"), false);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rollback admits supported web readiness formats and refuses invalid evidence", () => {
+  const recovery = workflow.slice(
+    workflow.indexOf("- name: Verify recovered production service"),
+  );
+  const start = recovery.indexOf('case "${PREVIOUS_WEB_FORMAT}" in');
+  const end = recovery.indexOf("esac", start);
+  assert.ok(start >= 0 && end > start);
+  const script =
+    'web_readiness_file="$READINESS_FILE"\nweb_readiness_status="$HTTP_STATUS"\n' +
+    recovery.slice(start, end + "esac".length);
+  const root = mkdtempSync(path.join(tmpdir(), "provena-web-recovery-"));
+  const readinessFile = path.join(root, "readiness.json");
+  const revision = "20261007000000";
+  const window = {
+    minimumRuntimeSchemaRevision: revision,
+    runtimeMaximumSchemaRevision: revision,
+    runtimeMinimumSchemaRevision: revision,
+    schemaRevision: revision,
+    status: "ready",
+  };
+  const execute = (format: string, response: unknown, httpStatus = "200") => {
+    writeFileSync(readinessFile, JSON.stringify(response));
+    return spawnSync("bash", ["-eu", "-c", script], {
+      encoding: "utf8",
+      env: {
+        PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+        READINESS_FILE: readinessFile,
+        HTTP_STATUS: httpStatus,
+        PREVIOUS_WEB_FORMAT: format,
+        PREVIOUS_WEB_RUNTIME_MAXIMUM: revision,
+        PREVIOUS_WEB_RUNTIME_MINIMUM: revision,
+        TARGET_SCHEMA_HEAD: revision,
+        TARGET_SCHEMA_MINIMUM_RUNTIME: revision,
+      },
+    });
+  };
+  try {
+    for (const [format, response, status] of [
+      ["bootstrap", { reason: "initializing", status: "unavailable" }, "503"],
+      ["legacy", { schemaRevision: revision, status: "ready" }, "200"],
+      ["window", window, "200"],
+    ] as const) {
+      const result = execute(format, response, status);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    for (const sendingReleaseEnabled of [true, false]) {
+      const sending = { ...window, sendingReleaseEnabled };
+      assert.equal(execute("sending", sending).status, 0);
+      for (const slackClientApprovalEnabled of [true, false]) {
+        assert.equal(
+          execute("slack", { ...sending, slackClientApprovalEnabled }).status,
+          0,
+        );
+      }
+    }
+    const slack = {
+      ...window,
+      sendingReleaseEnabled: false,
+      slackClientApprovalEnabled: true,
+    };
+    for (const response of [
+      { ...window, sendingReleaseEnabled: false },
+      { ...slack, sendingReleaseEnabled: "false" },
+      { ...slack, slackClientApprovalEnabled: null },
+      { ...slack, schemaRevision: "20261006000000" },
+      { ...slack, runtimeMaximumSchemaRevision: "20261006000000" },
+      { ...slack, status: "unavailable" },
+      { ...slack, extra: true },
+    ]) {
+      assert.notEqual(execute("slack", response).status, 0);
+    }
+    assert.notEqual(execute("slack", slack, "503").status, 0);
+    assert.notEqual(execute("future", slack).status, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("production applies exactly one provisioning path after its read-only maintenance preflight", () => {
+  const preview = step(
+    "Verify exact candidate review maintenance boundary",
+    "Build production web candidate",
+  );
+  assert.match(preview, /--verify-review-contract-bridge/u);
+  assert.doesNotMatch(preview, /--apply-review-contract-bridge/u);
+  const apply = step(
+    "Provision hosted database",
+    "Recheck serving web deployment after migration",
+  );
+  assert.match(
+    apply,
+    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyCandidateReviewProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-review-contract-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
+  );
+});
+
+test("candidate review operator window follows canonical readiness and precedes registry sync", () => {
+  const wait = step(
+    "Wait for candidate review operator unarchive",
+    "Sync and verify production workflow registry",
+  );
+  assert.ok(
+    workflow.indexOf("- name: Check canonical production workflow") <
+      workflow.indexOf("- name: Wait for candidate review operator unarchive"),
+  );
+  assert.match(
+    wait,
+    /if: \$\{\{ steps[.]authorize[.]outputs[.]sourcing_contract_bridge == 'true' \}\}/u,
+  );
+  assert.match(wait, /deadline=\$\(\(SECONDS \+ 120\)\)/u);
+  assert.match(wait, /attempt <= 60/u);
+  assert.match(wait, /--max-time "\$\{remaining\}"/u);
+  assert.doesNotMatch(wait, /--request|--data|PATCH|POST|DELETE/u);
+});
+
+test("operator wait reads exact active app evidence and fails closed at its polling bound", () => {
+  const wait = step(
+    "Wait for candidate review operator unarchive",
+    "Sync and verify production workflow registry",
+  );
+  const marker = "        run: |\n";
+  const script = wait.slice(wait.indexOf(marker) + marker.length);
+  const root = mkdtempSync(path.join(tmpdir(), "provena-review-unarchive-"));
+  const countFile = path.join(root, "count");
+  const argumentsFile = path.join(root, "arguments");
+  writeFileSync(path.join(root, "sleep"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+  writeFileSync(
+    path.join(root, "curl"),
+    `#!/bin/bash
+set -eu
+count=0
+if [[ -f "$COUNT_FILE" ]]; then count="$(cat "$COUNT_FILE")"; fi
+count=$((count + 1))
+printf '%s' "$count" > "$COUNT_FILE"
+printf '%s\\n' "$@" >> "$ARGUMENTS_FILE"
+while (($#)); do
+  if [[ "$1" == "--output" ]]; then output="$2"; shift; fi
+  shift
+done
+if [[ "$MODE" == "active" && "$count" -ge 3 ]]; then
+  printf '%s' '{"data":{"id":"provena-workflows","isArchived":false}}' > "$output"
+else
+  printf '%s' "$RESPONSE" > "$output"
+fi
+printf '%s' "$HTTP_STATUS"
+`,
+    { mode: 0o755 },
+  );
+  const execute = (response: unknown, mode = "fixed", status = "200") => {
+    rmSync(countFile, { force: true });
+    writeFileSync(argumentsFile, "");
+    return spawnSync("bash", ["-eu", "-c", script], {
+      encoding: "utf8",
+      timeout: 10_000,
+      env: {
+        PATH: `${root}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+        RUNNER_TEMP: root,
+        COUNT_FILE: countFile,
+        ARGUMENTS_FILE: argumentsFile,
+        INNGEST_API_KEY: "synthetic",
+        INNGEST_ENVIRONMENT: "production",
+        MODE: mode,
+        RESPONSE: JSON.stringify(response),
+        HTTP_STATUS: status,
+      },
+    });
+  };
+  const archived = { data: { id: "provena-workflows", isArchived: true } };
+  try {
+    assert.equal(execute(archived, "active").status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "3");
+    const args = readFileSync(argumentsFile, "utf8");
+    assert.equal(
+      args.split("https://api.inngest.com/v2/apps/provena-workflows").length -
+        1,
+      3,
+    );
+    assert.doesNotMatch(args, /--request|--data/u);
+    assert.notEqual(execute(archived).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "60");
+    for (const response of [
+      { data: { id: "another-app", isArchived: false } },
+      { data: { id: "provena-workflows" } },
+      { data: { id: "provena-workflows", isArchived: "false" } },
+      null,
+    ]) {
+      assert.notEqual(execute(response).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
+    assert.notEqual(execute(archived, "fixed", "503").status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "1");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -124,15 +124,14 @@ export type SourcingChatTurnFailureCode = Exclude<
  * failure, one per adapter/application call site, so an operator can tell
  * which rule the model or the tool loop violated without ever seeing model
  * output. `envelope_json_invalid` and `envelope_schema_invalid` are the
- * OpenAI adapter's own envelope checks; `web_search_call_incomplete` and
- * `forced_final_returned_function_call` are its tool-loop protocol checks;
+ * OpenAI adapter's own envelope checks; `forced_final_returned_function_call`
+ * is its tool-loop protocol check;
  * the `spec_*` reasons are `runSourcingChatTurn`'s own grounding, schema and
  * compile checks below.
  */
 export const sourcingChatTurnFailureReasons = [
   "envelope_json_invalid",
   "envelope_schema_invalid",
-  "web_search_call_incomplete",
   "forced_final_returned_function_call",
   "spec_schema_invalid",
   "spec_company_ungrounded",
@@ -318,6 +317,9 @@ export type RequestSourcingChatTurnCommand = SourcingChatTurnActor &
      * exactly that turn. Null (the default) for an ordinary message. */
     questionTurnId?: string | null;
     roleId: string;
+    /** PRO-326. The chat thread this message is sent on: one open turn per
+     * thread, so threads of one Role chat concurrently. */
+    strategyId: string;
   }>;
 
 export type RequestedSourcingChatTurn = Readonly<{
@@ -326,8 +328,8 @@ export type RequestedSourcingChatTurn = Readonly<{
   jobId: string;
   outboxEventId: string;
   roleId: string;
-  /** Null until a strategy root exists for this Role. */
-  strategyId: string | null;
+  /** The thread the turn was requested on. */
+  strategyId: string;
   turnId: string;
   wasReplayed: boolean;
 }>;
@@ -345,6 +347,9 @@ export type RequestSourcingChatTurnPortResult =
         | "role_brain_not_approved"
         | "role_locked"
         | "role_not_found"
+        | "thread_archived"
+        | "thread_not_found"
+        | "thread_required"
         | "turn_in_flight";
     }>;
 
@@ -587,6 +592,8 @@ export type RequestSourcingChatTurnResult =
           | "sourcing_chat_turn_forbidden"
           | "sourcing_chat_turn_question_stale"
           | "sourcing_chat_turn_role_not_found"
+          | "sourcing_chat_turn_thread_archived"
+          | "sourcing_chat_turn_thread_not_found"
           | "sourcing_chat_turn_unavailable"
           | "role_brain_not_approved"
           | "role_locked";
@@ -630,6 +637,19 @@ const requestErrors = {
     code: "sourcing_chat_turn_role_not_found",
     kind: "not_found",
   },
+  thread_archived: {
+    code: "sourcing_chat_turn_thread_archived",
+    kind: "conflict",
+  },
+  thread_not_found: {
+    code: "sourcing_chat_turn_thread_not_found",
+    kind: "not_found",
+  },
+  // A caller that names no thread is a caller that does not know one exists.
+  thread_required: {
+    code: "sourcing_chat_turn_thread_not_found",
+    kind: "not_found",
+  },
   turn_in_flight: {
     code: "sourcing_chat_turn_conflict",
     kind: "conflict",
@@ -643,6 +663,7 @@ function validRequest(command: RequestSourcingChatTurnCommand): boolean {
     command.correlationId,
     command.idempotencyKey,
     command.roleId,
+    command.strategyId,
   ];
   const questionTurnId = command.questionTurnId ?? null;
   const answers = command.answers ?? null;
@@ -1014,10 +1035,11 @@ function checkAgentSpec(
       repairIssues: zodIssuesToRepairIssues(regrounded.issues),
     });
   }
-  // S4 (PRO-304): the model never authors safe narrowing itself -- its own
-  // structured-output schema has no `derived` property at all -- so this
-  // recomputes the checklist's one `current_role_tenure_months` pool filter
-  // fresh from whatever `role_tenure_months`/`company_tenure_months`
+  // S4 (PRO-304), T5 (PRO-312): the model never authors safe narrowing
+  // itself -- its own structured-output schema has no `derived` property at
+  // all -- so this recomputes the checklist's derived pool filters
+  // (`current_role_tenure_months` from the tenure requirements,
+  // `years_of_experience` from an `estimated_age` ceiling) fresh from the
   // requirements the grounded spec now carries, before the spec is ever
   // compiled or persisted. A legacy spec has no requirements to derive from
   // and passes through unchanged.

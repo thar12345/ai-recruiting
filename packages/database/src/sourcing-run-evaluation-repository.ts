@@ -9,6 +9,7 @@ import type {
   SourcingRunEvaluationPort,
   SourcingSignalScores,
 } from "@provena/application";
+import { upgradeChecklistEvidenceToV5 } from "./sourcing-checklist-evidence-upgrade.ts";
 
 /**
  * F13 (PRO-263). Adapts the five worker-only judgement doors in `private` to
@@ -108,15 +109,18 @@ function readCriteria(
 /** S6 (PRO-305): a shallow structural check, mirroring `readSignalScores`'s
  * own rationale -- this database package does not import `@provena/contracts`'
  * `sourcingChecklistEvidenceSchema`, and this JSON already passed that exact
- * schema once (schemaVersion 3) before it was staged as
- * `code_checklist_evidence_json`. */
+ * schema once before it was staged as `code_checklist_evidence_json`. A row
+ * staged before PRO-308 is still in flight after deploy as schemaVersion 3;
+ * it is upgraded to v4 here so the judgement resolver sees v4 only. */
 function readCodeChecklistEvidence(
   value: unknown,
 ): SourcingJudgementBatchRow["codeChecklistEvidence"] {
   if (value === null || value === undefined) return null;
   if (
     !isRecord(value) ||
-    value.schemaVersion !== 3 ||
+    (value.schemaVersion !== 3 &&
+      value.schemaVersion !== 4 &&
+      value.schemaVersion !== 5) ||
     typeof value.closeness !== "number" ||
     !isRecord(value.judgement) ||
     typeof value.judgement.state !== "string" ||
@@ -124,7 +128,13 @@ function readCodeChecklistEvidence(
   ) {
     throw new Error("Invalid sourcing judgement batch row evidence.");
   }
-  return value as unknown as SourcingJudgementBatchRow["codeChecklistEvidence"];
+  if (value.schemaVersion === 5) {
+    return value as unknown as SourcingJudgementBatchRow["codeChecklistEvidence"];
+  }
+  return upgradeChecklistEvidenceToV5(value, {
+    addJudgement: false,
+    addV2Detail: false,
+  });
 }
 
 function readBatchRows(value: unknown): readonly SourcingJudgementBatchRow[] {

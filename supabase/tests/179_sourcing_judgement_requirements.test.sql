@@ -5,7 +5,7 @@
 -- and that awaiting rows cannot be reviewed.
 begin;
 
-select plan(66);
+select plan(68);
 
 select ok(
   exists (
@@ -461,13 +461,30 @@ from pg_catalog.jsonb_array_elements(:'batch_criteria_json'::jsonb) criterion(va
 where criterion.value ->> 'role' = 'requirement'
 \gset pref_
 
+-- T1 (PRO-308), M1 (PRO-316): the settle door admits evidence v3, v4 and v5
+-- only. The eligible row below settles as v5 while the other rows stay v3, as
+-- a batch staged before the deploy would; a v6 row is refused whole.
+select throws_ok(
+  pg_catalog.format(
+    $sql$select * from private.settle_sourcing_judgement_batch(
+      %L::uuid, 0, %L::uuid, %L::uuid,
+      '[{"resultId":"%s","band":"hidden","checklistEvidenceJson":{"schemaVersion":6,"closeness":0,"judgement":{"state":"complete"},"requirements":[]},"score":null,"tier":null,"assessments":[]}]'::jsonb,
+      '{"expectedCount":5,"validCount":1,"missingCount":4,"invalidCount":0,"reasons":{"response_incomplete":4}}'::jsonb,
+      'provider_refused', false, 0, 0, 0)$sql$,
+    :'eval_evaluation_job_id', :'batch_ai_run_id', :'batch_claim_token', :'eligible_id'
+  ),
+  '22023',
+  'invalid_sourcing_batch_candidate',
+  'a schemaVersion 6 settle row is refused'
+);
+
 select outcome, scored_count
 from private.settle_sourcing_judgement_batch(
   :'eval_evaluation_job_id'::uuid, 0, :'batch_ai_run_id'::uuid, :'batch_claim_token'::uuid,
   (
     '[' ||
     pg_catalog.format(
-      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":3,"closeness":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"met","explanation":"Led the payments integrations team for two years."}}]},"score":90,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":0,"explanation":"Requirement met."},{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
+      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":5,"closeness":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null,"years":null,"estimatedAge":null,"graduationYear":null,"companyHeadcount":null,"ageBasis":null,"inferredGender":null,"companyStage":null,"stageMeasured":null,"companyRoundOn":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null,"years":null,"estimatedAge":null,"graduationYear":null,"companyHeadcount":null,"ageBasis":null,"inferredGender":null,"companyStage":null,"stageMeasured":null,"companyRoundOn":null},"judgement":{"verdict":"met","explanation":"Led the payments integrations team for two years."}}]},"score":90,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":0,"explanation":"Requirement met."},{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
       :'eligible_id', :'pref_requirement_criterion_id', :'pref_preference_criterion_id'
     ) || ',' ||
     pg_catalog.format(
@@ -517,6 +534,16 @@ select is(
   ),
   'checklist:true:1:complete',
   'the admitted row''s checklist evaluation is judged -- ai_run_id set, evidence complete'
+);
+
+select is(
+  (
+    select (checklist_evidence_json ->> 'schemaVersion') || ':'
+      || (checklist_evidence_json -> 'requirements' -> 0 -> 'evidence' ? 'companyRoundOn')::text
+    from app.candidate_evaluations where sourcing_run_result_id = :'eligible_id'::uuid
+  ),
+  '5:true',
+  'the row settled as v5 is stored as v5 beside its v3-staged batch peers'
 );
 
 select is(

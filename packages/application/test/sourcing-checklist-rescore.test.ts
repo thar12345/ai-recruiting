@@ -340,10 +340,14 @@ describe("runSourcingChecklistRescoreBatch", () => {
         1,
         Object.freeze({
           acquisitionStatus: null,
+          fundingRounds: [],
           growthPctTwelveMonthToday: 25,
+          headcountTotal: null,
           history: Object.freeze([]),
           historyStatus: "complete" as const,
           ipoOn: null,
+          lastFundraiseOn: null,
+          lastRoundType: null,
           providerCompanyId: 1,
           snapshotObservedAt: "2026-09-01T00:00:00.000Z",
           totalInvestmentUsd: null,
@@ -373,6 +377,85 @@ describe("runSourcingChecklistRescoreBatch", () => {
     expect(loadCompanyFacts).toHaveBeenCalledTimes(1);
     expect(loadCompanyFacts).toHaveBeenCalledWith([1]);
     expect(result.outcome).toBe("persisted");
+  });
+
+  it("decides a raised-within milestone from cached rounds through loadCompanyFacts only (PRO-317)", async () => {
+    const milestoneSpec = Object.freeze({
+      ...companyFactsSpec,
+      definitions: Object.freeze([
+        Object.freeze({
+          ...companyFactsSpec.definitions[0]!,
+          predicate: Object.freeze({
+            ...companyFactsSpec.definitions[0]!.predicate,
+            fundingStages: Object.freeze(["series_c" as const]),
+            minHeadcountGrowthPctPerYear: 0,
+            raisedWithinMonths: 12,
+          }),
+        }),
+      ]),
+    });
+    const loaded: ReadonlyMap<number, CompanyFactsView> = new Map([
+      [
+        1,
+        Object.freeze({
+          acquisitionStatus: null,
+          fundingRounds: Object.freeze([
+            {
+              amountUsd: null,
+              announcedOn: "2026-02-15",
+              roundType: "series_c",
+            },
+            {
+              amountUsd: null,
+              announcedOn: "2026-05-15",
+              roundType: "series_d",
+            },
+          ]),
+          growthPctTwelveMonthToday: 25,
+          headcountTotal: null,
+          history: Object.freeze([]),
+          historyStatus: "complete" as const,
+          ipoOn: null,
+          lastFundraiseOn: "2026-05-15",
+          lastRoundType: "series_d",
+          providerCompanyId: 1,
+          snapshotObservedAt: "2026-09-01T00:00:00.000Z",
+          totalInvestmentUsd: null,
+          yearFounded: 2015,
+        }),
+      ],
+    ]);
+    const loadCompanyFacts: CompanyFactsStorePort["loadCompanyFacts"] = vi
+      .fn()
+      .mockResolvedValue(loaded);
+    const persistSourcingChecklistRescoreChunk = vi.fn().mockResolvedValue({
+      notRecheckedCount: 0,
+      outcome: "persisted",
+      persistedCount: 1,
+    });
+    const port = fakePort({
+      loadSourcingChecklistRescoreBatch: vi
+        .fn()
+        .mockResolvedValue([batchRow()]),
+      persistSourcingChecklistRescoreChunk,
+    });
+
+    await runSourcingChecklistRescoreBatch(
+      port,
+      { loadCompanyFacts },
+      ids.job,
+      ids.claim,
+      milestoneSpec,
+      0,
+      { asOfDateUtc },
+    );
+
+    expect(loadCompanyFacts).toHaveBeenCalledTimes(1);
+    const row = persistSourcingChecklistRescoreChunk.mock.calls[0]![0].rows[0];
+    expect(row.band).toBe("match");
+    const evidence = row.checklistEvidence.requirements[0].evidence;
+    expect(evidence.companyRoundOn).toBe("2026-02-15");
+    expect(evidence.companyStage).toBe("series_c");
   });
 
   it("evaluates every non-redacted row across a multi-row batch, correlating by sourcingRunResultId even when order shifts", async () => {

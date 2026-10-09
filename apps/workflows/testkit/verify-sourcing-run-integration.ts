@@ -324,6 +324,7 @@ async function requestAndDispatch(
     poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
     providerQuery: { filters: {}, sorts: [] },
     roleId: input.roleId,
+    strategyId: input.strategyId,
     versionId,
     versionLockVersion: null,
   });
@@ -387,6 +388,7 @@ async function requestAndDispatchChecklist(
     providerQuery: { filters: {}, sorts: [] },
     requestedMatchCount: overrides.requestedMatchCount ?? 50,
     roleId: input.roleId,
+    strategyId: input.strategyId,
     versionId: overrides.versionId ?? input.strategyVersionId,
     versionLockVersion: null,
   });
@@ -468,6 +470,7 @@ async function exercise(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: input.roleId,
+    strategyId: input.strategyId,
     runId: first.run.runId,
     page: 1,
     pageSize: 25,
@@ -489,6 +492,7 @@ async function exercise(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: input.roleId,
+    strategyId: input.strategyId,
     runId: first.run.runId,
     page: 99,
     pageSize: 50,
@@ -528,6 +532,37 @@ async function exercise(
     [input.roleId],
   );
   if (candidacies.rows[0]?.count !== "2") fail();
+
+  // The fake rows nest Jane Doe's photo under `basic_profile`, where a real
+  // Search response puts it, so a non-null snapshot and person photo proves
+  // the normalizer's read path reaches PostgreSQL; Sam Rivera has none.
+  const photos = await owner.query<{
+    person_photo_url: string | null;
+    provider_rank: number;
+    snapshot_photo_url: string | null;
+  }>(
+    `select result_row.provider_rank,
+       snapshot_row.photo_url as snapshot_photo_url,
+       person_row.photo_url as person_photo_url
+     from app.sourcing_run_results as result_row
+     join app.person_profile_snapshots as snapshot_row
+       on snapshot_row.id = result_row.profile_snapshot_id
+     join app.people as person_row on person_row.id = result_row.person_id
+     where result_row.sourcing_run_id = $1::uuid
+     order by result_row.provider_rank asc`,
+    [first.run.runId],
+  );
+  if (
+    photos.rows.length !== 2 ||
+    photos.rows[0]?.snapshot_photo_url !==
+      "https://cdn.example.com/fixtures/jane.jpg" ||
+    photos.rows[0]?.person_photo_url !==
+      "https://cdn.example.com/fixtures/jane.jpg" ||
+    photos.rows[1]?.snapshot_photo_url !== null ||
+    photos.rows[1]?.person_photo_url !== null
+  ) {
+    fail();
+  }
 
   const identifiers = await owner.query<{ count: string }>(
     `select pg_catalog.count(*)::text as count
@@ -1305,6 +1340,7 @@ async function exerciseJudgement(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: failedBatchRole.roleId,
+    strategyId: failedBatchRole.strategyId,
     runId: second.run.runId,
     page: 1,
     pageSize: 25,
@@ -1332,6 +1368,7 @@ async function exerciseJudgement(
       actorMemberId: input.memberId,
     },
     failedBatchRole.roleId,
+    failedBatchRole.strategyId,
   );
   if (
     !failedWorkspace.ok ||
@@ -1576,6 +1613,7 @@ async function exerciseChecklist(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: role.roleId,
+    strategyId: role.strategyId,
     runId: requested.run.runId,
     page: 1,
     pageSize: 25,
@@ -1600,6 +1638,7 @@ async function exerciseChecklist(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: role.roleId,
+    strategyId: role.strategyId,
     runId: requested.run.runId,
     page: 1,
     pageSize: 25,
@@ -1914,6 +1953,7 @@ async function exerciseChecklistJudgement(
     actorAuthUserId: input.authUserId,
     actorMemberId: input.memberId,
     roleId: failedRole.roleId,
+    strategyId: failedRole.strategyId,
     runId: failedRequested.run.runId,
     page: 1,
     pageSize: 25,
@@ -2005,6 +2045,7 @@ async function exerciseChecklistJudgement(
     expectedLockVersion: null,
     idempotencyKey: randomUUID(),
     roleId: bandsRole.roleId,
+    strategyId: bandsRole.strategyId,
   });
   if (
     !tuning.ok ||
@@ -2101,11 +2142,12 @@ async function exerciseChecklistJudgement(
  * since 2022-01-01, so a `while_there` definition's growth needs history
  * anchored near that start date and near today; past at "Stripe" (2019-01 to
  * 2021-12). The `any`-quantifier requirement below only needs Ramp to reach
- * closeness 1, but `collectEmployerCompanyIds` fetches every employer on the
- * profile regardless of which one a requirement names, so Stripe needs its
- * own registered snapshot and history too -- otherwise it would never gain a
- * cached row and would be re-fetched (breaking the "second run makes zero
- * calls" proof) rather than genuinely caching. */
+ * closeness 1, but the requirement's `any` quantifier reads every stint, so
+ * `collectSnapshotCompanyIds` fetches Stripe too (PRO-324 narrows the fetch to
+ * the quantifier's scope; `any` is every employer), and Stripe needs its own
+ * registered snapshot and history -- otherwise it would never gain a cached
+ * row and would be re-fetched (breaking the "second run makes zero calls"
+ * proof) rather than genuinely caching. */
 const companyFactsCompanyId = 5_001_001;
 const companyFactsPastCompanyId = 5_001_002;
 
@@ -2332,6 +2374,185 @@ async function insertCompanyFactsRoleFixture(
  * cursor, and a person the provider returns again in the child's own page
  * is skipped by the existing same-run duplicate rule rather than duplicated.
  */
+/**
+ * PRO-326. A Role runs one search at a time across its threads. Two threads
+ * request a run at the same moment through the real web port, over and over:
+ * each round exactly one creates a run, the other is refused `run_active`
+ * naming the thread that won, and the Role never holds two open searches.
+ */
+async function exerciseThreadSerialization(
+  owner: Client,
+  web: Database,
+  input: RunFixture,
+): Promise<void> {
+  const scenario = await insertJudgementRoleFixture(owner, input, "threads");
+  const secondStrategyId = randomUUID();
+  const secondVersionId = randomUUID();
+  try {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `insert into app.strategies (id, role_id) values ($1::uuid, $2::uuid)`,
+        [secondStrategyId, scenario.roleId],
+      );
+      await owner.query(
+        `insert into app.strategy_versions (
+           id, strategy_id, version_number, source, role_brain_version_id,
+           filters_json, filters_display_text, criteria_display_text,
+           change_reason, created_by_member_id
+         ) values (
+           $1::uuid, $2::uuid, 1, 'human_edit', $3::uuid, $4::jsonb,
+           'Founding Account Executive', 'Judgement: has built payments infrastructure (high)',
+           'Synthetic PRO-326 integration fixture.', $5::uuid
+         )`,
+        [
+          secondVersionId,
+          secondStrategyId,
+          scenario.roleBrainVersionId,
+          JSON.stringify(judgementSpec),
+          input.memberId,
+        ],
+      );
+      await owner.query(
+        `update app.strategies
+         set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+         where id = $2::uuid`,
+        [secondVersionId, secondStrategyId],
+      );
+      await owner.query(
+        `insert into app.strategy_approvals (
+           id, strategy_version_id, approved_by_member_id, approved_at
+         ) values (
+           pg_catalog.gen_random_uuid(), $1::uuid, $2::uuid, pg_catalog.transaction_timestamp()
+         )`,
+        [secondVersionId, input.memberId],
+      );
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
+
+    const request = (strategyId: string, versionId: string) =>
+      requestSourcingRun(web, {
+        actorAuthUserId: input.authUserId,
+        actorMemberId: input.memberId,
+        batchSize: 300,
+        correlationId: randomUUID(),
+        idempotencyKey: randomUUID(),
+        poolAsOfDateUtc: new Date().toISOString().slice(0, 10),
+        providerQuery: { filters: {}, sorts: [] },
+        roleId: scenario.roleId,
+        strategyId,
+        versionId,
+        versionLockVersion: null,
+      });
+
+    for (let round = 0; round < 6; round += 1) {
+      const [first, second] = await Promise.all([
+        request(scenario.strategyId, scenario.strategyVersionId),
+        request(secondStrategyId, secondVersionId),
+      ]);
+      if (first.ok === second.ok) fail();
+      const winner = first.ok ? first : second;
+      const loser = first.ok ? second : first;
+      const winnerStrategyId = first.ok
+        ? scenario.strategyId
+        : secondStrategyId;
+      if (
+        !winner.ok ||
+        loser.ok ||
+        loser.error.code !== "run_active" ||
+        loser.error.blockingStrategyId !== winnerStrategyId
+      ) {
+        fail();
+      }
+      const open = await owner.query<{
+        open_count: string;
+        run_strategy: string;
+      }>(
+        `select pg_catalog.count(*)::text as open_count,
+           pg_catalog.min(strategy_id::text) as run_strategy
+         from app.sourcing_runs
+         where role_id = $1::uuid and source = 'crust_search'
+           and status in ('queued', 'running', 'evaluating', 'partially_completed')`,
+        [scenario.roleId],
+      );
+      if (
+        open.rows[0]?.open_count !== "1" ||
+        open.rows[0].run_strategy !== winnerStrategyId
+      ) {
+        fail();
+      }
+      // Free the Role for the next round.
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          `update app.job_runs
+           set status = 'failed'::app.work_status,
+             completed_at = pg_catalog.transaction_timestamp(),
+             error_code = 'workflow_retries_exhausted',
+             claim_token = null, lease_expires_at = null
+           where id = $1::uuid`,
+          [winner.run.jobId],
+        );
+        await owner.query(
+          `update app.sourcing_runs
+           set status = 'failed'::app.run_status,
+             completed_at = pg_catalog.transaction_timestamp(),
+             failure_code = 'workflow_retries_exhausted'
+           where id = $1::uuid`,
+          [winner.run.runId],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        throw error;
+      }
+    }
+  } finally {
+    await owner.query("begin");
+    try {
+      await owner.query("set local session_replication_role = replica");
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        `delete from app.outbox_events where aggregate_id in (
+           select id from app.sourcing_runs where strategy_id = $1::uuid
+         )`,
+        [secondStrategyId],
+      );
+      await owner.query(
+        `delete from app.job_runs where subject_id in (
+           select id from app.sourcing_runs where strategy_id = $1::uuid
+         )`,
+        [secondStrategyId],
+      );
+      await owner.query(
+        "delete from app.sourcing_runs where strategy_id = $1::uuid",
+        [secondStrategyId],
+      );
+      await owner.query(
+        `delete from app.strategy_approvals where strategy_version_id = $1::uuid`,
+        [secondVersionId],
+      );
+      await owner.query(
+        "delete from app.strategy_versions where strategy_id = $1::uuid",
+        [secondStrategyId],
+      );
+      await owner.query("delete from app.strategies where id = $1::uuid", [
+        secondStrategyId,
+      ]);
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
+    await removeJudgementRoleFixture(owner, scenario);
+  }
+}
+
 /**
  * A full parent page: `claim_sourcing_run_page` reads a short page as
  * `pool_exhausted` before it ever checks the credit cap, so the parent only
@@ -2609,6 +2830,7 @@ async function exerciseChecklistRescore(
     web,
     { actorAuthUserId: role.authUserId, actorMemberId: role.memberId },
     role.roleId,
+    role.strategyId,
   );
   if (!workspace.ok || workspace.snapshot.currentVersion === null) fail();
   const currentVersion = workspace.snapshot.currentVersion;
@@ -2627,6 +2849,7 @@ async function exerciseChecklistRescore(
     expectedLockVersion: workspace.snapshot.lockVersion,
     idempotencyKey: randomUUID(),
     roleId: role.roleId,
+    strategyId: role.strategyId,
   });
   if (!tuned.ok || tuned.rescoreRunId === null || tuned.rescoreJobId === null) {
     fail();
@@ -2683,22 +2906,16 @@ async function exerciseChecklistRescore(
 }
 
 /**
- * History may spend only what is left after reserving the people-search price
- * of every further page the run could still claim (S7, PRO-306). At the
- * default 30-credit cap page one keeps about 1.5 credits of that surplus, less
- * than one history lookup, so this scenario -- which exists to prove a history
- * fetch and its cache hit -- runs with enough headroom for its two employers.
- */
-const companyFactsScenarioCreditCapMilli = 60_000;
-
-/**
  * Proves S3's real wiring end to end: `execute-sourcing-scan-v1` fetches and
  * caches company facts through the real `app.company_facts`/
  * `app.company_headcount_history` doors against an injected fake provider,
  * bands Jane Doe (current at "Ramp" since 2022-01-01) Match with
  * `while_there` evidence, and spends company credits recorded on the run.
  * A second run over a fresh Role -- same employer, same global cache --
- * proves the cache: zero further provider calls.
+ * proves the cache: zero further provider calls. At the default 250-credit
+ * cap page one keeps about 131 credits after reserving thirty-nine further
+ * pages (250,000 - 1,500 - 30 - 117,000), enough for this scenario's history
+ * lookup.
  *
  * Resets the shared account-wide `app.crust_token_rate_gate` singleton
  * before each of its two scans (mirroring `removeFixture`'s own end-of-file
@@ -2710,9 +2927,8 @@ const companyFactsScenarioCreditCapMilli = 60_000;
  * can make this scenario's very next claim land inside that spacing window
  * and answer `waiting`. `execute-sourcing-scan-v1`'s existing retry loop
  * would otherwise `step.sleepUntil` that wait, which `InngestTestEngine`
- * cannot resolve (documented in `docs/plans/smart-sourcing-search.md`'s S2
- * evidence row for the same reason its own retry tests call the exported
- * helper directly instead), hanging this check indefinitely rather than
+ * cannot resolve (the same reason the scan worker's own retry tests call the
+ * exported helper directly instead), hanging this check indefinitely rather than
  * failing loudly.
  */
 async function exerciseCompanyFacts(
@@ -2729,7 +2945,11 @@ async function exerciseCompanyFacts(
       Object.freeze({
         acquisitionStatus: null,
         growthPctTwelveMonthToday: null,
+        headcountTotal: 5_000,
         ipoOn: null,
+        lastFundraiseOn: "2022-03-15",
+        lastRoundType: "series_b",
+        name: "Synthetic Ramp",
         providerCompanyId: companyFactsCompanyId,
         totalInvestmentUsd: null,
         yearFounded: null,
@@ -2740,7 +2960,11 @@ async function exerciseCompanyFacts(
       Object.freeze({
         acquisitionStatus: null,
         growthPctTwelveMonthToday: null,
+        headcountTotal: null,
         ipoOn: null,
+        lastFundraiseOn: null,
+        lastRoundType: null,
+        name: null,
         providerCompanyId: companyFactsPastCompanyId,
         totalInvestmentUsd: null,
         yearFounded: null,
@@ -2765,7 +2989,13 @@ async function exerciseCompanyFacts(
           Object.freeze({ headcount: 5_000, observedOn: todayIso }),
         ]),
         providerCompanyId: companyFactsCompanyId,
-        rounds: Object.freeze([]),
+        rounds: Object.freeze([
+          Object.freeze({
+            amountUsd: 10_000_000,
+            announcedOn: "2020-06-15",
+            roundType: "series_a",
+          }),
+        ]),
       }),
     ],
     [
@@ -2795,7 +3025,6 @@ async function exerciseCompanyFacts(
     web,
     worker,
     firstRole,
-    { creditCapMilli: companyFactsScenarioCreditCapMilli },
   );
   await resetCrustTokenRateGate(owner);
   const firstSearched = await runScanWorkerOnce(
@@ -2846,7 +3075,7 @@ async function exerciseCompanyFacts(
     firstResult.rows[0]?.checklist_evidence_json.requirements[0];
   if (
     firstResult.rows[0]?.band !== "match" ||
-    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 3 ||
+    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 5 ||
     firstRequirement?.status !== "pass" ||
     firstRequirement.evidence.definitionId !== "high-growth" ||
     firstRequirement.evidence.growthMeasured !== "while_there" ||
@@ -2861,6 +3090,35 @@ async function exerciseCompanyFacts(
     [companyFactsCompanyId],
   );
   if (cachedSnapshot.rows[0]?.count !== "1") fail();
+
+  // PRO-311: the snapshot's name, headcount, last round type and date, and the
+  // history fetch's dated round, are stored and read back through the doors.
+  const storedStage = await owner.query<{
+    headcount_total: string | null;
+    last_fundraise_on: string | null;
+    last_round_type: string | null;
+    name: string | null;
+    round_count: string;
+  }>(
+    `select f.name, f.headcount_total::text as headcount_total,
+            f.last_round_type, f.last_fundraise_on::text as last_fundraise_on,
+            (select count(*)::text from app.company_funding_rounds r
+             where r.provider_company_id = f.provider_company_id
+               and r.announced_on = '2020-06-15'::date
+               and r.round_type = 'series_a') as round_count
+     from app.company_facts f where f.provider_company_id = $1::bigint`,
+    [companyFactsCompanyId],
+  );
+  const stage = storedStage.rows[0];
+  if (
+    stage?.name !== "Synthetic Ramp" ||
+    stage.headcount_total !== "5000" ||
+    stage.last_round_type !== "series_b" ||
+    stage.last_fundraise_on !== "2022-03-15" ||
+    stage.round_count !== "1"
+  ) {
+    fail();
+  }
 
   // A second run over the same employer, on a fresh Role (so persistence
   // does not read the first run's Candidacy as a duplicate), spends zero
@@ -2882,7 +3140,6 @@ async function exerciseCompanyFacts(
     web,
     worker,
     secondRole,
-    { creditCapMilli: companyFactsScenarioCreditCapMilli },
   );
   await resetCrustTokenRateGate(owner);
   const secondSearched = await runScanWorkerOnce(
@@ -3084,6 +3341,8 @@ export async function verifySourcingRunIntegration(): Promise<void> {
     await exerciseChecklist(owner, web, worker, input);
     stage = "exercise";
     await exerciseChecklistJudgement(owner, web, worker, input);
+    stage = "exercise";
+    await exerciseThreadSerialization(owner, web, input);
     stage = "exercise";
     await exerciseContinuation(owner, web, worker, input);
     stage = "exercise";

@@ -26,14 +26,16 @@ import {
 
 import { evaluateSourcingChecklist } from "./sourcing-checklist-evaluator.ts";
 import {
-  collectEmployerCompanyIds,
   ensureCompanyFacts,
   sourcingScanPageCap,
   type CompanyFactsClockPort,
   type CompanyFactsProviderPort,
   type CompanyFactsView,
 } from "./sourcing-company-facts.ts";
-import { selectRowsNeedingCompanyFacts } from "./sourcing-company-facts-selection.ts";
+import {
+  collectSnapshotCompanyIds,
+  selectRowsNeedingCompanyFacts,
+} from "./sourcing-company-facts-selection.ts";
 import { readProfile } from "./sourcing-profile-facts.ts";
 import {
   requirementPassCountsForPage,
@@ -47,7 +49,7 @@ import type {
 } from "./sourcing-people-preview-port.ts";
 import type { CompiledSourcingSearch } from "./sourcing-search-compiler.ts";
 
-/** Mirrors `claim_sourcing_run_page`'s own SQL page cap (ten pages of one
+/** Mirrors `claim_sourcing_run_page`'s own SQL page cap (forty pages of one
  * hundred profiles each) -- the backstop `projectSourcingChecklistScan` also
  * respects when projecting a requested match count no sample rate could
  * satisfy within it. */
@@ -221,11 +223,13 @@ export async function runSourcingChecklistEstimate(
   }));
 
   // Only rows whose pass/fail company facts can still change are priced, so
-  // the estimate charges what a scan page would actually fetch.
+  // the estimate charges what a scan page would actually fetch, which is only
+  // the employers the spec's quantifiers read (PRO-324).
   const neededIds = sourcingChecklistSpecNeedsCompanyFacts(spec)
-    ? collectEmployerCompanyIds(
-        selectRowsNeedingCompanyFacts(spec, evaluatorInputRows, asOfDateUtc)
-          .snapshotRows,
+    ? collectSnapshotCompanyIds(
+        spec,
+        selectRowsNeedingCompanyFacts(spec, evaluatorInputRows, asOfDateUtc),
+        asOfDateUtc,
       )
     : Object.freeze([] as readonly number[]);
 
@@ -269,7 +273,12 @@ export async function runSourcingChecklistEstimate(
         // The estimate never fetches company history: it only ever needs a
         // snapshot's categorical/growth-today fields, never the "while
         // there" figure a `preview_people`-style sample cannot ground in a
-        // dated stint the same way a full scan's persisted rows can.
+        // dated stint the same way a full scan's persisted rows can. Stage
+        // and size are read from the same snapshot: while the person was
+        // there only when its dated last round proves it, otherwise a stage
+        // is not known and a size is today's. A "raised within" milestone is
+        // read from the same snapshot and any cached rounds; one they cannot
+        // settle is not known.
         planHistory: () => [],
         provider: ports.companyFactsProvider,
         // Never read: `planHistory` always returns `[]`, so

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   runSourcingChecklistRescoreBatch,
   runSourcingScanPage,
+  sourcingChecklistScanPageCap,
   type ClaimSourcingScanPagePortResult,
   type SettleSourcingScanPageCommand,
   type SettleSourcingScanPagePortResult,
@@ -25,13 +26,13 @@ import type { SourcingScanStopReason } from "@provena/contracts";
  * approximating them, because a canary that stops for a different reason than
  * the product would prove nothing: a fresh page is stopped, in this order, on
  * `target_reached` (Matches only), `pool_exhausted` (the previous page's
- * cursor state, or a short page), `page_cap` (ordinal above ten) and
- * `credit_cap`. The credit check uses the same projection the migration
- * `20261001000000` shares between the stop decision and the company-facts
- * budget: the price of a page is the largest reported page cost floored at
- * `page_size x 30` milli-credits, and every persisted page whose cost the
- * provider never reported is charged one price. `remainingCreditMilli` is the
- * headroom before that page's own search, exactly as the door returns it.
+ * cursor state, or a short page), `page_cap` (ordinal above the product's
+ * page cap, forty) and `credit_cap`. The credit check uses the same
+ * projection the migration `20261001000000` shares between the stop decision
+ * and the company-facts budget: the price of a page is the largest reported
+ * page cost floored at `page_size x 30` milli-credits, and every persisted
+ * page whose cost the provider never reported is charged one price.
+ * `remainingCreditMilli` is the headroom before that page's own search, exactly as the door returns it.
  *
  * A continuation ("Find N more") reproduces `private.request_sourcing_run`'s
  * 13-argument branch the same way: the child starts from the parent's stored
@@ -46,7 +47,6 @@ import type { SourcingScanStopReason } from "@provena/contracts";
  */
 
 const pagePriceMilliPerResult = 30;
-const maximumPageOrdinal = 10;
 /** `request_sourcing_run` offsets a carried row's provider rank out of the
  * child's own page range, so the child's first fresh people are not mistaken
  * for a rank it already holds. */
@@ -302,7 +302,7 @@ export function createInMemoryScanRun(
           computedStop = "pool_exhausted";
         }
       }
-      if (computedStop === null && pageOrdinal > maximumPageOrdinal) {
+      if (computedStop === null && pageOrdinal > sourcingChecklistScanPageCap) {
         computedStop = "page_cap";
       }
       if (computedStop === null && headroomMilli() - priceMilli() < 0) {
@@ -492,6 +492,11 @@ export type InMemoryScanOutcome =
   | Readonly<{ outcome: "completed"; stopReason: SourcingScanStopReason }>
   | Readonly<{ outcome: "failed" }>;
 
+/** Twice the claims a full scan makes (one per page and the stop claim), so
+ * every claim may wait on the rate gate once. A backstop, not a product
+ * limit. */
+const maximumScanIterations = (sourcingChecklistScanPageCap + 1) * 2;
+
 /**
  * Drives `runSourcingScanPage` page by page exactly as
  * `execute-sourcing-scan-v1` does -- one call per ordinal, sleeping out a
@@ -511,7 +516,7 @@ export async function runInMemoryScan(
   jobId: string,
 ): Promise<InMemoryScanOutcome> {
   let ordinal = 1;
-  for (let iteration = 0; iteration < 40; iteration += 1) {
+  for (let iteration = 0; iteration < maximumScanIterations; iteration += 1) {
     const result = await runSourcingScanPage(
       port,
       search,

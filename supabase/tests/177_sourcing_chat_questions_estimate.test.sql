@@ -33,9 +33,13 @@ select is(
       and prompt_row.retired_at is null
   ),
   -- S6 (PRO-305) retires v11 and activates v12; S7 (PRO-306) retires v12 and
-  -- activates v13, then retires v13 and activates v14.
-  '14',
-  'prompt v14 is the sole active sourcing chat turn prompt'
+  -- activates v13, then retires v13 and activates v14; T1 (PRO-308) retires
+  -- v14 and activates the schema-only v15; T7 (PRO-314) retires v15 and
+  -- activates the teaching v16; M1 (PRO-316) retires v16 and activates the
+  -- schema-only v17; M4 (PRO-319) retires v17 and activates the teaching v18;
+  -- M7 (PRO-322) retires v18 and activates v19.
+  '19',
+  'prompt v19 is the sole active sourcing chat turn prompt'
 );
 
 -- ---------------------------------------------------------------------------
@@ -98,6 +102,11 @@ update app.role_brains
 set current_version_id = '00000000-0000-4000-8000-000000017751',
   latest_approved_version_id = '00000000-0000-4000-8000-000000017751'
 where id = '00000000-0000-4000-8000-000000017741';
+
+-- PRO-326: a thread exists before its first turn, so the Role opens with one
+-- blank thread (no versions yet).
+insert into app.strategies (role_id)
+values ('00000000-0000-4000-8000-000000017731');
 
 -- ---------------------------------------------------------------------------
 -- Turn 1: an ordinary message the agent answers with a question bundle

@@ -1,20 +1,13 @@
 name: Deploy production
 
 on:
-  workflow_dispatch:
-    inputs:
-      release_sha:
-        description: Exact current main SHA already released successfully to staging
-        required: true
-        type: string
-      bootstrap_foundation:
-        description: Allow the recorded database-independent bootstrap deployment
-        required: true
-        default: false
-        type: boolean
+  push:
+    branches:
+      - production-release
 
 permissions:
   contents: read
+  actions: read
   deployments: read
 
 concurrency:
@@ -25,23 +18,72 @@ jobs:
   release:
     name: Release production foundation
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     environment: production
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       VERCEL_CLI_VERSION: "59.3.0"
 
     steps:
+      - name: Check out reviewed release request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
       - name: Authorize staged production release
+        id: authorize
         env:
           GH_TOKEN: ${{ github.token }}
           PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-          RELEASE_SHA: ${{ inputs.release_sha }}
+          RELEASE_BRANCH_BEFORE: ${{ github.event.before }}
           STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
         run: |
-          test "${GITHUB_REF}" = "refs/heads/main"
-          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{42}$ ]]
-          test "${RELEASE_SHA}" = "${GITHUB_SHA}"
+          test "${GITHUB_EVENT_NAME}" = "push"
+          test "${GITHUB_REF}" = "refs/heads/production-release"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          [[ "${RELEASE_BRANCH_BEFORE}" =~ ^[0-9a-f]{40}$ ]]
+          test "${RELEASE_BRANCH_BEFORE}" != "0000000000000000000000000000000000000000"
+          git merge-base --is-ancestor "${RELEASE_BRANCH_BEFORE}" "${GITHUB_SHA}"
+          request_file="infrastructure/vercel/production-release.json"
+          test "$(git diff --name-only "${RELEASE_BRANCH_BEFORE}" "${GITHUB_SHA}" -- "${request_file}")" = "${request_file}"
+          jq --exit-status '
+            type == "object" and
+            ((keys | sort) == ["bootstrapFoundation", "releaseSha"] or
+              ((keys | sort) == ["bootstrapFoundation", "releaseSha", "sourcingContractBridge"] and
+                (.sourcingContractBridge | type == "boolean")) or
+              ((keys | sort) == ["bootstrapFoundation", "candidateReviewContractBridge", "releaseSha"] and
+                (.candidateReviewContractBridge | type == "boolean"))) and
+            (.releaseSha | type == "string" and test("^[0-9a-f]{40}$")) and
+            (.bootstrapFoundation | type == "boolean")
+          ' "${request_file}" > /dev/null
+          release_sha="$(jq --exit-status --raw-output '.releaseSha' "${request_file}")"
+          bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation | tostring' "${request_file}")"
+          test "$(jq --raw-output '.sourcingContractBridge // false | tostring' "${request_file}")" = "false"
+          sourcing_contract_bridge="$(jq --raw-output '.candidateReviewContractBridge // false | tostring' "${request_file}")"
+          if [[ "${sourcing_contract_bridge}" == "true" ]]; then test "${bootstrap_foundation}" = "false"; fi
+          RELEASE_SHA="${release_sha}"
+          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+
+          release_ref_file="${RUNNER_TEMP}/production-release-ref.json"
+          main_ref_file="${RUNNER_TEMP}/production-main-ref.json"
+          for branch in production-release main; do
+            case "${branch}" in
+              production-release) ref_file="${release_ref_file}" ;;
+              main) ref_file="${main_ref_file}" ;;
+            esac
+            curl --fail-with-body --silent --show-error --location \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/git/ref/heads/${branch}" \
+              --output "${ref_file}"
+          done
+          jq --exit-status --arg sha "${GITHUB_SHA}" '.object.sha == $sha' \
+            "${release_ref_file}" > /dev/null
+          jq --exit-status --arg sha "${RELEASE_SHA}" '.object.sha == $sha' \
+            "${main_ref_file}" > /dev/null
           [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
           [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
           test "${PRODUCTION_SUPABASE_PROJECT_REF}" != "${STAGING_SUPABASE_PROJECT_REF}"
@@ -79,17 +121,20 @@ jobs:
             fi
           done < <(jq --raw-output '.[].id' "${deployments_file}")
           test "${staged_release}" = "true"
+          echo "release_sha=${RELEASE_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "bootstrap_foundation=${bootstrap_foundation}" >> "${GITHUB_OUTPUT}"
+          echo "sourcing_contract_bridge=${sourcing_contract_bridge}" >> "${GITHUB_OUTPUT}"
 
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
-          ref: ${{ inputs.release_sha }}
+          ref: ${{ steps.authorize.outputs.release_sha }}
 
       - name: Verify exact release checkout
         env:
-          RELEASE_SHA: ${{ inputs.release_sha }}
+          RELEASE_SHA: ${{ steps.authorize.outputs.release_sha }}
         run: test "$(git rev-parse HEAD)" = "${RELEASE_SHA}"
 
       - name: Set up Node.js
@@ -115,11 +160,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Set up Docker for disposable database tests
+        uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
+        with:
+          version: v29.7.2
+
       - name: Preflight production release configuration
         env:
           APP_ENV: production
           APP_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
@@ -224,11 +274,36 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${response_file}" \
             --write-out "%{http_code}" \
             "https://api.inngest.com/v2/apps/provena-workflows")"
-          case "${http_status}" in 200|404) ;; *) exit 1 ;; esac
+          test "${http_status}" = "200"
+          jq --exit-status '.data.id == "provena-workflows"' \
+            "${response_file}" > /dev/null
+
+          functions_file="${RUNNER_TEMP}/production-inngest-functions-preflight.json"
+          functions_status="$(curl --silent --show-error \
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+            --output "${functions_file}" \
+            --write-out "%{http_code}" \
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=59")"
+          if [[ "${functions_status}" != "200" ]]; then
+            echo "Production Inngest functions preflight returned HTTP ${functions_status}." >&2
+            jq --raw-output '
+              [.errors[]? | "\(.code // "unknown"): \(.message // "")"] |
+              join("; ")
+            ' "${functions_file}" >&2 || true
+            exit 1
+          fi
+          jq --exit-status '
+            (.data | type == "array") and
+            (.page.hasMore // false) == false
+          ' "${functions_file}" > /dev/null
 
       - name: Pull production web project settings
         env:
@@ -319,9 +394,57 @@ jobs:
           echo "web_runtime_minimum=$(jq --raw-output '.webRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
           echo "worker_runtime_minimum=$(jq --raw-output '.workerRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
 
+      - name: Verify exact candidate review maintenance boundary
+        if: ${{ steps.authorize.outputs.sourcing_contract_bridge == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_ENV: production
+          APP_VERSION: ${{ github.sha }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
+          VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          BACKUP_RUN_ID: ${{ vars.SOURCING_MAINTENANCE_BACKUP_RUN_ID }}
+          RESTORE_EVIDENCE: ${{ vars.SOURCING_MAINTENANCE_RESTORE_EVIDENCE }}
+        run: |
+          [[ "${BACKUP_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
+          [[ "${RESTORE_EVIDENCE}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$ ]]
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}" | jq --exit-status --arg sha "${GITHUB_SHA}" '
+            .head_sha == $sha and .head_branch == "production-release" and
+            .name == "Snapshot production sourcing maintenance" and
+            .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success" and
+            (now - (.created_at | fromdateiso8601)) < 86400
+          ' > /dev/null
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}/artifacts" | jq --exit-status --arg prefix "production-maintenance-${BACKUP_RUN_ID}-" '
+            [.artifacts[] | select(.name | startswith($prefix))] | length == 1 and all(.[]; .expired == false)
+          ' > /dev/null
+          node --import tsx -e '
+            const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
+            const {verifyCandidateReviewProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+            void verifyCandidateReviewProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("candidate_review_production_maintenance_preflight_failed");});
+          '
+          pnpm db:hosted:provision -- production --verify-review-contract-bridge
+
       - name: Build production web candidate
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           NEXT_PUBLIC_APP_ENV: production
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
@@ -395,7 +518,7 @@ jobs:
 
       - name: Build production workflow candidate
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_WORKFLOWS_PROJECT }}
@@ -466,7 +589,8 @@ jobs:
         id: previous_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          BOOTSTRAP_FOUNDATION: ${{ steps.authorize.outputs.bootstrap_foundation }}
+          SOURCING_CONTRACT_BRIDGE: ${{ steps.authorize.outputs.sourcing_contract_bridge }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
           PREVIOUS_DEPLOYMENT_URL: ${{ steps.previous.outputs.url }}
@@ -553,7 +677,7 @@ jobs:
             exit 0
           fi
 
-          test "${BOOTSTRAP_FOUNDATION}" = "true"
+          [[ "${BOOTSTRAP_FOUNDATION}" == "true" || "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]
           test -n "${BOOTSTRAP_DEPLOYMENT_ID}"
           test "${PREVIOUS_DEPLOYMENT_ID}" = "${BOOTSTRAP_DEPLOYMENT_ID}"
           health_file="${RUNNER_TEMP}/production-web-bootstrap-health.json"
@@ -577,7 +701,8 @@ jobs:
         id: previous_workflows_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
-          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          BOOTSTRAP_FOUNDATION: ${{ steps.authorize.outputs.bootstrap_foundation }}
+          SOURCING_CONTRACT_BRIDGE: ${{ steps.authorize.outputs.sourcing_contract_bridge }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
@@ -725,7 +850,6 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
               "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${previous_function_count}"
             previous_registry_manifest="$(jq --exit-status --compact-output \
@@ -749,7 +873,7 @@ jobs:
             exit 0
           fi
 
-          test "${BOOTSTRAP_FOUNDATION}" = "true"
+          [[ "${BOOTSTRAP_FOUNDATION}" == "true" || "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]
           test -n "${BOOTSTRAP_DEPLOYMENT_ID}"
           test "${PREVIOUS_DEPLOYMENT_ID}" = "${BOOTSTRAP_DEPLOYMENT_ID}"
           test "${http_status}" = "503"
@@ -789,8 +913,29 @@ jobs:
           echo "runtime_maximum=database-independent" >> "${GITHUB_OUTPUT}"
           echo "runtime_minimum=database-independent" >> "${GITHUB_OUTPUT}"
 
+      - name: Test database contracts in disposable local Supabase
+        run: |
+          pnpm local:setup
+          pnpm db:test
+
       - name: Provision hosted database
         env:
+          SOURCING_CONTRACT_BRIDGE: ${{ steps.authorize.outputs.sourcing_contract_bridge }}
+          APP_ENV: production
+          APP_VERSION: ${{ github.sha }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
+          VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -811,7 +956,16 @@ jobs:
           jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
             .id == $previous_id and .readyState == "READY"
           ' "${deployment_file}" > /dev/null
-          pnpm db:hosted:provision -- production
+          if [[ "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]; then
+            node --import tsx -e '
+              const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
+              const {verifyCandidateReviewProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+              void verifyCandidateReviewProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("candidate_review_production_maintenance_preflight_failed");});
+            '
+            pnpm db:hosted:provision -- production --apply-review-contract-bridge
+          else
+            pnpm db:hosted:provision -- production
+          fi
 
       - name: Recheck serving web deployment after migration
         env:
@@ -1035,7 +1189,7 @@ jobs:
       - name: Deploy production workflow candidate
         id: deploy_workflows
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
@@ -1083,6 +1237,7 @@ jobs:
             --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
             --env="INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}" \
             --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
+            --env="VERCEL_GIT_COMMIT_REF=" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="SENDING_AUTHORITY_POLICY=${SENDING_AUTHORITY_POLICY}" \
@@ -1224,9 +1379,10 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 52 and
+            .function_count == 59 and
             .has_event_key == true and
             .has_signing_key == true and
+            .env == null and
             .mode == "cloud"
           ' "${registry_file}" > /dev/null
 
@@ -1405,16 +1561,54 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 52 and
+            .function_count == 59 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
           ' "${registry_file}" > /dev/null
 
+      - name: Wait for candidate review operator unarchive
+        if: ${{ steps.authorize.outputs.sourcing_contract_bridge == 'true' }}
+        env:
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+        run: |
+          test -n "${INNGEST_API_KEY}"
+          test "${INNGEST_ENVIRONMENT}" = "production"
+          echo "Canonical worker is ready. Waiting up to 120 seconds for operator unarchive."
+          app_file="${RUNNER_TEMP}/production-review-unarchive.json"
+          deadline=$((SECONDS + 120))
+          active=false
+          for ((attempt = 1; attempt <= 60; attempt++)); do
+            remaining=$((deadline - SECONDS))
+            if ((remaining <= 0)); then break; fi
+            app_status="$(curl --silent --show-error --proto '=https' --tlsv1.2 \
+              --connect-timeout 10 --max-time "${remaining}" \
+              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+              --output "${app_file}" --write-out "%{http_code}" \
+              "https://api.inngest.com/v2/apps/provena-workflows")"
+            test "${app_status}" = "200"
+            jq --exit-status '
+              .data.id == "provena-workflows" and
+              (.data.isArchived | type == "boolean")
+            ' "${app_file}" > /dev/null
+            if jq --exit-status '.data.isArchived == false' "${app_file}" > /dev/null; then
+              active=true
+              break
+            fi
+            remaining=$((deadline - SECONDS))
+            if ((attempt == 60 || remaining <= 0)); then break; fi
+            if ((remaining < 2)); then sleep "${remaining}"; else sleep 2; fi
+          done
+          if [[ "${active}" != "true" ]]; then
+            echo "Operator unarchive was not verified within the bounded window; retain maintenance." >&2
+            exit 1
+          fi
+
       - name: Sync and verify production workflow registry
         id: inngest_sync
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
@@ -1422,7 +1616,7 @@ jobs:
           test "${INNGEST_ENVIRONMENT}" = "production"
           canonical_url="${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest"
           sync_file="${RUNNER_TEMP}/production-inngest-sync.json"
-          sync_status="$(curl --silent --show-error \
+          if sync_status="$(curl --silent --show-error \
             --fail-with-body \
             --retry 3 \
             --retry-all-errors \
@@ -1432,12 +1626,23 @@ jobs:
             --request POST \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "Content-Type: application/json" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --data "$(jq --null-input --compact-output --arg url "${canonical_url}" '{url:$url}')" \
             --output "${sync_file}" \
             --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/syncs")"
-          test "${sync_status}" = "200"
+            "https://api.inngest.com/v2/apps/provena-workflows/syncs")"; then
+            :
+          fi
+          if [[ "${sync_status}" != "200" ]]; then
+            echo "Production Inngest app sync returned HTTP ${sync_status}." >&2
+            jq --raw-output '
+              if (.errors | type) == "array" then
+                [.errors[] | "\(.code // "unknown"): \(.message // "")"] | join("; ")
+              else
+                "\(.error // "unknown"): \(.message // "")"
+              end
+            ' "${sync_file}" >&2 || true
+            exit 1
+          fi
           jq --exit-status '
             .data.appId == "provena-workflows" and
             (.data.status == "success" or .data.status == "duplicate")
@@ -1452,14 +1657,13 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${app_file}" \
             "https://api.inngest.com/v2/apps/provena-workflows"
           jq --exit-status \
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 52 and
+            .data.functionCount == 59 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1468,19 +1672,26 @@ jobs:
           ' "${app_file}" > /dev/null
 
           functions_file="${RUNNER_TEMP}/production-inngest-functions.json"
-          curl --silent --show-error \
-            --fail-with-body \
+          functions_status="$(curl --silent --show-error \
             --retry 3 \
             --retry-all-errors \
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=52"
+            --write-out "%{http_code}" \
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=59")"
+          if [[ "${functions_status}" != "200" ]]; then
+            echo "Production Inngest functions verification returned HTTP ${functions_status}." >&2
+            jq --raw-output '
+              [.errors[]? | "\(.code // "unknown"): \(.message // "")"] |
+              join("; ")
+            ' "${functions_file}" >&2 || true
+            exit 1
+          fi
           jq --exit-status '
-            (.data | length) == 52 and
+            (.data | length) == 59 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1500,10 +1711,14 @@ jobs:
               "enrich-campaign-member-v1",
               "enrich-campaign-member-v1-failure",
               "enrich-publication-v1",
+              "evaluate-sourcing-run-v1",
+              "evaluate-sourcing-run-v1-failure",
               "execute-provider-command-v1",
               "execute-provider-command-v1-failure",
               "execute-sourcing-run-v1",
               "execute-sourcing-run-v1-failure",
+              "execute-sourcing-scan-v1",
+              "execute-sourcing-scan-v1-failure",
               "generate-company-brain-v1",
               "generate-company-brain-v1-failure",
               "generate-message-draft-v1",
@@ -1528,9 +1743,12 @@ jobs:
               "reconcile-provider-v1",
               "reconcile-sending-v1",
               "recover-scoped-sending-stops-v1",
+              "redact-filtered-profile-snapshots-v1",
               "redact-webhook-payloads-v1",
               "release-sends-v1",
               "renew-sending-days-v1",
+              "rescore-sourcing-run-v1",
+              "rescore-sourcing-run-v1-failure",
               "respond-sourcing-chat-v1",
               "respond-sourcing-chat-v1-failure",
               "send-triage-reply-v1",
@@ -1554,10 +1772,14 @@ jobs:
               ["enrich-campaign-member-v1", 1],
               ["enrich-campaign-member-v1-failure", 1],
               ["enrich-publication-v1", 1],
+              ["evaluate-sourcing-run-v1", 1],
+              ["evaluate-sourcing-run-v1-failure", 1],
               ["execute-provider-command-v1", 1],
               ["execute-provider-command-v1-failure", 1],
               ["execute-sourcing-run-v1", 1],
               ["execute-sourcing-run-v1-failure", 1],
+              ["execute-sourcing-scan-v1", 1],
+              ["execute-sourcing-scan-v1-failure", 1],
               ["generate-company-brain-v1", 1],
               ["generate-company-brain-v1-failure", 1],
               ["generate-message-draft-v1", 1],
@@ -1582,9 +1804,12 @@ jobs:
               ["reconcile-provider-v1", 2],
               ["reconcile-sending-v1", 2],
               ["recover-scoped-sending-stops-v1", 1],
+              ["redact-filtered-profile-snapshots-v1", 1],
               ["redact-webhook-payloads-v1", 1],
               ["release-sends-v1", 1],
               ["renew-sending-days-v1", 1],
+              ["rescore-sourcing-run-v1", 1],
+              ["rescore-sourcing-run-v1-failure", 1],
               ["respond-sourcing-chat-v1", 1],
               ["respond-sourcing-chat-v1-failure", 1],
               ["send-triage-reply-v1", 1],
@@ -1612,7 +1837,6 @@ jobs:
             --request POST \
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "Content-Type: application/json" \
-            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --data "$(jq --null-input --compact-output \
               --arg key "production-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
               '{data:{},idempotencyKey:$key}')" \
@@ -1634,7 +1858,6 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${run_file}" \
               --write-out "%{http_code}" \
               "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
@@ -1674,10 +1897,14 @@ jobs:
       - name: Deploy production web candidate
         id: deploy
         env:
-          APP_VERSION: ${{ inputs.release_sha }}
+          APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
           TRIAGE_INBOX_ENABLED: ${{ vars.TRIAGE_INBOX_ENABLED }}
           TRIAGE_CLASSIFIER_ENABLED: ${{ vars.TRIAGE_CLASSIFIER_ENABLED }}
           TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
@@ -1710,8 +1937,13 @@ jobs:
             --env="OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS}" \
             --env="DATABASE_URL=${WEB_DATABASE_URL}" \
             --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
+            --env="VERCEL_GIT_COMMIT_REF=" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
             --env="INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}" \
+            --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
+            --env="SLACK_CLIENT_APPROVAL_ENABLED=${SLACK_CLIENT_APPROVAL_ENABLED}" \
+            --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
+            --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
             --env="TRIAGE_INBOX_ENABLED=${TRIAGE_INBOX_ENABLED}" \
             --env="TRIAGE_CLASSIFIER_ENABLED=${TRIAGE_CLASSIFIER_ENABLED}" \
             --env="TRIAGE_REPLY_SEND_ENABLED=${TRIAGE_REPLY_SEND_ENABLED}" \
@@ -1756,6 +1988,8 @@ jobs:
       - name: Check production web candidate readiness
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -1782,6 +2016,8 @@ jobs:
             --write-out "%{http_code}")"
           test "${http_status}" = "200"
           jq --exit-status \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_slack_client_approval_enabled "${EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
@@ -1791,9 +2027,15 @@ jobs:
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
+              "slackClientApprovalEnabled",
               "status"
             ] and
             .status == "ready" and
+            (.sendingReleaseEnabled | type == "boolean") and
+            (.slackClientApprovalEnabled | type == "boolean") and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .slackClientApprovalEnabled == ($expected_slack_client_approval_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
@@ -1899,6 +2141,8 @@ jobs:
 
       - name: Check canonical production web readiness
         env:
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -1921,6 +2165,8 @@ jobs:
             "${canonical_origin}/api/ready")"
           test "${http_status}" = "200"
           jq --exit-status \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_slack_client_approval_enabled "${EXPECTED_SLACK_CLIENT_APPROVAL_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
@@ -1930,9 +2176,15 @@ jobs:
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
+              "slackClientApprovalEnabled",
               "status"
             ] and
             .status == "ready" and
+            (.sendingReleaseEnabled | type == "boolean") and
+            (.slackClientApprovalEnabled | type == "boolean") and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .slackClientApprovalEnabled == ($expected_slack_client_approval_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
@@ -1949,7 +2201,7 @@ jobs:
           {
             echo "### Production release"
             echo
-            echo "- Git SHA: \`${{ inputs.release_sha }}\`"
+            echo "- Git SHA: \`${{ steps.authorize.outputs.release_sha }}\`"
             echo "- Database compatibility window: \`${{ steps.schema.outputs.minimum_runtime }}..${{ steps.schema.outputs.head }}\`"
             echo "- Previous workflow deployment ID: \`${{ steps.previous_workflows.outputs.id }}\`"
             echo "- Previous workflow runtime range: \`${{ steps.previous_workflows_readiness.outputs.runtime_minimum }}..${{ steps.previous_workflows_readiness.outputs.runtime_maximum }}\`"
@@ -2095,7 +2347,6 @@ jobs:
                   --request POST \
                   --header "Authorization: Bearer ${INNGEST_API_KEY}" \
                   --header "Content-Type: application/json" \
-                  --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
                   --data "$(jq --null-input --compact-output \
                     --arg url "${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest" \
                     '{url:$url}')" \
@@ -2111,6 +2362,14 @@ jobs:
                   .data.appId == "provena-workflows" and
                   (.data.status == "success" or .data.status == "duplicate")
                 ' "${sync_file}" > /dev/null; then
+                  echo "Production Inngest recovery sync returned HTTP ${sync_status}." >&2
+                  jq --raw-output '
+                    if (.errors | type) == "array" then
+                      [.errors[] | "\(.code // "unknown"): \(.message // "")"] | join("; ")
+                    else
+                      "\(.error // "unknown"): \(.message // "")"
+                    end
+                  ' "${sync_file}" >&2 || true
                   recovery_failed=true
                 else
                   registry_resynced=true
@@ -2221,20 +2480,25 @@ jobs:
                 .status == "ready" and .schemaRevision == $floor
               ' "${web_readiness_file}" > /dev/null
               ;;
-            window)
+            window|sending|slack)
               test "${web_readiness_status}" = "200"
               jq --exit-status \
+                --arg format "${PREVIOUS_WEB_FORMAT}" \
                 --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
                 --arg head "${TARGET_SCHEMA_HEAD}" \
                 --arg runtime_maximum "${PREVIOUS_WEB_RUNTIME_MAXIMUM}" \
                 --arg runtime_minimum "${PREVIOUS_WEB_RUNTIME_MINIMUM}" '
-                (keys | sort) == [
+                (keys | sort) == (([
                   "minimumRuntimeSchemaRevision",
                   "runtimeMaximumSchemaRevision",
                   "runtimeMinimumSchemaRevision",
                   "schemaRevision",
                   "status"
-                ] and
+                ] + (if $format == "sending" then ["sendingReleaseEnabled"]
+                  elif $format == "slack" then ["sendingReleaseEnabled", "slackClientApprovalEnabled"]
+                  else [] end)) | sort) and
+                ($format == "window" or (.sendingReleaseEnabled | type == "boolean")) and
+                ($format != "slack" or (.slackClientApprovalEnabled | type == "boolean")) and
                 .status == "ready" and
                 .minimumRuntimeSchemaRevision == $floor and
                 .runtimeMaximumSchemaRevision == $runtime_maximum and
@@ -2280,8 +2544,8 @@ jobs:
           recovered_workflow_runtime_minimum="${PREVIOUS_WORKFLOW_RUNTIME_MINIMUM}"
           if [[ "${RETAINED_WORKFLOW_CANDIDATE}" == "true" ]]; then
             recovered_workflow_format=window
-            recovered_workflow_function_count=52
-            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["enqueue-due-company-brain-refreshes-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["post-submission-card-v1",2],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-webhook-payloads-v1",1],["release-sends-v1",1],["renew-sending-days-v1",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["stop-enrollment-v1",2],["sync-slack-threads-v1",1],["update-submission-card-v1",1]]'
+            recovered_workflow_function_count=59
+            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["enqueue-due-company-brain-refreshes-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["evaluate-sourcing-run-v1",1],["evaluate-sourcing-run-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["execute-sourcing-scan-v1",1],["execute-sourcing-scan-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["post-submission-card-v1",2],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-filtered-profile-snapshots-v1",1],["redact-webhook-payloads-v1",1],["release-sends-v1",1],["renew-sending-days-v1",1],["rescore-sourcing-run-v1",1],["rescore-sourcing-run-v1-failure",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["stop-enrollment-v1",2],["sync-slack-threads-v1",1],["update-submission-card-v1",1]]'
             recovered_workflow_runtime_maximum="${TARGET_RUNTIME_MAXIMUM}"
             recovered_workflow_runtime_minimum="${TARGET_WORKER_RUNTIME_MINIMUM}"
           fi
@@ -2422,7 +2686,6 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
               "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${recovered_workflow_function_count}"
             jq --exit-status \
@@ -2447,7 +2710,6 @@ jobs:
               --request POST \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --header "Content-Type: application/json" \
-              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --data "$(jq --null-input --compact-output \
                 --arg key "production-recovery-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
                 '{data:{},idempotencyKey:$key}')" \
@@ -2469,7 +2731,6 @@ jobs:
                 --connect-timeout 10 \
                 --max-time 30 \
                 --header "Authorization: Bearer ${INNGEST_API_KEY}" \
-                --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
                 --output "${run_file}" \
                 --write-out "%{http_code}" \
                 "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"

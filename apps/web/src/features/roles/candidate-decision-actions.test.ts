@@ -1,0 +1,592 @@
+// @vitest-environment node
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  approveReviewedCandidate: vi.fn(),
+  rejectReviewedCandidate: vi.fn(),
+  close: vi.fn(),
+  createDatabase: vi.fn(),
+  loadSourcingRunReviewFacets: vi.fn(),
+  loadWebServerConfig: vi.fn(),
+  requireActiveMember: vi.fn(),
+  revalidatePath: vi.fn(),
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@provena/config/web-server", () => ({
+  loadWebServerConfig: mocks.loadWebServerConfig,
+}));
+vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/lib/auth/require-member", () => ({
+  requireActiveMember: mocks.requireActiveMember,
+}));
+// `next/navigation` is deliberately not mocked: these actions never redirect,
+// so the module must load and run without it.
+
+import {
+  approveCandidateFromResultsAction,
+  rejectCandidateFromResultsAction,
+} from "./candidate-decision-actions";
+
+const actor = {
+  id: "00000000-0000-4000-8000-000000000101",
+  authUserId: "00000000-0000-4000-8000-000000000102",
+  displayName: "Synthetic Operator",
+};
+const fields = {
+  roleId: "00000000-0000-4000-8000-000000000201",
+  runId: "00000000-0000-4000-8000-000000000202",
+  resultId: "00000000-0000-4000-8000-000000000203",
+  candidacyId: "00000000-0000-4000-8000-000000000204",
+  profileSnapshotId: "00000000-0000-4000-8000-000000000205",
+  strategyVersionId: "00000000-0000-4000-8000-000000000206",
+  expectedLockVersion: "9007199254740993",
+  expectedReviewDisposition: "pending",
+  idempotencyKey: "00000000-0000-4000-8000-000000000207",
+};
+const receipt = {
+  roleId: fields.roleId,
+  runId: fields.runId,
+  resultId: fields.resultId,
+  candidacyId: fields.candidacyId,
+  profileSnapshotId: fields.profileSnapshotId,
+  strategyVersionId: fields.strategyVersionId,
+  reviewActionId: "00000000-0000-4000-8000-000000000301",
+  stateEventId: "00000000-0000-4000-8000-000000000302",
+  auditEventId: "00000000-0000-4000-8000-000000000303",
+  actorMemberId: actor.id,
+  occurredAt: new Date("2026-09-21T00:00:00Z"),
+  resultingLockVersion: "9007199254740994",
+};
+function form(overrides: Readonly<Record<string, string>> = {}) {
+  const submitted = new FormData();
+  for (const [key, value] of Object.entries({ ...fields, ...overrides }))
+    submitted.set(key, value);
+  return submitted;
+}
+const idle = { status: "idle" } as const;
+
+function database() {
+  return {
+    approveReviewedCandidate: mocks.approveReviewedCandidate,
+    rejectReviewedCandidate: mocks.rejectReviewedCandidate,
+    loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
+    close: mocks.close,
+  };
+}
+
+function setup() {
+  vi.resetAllMocks();
+  mocks.requireActiveMember.mockResolvedValue(actor);
+  mocks.loadWebServerConfig.mockReturnValue({
+    databaseUrl: "postgresql://synthetic-only",
+  });
+  mocks.createDatabase.mockReturnValue(database());
+  mocks.close.mockResolvedValue(undefined);
+}
+
+describe("approveCandidateFromResultsAction", () => {
+  beforeEach(() => {
+    setup();
+    mocks.approveReviewedCandidate.mockResolvedValue({
+      outcome: "approved",
+      receipt,
+    });
+  });
+
+  it("sends the nine posted fields with the authenticated Member pair and a correlation id", async () => {
+    await approveCandidateFromResultsAction(idle, form());
+    expect(mocks.requireActiveMember).toHaveBeenCalledOnce();
+    expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
+      ...fields,
+      actorMemberId: actor.id,
+      actorAuthUserId: actor.authUserId,
+      correlationId: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+      ),
+    });
+    expect(mocks.createDatabase).toHaveBeenCalledExactlyOnceWith(
+      "postgresql://synthetic-only",
+      { runtime: "web" },
+    );
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("returns the stored decision from the receipt and revalidates the Role layout without redirecting", async () => {
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).resolves.toEqual({
+      status: "success",
+      decision: {
+        action: "approve",
+        actorDisplayName: "Synthetic Operator",
+        actorMemberId: actor.id,
+        note: null,
+        occurredAt: "2026-09-21T00:00:00.000Z",
+        reasonText: null,
+      },
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith(
+      `/roles/${fields.roleId}`,
+      "layout",
+    );
+  });
+
+  it("treats a replayed receipt as success", async () => {
+    mocks.approveReviewedCandidate.mockResolvedValueOnce({
+      outcome: "replayed",
+      receipt,
+    });
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
+  it.each([
+    { roleId: "invalid" },
+    { runId: "invalid" },
+    { resultId: "invalid" },
+    { candidacyId: "invalid" },
+    { profileSnapshotId: "invalid" },
+    { strategyVersionId: "invalid" },
+    { idempotencyKey: "invalid" },
+    { expectedLockVersion: "-1" },
+    { expectedLockVersion: "01" },
+    { expectedReviewDisposition: "approved" },
+  ])(
+    "rejects invalid form values %# without opening a database",
+    async (overrides) => {
+      await expect(
+        approveCandidateFromResultsAction(idle, form(overrides)),
+      ).resolves.toEqual({ status: "error", code: "invalid" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["duplicate", "missing", "actor", "pass", "afterResultId"])(
+    "rejects a %s field attack",
+    async (kind) => {
+      const submitted = form();
+      if (kind === "duplicate") submitted.append("resultId", fields.resultId);
+      if (kind === "missing") submitted.delete("profileSnapshotId");
+      if (kind === "actor") submitted.set("actorMemberId", actor.id);
+      // The review screen's navigation context is not part of this contract.
+      if (kind === "pass") submitted.set("pass", "pending");
+      if (kind === "afterResultId") submitted.set("afterResultId", "");
+      await expect(
+        approveCandidateFromResultsAction(idle, submitted),
+      ).resolves.toEqual({ status: "error", code: "invalid" });
+      expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("accepts framework action fields without forwarding them", async () => {
+    const submitted = form();
+    submitted.set("$ACTION_REF_synthetic", "synthetic");
+    await expect(
+      approveCandidateFromResultsAction(idle, submitted),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(
+      mocks.approveReviewedCandidate.mock.calls[0]?.[0],
+    ).not.toHaveProperty("$ACTION_REF_synthetic");
+  });
+
+  it("preserves the authentication redirect before any database access", async () => {
+    mocks.requireActiveMember.mockRejectedValueOnce(new Error("AUTH_REDIRECT"));
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).rejects.toThrow("AUTH_REDIRECT");
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["actor_forbidden", "forbidden"],
+    ["run_superseded", "superseded"],
+    ["idempotency_conflict", "conflict"],
+    ["state_conflict", "conflict"],
+    ["evidence_conflict", "conflict"],
+    ["role_inactive", "unavailable"],
+    ["role_brain_not_approved", "unavailable"],
+    ["run_not_finished", "unavailable"],
+    ["not_found", "unavailable"],
+    ["ineligible", "unavailable"],
+    ["suppressed", "unavailable"],
+  ])("maps %s to %s without revalidating", async (outcome, code) => {
+    mocks.approveReviewedCandidate.mockResolvedValueOnce({ outcome });
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).resolves.toMatchObject({ status: "error", code });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("names the stored decision on a conflict", async () => {
+    mocks.approveReviewedCandidate.mockResolvedValueOnce({
+      outcome: "state_conflict",
+    });
+    mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+      outcome: "loaded",
+      run: {},
+      rows: [
+        {
+          resultId: fields.resultId,
+          decision: {
+            action: "reject",
+            actorMemberId: actor.id,
+            actorDisplayName: "Other",
+            occurredAt: new Date("2026-09-21T00:00:00Z"),
+            feedback: {
+              sourceKind: "standard",
+              sourceText: "Too senior",
+              note: "Context",
+            },
+          },
+        },
+      ],
+    });
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).resolves.toEqual({
+      status: "error",
+      code: "conflict",
+      existingDecision: { action: "reject", reason: "Too senior — Context" },
+    });
+    expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        roleId: fields.roleId,
+        runId: fields.runId,
+        resultIds: [fields.resultId],
+        includeProfiles: false,
+      }),
+    );
+  });
+
+  it("reports a conflict without a decision when the facets read refuses", async () => {
+    mocks.approveReviewedCandidate.mockResolvedValueOnce({
+      outcome: "state_conflict",
+    });
+    mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+      outcome: "run_not_found",
+    });
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).resolves.toEqual({ status: "error", code: "conflict" });
+  });
+
+  it("reports an uncertain command exception as unavailable", async () => {
+    mocks.approveReviewedCandidate.mockRejectedValueOnce(
+      new Error("synthetic lost response"),
+    );
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).resolves.toEqual({ status: "error", code: "unavailable" });
+  });
+
+  it("keeps confirmed truth when revalidation throws", async () => {
+    mocks.revalidatePath.mockImplementationOnce(() => {
+      throw new Error("revalidation unavailable");
+    });
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("does not report a confirmed write as failed when closing the handle fails", async () => {
+    mocks.close.mockRejectedValueOnce(new Error("synthetic close failure"));
+    await expect(
+      approveCandidateFromResultsAction(idle, form()),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
+  it.each(["configuration", "connection"])(
+    "reports an unavailable %s without throwing raw errors",
+    async (failure) => {
+      const failing =
+        failure === "configuration"
+          ? mocks.loadWebServerConfig
+          : mocks.createDatabase;
+      failing.mockImplementationOnce(() => {
+        throw new Error("synthetic private configuration");
+      });
+      await expect(
+        approveCandidateFromResultsAction(idle, form()),
+      ).resolves.toEqual({ status: "error", code: "unavailable" });
+      expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
+    },
+  );
+});
+
+function rejectionForm(
+  reason:
+    | Readonly<{ kind: "standard"; code: string; note?: string }>
+    | Readonly<{
+        kind: "brain";
+        itemId: string;
+        versionId: string;
+        note?: string;
+      }>
+    | Readonly<{ kind: "custom"; text: string }>,
+) {
+  const submitted = form();
+  submitted.set("reasonKind", reason.kind);
+  if (reason.kind === "standard") {
+    submitted.set("reasonCode", reason.code);
+    submitted.set("reasonCatalogVersion", "1");
+    submitted.set("reasonText", reason.note ?? "");
+  } else if (reason.kind === "brain") {
+    submitted.set("reasonItemId", reason.itemId);
+    submitted.set("reasonVersionId", reason.versionId);
+    submitted.set("reasonText", reason.note ?? "");
+  } else submitted.set("reasonText", reason.text);
+  return submitted;
+}
+
+const brainItemId = "00000000-0000-4000-8000-000000000401";
+const brainVersionId = "00000000-0000-4000-8000-000000000402";
+
+describe("rejectCandidateFromResultsAction", () => {
+  beforeEach(() => {
+    setup();
+    mocks.rejectReviewedCandidate.mockResolvedValue({
+      outcome: "rejected",
+      receipt: { ...receipt, feedbackEventId: brainItemId },
+    });
+  });
+
+  it.each([
+    [
+      "standard with a note",
+      rejectionForm({
+        kind: "standard",
+        code: "too_senior",
+        note: " Context ",
+      }),
+      {
+        kind: "standard",
+        code: "too_senior",
+        catalogVersion: 1,
+        note: "Context",
+      },
+      { reasonText: "Too senior", note: "Context" },
+    ],
+    [
+      "standard without a note",
+      rejectionForm({ kind: "standard", code: "wrong_industry" }),
+      {
+        kind: "standard",
+        code: "wrong_industry",
+        catalogVersion: 1,
+        note: null,
+      },
+      { reasonText: "Wrong industry", note: null },
+    ],
+    [
+      "Brain",
+      rejectionForm({
+        kind: "brain",
+        itemId: brainItemId,
+        versionId: brainVersionId,
+        note: "Because",
+      }),
+      {
+        kind: "brain",
+        itemId: brainItemId,
+        versionId: brainVersionId,
+        note: "Because",
+      },
+      { reasonText: null, note: "Because" },
+    ],
+    [
+      "custom",
+      rejectionForm({ kind: "custom", text: "  Not a fit.  " }),
+      { kind: "custom", text: "Not a fit." },
+      { reasonText: "Not a fit.", note: null },
+    ],
+  ])(
+    "saves a %s reason and returns it for the row",
+    async (_label, submitted, expectedReason, expectedDecision) => {
+      await expect(
+        rejectCandidateFromResultsAction(idle, submitted),
+      ).resolves.toEqual({
+        status: "success",
+        decision: {
+          action: "reject",
+          actorDisplayName: "Synthetic Operator",
+          actorMemberId: actor.id,
+          occurredAt: "2026-09-21T00:00:00.000Z",
+          ...expectedDecision,
+        },
+      });
+      expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
+        ...fields,
+        actorMemberId: actor.id,
+        actorAuthUserId: actor.authUserId,
+        correlationId: expect.any(String),
+        reason: expectedReason,
+      });
+      expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith(
+        `/roles/${fields.roleId}`,
+        "layout",
+      );
+    },
+  );
+
+  it.each(["pass", "afterResultId", "extra"])(
+    "rejects a stray %s field",
+    async (field) => {
+      const submitted = rejectionForm({ kind: "custom", text: "Reason" });
+      submitted.set(field, field === "pass" ? "pending" : "");
+      await expect(
+        rejectCandidateFromResultsAction(idle, submitted),
+      ).resolves.toEqual({ status: "error", code: "invalid" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects a missing reason kind and a duplicated field", async () => {
+    const missing = rejectionForm({ kind: "custom", text: "Reason" });
+    missing.delete("reasonKind");
+    await expect(
+      rejectCandidateFromResultsAction(idle, missing),
+    ).resolves.toEqual({
+      status: "error",
+      code: "invalid",
+    });
+    const duplicated = rejectionForm({ kind: "custom", text: "Reason" });
+    duplicated.append("resultId", fields.resultId);
+    await expect(
+      rejectCandidateFromResultsAction(idle, duplicated),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty or oversized custom reason before the database", async () => {
+    await expect(
+      rejectCandidateFromResultsAction(
+        idle,
+        rejectionForm({ kind: "custom", text: "   " }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "reason" });
+    await expect(
+      rejectCandidateFromResultsAction(
+        idle,
+        rejectionForm({ kind: "custom", text: "x".repeat(2_001) }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "reason" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["actor_forbidden", "forbidden"],
+    ["run_superseded", "superseded"],
+    ["reason_required", "reason"],
+    ["reason_invalid", "reason"],
+    ["reason_too_long", "reason"],
+    ["idempotency_conflict", "conflict"],
+    ["state_conflict", "conflict"],
+    ["evidence_conflict", "conflict"],
+    ["role_inactive", "refused"],
+    ["role_brain_not_approved", "refused"],
+    ["suppressed", "refused"],
+    ["not_found", "refused"],
+  ])("maps %s to %s", async (outcome, code) => {
+    mocks.rejectReviewedCandidate.mockResolvedValueOnce({ outcome });
+    await expect(
+      rejectCandidateFromResultsAction(
+        idle,
+        rejectionForm({ kind: "custom", text: "Reason" }),
+      ),
+    ).resolves.toMatchObject({ status: "error", code });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("revalidates and reports a stale Brain reason", async () => {
+    mocks.rejectReviewedCandidate.mockResolvedValueOnce({
+      outcome: "reason_stale",
+    });
+    await expect(
+      rejectCandidateFromResultsAction(
+        idle,
+        rejectionForm({
+          kind: "brain",
+          itemId: brainItemId,
+          versionId: brainVersionId,
+        }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "stale_reason" });
+    expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith(
+      `/roles/${fields.roleId}`,
+      "layout",
+    );
+  });
+
+  it("names the stored decision on a conflict", async () => {
+    mocks.rejectReviewedCandidate.mockResolvedValueOnce({
+      outcome: "state_conflict",
+    });
+    mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+      outcome: "loaded",
+      run: {},
+      rows: [
+        {
+          resultId: fields.resultId,
+          decision: {
+            action: "approve",
+            actorMemberId: actor.id,
+            actorDisplayName: "Other",
+            occurredAt: new Date("2026-09-21T00:00:00Z"),
+            feedback: null,
+          },
+        },
+      ],
+    });
+    await expect(
+      rejectCandidateFromResultsAction(
+        idle,
+        rejectionForm({ kind: "custom", text: "Reason" }),
+      ),
+    ).resolves.toEqual({
+      status: "error",
+      code: "conflict",
+      existingDecision: { action: "approve", reason: null },
+    });
+  });
+
+  it("keeps confirmed truth when the handle throws after the save", async () => {
+    mocks.revalidatePath.mockImplementationOnce(() => {
+      throw new Error("revalidation unavailable");
+    });
+    await expect(
+      rejectCandidateFromResultsAction(
+        idle,
+        rejectionForm({ kind: "custom", text: "Reason" }),
+      ),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
+  it("reports an uncertain command exception as unavailable and a replay as success", async () => {
+    mocks.rejectReviewedCandidate.mockRejectedValueOnce(
+      new Error("synthetic lost response"),
+    );
+    const uncertain = await rejectCandidateFromResultsAction(
+      idle,
+      rejectionForm({ kind: "custom", text: "Reason" }),
+    );
+    expect(uncertain).toEqual({ status: "error", code: "unavailable" });
+    mocks.rejectReviewedCandidate.mockResolvedValueOnce({
+      outcome: "replayed",
+      receipt: { ...receipt, feedbackEventId: brainItemId },
+    });
+    await expect(
+      rejectCandidateFromResultsAction(
+        uncertain,
+        rejectionForm({ kind: "custom", text: "Reason" }),
+      ),
+    ).resolves.toMatchObject({ status: "success" });
+    for (const [submitted] of mocks.rejectReviewedCandidate.mock.calls)
+      expect(submitted).toMatchObject(fields);
+  });
+});

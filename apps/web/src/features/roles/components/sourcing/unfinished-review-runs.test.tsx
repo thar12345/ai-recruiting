@@ -18,6 +18,9 @@ const pendingRun: CandidateReviewRunSummary = {
   unavailableCount: 0,
   entryPass: "pending",
   entryResultId: "33333333-3333-4333-8333-333333333333",
+  strategyId: "66666666-6666-4666-8666-666666666666",
+  threadTitle: null,
+  threadNumber: 1,
 };
 const skippedRun: CandidateReviewRunSummary = {
   ...pendingRun,
@@ -32,7 +35,7 @@ const skippedRun: CandidateReviewRunSummary = {
 };
 
 describe("unfinished candidate review runs", () => {
-  it("pins pending and skipped entry links and result links to each saved run", () => {
+  it("counts pending and skipped rows as undecided and opens each run on Decision = Undecided", () => {
     renderWithIntl(
       <UnfinishedReviewRuns
         roleId={roleId}
@@ -49,23 +52,30 @@ describe("unfinished candidate review runs", () => {
 
     const rows = screen.getAllByRole("listitem");
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]!).getByText("57 pending · 3 skipped")).toBeVisible();
+    expect(within(rows[0]!).getByText("60 undecided")).toBeVisible();
+    expect(within(rows[1]!).getByText("2 undecided")).toBeVisible();
     expect(
-      within(rows[0]!).getByRole("link", { name: "Resume review" }),
+      within(rows[0]!).getByRole("link", { name: "Review undecided · 60" }),
     ).toHaveAttribute(
       "href",
-      `/roles/${roleId}/review?run=${pendingRun.runId}&pass=pending&candidate=${pendingRun.entryResultId}`,
+      `/roles/${roleId}/sourcing?thread=${pendingRun.strategyId}&run=${pendingRun.runId}&resultsReview=undecided`,
     );
     expect(
-      within(rows[1]!).getByRole("link", { name: "Review skipped" }),
+      within(rows[1]!).getByRole("link", { name: "Review undecided · 2" }),
     ).toHaveAttribute(
       "href",
-      `/roles/${roleId}/review?run=${skippedRun.runId}&pass=skipped&candidate=${skippedRun.entryResultId}`,
+      `/roles/${roleId}/sourcing?thread=${skippedRun.strategyId}&run=${skippedRun.runId}&resultsReview=undecided`,
     );
+    expect(
+      screen.queryByRole("link", { name: /Resume review|Review skipped/u }),
+    ).toBeNull();
     for (const [index, run] of [pendingRun, skippedRun].entries()) {
       expect(
         within(rows[index]!).getByRole("link", { name: "View results" }),
-      ).toHaveAttribute("href", `/roles/${roleId}/sourcing?run=${run.runId}`);
+      ).toHaveAttribute(
+        "href",
+        `/roles/${roleId}/sourcing?thread=${run.strategyId}&run=${run.runId}`,
+      );
     }
     expect(screen.queryByRole("link", { name: "Show older runs" })).toBeNull();
   });
@@ -87,6 +97,59 @@ describe("unfinished candidate review runs", () => {
     expect(
       screen.getByRole("link", { name: "Show older runs" }),
     ).toHaveAttribute("href", `/roles/${roleId}/sourcing?reviewRunsBefore=3`);
+  });
+
+  it("keeps the chat the page is showing when paging older runs", () => {
+    const chatId = "77777777-7777-4777-8777-777777777777";
+    renderWithIntl(
+      <UnfinishedReviewRuns
+        roleId={roleId}
+        threadParam={chatId}
+        data={{
+          status: "ready",
+          result: {
+            outcome: "loaded",
+            runs: [pendingRun, skippedRun],
+            hasMore: true,
+          },
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "Show older runs" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?thread=${chatId}&reviewRunsBefore=3`,
+    );
+  });
+
+  it("labels each run with the chat that ran it and opens its results in that chat", () => {
+    const otherChat = "88888888-8888-4888-8888-888888888888";
+    renderWithIntl(
+      <UnfinishedReviewRuns
+        roleId={roleId}
+        data={{
+          status: "ready",
+          result: {
+            outcome: "loaded",
+            runs: [
+              { ...pendingRun, threadTitle: "Fintech SDRs" },
+              { ...skippedRun, strategyId: otherChat, threadTitle: null },
+            ],
+            hasMore: false,
+          },
+        }}
+      />,
+    );
+    const rows = screen.getAllByRole("listitem");
+    expect(within(rows[0]!).getByText("Chat: Fintech SDRs")).toBeVisible();
+    expect(within(rows[1]!).getByText("Chat: New chat")).toBeVisible();
+    expect(
+      within(rows[1]!).getByRole("link", { name: "View results" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?thread=${otherChat}&run=${skippedRun.runId}`,
+    );
   });
 
   it("reports a failed read without inventing an empty queue or resume destination", () => {

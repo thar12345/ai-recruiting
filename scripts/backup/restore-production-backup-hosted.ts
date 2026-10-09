@@ -34,6 +34,7 @@ import {
   postgresDumpImage,
   systemCommandRunner,
   type CommandEnvironment,
+  type CommandResult,
   type CommandRunner,
 } from "./create-production-backup.js";
 import {
@@ -118,6 +119,118 @@ interface HostedRecoveryCliDependencies {
 
 function fail(): never {
   throw new Error(failureMessage);
+}
+
+function reportStage(stage: string, state: "started" | "passed"): void {
+  console.log(`Hosted recovery stage ${stage}: ${state}.`);
+}
+
+/** Never include the CLI's raw stderr: it can contain the database URL. */
+export function classifyRecoveryDatabaseFailure(detail: unknown): string {
+  const code =
+    typeof detail === "object" && detail !== null && "code" in detail
+      ? detail.code
+      : undefined;
+  if (code === "28P01" || code === "28000") return "authentication_rejected";
+  if (code === "ENOTFOUND") return "dns_not_found";
+  if (code === "EAI_AGAIN") return "dns_temporary_failure";
+  if (code === "ETIMEDOUT") return "connection_timeout";
+  if (code === "ECONNREFUSED") return "connection_refused";
+  if (code === "ENETUNREACH") return "network_unreachable";
+
+  const message =
+    typeof detail === "string"
+      ? detail
+      : detail instanceof Error
+        ? detail.message
+        : "";
+  if (
+    /password authentication failed|invalid password|SASL.*authentication failed/iu.test(
+      message,
+    )
+  ) {
+    return "authentication_rejected";
+  }
+  if (/no such host|ENOTFOUND/iu.test(message)) return "dns_not_found";
+  if (/EAI_AGAIN/iu.test(message)) return "dns_temporary_failure";
+  if (/timeout|timed out/iu.test(message)) return "connection_timeout";
+  if (/connection refused|ECONNREFUSED/iu.test(message))
+    return "connection_refused";
+  if (/network is unreachable|ENETUNREACH/iu.test(message))
+    return "network_unreachable";
+  if (/certificate|tls|x509/iu.test(message)) return "tls_validation_failed";
+  if (
+    /permission denied|insufficient privilege|must be owner of/iu.test(message)
+  ) {
+    return "insufficient_privilege";
+  }
+  return "unclassified";
+}
+
+/** The pinned Supabase CLI writes structured errors to stdout. Never log its raw output. */
+export function classifySupabaseCliResetFailure(result: CommandResult): string {
+  const output = `${result.stderr ?? ""}\n${result.stdout}`;
+  const category = classifyRecoveryDatabaseFailure(output);
+  if (category !== "unclassified") return category;
+
+  let errorCode = "none";
+  for (const line of output.split("\n")) {
+    const candidate = line.trim();
+    if (!candidate.startsWith("{")) continue;
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        "error" in parsed &&
+        typeof parsed.error === "object" &&
+        parsed.error !== null &&
+        "code" in parsed.error &&
+        typeof parsed.error.code === "string" &&
+        /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(parsed.error.code)
+      ) {
+        errorCode = parsed.error.code;
+        break;
+      }
+    } catch {
+      // Ignore non-JSON output without reflecting any part of it into logs.
+    }
+  }
+
+  // These markers are fixed literals, never fragments copied from CLI output.
+  const withoutUrls = output.replace(
+    /postgres(?:ql)?:\/\/\S+/giu,
+    "[DATABASE_URL]",
+  );
+  const markers = [
+    ["auth", /\bauth(?:entication)?\b/iu],
+    ["config", /\bconfig(?:uration)?\b/iu],
+    ["docker", /\bdocker\b/iu],
+    ["extension", /\bextension\b/iu],
+    ["filesystem", /\bfile\s*system\b|\bfilesystem\b/iu],
+    ["flag", /\bflag\b/iu],
+    ["function", /\bfunction\b/iu],
+    ["invalid", /\binvalid\b/iu],
+    ["migration", /\bmigration\b/iu],
+    ["parse", /\bpars(?:e|ing)\b/iu],
+    ["permission", /\bpermission\b|\bprivilege\b/iu],
+    ["project", /\bproject\b/iu],
+    ["role", /\brole\b/iu],
+    ["schema", /\bschema\b/iu],
+    ["storage", /\bstorage\b/iu],
+    ["transaction", /\btransaction\b/iu],
+    ["unsupported", /\bunsupported\b/iu],
+  ] as const;
+  const matched = markers
+    .filter(([, pattern]) => pattern.test(withoutUrls))
+    .map(([name]) => name);
+  return [
+    `cli_status_${result.status === null ? "null" : result.status}`,
+    `code_${errorCode}`,
+    `stdout_${result.stdout.length > 0 ? "yes" : "no"}`,
+    `stderr_${(result.stderr?.length ?? 0) > 0 ? "yes" : "no"}`,
+    `markers_${matched.join("_") || "none"}`,
+  ].join("__");
 }
 
 function checked(
@@ -285,6 +398,8 @@ export function hostedPostgresRestoreArguments(
     `${rootCertificatePath}:${postgresRootCertificateContainerPath}:ro`,
     postgresDumpImage,
     "pg_restore",
+    "--dbname",
+    "postgres",
     "--exit-on-error",
     "--single-transaction",
     "--data-only",
@@ -430,10 +545,7 @@ export function clearHostedRecoveryStorage(
 ): void {
   const expectedBuckets = expectedStorageBucketNames();
   const actualBuckets = storageBucketNames(runner, config);
-  if (
-    actualBuckets.length !== 0 &&
-    JSON.stringify(actualBuckets) !== JSON.stringify(expectedBuckets)
-  ) {
+  if (actualBuckets.some((bucket) => !expectedBuckets.includes(bucket))) {
     fail();
   }
   for (const bucket of actualBuckets) {
@@ -453,7 +565,15 @@ export function clearHostedRecoveryStorage(
       );
     }
     if (storageObjects(runner, config, bucket).length !== 0) fail();
+    // Hosted reset preserves Storage; migrations recreate these classified buckets.
+    checked(
+      runner,
+      "aws",
+      storageArguments(config, ["s3api", "delete-bucket", "--bucket", bucket]),
+      storageEnvironment(config),
+    );
   }
+  if (storageBucketNames(runner, config).length !== 0) fail();
 }
 
 export function restoreHostedRecoveryStorage(
@@ -503,18 +623,103 @@ export function restoreHostedRecoveryStorage(
   }
 }
 
+export async function resetHostedRecoveryOwnedSchemas(client: {
+  readonly query: (sql: string) => Promise<unknown>;
+}): Promise<void> {
+  await client.query("begin");
+  try {
+    await client.query(`do $recovery$
+      begin
+        if current_user <> 'postgres'
+          or pg_catalog.current_database() <> 'postgres'
+          or exists (select 1 from auth.users)
+          or exists (select 1 from auth.identities)
+          or exists (
+            select 1 from pg_catalog.pg_roles
+            where rolcanlogin and rolname ~ '^provena_'
+          )
+          or exists (
+            select 1 from pg_catalog.pg_namespace as namespace
+            join pg_catalog.pg_roles as owner on owner.oid = namespace.nspowner
+            where namespace.nspname in ('app', 'private')
+              and owner.rolname <> 'provena_migrator'
+          ) then
+          raise exception 'Hosted recovery schema reset boundary failed';
+        end if;
+        if exists (
+          select 1 from pg_catalog.pg_namespace
+          where nspname in ('app', 'private')
+        ) then
+          -- The owner grant permits SET ROLE but deliberately disables inheritance.
+          execute 'set local role provena_migrator';
+          execute 'drop schema if exists app, private cascade';
+        end if;
+      end
+    $recovery$`);
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  }
+}
+
 async function resetHostedRecoveryTarget(
   config: HostedProductionRecoveryConfig,
   runner: CommandRunner,
 ): Promise<void> {
+  reportStage("clear_storage", "started");
   clearHostedRecoveryStorage(config, runner);
+  reportStage("clear_storage", "passed");
+  reportStage("connect_database", "started");
+  try {
+    await withRecoveryDatabase(
+      config,
+      "provena_hosted_recovery_pre_reset",
+      async (client) => {
+        const result = await client.query<{ readonly database_name: string }>(
+          "select pg_catalog.current_database() as database_name",
+        );
+        if (
+          result.rows.length !== 1 ||
+          result.rows[0]?.database_name !== "postgres"
+        ) {
+          fail();
+        }
+      },
+    );
+  } catch (error) {
+    console.log(
+      `Hosted recovery database connection failure: ${classifyRecoveryDatabaseFailure(error)}.`,
+    );
+    fail();
+  }
+  reportStage("connect_database", "passed");
+  reportStage("reset_database", "started");
+  try {
+    await withRecoveryDatabase(
+      config,
+      "provena_hosted_recovery_schema_reset",
+      resetHostedRecoveryOwnedSchemas,
+    );
+  } catch (error) {
+    console.log(
+      `Hosted recovery schema reset failure: ${classifyRecoveryDatabaseFailure(error)}.`,
+    );
+    fail();
+  }
   withSupabaseRootCertificateFile((rootCertificatePath) => {
-    checked(
-      runner,
+    const result = runner.run(
       process.execPath,
       hostedSupabaseResetArguments(config, rootCertificatePath),
     );
+    if (result.status !== 0) {
+      console.log(
+        `Hosted recovery database reset failure: ${classifySupabaseCliResetFailure(result)}.`,
+      );
+      fail();
+    }
   });
+  reportStage("reset_database", "passed");
 }
 
 export function hostedSupabaseResetArguments(
@@ -529,6 +734,9 @@ export function hostedSupabaseResetArguments(
     verifiedSupabaseCliDatabaseUrl(config.directUrl, rootCertificatePath),
     "--no-seed",
     "--yes",
+    // CI defaults to text output; request the structured error envelope explicitly.
+    "--output-format",
+    "json",
     "--workdir",
     repositoryRoot,
   ];
@@ -634,6 +842,7 @@ async function verifyCleanHostedRecoveryTarget(
   config: HostedProductionRecoveryConfig,
   inventory: readonly MigrationFile[],
 ): Promise<void> {
+  reportStage("verify_clean_target", "started");
   await withRecoveryDatabase(
     config,
     "provena_hosted_recovery_clean_check",
@@ -649,6 +858,7 @@ async function verifyCleanHostedRecoveryTarget(
       await verifyStorageState(client, 0);
     },
   );
+  reportStage("verify_clean_target", "passed");
 }
 
 async function restoreHostedRecoveryData(
@@ -657,6 +867,7 @@ async function restoreHostedRecoveryData(
   manifest: ProductionBackupManifest,
   runner: CommandRunner,
 ): Promise<void> {
+  reportStage("create_auth_placeholders", "started");
   const boundAuthUserIds = await readBoundAuthUserIds(bundleRoot, manifest);
   await withRecoveryDatabase(
     config,
@@ -665,6 +876,8 @@ async function restoreHostedRecoveryData(
       await createRecoveryAuthUserPlaceholders(client, boundAuthUserIds);
     },
   );
+  reportStage("create_auth_placeholders", "passed");
+  reportStage("restore_database", "started");
   checked(runner, "docker", ["pull", postgresDumpImage]);
   const environmentPath = writeHostedRestoreEnvironment(
     bundleRoot,
@@ -681,6 +894,8 @@ async function restoreHostedRecoveryData(
   } finally {
     unlinkSync(environmentPath);
   }
+  reportStage("restore_database", "passed");
+  reportStage("clear_auth_placeholders", "started");
   await withRecoveryDatabase(
     config,
     "provena_hosted_recovery_auth_cleanup",
@@ -688,7 +903,10 @@ async function restoreHostedRecoveryData(
       await clearRecoveryAuthUserPlaceholders(client, boundAuthUserIds);
     },
   );
+  reportStage("clear_auth_placeholders", "passed");
+  reportStage("restore_storage", "started");
   restoreHostedRecoveryStorage(config, bundleRoot, manifest, runner);
+  reportStage("restore_storage", "passed");
 }
 
 async function verifyRestoredHostedRecoveryTarget(
@@ -696,7 +914,8 @@ async function verifyRestoredHostedRecoveryTarget(
   inventory: readonly MigrationFile[],
   manifest: ProductionBackupManifest,
 ): Promise<number> {
-  return withRecoveryDatabase(
+  reportStage("verify_restored_target", "started");
+  const exportedTables = await withRecoveryDatabase(
     config,
     "provena_hosted_recovery_readback",
     async (client) => {
@@ -717,6 +936,8 @@ async function verifyRestoredHostedRecoveryTarget(
       return Object.keys(counts).length;
     },
   );
+  reportStage("verify_restored_target", "passed");
+  return exportedTables;
 }
 
 const hostedRecoveryDependencies: HostedRecoveryDependencies = {

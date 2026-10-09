@@ -10,6 +10,7 @@ import {
   readSourcingResultEligibilityByFullName,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
+  settleSourcingRescore,
   settleSourcingRunEvaluation,
   type SourcingRunResultFixtureRow,
 } from "./sourcing-fixture";
@@ -175,6 +176,60 @@ const originAndNarrowingSpec = Object.freeze({
   }),
 });
 
+/**
+ * T5 (PRO-312). An "under 26" age requirement and the
+ * `deriveSafeNarrowing`-shaped `years_of_experience` ceiling it derives
+ * (25 - 16 + the default 2-year allowance + 2 years of margin = 13).
+ */
+const ageCeilingSpec = Object.freeze({
+  kind: "checklist" as const,
+  schemaVersion: 1 as const,
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      origin: "chosen" as const,
+      radiusKm: null,
+      values: Object.freeze(["Account Executive"]),
+    }),
+    Object.freeze({
+      companyIds: null,
+      derived: Object.freeze({
+        fromRequirementIds: Object.freeze(["under-26"]),
+      }),
+      field: "years_of_experience",
+      max: 13,
+      min: null,
+      mode: "include" as const,
+      radiusKm: null,
+      values: null,
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable" as const,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "under-26",
+      label: "Under 26",
+      rule: Object.freeze({
+        kind: "estimated_age" as const,
+        min: null,
+        max: 25,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  definitions: Object.freeze([]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
 const matchRow: SourcingRunResultFixtureRow = Object.freeze({
   currentCompanyName: "Ramp",
   currentTitle: "Account Executive",
@@ -325,7 +380,9 @@ function companyDefinitionFacts(): ReadonlyMap<number, CompanyFactsView> {
       highGrowthCompanyId,
       Object.freeze({
         acquisitionStatus: null,
+        fundingRounds: Object.freeze([]),
         growthPctTwelveMonthToday: null,
+        headcountTotal: null,
         history: Object.freeze([
           Object.freeze({
             headcount: 1000,
@@ -338,6 +395,8 @@ function companyDefinitionFacts(): ReadonlyMap<number, CompanyFactsView> {
         ]),
         historyStatus: "complete" as const,
         ipoOn: null,
+        lastFundraiseOn: null,
+        lastRoundType: null,
         providerCompanyId: highGrowthCompanyId,
         snapshotObservedAt: new Date().toISOString(),
         totalInvestmentUsd: null,
@@ -587,6 +646,47 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(
       page.getByRole("button", { name: `Remove ${narrowingText}` }),
     ).toHaveCount(0);
+  });
+
+  test("shows the derived experience ceiling as Safe narrowing and drops it when the age requirement is removed (T5, PRO-312)", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedSourcingStrategy(
+      fixture.roleId,
+      fixture.memberId,
+      ageCeilingSpec,
+      "Current title includes Account Executive; years of experience at most 13",
+      "Requirements: under 26",
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    const ceilingText = "Up to 13 years of experience, or none recorded";
+    await expect(page.getByText(ceilingText, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: `Remove ${ceilingText}` }),
+    ).toHaveCount(0);
+
+    // Removing the requirement the ceiling came from re-derives, so the
+    // orphaned ceiling goes with it instead of failing the save.
+    await page
+      .getByRole("button", { name: "Remove requirement: Under 26" })
+      .click();
+    await expect(
+      page.getByRole("alert").getByText(/Version 2 saved/u),
+    ).toBeVisible();
+    await expect(page.getByText(ceilingText, { exact: true })).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByText(ceilingText, { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText("Account Executive", { exact: true }),
+    ).toBeVisible();
   });
 });
 
@@ -883,11 +983,14 @@ test.describe("origin and safe-narrowing pool chips at phone width (S4, PRO-304)
     );
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
 
+    // Scoped to the page's main region: a streamed Suspense boundary can leave
+    // a hidden copy of its content in the document until it is swapped in.
+    const main = page.getByRole("main");
     await expect(
-      page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
+      main.getByText(sourcing.checklist.origin.chosen, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
+      main.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
     ).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
@@ -1337,6 +1440,1725 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
     ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-judged-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+/**
+ * PRO-313 (T6). Age, graduation, gender and stage requirements on one Role, and
+ * a "Series C company" definition naming a stage and a headcount range. Every
+ * case runs the real evaluators over fixture profiles and company facts
+ * (PRO-314 removed the injected evidence), so a chip is populated only when the
+ * persisted profile and the cached company facts produce it.
+ */
+const attributeFilters = Object.freeze([
+  Object.freeze({
+    companyIds: null,
+    field: "current_title",
+    max: null,
+    min: null,
+    mode: "include",
+    radiusKm: null,
+    values: Object.freeze(["Account Executive"]),
+  }),
+]);
+
+const attributesSpec = Object.freeze({
+  kind: "checklist" as const,
+  schemaVersion: 1 as const,
+  filters: attributeFilters,
+  ranking: Object.freeze([]),
+  sort: "stable" as const,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "age-under-25",
+      label: "Under 25",
+      rule: Object.freeze({
+        kind: "estimated_age" as const,
+        min: null,
+        max: 25,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+    Object.freeze({
+      id: "graduated-recently",
+      label: "Graduated within 5 years",
+      rule: Object.freeze({
+        kind: "years_since_graduation" as const,
+        min: null,
+        max: 5,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+    Object.freeze({
+      id: "woman",
+      label: "A woman",
+      rule: Object.freeze({
+        kind: "inferred_gender" as const,
+        value: "female" as const,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+    Object.freeze({
+      id: "series-c-employer",
+      label: "Worked at a Series C company",
+      rule: Object.freeze({
+        kind: "employer_definition" as const,
+        quantifier: "any" as const,
+        definitionId: "series-c-company",
+        minMonths: 36,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+  definitions: Object.freeze([
+    Object.freeze({
+      id: "series-c-company",
+      name: "Series C company",
+      kind: "company_class" as const,
+      predicate: Object.freeze({
+        notAcquired: false,
+        notPublic: false,
+        foundedAfter: null,
+        minTotalRaisedUsd: 0,
+        minHeadcountGrowthPctPerYear: 0,
+        measured: "while_there" as const,
+        fundingStages: Object.freeze(["series_c"]),
+        minHeadcount: 50,
+        maxHeadcount: 200,
+      }),
+    }),
+  ]),
+  notes: Object.freeze({
+    assumptions: Object.freeze([]),
+    answers: Object.freeze([]),
+  }),
+});
+
+const thisYear = new Date().getUTCFullYear();
+
+function yearDate(year: number): Readonly<{
+  precision: "year";
+  value: string;
+}> {
+  return { precision: "year", value: String(year) };
+}
+
+// Company ids no other case in this file uses. 990001 held Series C before the
+// stint began, so its stage reads "while there"; 990002 has no dated stage
+// event, so today's stage decides; 990003 has the same gap and a past stint,
+// which cannot be read; 990004 has dated rounds but no headcount history.
+const seriesCWhileThereCompanyId = 990_001;
+const seriesCTodayCompanyId = 990_002;
+const seriesCUnreadableCompanyId = 990_003;
+const seriesCStageOnlyCompanyId = 990_004;
+
+function companyFacts(
+  providerCompanyId: number,
+  facts: Pick<
+    CompanyFactsView,
+    | "fundingRounds"
+    | "headcountTotal"
+    | "history"
+    | "historyStatus"
+    | "lastFundraiseOn"
+    | "lastRoundType"
+  > &
+    Partial<Pick<CompanyFactsView, "ipoOn">>,
+): CompanyFactsView {
+  return Object.freeze({
+    acquisitionStatus: null,
+    growthPctTwelveMonthToday: null,
+    ipoOn: null,
+    providerCompanyId,
+    snapshotObservedAt: new Date().toISOString(),
+    totalInvestmentUsd: null,
+    yearFounded: null,
+    ...facts,
+  });
+}
+
+const seriesCRound = Object.freeze({
+  amountUsd: null,
+  announcedOn: monthsAgo(72).value,
+  roundType: "series_c",
+});
+
+function attributeCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
+  return new Map([
+    [
+      seriesCWhileThereCompanyId,
+      companyFacts(seriesCWhileThereCompanyId, {
+        fundingRounds: [seriesCRound],
+        headcountTotal: 400,
+        history: [{ headcount: 120, observedOn: monthsAgo(36).value }],
+        historyStatus: "complete",
+        lastFundraiseOn: monthsAgo(2).value,
+        lastRoundType: "series_e",
+      }),
+    ],
+    [
+      seriesCTodayCompanyId,
+      companyFacts(seriesCTodayCompanyId, {
+        fundingRounds: [],
+        headcountTotal: 120,
+        history: [],
+        historyStatus: "none",
+        lastFundraiseOn: null,
+        lastRoundType: "series_c",
+      }),
+    ],
+  ]);
+}
+
+function attributeRow(
+  fullName: string,
+  providerRank: number,
+  profile: Pick<SourcingRunResultFixtureRow, "employment" | "schools">,
+): SourcingRunResultFixtureRow {
+  return Object.freeze({
+    currentCompanyName: profile.employment?.current?.[0]?.employerName ?? null,
+    currentTitle: "Account Executive",
+    fullName,
+    linkedinUrl: `https://www.linkedin.com/in/${fullName.toLowerCase().replace(" ", "-")}`,
+    profileSchemaVersion: 3,
+    providerRank,
+    ...profile,
+  });
+}
+
+function bachelor(
+  degree: string,
+  startYear: number,
+  endYear: number,
+): NonNullable<SourcingRunResultFixtureRow["schools"]>[number] {
+  return {
+    degree,
+    name: "State University",
+    startDate: yearDate(startYear),
+    endDate: yearDate(endYear),
+  };
+}
+
+// "Ava" and "Sarah" and "Nora" are decided female by the real first-name
+// table; the age and graduation figures come from the degree dates.
+const attributeRows: readonly SourcingRunResultFixtureRow[] = Object.freeze([
+  // Age 24 from the degree start; Series C while at Cedar, 120 people then.
+  attributeRow("Ava Attribute", 1, {
+    schools: [bachelor("Bachelor of Science", thisYear - 6, thisYear - 2)],
+    employment: {
+      current: [
+        {
+          employerName: "Ramp",
+          title: "Account Executive",
+          startDate: monthsAgo(12),
+        },
+      ],
+      past: [
+        {
+          companyId: seriesCWhileThereCompanyId,
+          employerName: "Cedar",
+          title: "Account Executive",
+          startDate: monthsAgo(60),
+          endDate: monthsAgo(13),
+        },
+      ],
+    },
+  }),
+  // Still studying: age 20, graduation counted as 0; today's stage decides.
+  attributeRow("Sarah Student", 2, {
+    schools: [bachelor("Bachelor of Arts", thisYear - 2, thisYear + 2)],
+    employment: {
+      current: [
+        {
+          companyId: seriesCTodayCompanyId,
+          employerName: "Birch",
+          title: "Account Executive",
+          startDate: monthsAgo(40),
+        },
+      ],
+    },
+  }),
+  // The degree gives 25; a job ten years ago raises the estimate to 26 and the
+  // basis to the first job.
+  attributeRow("Nora Nearmiss", 3, {
+    schools: [bachelor("Bachelor of Science", thisYear - 7, thisYear - 3)],
+    employment: {
+      current: [
+        {
+          companyId: seriesCTodayCompanyId,
+          employerName: "Birch",
+          title: "Account Executive",
+          startDate: monthsAgo(120),
+        },
+      ],
+    },
+  }),
+]);
+
+async function seedAttributesRole(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+): Promise<void> {
+  await seedSourcingStrategy(
+    fixture.roleId,
+    fixture.memberId,
+    attributesSpec,
+    "Current title includes Account Executive",
+    "Requirements: under 25; graduated within 5 years; a woman; worked at a Series C company",
+  );
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+}
+
+async function settleAttributeRun(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+): Promise<void> {
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+  await requestRun(page);
+  await settleQueuedSourcingRun(
+    fixture.roleId,
+    attributeRows,
+    attributeCompanyFacts(),
+  );
+  await page.reload();
+}
+
+/** Seeds, approves and runs the real evaluator over `rows` for a spec of one
+ * `years_of_experience` or `estimated_age` requirement. */
+function singleRequirementSpec(
+  requirement: Readonly<{
+    id: string;
+    label: string;
+    rule: Readonly<Record<string, unknown>>;
+  }>,
+) {
+  return Object.freeze({
+    kind: "checklist" as const,
+    schemaVersion: 1 as const,
+    filters: attributeFilters,
+    ranking: Object.freeze([]),
+    sort: "stable" as const,
+    requirements: Object.freeze([
+      Object.freeze({
+        ...requirement,
+        allowance: Object.freeze({ min: null, max: null }),
+        origin: "agent" as const,
+      }),
+    ]),
+    definitions: Object.freeze([]),
+    notes: Object.freeze({
+      assumptions: Object.freeze([]),
+      answers: Object.freeze([]),
+    }),
+  });
+}
+
+// "At least 5 years of experience" at the default 1-year tolerance below the
+// floor: 8 years is a Match, 3 years is two years short and bands Hidden.
+// Raising "Min (yr)" to 5 widens the tolerance until 3 years reads near.
+const yearsRescoreSpec = singleRequirementSpec({
+  id: "years-experience",
+  label: "At least 5 years of experience",
+  rule: { kind: "years_of_experience", min: 5, max: null },
+});
+
+const yearsRescoreRows: readonly SourcingRunResultFixtureRow[] = Object.freeze([
+  Object.freeze({
+    currentCompanyName: "Ramp",
+    currentTitle: "Account Executive",
+    fullName: "Eli Eightyears",
+    linkedinUrl: "https://www.linkedin.com/in/eli-eightyears",
+    providerRank: 1,
+    employment: Object.freeze({
+      current: Object.freeze([
+        Object.freeze({
+          employerName: "Ramp",
+          title: "Account Executive",
+          startDate: monthsAgo(96),
+        }),
+      ]),
+    }),
+  }),
+  Object.freeze({
+    currentCompanyName: "Ramp",
+    currentTitle: "Account Executive",
+    fullName: "Tess Threeyears",
+    linkedinUrl: "https://www.linkedin.com/in/tess-threeyears",
+    providerRank: 2,
+    employment: Object.freeze({
+      current: Object.freeze([
+        Object.freeze({
+          employerName: "Ramp",
+          title: "Account Executive",
+          startDate: monthsAgo(36),
+        }),
+      ]),
+    }),
+  }),
+]);
+
+// A person with no school and no job dates has nothing an age can be
+// estimated from, so the requirement reads unverified: Near-miss with
+// "Not known", before and after the age evaluator merges.
+const ageUnknownSpec = singleRequirementSpec({
+  id: "age-under-25",
+  label: "Under 25",
+  rule: { kind: "estimated_age", min: null, max: 25 },
+});
+
+const ageUnknownRow: SourcingRunResultFixtureRow = Object.freeze({
+  currentCompanyName: "Ramp",
+  currentTitle: "Account Executive",
+  fullName: "Una Undated",
+  linkedinUrl: "https://www.linkedin.com/in/una-undated",
+  providerRank: 1,
+});
+
+const ageRescoreRows: readonly SourcingRunResultFixtureRow[] = Object.freeze([
+  // Age 24 from the degree start: a Match at the ceiling of 25.
+  attributeRow("Mary Match", 1, {
+    schools: [bachelor("Bachelor of Science", thisYear - 6, thisYear - 2)],
+  }),
+  // Age 27 is two years over the ceiling, which is the whole default
+  // tolerance, so closeness is 0 and the row is Hidden until it is widened.
+  attributeRow("Olivia Older", 2, {
+    schools: [bachelor("Bachelor of Science", thisYear - 9, thisYear - 5)],
+  }),
+]);
+
+const stageSizeSpec = Object.freeze({
+  ...attributesSpec,
+  requirements: Object.freeze([
+    Object.freeze({
+      id: "series-c-employer",
+      label: "Worked at a Series C company",
+      rule: Object.freeze({
+        kind: "employer_definition" as const,
+        quantifier: "any" as const,
+        definitionId: "series-c-company",
+        minMonths: null,
+      }),
+      allowance: Object.freeze({ min: null, max: null }),
+      origin: "agent" as const,
+    }),
+  ]),
+});
+
+function stageSizeCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
+  return new Map([
+    ...attributeCompanyFacts(),
+    // Neither a dated stage event nor a headcount history, and a Series E
+    // dated after the stint ended: the stage at the time cannot be read.
+    [
+      seriesCUnreadableCompanyId,
+      companyFacts(seriesCUnreadableCompanyId, {
+        fundingRounds: [],
+        headcountTotal: 120,
+        history: [],
+        historyStatus: "none",
+        lastFundraiseOn: monthsAgo(2).value,
+        lastRoundType: "series_e",
+      }),
+    ],
+    // A dated Series C before the stint, and no headcount history.
+    [
+      seriesCStageOnlyCompanyId,
+      companyFacts(seriesCStageOnlyCompanyId, {
+        fundingRounds: [seriesCRound],
+        headcountTotal: 120,
+        history: [],
+        historyStatus: "complete",
+        lastFundraiseOn: null,
+        lastRoundType: null,
+      }),
+    ],
+  ]);
+}
+
+const stageSizeRows: readonly SourcingRunResultFixtureRow[] = Object.freeze([
+  attributeRow("Tess Today", 1, {
+    employment: {
+      current: [
+        {
+          companyId: seriesCTodayCompanyId,
+          employerName: "Birch",
+          title: "Account Executive",
+          startDate: monthsAgo(24),
+        },
+      ],
+    },
+  }),
+  attributeRow("Paula Past", 2, {
+    employment: {
+      past: [
+        {
+          companyId: seriesCUnreadableCompanyId,
+          employerName: "Dune",
+          title: "Account Executive",
+          startDate: monthsAgo(60),
+          endDate: monthsAgo(13),
+        },
+      ],
+    },
+  }),
+  attributeRow("Mia Mixed", 3, {
+    employment: {
+      past: [
+        {
+          companyId: seriesCStageOnlyCompanyId,
+          employerName: "Elm",
+          title: "Account Executive",
+          startDate: monthsAgo(60),
+          endDate: monthsAgo(13),
+        },
+      ],
+    },
+  }),
+]);
+
+async function seedAndApprove(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+  spec: unknown,
+): Promise<void> {
+  await seedSourcingStrategy(
+    fixture.roleId,
+    fixture.memberId,
+    spec,
+    "Current title includes Account Executive",
+    "Requirements: one",
+  );
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+}
+
+async function saveAllowance(page: Page, label: string): Promise<void> {
+  const saveResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/sourcing"),
+  );
+  await page.getByRole("button", { name: `Save allowance: ${label}` }).click();
+  expect((await saveResponse).ok()).toBe(true);
+}
+
+test.describe("people and company attribute requirements (T6, PRO-313)", () => {
+  test("renders age, graduation, gender and stage requirements with badges and helper text", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+
+    const age = page.getByRole("listitem").filter({ hasText: "Under 25" });
+    await expect(age.getByText("Estimated", { exact: true })).toBeVisible();
+    await expect(age).toContainText("at most 25 years old (estimated)");
+    await expect(age).toContainText("Age is estimated from education dates");
+    await expect(age.getByText("Max (yr)", { exact: true })).toBeVisible();
+    await expect(age.getByText("Min (yr)", { exact: true })).toHaveCount(0);
+    await expect(age.getByRole("textbox")).toHaveAttribute(
+      "aria-describedby",
+      "age-under-25-estimate-note",
+    );
+
+    const graduation = page
+      .getByRole("listitem")
+      .filter({ hasText: "Graduated within 5 years" });
+    await expect(graduation).toContainText("at most 5 years since graduating");
+    await expect(graduation.getByText("Estimated")).toHaveCount(0);
+    await expect(graduation.getByText("Inferred from first name")).toHaveCount(
+      0,
+    );
+
+    const gender = page.getByRole("listitem").filter({ hasText: "A woman" });
+    await expect(
+      gender.getByText("Inferred from first name", { exact: true }),
+    ).toBeVisible();
+    await expect(gender).toContainText(
+      "Gender is inferred from the first name",
+    );
+    await expect(gender.getByRole("textbox")).toHaveCount(0);
+    await expect(
+      gender.getByRole("button", { name: /Save allowance/u }),
+    ).toHaveCount(0);
+
+    const stage = page
+      .getByRole("listitem")
+      .filter({ hasText: "Worked at a Series C company" });
+    await expect(stage).toContainText("for at least 3 years");
+    await expect(
+      page.getByText("Series C stage · 50–200 people · measured while there", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-card-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("edits a definition's stage and headcount with the keyboard", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+
+    // Open the form from the keyboard, tick Series D, widen the ceiling and
+    // submit with Enter.
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("checkbox", { name: "Series D" }).focus();
+    await page.keyboard.press("Space");
+    await expect(
+      page.getByRole("checkbox", { name: "Series D" }),
+    ).toBeChecked();
+    const maximum = page.getByLabel("Maximum headcount", { exact: true });
+    await maximum.fill("300");
+    await maximum.press("Enter");
+
+    await expect(
+      page.getByRole("alert").getByText(/Version 2 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Series C or Series D stage · 50–300 people · measured while there",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Series C or Series D stage · 50–300 people · measured while there",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    // Untick every stage and clear both bounds: all three store null.
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await page.getByRole("checkbox", { name: "Series C", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Series D" }).click();
+    await page.getByLabel("Minimum headcount", { exact: true }).fill("");
+    await page.getByLabel("Maximum headcount", { exact: true }).fill("");
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+    await expect(
+      page.getByRole("alert").getByText(/Version 3 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText("headcount growth >= 0%/yr, measured while there", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // The Not acquired checkbox used to post a stray key and be refused.
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await page.getByRole("checkbox", { name: "Not acquired" }).click();
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+    await expect(
+      page.getByRole("alert").getByText(/Version 4 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "not acquired · headcount growth >= 0%/yr, measured while there",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test("refuses an inverted headcount range before anything is sent", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    const posts: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST") posts.push(request.url());
+    });
+
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await page.getByLabel("Minimum headcount", { exact: true }).fill("500");
+    await page.getByLabel("Maximum headcount", { exact: true }).fill("50");
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+
+    await expect(
+      page.getByText("Minimum headcount can't be more than the maximum."),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Minimum headcount", { exact: true }),
+    ).toHaveAttribute("aria-invalid", "true");
+    expect(posts).toEqual([]);
+    await expect(page.getByText(/Version 2 saved/u)).toHaveCount(0);
+  });
+
+  test("tunes a years allowance and re-checks at zero cost", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, yearsRescoreSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, yearsRescoreRows);
+    await page.reload();
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+
+    const row = page
+      .getByRole("listitem")
+      .filter({ hasText: "At least 5 years of experience" });
+    await expect(row.getByText("Min (yr)", { exact: true })).toBeVisible();
+    await expect(row.getByText("Max (yr)", { exact: true })).toHaveCount(0);
+    // 1 -> 5 years of tolerance below the floor.
+    for (let step = 0; step < 4; step += 1) {
+      await row.getByRole("button", { name: "Increase" }).click();
+    }
+    await saveAllowance(page, "At least 5 years of experience");
+    await expect(
+      page.getByText("Version 2 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const settled = await settleSourcingRescore(fixture.roleId);
+    expect(settled.matchCount).toBe(1);
+    expect(settled.nearMissCount).toBe(1);
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Re-checked 2 people: 1 still match, 1 near-misses · 0 credits",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test("an age requirement with no dates reads Not known and re-checks", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, ageUnknownSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [ageUnknownRow]);
+    await page.reload();
+
+    await page.getByRole("tab", { name: "Near misses (1)" }).click();
+    await expect(page.getByText("Una Undated", { exact: true })).toBeVisible();
+    await expect(page.getByText("Under 25 · Not known")).toBeVisible();
+    await expect(page.getByText("Under 25 · Unverified")).toHaveCount(0);
+    await testInfo.attach("not-known-chip-ready", { body: "ok" });
+
+    const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
+    await row.getByRole("button", { name: "Increase" }).click();
+    await saveAllowance(page, "Under 25");
+    await expect(
+      page.getByText("Version 2 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const settled = await settleSourcingRescore(fixture.roleId);
+    expect(settled.nearMissCount).toBe(1);
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Re-checked 1 people: 0 still match, 1 near-misses · 0 credits",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test("shows the figures each requirement was decided on", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    await settleAttributeRun(page, fixture);
+
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    const first = page.getByRole("row").filter({ hasText: "Ava Attribute" });
+    await expect(first).toContainText("Under 25 · Met");
+    await expect(first).toContainText("about 24 · from degree dates");
+    await expect(first).toContainText(`Graduated ${String(thisYear - 2)}`);
+    await expect(first).toContainText("Likely female · from first name");
+    await expect(first).toContainText(
+      "Series C while there · 120 people while there",
+    );
+
+    const student = page.getByRole("row").filter({ hasText: "Sarah Student" });
+    await expect(student).toContainText(`Graduates ${String(thisYear + 2)}`);
+
+    await page.getByRole("tab", { name: "Near misses (1)" }).click();
+    const near = page.getByRole("row").filter({ hasText: "Nora Nearmiss" });
+    await expect(near).toContainText("Under 25 · Near");
+    await expect(near).toContainText("about 26 · from first job");
+    await expect(near).toContainText("Series C today · 120 people today");
+  });
+
+  test("raising an age tolerance moves a person from Hidden to Near-miss at zero cost", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, ageUnknownSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, ageRescoreRows);
+    await page.reload();
+
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+    await expect(page.getByText(/Near misses \(1\)/u)).toHaveCount(0);
+
+    const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
+    // 2 -> 4 years of tolerance above the ceiling.
+    await row.getByRole("button", { name: "Increase" }).click();
+    await row.getByRole("button", { name: "Increase" }).click();
+    await saveAllowance(page, "Under 25");
+    await expect(
+      page.getByText("Version 2 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const settled = await settleSourcingRescore(fixture.roleId);
+    expect(settled.matchCount).toBe(1);
+    expect(settled.nearMissCount).toBe(1);
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Re-checked 2 people: 1 still match, 1 near-misses · 0 credits",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await page.getByRole("tab", { name: "Near misses (1)" }).click();
+    const older = page.getByRole("row").filter({ hasText: "Olivia Older" });
+    await expect(older).toContainText("Under 25 · Near");
+    await expect(older).toContainText("about 27 · from degree dates");
+  });
+
+  test("a current stint with no round history reads today and a past stint whose stage cannot be read reads Not known", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, stageSizeSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(
+      fixture.roleId,
+      stageSizeRows,
+      stageSizeCompanyFacts(),
+    );
+    await page.reload();
+
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    const today = page.getByRole("row").filter({ hasText: "Tess Today" });
+    await expect(today).toContainText("Series C today · 120 people today");
+
+    await page.getByRole("tab", { name: "Near misses (1)" }).click();
+    const past = page.getByRole("row").filter({ hasText: "Paula Past" });
+    await expect(past).toContainText(
+      "Worked at a Series C company · Not known",
+    );
+    for (const absent of [
+      "Series E",
+      "Series C today",
+      "Series C while there",
+      "people",
+    ]) {
+      await expect(past).not.toContainText(absent);
+    }
+  });
+
+  test("a stage read while there and a size known only today show the stage alone", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAndApprove(page, fixture, stageSizeSpec);
+    await requestRun(page);
+    await settleQueuedSourcingRun(
+      fixture.roleId,
+      stageSizeRows,
+      stageSizeCompanyFacts(),
+    );
+    await page.reload();
+
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    const mixed = page.getByRole("row").filter({ hasText: "Mia Mixed" });
+    await expect(mixed).toContainText("Worked at a Series C company · Met");
+    await expect(mixed).toContainText("Series C while there");
+    await expect(mixed).not.toContainText("people");
+  });
+});
+
+test.describe("people and company attribute requirements at phone width (T6, PRO-313)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("renders the card, the edit form and populated chips without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    await settleAttributeRun(page, fixture);
+
+    await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await expect(
+      page.getByRole("group", { name: "Funding stage" }),
+    ).toBeVisible();
+    await page.getByLabel("Minimum headcount", { exact: true }).fill("500");
+    await page.getByLabel("Maximum headcount", { exact: true }).fill("50");
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+    await expect(
+      page.getByText("Minimum headcount can't be more than the maximum."),
+    ).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("people and company attribute requirements in dark mode (T6, PRO-313)", () => {
+  test("renders badges, notes and captions without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    await settleAttributeRun(page, fixture);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+
+    await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
+    await expect(
+      page.getByText("Inferred from first name", { exact: true }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+/**
+ * PRO-318 (M3). A company-class definition that sets `raisedWithinMonths`,
+ * and the Checklist card that states and edits it. These cases seed a stored
+ * version and read the card; none settles a run.
+ */
+function milestoneDefinition(
+  id: string,
+  name: string,
+  predicate: Readonly<{
+    fundingStages: readonly string[] | null;
+    maxHeadcount?: number | null;
+    measured?: "today" | "while_there";
+    minHeadcount?: number | null;
+    raisedWithinMonths: number | null;
+  }>,
+) {
+  return Object.freeze({
+    id,
+    name,
+    kind: "company_class" as const,
+    predicate: Object.freeze({
+      notAcquired: false,
+      notPublic: false,
+      foundedAfter: null,
+      minTotalRaisedUsd: 0,
+      minHeadcountGrowthPctPerYear: 0,
+      measured: "while_there" as const,
+      maxHeadcount: null,
+      minHeadcount: null,
+      ...predicate,
+    }),
+  });
+}
+
+function milestoneRequirementSpec(
+  requirement: Readonly<{
+    definitionId: string;
+    id: string;
+    label: string;
+  }>,
+  definitions: readonly ReturnType<typeof milestoneDefinition>[],
+) {
+  return Object.freeze({
+    kind: "checklist" as const,
+    schemaVersion: 1 as const,
+    filters: attributeFilters,
+    ranking: Object.freeze([]),
+    sort: "stable" as const,
+    requirements: Object.freeze([
+      Object.freeze({
+        id: requirement.id,
+        label: requirement.label,
+        rule: Object.freeze({
+          kind: "employer_definition" as const,
+          quantifier: "current" as const,
+          definitionId: requirement.definitionId,
+          minMonths: null,
+        }),
+        allowance: Object.freeze({ min: null, max: null }),
+        origin: "agent" as const,
+      }),
+    ]),
+    definitions: Object.freeze(definitions),
+    notes: Object.freeze({
+      assumptions: Object.freeze([]),
+      answers: Object.freeze([]),
+    }),
+  });
+}
+
+// One definition per sentence shape. The contract allows a definition no
+// requirement references, so one requirement on the first is enough.
+const milestoneCardSpec = milestoneRequirementSpec(
+  {
+    definitionId: "raised-series-c",
+    id: "raised-series-c-employer",
+    label: "Works at a company that raised Series C in the past year",
+  },
+  [
+    milestoneDefinition("raised-series-c", "Raised Series C recently", {
+      fundingStages: ["series_c"],
+      raisedWithinMonths: 12,
+    }),
+    milestoneDefinition("raised-any", "Raised recently", {
+      fundingStages: null,
+      raisedWithinMonths: 12,
+    }),
+    milestoneDefinition("went-public", "Went public recently", {
+      fundingStages: ["ipo"],
+      raisedWithinMonths: 18,
+    }),
+    milestoneDefinition("series-c-sized", "Mid-sized, raised Series C", {
+      fundingStages: ["series_c"],
+      maxHeadcount: 200,
+      minHeadcount: 50,
+      raisedWithinMonths: 12,
+    }),
+  ],
+);
+
+// A held-stage definition with no window: the edit form sets one and clears it.
+const stageThenWindowSpec = milestoneRequirementSpec(
+  {
+    definitionId: "series-c-company",
+    id: "series-c-employer",
+    label: "Works at a Series C company",
+  },
+  [
+    milestoneDefinition("series-c-company", "Series C company", {
+      fundingStages: ["series_c"],
+      measured: "today",
+      raisedWithinMonths: null,
+    }),
+  ],
+);
+
+async function seedMilestoneRole(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+  spec: unknown,
+): Promise<void> {
+  await seedSourcingStrategy(
+    fixture.roleId,
+    fixture.memberId,
+    spec,
+    "Current title includes Account Executive",
+    "Requirements: works at a company that raised a round",
+  );
+  await page.goto(`/roles/${fixture.roleId}/sourcing`);
+}
+
+const raisedWithinNote = sourcing.checklist.definitions.raisedWithinNote;
+const raisedWithinLabel =
+  sourcing.checklist.definitions.fields.raisedWithinMonths;
+
+test.describe("funding milestone definitions (M3, PRO-318)", () => {
+  test("states a raised-within window on each definition and explains how it is read", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, milestoneCardSpec);
+
+    for (const sentence of [
+      "raised Series C in the last 12 months",
+      "raised a round in the last 12 months",
+      "went public in the last 18 months",
+      "raised Series C in the last 12 months · 50–200 people · size measured while there",
+    ]) {
+      await expect(page.getByText(sentence, { exact: true })).toBeVisible();
+    }
+    await expect(page.getByText(raisedWithinNote, { exact: true })).toHaveCount(
+      4,
+    );
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-definitions-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("sets and clears a definition's raised-within window with the keyboard", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, stageThenWindowSpec);
+    await expect(
+      page.getByText("Series C stage · measured today", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(raisedWithinNote, { exact: true })).toHaveCount(
+      0,
+    );
+
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .focus();
+    await page.keyboard.press("Enter");
+    const windowField = page.getByLabel(raisedWithinLabel, { exact: true });
+    await windowField.focus();
+    await page.keyboard.type("12");
+    await page.keyboard.press("Enter");
+
+    await expect(
+      page.getByRole("alert").getByText(/Version 2 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText("raised Series C in the last 12 months", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(raisedWithinNote, { exact: true }),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText("raised Series C in the last 12 months", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(raisedWithinNote, { exact: true }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    await expect(
+      page.getByLabel(raisedWithinLabel, { exact: true }),
+    ).toHaveValue("12");
+    await page.getByLabel(raisedWithinLabel, { exact: true }).fill("");
+    await page
+      .getByRole("button", {
+        exact: true,
+        name: sourcing.checklist.definitions.save,
+      })
+      .click();
+
+    await expect(
+      page.getByRole("alert").getByText(/Version 3 saved/u),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Series C stage · measured today", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(raisedWithinNote, { exact: true })).toHaveCount(
+      0,
+    );
+  });
+
+  test("refuses a window outside 1 to 120 before anything is sent", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, stageThenWindowSpec);
+    const posts: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST") posts.push(request.url());
+    });
+
+    await page
+      .getByRole("button", { name: "Edit definition: Series C company" })
+      .click();
+    const windowField = page.getByLabel(raisedWithinLabel, { exact: true });
+    const save = page.getByRole("button", {
+      exact: true,
+      name: sourcing.checklist.definitions.save,
+    });
+
+    await windowField.fill("121");
+    await save.click();
+    expect(
+      await windowField.evaluate(
+        (input: HTMLInputElement) => input.validity.rangeOverflow,
+      ),
+    ).toBe(true);
+    expect(posts).toEqual([]);
+
+    await windowField.fill("0");
+    await save.click();
+    expect(
+      await windowField.evaluate(
+        (input: HTMLInputElement) => input.validity.rangeUnderflow,
+      ),
+    ).toBe(true);
+    expect(posts).toEqual([]);
+    await expect(page.getByText(/Version 2 saved/u)).toHaveCount(0);
+  });
+
+  test("keeps the open edit form reachable inside the card on desktop", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, milestoneCardSpec);
+    await page
+      .getByRole("button", {
+        name: "Edit definition: Raised Series C recently",
+      })
+      .click();
+    await expect(
+      page.getByLabel(raisedWithinLabel, { exact: true }),
+    ).toBeVisible();
+
+    const card = page.locator('[data-slot="card"]').filter({
+      has: page.getByRole("heading", {
+        exact: true,
+        level: 2,
+        name: sourcing.checklist.title,
+      }),
+    });
+    const body = card.locator(":scope > div.overflow-y-auto");
+
+    // The card clips whatever does not fit; nothing may be left over.
+    expect(
+      await card.evaluate(
+        (element) => element.scrollHeight - element.clientHeight,
+      ),
+    ).toBeLessThanOrEqual(1);
+    // The card body is the one scroll region, and the open form needs it.
+    expect(
+      await body.evaluate(
+        (element) => element.scrollHeight - element.clientHeight,
+      ),
+    ).toBeGreaterThan(0);
+
+    // The Save button sits above the Preferences section, so the bottom of the
+    // region is past it: scroll the region until Save is in the middle.
+    const save = card.getByRole("button", {
+      exact: true,
+      name: sourcing.checklist.definitions.save,
+    });
+    await save.evaluate((element) => {
+      element.scrollIntoView({ block: "center" });
+    });
+    await expect(save).toBeVisible();
+    const cardBox = await card.boundingBox();
+    const bodyBox = await body.boundingBox();
+    const saveBox = await save.boundingBox();
+    expect(cardBox).not.toBeNull();
+    expect(bodyBox).not.toBeNull();
+    expect(saveBox).not.toBeNull();
+    for (const outer of [cardBox!, bodyBox!]) {
+      expect(saveBox!.y).toBeGreaterThanOrEqual(outer.y - 1);
+      expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(
+        outer.y + outer.height + 1,
+      );
+    }
+  });
+});
+
+test.describe("funding milestone definitions at phone width (M3, PRO-318)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("renders the milestone card and its edit form without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, milestoneCardSpec);
+
+    await page
+      .getByRole("button", {
+        name: "Edit definition: Raised Series C recently",
+      })
+      .click();
+    await expect(
+      page.getByLabel(raisedWithinLabel, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        sourcing.checklist.definitions.fields.raisedWithinMonthsHint,
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("funding milestone definitions in dark mode (M3, PRO-318)", () => {
+  test("renders the milestone sentence, note and edit form without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedMilestoneRole(page, fixture, milestoneCardSpec);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+
+    await expect(
+      page.getByText("raised Series C in the last 12 months", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", {
+        name: "Edit definition: Raised Series C recently",
+      })
+      .click();
+    await expect(
+      page.getByLabel(raisedWithinLabel, { exact: true }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+// The months a milestone fixture's round sits from the as-of date are day
+// offsets, not month arithmetic, so no case depends on how a month is clamped.
+// With a 12 month window the as-of date's window starts 365 or 366 days back
+// and its three-month grace band reaches 454 to 458 days back; with 18 months
+// the window starts 546 to 549 days back. Every offset below sits at least 34
+// days inside its region, so crossing UTC midnight changes nothing.
+const raisedRecentlyDays = 120;
+const raisedInBandDays = 400;
+const raisedLongAgoDays = 1_200;
+const wentPublicDays = 180;
+
+/** The ISO day `days` days before today's UTC date, which is the as-of date
+ * the fixture evaluates with and the pool date a same-day rescore inherits. */
+function daysBeforeAsOf(days: number): string {
+  const day = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - days);
+  return day.toISOString().slice(0, 10);
+}
+
+/** "Mar 2026", the app's own month and year in UTC. */
+function monthYearOf(isoDay: string): string {
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    timeZone: "UTC",
+    year: "numeric",
+  }).format(new Date(`${isoDay}T00:00:00Z`));
+}
+
+const milestoneRecentId = 990_101;
+const milestoneInBandId = 990_102;
+const milestoneLongAgoId = 990_103;
+const milestoneNoRecordId = 990_104;
+const milestoneWentPublicId = 990_105;
+const milestoneSeriesCLongAgoId = 990_106;
+
+function milestoneFacts(
+  providerCompanyId: number,
+  round: Readonly<{
+    ipoOn?: string | null;
+    lastFundraiseOn: string | null;
+    lastRoundType: string | null;
+  }>,
+): CompanyFactsView {
+  return companyFacts(providerCompanyId, {
+    fundingRounds: [],
+    headcountTotal: 300,
+    history: [],
+    historyStatus: "none",
+    ...round,
+  });
+}
+
+function milestoneCompanyFacts(): ReadonlyMap<number, CompanyFactsView> {
+  return new Map([
+    [
+      milestoneRecentId,
+      milestoneFacts(milestoneRecentId, {
+        lastFundraiseOn: daysBeforeAsOf(raisedRecentlyDays),
+        lastRoundType: "series_c",
+      }),
+    ],
+    [
+      milestoneInBandId,
+      milestoneFacts(milestoneInBandId, {
+        lastFundraiseOn: daysBeforeAsOf(raisedInBandDays),
+        lastRoundType: "series_c",
+      }),
+    ],
+    [
+      milestoneLongAgoId,
+      milestoneFacts(milestoneLongAgoId, {
+        lastFundraiseOn: daysBeforeAsOf(raisedLongAgoDays),
+        lastRoundType: "series_b",
+      }),
+    ],
+    [
+      milestoneNoRecordId,
+      milestoneFacts(milestoneNoRecordId, {
+        lastFundraiseOn: null,
+        lastRoundType: null,
+      }),
+    ],
+    [
+      milestoneWentPublicId,
+      milestoneFacts(milestoneWentPublicId, {
+        ipoOn: daysBeforeAsOf(wentPublicDays),
+        lastFundraiseOn: null,
+        lastRoundType: null,
+      }),
+    ],
+    [
+      milestoneSeriesCLongAgoId,
+      milestoneFacts(milestoneSeriesCLongAgoId, {
+        lastFundraiseOn: daysBeforeAsOf(raisedLongAgoDays),
+        lastRoundType: "series_c",
+      }),
+    ],
+  ]);
+}
+
+// One current stint each, on a profile schema v4 row: `employmentTruncated:
+// false` is what lets the evaluator band a stint that fails or nearly passes as
+// Hidden or a Near-miss; with that unknown (schema v3) it reads Not known.
+function milestoneRow(
+  fullName: string,
+  providerRank: number,
+  providerCompanyId: number,
+): SourcingRunResultFixtureRow {
+  return {
+    ...attributeRow(fullName, providerRank, {
+      employment: {
+        current: [
+          {
+            companyId: providerCompanyId,
+            employerName: `${fullName.split(" ")[0]} Co`,
+            title: "Account Executive",
+            startDate: monthsAgo(24),
+          },
+        ],
+      },
+    }),
+    profileSchemaVersion: 4,
+  };
+}
+
+const milestoneRows = Object.freeze([
+  milestoneRow("Pia Pass", 1, milestoneRecentId),
+  milestoneRow("Nia Near", 2, milestoneInBandId),
+  milestoneRow("Fay Fail", 3, milestoneLongAgoId),
+  milestoneRow("Una Unknown", 4, milestoneNoRecordId),
+]);
+const ipoRow = milestoneRow("Ian Ipo", 1, milestoneWentPublicId);
+const heldStageRows = Object.freeze([
+  milestoneRow("Pia Pass", 1, milestoneRecentId),
+  milestoneRow("Olga Old", 2, milestoneSeriesCLongAgoId),
+]);
+
+const milestoneSpec = milestoneRequirementSpec(
+  {
+    definitionId: "raised-series-c",
+    id: "raised-series-c-employer",
+    label: "Works at a company that raised Series C in the past year",
+  },
+  [
+    milestoneDefinition("raised-series-c", "Raised Series C recently", {
+      fundingStages: ["series_c"],
+      raisedWithinMonths: 12,
+    }),
+  ],
+);
+
+const ipoMilestoneSpec = milestoneRequirementSpec(
+  {
+    definitionId: "went-public",
+    id: "went-public-employer",
+    label: "Works at a company that went public recently",
+  },
+  [
+    milestoneDefinition("went-public", "Went public recently", {
+      fundingStages: ["ipo"],
+      raisedWithinMonths: 18,
+    }),
+  ],
+);
+
+const milestoneLabel =
+  "Works at a company that raised Series C in the past year";
+
+/** Seeds, approves, requests and settles a run of the real evaluator over the
+ * milestone fixture rows, then reloads. */
+async function settleMilestoneRun(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+  spec: unknown,
+  rows: readonly SourcingRunResultFixtureRow[],
+): Promise<void> {
+  await seedAndApprove(page, fixture, spec);
+  await requestRun(page);
+  await settleQueuedSourcingRun(fixture.roleId, rows, milestoneCompanyFacts());
+  await page.reload();
+}
+
+test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
+  test("bands people by when their employer raised and shows the round and its date", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, milestoneSpec, milestoneRows);
+
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: "Near misses (2)" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/1 matches · 2 near misses · 1 hidden/u),
+    ).toBeVisible();
+
+    const pia = page.getByRole("row").filter({ hasText: "Pia Pass" });
+    await expect(pia).toContainText(`${milestoneLabel} · Met`);
+    await expect(pia).toContainText(
+      `Raised Series C · ${monthYearOf(daysBeforeAsOf(raisedRecentlyDays))}`,
+    );
+
+    await page.getByRole("tab", { name: "Near misses (2)" }).click();
+    const nia = page.getByRole("row").filter({ hasText: "Nia Near" });
+    await expect(nia).toContainText(`${milestoneLabel} · Near`);
+    await expect(nia).toContainText(
+      `Raised Series C · ${monthYearOf(daysBeforeAsOf(raisedInBandDays))}`,
+    );
+    const una = page.getByRole("row").filter({ hasText: "Una Unknown" });
+    await expect(una).toContainText(`${milestoneLabel} · Not known`);
+    // Capital R: the requirement label itself says "raised" in lower case.
+    await expect(una).not.toContainText("Raised ");
+    await expect(una).not.toContainText("Last raised");
+
+    // A failing requirement bands the person Hidden, so no row anywhere shows
+    // a "Last raised" caption: that text is proven in the component tests.
+    await expect(page.getByText("Fay Fail")).toHaveCount(0);
+    await page.getByRole("tab", { name: "Matches (1)" }).click();
+    await expect(page.getByText("Fay Fail")).toHaveCount(0);
+    await expect(page.getByText(/Last raised/u)).toHaveCount(0);
+  });
+
+  test("an IPO window reads Went public and its date", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, ipoMilestoneSpec, [ipoRow]);
+
+    await expect(
+      page.getByText("went public in the last 18 months", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
+    const ian = page.getByRole("row").filter({ hasText: "Ian Ipo" });
+    await expect(ian).toContainText(
+      `Went public · ${monthYearOf(daysBeforeAsOf(wentPublicDays))}`,
+    );
+    await expect(ian).not.toContainText("Raised ");
+  });
+
+  test("setting a window re-checks scanned people at zero cost and clearing it returns to the stage reading", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, stageThenWindowSpec, heldStageRows);
+
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    for (const name of ["Pia Pass", "Olga Old"]) {
+      await expect(
+        page.getByRole("row").filter({ hasText: name }),
+      ).toContainText("Series C today");
+    }
+
+    const editButton = page.getByRole("button", {
+      name: "Edit definition: Series C company",
+    });
+    const windowField = page.getByLabel(raisedWithinLabel, { exact: true });
+    const save = page.getByRole("button", {
+      exact: true,
+      name: sourcing.checklist.definitions.save,
+    });
+
+    await editButton.click();
+    await windowField.fill("12");
+    await save.click();
+    await expect(
+      page.getByText("Version 2 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const windowed = await settleSourcingRescore(
+      fixture.roleId,
+      milestoneCompanyFacts(),
+    );
+    expect(windowed.matchCount).toBe(1);
+    expect(windowed.hiddenCount).toBe(1);
+    await page.reload();
+    await expect(
+      page.getByText(
+        "Re-checked 2 people: 1 still match, 0 near-misses · 0 credits",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("row").filter({ hasText: "Pia Pass" }),
+    ).toContainText("Raised Series C ·");
+
+    await editButton.click();
+    await windowField.fill("");
+    await save.click();
+    await expect(
+      page.getByText("Version 3 saved · re-checking scanned people.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const cleared = await settleSourcingRescore(
+      fixture.roleId,
+      milestoneCompanyFacts(),
+    );
+    expect(cleared.matchCount).toBe(2);
+    await page.reload();
+    await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
+    for (const name of ["Pia Pass", "Olga Old"]) {
+      const row = page.getByRole("row").filter({ hasText: name });
+      await expect(row).toContainText("Series C today");
+      await expect(row).not.toContainText("Raised");
+    }
+  });
+});
+
+test.describe("funding milestone round chips at phone width (M3, PRO-318)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("renders round chips without horizontal overflow and passes an accessibility scan", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, milestoneSpec, milestoneRows);
+
+    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+    await page.getByRole("tab", { name: "Near misses (2)" }).click();
+    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-chips-phone-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("funding milestone round chips in dark mode (M3, PRO-318)", () => {
+  test("renders round chips without contrast violations", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await settleMilestoneRun(page, fixture, milestoneSpec, milestoneRows);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+
+    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-chips-dark-axe-results-matches",
+      page,
+      testInfo,
+    });
+    await page.getByRole("tab", { name: "Near misses (2)" }).click();
+    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-milestone-chips-dark-axe-results-near",
       page,
       testInfo,
     });

@@ -8,7 +8,7 @@ first cloud run, and `pnpm local:setup` / `pnpm check:database:core` /
 `pnpm test:e2e` on that daemon, are still unverified.<br>
 **Last updated:** October 3, 2026
 
-This page is the Claude counterpart of [Codex cloud setup](./CODEX_CLOUD_ENVIRONMENT.md).
+The Codex cloud scripts live in `scripts/codex/`; see `AGENTS.md`.
 The repository rules, provider boundary and validation contract are the same;
 only the runtime differs. Claude cloud sessions read `CLAUDE.md`, `AGENTS.md`
 and `.claude/settings.json` from the clone, so the repository instructions apply

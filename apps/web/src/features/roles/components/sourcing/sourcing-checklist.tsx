@@ -9,6 +9,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  FieldDescription,
+  FieldError,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -45,13 +51,21 @@ import type {
   SourcingWorkspaceView,
 } from "@/features/roles/sourcing-view-model";
 import {
+  sourcingChecklistFundingStages,
   sourcingSearchCriterionWeights,
+  type SourcingChecklistFundingStage,
   type SourcingChecklistRule,
   type SourcingSearchCriterionWeight,
 } from "@provena/contracts";
 import { cn } from "@/lib/utils";
 
 const maximumAllowanceMonths = 120;
+/** The years stepper stops at ten: a tolerance wider than a decade stops
+ * meaning anything for an age or an experience figure. The contract and the
+ * action still accept 0-120, so a stored wider value is shown, not clipped. */
+const maximumAllowanceYears = 10;
+/** Mirrors the contract's bound on a definition's raised-within window. */
+const maximumRaisedWithinMonths = 120;
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -109,9 +123,11 @@ function chipLabel(t: Translate, chip: SourcingChipView): string {
 }
 
 /**
- * S4 (PRO-304). A derived `current_role_tenure_months` chip's own text,
- * computed from its stored month bounds and today's date rather than shown
- * as a raw month range: "Current role started after Sep 2021" (a `max`
+ * S4 (PRO-304), T5 (PRO-312). A derived chip's own text. A
+ * `years_of_experience` chip reads its stored ceiling and says people with no
+ * recorded figure are kept. A `current_role_tenure_months` chip is computed
+ * from its stored month bounds and today's date rather than shown as a raw
+ * month range: "Current role started after Sep 2021" (a `max`
  * bound narrows how long ago the role could have started -- a *larger*
  * `max` moves the "after" date earlier, admitting more of the pool, which is
  * exactly `deriveSafeNarrowing`'s own widening direction) and/or "...before
@@ -123,6 +139,9 @@ function describeSafeNarrowingChipText(
   format: Format,
   chip: SourcingChipView,
 ): string {
+  if (chip.field === "years_of_experience") {
+    return t("checklist.narrowing.experienceMax", { max: chip.max ?? 0 });
+  }
   const monthsAgo = (months: number): Date => {
     const date = new Date();
     date.setUTCDate(1);
@@ -272,7 +291,18 @@ function describeChecklistRule(
           : rule.quantifier === "past"
             ? "checklist.rule.employerDefinitionPast"
             : "checklist.rule.employerDefinitionAny";
-      return t(key, { name });
+      const base = t(key, { name });
+      // Display only: the stored audit text keeps the months figure.
+      if (rule.minMonths === null) return base;
+      return rule.minMonths % 12 === 0
+        ? t("checklist.rule.withMinYears", {
+            rule: base,
+            years: rule.minMonths / 12,
+          })
+        : t("checklist.rule.withMinMonths", {
+            months: rule.minMonths,
+            rule: base,
+          });
     }
     case "role_tenure_months":
       return describeBoundedRule(t, "roleTenure", rule.min, rule.max);
@@ -290,6 +320,17 @@ function describeChecklistRule(
     }
     case "school":
       return t("checklist.rule.school", { values: rule.values.join(", ") });
+    case "estimated_age":
+      return describeBoundedRule(t, "estimatedAge", rule.min, rule.max);
+    case "years_since_graduation":
+      return describeBoundedRule(t, "yearsSinceGraduation", rule.min, rule.max);
+    case "inferred_gender":
+      return t("checklist.rule.inferredGender", {
+        value:
+          rule.value === "male"
+            ? t("checklist.rule.inferredGenderMale")
+            : t("checklist.rule.inferredGenderFemale"),
+      });
     case "judgement":
       return t("checklist.rule.judgement", { text: rule.text });
   }
@@ -298,7 +339,12 @@ function describeChecklistRule(
 function describeBoundedRule(
   t: Translate,
   prefix:
-    "roleTenure" | "companyTenure" | "yearsOfExperience" | "promotionCount",
+    | "roleTenure"
+    | "companyTenure"
+    | "yearsOfExperience"
+    | "promotionCount"
+    | "estimatedAge"
+    | "yearsSinceGraduation",
   min: number | null,
   max: number | null,
 ): string {
@@ -308,6 +354,57 @@ function describeBoundedRule(
   if (min !== null) return t(`checklist.rule.${prefix}Min`, { min });
   return t(`checklist.rule.${prefix}Max`, { max: max ?? 0 });
 }
+
+/** Whether a requirement's rule tree contains a predicate of this kind, so a
+ * group that nests an age or gender predicate still carries the inference
+ * label. */
+function ruleUsesKind(
+  rule: SourcingChecklistRule,
+  kind: "estimated_age" | "inferred_gender",
+): boolean {
+  if (rule.kind === "group") {
+    return rule.rules.some((child) => ruleUsesKind(child, kind));
+  }
+  return rule.kind === kind;
+}
+
+/** Which allowance sides mean something. `allowance.min` is tolerance below
+ * a floor and `allowance.max` tolerance above a ceiling, so on a rule that
+ * sets only one bound the other side edits nothing -- unless a value is
+ * already stored for it, which stays visible and editable. A group keeps
+ * both sides because its nested bounds are not one requirement's own. */
+function allowanceSides(
+  requirement: SourcingChecklistRequirementView,
+): Readonly<{ max: boolean; min: boolean }> {
+  const rule = requirement.rule;
+  switch (rule.kind) {
+    case "role_tenure_months":
+    case "company_tenure_months":
+    case "years_of_experience":
+    case "promotion_count":
+    case "estimated_age":
+    case "years_since_graduation":
+      return {
+        max: rule.max !== null || requirement.allowanceMaxMonths !== null,
+        min: rule.min !== null || requirement.allowanceMinMonths !== null,
+      };
+    default:
+      return { max: true, min: true };
+  }
+}
+
+/** Looked up rather than written as a ternary inside `t()`: the lint rule
+ * guarding catalog-backed copy flags two key literals in one call. */
+const allowanceLabelKeys = {
+  months: {
+    max: "checklist.allowanceEditor.maxLabel",
+    min: "checklist.allowanceEditor.minLabel",
+  },
+  years: {
+    max: "checklist.allowanceEditor.maxLabelYears",
+    min: "checklist.allowanceEditor.minLabelYears",
+  },
+} as const satisfies Record<"months" | "years", { max: string; min: string }>;
 
 /** S3 (PRO-302): `allowanceUnit` picks the "mo"/"pts" copy family; every
  * predicate before `employer_definition` only ever used months. */
@@ -321,8 +418,21 @@ function describeAllowance(
     allowanceUnit,
   } = requirement;
   if (min === null && max === null) return null;
+  // A "none" requirement has no tolerance, so a stray stored value is never
+  // read back as months.
+  if (allowanceUnit === "none") return null;
   if (allowanceUnit === "points") {
     return t("checklist.allowance.points", { points: min ?? 0 });
+  }
+  if (allowanceUnit === "years") {
+    if (min !== null && max !== null && min === max) {
+      return t("checklist.allowance.yearsSymmetric", { years: min });
+    }
+    if (min !== null && max !== null) {
+      return t("checklist.allowance.yearsAsymmetric", { max, min });
+    }
+    if (min !== null) return t("checklist.allowance.yearsMinOnly", { min });
+    return t("checklist.allowance.yearsMaxOnly", { max: max ?? 0 });
   }
   if (min !== null && max !== null && min === max) {
     return t("checklist.allowance.symmetric", { months: min });
@@ -458,16 +568,21 @@ function requirementPassedCount(
 function AllowanceEditor({
   canEdit,
   currentVersionId,
+  describedBy,
   lockVersion,
   requirement,
   roleId,
+  threadId,
   t,
 }: {
   canEdit: boolean;
   currentVersionId: string | null;
+  /** Ids of the inference notes that qualify the value being tuned. */
+  describedBy: string | undefined;
   lockVersion: string | null;
   requirement: SourcingChecklistRequirementView;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const [state, formAction, isPending] = useActionState(
@@ -480,6 +595,17 @@ function AllowanceEditor({
   const [min, setMin] = useState<number | null>(requirement.allowanceMinMonths);
   const [max, setMax] = useState<number | null>(requirement.allowanceMaxMonths);
   const isPoints = requirement.allowanceUnit === "points";
+  const sides = isPoints
+    ? { max: false, min: true }
+    : allowanceSides(requirement);
+  const labelKeys =
+    requirement.allowanceUnit === "years"
+      ? allowanceLabelKeys.years
+      : allowanceLabelKeys.months;
+  const unitCeiling =
+    requirement.allowanceUnit === "years"
+      ? maximumAllowanceYears
+      : maximumAllowanceMonths;
   const dirty =
     min !== requirement.allowanceMinMonths ||
     (!isPoints && max !== requirement.allowanceMaxMonths);
@@ -499,6 +625,7 @@ function AllowanceEditor({
     const data = new FormData();
     data.set("kind", "allowance");
     data.set("roleId", roleId);
+    data.set("threadId", threadId);
     data.set("currentVersionId", currentVersionId ?? "");
     data.set("lockVersion", lockVersion ?? "");
     data.set("requirementId", requirement.id);
@@ -512,48 +639,50 @@ function AllowanceEditor({
 
   return (
     <div className="flex flex-wrap items-end gap-3 pt-1.5">
-      <div className="flex flex-col gap-1">
-        <label className="type-caption text-muted-foreground" htmlFor={minId}>
-          {isPoints
-            ? t("checklist.allowanceEditor.pointsLabel")
-            : t("checklist.allowanceEditor.minLabel")}
-        </label>
-        <NumberField
-          id={minId}
-          disabled={isPending}
-          max={maximumAllowanceMonths}
-          min={0}
-          onValueChange={setMin}
-          value={min}
-        >
-          <NumberFieldGroup>
-            <NumberFieldDecrement />
-            <NumberFieldInput />
-            <NumberFieldIncrement />
-          </NumberFieldGroup>
-        </NumberField>
-      </div>
-      {isPoints ? null : (
+      {sides.min ? (
+        <div className="flex flex-col gap-1">
+          <label className="type-caption text-muted-foreground" htmlFor={minId}>
+            {isPoints
+              ? t("checklist.allowanceEditor.pointsLabel")
+              : t(labelKeys.min)}
+          </label>
+          <NumberField
+            id={minId}
+            disabled={isPending}
+            max={Math.max(unitCeiling, requirement.allowanceMinMonths ?? 0)}
+            min={0}
+            onValueChange={setMin}
+            value={min}
+          >
+            <NumberFieldGroup>
+              <NumberFieldDecrement />
+              <NumberFieldInput aria-describedby={describedBy} />
+              <NumberFieldIncrement />
+            </NumberFieldGroup>
+          </NumberField>
+        </div>
+      ) : null}
+      {sides.max ? (
         <div className="flex flex-col gap-1">
           <label className="type-caption text-muted-foreground" htmlFor={maxId}>
-            {t("checklist.allowanceEditor.maxLabel")}
+            {t(labelKeys.max)}
           </label>
           <NumberField
             id={maxId}
             disabled={isPending}
-            max={maximumAllowanceMonths}
+            max={Math.max(unitCeiling, requirement.allowanceMaxMonths ?? 0)}
             min={0}
             onValueChange={setMax}
             value={max}
           >
             <NumberFieldGroup>
               <NumberFieldDecrement />
-              <NumberFieldInput />
+              <NumberFieldInput aria-describedby={describedBy} />
               <NumberFieldIncrement />
             </NumberFieldGroup>
           </NumberField>
         </div>
-      )}
+      ) : null}
       <Button
         aria-label={t("checklist.allowanceEditor.saveLabel", {
           label: requirement.label,
@@ -585,6 +714,7 @@ function RequirementRow({
   passedCount,
   requirement,
   roleId,
+  threadId,
   t,
 }: {
   canRemove: boolean;
@@ -598,6 +728,7 @@ function RequirementRow({
   passedCount: number | null;
   requirement: SourcingChecklistRequirementView;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const allowanceText = describeAllowance(t, requirement);
@@ -612,6 +743,14 @@ function RequirementRow({
           allowance: allowanceText,
           rule: ruleText,
         });
+  const usesEstimatedAge = ruleUsesKind(requirement.rule, "estimated_age");
+  const usesInferredGender = ruleUsesKind(requirement.rule, "inferred_gender");
+  const estimateNoteId = `${requirement.id}-estimate-note`;
+  const genderNoteId = `${requirement.id}-gender-note`;
+  const noteIds = [
+    usesEstimatedAge ? estimateNoteId : null,
+    usesInferredGender ? genderNoteId : null,
+  ].filter((id) => id !== null);
   const originBadge =
     requirement.origin === "assumed"
       ? t("checklist.origin.assumed")
@@ -627,11 +766,29 @@ function RequirementRow({
           {isJudged ? (
             <Badge variant="info">{t("checklist.aiJudged")}</Badge>
           ) : null}
+          {usesEstimatedAge ? (
+            <Badge variant="info">
+              {t("checklist.inference.estimatedBadge")}
+            </Badge>
+          ) : null}
+          {usesInferredGender ? (
+            <Badge variant="info">{t("checklist.inference.genderBadge")}</Badge>
+          ) : null}
           {originBadge === null ? null : (
             <Badge variant="outline">{originBadge}</Badge>
           )}
         </p>
         <p className="type-caption text-muted-foreground">{ruleLine}</p>
+        {usesEstimatedAge ? (
+          <p className="type-caption text-muted-foreground" id={estimateNoteId}>
+            {t("checklist.inference.estimatedNote")}
+          </p>
+        ) : null}
+        {usesInferredGender ? (
+          <p className="type-caption text-muted-foreground" id={genderNoteId}>
+            {t("checklist.inference.genderNote")}
+          </p>
+        ) : null}
         {isJudged ? (
           <p className="type-caption text-muted-foreground">
             {t("checklist.judgementSurvivorsNote")}
@@ -642,13 +799,15 @@ function RequirementRow({
             {t("checklist.requirementPassedCount", { passedCount })}
           </p>
         )}
-        {isJudged ? null : (
+        {isJudged || requirement.allowanceUnit === "none" ? null : (
           <AllowanceEditor
             canEdit={canRemove}
             currentVersionId={currentVersionId}
+            describedBy={noteIds.length === 0 ? undefined : noteIds.join(" ")}
             lockVersion={lockVersion}
             requirement={requirement}
             roleId={roleId}
+            threadId={threadId}
             t={t}
           />
         )}
@@ -679,6 +838,7 @@ function WeightEditor({
   currentVersionId,
   lockVersion,
   roleId,
+  threadId,
   t,
 }: {
   canEdit: boolean;
@@ -686,6 +846,7 @@ function WeightEditor({
   currentVersionId: string | null;
   lockVersion: string | null;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const [state, formAction, isPending] = useActionState(
@@ -721,6 +882,7 @@ function WeightEditor({
     const data = new FormData();
     data.set("kind", "weight");
     data.set("roleId", roleId);
+    data.set("threadId", threadId);
     data.set("currentVersionId", currentVersionId ?? "");
     data.set("lockVersion", lockVersion ?? "");
     data.set("criterionKey", criterion.key);
@@ -780,6 +942,7 @@ function PreferenceRow({
   isPending,
   lockVersion,
   roleId,
+  threadId,
   t,
 }: {
   canRemove: boolean;
@@ -788,6 +951,7 @@ function PreferenceRow({
   isPending: boolean;
   lockVersion: string | null;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const label =
@@ -811,6 +975,7 @@ function PreferenceRow({
         currentVersionId={currentVersionId}
         lockVersion={lockVersion}
         roleId={roleId}
+        threadId={threadId}
         t={t}
       />
       {canRemove ? (
@@ -828,9 +993,14 @@ function PreferenceRow({
 
 /** S3 (PRO-302): plain-text rendering of a definition's structured
  * predicate, e.g. "Private (no IPO, not acquired) · raised >= $20M ·
- * headcount growth >= 20 %/yr, measured while there". */
+ * Series C stage · 50–200 people · headcount growth >= 20 %/yr, measured
+ * while there". PRO-313 adds the stage and headcount parts; PRO-318 adds the
+ * milestone part ("raised Series C in the last 12 months"), which replaces
+ * the held-stage part and is read from round dates, so `measured` governs
+ * only the size and growth that follow it. */
 function describeDefinitionPredicate(
   t: Translate,
+  format: Format,
   predicate: SourcingChecklistDefinitionView["predicate"],
 ): string {
   const parts: string[] = [];
@@ -841,9 +1011,10 @@ function describeDefinitionPredicate(
     parts.push(t("checklist.definitions.predicate.notPublic"));
   }
   if (predicate.foundedAfter !== null) {
+    // A string, so a year is never digit-grouped ("2,015").
     parts.push(
       t("checklist.definitions.predicate.foundedAfter", {
-        year: predicate.foundedAfter,
+        year: String(predicate.foundedAfter),
       }),
     );
   }
@@ -854,12 +1025,92 @@ function describeDefinitionPredicate(
       }),
     );
   }
-  parts.push(
-    t("checklist.definitions.predicate.growth", {
-      measured: t(`checklist.definitions.measured.${predicate.measured}`),
-      percent: predicate.minHeadcountGrowthPctPerYear,
-    }),
+  const stages = sourcingChecklistFundingStages.filter((stage) =>
+    (predicate.fundingStages ?? []).includes(stage),
   );
+  const raisedWithin = predicate.raisedWithinMonths;
+  if (raisedWithin !== null) {
+    const namesIpo = stages.includes("ipo");
+    const roundStages = stages.filter((stage) => stage !== "ipo");
+    const list = format.list(
+      roundStages.map((stage) => t(`checklist.definitions.stages.${stage}`)),
+      { type: "disjunction" },
+    );
+    parts.push(
+      roundStages.length === 0
+        ? namesIpo
+          ? t("checklist.definitions.predicate.wentPublicWithin", {
+              months: raisedWithin,
+            })
+          : t("checklist.definitions.predicate.raisedAnyWithin", {
+              months: raisedWithin,
+            })
+        : namesIpo
+          ? t("checklist.definitions.predicate.raisedOrWentPublicWithin", {
+              months: raisedWithin,
+              stages: list,
+            })
+          : t("checklist.definitions.predicate.raisedWithin", {
+              months: raisedWithin,
+              stages: list,
+            }),
+    );
+  } else if (stages.length > 0) {
+    parts.push(
+      t("checklist.definitions.predicate.fundingStages", {
+        stages: format.list(
+          stages.map((stage) => t(`checklist.definitions.stages.${stage}`)),
+          { type: "disjunction" },
+        ),
+      }),
+    );
+  }
+  const { maxHeadcount, minHeadcount } = predicate;
+  if (minHeadcount !== null && maxHeadcount !== null) {
+    parts.push(
+      t("checklist.definitions.predicate.headcountBoth", {
+        max: maxHeadcount,
+        min: minHeadcount,
+      }),
+    );
+  } else if (minHeadcount !== null) {
+    parts.push(
+      t("checklist.definitions.predicate.headcountMin", { min: minHeadcount }),
+    );
+  } else if (maxHeadcount !== null) {
+    parts.push(
+      t("checklist.definitions.predicate.headcountMax", { max: maxHeadcount }),
+    );
+  }
+  const measured = t(`checklist.definitions.measured.${predicate.measured}`);
+  const hasHeadcount = minHeadcount !== null || maxHeadcount !== null;
+  // A growth floor of 0 filters nothing, so beside a stage or headcount the
+  // definition ends in how those were measured, not in "growth >= 0%/yr". A
+  // milestone window is read from round dates, so only a headcount is left
+  // for `measured` to describe.
+  if (predicate.minHeadcountGrowthPctPerYear > 0) {
+    parts.push(
+      t("checklist.definitions.predicate.growth", {
+        measured,
+        percent: predicate.minHeadcountGrowthPctPerYear,
+      }),
+    );
+  } else if (raisedWithin !== null) {
+    if (hasHeadcount) {
+      parts.push(
+        t("checklist.definitions.predicate.sizeMeasuredOnly", { measured }),
+      );
+    }
+  } else if (stages.length > 0 || hasHeadcount) {
+    parts.push(t("checklist.definitions.predicate.measuredOnly", { measured }));
+  } else {
+    parts.push(
+      t("checklist.definitions.predicate.growth", {
+        measured,
+        percent: predicate.minHeadcountGrowthPctPerYear,
+      }),
+    );
+  }
   return parts.join(" · ");
 }
 
@@ -867,18 +1118,31 @@ function DefinitionRow({
   canEdit,
   currentVersionId,
   definition,
+  format,
   lockVersion,
   roleId,
+  threadId,
   t,
 }: {
   canEdit: boolean;
   currentVersionId: string | null;
   definition: SourcingChecklistDefinitionView;
+  format: Format;
   lockVersion: string | null;
   roleId: string;
+  threadId: string;
   t: Translate;
 }) {
   const [editing, setEditing] = useState(false);
+  // The ticked stages live in state so one hidden field can post them joined
+  // and in contract order: `exactFormData` admits each key exactly once, so a
+  // checkbox group cannot post a repeated name.
+  const [stages, setStages] = useState<
+    ReadonlySet<SourcingChecklistFundingStage>
+  >(new Set(definition.predicate.fundingStages ?? []));
+  const [headcountRangeInvalid, setHeadcountRangeInvalid] = useState(false);
+  const [closedState, setClosedState] =
+    useState<SourcingChecklistTuningActionState | null>(null);
   const [state, formAction, isPending] = useActionState(
     (previousState: SourcingChecklistTuningActionState, formData: FormData) => {
       formData.set("idempotencyKey", crypto.randomUUID());
@@ -888,7 +1152,13 @@ function DefinitionRow({
   );
   const feedback = tuningActionFeedback(t, state);
 
-  if (state.status === "success" && editing) setEditing(false);
+  // Close once per saved result. Closing on every render where the state is a
+  // success would shut the form again the moment it is reopened, because a
+  // success stays in the action state until the next save.
+  if (state.status === "success" && editing && closedState !== state) {
+    setClosedState(state);
+    setEditing(false);
+  }
 
   // Rendered in both branches below: closing the form on success (above)
   // must not also discard the very feedback that success produced.
@@ -915,15 +1185,24 @@ function DefinitionRow({
               aria-label={t("checklist.definitions.edit", {
                 name: definition.name,
               })}
-              onClick={() => setEditing(true)}
+              onClick={() => {
+                setStages(new Set(definition.predicate.fundingStages ?? []));
+                setHeadcountRangeInvalid(false);
+                setEditing(true);
+              }}
             >
               <PencilIcon aria-hidden="true" />
             </Button>
           ) : null}
         </div>
         <p className="type-caption text-muted-foreground">
-          {describeDefinitionPredicate(t, definition.predicate)}
+          {describeDefinitionPredicate(t, format, definition.predicate)}
         </p>
+        {definition.predicate.raisedWithinMonths === null ? null : (
+          <p className="type-caption text-muted-foreground">
+            {t("checklist.definitions.raisedWithinNote")}
+          </p>
+        )}
         <p className="type-caption text-muted-foreground">
           {t("checklist.definitions.usedBy", { count: definition.usedByCount })}
         </p>
@@ -932,11 +1211,34 @@ function DefinitionRow({
   }
 
   const predicate = definition.predicate;
+  const headcountErrorId = `${definition.id}-headcount-error`;
+  const headcountDescribedBy = headcountRangeInvalid
+    ? headcountErrorId
+    : undefined;
+  const orderedStages = sourcingChecklistFundingStages.filter((stage) =>
+    stages.has(stage),
+  );
+  // Both bounds are checked here so a wrong range never leaves the browser;
+  // the action and the contract refuse it again.
+  const checkHeadcountRange = (event: React.FormEvent<HTMLFormElement>) => {
+    const data = new FormData(event.currentTarget);
+    const min = String(data.get("minHeadcount") ?? "");
+    const max = String(data.get("maxHeadcount") ?? "");
+    if (min !== "" && max !== "" && Number(min) > Number(max)) {
+      event.preventDefault();
+      setHeadcountRangeInvalid(true);
+    }
+  };
   return (
     <li className="rounded-lg border border-border bg-background p-3">
-      <form action={formAction} className="flex flex-col gap-3">
+      <form
+        action={formAction}
+        className="flex flex-col gap-3"
+        onSubmit={checkHeadcountRange}
+      >
         <input type="hidden" name="kind" value="definition" />
         <input type="hidden" name="roleId" value={roleId} />
+        <input type="hidden" name="threadId" value={threadId} />
         <input
           type="hidden"
           name="currentVersionId"
@@ -1010,7 +1312,10 @@ function DefinitionRow({
               {t("checklist.definitions.fields.measured")}
             </Label>
             <Select name="measured" defaultValue={predicate.measured}>
-              <SelectTrigger id={`${definition.id}-measured`}>
+              <SelectTrigger
+                aria-describedby={`${definition.id}-measured-hint`}
+                id={`${definition.id}-measured`}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1022,48 +1327,130 @@ function DefinitionRow({
                 </SelectItem>
               </SelectContent>
             </Select>
+            <FieldDescription id={`${definition.id}-measured-hint`}>
+              {t("checklist.definitions.fields.measuredHint")}
+            </FieldDescription>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${definition.id}-min-headcount`}>
+              {t("checklist.definitions.fields.minHeadcount")}
+            </Label>
+            <Input
+              aria-describedby={headcountDescribedBy}
+              aria-invalid={headcountRangeInvalid ? true : undefined}
+              defaultValue={predicate.minHeadcount ?? ""}
+              id={`${definition.id}-min-headcount`}
+              inputMode="numeric"
+              min={1}
+              name="minHeadcount"
+              onChange={() => setHeadcountRangeInvalid(false)}
+              placeholder={t(
+                "checklist.definitions.fields.headcountPlaceholder",
+              )}
+              step={1}
+              type="number"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${definition.id}-max-headcount`}>
+              {t("checklist.definitions.fields.maxHeadcount")}
+            </Label>
+            <Input
+              aria-describedby={headcountDescribedBy}
+              aria-invalid={headcountRangeInvalid ? true : undefined}
+              defaultValue={predicate.maxHeadcount ?? ""}
+              id={`${definition.id}-max-headcount`}
+              inputMode="numeric"
+              min={1}
+              name="maxHeadcount"
+              onChange={() => setHeadcountRangeInvalid(false)}
+              placeholder={t(
+                "checklist.definitions.fields.headcountPlaceholder",
+              )}
+              step={1}
+              type="number"
+            />
           </div>
         </div>
+        {headcountRangeInvalid ? (
+          <FieldError id={headcountErrorId}>
+            {t("checklist.definitions.fields.headcountRangeError")}
+          </FieldError>
+        ) : null}
+
+        <FieldSet className="gap-1.5">
+          <FieldLegend variant="label">
+            {t("checklist.definitions.fields.fundingStages")}
+          </FieldLegend>
+          <FieldDescription>
+            {t("checklist.definitions.fields.fundingStagesHint")}
+          </FieldDescription>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {sourcingChecklistFundingStages.map((stage) => (
+              <label key={stage} className="flex items-center gap-2 type-body">
+                <Checkbox
+                  checked={stages.has(stage)}
+                  onCheckedChange={(checked) =>
+                    setStages((previous) => {
+                      const next = new Set(previous);
+                      if (checked) next.add(stage);
+                      else next.delete(stage);
+                      return next;
+                    })
+                  }
+                />
+                {t(`checklist.definitions.stages.${stage}`)}
+              </label>
+            ))}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${definition.id}-raised-within`}>
+              {t("checklist.definitions.fields.raisedWithinMonths")}
+            </Label>
+            <Input
+              aria-describedby={`${definition.id}-raised-within-hint`}
+              defaultValue={predicate.raisedWithinMonths ?? ""}
+              id={`${definition.id}-raised-within`}
+              inputMode="numeric"
+              max={maximumRaisedWithinMonths}
+              min={1}
+              name="raisedWithinMonths"
+              placeholder={t(
+                "checklist.definitions.fields.raisedWithinMonthsPlaceholder",
+              )}
+              step={1}
+              type="number"
+            />
+            <FieldDescription id={`${definition.id}-raised-within-hint`}>
+              {t("checklist.definitions.fields.raisedWithinMonthsHint")}
+            </FieldDescription>
+          </div>
+          <input
+            type="hidden"
+            name="fundingStages"
+            value={orderedStages.join(",")}
+          />
+        </FieldSet>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:gap-4">
           <label className="flex items-center gap-2 type-body">
             <Checkbox
-              name="notAcquiredCheckbox"
               defaultChecked={predicate.notAcquired}
-              onCheckedChange={(checked) => {
-                const input = document.getElementById(
-                  `${definition.id}-notAcquired`,
-                ) as HTMLInputElement | null;
-                if (input !== null) input.value = checked ? "true" : "false";
-              }}
+              name="notAcquired"
+              uncheckedValue="false"
+              value="true"
             />
             {t("checklist.definitions.fields.notAcquired")}
           </label>
           <label className="flex items-center gap-2 type-body">
             <Checkbox
-              name="notPublicCheckbox"
               defaultChecked={predicate.notPublic}
-              onCheckedChange={(checked) => {
-                const input = document.getElementById(
-                  `${definition.id}-notPublic`,
-                ) as HTMLInputElement | null;
-                if (input !== null) input.value = checked ? "true" : "false";
-              }}
+              name="notPublic"
+              uncheckedValue="false"
+              value="true"
             />
             {t("checklist.definitions.fields.notPublic")}
           </label>
-          <input
-            type="hidden"
-            id={`${definition.id}-notAcquired`}
-            name="notAcquired"
-            defaultValue={predicate.notAcquired ? "true" : "false"}
-          />
-          <input
-            type="hidden"
-            id={`${definition.id}-notPublic`}
-            name="notPublic"
-            defaultValue={predicate.notPublic ? "true" : "false"}
-          />
         </div>
 
         <div className="flex justify-end gap-2">
@@ -1096,12 +1483,14 @@ function DefinitionRow({
  * region, following `SourcingStrategy`'s own "one request in flight" choice.
  */
 export function SourcingChecklist({
-  archived,
+  archived: roleArchived,
   view,
 }: {
   archived: boolean;
   view: SourcingWorkspaceView;
 }) {
+  // PRO-327: an archived chat is as read-only as an archived Role.
+  const archived = roleArchived || view.threadArchived;
   const t = useTranslations("Product.Role.sourcing");
   const format = useFormatter();
   const [state, formAction, isPending] = useActionState(
@@ -1134,190 +1523,200 @@ export function SourcingChecklist({
         </div>
       )}
 
-      <form
-        action={formAction}
-        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4"
-      >
-        <input type="hidden" name="roleId" value={view.roleId} />
-        <input
-          type="hidden"
-          name="currentVersionId"
-          value={view.currentVersionId ?? ""}
-        />
-        <input
-          type="hidden"
-          name="lockVersion"
-          value={view.lockVersion ?? ""}
-        />
+      {/* One scroll region for the three sections below the header: only the
+          Requirements form scrolled before, so an open definition edit form
+          was clipped by the card and its Save button could not be reached. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <form action={formAction} className="flex flex-col gap-6 p-4">
+          <input type="hidden" name="roleId" value={view.roleId} />
+          <input type="hidden" name="threadId" value={view.threadId ?? ""} />
+          <input
+            type="hidden"
+            name="currentVersionId"
+            value={view.currentVersionId ?? ""}
+          />
+          <input
+            type="hidden"
+            name="lockVersion"
+            value={view.lockVersion ?? ""}
+          />
 
-        <section aria-labelledby="checklist-pool-heading">
-          <h3
-            id="checklist-pool-heading"
-            className="pb-1 type-label font-medium"
-          >
-            {t("checklist.sections.pool")}
-          </h3>
-          <p className="pb-3 type-caption text-muted-foreground">
-            {t("checklist.sections.poolDescription")}
-          </p>
-          {view.filterGroups.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
-              {t("strategy.filtersEmpty")}
+          <section aria-labelledby="checklist-pool-heading">
+            <h3
+              id="checklist-pool-heading"
+              className="pb-1 type-label font-medium"
+            >
+              {t("checklist.sections.pool")}
+            </h3>
+            <p className="pb-3 type-caption text-muted-foreground">
+              {t("checklist.sections.poolDescription")}
             </p>
-          ) : (
-            <dl className="flex flex-col gap-3">
-              {view.filterGroups.map((group) => (
-                <div
-                  key={group.group}
-                  className="grid gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4"
-                >
-                  <dt className="type-label text-muted-foreground sm:h-8">
-                    {t(`strategy.groups.${group.group}`)}
-                  </dt>
-                  <dd>
-                    <ul className="flex flex-wrap gap-2">
-                      {group.chips.map((chip) => (
-                        <FilterChip
-                          key={chip.key}
-                          chip={chip}
-                          canRemove={canRemove}
-                          format={format}
-                          isPending={isPending}
-                          t={t}
-                        />
-                      ))}
-                    </ul>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </section>
+            {view.filterGroups.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
+                {t("strategy.filtersEmpty")}
+              </p>
+            ) : (
+              <dl className="flex flex-col gap-3">
+                {view.filterGroups.map((group) => (
+                  <div
+                    key={group.group}
+                    className="grid gap-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4"
+                  >
+                    <dt className="type-label text-muted-foreground sm:h-8">
+                      {t(`strategy.groups.${group.group}`)}
+                    </dt>
+                    <dd>
+                      <ul className="flex flex-wrap gap-2">
+                        {group.chips.map((chip) => (
+                          <FilterChip
+                            key={chip.key}
+                            chip={chip}
+                            canRemove={canRemove}
+                            format={format}
+                            isPending={isPending}
+                            t={t}
+                          />
+                        ))}
+                      </ul>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </section>
 
-        <section aria-labelledby="checklist-requirements-heading">
-          <h3
-            id="checklist-requirements-heading"
-            className="pb-1 type-label font-medium"
-          >
-            {t("checklist.sections.requirements")}
-          </h3>
-          <p className="pb-3 type-caption text-muted-foreground">
-            {t("checklist.sections.requirementsDescription")}
-          </p>
-          {view.checklistRequirements.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
-              {t("checklist.requirementsEmpty")}
+          <section aria-labelledby="checklist-requirements-heading">
+            <h3
+              id="checklist-requirements-heading"
+              className="pb-1 type-label font-medium"
+            >
+              {t("checklist.sections.requirements")}
+            </h3>
+            <p className="pb-3 type-caption text-muted-foreground">
+              {t("checklist.sections.requirementsDescription")}
             </p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {view.checklistRequirements.map((requirement) => (
-                <RequirementRow
-                  key={requirement.id}
-                  canRemove={canRemove}
-                  currentVersionId={view.currentVersionId}
-                  definitionNames={definitionNames}
-                  isPending={isPending}
-                  lockVersion={view.lockVersion}
-                  passedCount={requirementPassedCount(view, requirement.id)}
-                  requirement={requirement}
-                  roleId={view.roleId}
-                  t={t}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
-      </form>
+            {view.checklistRequirements.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
+                {t("checklist.requirementsEmpty")}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {view.checklistRequirements.map((requirement) => (
+                  <RequirementRow
+                    key={requirement.id}
+                    canRemove={canRemove}
+                    currentVersionId={view.currentVersionId}
+                    definitionNames={definitionNames}
+                    isPending={isPending}
+                    lockVersion={view.lockVersion}
+                    passedCount={requirementPassedCount(view, requirement.id)}
+                    requirement={requirement}
+                    roleId={view.roleId}
+                    threadId={view.threadId ?? ""}
+                    t={t}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        </form>
 
-      {/* S3 (PRO-302): a definition edit posts through its own form -- HTML
+        {/* S3 (PRO-302): a definition edit posts through its own form -- HTML
           forbids nesting a `<form>` inside the one above, and the removal
           action's field set (`chipKey`) does not fit the structured edit
           fields anyway. */}
-      <section aria-labelledby="checklist-definitions-heading" className="px-4">
-        <h3
-          id="checklist-definitions-heading"
-          className="pb-1 type-label font-medium"
+        <section
+          aria-labelledby="checklist-definitions-heading"
+          className="px-4"
         >
-          {t("checklist.definitions.title")}
-        </h3>
-        <p className="pb-3 type-caption text-muted-foreground">
-          {t("checklist.definitions.description")}
-        </p>
-        {view.checklistDefinitions.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
-            {t("checklist.definitions.empty")}
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {view.checklistDefinitions.map((definition) => (
-              <DefinitionRow
-                key={definition.id}
-                canEdit={canRemove}
-                definition={definition}
-                roleId={view.roleId}
-                currentVersionId={view.currentVersionId}
-                lockVersion={view.lockVersion}
-                t={t}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <form
-        action={formAction}
-        className="flex min-h-0 flex-col gap-6 p-4 pt-6"
-      >
-        <input type="hidden" name="roleId" value={view.roleId} />
-        <input
-          type="hidden"
-          name="currentVersionId"
-          value={view.currentVersionId ?? ""}
-        />
-        <input
-          type="hidden"
-          name="lockVersion"
-          value={view.lockVersion ?? ""}
-        />
-
-        <section aria-labelledby="checklist-preferences-heading">
           <h3
-            id="checklist-preferences-heading"
+            id="checklist-definitions-heading"
             className="pb-1 type-label font-medium"
           >
-            {t("checklist.sections.preferences")}
+            {t("checklist.definitions.title")}
           </h3>
           <p className="pb-3 type-caption text-muted-foreground">
-            {t("checklist.sections.preferencesDescription")}
+            {t("checklist.definitions.description")}
           </p>
-          {view.ranking.length === 0 ? (
+          {view.checklistDefinitions.length === 0 ? (
             <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
-              {t("checklist.preferencesEmpty")}
+              {t("checklist.definitions.empty")}
             </p>
           ) : (
             <ul className="flex flex-col gap-2">
-              {view.ranking.map((criterion) => (
-                <PreferenceRow
-                  key={criterion.key}
-                  canRemove={canRemove}
-                  criterion={criterion}
-                  currentVersionId={view.currentVersionId}
-                  isPending={isPending}
-                  lockVersion={view.lockVersion}
+              {view.checklistDefinitions.map((definition) => (
+                <DefinitionRow
+                  key={definition.id}
+                  canEdit={canRemove}
+                  definition={definition}
+                  format={format}
                   roleId={view.roleId}
+                  threadId={view.threadId ?? ""}
+                  currentVersionId={view.currentVersionId}
+                  lockVersion={view.lockVersion}
                   t={t}
                 />
               ))}
             </ul>
           )}
         </section>
-      </form>
+
+        <form action={formAction} className="flex flex-col gap-6 p-4 pt-6">
+          <input type="hidden" name="roleId" value={view.roleId} />
+          <input type="hidden" name="threadId" value={view.threadId ?? ""} />
+          <input
+            type="hidden"
+            name="currentVersionId"
+            value={view.currentVersionId ?? ""}
+          />
+          <input
+            type="hidden"
+            name="lockVersion"
+            value={view.lockVersion ?? ""}
+          />
+
+          <section aria-labelledby="checklist-preferences-heading">
+            <h3
+              id="checklist-preferences-heading"
+              className="pb-1 type-label font-medium"
+            >
+              {t("checklist.sections.preferences")}
+            </h3>
+            <p className="pb-3 type-caption text-muted-foreground">
+              {t("checklist.sections.preferencesDescription")}
+            </p>
+            {view.ranking.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-4 text-center type-body text-muted-foreground">
+                {t("checklist.preferencesEmpty")}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {view.ranking.map((criterion) => (
+                  <PreferenceRow
+                    key={criterion.key}
+                    canRemove={canRemove}
+                    criterion={criterion}
+                    currentVersionId={view.currentVersionId}
+                    isPending={isPending}
+                    lockVersion={view.lockVersion}
+                    roleId={view.roleId}
+                    threadId={view.threadId ?? ""}
+                    t={t}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        </form>
+      </div>
 
       {view.hasStrategy && !canRemove ? (
         <p className="px-4 pb-4 type-caption text-muted-foreground">
-          {archived
+          {roleArchived
             ? t("strategy.notEditableArchived")
-            : t("strategy.notEditableBrainNotApproved")}
+            : view.threadArchived
+              ? t("strategy.notEditableThreadArchived")
+              : t("strategy.notEditableBrainNotApproved")}
         </p>
       ) : null}
 

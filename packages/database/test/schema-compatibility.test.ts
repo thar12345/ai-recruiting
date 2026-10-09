@@ -132,10 +132,77 @@ describe("schema compatibility", () => {
     // floor, then the inactive-owner read raises it again. The Role
     // scheduling command is the newest web door; the worker requires the
     // intro-send migration. Weekly approval counting is additive.
-    expect(MAX_SCHEMA_REVISION).toBe("20261002090000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261002080000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261002020000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261002070000");
+    //
+    // T1 (PRO-308, 20261003000000) widens the checklist evidence constraint to
+    // admit schema v4 and patches two judgement functions to accept it. A
+    // build that predates it cannot read a v4 row, so both floors and the
+    // checked head raise to it; 20261003010000 is the schema-only chat v15
+    // prompt migration and carries the head and both floors one step further.
+    //
+    // T4 (PRO-311, 20261004000000) drops and recreates
+    // `private.load_company_facts` with four more output columns (headcount,
+    // last round type and date, and the dated funding rounds) that the worker
+    // and the zero-cost rescore read by name. An older worker would also write
+    // snapshots without those fields, so the head and every floor raise to it.
+    //
+    // T7 (PRO-314, 20261004050000) is the teaching chat prompt v16 and carries
+    // the head and the floors one step further.
+    //
+    // M0 (PRO-315, 20261005000000) replaces `claim_sourcing_run_page` on an
+    // unchanged signature so a checklist scan stops at twenty pages, not ten.
+    // Either build is safe against either database, because the credit cap is
+    // enforced in SQL, but a build that reserves history and projects the Run
+    // card for twenty pages must not run against a database that stops at
+    // ten, so the head and the floors raise to it, as every sourcing revision
+    // has.
+    //
+    // M1 (PRO-316, 20261005010000) widens the checklist evidence constraint and
+    // the two judgement functions to admit schema v5 (`companyRoundOn`). A
+    // build that predates it cannot read a v5 row, so the head and every
+    // floor raise to it.
+    //
+    // 20261005020000 is the schema-only chat prompt v17, whose output schema
+    // makes `raisedWithinMonths` a required key of a definition predicate. An
+    // older build's strict predicate rejects that key, so the head and every
+    // floor follow it, as they did for v13 to v16.
+    //
+    // 20261005030000 is the teaching chat prompt v18 (M4, PRO-319): v17's schema
+    // and a new template. The head and every floor follow it, as they did for
+    // v13 to v17.
+    //
+    // M5 (PRO-320, 20261006000000) replaces `claim_sourcing_run_page` again on
+    // its unchanged signature so a checklist scan stops at forty pages, not
+    // twenty. The credit cap is still enforced in SQL, but a worker built before
+    // this revision ends its page loop at ordinal 25 and would dead-letter a
+    // scan the new database lets run past it, so the head and every floor raise
+    // to it.
+    //
+    // 20261007000000 is chat prompt v19 (M7, PRO-322): v18's schema and one
+    // changed template paragraph. The head and every floor follow it, as they
+    // did for v13 to v18.
+    //
+    // 20261008000000 is sourcing chat threads (PRO-326): a Role owns several
+    // strategies, and the workspace read, the turns table's generated column
+    // and the run request's lock change under any older build, so the head and
+    // every floor raise to it.
+    //
+    // 20261008010000 is the overlap facet on the results reader (PRO-327): the
+    // row reader checks its keys exactly, so a build from before this revision
+    // refuses every results row once `alsoIn` is present, and the head and
+    // every floor raise to it.
+    //
+    // 20261009000000 is the review facets (PRO-329): a page-scoped review read
+    // and a 12-argument results reader whose `p_review` narrows by decision.
+    // The web adapter calls the overload, so a build from before this revision
+    // cannot overlap it and the head and every floor raise to it.
+    //
+    // 20261010000000 retires the candidate review Skip command and the queue and
+    // detail reads (PRO-333). A build from before PRO-332 called them, so the
+    // head and every floor raise to it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261010000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

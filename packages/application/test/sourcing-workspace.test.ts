@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  archiveSourcingChatThread,
+  createSourcingChatThread,
   describeRemovedChip,
   describeSourcingSearchChips,
   editSourcingChecklistDefinition,
   loadSourcingWorkspace,
   removeSourcingSearchChip,
   removeSourcingStrategyFilter,
+  renameSourcingChatThread,
   renderSourcingStrategyText,
+  replaceSourcingChecklistDefinition,
+  restoreSourcingChatThread,
   saveSourcingChecklistTuning,
   setSourcingChecklistAllowance,
   setSourcingPreferenceWeight,
@@ -15,6 +20,7 @@ import {
   type LoadSourcingWorkspacePortResult,
   type SaveSourcingChecklistTuningPortResult,
   type SaveSourcingStrategyEditPortResult,
+  type SourcingChecklistTuningEdit,
   type SetSourcingStrategyApprovalPortResult,
   type SourcingWorkspacePort,
 } from "../src/index.ts";
@@ -107,6 +113,7 @@ function loadedResult(
   > = {},
 ): LoadSourcingWorkspacePortResult {
   return Object.freeze({
+    activeRun: null,
     approval: null,
     currentVersion:
       spec === null
@@ -131,6 +138,7 @@ function loadedResult(
     roleBrainApproved: true,
     runActive: false,
     strategyId: spec === null ? null : strategyId,
+    threads: Object.freeze([]),
     turns: Object.freeze([]),
     ...overrides,
   });
@@ -140,9 +148,48 @@ function port(
   overrides: Partial<SourcingWorkspacePort> = {},
 ): SourcingWorkspacePort {
   return Object.freeze({
+    archiveSourcingChatThread: vi
+      .fn<SourcingWorkspacePort["archiveSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          archivedAt: new Date("2026-10-08T00:00:00.000Z"),
+          lockVersion: BigInt(3),
+          outcome: "archived",
+          strategyId,
+        }),
+      ),
+    createSourcingChatThread: vi
+      .fn<SourcingWorkspacePort["createSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(0),
+          outcome: "created",
+          strategyId,
+          threadNumber: 2,
+        }),
+      ),
     loadSourcingWorkspace: vi
       .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
       .mockResolvedValue(loadedResult(null)),
+    renameSourcingChatThread: vi
+      .fn<SourcingWorkspacePort["renameSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "renamed",
+          strategyId,
+          title: "Fintech SDRs",
+        }),
+      ),
+    restoreSourcingChatThread: vi
+      .fn<SourcingWorkspacePort["restoreSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(4),
+          outcome: "restored",
+          strategyId,
+        }),
+      ),
     saveSourcingChecklistTuning: vi
       .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
       .mockResolvedValue(
@@ -183,11 +230,12 @@ function port(
 
 describe("loadSourcingWorkspace", () => {
   it("returns an empty strategy for a Role with no root", async () => {
-    const result = await loadSourcingWorkspace(port(), actor, roleId);
+    const result = await loadSourcingWorkspace(port(), actor, roleId, null);
     expect(result).toEqual(
       Object.freeze({
         ok: true,
         snapshot: Object.freeze({
+          activeRun: null,
           approval: null,
           currentVersion: null,
           currentVersionId: null,
@@ -198,6 +246,7 @@ describe("loadSourcingWorkspace", () => {
           roleBrainApproved: true,
           runActive: false,
           strategyId: null,
+          threads: Object.freeze([]),
           turns: Object.freeze([]),
         }),
       }),
@@ -213,6 +262,7 @@ describe("loadSourcingWorkspace", () => {
       }),
       actor,
       roleId,
+      null,
     );
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("unreachable");
@@ -263,6 +313,7 @@ describe("loadSourcingWorkspace", () => {
       }),
       actor,
       roleId,
+      null,
     );
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("unreachable");
@@ -324,6 +375,7 @@ describe("loadSourcingWorkspace", () => {
         }),
         actor,
         roleId,
+        null,
       ),
     ).rejects.toThrow("Unknown sourcing run failure code: unknown_code");
   });
@@ -340,6 +392,7 @@ describe("loadSourcingWorkspace", () => {
         }),
         actor,
         roleId,
+        null,
       ),
     ).rejects.toThrow();
   });
@@ -353,6 +406,7 @@ describe("loadSourcingWorkspace", () => {
       }),
       actor,
       roleId,
+      null,
     );
     expect(result).toEqual(
       Object.freeze({
@@ -374,6 +428,7 @@ describe("loadSourcingWorkspace", () => {
       }),
       actor,
       roleId,
+      null,
     );
     expect(result).toEqual(
       Object.freeze({
@@ -579,6 +634,48 @@ describe("describeRemovedChip", () => {
   });
 });
 
+// T5 (PRO-312): a checklist with one title, an optional second pool filter
+// and an "under 26" age ceiling, derived as the save paths would store it.
+function ageCeilingFixture(
+  poolFilters: readonly unknown[] = specWithTwoTitles.filters,
+  ceiling: number | null = 13,
+) {
+  return parseChecklistFixture({
+    definitions: [],
+    filters: [
+      ...poolFilters,
+      ...(ceiling === null
+        ? []
+        : [
+            {
+              companyIds: null,
+              derived: { fromRequirementIds: ["under-26"] },
+              field: "years_of_experience",
+              max: ceiling,
+              min: null,
+              mode: "include",
+              radiusKm: null,
+              values: null,
+            },
+          ]),
+    ],
+    kind: "checklist",
+    notes: { answers: [], assumptions: [] },
+    ranking: [],
+    requirements: [
+      {
+        allowance: { max: null, min: null },
+        id: "under-26",
+        label: "Under 26",
+        origin: "agent",
+        rule: { kind: "estimated_age", max: 25, min: null },
+      },
+    ],
+    schemaVersion: 1,
+    sort: "stable",
+  });
+}
+
 describe("removeSourcingStrategyFilter", () => {
   const [firstChip] = describeSourcingSearchChips(specWithTwoTitles);
 
@@ -594,6 +691,7 @@ describe("removeSourcingStrategyFilter", () => {
       expectedLockVersion: BigInt(1),
       idempotencyKey: "88888888-8888-4888-8888-888888888888",
       roleId,
+      strategyId,
       ...overrides,
     };
   }
@@ -694,6 +792,112 @@ describe("removeSourcingStrategyFilter", () => {
         expect(savedSpec.requirements).toEqual([]);
       }
     }
+  });
+
+  it("keeps the derived experience ceiling when a pool chip is removed (no pool guard)", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }),
+      );
+    const pool = [
+      {
+        companyIds: null,
+        field: "current_title",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: ["Account Executive"],
+      },
+      {
+        companyIds: null,
+        field: "person_city",
+        max: null,
+        min: null,
+        mode: "include",
+        radiusKm: null,
+        values: ["Austin"],
+      },
+    ];
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(ageCeilingFixture(pool))),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ chipKey: "current_title|include|Account Executive" }),
+    );
+    expect(result.ok).toBe(true);
+    const saved = save.mock.calls[0]?.[0].spec;
+    expect(saved !== undefined && isSourcingChecklistSpec(saved)).toBe(true);
+    if (saved === undefined || !isSourcingChecklistSpec(saved)) return;
+    expect(saved.filters.map((filter) => filter.field)).toEqual([
+      "person_city",
+      "years_of_experience",
+    ]);
+    expect(saved.filters[1]).toMatchObject({ max: 13 });
+  });
+
+  it("saves no derived experience filter once the age requirement is removed", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }),
+      );
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(ageCeilingFixture())),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ chipKey: "requirement|under-26" }),
+    );
+    expect(result.ok).toBe(true);
+    const saved = save.mock.calls[0]?.[0].spec;
+    expect(saved !== undefined && isSourcingChecklistSpec(saved)).toBe(true);
+    if (saved === undefined || !isSourcingChecklistSpec(saved)) return;
+    expect(saved.requirements).toEqual([]);
+    expect(
+      saved.filters.some((filter) => filter.field === "years_of_experience"),
+    ).toBe(false);
+  });
+
+  it("refuses to remove the derived experience chip as filter_not_found", async () => {
+    const save = vi.fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>();
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(ageCeilingFixture())),
+        saveSourcingStrategyEdit: save,
+      }),
+      command({ chipKey: "years_of_experience|include|" }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_filter_not_found",
+          kind: "not_found",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("refuses without saving when the version pointer is stale", async () => {
@@ -837,6 +1041,7 @@ describe("setSourcingStrategyApproval", () => {
       expectedCurrentVersionId: versionId,
       expectedLockVersion: BigInt(1),
       roleId,
+      strategyId,
       ...overrides,
     };
   }
@@ -1179,6 +1384,7 @@ describe("saveSourcingChecklistTuning", () => {
       expectedLockVersion: BigInt(1),
       idempotencyKey: "tuning-idem-key",
       roleId,
+      strategyId,
       ...overrides,
     };
   }
@@ -1258,6 +1464,47 @@ describe("saveSourcingChecklistTuning", () => {
     expect(result.ok).toBe(true);
     const call = save.mock.calls[0]![0];
     expect(call.changeReason).toContain("Set weight");
+  });
+
+  it("moves the derived experience ceiling when an age allowance is raised", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    const result = await saveSourcingChecklistTuning(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(ageCeilingFixture())),
+        saveSourcingChecklistTuning: save,
+      }),
+      command({
+        edit: Object.freeze({
+          kind: "allowance" as const,
+          max: 5,
+          min: null,
+          requirementId: "under-26",
+        }),
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const saved = save.mock.calls[0]![0].spec;
+    expect(isSourcingChecklistSpec(saved)).toBe(true);
+    if (!isSourcingChecklistSpec(saved)) return;
+    const experience = saved.filters.find(
+      (filter) => filter.field === "years_of_experience",
+    );
+    // 25 - 16 + 5 + 2: the ceiling moved from 13 to 16.
+    expect(experience?.max).toBe(16);
   });
 
   it("refuses run_active without writing a version", async () => {
@@ -1425,13 +1672,18 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
         name: "Very high growth",
         predicate: {
           foundedAfter: null,
+          fundingStages: null,
+          maxHeadcount: null,
           measured: "today",
+          minHeadcount: null,
           minHeadcountGrowthPctPerYear: 25,
           minTotalRaisedUsd: 0,
           notAcquired: false,
           notPublic: false,
+          raisedWithinMonths: null,
         },
         roleId,
+        strategyId,
       },
     );
     // The narrower result carries no rescore identifiers, even though the
@@ -1479,13 +1731,18 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
         name: "Very high growth",
         predicate: {
           foundedAfter: null,
+          fundingStages: null,
+          maxHeadcount: null,
           measured: "today",
+          minHeadcount: null,
           minHeadcountGrowthPctPerYear: 25,
           minTotalRaisedUsd: 0,
           notAcquired: false,
           notPublic: false,
+          raisedWithinMonths: null,
         },
         roleId,
+        strategyId,
       },
     );
     expect(result).toEqual(
@@ -1497,5 +1754,869 @@ describe("editSourcingChecklistDefinition (rerouted through saveSourcingChecklis
         ok: false,
       }),
     );
+  });
+});
+
+describe("PRO-308 stored audit text and the definition-edit merge", () => {
+  const spec = sourcingSearchSpecSchema.parse({
+    definitions: [
+      {
+        id: "stage",
+        kind: "company_class",
+        name: "Early stage",
+        predicate: {
+          foundedAfter: null,
+          measured: "today",
+          minHeadcountGrowthPctPerYear: 10,
+          minTotalRaisedUsd: 0,
+          notAcquired: false,
+          notPublic: false,
+          fundingStages: ["seed", "series_a"],
+          minHeadcount: 10,
+          maxHeadcount: 200,
+        },
+      },
+    ],
+    filters: specWithTwoTitles.filters,
+    kind: "checklist",
+    notes: { answers: [], assumptions: [] },
+    ranking: [],
+    requirements: [
+      {
+        allowance: { max: null, min: null },
+        id: "yoe",
+        label: "Experienced",
+        origin: "member",
+        rule: { kind: "years_of_experience", min: 5, max: 10 },
+      },
+      {
+        allowance: { max: null, min: null },
+        id: "age",
+        label: "Aged",
+        origin: "member",
+        rule: { kind: "estimated_age", min: 25, max: 35 },
+      },
+      {
+        allowance: { max: null, min: null },
+        id: "grad",
+        label: "Recent grad",
+        origin: "member",
+        rule: { kind: "years_since_graduation", min: null, max: 8 },
+      },
+      {
+        allowance: { max: null, min: null },
+        id: "gender",
+        label: "Woman",
+        origin: "member",
+        rule: { kind: "inferred_gender", value: "female" },
+      },
+      {
+        allowance: { max: null, min: 10 },
+        id: "stage",
+        label: "Early stage employer",
+        origin: "member",
+        rule: {
+          definitionId: "stage",
+          kind: "employer_definition",
+          minMonths: 12,
+          quantifier: "any",
+        },
+      },
+    ],
+    schemaVersion: 1,
+    sort: "stable",
+  });
+
+  it("renders the new rules, the years suffix and the stage and size text", () => {
+    const text = renderSourcingStrategyText(spec);
+    const all = `${text.filtersDisplayText} ${text.criteriaDisplayText}`;
+    expect(all).toContain("5-10 years of experience (±-1yr/+2yr)");
+    expect(all).toContain("25-35 years of estimated age (±-2yr/+2yr)");
+    expect(all).toContain("at most 8 years since graduation (±+2yr)");
+    expect(all).toContain("inferred gender female");
+    expect(all).toContain(
+      'meets definition "Early stage" for at least 12 months',
+    );
+    expect(all).toContain("funding stage in (seed, series_a)");
+    expect(all).toContain("headcount >= 10");
+    expect(all).toContain("headcount <= 200");
+  });
+
+  it("stores the stage and headcount fields an edit carries and clears them with null", () => {
+    if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
+    const stored = replaceSourcingChecklistDefinition(spec, "stage", {
+      name: "Early stage",
+      predicate: {
+        foundedAfter: null,
+        fundingStages: ["series_c"],
+        maxHeadcount: 400,
+        measured: "today",
+        minHeadcount: 50,
+        minHeadcountGrowthPctPerYear: 30,
+        minTotalRaisedUsd: 0,
+        notAcquired: false,
+        notPublic: false,
+        raisedWithinMonths: null,
+      },
+    });
+    expect(stored.ok).toBe(true);
+    if (stored.ok) {
+      expect(stored.spec.definitions[0]!.predicate).toMatchObject({
+        fundingStages: ["series_c"],
+        maxHeadcount: 400,
+        minHeadcount: 50,
+        minHeadcountGrowthPctPerYear: 30,
+      });
+    }
+
+    const cleared = replaceSourcingChecklistDefinition(spec, "stage", {
+      name: "Early stage",
+      predicate: {
+        foundedAfter: null,
+        fundingStages: null,
+        maxHeadcount: null,
+        measured: "today",
+        minHeadcount: null,
+        minHeadcountGrowthPctPerYear: 30,
+        minTotalRaisedUsd: 0,
+        notAcquired: false,
+        notPublic: false,
+        raisedWithinMonths: null,
+      },
+    });
+    expect(cleared.ok).toBe(true);
+    if (cleared.ok) {
+      expect(cleared.spec.definitions[0]!.predicate).toMatchObject({
+        fundingStages: null,
+        maxHeadcount: null,
+        minHeadcount: null,
+      });
+    }
+  });
+
+  // PRO-318 (M3): the edit form posts the whole predicate, window included.
+  const windowedSpec = (() => {
+    if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
+    const definition = spec.definitions[0]!;
+    return sourcingSearchSpecSchema.parse({
+      ...spec,
+      definitions: [
+        {
+          ...definition,
+          predicate: { ...definition.predicate, raisedWithinMonths: 12 },
+        },
+      ],
+    });
+  })();
+  const editedPredicate = {
+    foundedAfter: null,
+    fundingStages: ["series_c" as const],
+    maxHeadcount: 400,
+    measured: "today" as const,
+    minHeadcount: 50,
+    minHeadcountGrowthPctPerYear: 30,
+    minTotalRaisedUsd: 0,
+    notAcquired: false,
+    notPublic: false,
+    raisedWithinMonths: null as number | null,
+  };
+
+  it("stores the raised-within window an edit carries and clears it with null", () => {
+    if (!isSourcingChecklistSpec(spec)) throw new Error("expected a checklist");
+    const stored = replaceSourcingChecklistDefinition(spec, "stage", {
+      name: "Early stage",
+      predicate: { ...editedPredicate, raisedWithinMonths: 12 },
+    });
+    expect(stored.ok).toBe(true);
+    if (!stored.ok) return;
+    expect(stored.spec.definitions[0]!.predicate).toEqual({
+      ...editedPredicate,
+      raisedWithinMonths: 12,
+    });
+
+    const cleared = replaceSourcingChecklistDefinition(stored.spec, "stage", {
+      name: "Early stage",
+      predicate: editedPredicate,
+    });
+    expect(cleared.ok).toBe(true);
+    if (!cleared.ok) return;
+    expect(cleared.spec.definitions[0]!.predicate).toEqual({
+      ...editedPredicate,
+      raisedWithinMonths: null,
+    });
+  });
+
+  it("saves a raised-within edit through the tuning door", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        definitionId: "stage",
+        kind: "definition",
+        name: "Early stage",
+        predicate: { ...editedPredicate, raisedWithinMonths: 24 },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    const savedSpec = save.mock.calls[0]![0].spec;
+    if (!isSourcingChecklistSpec(savedSpec))
+      throw new Error("expected a checklist");
+    expect(savedSpec.definitions[0]!.predicate.raisedWithinMonths).toBe(24);
+  });
+
+  it("saves an edit that clears a stored window", async () => {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    const result = await saveSourcingChecklistTuning(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(windowedSpec)),
+        saveSourcingChecklistTuning: save,
+      }),
+      tuningCommand({
+        definitionId: "stage",
+        kind: "definition",
+        name: "Early stage",
+        predicate: editedPredicate,
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const savedSpec = save.mock.calls[0]![0].spec;
+    if (!isSourcingChecklistSpec(savedSpec))
+      throw new Error("expected a checklist");
+    expect(savedSpec.definitions[0]!.predicate.raisedWithinMonths).toBeNull();
+  });
+
+  it.each([0, 121, 1.5])(
+    "refuses a window of %s as an invalid spec and does not save",
+    async (months) => {
+      const { save, workspacePort } = savedPort();
+      const result = await saveSourcingChecklistTuning(
+        workspacePort,
+        tuningCommand({
+          definitionId: "stage",
+          kind: "definition",
+          name: "Early stage",
+          predicate: { ...editedPredicate, raisedWithinMonths: months },
+        }),
+      );
+      expect(result).toEqual(
+        Object.freeze({
+          error: Object.freeze({
+            code: "sourcing_workspace_invalid_spec",
+            kind: "validation",
+          }),
+          ok: false,
+        }),
+      );
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it("names the raised-within condition in the stored audit text (PRO-317)", () => {
+    const text = renderSourcingStrategyText(windowedSpec);
+    const all = `${text.filtersDisplayText} ${text.criteriaDisplayText}`;
+    // The stage list moves into the milestone; it is no longer a held stage.
+    expect(all).toContain(
+      "raised a round at (seed, series_a) in the last 12 months",
+    );
+    expect(all).not.toContain("funding stage in");
+
+    if (!isSourcingChecklistSpec(windowedSpec))
+      throw new Error("expected a checklist");
+    const anyEquity = sourcingSearchSpecSchema.parse({
+      ...windowedSpec,
+      definitions: [
+        {
+          ...windowedSpec.definitions[0]!,
+          predicate: {
+            ...windowedSpec.definitions[0]!.predicate,
+            fundingStages: null,
+          },
+        },
+      ],
+    });
+    const anyText = renderSourcingStrategyText(anyEquity);
+    expect(
+      `${anyText.filtersDisplayText} ${anyText.criteriaDisplayText}`,
+    ).toContain("raised an equity round in the last 12 months");
+  });
+
+  it("keeps the held-stage text when the window is not set", () => {
+    const text = renderSourcingStrategyText(spec);
+    expect(`${text.filtersDisplayText} ${text.criteriaDisplayText}`).toContain(
+      "funding stage in (seed, series_a)",
+    );
+  });
+
+  function tuningCommand(edit: SourcingChecklistTuningEdit) {
+    return {
+      actorAuthUserId: actor.actorAuthUserId,
+      actorMemberId: actor.actorMemberId,
+      correlationId: "88888888-8888-4888-8888-888888888888",
+      edit,
+      expectedCurrentVersionId: versionId,
+      expectedLockVersion: BigInt(1),
+      idempotencyKey: "pro-313-idem-key",
+      roleId,
+      strategyId,
+    };
+  }
+
+  function savedPort() {
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingChecklistTuning"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          rescoreJobId: null,
+          rescoreRunId: null,
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        } satisfies SaveSourcingChecklistTuningPortResult),
+      );
+    return {
+      save,
+      workspacePort: port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(spec)),
+        saveSourcingChecklistTuning: save,
+      }),
+    };
+  }
+
+  it("saves a stage and headcount definition edit through the tuning door", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        definitionId: "stage",
+        kind: "definition",
+        name: "Early stage",
+        predicate: {
+          foundedAfter: null,
+          fundingStages: ["series_c", "series_d"],
+          maxHeadcount: 200,
+          measured: "while_there",
+          minHeadcount: 50,
+          minHeadcountGrowthPctPerYear: 0,
+          minTotalRaisedUsd: 0,
+          notAcquired: false,
+          notPublic: false,
+          raisedWithinMonths: null,
+        },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const savedSpec = save.mock.calls[0]![0].spec;
+    if (!isSourcingChecklistSpec(savedSpec))
+      throw new Error("expected a checklist");
+    expect(savedSpec.definitions[0]!.predicate).toMatchObject({
+      fundingStages: ["series_c", "series_d"],
+      maxHeadcount: 200,
+      minHeadcount: 50,
+    });
+  });
+
+  it("refuses an inverted headcount range as an invalid spec and does not save", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        definitionId: "stage",
+        kind: "definition",
+        name: "Early stage",
+        predicate: {
+          foundedAfter: null,
+          fundingStages: null,
+          maxHeadcount: 50,
+          measured: "today",
+          minHeadcount: 500,
+          minHeadcountGrowthPctPerYear: 10,
+          minTotalRaisedUsd: 0,
+          notAcquired: false,
+          notPublic: false,
+          raisedWithinMonths: null,
+        },
+      }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_invalid_spec",
+          kind: "validation",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("refuses an allowance on an inferred-gender requirement and does not save", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        kind: "allowance",
+        max: 3,
+        min: null,
+        requirementId: "gender",
+      }),
+    );
+    expect(result).toEqual(
+      Object.freeze({
+        error: Object.freeze({
+          code: "sourcing_workspace_invalid_spec",
+          kind: "validation",
+        }),
+        ok: false,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves a years allowance on an estimated-age requirement", async () => {
+    const { save, workspacePort } = savedPort();
+    const result = await saveSourcingChecklistTuning(
+      workspacePort,
+      tuningCommand({
+        kind: "allowance",
+        max: 3,
+        min: null,
+        requirementId: "age",
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const call = save.mock.calls[0]![0];
+    if (!isSourcingChecklistSpec(call.spec))
+      throw new Error("expected a checklist");
+    expect(
+      call.spec.requirements.find((requirement) => requirement.id === "age")!
+        .allowance,
+    ).toEqual({ max: 3, min: null });
+    expect(call.criteriaDisplayText).toContain(
+      "25-35 years of estimated age (±-2yr/+3yr)",
+    );
+  });
+});
+
+describe("sourcing chat threads (PRO-326)", () => {
+  const otherStrategyId = "99999999-9999-4999-8999-999999999999";
+  const threadCommand = {
+    ...actor,
+    correlationId: "77777777-7777-4777-8777-777777777777",
+    roleId,
+    strategyId,
+  };
+
+  it("reads the named thread and lists every thread of the Role", async () => {
+    const load = vi
+      .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+      .mockResolvedValue(
+        loadedResult(specWithTwoTitles, {
+          activeRun: Object.freeze({
+            runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            runNumber: 4,
+            status: "running",
+            strategyId: otherStrategyId,
+            threadNumber: 2,
+            threadTitle: null,
+          }),
+          runActive: true,
+          threads: Object.freeze([
+            Object.freeze({
+              approved: true,
+              archivedAt: null,
+              archivedByName: null,
+              createdAt: new Date("2026-10-08T00:00:00.000Z"),
+              hasActiveTurn: false,
+              id: strategyId,
+              lastActivityAt: new Date("2026-10-08T01:00:00.000Z"),
+              lockVersion: BigInt(3),
+              threadNumber: 1,
+              title: "Fintech SDRs",
+            }),
+            Object.freeze({
+              approved: false,
+              archivedAt: new Date("2026-10-08T02:00:00.000Z"),
+              archivedByName: "Test CPL",
+              createdAt: new Date("2026-10-08T00:30:00.000Z"),
+              hasActiveTurn: false,
+              id: otherStrategyId,
+              lastActivityAt: new Date("2026-10-08T01:30:00.000Z"),
+              lockVersion: BigInt(5),
+              threadNumber: 2,
+              title: null,
+            }),
+          ]),
+        }),
+      );
+    const result = await loadSourcingWorkspace(
+      port({ loadSourcingWorkspace: load }),
+      actor,
+      roleId,
+      strategyId,
+    );
+    expect(load).toHaveBeenCalledWith(actor, roleId, strategyId);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.snapshot.threads.map((thread) => thread.title)).toEqual([
+      "Fintech SDRs",
+      null,
+    ]);
+    expect(result.snapshot.threads[1]?.archivedAt).toEqual(
+      new Date("2026-10-08T02:00:00.000Z"),
+    );
+    expect(result.snapshot.activeRun).toEqual({
+      runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      runNumber: 4,
+      status: "running",
+      strategyId: otherStrategyId,
+      threadNumber: 2,
+      threadTitle: null,
+    });
+    expect(result.snapshot.runActive).toBe(true);
+  });
+
+  it("maps an unknown thread to a not-found error", async () => {
+    const result = await loadSourcingWorkspace(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(Object.freeze({ outcome: "thread_not_found" })),
+      }),
+      actor,
+      roleId,
+      otherStrategyId,
+    );
+    expect(result).toEqual({
+      error: {
+        code: "sourcing_workspace_thread_not_found",
+        kind: "not_found",
+      },
+      ok: false,
+    });
+  });
+
+  it("refuses an unknown active-run status rather than guessing", async () => {
+    await expect(
+      loadSourcingWorkspace(
+        port({
+          loadSourcingWorkspace: vi
+            .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+            .mockResolvedValue(
+              loadedResult(null, {
+                activeRun: Object.freeze({
+                  runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                  runNumber: 1,
+                  status: "paused",
+                  strategyId,
+                  threadNumber: 1,
+                  threadTitle: null,
+                }),
+              }),
+            ),
+        }),
+        actor,
+        roleId,
+        null,
+      ),
+    ).rejects.toThrow("Unknown sourcing run status: paused");
+  });
+
+  it("reads and saves a chip removal against the command's own thread", async () => {
+    const load = vi
+      .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+      .mockResolvedValue(loadedResult(specWithTwoTitles));
+    const save = vi
+      .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(2),
+          outcome: "saved",
+          strategyId,
+          versionId: nextVersionId,
+          versionNumber: 2,
+        }),
+      );
+    await removeSourcingStrategyFilter(
+      port({ loadSourcingWorkspace: load, saveSourcingStrategyEdit: save }),
+      {
+        ...actor,
+        chipKey: "current_title|include|Account Executive",
+        correlationId: threadCommand.correlationId,
+        expectedCurrentVersionId: versionId,
+        expectedLockVersion: BigInt(1),
+        idempotencyKey: "88888888-8888-4888-8888-888888888888",
+        roleId,
+        strategyId,
+      },
+    );
+    expect(load).toHaveBeenCalledWith(actor, roleId, strategyId);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId }),
+    );
+  });
+
+  it.each([
+    ["thread_archived", "sourcing_workspace_thread_archived", "conflict"],
+    ["thread_not_found", "sourcing_workspace_thread_not_found", "not_found"],
+    ["thread_required", "sourcing_workspace_thread_not_found", "not_found"],
+  ] as const)("maps an edit refused %s", async (outcome, code, kind) => {
+    const result = await removeSourcingStrategyFilter(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        saveSourcingStrategyEdit: vi
+          .fn<SourcingWorkspacePort["saveSourcingStrategyEdit"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: null,
+              outcome,
+              strategyId: null,
+              versionId: null,
+              versionNumber: null,
+            }),
+          ),
+      }),
+      {
+        ...actor,
+        chipKey: "current_title|include|Account Executive",
+        correlationId: threadCommand.correlationId,
+        expectedCurrentVersionId: versionId,
+        expectedLockVersion: BigInt(1),
+        idempotencyKey: "88888888-8888-4888-8888-888888888888",
+        roleId,
+        strategyId,
+      },
+    );
+    expect(result).toEqual({ error: { code, kind }, ok: false });
+  });
+
+  it("maps an approval refused on an archived thread", async () => {
+    const result = await setSourcingStrategyApproval(
+      port({
+        loadSourcingWorkspace: vi
+          .fn<SourcingWorkspacePort["loadSourcingWorkspace"]>()
+          .mockResolvedValue(loadedResult(specWithTwoTitles)),
+        setSourcingStrategyApproval: vi
+          .fn<SourcingWorkspacePort["setSourcingStrategyApproval"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              latestApprovedVersionId: null,
+              lockVersion: BigInt(1),
+              outcome: "thread_archived",
+              strategyId,
+            }),
+          ),
+      }),
+      {
+        ...actor,
+        approved: true,
+        correlationId: threadCommand.correlationId,
+        expectedCurrentVersionId: versionId,
+        expectedLockVersion: BigInt(1),
+        roleId,
+        strategyId,
+      },
+    );
+    expect(result).toEqual({
+      error: { code: "sourcing_workspace_thread_archived", kind: "conflict" },
+      ok: false,
+    });
+  });
+
+  it("opens a blank thread and reports a replay as one", async () => {
+    const create = vi
+      .fn<SourcingWorkspacePort["createSourcingChatThread"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          lockVersion: BigInt(0),
+          outcome: "replayed",
+          strategyId,
+          threadNumber: 3,
+        }),
+      );
+    const result = await createSourcingChatThread(
+      port({ createSourcingChatThread: create }),
+      {
+        ...actor,
+        correlationId: threadCommand.correlationId,
+        idempotencyKey: "create-1",
+        roleId,
+      },
+    );
+    expect(result).toEqual({
+      lockVersion: BigInt(0),
+      ok: true,
+      replayed: true,
+      strategyId,
+      threadNumber: 3,
+    });
+  });
+
+  it.each([
+    ["thread_limit", "sourcing_workspace_thread_limit", "conflict"],
+    ["role_locked", "sourcing_workspace_role_locked", "conflict"],
+    ["role_not_found", "sourcing_workspace_role_not_found", "not_found"],
+    ["actor_forbidden", "sourcing_workspace_forbidden", "forbidden"],
+  ] as const)("maps a refused new thread %s", async (outcome, code, kind) => {
+    const result = await createSourcingChatThread(
+      port({
+        createSourcingChatThread: vi
+          .fn<SourcingWorkspacePort["createSourcingChatThread"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: null,
+              outcome,
+              strategyId: null,
+              threadNumber: null,
+            }),
+          ),
+      }),
+      {
+        ...actor,
+        correlationId: threadCommand.correlationId,
+        idempotencyKey: "create-1",
+        roleId,
+      },
+    );
+    expect(result).toEqual({ error: { code, kind }, ok: false });
+  });
+
+  it("treats a created thread the database did not name as a failure", async () => {
+    const result = await createSourcingChatThread(
+      port({
+        createSourcingChatThread: vi
+          .fn<SourcingWorkspacePort["createSourcingChatThread"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: null,
+              outcome: "created",
+              strategyId: null,
+              threadNumber: null,
+            }),
+          ),
+      }),
+      {
+        ...actor,
+        correlationId: threadCommand.correlationId,
+        idempotencyKey: "create-1",
+        roleId,
+      },
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it("renames on the lock the caller read and maps a stale one to a conflict", async () => {
+    const rename = vi.fn<SourcingWorkspacePort["renameSourcingChatThread"]>();
+    rename.mockResolvedValueOnce(
+      Object.freeze({
+        lockVersion: BigInt(4),
+        outcome: "renamed",
+        strategyId,
+        title: "Fintech SDRs",
+      }),
+    );
+    rename.mockResolvedValueOnce(
+      Object.freeze({
+        lockVersion: BigInt(4),
+        outcome: "conflict",
+        strategyId,
+        title: "Fintech SDRs",
+      }),
+    );
+    const workspacePort = port({ renameSourcingChatThread: rename });
+    const command = {
+      ...threadCommand,
+      expectedLockVersion: BigInt(3),
+      title: "Fintech SDRs",
+    };
+    expect(await renameSourcingChatThread(workspacePort, command)).toEqual({
+      lockVersion: BigInt(4),
+      ok: true,
+      strategyId,
+      title: "Fintech SDRs",
+    });
+    expect(await renameSourcingChatThread(workspacePort, command)).toEqual({
+      error: { code: "sourcing_workspace_conflict", kind: "conflict" },
+      ok: false,
+    });
+    expect(rename).toHaveBeenCalledWith(command);
+  });
+
+  it.each([
+    ["turn_in_flight", "sourcing_workspace_turn_in_flight", "conflict"],
+    ["run_active", "sourcing_workspace_run_active", "conflict"],
+    ["thread_not_found", "sourcing_workspace_thread_not_found", "not_found"],
+  ] as const)("maps an archive refused %s", async (outcome, code, kind) => {
+    const result = await archiveSourcingChatThread(
+      port({
+        archiveSourcingChatThread: vi
+          .fn<SourcingWorkspacePort["archiveSourcingChatThread"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              archivedAt: null,
+              lockVersion: BigInt(1),
+              outcome,
+              strategyId,
+            }),
+          ),
+      }),
+      threadCommand,
+    );
+    expect(result).toEqual({ error: { code, kind }, ok: false });
+  });
+
+  it("archives and restores a thread", async () => {
+    const workspacePort = port();
+    expect(
+      await archiveSourcingChatThread(workspacePort, threadCommand),
+    ).toEqual({
+      archivedAt: new Date("2026-10-08T00:00:00.000Z"),
+      lockVersion: BigInt(3),
+      ok: true,
+      strategyId,
+    });
+    expect(
+      await restoreSourcingChatThread(workspacePort, threadCommand),
+    ).toEqual({ lockVersion: BigInt(4), ok: true, strategyId });
+  });
+
+  it("maps a restore refused above the open-thread limit", async () => {
+    const result = await restoreSourcingChatThread(
+      port({
+        restoreSourcingChatThread: vi
+          .fn<SourcingWorkspacePort["restoreSourcingChatThread"]>()
+          .mockResolvedValue(
+            Object.freeze({
+              lockVersion: BigInt(1),
+              outcome: "thread_limit",
+              strategyId,
+            }),
+          ),
+      }),
+      threadCommand,
+    );
+    expect(result).toEqual({
+      error: { code: "sourcing_workspace_thread_limit", kind: "conflict" },
+      ok: false,
+    });
   });
 });

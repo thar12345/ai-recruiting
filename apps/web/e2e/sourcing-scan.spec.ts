@@ -151,7 +151,7 @@ async function requestRun(page: Page): Promise<void> {
 
 // S4 (PRO-304). matchCount 50 / sampleSize 100 -> a 50% rate; projected for
 // the default 50 "Matches to find": pages = ceil(50 / 50) = 1, well under
-// the 30-credit cap.
+// the 250-credit cap.
 const underCapEstimate = Object.freeze({
   companyCreditsMilli: 0,
   companyFacts: Object.freeze({
@@ -171,13 +171,14 @@ const underCapEstimate = Object.freeze({
   totalCountRelation: null,
 });
 
-// matchCount 2 / sampleSize 100 -> a 2% rate; projected for 50 matches:
-// pages = ceil(50 / 2) = 25, capped at the S2 page cap of 10 -> creditsMilli
-// = 10 * (3,000 + 100) = 31,000 (31 credits), over the fixed 30-credit cap.
+// matchCount 1 / sampleSize 100 -> a 1% rate; projected for 50 matches:
+// pages = ceil(50 / 1) = 50, capped at the page cap of 40 -> creditsMilli
+// = 40 * (3,000 + 3,300) = 252,000 (252 credits), over the fixed 250-credit
+// cap.
 const overCapEstimate = Object.freeze({
   ...underCapEstimate,
-  companyCreditsMilli: 100,
-  matchCount: 2,
+  companyCreditsMilli: 3_300,
+  matchCount: 1,
   nearMissCount: 1,
 });
 
@@ -358,6 +359,57 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
       page.getByText("25 scanned so far passed", { exact: true }),
     ).toBeVisible();
   });
+
+  test("lists a person a second run finds again as already a candidacy", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRole(page, fixture.roleId, fixture.memberId);
+
+    await requestRun(page);
+    await settleSourcingScanPage(fixture.roleId, 1, [matchRow(1)], 1_500);
+    await finishSourcingScanRun(fixture.roleId, 2);
+    await page.reload();
+
+    const actionResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/sourcing"),
+    );
+    await page.getByRole("button", { name: sourcing.run.runAgain }).click();
+    expect((await actionResponse).ok()).toBe(true);
+    // The account-wide Crust gate spaces search admissions two seconds
+    // apart, so this second run's page can be refused as `waiting`; the
+    // fixture rolls a refused claim back, and the worker would retry it too.
+    await expect(async () => {
+      await settleSourcingScanPage(
+        fixture.roleId,
+        1,
+        [matchRow(1), matchRow(2)],
+        1_500,
+      );
+    }).toPass({ intervals: [1_000] });
+    await finishSourcingScanRun(fixture.roleId, 2);
+    await page.reload();
+
+    await expect(
+      page.getByText(sourcing.results.unavailableTitle, { exact: true }),
+    ).toHaveCount(0);
+    const repeated = page.getByRole("row", { name: /Match Person 1/u });
+    await expect(repeated).toBeVisible();
+    await expect(
+      // A later run of the same chat re-finding a person reads the run that
+      // found them first, with the Candidacy's decision (PRO-327).
+      repeated.getByRole("cell", {
+        name: "Also in Run 1 · Pending",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("row", { name: /Match Person 2/u }),
+    ).toBeVisible();
+  });
 });
 
 test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation (S4, PRO-304)", () => {
@@ -382,6 +434,43 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
     ).toBeVisible();
   });
 
+  test("starts a 200-match run at a 5% rate without the confirmation", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    // matchCount 5 / sampleSize 100 -> a 5% rate; for 200 matches pages =
+    // ceil(200 / 5) = 40, exactly the page cap -> 40 * 3,000 = 120,000 (120
+    // credits), under the 250-credit cap.
+    await seedApprovedChecklistRoleWithEstimate(
+      page,
+      fixture.roleId,
+      fixture.companyId,
+      fixture.memberId,
+      {
+        ...underCapEstimate,
+        matchCount: 5,
+        nearMissCount: 2,
+      },
+    );
+
+    await selectMatchesToFind(page, "200");
+    await expect(
+      page.getByText(
+        "~18,500 in pool · 5% of a 100-person sample passed · about 120 credits for 200 matches",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    await requestRun(page);
+    await expect(
+      page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
+    ).toBeVisible();
+  });
+
   test("opens the credit-cap confirmation instead of submitting, and Run proceeds once confirmed", async ({
     page,
     syntheticSession,
@@ -401,7 +490,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
     ).toBeVisible();
     await expect(
       page.getByText(
-        "Based on the last estimate, finding 50 matches would use about 31 credits — more than the 30-credit cap. The search will likely stop early once it reaches the cap.",
+        "Based on the last estimate, finding 50 matches would use about 252 credits — more than the 250-credit cap. The search will likely stop early once it reaches the cap.",
         { exact: true },
       ),
     ).toBeVisible();

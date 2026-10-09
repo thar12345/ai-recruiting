@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { soleThreadView } from "@/test/sourcing-thread-view";
 import {
   Children,
   isValidElement,
@@ -39,6 +40,7 @@ const readyWorkspace = {
 const readySourcing = {
   status: "ready",
   view: {
+    ...soleThreadView,
     approval: { kind: "unavailable" },
     approveBlockedReason: "empty_strategy",
     brainApproved: true,
@@ -64,19 +66,34 @@ const readySourcing = {
 } satisfies SourcingWorkspaceData;
 
 const mocks = vi.hoisted(() => ({
-  loadSourcingActivationData: vi.fn(async () => ({
-    status: "unavailable" as const,
-  })),
+  loadSourcingActivationData: vi.fn<
+    (
+      roleId: string,
+      threadId: string | null,
+    ) => Promise<{
+      status: "unavailable";
+    }>
+  >(async () => ({ status: "unavailable" })),
   loadCandidateReviewRunsData: vi.fn(async () => ({
     status: "ready" as const,
-    view: { nextBeforeRunNumber: null, runs: [] },
+    result: {
+      outcome: "loaded" as const,
+      runs: [],
+      hasMore: false,
+    },
   })),
   loadRoleWorkspaceData: vi.fn<() => Promise<RoleWorkspaceDataState>>(),
   loadSourcingResultsData: vi.fn(async () => ({
     status: "ready" as const,
     view: { outcome: "no_completed_run" as const },
   })),
-  loadSourcingWorkspaceData: vi.fn<() => Promise<SourcingWorkspaceData>>(),
+  loadSourcingWorkspaceData:
+    vi.fn<
+      (
+        roleId: string,
+        threadId: string | null,
+      ) => Promise<SourcingWorkspaceData>
+    >(),
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
@@ -258,6 +275,82 @@ describe("Role Sourcing route", () => {
     expect(resultsSection.props).toMatchObject({
       page: { page: 1, pageSize: 25, company: null, tier: "all", score: "all" },
       roleId,
+    });
+  });
+
+  describe("the chat the URL names (PRO-327)", () => {
+    const chatId = "30000000-0000-4000-8000-000000000001";
+    const unknownThreadId = "00000000-0000-0000-0000-000000000000";
+
+    async function sectionFor(
+      searchParams: Readonly<Record<string, string | string[] | undefined>>,
+    ) {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      return (await renderSection(searchParams)) as ReactElement<{
+        resultsSection: ReactElement<{ children: ReactElement }>;
+      }>;
+    }
+
+    it("reads the Role's default chat when the URL names none", async () => {
+      mocks.loadSourcingWorkspaceData.mockClear();
+      mocks.loadSourcingActivationData.mockClear();
+      const screen = await sectionFor({});
+      expect(mocks.loadSourcingWorkspaceData).toHaveBeenCalledWith(
+        roleId,
+        null,
+      );
+      expect(mocks.loadSourcingActivationData).toHaveBeenCalledWith(
+        roleId,
+        null,
+      );
+      expect(screen.props.resultsSection.props.children.props).toMatchObject({
+        threadId: null,
+      });
+    });
+
+    it("scopes the strategy, activation and results reads to the named chat", async () => {
+      mocks.loadSourcingWorkspaceData.mockClear();
+      mocks.loadSourcingActivationData.mockClear();
+      const screen = await sectionFor({ thread: chatId.toUpperCase() });
+      expect(mocks.loadSourcingWorkspaceData).toHaveBeenCalledWith(
+        roleId,
+        chatId,
+      );
+      expect(mocks.loadSourcingActivationData).toHaveBeenCalledWith(
+        roleId,
+        chatId,
+      );
+      expect(screen.props.resultsSection.props.children.props).toMatchObject({
+        threadId: chatId,
+      });
+    });
+
+    it("reads a malformed chat id as a chat that does not exist", async () => {
+      mocks.loadSourcingWorkspaceData.mockClear();
+      const screen = await sectionFor({ thread: "not-a-chat" });
+      expect(mocks.loadSourcingWorkspaceData).toHaveBeenCalledWith(
+        roleId,
+        unknownThreadId,
+      );
+      expect(screen.props.resultsSection.props.children.props).toMatchObject({
+        threadId: unknownThreadId,
+      });
+    });
+
+    it("keeps the chat on the Role-wide unfinished-reviews list", async () => {
+      const page = await renderPage({ thread: chatId });
+      const review = Children.toArray(page.props.children)[1] as ReactElement<{
+        children: ReactElement<{ threadParam: string | null }>;
+      }>;
+      expect(review.props.children.props.threadParam).toBe(chatId);
+      const bare = await renderPage({ thread: "nope" });
+      const bareReview = Children.toArray(
+        bare.props.children,
+      )[1] as ReactElement<{
+        children: ReactElement<{ threadParam: string | null }>;
+      }>;
+      expect(bareReview.props.children.props.threadParam).toBeNull();
     });
   });
 });

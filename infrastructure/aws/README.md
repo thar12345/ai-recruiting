@@ -11,8 +11,13 @@ The CloudFormation stack creates only:
   the exact protected GitHub recovery environment;
 - the GitHub Actions OIDC provider when the account does not already have one;
 - an hourly read-only completion monitor with 30-day logs; and
-- encrypted CloudWatch alarms delivered to one company-owned email distribution
-  list through SNS.
+- encrypted CloudWatch alarms delivered to one company-owned email address
+  through SNS.
+
+The monitor uses the account's unreserved Lambda concurrency. Its 30-second
+timeout and read-only metric publication make a rare overlapping invocation
+safe; reserving one execution fails in accounts whose total concurrency quota
+is the AWS minimum of 10.
 
 The template is
 [`production-backup-foundation.json`](./production-backup-foundation.json). Its
@@ -46,10 +51,14 @@ same generated restore role also trusts only the repository's exact
 `production-recovery` GitHub OIDC subject; it grants both callers the same
 read-only S3/KMS policy.
 
-Select a company-owned alert distribution email with a named primary and backup
-owner. The exact address is the required `AlarmNotificationEmail` parameter.
-One owner must accept the SNS confirmation email after deployment; an
-unconfirmed subscription receives no alarms and is a failed deployment check.
+Select a company-owned alert email with a named primary owner. Prefer a
+distribution list that reaches a named backup owner as well. If the owner
+explicitly chooses a single-recipient address, record that coverage gap in the
+infrastructure inventory and treat alarm handoff as incomplete until a backup
+owner is added. The exact address is the required `AlarmNotificationEmail`
+parameter. The recipient must accept the SNS confirmation email after
+deployment; an unconfirmed subscription receives no alarms and is a failed
+deployment check.
 
 If the account requires an IAM permissions boundary, a CloudFormation service
 role, mandatory tags beyond the checked template, or an Organizations service

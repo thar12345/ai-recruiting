@@ -148,7 +148,7 @@ function isApprovedProductionInvocation(
   return (
     environment.GITHUB_ACTIONS === "true" &&
     environment.GITHUB_EVENT_NAME === "workflow_dispatch" &&
-    environment.GITHUB_REF === "refs/heads/main" &&
+    environment.GITHUB_REF === "refs/heads/production-release" &&
     environment.GITHUB_REPOSITORY === repository &&
     environment.PROVENA_GITHUB_ENVIRONMENT === "production"
   );

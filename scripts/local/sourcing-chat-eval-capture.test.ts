@@ -20,6 +20,7 @@ import {
   anonymizeProviderProfile,
   recordedToolRoundsFromWire,
   toolsUsedByRounds,
+  webSearchCallStatuses,
   type CapturedToolRound,
 } from "./sourcing-chat-eval-capture.js";
 import { composeLocalCompanyFacts } from "./sourcing-local-company-facts.js";
@@ -113,6 +114,7 @@ const rawPerson = {
     headline: "Real Headline @ Real Employer",
     location: "Chicago, IL",
     name: "Real Personname",
+    profile_picture_permalink: "https://real.example/p.jpg",
   },
   crustdata_person_id: "real-provider-person-id",
   education: {
@@ -145,9 +147,6 @@ const rawPerson = {
         },
       ],
     },
-  },
-  professional_network: {
-    profile_picture_permalink: "https://real.example/p.jpg",
   },
   social_handles: {
     professional_network_identifier: {
@@ -431,7 +430,11 @@ describe("recordedToolRoundsFromWire", () => {
           results: ids.map((id) => ({
             acquisitionStatus: null,
             growthPctTwelveMonthToday: 25,
+            headcountTotal: null,
             ipoOn: null,
+            lastFundraiseOn: null,
+            lastRoundType: null,
+            name: null,
             providerCompanyId: id,
             totalInvestmentUsd: 30_000_000,
             yearFounded: 2015,
@@ -692,6 +695,69 @@ describe("recordedToolRoundsFromWire", () => {
   });
 });
 
+describe("webSearchCallStatuses", () => {
+  const exchangeOf = (
+    output: readonly unknown[],
+  ): SourcingChatWireExchange => ({
+    request: { input: [] },
+    response: { output },
+  });
+
+  it("lists every hosted search item with its exchange, action type and status, as closed tokens only", () => {
+    const statuses = webSearchCallStatuses([
+      exchangeOf([
+        {
+          action: { queries: ["a list"], type: "search" },
+          status: "completed",
+          type: "web_search_call",
+        },
+        {
+          action: { type: "open_page", url: "https://example.com/private" },
+          status: "completed",
+          type: "web_search_call",
+        },
+        { type: "reasoning" },
+      ]),
+      exchangeOf([
+        {
+          action: { type: "search" },
+          status: "failed",
+          type: "web_search_call",
+        },
+        { status: "completed", type: "web_search_call" },
+        {
+          action: { type: "search" },
+          status: "Secret Name",
+          type: "web_search_call",
+        },
+      ]),
+    ]);
+    assert.deepEqual(statuses, [
+      "0:search:completed",
+      "0:open_page:completed",
+      "1:search:failed",
+      "1:unknown:completed",
+      "1:search:unknown",
+    ]);
+  });
+
+  it("keeps at most twenty items", () => {
+    const item = {
+      action: { type: "search" },
+      status: "completed",
+      type: "web_search_call",
+    };
+    const statuses = webSearchCallStatuses([
+      exchangeOf(Array.from({ length: 21 }, () => item)),
+    ]);
+    assert.equal(statuses.length, 20);
+  });
+
+  it("is empty for a turn with no hosted search", () => {
+    assert.deepEqual(webSearchCallStatuses([exchangeOf([])]), []);
+  });
+});
+
 describe("anonymizeProviderProfile", () => {
   it("replaces every identifier and keeps the title, the dated career shape and the coarse location", () => {
     const anonymised = anonymizeProviderProfile(rawPerson, "case", 0);
@@ -938,20 +1004,17 @@ const roundTrippable = fixture.cases.filter(
 );
 
 describe("round trip over the fixture's recorded rounds", () => {
-  it("has recorded rounds of the free and paid company tools to round-trip", () => {
+  it("has recorded rounds of the lookup tools to round-trip", () => {
     const tools = new Set(
       roundTrippable.flatMap((testCase) =>
         (testCase.recordedToolRounds ?? []).map((round) => round.tool),
       ),
     );
-    // `preview_people` is unit-tested above; the live recording's model chose
-    // `estimate_checklist` for every sample, which is not round-trippable
-    // here because its answer is measured, not canned.
-    assert.deepEqual([...tools].sort(), [
-      "explore_values",
-      "find_companies",
-      "resolve",
-    ]);
+    // `preview_people` and `find_companies` are unit-tested above. The v19
+    // recording's model chose `estimate_checklist` for every sample and never
+    // called `find_companies`; an estimate is not round-trippable here
+    // because its answer is measured, not canned.
+    assert.deepEqual([...tools].sort(), ["explore_values", "resolve"]);
   });
 
   for (const testCase of roundTrippable) {

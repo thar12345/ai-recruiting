@@ -16,10 +16,13 @@ import { readCrustReceiptMetadata } from "./metadata.ts";
  * three fields the Step 0 probe confirmed present on this v2 endpoint
  * (`basic_info.year_founded`, `funding.total_investment_usd`,
  * `revenue.public_markets.ipo_date`) beyond what `company-facts.ts`'s own
- * closed field list already reads. A separate, self-contained adapter rather
- * than a refactor of `company-facts.ts` (deleted by a later cleanup): the two
- * share the small `record`/`path`/`text`/`token`/`isoDate`/
- * `nonnegativeInteger` parsing helpers by duplication for now.
+ * closed field list already reads. PRO-311 keeps the four fields the request
+ * already asked for and paid for (`basic_info.name`, `headcount.total`,
+ * `funding.last_round_type`, `funding.last_fundraise_date`), which the stage
+ * and size checks read. A separate, self-contained adapter rather than a
+ * refactor of `company-facts.ts` (deleted by a later cleanup): the two share
+ * the small `record`/`path`/`text`/`token`/`isoDate`/`nonnegativeInteger`
+ * parsing helpers by duplication for now.
  */
 
 export const crustCompanySearchByIdsUrl =
@@ -47,6 +50,17 @@ function path(value: unknown, keys: readonly string[]): unknown {
     current = next[key];
   }
   return current;
+}
+
+/** One line of display text: control characters to spaces, whitespace
+ * collapsed, trimmed, at most `maximum` code points. */
+function text(value: unknown, maximum: number): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return cleaned === "" ? null : [...cleaned].slice(0, maximum).join("").trim();
 }
 
 function token(value: unknown): string | null {
@@ -91,7 +105,11 @@ function year(value: unknown): number | null {
 export type CompanySearchByIdsObservation = Readonly<{
   acquisitionStatus: string | null;
   growthPctTwelveMonthToday: number | null;
+  headcountTotal: number | null;
   ipoOn: string | null;
+  lastFundraiseOn: string | null;
+  lastRoundType: string | null;
+  name: string | null;
   providerCompanyId: number;
   totalInvestmentUsd: number | null;
   yearFounded: number | null;
@@ -107,7 +125,11 @@ function observation(company: unknown): CompanySearchByIdsObservation | null {
     growthPctTwelveMonthToday: percentToBasisPointsToPercent(
       path(growth, ["12m"]),
     ),
+    headcountTotal: nonnegativeInteger(path(company, ["headcount", "total"])),
     ipoOn: isoDate(path(company, ["revenue", "public_markets", "ipo_date"])),
+    lastFundraiseOn: isoDate(path(company, ["funding", "last_fundraise_date"])),
+    lastRoundType: token(path(company, ["funding", "last_round_type"])),
+    name: text(path(company, ["basic_info", "name"]), 500),
     providerCompanyId: parsedId.data,
     totalInvestmentUsd: nonnegativeInteger(
       path(company, ["funding", "total_investment_usd"]),

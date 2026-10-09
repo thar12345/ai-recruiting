@@ -39,9 +39,10 @@ import {
 
 export type SourcingChipView = Readonly<{
   displayGroup: SourcingFilterDisplayGroup;
-  /** S4 (PRO-304). True only for `deriveSafeNarrowing`'s own
-   * `current_role_tenure_months` chip; it has no remove control and renders
-   * a "Safe narrowing" badge instead of an origin one. */
+  /** S4 (PRO-304), T5 (PRO-312). True only for `deriveSafeNarrowing`'s own
+   * `current_role_tenure_months` and `years_of_experience` chips; they have
+   * no remove control and render a "Safe narrowing" badge instead of an
+   * origin one. */
   derived: boolean;
   field: SourcingFieldKey;
   format: SourcingSearchChipFormat;
@@ -112,8 +113,11 @@ export type SourcingChecklistRequirementView = Readonly<{
   /** S3 (PRO-302): what the allowance numbers mean -- every existing
    * predicate tolerates months, an `employer_definition` requirement
    * tolerates growth percentage points. S6 (PRO-305): a judgement
-   * requirement's allowance is fixed at {min:null,max:null} ("none"). */
-  allowanceUnit: "months" | "none" | "points";
+   * requirement's allowance is fixed at {min:null,max:null} ("none").
+   * PRO-308: years of experience, estimated age and years since graduation
+   * tolerate "years" (the `allowance...Months` field names predate it), and
+   * an inferred-gender requirement has no allowance ("none"). */
+  allowanceUnit: "months" | "none" | "points" | "years";
   id: string;
   label: string;
   origin: SourcingChecklistRequirementOrigin;
@@ -201,8 +205,44 @@ export type SourcingApprovalBlockedReason =
 export type SourcingUndoBlockedReason = "run_active";
 
 /** Why the Run button itself is disabled, apart from `archived` -- which the
- * component combines in, mirroring `SourcingControlBlockedReason`. */
-export type SourcingRunBlockedReason = "not_approved" | "run_active";
+ * component combines in, mirroring `SourcingControlBlockedReason`.
+ * PRO-327: `other_thread_run_active` is the Role's one search running in a
+ * different chat; Run and Find N more here are blocked, chatting is not. */
+export type SourcingRunBlockedReason =
+  "not_approved" | "other_thread_run_active" | "run_active";
+
+/** PRO-327. Why New chat is disabled: the Role already has ten open chats. */
+export type SourcingThreadsBlockedReason = "limit_reached";
+
+/** PRO-327. One chat of the Role as the tab strip lists it. */
+export type SourcingThreadView = Readonly<{
+  approved: boolean;
+  archivedAt: string | null;
+  archivedByName: string | null;
+  hasActiveTurn: boolean;
+  id: string;
+  lastActivityAt: string;
+  /** Decimal string: a bigint cannot cross the server/client boundary. */
+  lockVersion: string;
+  threadNumber: number;
+  /** Null until the first message names the chat; the strip reads "New chat". */
+  title: string | null;
+}>;
+
+/** PRO-327. The Role's one active search and the chat that owns it. */
+export type SourcingActiveRunView = Readonly<{
+  /** Whether the chat being viewed owns the search. */
+  ownedByViewedThread: boolean;
+  runId: string;
+  runNumber: number;
+  status: SourcingRunSummarySnapshot["status"];
+  strategyId: string;
+  threadNumber: number;
+  threadTitle: string | null;
+}>;
+
+/** The most open chats a Role keeps (D7); archived ones do not count. */
+export const maximumOpenSourcingThreads = 10;
 
 /** F6. The Role's newest `crust_search` run, of any status. */
 export type SourcingRunSummaryView = Readonly<{
@@ -383,6 +423,8 @@ export type SourcingChatTurnView = Readonly<{
 }>;
 
 export type SourcingWorkspaceView = Readonly<{
+  /** PRO-327. The Role's one active search wherever it lives; null when none. */
+  activeRun: SourcingActiveRunView | null;
   approval: SourcingApprovalView;
   /** Null when the current version, if any, may be approved as is. */
   approveBlockedReason: SourcingApprovalBlockedReason | null;
@@ -419,7 +461,31 @@ export type SourcingWorkspaceView = Readonly<{
   runBlockedReason: SourcingRunBlockedReason | null;
   sort: SourcingSearchSort;
   turns: readonly SourcingChatTurnView[];
-  /** Null when there is nothing running to undo an approval against. */
+  /** PRO-327. The chat this view is scoped to; null when the Role has none. */
+  threadId: string | null;
+  /** True when the viewed chat is archived: read-only, with Restore. */
+  threadArchived: boolean;
+  threadLockVersion: string | null;
+  /** True when the URL named a chat that is not this Role's, so the default
+   * chat is shown with a notice instead. */
+  threadNotFound: boolean;
+  threadNumber: number | null;
+  threadTitle: string | null;
+  /** PRO-327. Every open and archived chat of the Role, by number. */
+  threads: readonly SourcingThreadView[];
+  /** Null while another chat may still be opened. */
+  threadsBlockedReason: SourcingThreadsBlockedReason | null;
+  /** The most open chats a Role keeps; archived ones do not count. */
+  threadLimit: number;
+  /** PRO-327. Another open chat whose strategy is approved, offered when the
+   * viewed one is not: activating the Role follows an approved strategy. */
+  otherApprovedThread: Readonly<{
+    id: string;
+    threadNumber: number;
+    title: string | null;
+  }> | null;
+  /** Null when there is nothing running in this chat to undo an approval
+   * against. Another chat's search does not block it. */
   undoBlockedReason: SourcingUndoBlockedReason | null;
   versionMeta: SourcingVersionMetaView | null;
 }>;
@@ -648,9 +714,26 @@ function toApprovalView(
   });
 }
 
+function toThreadView(
+  thread: SourcingWorkspaceSnapshot["threads"][number],
+): SourcingThreadView {
+  return Object.freeze({
+    approved: thread.approved,
+    archivedAt: thread.archivedAt?.toISOString() ?? null,
+    archivedByName: thread.archivedByName,
+    hasActiveTurn: thread.hasActiveTurn,
+    id: thread.id,
+    lastActivityAt: thread.lastActivityAt.toISOString(),
+    lockVersion: thread.lockVersion.toString(),
+    threadNumber: thread.threadNumber,
+    title: thread.title,
+  });
+}
+
 export function toSourcingWorkspaceView(
   snapshot: SourcingWorkspaceSnapshot,
   roleId: string,
+  options: Readonly<{ threadNotFound?: boolean }> = {},
 ): SourcingWorkspaceView {
   const spec = snapshot.currentVersion?.spec ?? null;
   const chips = spec === null ? [] : describeSourcingSearchChips(spec);
@@ -660,8 +743,36 @@ export function toSourcingWorkspaceView(
   const isApproved =
     snapshot.approval !== null &&
     snapshot.approval.versionId === snapshot.currentVersionId;
+  const threads = Object.freeze(snapshot.threads.map(toThreadView));
+  const viewedThread =
+    threads.find((thread) => thread.id === snapshot.strategyId) ?? null;
+  const openThreadCount = threads.filter(
+    (thread) => thread.archivedAt === null,
+  ).length;
+  const activeRun =
+    snapshot.activeRun === null
+      ? null
+      : Object.freeze({
+          ownedByViewedThread:
+            snapshot.activeRun.strategyId === snapshot.strategyId,
+          runId: snapshot.activeRun.runId,
+          runNumber: snapshot.activeRun.runNumber,
+          status: snapshot.activeRun.status,
+          strategyId: snapshot.activeRun.strategyId,
+          threadNumber: snapshot.activeRun.threadNumber,
+          threadTitle: snapshot.activeRun.threadTitle,
+        });
+  const otherApprovedThread = isApproved
+    ? null
+    : (threads.find(
+        (thread) =>
+          thread.id !== snapshot.strategyId &&
+          thread.archivedAt === null &&
+          thread.approved,
+      ) ?? null);
 
   return Object.freeze({
+    activeRun,
     approval: toApprovalView(snapshot),
     approveBlockedReason: !snapshot.roleBrainApproved
       ? ("brain_not_approved" as const)
@@ -701,16 +812,42 @@ export function toSourcingWorkspaceView(
         }),
       ),
     ),
+    otherApprovedThread:
+      otherApprovedThread === null
+        ? null
+        : Object.freeze({
+            id: otherApprovedThread.id,
+            threadNumber: otherApprovedThread.threadNumber,
+            title: otherApprovedThread.title,
+          }),
     roleId,
     runActive: snapshot.runActive,
     runBlockedReason: snapshot.runActive
-      ? ("run_active" as const)
+      ? activeRun !== null && !activeRun.ownedByViewedThread
+        ? ("other_thread_run_active" as const)
+        : ("run_active" as const)
       : !isApproved
         ? ("not_approved" as const)
         : null,
     sort: spec?.sort ?? "stable",
+    threadArchived: viewedThread?.archivedAt != null,
+    threadId: snapshot.strategyId,
+    threadLockVersion: viewedThread?.lockVersion ?? null,
+    threadNotFound: options.threadNotFound === true,
+    threadNumber: viewedThread?.threadNumber ?? null,
+    threadTitle: viewedThread?.title ?? null,
+    threads,
+    threadLimit: maximumOpenSourcingThreads,
+    threadsBlockedReason:
+      openThreadCount >= maximumOpenSourcingThreads
+        ? ("limit_reached" as const)
+        : null,
     turns,
-    undoBlockedReason: snapshot.runActive ? ("run_active" as const) : null,
+    // Another chat's search does not block withdrawing this chat's approval.
+    undoBlockedReason:
+      activeRun !== null && activeRun.ownedByViewedThread
+        ? ("run_active" as const)
+        : null,
     versionMeta:
       snapshot.currentVersion === null
         ? null

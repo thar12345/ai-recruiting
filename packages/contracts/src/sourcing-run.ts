@@ -7,7 +7,7 @@ import {
 import { sourcingProfileSnapshotSchema } from "./sourcing-profile.ts";
 import {
   sourcingChecklistBands,
-  sourcingChecklistEvidenceSchema,
+  sourcingChecklistEvidenceV5Schema,
 } from "./sourcing-checklist.ts";
 
 /**
@@ -91,9 +91,11 @@ export const sourcingRunRequestedMatchCountSchema = z.union(
 /** The fixed page size a checklist scan requests per provider page. */
 export const sourcingRunScanPageSize = 100 as const;
 
-/** The default credit cap for a checklist scan, in milli-credits (plan §12:
- * ~30 credits at the observed 0.03 credits/result rate). */
-export const sourcingRunDefaultCreditCapMilli = 30_000 as const;
+/** The default credit cap for a checklist scan, in milli-credits: 250
+ * credits (PRO-320; 100 from PRO-315, 30 before). Forty pages of people search
+ * cost about 120 of it at 0.03 credits a result; the rest is for company
+ * facts. */
+export const sourcingRunDefaultCreditCapMilli = 250_000 as const;
 
 export const sourcingRunMinimumCreditCapMilli = 1_000 as const;
 export const sourcingRunMaximumCreditCapMilli = 1_000_000 as const;
@@ -200,6 +202,22 @@ export const sourcingResultsBandFilterSchema = z.enum(
 );
 export type SourcingResultsBandFilter = z.infer<
   typeof sourcingResultsBandFilterSchema
+>;
+
+/** PRO-329 (D7): the Decision filter over a run's review disposition,
+ * applied in SQL before pagination. "undecided" is a stored `pending` or
+ * `skipped` disposition (D4: a skipped row reads as undecided). */
+export const sourcingResultsReviewFilters = [
+  "all",
+  "undecided",
+  "approved",
+  "rejected",
+] as const;
+export const sourcingResultsReviewFilterSchema = z.enum(
+  sourcingResultsReviewFilters,
+);
+export type SourcingResultsReviewFilter = z.infer<
+  typeof sourcingResultsReviewFilterSchema
 >;
 
 /** `linkedin.com/in/<slug>` canonicalized with the `https://www.` scheme this
@@ -362,7 +380,7 @@ export type SourcingSignalScores = z.infer<typeof sourcingSignalScoresSchema>;
 export const sourcingRunScoredRowSchema = z
   .object({
     band: z.enum(sourcingChecklistBands).nullable(),
-    checklistEvidence: sourcingChecklistEvidenceSchema.nullable(),
+    checklistEvidence: sourcingChecklistEvidenceV5Schema.nullable(),
     contentChecksum: z.string().regex(sha256HexPattern),
     currentCompanyName: z.string().trim().min(1).max(300).nullable(),
     currentTitle: z.string().trim().min(1).max(300).nullable(),

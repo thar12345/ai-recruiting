@@ -702,7 +702,6 @@
         "FunctionName": "provena-production-backup-monitor",
         "Handler": "index.handler",
         "MemorySize": 256,
-        "ReservedConcurrentExecutions": 1,
         "Role": {
           "Fn::GetAtt": ["BackupMonitorRole", "Arn"]
         },

@@ -21,6 +21,7 @@ import type {
   SourcingRunFailFunctionCode,
   SourcingRunFailureCode,
   SourcingRunPort,
+  SourcingRunResultAlsoIn,
   SourcingRunResultRow,
   SourcingRunResultsPageCommand,
   SourcingRunScanPort,
@@ -29,6 +30,8 @@ import type {
   SourcingSignalScores,
   SourcingChecklistEvidence,
 } from "@provena/application";
+
+import { upgradeChecklistEvidenceToV5 } from "./sourcing-checklist-evidence-upgrade.ts";
 
 /**
  * Adapts the guarded sourcing-run doors in `private` to the application
@@ -124,6 +127,7 @@ function readJsonTimestamp(value: unknown): Date | null {
 }
 
 const requestKeys = [
+  "blockingStrategyId",
   "companyId",
   "jobId",
   "outboxEventId",
@@ -144,7 +148,9 @@ const requestRefusals: ReadonlySet<string> = new Set([
   "role_brain_not_approved",
   "role_locked",
   "role_not_found",
-  "run_active",
+  "thread_archived",
+  "thread_not_found",
+  "thread_required",
 ]);
 
 const sourcingRunPoolAsOfDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
@@ -162,11 +168,23 @@ function mapRequest(value: unknown): RequestSourcingRunPortResult {
   if (row.outcome === "idempotency_conflict") {
     return Object.freeze({ outcome: "conflict" as const });
   }
+  // The Role runs one search at a time across threads; the refusal names the
+  // thread that owns the open one.
+  if (row.outcome === "run_active") {
+    const blockingStrategyId = readNullableUuid(row.blockingStrategyId);
+    if (blockingStrategyId === undefined) {
+      throw new Error("Invalid sourcing run request result.");
+    }
+    return Object.freeze({
+      blockingStrategyId,
+      outcome: "run_active" as const,
+    });
+  }
   if (typeof row.outcome === "string" && requestRefusals.has(row.outcome)) {
     return Object.freeze({
       outcome: row.outcome as Exclude<
         RequestSourcingRunPortResult["outcome"],
-        "created" | "replayed"
+        "created" | "replayed" | "run_active"
       >,
     });
   }
@@ -441,8 +459,8 @@ const eligibilities: ReadonlySet<string> = new Set([
 
 /**
  * A shallow structural check, not a full re-validation: the database package
- * may not import `@provena/contracts` (see `docs/TYPESCRIPT_ARCHITECTURE.md`
- * on package boundaries), and `signal_scores_json` is a `security definer`
+ * may not import `@provena/contracts` (the dependency-cruiser package
+ * boundaries forbid it), and `signal_scores_json` is a `security definer`
  * function's own JSON output the application layer already produced and
  * validated once, through `sourcingSignalScoresSchema`, before it was ever
  * persisted -- this only proves the shape survived the round trip.
@@ -486,6 +504,7 @@ function validCompanyToken(value: string): boolean {
 }
 
 const resultRowKeys = [
+  "alsoIn",
   "resultId",
   "candidacyId",
   "currentCompanyName",
@@ -531,20 +550,23 @@ const checklistJudgementStates: ReadonlySet<string> = new Set([
  * `sourcingChecklistEvidenceSchema`, and this JSON already passed that exact
  * schema once, in the application layer, before persistence.
  *
- * S3 (PRO-302): accepts a historical v1 row (schemaVersion 1, no
- * growthPctPerYear/growthMeasured/definitionId) or a v2 row.
- * S6 (PRO-305): accepts the current v3 row (adds a per-requirement
- * `judgement` and a top-level `judgement.state`), and upgrades a v1 or v2
- * row to v3 (every requirement's `judgement` null, top-level state "none")
- * at this one read boundary -- `SourcingChecklistEvidence` denotes v3
- * everywhere else in this codebase, so every other reader sees v3 only.
+ * Accepts a historical v1 row (no growth or definition keys), a v2 row, a v3
+ * row (S6: a per-requirement `judgement` and a top-level `judgement.state`)
+ * a v4 row (PRO-308: eight more per-requirement detail keys) or the current
+ * v5 row (PRO-316: `companyRoundOn`).
+ * Every older row is upgraded to v5 at this one read boundary -- new detail
+ * keys null, and for v1/v2 every requirement's `judgement` null with
+ * top-level state "none" -- because `SourcingChecklistEvidence` denotes v5
+ * everywhere else in this codebase, so every other reader sees v5 only.
  */
 function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   if (
     !isRecord(value) ||
     (value.schemaVersion !== 1 &&
       value.schemaVersion !== 2 &&
-      value.schemaVersion !== 3) ||
+      value.schemaVersion !== 3 &&
+      value.schemaVersion !== 4 &&
+      value.schemaVersion !== 5) ||
     typeof value.closeness !== "number" ||
     value.closeness < 0 ||
     value.closeness > 1 ||
@@ -561,46 +583,94 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
           (typeof requirement.closeness !== "number" ||
             requirement.closeness < 0 ||
             requirement.closeness > 1)) ||
-        (value.schemaVersion === 3 &&
+        ((value.schemaVersion as number) >= 3 &&
           requirement.judgement !== null &&
           !isRecord(requirement.judgement))
       );
     }) ||
-    (value.schemaVersion === 3 &&
+    ((value.schemaVersion as number) >= 3 &&
       (!isRecord(value.judgement) ||
         typeof value.judgement.state !== "string" ||
         !checklistJudgementStates.has(value.judgement.state)))
   ) {
     throw new Error("Invalid checklist evidence.");
   }
-  if (value.schemaVersion === 3) {
+  if (value.schemaVersion === 5) {
     return value as unknown as SourcingChecklistEvidence;
   }
-  const requirements = (value.requirements as readonly unknown[]).map(
-    (requirement) => {
-      const record = requirement as Record<string, unknown>;
-      const evidence = record.evidence as Record<string, unknown>;
-      return {
-        ...record,
-        evidence:
-          value.schemaVersion === 1
-            ? {
-                ...evidence,
-                definitionId: null,
-                growthMeasured: null,
-                growthPctPerYear: null,
-              }
-            : evidence,
-        judgement: null,
-      };
-    },
-  );
-  return {
-    ...value,
-    judgement: { state: "none" },
-    requirements,
-    schemaVersion: 3,
-  } as unknown as SourcingChecklistEvidence;
+  return upgradeChecklistEvidenceToV5(value, {
+    addJudgement: (value.schemaVersion as number) < 3,
+    addV2Detail: value.schemaVersion === 1,
+  });
+}
+
+const alsoInKeys = [
+  "decision",
+  "runId",
+  "runNumber",
+  "strategyId",
+  "threadNumber",
+  "threadTitle",
+] as const;
+const alsoInDecisions: ReadonlySet<string> = new Set([
+  "approved",
+  "pending",
+  "rejected",
+  "skipped",
+]);
+
+/**
+ * PRO-327. The overlap facet is all-or-nothing about its origin: either the
+ * thread and run that opened the Candidacy are all named, with a decision, or
+ * none of the six is.
+ */
+function readAlsoIn(value: unknown): SourcingRunResultAlsoIn | null {
+  if (value === null) return null;
+  if (!hasKeys(value, alsoInKeys)) throw new Error("Invalid also-in facet.");
+  if (value.runId === null) {
+    if (
+      value.decision !== null ||
+      value.runNumber !== null ||
+      value.strategyId !== null ||
+      value.threadNumber !== null ||
+      value.threadTitle !== null
+    ) {
+      throw new Error("Invalid also-in facet.");
+    }
+    return Object.freeze({
+      decision: null,
+      runId: null,
+      runNumber: null,
+      strategyId: null,
+      threadNumber: null,
+      threadTitle: null,
+    });
+  }
+  const runId = readUuid(value.runId);
+  const strategyId = readUuid(value.strategyId);
+  if (
+    runId === null ||
+    strategyId === null ||
+    typeof value.decision !== "string" ||
+    !alsoInDecisions.has(value.decision) ||
+    !Number.isSafeInteger(value.runNumber) ||
+    (value.runNumber as number) < 1 ||
+    !Number.isSafeInteger(value.threadNumber) ||
+    (value.threadNumber as number) < 1 ||
+    (value.threadTitle !== null && typeof value.threadTitle !== "string")
+  ) {
+    throw new Error("Invalid also-in facet.");
+  }
+  return Object.freeze({
+    decision: value.decision as NonNullable<
+      SourcingRunResultAlsoIn["decision"]
+    >,
+    runId,
+    runNumber: value.runNumber as number,
+    strategyId,
+    threadNumber: value.threadNumber as number,
+    threadTitle: value.threadTitle as string | null,
+  });
 }
 
 function readResultRow(value: unknown): SourcingRunResultRow {
@@ -689,16 +759,20 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   // filtered page never returns a Hidden (`band = 'hidden'`) row at all, so
   // only "match"/"near_miss"/null ever reach here. S6 (PRO-305): an
   // awaiting_judgement row carries a provisional band with no evidence yet
-  // (no evaluation exists until it settles), so that pairing is exempt.
+  // (no evaluation exists until it settles), so that pairing is exempt. A
+  // duplicate or suppressed row keeps the band it was scanned into but is
+  // settled at persistence and never evaluated, so it carries no evidence.
   const band = value.band;
   const awaitingJudgement = value.eligibility === "awaiting_judgement";
+  const neverEvaluated = !awaitingJudgement && value.eligibility !== "eligible";
   if (
     (band !== null &&
       (typeof band !== "string" || !checklistBands.has(band))) ||
-    (!awaitingJudgement &&
+    (value.eligibility === "eligible" &&
       (band === null) !== (value.checklistEvidence === null)) ||
     (awaitingJudgement &&
       (band === null || value.checklistEvidence !== null)) ||
+    (neverEvaluated && value.checklistEvidence !== null) ||
     (value.displayedScore !== null &&
       (typeof value.displayedScore !== "number" ||
         !Number.isFinite(value.displayedScore))) ||
@@ -706,7 +780,13 @@ function readResultRow(value: unknown): SourcingRunResultRow {
   ) {
     throw new Error("Invalid sourcing checklist band.");
   }
+  // PRO-327: only a duplicate row can point at an existing Candidacy.
+  const alsoIn = readAlsoIn(value.alsoIn);
+  if (alsoIn !== null && value.eligibility !== "duplicate") {
+    throw new Error("Invalid also-in facet.");
+  }
   return Object.freeze({
+    alsoIn,
     resultId,
     candidacyId,
     currentCompanyName: value.currentCompanyName as string | null,
@@ -767,6 +847,12 @@ const paginationKeys = [
   "hasNext",
 ] as const;
 
+/** A paged checklist run has no fixed row ceiling: forty pages of one hundred
+ * rows a run, plus every row a continuation carries. This is a sanity bound
+ * on what the database returns, not a product limit (PRO-320; 500, the legacy
+ * batch maximum, before). */
+const maximumResultsRowCount = 100_000;
+
 function mapResultsPage(
   value: unknown,
   requestedPageSize: 25 | 50 | 100,
@@ -780,6 +866,8 @@ function mapResultsPage(
     envelope.outcome === "actor_forbidden" ||
     envelope.outcome === "role_not_found" ||
     envelope.outcome === "run_not_found" ||
+    envelope.outcome === "thread_not_found" ||
+    envelope.outcome === "thread_required" ||
     envelope.outcome === "no_completed_run"
   ) {
     if (
@@ -868,7 +956,7 @@ function mapResultsPage(
   const rangeEnd = pagination.rangeEnd as number;
   if (
     totalCount < 0 ||
-    totalCount > 500 ||
+    totalCount > maximumResultsRowCount ||
     totalPages !== Math.ceil(totalCount / requestedPageSize) ||
     page < 1 ||
     page > Math.max(1, totalPages) ||
@@ -894,7 +982,7 @@ function mapResultsPage(
   )
     throw new Error("Invalid sourcing result ordering.");
   const seenOptions = new Set<string>();
-  if (envelope.companyOptionsJson.length > 500)
+  if (envelope.companyOptionsJson.length > maximumResultsRowCount)
     throw new Error("Invalid sourcing company options.");
   const options = Object.freeze(
     envelope.companyOptionsJson.map((option: unknown) => {
@@ -1430,6 +1518,7 @@ export function createSourcingRunRepository(
           command.roleId,
           command.versionId,
           command.correlationId,
+          command.strategyId,
         ].map(normalizeUuid);
         const parentRunId =
           command.parentRunId === null || command.parentRunId === undefined
@@ -1452,7 +1541,8 @@ export function createSourcingRunRepository(
           select outcome, run_id as "runId", job_id as "jobId",
             run_number as "runNumber", role_id as "roleId",
             company_id as "companyId", was_replayed as "wasReplayed",
-            outbox_event_id as "outboxEventId"
+            outbox_event_id as "outboxEventId",
+            blocking_strategy_id as "blockingStrategyId"
           from private.request_sourcing_run(
             ${identifiers[0]}::pg_catalog.uuid,
             ${identifiers[1]}::pg_catalog.uuid,
@@ -1471,7 +1561,8 @@ export function createSourcingRunRepository(
             ${requestedMatchCount}::pg_catalog.int4,
             ${creditCapMilli}::pg_catalog.int8,
             ${parentRunId}::pg_catalog.uuid,
-            ${command.poolAsOfDateUtc}::pg_catalog.date
+            ${command.poolAsOfDateUtc}::pg_catalog.date,
+            ${identifiers[5]}::pg_catalog.uuid
           )
         `;
         return mapRequest(rows);
@@ -1660,6 +1751,7 @@ export function createSourcingRunRepository(
           command.actorMemberId,
           command.actorAuthUserId,
           command.roleId,
+          command.strategyId,
           ...(typeof command.runId === "string" ? [command.runId] : []),
         ].map(normalizeUuid);
         if (
@@ -1674,6 +1766,9 @@ export function createSourcingRunRepository(
           !["all", "80_plus", "50_to_80", "below_50"].includes(command.score) ||
           !["all", "match", "near_miss"].includes(command.band ?? "all") ||
           ((command.band ?? "all") !== "all" && command.tier !== "all") ||
+          !["all", "undecided", "approved", "rejected"].includes(
+            command.review ?? "all",
+          ) ||
           (command.company !== null && !validCompanyToken(command.company))
         ) {
           return Object.freeze({ outcome: "role_not_found" as const });
@@ -1686,15 +1781,17 @@ export function createSourcingRunRepository(
             ${identifiers[0]}::pg_catalog.uuid,
             ${identifiers[1]}::pg_catalog.uuid,
             ${identifiers[2]}::pg_catalog.uuid,
-            ${identifiers[3] ?? null}::pg_catalog.uuid,
+            ${identifiers[4] ?? null}::pg_catalog.uuid,
             ${command.page}::pg_catalog.int4,
             ${command.pageSize}::pg_catalog.int4,
             ${command.company}::pg_catalog.text,
             ${command.tier}::pg_catalog.text,
             ${command.score}::pg_catalog.text,
-            ${command.band ?? "all"}::pg_catalog.text
+            ${command.band ?? "all"}::pg_catalog.text,
+            ${identifiers[3]}::pg_catalog.uuid,
+            ${command.review ?? "all"}::pg_catalog.text
           )`;
-        return mapResultsPage(rows, command.pageSize, identifiers[3] ?? null);
+        return mapResultsPage(rows, command.pageSize, identifiers[4] ?? null);
       } catch {
         throw createError();
       }

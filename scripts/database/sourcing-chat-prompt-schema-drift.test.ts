@@ -43,10 +43,35 @@ import {
  * v13 is `minItems: 1` on the checklist pool `filters` array and on every
  * nullable array's array branch (canary attempt 3: an empty pool passed strict
  * mode and failed zod), and whose template is v13's plus one sentence.
+ *
+ * T1 (PRO-308) repoints this to prompt v15, a schema-only prompt whose
+ * template is v14's byte for byte and whose only schema change is the
+ * checklist branch's new predicate kinds and nullable keys (`minMonths`,
+ * `value`, and the definition's `fundingStages`/`minHeadcount`/`maxHeadcount`).
+ * The teaching template is v16's, so the template test below asserts identity
+ * with v14 rather than a sentence of difference.
+ *
+ * T7 (PRO-314) repoints this to prompt v16, the teaching template: its schema
+ * is v15's byte for byte, and its template differs from v15's in five
+ * paragraphs plus one new paragraph that holds all of the inferred-gender
+ * teaching, so a later version can drop that paragraph and change nothing
+ * else.
+ *
+ * M1 (PRO-316) repoints this to prompt v17, a schema-only prompt whose
+ * template is v16's byte for byte and whose only schema change is the
+ * definition predicate's `raisedWithinMonths`. The teaching template is v18's.
+ *
+ * M4 (PRO-319) repoints this to prompt v18, the teaching template for
+ * `raisedWithinMonths`: its schema is v17's byte for byte, and its template
+ * differs from v17's (which is v16's) in four paragraphs and adds none.
+ *
+ * M7 (PRO-322) repoints this to prompt v19: its schema is v18's byte for
+ * byte, and its template differs from v18's in one paragraph, the `web_search`
+ * one, and adds none.
  */
 
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261001020000_sourcing_chat_prompt_v14.sql",
+  "../../supabase/migrations/20261007000000_sourcing_chat_prompt_v19.sql",
   import.meta.url,
 );
 
@@ -58,12 +83,12 @@ async function readEmbeddedSchema(): Promise<unknown> {
     );
   assert.ok(
     match,
-    "prompt v14 migration must embed a $schema$-delimited schema",
+    "prompt v19 migration must embed a $schema$-delimited schema",
   );
   return JSON.parse(match[1]!);
 }
 
-test("prompt v14's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
+test("prompt v19's embedded checklist branch matches sourcingChecklistSpecJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   assert.ok(embedded !== null && typeof embedded === "object");
   const envelope = embedded as {
@@ -87,7 +112,7 @@ test("prompt v14's embedded checklist branch matches sourcingChecklistSpecJsonSc
   );
 });
 
-test("prompt v14's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
+test("prompt v19's embedded questions property matches sourcingChatQuestionsJsonSchema", async () => {
   const embedded = await readEmbeddedSchema();
   const envelope = embedded as {
     readonly properties: { readonly questions: unknown };
@@ -114,42 +139,10 @@ async function readMigration(name: string): Promise<string> {
   );
 }
 
-// S7 (PRO-306): v14's only schema change from v13 is `minItems: 1` inside the
-// checklist branch and its hoisted definitions -- assumptions, reply,
-// questions and the legacy branch stay byte-identical, so this compares
-// against v13.
-test("prompt v14's legacy branch and envelope shape are unchanged from v13", async () => {
-  const v13Match =
-    /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s.exec(
-      await readMigration("20261001010000_sourcing_chat_prompt_v13.sql"),
-    );
-  assert.ok(
-    v13Match,
-    "prompt v13 migration must embed a $schema$-delimited schema",
-  );
-  const v13Schema = JSON.parse(v13Match[1]!) as EnvelopeSchema;
-  const v14Schema = (await readEmbeddedSchema()) as EnvelopeSchema;
-
-  assert.deepEqual(
-    v14Schema.properties.assumptions,
-    v13Schema.properties.assumptions,
-  );
-  assert.deepEqual(v14Schema.properties.reply, v13Schema.properties.reply);
-  assert.deepEqual(
-    v14Schema.properties.questions,
-    v13Schema.properties.questions,
-  );
-  assert.deepEqual(
-    v14Schema.properties.spec.anyOf[0],
-    v13Schema.properties.spec.anyOf[0],
-  );
-  assert.deepEqual(v14Schema.properties.spec.anyOf[2], { type: "null" });
-});
-
 // Canary attempt 3 (2026-09-29): a checklist with an empty search pool passed
 // strict mode and failed zod. The stored schema holds the model to a non-empty
 // pool and to null rather than `[]` wherever a nullable array is used.
-test("prompt v14's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
+test("prompt v19's checklist branch requires a non-empty pool and non-empty nullable arrays", async () => {
   const embedded = (await readEmbeddedSchema()) as EnvelopeSchema & {
     readonly $defs: unknown;
   };
@@ -193,27 +186,122 @@ test("prompt v14's checklist branch requires a non-empty pool and non-empty null
   assert.ok(nullableArrays >= 6, "the walk must reach the nullable arrays");
 });
 
-// v14's template is v13's plus one sentence about an empty pool.
-test("prompt v14's template is v13's plus the empty-pool sentence", async () => {
-  const templatePattern = /\$prompt\$(.*?)\$prompt\$;/s;
-  const v13 = templatePattern.exec(
-    await readMigration("20261001010000_sourcing_chat_prompt_v13.sql"),
-  );
-  const v14 = templatePattern.exec(
-    await readMigration("20261001020000_sourcing_chat_prompt_v14.sql"),
-  );
-  assert.ok(v13 && v14);
-  const sentence =
-    " A checklist search pool must contain at least one recall-safe condition (a title family, a location or similar): when the request implies none, ask one clarifying question instead of returning an empty pool.";
-  assert.notEqual(v14[1], v13[1]);
-  assert.equal(v14[1]!.replace(sentence, ""), v13[1]);
+const templatePattern = /\$prompt\$(.*?)\$prompt\$;/s;
+const schemaPattern =
+  /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/s;
+
+async function readParagraphs(name: string): Promise<readonly string[]> {
+  const match = templatePattern.exec(await readMigration(name));
+  assert.ok(match, `${name} must embed a $prompt$-delimited template`);
+  return match[1]!.split("\n\n");
+}
+
+const v18File = "20261005030000_sourcing_chat_prompt_v18.sql";
+const v19File = "20261007000000_sourcing_chat_prompt_v19.sql";
+
+// M7 (PRO-322): v19 changes the template only, so its embedded schema is v18's
+// string, byte for byte.
+test("prompt v19's embedded schema is v18's, byte for byte", async () => {
+  const v18 = schemaPattern.exec(await readMigration(v18File));
+  const v19 = schemaPattern.exec(await readMigration(v19File));
+  assert.ok(v18 && v19);
+  assert.equal(v19[1], v18[1]);
+});
+
+test("prompt v19's template has v18's paragraph count", async () => {
+  const v18 = await readParagraphs(v18File);
+  const v19 = await readParagraphs(v19File);
+  assert.equal(v18.length, 20);
+  assert.equal(v19.length, 20);
+});
+
+// The web_search paragraph changes in place; every other paragraph is
+// byte-identical.
+const changedV18Paragraphs = [13];
+
+test("prompt v19 changes exactly one v18 paragraph, in place", async () => {
+  const v18 = await readParagraphs(v18File);
+  const v19 = await readParagraphs(v19File);
+  v18.forEach((paragraph, index) => {
+    const unchanged = v19[index] === paragraph;
+    assert.equal(
+      unchanged,
+      !changedV18Paragraphs.includes(index),
+      `paragraph ${index} ${unchanged ? "is unchanged" : "changed"} in v19`,
+    );
+  });
+});
+
+const genderPattern = /gender|\bmale\b|female/iu;
+
+test("prompt v19 keeps inferred gender in exactly one removable paragraph", async () => {
+  const v19 = await readParagraphs(v19File);
+  const matching = v19
+    .map((paragraph, index) => ({ index, paragraph }))
+    .filter(({ paragraph }) => genderPattern.test(paragraph));
+  assert.equal(matching.length, 1);
+  assert.equal(matching[0]!.index, 5);
+  assert.ok(matching[0]!.paragraph.startsWith("Inferred gender."));
+  const without = v19.filter((_, index) => index !== 5).join("\n\n");
+  assert.equal(genderPattern.test(without), false);
+});
+
+test("prompt v19 keeps web search for public facts and off the message's own wording", async () => {
+  const paragraphs = await readParagraphs(v19File);
+  const search = paragraphs[13]!;
+  for (const required of [
+    "When a `web_search` tool is offered",
+    "an accelerator batch or cohort",
+    "a funding round or a layoff reported in the news",
+    "Never search the web to decode the message itself",
+    "never for what a word in the message means",
+    "You may search at most twice in one turn.",
+  ]) {
+    assert.ok(
+      search.includes(required),
+      `v19's search paragraph needs ${required}`,
+    );
+  }
+  const template = paragraphs.join("\n\n");
+  for (const required of [
+    "raisedWithinMonths",
+    '["ipo"]',
+    '"Within 6 months"',
+    "can lag an announcement by about a month",
+    "three months outside",
+    "reads as not known, never as failed",
+    "must leave raisedWithinMonths null",
+    "estimated_age",
+    "years_since_graduation",
+    "fundingStages",
+    "minHeadcount",
+    "minMonths",
+    '"Under 30"',
+    "or none recorded",
+  ]) {
+    assert.ok(template.includes(required), `v19 must contain ${required}`);
+  }
+  // The corpus sentence's own misspelling is never the template's example, so
+  // the corpus case tests the rule and not recall of the example.
+  for (const forbidden of [
+    "serias",
+    '"recently funded", "top fintechs"',
+    "the last three are null",
+    "company headcount, current_company_tenure_years",
+    "roughly three units",
+  ]) {
+    assert.ok(
+      !template.includes(forbidden),
+      `v19 must not contain ${forbidden}`,
+    );
+  }
 });
 
 // 2026-09-29 live finding: OpenAI strict Structured Outputs rejects a nullable
 // array written as `type: ["array", "null"]` inside the recursive rule
 // definition (`400 invalid_json_schema`). The stored schema must never carry
 // that form anywhere in the checklist branch or its hoisted definitions.
-test("prompt v14's embedded schema writes no nullable array as a type array", async () => {
+test("prompt v19's embedded schema writes no nullable array as a type array", async () => {
   const embedded = await readEmbeddedSchema();
   const offenders: string[] = [];
   const walk = (node: unknown, path: string): void => {

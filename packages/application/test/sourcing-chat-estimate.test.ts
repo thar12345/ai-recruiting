@@ -68,6 +68,7 @@ function rawProfile(
   employers: readonly Readonly<{ companyId: number; name: string }>[],
   personId: string,
   title = "Engineer",
+  past: readonly Readonly<{ companyId: number; name: string }>[] = [],
 ) {
   return Object.freeze({
     basic_profile: Object.freeze({
@@ -90,7 +91,17 @@ function rawProfile(
             }),
           ),
         ),
-        past: Object.freeze([]),
+        past: Object.freeze(
+          past.map((employer) =>
+            Object.freeze({
+              crustdata_company_id: employer.companyId,
+              end_date: "2021-12",
+              name: employer.name,
+              start_date: "2018-01",
+              title,
+            }),
+          ),
+        ),
       }),
     }),
     professional_network: Object.freeze({}),
@@ -141,10 +152,14 @@ function fakeCompanyFactsStore(
       for (const snapshot of params.snapshots) {
         cache.set(snapshot.providerCompanyId, {
           acquisitionStatus: null,
+          fundingRounds: [],
           growthPctTwelveMonthToday: 25,
+          headcountTotal: null,
           history: [],
           historyStatus: "none",
           ipoOn: null,
+          lastFundraiseOn: null,
+          lastRoundType: null,
           providerCompanyId: snapshot.providerCompanyId,
           snapshotObservedAt: "2026-01-01T00:00:00.000Z",
           totalInvestmentUsd: null,
@@ -184,7 +199,11 @@ function fakeCompanyFactsProvider(): CompanyFactsProviderPort & {
         results: companyIds.map((id) => ({
           acquisitionStatus: null,
           growthPctTwelveMonthToday: 25,
+          headcountTotal: null,
           ipoOn: null,
+          lastFundraiseOn: null,
+          lastRoundType: null,
+          name: null,
           providerCompanyId: id,
           totalInvestmentUsd: null,
           yearFounded: null,
@@ -237,9 +256,42 @@ describe("projectSourcingChecklistScan", () => {
       pageCreditsMilli: 3_000,
       requestedMatchCount: 200,
     });
+    expect(sourcingChecklistScanPageCap).toBe(40);
     expect(projection?.pages).toBe(sourcingChecklistScanPageCap);
     expect(projection?.exceedsPageCap).toBe(true);
     expect(projection?.creditsMilli).toBe(sourcingChecklistScanPageCap * 3_000);
+  });
+
+  it("projects a 5% rate for 100 matches at twenty pages", () => {
+    expect(
+      projectSourcingChecklistScan({
+        companyCreditsPerPageMilli: 0,
+        matchesPer100: 5,
+        pageCreditsMilli: 3_000,
+        requestedMatchCount: 100,
+      }),
+    ).toEqual({
+      creditsMilli: 60_000,
+      exceedsPageCap: false,
+      pages: 20,
+      requestedMatchCount: 100,
+    });
+  });
+
+  it("projects a 5% rate for 200 matches at forty pages without exceeding the page cap", () => {
+    expect(
+      projectSourcingChecklistScan({
+        companyCreditsPerPageMilli: 0,
+        matchesPer100: 5,
+        pageCreditsMilli: 3_000,
+        requestedMatchCount: 200,
+      }),
+    ).toEqual({
+      creditsMilli: 120_000,
+      exceedsPageCap: false,
+      pages: 40,
+      requestedMatchCount: 200,
+    });
   });
 
   it("adds the company-facts per-page estimate into the projected spend", () => {
@@ -423,6 +475,7 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
           id: "high-growth",
           rule: {
             kind: "employer_definition",
+            minMonths: null,
             quantifier: "any",
             definitionId: "high-growth-def",
           },
@@ -441,6 +494,10 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
             minTotalRaisedUsd: 20_000_000,
             notAcquired: true,
             notPublic: true,
+            fundingStages: null,
+            minHeadcount: null,
+            maxHeadcount: null,
+            raisedWithinMonths: null,
           },
         },
       ],
@@ -516,6 +573,76 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
     expect(new Set(fetchedIds)).toEqual(new Set([1, 2]));
   });
 
+  it("prices only the current employers under a current-quantifier definition", async () => {
+    const anySpec = definitionSpec();
+    const spec: SourcingChecklistSpec = {
+      ...anySpec,
+      requirements: anySpec.requirements.map((item) =>
+        item.rule.kind === "employer_definition"
+          ? { ...item, rule: { ...item.rule, quantifier: "current" as const } }
+          : item,
+      ),
+    };
+    // Three people, each with one current and two past employers: only the
+    // three current ones are ever read, so only they are priced and fetched.
+    const profiles = [
+      rawProfile([{ companyId: 1, name: "A" }], "p1", "Engineer", [
+        { companyId: 11, name: "A past one" },
+        { companyId: 12, name: "A past two" },
+      ]),
+      rawProfile([{ companyId: 2, name: "B" }], "p2", "Engineer", [
+        { companyId: 21, name: "B past one" },
+        { companyId: 22, name: "B past two" },
+      ]),
+      rawProfile([{ companyId: 3, name: "C" }], "p3", "Engineer", [
+        { companyId: 31, name: "C past one" },
+        { companyId: 32, name: "C past two" },
+      ]),
+    ];
+    const provider = fakeCompanyFactsProvider();
+    const result = await runSourcingChecklistEstimate({
+      asOfDateUtc,
+      ceilingMilli: 12_000,
+      claimToken: "claim-1",
+      clock: fakeClock(),
+      compiled: compiledOf(spec),
+      deadline: new Date("2026-01-01T00:05:00.000Z"),
+      jobId: "11111111-1111-4111-8111-111111111111",
+      ports: {
+        companyFactsProvider: provider,
+        companyFactsStore: fakeCompanyFactsStore(),
+        preview: previewingPort({
+          previewPeople: vi.fn().mockResolvedValue({
+            creditsUsedMilli: 3_000,
+            dispatched: true,
+            outcome: "accepted" as const,
+            profiles,
+            remarks: [],
+            totalCount: 300,
+            totalCountRelation: null,
+          }),
+        }),
+      },
+      previewContext: {
+        correlationId: "11111111-1111-4111-8111-111111111111",
+        deadline: new Date("2026-01-01T00:05:00.000Z"),
+      },
+      spec,
+    });
+    expect(result.outcome).toBe("estimated");
+    if (result.outcome !== "estimated") return;
+    expect(result.estimate.companyFacts).toEqual({
+      cached: 0,
+      fetched: 3,
+      needed: 3,
+      unfetched: 0,
+    });
+    expect(provider.searchedIds.flat().sort((a, b) => a - b)).toEqual([
+      1, 2, 3,
+    ]);
+    expect(result.estimate.companyCreditsMilli).toBe(90);
+  });
+
   it("prices only the employers of rows the definition can still decide", async () => {
     const spec = {
       ...definitionSpec(),
@@ -584,10 +711,14 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
           1,
           {
             acquisitionStatus: null,
+            fundingRounds: [],
             growthPctTwelveMonthToday: 25,
+            headcountTotal: null,
             history: [],
             historyStatus: "none",
             ipoOn: null,
+            lastFundraiseOn: null,
+            lastRoundType: null,
             providerCompanyId: 1,
             snapshotObservedAt: "2025-12-01T00:00:00.000Z",
             totalInvestmentUsd: null,
@@ -636,5 +767,102 @@ describe("runSourcingChecklistEstimate -- company-facts trimming", () => {
     });
     expect(result.estimate.companyCreditsMilli).toBe(0);
     expect(provider.searchCalls).toBe(0);
+  });
+
+  describe("a raised-within milestone (PRO-317)", () => {
+    function milestoneSpec() {
+      const base = definitionSpec();
+      return {
+        ...base,
+        definitions: [
+          {
+            ...base.definitions[0]!,
+            predicate: {
+              ...base.definitions[0]!.predicate,
+              fundingStages: ["series_c" as const],
+              minHeadcountGrowthPctPerYear: 0,
+              minTotalRaisedUsd: 0,
+              raisedWithinMonths: 12,
+            },
+          },
+        ],
+      } as SourcingChecklistSpec;
+    }
+
+    async function estimateWith(view: CompanyFactsView) {
+      const spec = milestoneSpec();
+      const enrich = vi.fn(async () => ({ creditsUsedMilli: 0, results: [] }));
+      const provider = { ...fakeCompanyFactsProvider(), enrich };
+      const result = await runSourcingChecklistEstimate({
+        asOfDateUtc,
+        ceilingMilli: 12_000,
+        claimToken: "claim-1",
+        clock: fakeClock(),
+        compiled: compiledOf(spec),
+        deadline: new Date("2026-01-01T00:05:00.000Z"),
+        jobId: "11111111-1111-4111-8111-111111111111",
+        ports: {
+          companyFactsProvider: provider,
+          companyFactsStore: fakeCompanyFactsStore(new Map([[1, view]])),
+          preview: previewingPort({
+            previewPeople: vi.fn().mockResolvedValue({
+              creditsUsedMilli: 3_000,
+              dispatched: true,
+              outcome: "accepted" as const,
+              profiles: [rawProfile([{ companyId: 1, name: "Ramp" }], "p1")],
+              remarks: [],
+              totalCount: 100,
+              totalCountRelation: null,
+            }),
+          }),
+        },
+        previewContext: {
+          correlationId: "11111111-1111-4111-8111-111111111111",
+          deadline: new Date("2026-01-01T00:05:00.000Z"),
+        },
+        spec,
+      });
+      return { enrich, result };
+    }
+
+    const snapshot = (
+      overrides: Partial<CompanyFactsView>,
+    ): CompanyFactsView => ({
+      acquisitionStatus: null,
+      fundingRounds: [],
+      growthPctTwelveMonthToday: 25,
+      headcountTotal: null,
+      history: [],
+      historyStatus: "none",
+      ipoOn: null,
+      lastFundraiseOn: null,
+      lastRoundType: null,
+      providerCompanyId: 1,
+      snapshotObservedAt: "2025-12-01T00:00:00.000Z",
+      totalInvestmentUsd: null,
+      yearFounded: null,
+      ...overrides,
+    });
+
+    it("counts a snapshot the cache cannot settle as a near miss and buys no history", async () => {
+      const { enrich, result } = await estimateWith(
+        snapshot({ lastFundraiseOn: "2025-06-15", lastRoundType: "series_d" }),
+      );
+      expect(result.outcome).toBe("estimated");
+      if (result.outcome !== "estimated") return;
+      expect(enrich).not.toHaveBeenCalled();
+      expect(result.estimate.matchCount).toBe(0);
+      expect(result.estimate.nearMissCount).toBe(1);
+    });
+
+    it("counts a wanted round in the window as a match", async () => {
+      const { enrich, result } = await estimateWith(
+        snapshot({ lastFundraiseOn: "2025-06-15", lastRoundType: "series_c" }),
+      );
+      expect(result.outcome).toBe("estimated");
+      if (result.outcome !== "estimated") return;
+      expect(enrich).not.toHaveBeenCalled();
+      expect(result.estimate.matchCount).toBe(1);
+    });
   });
 });

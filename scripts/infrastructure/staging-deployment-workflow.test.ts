@@ -821,12 +821,17 @@ test("Slack bridge is staging-only, gate-off, pinned, and uses the bootstrap rec
     "Select staging serving deployments",
   );
   for (const source of [
-    'test "${TARGET_SCHEMA_HEAD}" = "20261002090000"',
-    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261002070000"',
+    'test "${TARGET_SCHEMA_HEAD}" = "20261010000000"',
+    'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261010000000"',
     'test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"',
     "pnpm db:hosted:provision -- staging --verify-slack-contract-bridge",
-    '.schemaRevision == "20261001030000"',
-    '.minimumRuntimeSchemaRevision == "20261001020000"',
+    '.schemaRevision == "20261004050000"',
+    '.minimumRuntimeSchemaRevision == "20261004050000"',
+    '.runtimeMinimumSchemaRevision == "20261004050000"',
+    '.runtimeMaximumSchemaRevision == "20261004050000"',
+    ".sendingReleaseEnabled == true",
+    'expected_sha="5e73c7bdacf47c5fae60786c72d7e2083559a8fb"',
+    ".meta.githubCommitSha == $sha",
     ".slackClientApprovalEnabled == false",
   ])
     assert.ok(bridge.includes(source), `missing Slack boundary: ${source}`);

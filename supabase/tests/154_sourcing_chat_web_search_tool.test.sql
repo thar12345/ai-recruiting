@@ -138,6 +138,11 @@ set current_version_id = '00000000-0000-4000-8000-000000015451',
   latest_approved_version_id = '00000000-0000-4000-8000-000000015451'
 where id = '00000000-0000-4000-8000-000000015441';
 
+-- PRO-326: a thread exists before its first turn, so the Role opens with one
+-- blank thread (no versions yet).
+insert into app.strategies (role_id)
+values ('00000000-0000-4000-8000-000000015431');
+
 insert into app.role_brain_items (
   id, role_brain_version_id, stable_key, section, display_text, ordinal,
   origin_kind, created_by_member_id, evidence_exemption_reason
@@ -297,9 +302,13 @@ select is(
   ),
   -- S7 (PRO-306) retires v12 and activates v13 (the output schema OpenAI
   -- strict mode accepts), then retires v13 and activates v14 (a non-empty
-  -- pool in the schema and one sentence in the template).
-  '14:openai:gpt-6-sol',
-  'the active prompt is version 14 on the reviewed provider and model, after S7 retires v13'
+  -- pool in the schema and one sentence in the template); T1 (PRO-308)
+  -- retires v14 and activates the schema-only v15; T7 (PRO-314) retires v15
+  -- and activates the teaching v16; M1 (PRO-316) retires v16 and activates
+  -- the schema-only v17; M4 (PRO-319) retires v17 and activates the teaching
+  -- v18; M7 (PRO-322) retires v18 and activates v19.
+  '19:openai:gpt-6-sol',
+  'the active prompt is version 19 on the reviewed provider and model, after M7 retires v18'
 );
 
 select ok(

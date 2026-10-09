@@ -24,8 +24,7 @@ import {
  *
  * F7 (PRO-257) confirmed the employment/education entry shape against the
  * real account through one bounded, owner-authorized probe (limit 1-3, see
- * `docs/INTEGRATION_API_READINESS.md` Tenure evidence and the synthetic
- * fixture `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`,
+ * the synthetic fixture `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`,
  * which mirrors the confirmed key names with invented names): an employment
  * entry's company name is keyed `name`, never `employer_name` as F6's
  * original reading guessed (that guess is corrected here, since nothing had
@@ -98,11 +97,14 @@ function readBoundedSourceText(
 }
 
 function readUrl(value: unknown, maxLength: number): string | null {
-  const candidate = readString(value, maxLength);
-  if (candidate === null) return null;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  // A URL cut at the bound is a dead link, not the provider's URL, so an
+  // over-long value is absent evidence rather than a truncated string.
+  if (trimmed === "" || trimmed.length > maxLength) return null;
   try {
-    const parsed = new URL(candidate);
-    return parsed.protocol === "https:" ? candidate : null;
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" ? trimmed : null;
   } catch {
     return null;
   }
@@ -360,10 +362,14 @@ export async function normalizeSourcingSearchRow(
   const currentCompanyName =
     currentEmployment.entries.find((entry) => entry.employerName !== null)
       ?.employerName ?? null;
-  const photoUrl = readUrl(
-    professionalNetwork.profile_picture_permalink,
-    maxUrlLength,
-  );
+  // The durable field identity is `professional_network.profile_picture_permalink`,
+  // but Search answers on the wire under `basic_profile` (the request alias in
+  // `search-field-aliases.ts`; observed 2026-10-05, with no `professional_network`
+  // object at all). Read the wire path first and keep the identity path as a
+  // fallback for any response that still carries it.
+  const photoUrl =
+    readUrl(basicProfile.profile_picture_permalink, maxUrlLength) ??
+    readUrl(professionalNetwork.profile_picture_permalink, maxUrlLength);
 
   // S1 (PRO-300): true only when we know for certain either employment array
   // actually lost entries to the (now 20-wide) collection limit; null when

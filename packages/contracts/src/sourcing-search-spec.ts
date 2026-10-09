@@ -15,8 +15,8 @@ import {
  * `compileSourcingSearch` is the only place that turns this into Crustdata's
  * wire format; nothing here knows that shape.
  *
- * The seven ranking signals are the plan's closed vocabulary
- * (`docs/plans/sourcing-chat.md`): scoring each one is a later feature (F7,
+ * The seven ranking signals are the sourcing chat's closed vocabulary:
+ * scoring each one is a later feature (F7,
  * F13). A spec only names which signal a criterion asks for.
  */
 export const sourcingSearchSignals = Object.freeze([
@@ -852,10 +852,11 @@ export const sourcingChatQuestionsJsonSchema = Object.freeze({
   },
   maxItems: maximumQuestionsPerTurn,
   minItems: 1,
-  // Nullable at this level (not via an envelope-level anyOf) -- the same
-  // `type: ["array", "null"]` convention `sourcingChecklistSpecJsonSchema`'s
-  // own optional arrays already use, since a plain nullable array needs no
-  // `anyOf` the way `spec`'s legacy/checklist/null three-way union does.
+  // Nullable at this level (not via an envelope-level anyOf), since a plain
+  // nullable array needs no `anyOf` the way `spec`'s legacy/checklist/null
+  // three-way union does. `sourcingChecklistSpecJsonSchema` writes its own
+  // nullable arrays as `anyOf: [array, null]` instead, because OpenAI strict
+  // mode rejected the `type` array form inside its recursive rule definition.
   type: ["array", "null"],
 } as const);
 

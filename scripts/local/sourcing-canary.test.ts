@@ -231,7 +231,7 @@ it("the offline judgement port fences stale claims and caps paid attempts at thr
 it("the offline judgement port claims a checklist run with the prompt row's own effort and each row's staged code evidence", async () => {
   const jobId = "00000000-0000-4000-8000-000000000103";
   const evidence = {
-    schemaVersion: 3 as const,
+    schemaVersion: 5 as const,
     closeness: 1,
     judgement: { state: "none" as const },
     requirements: [],

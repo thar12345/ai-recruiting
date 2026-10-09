@@ -1611,6 +1611,706 @@
           }
         ]
       }
+    },
+    {
+      "name": "T5 (PRO-312): an age ceiling of 25 derives 13 years of experience, sent as at most 13 or none recorded",
+      "asOfDateUtc": "2026-09-25",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          },
+          {
+            "companyIds": null,
+            "derived": {
+              "fromRequirementIds": ["under-26"]
+            },
+            "field": "years_of_experience",
+            "max": 13,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "under-26",
+            "label": "Under 26",
+            "rule": {
+              "kind": "estimated_age",
+              "min": null,
+              "max": 25
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "conditions": [
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "=<",
+                  "value": 13
+                },
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "is_null",
+                  "value": null
+                }
+              ],
+              "op": "or"
+            },
+            {
+              "field": "experience.employment_details.current.title",
+              "type": "(.)",
+              "value": "Sales Development Representative"
+            }
+          ],
+          "op": "and"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "derived": false,
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Sales Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Sales Development Representative"
+          },
+          {
+            "displayGroup": "experience",
+            "derived": true,
+            "field": "years_of_experience",
+            "format": "range",
+            "key": "years_of_experience|include|",
+            "max": 13,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "T5 (PRO-312): both derived filters compile, the experience node at the root and the tenure bound inside the current-employment group",
+      "asOfDateUtc": "2026-09-25",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          },
+          {
+            "companyIds": null,
+            "derived": {
+              "fromRequirementIds": ["recent-promotion"]
+            },
+            "field": "current_role_tenure_months",
+            "max": 60,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          },
+          {
+            "companyIds": null,
+            "derived": {
+              "fromRequirementIds": ["under-26"]
+            },
+            "field": "years_of_experience",
+            "max": 13,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "recent-promotion",
+            "label": "Promoted into current role within the last 4 years",
+            "rule": {
+              "kind": "role_tenure_months",
+              "min": null,
+              "max": 48
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          },
+          {
+            "id": "under-26",
+            "label": "Under 26",
+            "rule": {
+              "kind": "estimated_age",
+              "min": null,
+              "max": 25
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "conditions": [
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "=<",
+                  "value": 13
+                },
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "is_null",
+                  "value": null
+                }
+              ],
+              "op": "or"
+            },
+            {
+              "conditions": [
+                {
+                  "field": "experience.employment_details.current.title",
+                  "type": "(.)",
+                  "value": "Sales Development Representative"
+                },
+                {
+                  "field": "experience.employment_details.current.start_date",
+                  "type": "=>",
+                  "value": "2021-09-25"
+                }
+              ],
+              "op": "and"
+            }
+          ],
+          "op": "and"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "derived": false,
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Sales Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Sales Development Representative"
+          },
+          {
+            "displayGroup": "experience",
+            "derived": true,
+            "field": "years_of_experience",
+            "format": "range",
+            "key": "years_of_experience|include|",
+            "max": 13,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": null
+          },
+          {
+            "displayGroup": "experience",
+            "derived": true,
+            "field": "current_role_tenure_months",
+            "format": "months",
+            "key": "current_role_tenure_months|include|",
+            "max": 60,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "T5 (PRO-312): a minimum-only age rule derives nothing",
+      "asOfDateUtc": "2026-09-25",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "over-30",
+            "label": "Over 30",
+            "rule": {
+              "kind": "estimated_age",
+              "min": 30,
+              "max": null
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "field": "experience.employment_details.current.title",
+          "type": "(.)",
+          "value": "Sales Development Representative"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "derived": false,
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Sales Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Sales Development Representative"
+          }
+        ]
+      }
+    },
+    {
+      "name": "T5 (PRO-312) compatibility: an age ceiling stored with no derived filter compiles unnarrowed",
+      "asOfDateUtc": "2026-09-25",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "under-26",
+            "label": "Under 26",
+            "rule": {
+              "kind": "estimated_age",
+              "min": null,
+              "max": 25
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "field": "experience.employment_details.current.title",
+          "type": "(.)",
+          "value": "Sales Development Representative"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "derived": false,
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Sales Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Sales Development Representative"
+          }
+        ]
+      }
+    },
+    {
+      "name": "T5 (PRO-312) compatibility: a stored tenure-derived filter beside an age ceiling with no experience filter compiles as the S4 case does",
+      "asOfDateUtc": "2026-09-25",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          },
+          {
+            "companyIds": null,
+            "derived": {
+              "fromRequirementIds": ["recent-promotion"]
+            },
+            "field": "current_role_tenure_months",
+            "max": 60,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "recent-promotion",
+            "label": "Promoted into current role within the last 4 years",
+            "rule": {
+              "kind": "role_tenure_months",
+              "min": null,
+              "max": 48
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          },
+          {
+            "id": "under-26",
+            "label": "Under 26",
+            "rule": {
+              "kind": "estimated_age",
+              "min": null,
+              "max": 25
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "field": "experience.employment_details.current.title",
+              "type": "(.)",
+              "value": "Sales Development Representative"
+            },
+            {
+              "field": "experience.employment_details.current.start_date",
+              "type": "=>",
+              "value": "2021-09-25"
+            }
+          ],
+          "op": "and"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "currentTitle",
+            "derived": false,
+            "field": "current_title",
+            "format": "value",
+            "key": "current_title|include|Sales Development Representative",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Sales Development Representative"
+          },
+          {
+            "displayGroup": "experience",
+            "derived": true,
+            "field": "current_role_tenure_months",
+            "format": "months",
+            "key": "current_role_tenure_months|include|",
+            "max": 60,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "T5 (PRO-312): a legacy spec's authored years_of_experience ceiling stays a single leaf with no is_null",
+      "asOfDateUtc": "2026-09-25",
+      "spec": {
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "years_of_experience",
+            "max": 10,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable"
+      },
+      "expected": {
+        "filters": {
+          "field": "years_of_experience_raw",
+          "type": "=<",
+          "value": 10
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "experience",
+            "derived": false,
+            "field": "years_of_experience",
+            "format": "range",
+            "key": "years_of_experience|include|",
+            "max": 10,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "T5 (PRO-312): a city-only pool still derives the experience ceiling (no pool guard)",
+      "asOfDateUtc": "2026-09-25",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "person_city",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Austin"]
+          },
+          {
+            "companyIds": null,
+            "derived": {
+              "fromRequirementIds": ["under-22"]
+            },
+            "field": "years_of_experience",
+            "max": 9,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "under-22",
+            "label": "Under 22",
+            "rule": {
+              "kind": "estimated_age",
+              "min": null,
+              "max": 21
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expected": {
+        "filters": {
+          "conditions": [
+            {
+              "field": "basic_profile.location.city",
+              "type": "in",
+              "value": ["Austin"]
+            },
+            {
+              "conditions": [
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "=<",
+                  "value": 9
+                },
+                {
+                  "field": "years_of_experience_raw",
+                  "type": "is_null",
+                  "value": null
+                }
+              ],
+              "op": "or"
+            }
+          ],
+          "op": "and"
+        },
+        "sorts": [
+          {
+            "field": "crustdata_person_id",
+            "order": "asc"
+          }
+        ],
+        "chips": [
+          {
+            "displayGroup": "location",
+            "derived": false,
+            "field": "person_city",
+            "format": "value",
+            "key": "person_city|include|Austin",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": "Austin"
+          },
+          {
+            "displayGroup": "experience",
+            "derived": true,
+            "field": "years_of_experience",
+            "format": "range",
+            "key": "years_of_experience|include|",
+            "max": 9,
+            "min": null,
+            "mode": "include",
+            "origin": null,
+            "radiusKm": null,
+            "value": null
+          }
+        ]
+      }
     }
   ],
   "rejected": [
@@ -1804,6 +2504,219 @@
         ],
         "definitions": [],
         "notes": { "assumptions": [], "answers": [] }
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "T5 (PRO-312): a stale derived years_of_experience ceiling is refused (the age rule re-derives to 13, not 40)",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          },
+          {
+            "companyIds": null,
+            "derived": {
+              "fromRequirementIds": ["under-26"]
+            },
+            "field": "years_of_experience",
+            "max": 40,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "under-26",
+            "label": "Under 26",
+            "rule": {
+              "kind": "estimated_age",
+              "min": null,
+              "max": 25
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "T5 (PRO-312): a derived years_of_experience filter is refused when the only age rule is a minimum",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          },
+          {
+            "companyIds": null,
+            "derived": {
+              "fromRequirementIds": ["over-30"]
+            },
+            "field": "years_of_experience",
+            "max": 13,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "over-30",
+            "label": "Over 30",
+            "rule": {
+              "kind": "estimated_age",
+              "min": 30,
+              "max": null
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "T5 (PRO-312): a derived years_of_experience filter is refused when its only source is a graduation ceiling",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          },
+          {
+            "companyIds": null,
+            "derived": {
+              "fromRequirementIds": ["recent-grad"]
+            },
+            "field": "years_of_experience",
+            "max": 11,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "recent-grad",
+            "label": "Graduated in the last 5 years",
+            "rule": {
+              "kind": "years_since_graduation",
+              "min": null,
+              "max": 5
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
+      },
+      "expectedCode": "invalid_spec"
+    },
+    {
+      "name": "T5 (PRO-312): years_of_experience is refused as a non-derived checklist pool filter",
+      "spec": {
+        "kind": "checklist",
+        "schemaVersion": 1,
+        "filters": [
+          {
+            "companyIds": null,
+            "field": "current_title",
+            "max": null,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": ["Sales Development Representative"]
+          },
+          {
+            "companyIds": null,
+            "field": "years_of_experience",
+            "max": 13,
+            "min": null,
+            "mode": "include",
+            "radiusKm": null,
+            "values": null
+          }
+        ],
+        "ranking": [],
+        "sort": "stable",
+        "requirements": [
+          {
+            "id": "under-26",
+            "label": "Under 26",
+            "rule": {
+              "kind": "estimated_age",
+              "min": null,
+              "max": 25
+            },
+            "allowance": {
+              "min": null,
+              "max": null
+            },
+            "origin": "agent"
+          }
+        ],
+        "definitions": [],
+        "notes": {
+          "assumptions": [],
+          "answers": []
+        }
       },
       "expectedCode": "invalid_spec"
     }

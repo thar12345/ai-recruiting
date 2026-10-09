@@ -94,6 +94,19 @@ describe("sourcing field catalog", () => {
   });
 });
 
+describe("missing-value operator (T5, PRO-312)", () => {
+  it("is carried by the years_of_experience row and no other", () => {
+    const withMissing = sourcingFieldCatalog
+      .filter((row) => "missing" in row.operators)
+      .map((row) => row.key);
+    expect(withMissing).toEqual(["years_of_experience"]);
+    expect(sourcingFieldCatalogRow("years_of_experience")).toMatchObject({
+      operators: { max: "=<", min: "=>", missing: "is_null" },
+      valueType: "range",
+    });
+  });
+});
+
 describe("renderSourcingFieldCatalogPrompt", () => {
   // Pinned exact text so a catalog change is visible in review rather than
   // silently reshaping the sourcing chat agent's cached prompt prefix.

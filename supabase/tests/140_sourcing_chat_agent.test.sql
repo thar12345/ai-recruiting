@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(27);
+select plan(32);
 
 select ok(
   exists (
@@ -127,9 +127,13 @@ select is(
   ),
   -- S7 (PRO-306) retires v12 and activates v13 (the output schema OpenAI
   -- strict mode accepts), then retires v13 and activates v14 (a non-empty
-  -- pool in the schema and one sentence in the template).
-  '14:openai:gpt-6-sol',
-  'the active prompt is version 14 on the reviewed provider and model, after S7 retires v13'
+  -- pool in the schema and one sentence in the template); T1 (PRO-308)
+  -- retires v14 and activates the schema-only v15; T7 (PRO-314) retires v15
+  -- and activates the teaching v16; M1 (PRO-316) retires v16 and activates
+  -- the schema-only v17; M4 (PRO-319) retires v17 and activates the teaching
+  -- v18; M7 (PRO-322) retires v18 and activates v19.
+  '19:openai:gpt-6-sol',
+  'the active prompt is version 19 on the reviewed provider and model, after M7 retires v18'
 );
 
 select ok(
@@ -166,6 +170,66 @@ select ok(
       and prompt_row.retired_at is not null
   ),
   'the v13 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 14
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v14 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 15
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v15 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 16
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v16 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 17
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v17 prompt is retired rather than deleted'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'sourcing_chat_turn'
+      and prompt_row.version_number = 18
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is not null
+  ),
+  'the v18 prompt is retired rather than deleted'
 );
 
 select ok(
@@ -264,6 +328,11 @@ update app.role_brains
 set current_version_id = '00000000-0000-4000-8000-000000014951',
   latest_approved_version_id = '00000000-0000-4000-8000-000000014951'
 where id = '00000000-0000-4000-8000-000000014941';
+
+-- PRO-326: a thread exists before its first turn, so the Role opens with one
+-- blank thread (no versions yet).
+insert into app.strategies (role_id)
+values ('00000000-0000-4000-8000-000000014931');
 
 insert into app.role_brain_items (
   id, role_brain_version_id, stable_key, section, display_text, ordinal,
@@ -399,12 +468,15 @@ select is(
 
 select is(
   (
-    select pg_catalog.count(*)::integer
+    select pg_catalog.count(distinct strategy_row.id)::text
+      || ':' || pg_catalog.count(version_row.id)::text
     from app.strategies as strategy_row
+    left join app.strategy_versions as version_row
+      on version_row.strategy_id = strategy_row.id
     where strategy_row.role_id = '00000000-0000-4000-8000-000000014931'
   ),
-  0,
-  'a first turn that only asks a question creates no strategy root'
+  '1:0',
+  'a first turn that only asks a question adds no version and no second thread'
 );
 
 select is(
@@ -483,7 +555,7 @@ limit 1;
 select is(
   (select completed.outcome from second_turn_completion as completed),
   'completed',
-  'a real spec on a first strategy creates the root and appends version one'
+  'a real spec on a blank thread appends version one to it'
 );
 
 select is(

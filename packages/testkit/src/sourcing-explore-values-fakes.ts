@@ -21,8 +21,8 @@ export type SourcingExploreValuesFakeScenario =
   | "unavailable";
 
 /** Public job-title vocabulary an owner-authorized, bounded probe observed
- * (2026-09-19); not personal data. See `docs/plans/sourcing-chat.md`'s F10
- * row and `packages/integrations/test/fixtures/crust/explore-values.ts`. */
+ * (2026-09-19); not personal data. See
+ * `packages/integrations/test/fixtures/crust/explore-values.ts`. */
 export const sourcingExploreValuesFakeFoundingTitles = Object.freeze([
   "Founding Account Executive",
   "Founding Engineer",

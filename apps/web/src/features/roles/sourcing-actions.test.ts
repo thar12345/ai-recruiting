@@ -4,15 +4,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   activateRoleForSourcing: vi.fn(),
+  archiveSourcingChatThread: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
+  createSourcingChatThread: vi.fn(),
   loadSourcingWorkspace: vi.fn(),
   redirect: vi.fn(),
   refresh: vi.fn(),
+  renameSourcingChatThread: vi.fn(),
   requestSourcingChatTurn: vi.fn(),
   requestSourcingRun: vi.fn(),
   requestSourcingRunRescore: vi.fn(),
   requireActiveMember: vi.fn(),
+  restoreSourcingChatThread: vi.fn(),
   revalidatePath: vi.fn(),
   saveSourcingChecklistTuning: vi.fn(),
   saveSourcingStrategyEdit: vi.fn(),
@@ -51,8 +55,12 @@ vi.mock("@/server/a2-outbox-wake", () => ({
 import {
   activateRoleForSourcingAction,
   answerSourcingChatQuestionsAction,
+  archiveSourcingChatThreadAction,
+  createSourcingChatThreadAction,
   findMoreSourcingMatchesAction,
   removeSourcingStrategyFilterAction,
+  renameSourcingChatThreadAction,
+  restoreSourcingChatThreadAction,
   runSourcingSearchAction,
   requestSourcingRunRescoreAction,
   saveSourcingChecklistTuningAction,
@@ -68,6 +76,7 @@ import {
   idleSourcingChecklistTuningActionState,
   idleSourcingRunActionState,
   idleSourcingRescoreActionState,
+  idleSourcingThreadActionState,
 } from "./sourcing-action-state";
 
 const actorMemberId = "00000000-0000-4000-8000-000000000101";
@@ -124,6 +133,7 @@ function removeChipForm(
     idempotencyKey,
     lockVersion: "1",
     roleId,
+    threadId: strategyId,
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
@@ -132,6 +142,7 @@ function removeChipForm(
 
 function loadedWorkspace() {
   return Object.freeze({
+    activeRun: null,
     approval: null,
     currentVersion: Object.freeze({
       changeReason: null,
@@ -153,6 +164,7 @@ function loadedWorkspace() {
     roleBrainApproved: true,
     runActive: false,
     strategyId,
+    threads: Object.freeze([]),
     turns: Object.freeze([]),
   });
 }
@@ -166,10 +178,14 @@ function setUpDatabase() {
     Object.freeze({
       close: mocks.close,
       activateRoleForSourcing: mocks.activateRoleForSourcing,
+      archiveSourcingChatThread: mocks.archiveSourcingChatThread,
+      createSourcingChatThread: mocks.createSourcingChatThread,
       loadSourcingWorkspace: mocks.loadSourcingWorkspace,
+      renameSourcingChatThread: mocks.renameSourcingChatThread,
       requestSourcingChatTurn: mocks.requestSourcingChatTurn,
       requestSourcingRun: mocks.requestSourcingRun,
       requestSourcingRunRescore: mocks.requestSourcingRunRescore,
+      restoreSourcingChatThread: mocks.restoreSourcingChatThread,
       saveSourcingChecklistTuning: mocks.saveSourcingChecklistTuning,
       saveSourcingStrategyEdit: mocks.saveSourcingStrategyEdit,
       setSourcingStrategyApproval: mocks.setSourcingStrategyApproval,
@@ -213,7 +229,7 @@ describe("activateRoleForSourcingAction", () => {
       "layout",
     );
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/review`,
+      `/roles/${roleId}/sourcing`,
     );
     expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
     expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
@@ -440,6 +456,7 @@ function sendMessageForm(
     idempotencyKey,
     message: "Find founding account executives",
     roleId,
+    threadId: strategyId,
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
@@ -555,6 +572,7 @@ function answerQuestionsForm(
     idempotencyKey,
     questionTurnId,
     roleId,
+    threadId: strategyId,
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
@@ -684,6 +702,7 @@ function approveForm(
     lockVersion: "1",
     roleId,
     versionId,
+    threadId: strategyId,
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
@@ -814,6 +833,7 @@ function runForm(overrides: Readonly<Record<string, string>> = {}): FormData {
     batchSize: "300",
     idempotencyKey,
     roleId,
+    threadId: strategyId,
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
@@ -948,6 +968,7 @@ function checklistRunForm(
     idempotencyKey,
     requestedMatchCount: "200",
     roleId,
+    threadId: strategyId,
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
@@ -1106,8 +1127,60 @@ describe("runSourcingSearchAction", () => {
 
       expect(result).toEqual({ status: "queued" });
       expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
-        expect.objectContaining({ requestedMatchCount: 25 }),
+        expect.objectContaining({
+          creditCapMilli: 250_000,
+          requestedMatchCount: 25,
+        }),
       );
+    });
+
+    it("requests 200 matches at a 5% rate with no company spend without an acknowledgement", async () => {
+      // 200 matches at 5% -> 40 pages * 3,000 = 120,000 milli-credits.
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 0,
+            matchCount: 5,
+            sampleSize: 100,
+          }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "200" }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          creditCapMilli: 250_000,
+          requestedMatchCount: 200,
+        }),
+      );
+    });
+
+    it("requests the run at exactly 250 credits", async () => {
+      // 200 matches at 2% -> 40 pages * (3,000 + 3,250) = 250,000 milli-credits.
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 3_250,
+            matchCount: 2,
+            sampleSize: 100,
+          }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "200" }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalled();
     });
 
     it("proceeds without an estimate to project a cap from at all", async () => {
@@ -1129,10 +1202,10 @@ describe("runSourcingSearchAction", () => {
       mocks.loadSourcingWorkspace.mockResolvedValue(
         checklistWorkspace({
           // matchesPer100 = 2 -> 200 requested matches project 100 pages,
-          // capped at the S2 page cap of 10: 10 * (3,000 + 100) = 31,000
-          // milli-credits, over the 30,000 default cap.
+          // capped at 40: 40 * (3,000 + 3,300) = 252,000 milli-credits, over
+          // the 250,000 cap.
           latestEstimate: estimateFixture({
-            companyCreditsMilli: 100,
+            companyCreditsMilli: 3_300,
             matchCount: 2,
             sampleSize: 100,
           }),
@@ -1151,11 +1224,39 @@ describe("runSourcingSearchAction", () => {
       expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
     });
 
+    it("requests the run without an acknowledgement for a projection the 100-credit cap used to stop", async () => {
+      // 200 matches at 2% -> 40 pages * (3,000 + 2,100) = 204,000
+      // milli-credits (102,000 over twenty pages before).
+      mocks.loadSourcingWorkspace.mockResolvedValue(
+        checklistWorkspace({
+          latestEstimate: estimateFixture({
+            companyCreditsMilli: 2_100,
+            matchCount: 2,
+            sampleSize: 100,
+          }),
+        }),
+      );
+      mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+      const result = await runSourcingSearchAction(
+        idleSourcingRunActionState,
+        checklistRunForm({ requestedMatchCount: "200" }),
+      );
+
+      expect(result).toEqual({ status: "queued" });
+      expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          creditCapMilli: 250_000,
+          requestedMatchCount: 200,
+        }),
+      );
+    });
+
     it("proceeds once the acknowledgement is posted", async () => {
       mocks.loadSourcingWorkspace.mockResolvedValue(
         checklistWorkspace({
           latestEstimate: estimateFixture({
-            companyCreditsMilli: 100,
+            companyCreditsMilli: 3_300,
             matchCount: 2,
             sampleSize: 100,
           }),
@@ -1198,7 +1299,7 @@ describe("requestSourcingRunRescoreAction", () => {
     setUpDatabase();
   });
 
-  it("posts only the exact run and job fence, wakes one new outbox event, and refreshes review", async () => {
+  it("posts only the exact run and job fence, wakes one new outbox event, and refreshes Sourcing", async () => {
     mocks.requestSourcingRunRescore.mockResolvedValue({
       outcome: "created",
       runId,
@@ -1230,7 +1331,7 @@ describe("requestSourcingRunRescoreAction", () => {
       expect.objectContaining({ outboxEventId: runOutboxEventId }),
     );
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${roleId}/review`,
+      `/roles/${roleId}/sourcing`,
     );
   });
 
@@ -1361,6 +1462,7 @@ function findMoreForm(
     idempotencyKey,
     requestedMatchCount: "50",
     roleId,
+    threadId: strategyId,
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
@@ -1387,6 +1489,7 @@ describe("findMoreSourcingMatchesAction", () => {
     expect(result).toEqual({ status: "queued" });
     expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
       expect.objectContaining({
+        creditCapMilli: 250_000,
         idempotencyKey,
         parentRunId: runId,
         poolAsOfDateUtc: "2026-09-20",
@@ -1456,7 +1559,7 @@ describe("findMoreSourcingMatchesAction", () => {
       checklistWorkspace({
         latestRun: checklistLatestRun(),
         latestEstimate: estimateFixture({
-          companyCreditsMilli: 100,
+          companyCreditsMilli: 3_300,
           matchCount: 2,
           sampleSize: 100,
         }),
@@ -1473,12 +1576,36 @@ describe("findMoreSourcingMatchesAction", () => {
     expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
   });
 
+  it("continues without an acknowledgement for a projection the 100-credit cap used to stop", async () => {
+    // 200 matches at 2% -> 40 pages * (3,000 + 2,100) = 204,000
+    // milli-credits (102,000 over twenty pages before).
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({
+        latestRun: checklistLatestRun(),
+        latestEstimate: estimateFixture({
+          companyCreditsMilli: 2_100,
+          matchCount: 2,
+          sampleSize: 100,
+        }),
+      }),
+    );
+    mocks.requestSourcingRun.mockResolvedValue(createdRun());
+    const result = await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm({ requestedMatchCount: "200" }),
+    );
+    expect(result).toEqual({ status: "queued" });
+    expect(mocks.requestSourcingRun).toHaveBeenCalledWith(
+      expect.objectContaining({ creditCapMilli: 250_000 }),
+    );
+  });
+
   it("proceeds once the acknowledgement is posted", async () => {
     mocks.loadSourcingWorkspace.mockResolvedValue(
       checklistWorkspace({
         latestRun: checklistLatestRun(),
         latestEstimate: estimateFixture({
-          companyCreditsMilli: 100,
+          companyCreditsMilli: 3_300,
           matchCount: 2,
           sampleSize: 100,
         }),
@@ -1527,6 +1654,7 @@ function tuningAllowanceForm(
     lockVersion: "1",
     requirementId: "worked-at-ramp",
     roleId,
+    threadId: strategyId,
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
@@ -1545,6 +1673,7 @@ function tuningWeightForm(
     lockVersion: "1",
     roleId,
     weight: "high",
+    threadId: strategyId,
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
@@ -1682,16 +1811,21 @@ describe("saveSourcingChecklistTuningAction", () => {
       currentVersionId: versionId,
       definitionId: "high-growth",
       foundedAfter: "",
+      fundingStages: "",
       idempotencyKey,
       kind: "definition",
       lockVersion: "1",
+      maxHeadcount: "",
       measured: "while_there",
+      minHeadcount: "",
       minHeadcountGrowthPctPerYear: "25",
       minTotalRaisedUsdMillions: "10",
       name: "High-growth company",
       notAcquired: "false",
       notPublic: "false",
+      raisedWithinMonths: "",
       roleId,
+      threadId: strategyId,
     }))
       form.set(key, value);
 
@@ -1715,12 +1849,323 @@ describe("saveSourcingChecklistTuningAction", () => {
                 minTotalRaisedUsd: 10_000_000,
                 notAcquired: false,
                 notPublic: false,
+                fundingStages: null,
+                minHeadcount: null,
+                maxHeadcount: null,
+                raisedWithinMonths: null,
               },
             }),
           ],
         }),
       }),
     );
+  });
+
+  function tuningDefinitionForm(
+    overrides: Readonly<Record<string, string>> = {},
+  ): FormData {
+    const form = new FormData();
+    const fields: Record<string, string> = {
+      currentVersionId: versionId,
+      definitionId: "high-growth",
+      foundedAfter: "",
+      fundingStages: "",
+      idempotencyKey,
+      kind: "definition",
+      lockVersion: "1",
+      maxHeadcount: "",
+      measured: "while_there",
+      minHeadcount: "",
+      minHeadcountGrowthPctPerYear: "0",
+      minTotalRaisedUsdMillions: "0",
+      name: "High-growth company",
+      notAcquired: "false",
+      notPublic: "false",
+      raisedWithinMonths: "",
+      roleId,
+      threadId: strategyId,
+      ...overrides,
+    };
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    return form;
+  }
+
+  it("passes funding stages in contract order and headcount bounds as numbers", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm({
+        fundingStages: "series_c,seed",
+        maxHeadcount: "200",
+        minHeadcount: "50",
+      }),
+    );
+
+    expect(result).toEqual(expect.objectContaining({ status: "success" }));
+    expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          definitions: [
+            expect.objectContaining({
+              predicate: expect.objectContaining({
+                fundingStages: ["seed", "series_c"],
+                maxHeadcount: 200,
+                minHeadcount: 50,
+              }),
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    ["an unknown stage", { fundingStages: "series_z" }],
+    ["a repeated stage", { fundingStages: "seed,seed" }],
+    ["a trailing comma", { fundingStages: "seed," }],
+    ["a zero minimum", { minHeadcount: "0" }],
+    ["a negative minimum", { minHeadcount: "-5" }],
+    ["a fractional maximum", { maxHeadcount: "1.5" }],
+    ["an eight digit maximum", { maxHeadcount: "12345678" }],
+    [
+      "a minimum above the maximum",
+      { maxHeadcount: "50", minHeadcount: "500" },
+    ],
+    ["a zero window", { raisedWithinMonths: "0" }],
+    ["a window above 120", { raisedWithinMonths: "121" }],
+    ["a four digit window", { raisedWithinMonths: "1000" }],
+    ["a fractional window", { raisedWithinMonths: "1.5" }],
+    ["a negative window", { raisedWithinMonths: "-3" }],
+    ["a window with a leading zero", { raisedWithinMonths: "012" }],
+    ["an exponent window", { raisedWithinMonths: "1e2" }],
+    ["a window with a leading space", { raisedWithinMonths: " 12" }],
+    ["a non-numeric window", { raisedWithinMonths: "abc" }],
+  ])("refuses %s as invalid-request", async (_name, overrides) => {
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm(overrides),
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each(["1", "12", "120"])(
+    "stores a raised-within window of %s as a number",
+    async (value) => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+      mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+      const result = await saveSourcingChecklistTuningAction(
+        idleSourcingChecklistTuningActionState,
+        tuningDefinitionForm({ raisedWithinMonths: value }),
+      );
+
+      expect(result).toEqual(expect.objectContaining({ status: "success" }));
+      expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+        expect.objectContaining({
+          spec: expect.objectContaining({
+            definitions: [
+              expect.objectContaining({
+                predicate: expect.objectContaining({
+                  raisedWithinMonths: Number(value),
+                }),
+              }),
+            ],
+          }),
+        }),
+      );
+    },
+  );
+
+  it("clears a stored window when the field is posted empty", async () => {
+    const stored = checklistSpec.definitions[0]!;
+    mocks.loadSourcingWorkspace.mockResolvedValue(
+      checklistWorkspace({
+        currentVersion: Object.freeze({
+          ...loadedWorkspace().currentVersion,
+          spec: Object.freeze({
+            ...checklistSpec,
+            definitions: Object.freeze([
+              Object.freeze({
+                ...stored,
+                predicate: Object.freeze({
+                  ...stored.predicate,
+                  raisedWithinMonths: 12,
+                }),
+              }),
+            ]),
+          }),
+        }),
+      }),
+    );
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm({ raisedWithinMonths: "" }),
+    );
+
+    expect(result).toEqual(expect.objectContaining({ status: "success" }));
+    expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          definitions: [
+            expect.objectContaining({
+              predicate: expect.objectContaining({ raisedWithinMonths: null }),
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("builds the predicate from the posted strings", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue(checklistWorkspace());
+    mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+    await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      tuningDefinitionForm({
+        fundingStages: "ipo",
+        measured: "today",
+        raisedWithinMonths: "18",
+      }),
+    );
+
+    const saved = mocks.saveSourcingChecklistTuning.mock.calls[0]![0];
+    expect(saved.spec.definitions[0].predicate).toEqual({
+      foundedAfter: null,
+      fundingStages: ["ipo"],
+      maxHeadcount: null,
+      measured: "today",
+      minHeadcount: null,
+      minHeadcountGrowthPctPerYear: 0,
+      minTotalRaisedUsd: 0,
+      notAcquired: false,
+      notPublic: false,
+      raisedWithinMonths: 18,
+    });
+  });
+
+  it("refuses a definition form missing the window key", async () => {
+    const form = tuningDefinitionForm();
+    form.delete("raisedWithinMonths");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a repeated window key", async () => {
+    const form = tuningDefinitionForm({ raisedWithinMonths: "12" });
+    form.append("raisedWithinMonths", "6");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a definition form missing a new key", async () => {
+    const form = tuningDefinitionForm();
+    form.delete("fundingStages");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a definition form with an extra key", async () => {
+    const form = tuningDefinitionForm();
+    form.set("notAcquiredCheckbox", "on");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a repeated fundingStages entry", async () => {
+    const form = tuningDefinitionForm({ fundingStages: "seed" });
+    form.append("fundingStages", "series_a");
+    const result = await saveSourcingChecklistTuningAction(
+      idleSourcingChecklistTuningActionState,
+      form,
+    );
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  describe("a years allowance on an estimated-age requirement", () => {
+    const ageWorkspace = () =>
+      checklistWorkspace({
+        currentVersion: Object.freeze({
+          ...loadedWorkspace().currentVersion,
+          spec: Object.freeze({
+            ...checklistSpec,
+            requirements: Object.freeze([
+              Object.freeze({
+                allowance: Object.freeze({ max: null, min: null }),
+                id: "under-25",
+                label: "Under 25",
+                origin: "agent",
+                rule: Object.freeze({
+                  kind: "estimated_age",
+                  max: 25,
+                  min: null,
+                }),
+              }),
+            ]),
+          }),
+        }),
+      });
+
+    it("is saved with the edited side only", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(ageWorkspace());
+      mocks.saveSourcingChecklistTuning.mockResolvedValue(savedTuningResult());
+
+      const result = await saveSourcingChecklistTuningAction(
+        idleSourcingChecklistTuningActionState,
+        tuningAllowanceForm({
+          allowanceMax: "3",
+          allowanceMin: "",
+          requirementId: "under-25",
+        }),
+      );
+
+      expect(result).toEqual(expect.objectContaining({ status: "success" }));
+      expect(mocks.saveSourcingChecklistTuning).toHaveBeenCalledWith(
+        expect.objectContaining({
+          spec: expect.objectContaining({
+            requirements: [
+              expect.objectContaining({ allowance: { max: 3, min: null } }),
+            ],
+          }),
+        }),
+      );
+    });
+
+    it("is refused as invalid-request above 120", async () => {
+      mocks.loadSourcingWorkspace.mockResolvedValue(ageWorkspace());
+      const result = await saveSourcingChecklistTuningAction(
+        idleSourcingChecklistTuningActionState,
+        tuningAllowanceForm({
+          allowanceMax: "121",
+          allowanceMin: "",
+          requirementId: "under-25",
+        }),
+      );
+      expect(result).toEqual({ code: "invalid-request", status: "error" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    });
   });
 
   it("reports invalid-request for an unrecognized kind", async () => {
@@ -1774,5 +2219,550 @@ describe("saveSourcingChecklistTuningAction", () => {
       tuningAllowanceForm(),
     );
     expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+});
+
+describe("the chat a command names (PRO-327)", () => {
+  const newThreadId = "00000000-0000-4000-8000-000000000999";
+  const otherThreadId = "00000000-0000-4000-8000-000000000998";
+  const createdTurn = {
+    aiRunId,
+    companyId: "00000000-0000-4000-8000-000000000705",
+    jobId,
+    outboxEventId,
+    outcome: "created",
+    roleId,
+    strategyId,
+    turnId,
+    wasReplayed: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+    mocks.loadSourcingWorkspace.mockResolvedValue(loadedWorkspace());
+  });
+
+  it("sends a message to the chat the form names without resolving one", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue(createdTurn);
+
+    await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm({ threadId: otherThreadId }),
+    );
+
+    expect(mocks.loadSourcingWorkspace).not.toHaveBeenCalled();
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId: otherThreadId }),
+    );
+    expect(mocks.createSourcingChatThread).not.toHaveBeenCalled();
+  });
+
+  it("opens the Role's first chat for a message that names none", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      ...loadedWorkspace(),
+      currentVersion: null,
+      currentVersionId: null,
+      lockVersion: null,
+      strategyId: null,
+    });
+    mocks.createSourcingChatThread.mockResolvedValue({
+      lockVersion: BigInt(0),
+      outcome: "created",
+      strategyId: newThreadId,
+      threadNumber: 1,
+    });
+    mocks.requestSourcingChatTurn.mockResolvedValue({
+      ...createdTurn,
+      strategyId: newThreadId,
+    });
+
+    const result = await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm({ threadId: "" }),
+    );
+
+    expect(result).toEqual({ status: "sent" });
+    expect(mocks.createSourcingChatThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: `thread:${idempotencyKey}`,
+        roleId,
+      }),
+    );
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ strategyId: newThreadId }),
+    );
+  });
+
+  it("sends a message that names none to the chat that has appeared since", async () => {
+    mocks.requestSourcingChatTurn.mockResolvedValue(createdTurn);
+
+    await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm({ threadId: "" }),
+    );
+
+    expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
+      { actorAuthUserId, actorMemberId },
+      roleId,
+      null,
+    );
+    expect(mocks.createSourcingChatThread).not.toHaveBeenCalled();
+    expect(mocks.requestSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ strategyId }),
+    );
+  });
+
+  it("reports a Role locked while opening its first chat", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      ...loadedWorkspace(),
+      strategyId: null,
+    });
+    mocks.createSourcingChatThread.mockResolvedValue({
+      lockVersion: null,
+      outcome: "role_locked",
+      strategyId: null,
+      threadNumber: null,
+    });
+
+    const result = await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm({ threadId: "" }),
+    );
+
+    expect(result).toEqual({ code: "role-locked", status: "error" });
+    expect(mocks.requestSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("redirects a forbidden actor found while resolving the first chat", async () => {
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await sendSourcingMessageAction(
+      idleSourcingChatActionState,
+      sendMessageForm({ threadId: "" }),
+    );
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+    expect(mocks.requestSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("refuses an answer that names no chat, never opening one", async () => {
+    const result = await answerSourcingChatQuestionsAction(
+      idleSourcingChatAnswerActionState,
+      answerQuestionsForm({ threadId: "" }),
+    );
+
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.createSourcingChatThread).not.toHaveBeenCalled();
+    expect(mocks.requestSourcingChatTurn).not.toHaveBeenCalled();
+  });
+
+  it("names the chat on a chip removal, an approval and a tuning edit", async () => {
+    mocks.saveSourcingStrategyEdit.mockResolvedValue({
+      lockVersion: BigInt(2),
+      outcome: "saved",
+      strategyId: otherThreadId,
+      versionId,
+      versionNumber: 2,
+    });
+    mocks.setSourcingStrategyApproval.mockResolvedValue({
+      latestApprovedVersionId: versionId,
+      lockVersion: BigInt(2),
+      outcome: "approved",
+      strategyId: otherThreadId,
+    });
+
+    await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm({ threadId: otherThreadId }),
+    );
+    await setSourcingStrategyApprovalAction(
+      idleSourcingApprovalActionState,
+      approveForm({ threadId: otherThreadId }),
+    );
+
+    expect(mocks.saveSourcingStrategyEdit).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId: otherThreadId }),
+    );
+    expect(mocks.setSourcingStrategyApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId: otherThreadId }),
+    );
+  });
+
+  it("refuses a chip removal, an approval and a tuning edit that name no chat", async () => {
+    expect(
+      await removeSourcingStrategyFilterAction(
+        idleSourcingActionState,
+        removeChipForm({ threadId: "" }),
+      ),
+    ).toEqual({ code: "invalid-request", status: "error" });
+    expect(
+      await setSourcingStrategyApprovalAction(
+        idleSourcingApprovalActionState,
+        approveForm({ threadId: "" }),
+      ),
+    ).toEqual({ code: "invalid-request", status: "error" });
+    expect(
+      await saveSourcingChecklistTuningAction(
+        idleSourcingChecklistTuningActionState,
+        tuningAllowanceForm({ threadId: "" }),
+      ),
+    ).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.saveSourcingStrategyEdit).not.toHaveBeenCalled();
+    expect(mocks.setSourcingStrategyApproval).not.toHaveBeenCalled();
+    expect(mocks.saveSourcingChecklistTuning).not.toHaveBeenCalled();
+  });
+
+  it("maps a chat archived under an edit to a conflict and refreshes the page", async () => {
+    mocks.saveSourcingStrategyEdit.mockResolvedValue({
+      lockVersion: null,
+      outcome: "thread_archived",
+      strategyId: null,
+      versionId: null,
+      versionNumber: null,
+    });
+
+    const result = await removeSourcingStrategyFilterAction(
+      idleSourcingActionState,
+      removeChipForm(),
+    );
+
+    expect(result).toEqual({ code: "conflict", status: "error" });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+  });
+
+  it("reads and runs the chat the form names, and refuses one that is not the Role's", async () => {
+    mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+    await runSourcingSearchAction(
+      idleSourcingRunActionState,
+      runForm({ threadId: otherThreadId }),
+    );
+    expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
+      { actorAuthUserId, actorMemberId },
+      roleId,
+      otherThreadId,
+    );
+
+    mocks.requestSourcingRun.mockClear();
+    mocks.loadSourcingWorkspace.mockResolvedValue({
+      outcome: "thread_not_found",
+    });
+    const refused = await runSourcingSearchAction(
+      idleSourcingRunActionState,
+      runForm({ threadId: otherThreadId }),
+    );
+    expect(refused).toEqual({ code: "not-found", status: "error" });
+    expect(mocks.requestSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("maps a Run refused because another chat's search is open", async () => {
+    mocks.requestSourcingRun.mockResolvedValue({
+      blockingStrategyId: otherThreadId,
+      outcome: "run_active",
+    });
+
+    const result = await runSourcingSearchAction(
+      idleSourcingRunActionState,
+      runForm(),
+    );
+
+    expect(result).toEqual({ code: "run-active", status: "error" });
+  });
+
+  it("reads the chat the form names for Find more", async () => {
+    mocks.requestSourcingRun.mockResolvedValue(createdRun());
+
+    await findMoreSourcingMatchesAction(
+      idleSourcingRunActionState,
+      findMoreForm({ threadId: otherThreadId }),
+    );
+
+    expect(mocks.loadSourcingWorkspace).toHaveBeenCalledWith(
+      { actorAuthUserId, actorMemberId },
+      roleId,
+      otherThreadId,
+    );
+  });
+});
+
+describe("the chat strip's commands (PRO-327)", () => {
+  const newThreadId = "00000000-0000-4000-8000-000000000999";
+  const nextThreadId = "00000000-0000-4000-8000-000000000998";
+
+  function threadForm(fields: Readonly<Record<string, string>>) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    return form;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+  });
+
+  it("opens a blank chat and lands on it", async () => {
+    mocks.createSourcingChatThread.mockResolvedValue({
+      lockVersion: BigInt(0),
+      outcome: "created",
+      strategyId: newThreadId,
+      threadNumber: 2,
+    });
+
+    await createSourcingChatThreadAction(
+      idleSourcingThreadActionState,
+      threadForm({ idempotencyKey, roleId }),
+    );
+
+    expect(mocks.createSourcingChatThread).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey, roleId }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?thread=${newThreadId}`,
+    );
+  });
+
+  it("reports the open-chat ceiling, a locked Role and a bad request", async () => {
+    mocks.createSourcingChatThread.mockResolvedValue({
+      lockVersion: null,
+      outcome: "thread_limit",
+      strategyId: null,
+      threadNumber: null,
+    });
+    expect(
+      await createSourcingChatThreadAction(
+        idleSourcingThreadActionState,
+        threadForm({ idempotencyKey, roleId }),
+      ),
+    ).toEqual({ code: "thread-limit", status: "error" });
+
+    mocks.createSourcingChatThread.mockResolvedValue({
+      lockVersion: null,
+      outcome: "role_locked",
+      strategyId: null,
+      threadNumber: null,
+    });
+    expect(
+      await createSourcingChatThreadAction(
+        idleSourcingThreadActionState,
+        threadForm({ idempotencyKey, roleId }),
+      ),
+    ).toEqual({ code: "role-locked", status: "error" });
+
+    expect(
+      await createSourcingChatThreadAction(
+        idleSourcingThreadActionState,
+        threadForm({ roleId }),
+      ),
+    ).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("renames a chat on the lock the Member read and refreshes", async () => {
+    mocks.renameSourcingChatThread.mockResolvedValue({
+      lockVersion: BigInt(4),
+      outcome: "renamed",
+      strategyId,
+      title: "NYC sellers",
+    });
+
+    const result = await renameSourcingChatThreadAction(
+      idleSourcingThreadActionState,
+      threadForm({
+        lockVersion: "3",
+        roleId,
+        threadId: strategyId,
+        title: "NYC sellers",
+      }),
+    );
+
+    expect(result).toEqual({ status: "success" });
+    expect(mocks.renameSourcingChatThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedLockVersion: BigInt(3),
+        roleId,
+        strategyId,
+        title: "NYC sellers",
+      }),
+    );
+    expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  it("maps a stale rename to a conflict that refreshes the strip", async () => {
+    mocks.renameSourcingChatThread.mockResolvedValue({
+      lockVersion: null,
+      outcome: "conflict",
+      strategyId: null,
+      title: null,
+    });
+
+    const result = await renameSourcingChatThreadAction(
+      idleSourcingThreadActionState,
+      threadForm({
+        lockVersion: "3",
+        roleId,
+        threadId: strategyId,
+        title: "Renamed",
+      }),
+    );
+
+    expect(result).toEqual({ code: "conflict", status: "error" });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing`,
+    );
+    expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  it("maps an invalid name to an invalid request", async () => {
+    mocks.renameSourcingChatThread.mockResolvedValue({
+      lockVersion: null,
+      outcome: "invalid_request",
+      strategyId: null,
+      title: null,
+    });
+
+    expect(
+      await renameSourcingChatThreadAction(
+        idleSourcingThreadActionState,
+        threadForm({
+          lockVersion: "3",
+          roleId,
+          threadId: strategyId,
+          title: "   ",
+        }),
+      ),
+    ).toEqual({ code: "invalid-request", status: "error" });
+  });
+
+  it("archives a chat and lands where the strip chose", async () => {
+    mocks.archiveSourcingChatThread.mockResolvedValue({
+      archivedAt: new Date("2026-10-08T12:00:00.000Z"),
+      lockVersion: BigInt(5),
+      outcome: "archived",
+      strategyId,
+    });
+
+    await archiveSourcingChatThreadAction(
+      idleSourcingThreadActionState,
+      threadForm({
+        landOnThreadId: nextThreadId,
+        roleId,
+        threadId: strategyId,
+      }),
+    );
+
+    expect(mocks.archiveSourcingChatThread).toHaveBeenCalledWith(
+      expect.objectContaining({ roleId, strategyId }),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?thread=${nextThreadId}`,
+    );
+  });
+
+  it("lands on the bare tab when no chat is left to land on", async () => {
+    mocks.archiveSourcingChatThread.mockResolvedValue({
+      archivedAt: new Date("2026-10-08T12:00:00.000Z"),
+      lockVersion: BigInt(5),
+      outcome: "archived",
+      strategyId,
+    });
+
+    await archiveSourcingChatThreadAction(
+      idleSourcingThreadActionState,
+      threadForm({ landOnThreadId: "", roleId, threadId: strategyId }),
+    );
+
+    expect(mocks.redirect).toHaveBeenCalledWith(`/roles/${roleId}/sourcing`);
+  });
+
+  it("refuses to archive a chat with a turn or a search in flight, without leaving", async () => {
+    mocks.archiveSourcingChatThread.mockResolvedValue({
+      archivedAt: null,
+      lockVersion: null,
+      outcome: "turn_in_flight",
+      strategyId: null,
+    });
+    expect(
+      await archiveSourcingChatThreadAction(
+        idleSourcingThreadActionState,
+        threadForm({ landOnThreadId: "", roleId, threadId: strategyId }),
+      ),
+    ).toEqual({ code: "turn-in-flight", status: "error" });
+
+    mocks.archiveSourcingChatThread.mockResolvedValue({
+      archivedAt: null,
+      lockVersion: null,
+      outcome: "run_active",
+      strategyId: null,
+    });
+    expect(
+      await archiveSourcingChatThreadAction(
+        idleSourcingThreadActionState,
+        threadForm({ landOnThreadId: "", roleId, threadId: strategyId }),
+      ),
+    ).toEqual({ code: "run-active", status: "error" });
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("restores a chat and lands on it, or reports the ceiling", async () => {
+    mocks.restoreSourcingChatThread.mockResolvedValue({
+      lockVersion: BigInt(6),
+      outcome: "restored",
+      strategyId,
+    });
+    await restoreSourcingChatThreadAction(
+      idleSourcingThreadActionState,
+      threadForm({ roleId, threadId: strategyId }),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?thread=${strategyId}`,
+    );
+
+    mocks.redirect.mockClear();
+    mocks.restoreSourcingChatThread.mockResolvedValue({
+      lockVersion: null,
+      outcome: "thread_limit",
+      strategyId: null,
+    });
+    expect(
+      await restoreSourcingChatThreadAction(
+        idleSourcingThreadActionState,
+        threadForm({ roleId, threadId: strategyId }),
+      ),
+    ).toEqual({ code: "thread-limit", status: "error" });
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("sends a forbidden actor away from every chat command", async () => {
+    mocks.createSourcingChatThread.mockResolvedValue({
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      strategyId: null,
+      threadNumber: null,
+    });
+    await createSourcingChatThreadAction(
+      idleSourcingThreadActionState,
+      threadForm({ idempotencyKey, roleId }),
+    );
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it("answers unavailable when the database cannot", async () => {
+    mocks.createDatabase.mockImplementation(() => {
+      throw new Error("down");
+    });
+    expect(
+      await restoreSourcingChatThreadAction(
+        idleSourcingThreadActionState,
+        threadForm({ roleId, threadId: strategyId }),
+      ),
+    ).toEqual({ code: "unavailable", status: "error" });
   });
 });

@@ -1,3 +1,4 @@
+import { soleThreadView } from "@/test/sourcing-thread-view";
 import {
   act,
   fireEvent,
@@ -45,6 +46,7 @@ const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
 
 const view: SourcingWorkspaceView = Object.freeze({
+  ...soleThreadView,
   approval: Object.freeze({ kind: "not_approved" as const }),
   approveBlockedReason: null,
   brainApproved: true,
@@ -255,6 +257,365 @@ describe("SourcingChecklist", () => {
     });
   });
 
+  describe("age, graduation and gender requirements (PRO-308)", () => {
+    const stubView: SourcingWorkspaceView = Object.freeze({
+      ...view,
+      checklistRequirements: Object.freeze([
+        Object.freeze({
+          id: "years",
+          label: "Experienced",
+          origin: "agent" as const,
+          rule: Object.freeze({
+            kind: "years_of_experience" as const,
+            min: 5,
+            max: 10,
+          }),
+          allowanceMinMonths: 2,
+          allowanceMaxMonths: 2,
+          allowanceUnit: "years" as const,
+        }),
+        Object.freeze({
+          id: "age",
+          label: "Of an age",
+          origin: "agent" as const,
+          rule: Object.freeze({
+            kind: "estimated_age" as const,
+            min: 25,
+            max: 35,
+          }),
+          allowanceMinMonths: null,
+          allowanceMaxMonths: null,
+          allowanceUnit: "years" as const,
+        }),
+        Object.freeze({
+          id: "grad",
+          label: "Recent graduate",
+          origin: "agent" as const,
+          rule: Object.freeze({
+            kind: "years_since_graduation" as const,
+            min: null,
+            max: 8,
+          }),
+          allowanceMinMonths: null,
+          allowanceMaxMonths: null,
+          allowanceUnit: "years" as const,
+        }),
+        Object.freeze({
+          id: "gender",
+          label: "A woman",
+          origin: "agent" as const,
+          rule: Object.freeze({
+            kind: "inferred_gender" as const,
+            value: "female" as const,
+          }),
+          allowanceMinMonths: null,
+          allowanceMaxMonths: null,
+          allowanceUnit: "none" as const,
+        }),
+      ]),
+    });
+
+    it("renders a years allowance and a plain description for each new kind", () => {
+      renderWithIntl(<SourcingChecklist archived={false} view={stubView} />);
+      expect(
+        screen.getByText(/years of experience.*±2 yr/u),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("25–35 years old (estimated)"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("at most 8 years since graduating"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("inferred gender from the name: female"),
+      ).toBeInTheDocument();
+    });
+
+    it("offers no allowance editor on the gender requirement", () => {
+      renderWithIntl(<SourcingChecklist archived={false} view={stubView} />);
+      const row = screen.getByText("A woman").closest("li") as HTMLElement;
+      expect(
+        within(row).queryByRole("button", { name: /Save allowance/u }),
+      ).toBeNull();
+    });
+  });
+
+  describe("inference labels, allowance sides and minimum stints (PRO-313)", () => {
+    const requirement = (
+      overrides: Record<string, unknown>,
+    ): SourcingWorkspaceView["checklistRequirements"][number] =>
+      Object.freeze({
+        allowanceMaxMonths: null,
+        allowanceMinMonths: null,
+        allowanceUnit: "years" as const,
+        id: "requirement",
+        label: "Requirement",
+        origin: "agent" as const,
+        rule: Object.freeze({
+          kind: "estimated_age" as const,
+          max: 25,
+          min: null,
+        }),
+        ...overrides,
+      }) as SourcingWorkspaceView["checklistRequirements"][number];
+
+    const renderRequirements = (
+      ...requirements: SourcingWorkspaceView["checklistRequirements"][number][]
+    ) =>
+      renderWithIntl(
+        <SourcingChecklist
+          archived={false}
+          view={{
+            ...view,
+            checklistRequirements: Object.freeze(requirements),
+          }}
+        />,
+      );
+
+    const rowOf = (label: string) =>
+      screen.getByText(label).closest("li") as HTMLElement;
+
+    it("labels an estimated-age requirement and explains the estimate, without a gender badge", () => {
+      renderRequirements(requirement({ id: "age", label: "Under 25" }));
+      const row = rowOf("Under 25");
+      expect(within(row).getByText("Estimated")).toBeInTheDocument();
+      expect(
+        within(row).getByText(/Age is estimated from education dates/u),
+      ).toHaveAttribute("id", "age-estimate-note");
+      expect(within(row).queryByText("Inferred from first name")).toBeNull();
+    });
+
+    it("labels a gender requirement, explains the inference and offers no stepper or allowance text", () => {
+      renderRequirements(
+        requirement({
+          allowanceMinMonths: 2,
+          allowanceUnit: "none" as const,
+          id: "woman",
+          label: "A woman",
+          rule: Object.freeze({
+            kind: "inferred_gender" as const,
+            value: "female" as const,
+          }),
+        }),
+      );
+      const row = rowOf("A woman");
+      expect(
+        within(row).getByText("Inferred from first name"),
+      ).toBeInTheDocument();
+      expect(
+        within(row).getByText(/Gender is inferred from the first name/u),
+      ).toBeInTheDocument();
+      expect(within(row).queryByText("Estimated")).toBeNull();
+      expect(within(row).queryByRole("spinbutton")).toBeNull();
+      expect(within(row).queryByText(/±/u)).toBeNull();
+    });
+
+    it("gives a graduation requirement no inference badge", () => {
+      renderRequirements(
+        requirement({
+          id: "grad",
+          label: "Recent graduate",
+          rule: Object.freeze({
+            kind: "years_since_graduation" as const,
+            max: 5,
+            min: null,
+          }),
+        }),
+      );
+      const row = rowOf("Recent graduate");
+      expect(within(row).queryByText("Estimated")).toBeNull();
+      expect(within(row).queryByText("Inferred from first name")).toBeNull();
+    });
+
+    it("keeps the badge when an age predicate sits inside a group", () => {
+      renderRequirements(
+        requirement({
+          id: "grouped",
+          label: "Young, at Ramp",
+          rule: Object.freeze({
+            kind: "group" as const,
+            op: "and" as const,
+            rules: Object.freeze([
+              Object.freeze({
+                kind: "estimated_age" as const,
+                max: 30,
+                min: null,
+              }),
+              Object.freeze({
+                kind: "inferred_gender" as const,
+                value: "male" as const,
+              }),
+            ]),
+          }),
+        }),
+      );
+      const row = rowOf("Young, at Ramp");
+      expect(within(row).getByText("Estimated")).toBeInTheDocument();
+      expect(
+        within(row).getByText("Inferred from first name"),
+      ).toBeInTheDocument();
+    });
+
+    it.each([
+      [36, "for at least 3 years"],
+      [12, "for at least 1 year"],
+      [18, "for at least 18 months"],
+      [1, "for at least 1 month"],
+    ])("reads a %i month minimum stint as %s", (minMonths, text) => {
+      renderRequirements(
+        requirement({
+          allowanceMinMonths: null,
+          allowanceUnit: "points" as const,
+          id: "series-c",
+          label: "Series C company",
+          rule: Object.freeze({
+            definitionId: "series-c",
+            kind: "employer_definition" as const,
+            minMonths,
+            quantifier: "any" as const,
+          }),
+        }),
+      );
+      expect(
+        within(rowOf("Series C company")).getByText(
+          new RegExp(`any employer meets "series-c" ${text}`, "u"),
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("leaves a rule with no minimum stint unchanged", () => {
+      renderRequirements(
+        requirement({
+          allowanceUnit: "points" as const,
+          id: "series-c",
+          label: "Series C company",
+          rule: Object.freeze({
+            definitionId: "series-c",
+            kind: "employer_definition" as const,
+            minMonths: null,
+            quantifier: "any" as const,
+          }),
+        }),
+      );
+      expect(
+        within(rowOf("Series C company")).getByText(
+          'any employer meets "series-c"',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("shows only the Max (yr) stepper on an upper-bound age rule, described by the estimate note", async () => {
+      saveSourcingChecklistTuningAction.mockResolvedValueOnce({
+        lockVersion: "2",
+        rescoreTriggered: true,
+        status: "success",
+        versionId: "55555555-5555-4555-8555-555555555555",
+        versionNumber: 2,
+      });
+      renderRequirements(
+        requirement({
+          allowanceMaxMonths: 2,
+          id: "age",
+          label: "Under 25",
+        }),
+      );
+      const row = rowOf("Under 25");
+      expect(within(row).queryByText("Min (yr)")).toBeNull();
+      expect(within(row).getByText("Max (yr)")).toBeInTheDocument();
+      expect(within(row).getByRole("textbox")).toHaveAttribute(
+        "aria-describedby",
+        "age-estimate-note",
+      );
+
+      fireEvent.click(within(row).getByRole("button", { name: "Increase" }));
+      fireEvent.click(
+        within(row).getByRole("button", { name: "Save allowance: Under 25" }),
+      );
+      await waitFor(() =>
+        expect(saveSourcingChecklistTuningAction).toHaveBeenCalledOnce(),
+      );
+      const [, formData] = saveSourcingChecklistTuningAction.mock.calls[0]!;
+      expect(formData.get("allowanceMax")).toBe("3");
+      expect(formData.get("allowanceMin")).toBe("");
+    });
+
+    it("shows both year sides on a two-sided age rule and no month labels on years of experience", () => {
+      renderRequirements(
+        requirement({
+          allowanceMaxMonths: 2,
+          allowanceMinMonths: 2,
+          id: "age",
+          label: "Between 21 and 25",
+          rule: Object.freeze({
+            kind: "estimated_age" as const,
+            max: 25,
+            min: 21,
+          }),
+        }),
+        requirement({
+          allowanceMinMonths: 1,
+          id: "yoe",
+          label: "Five years in",
+          rule: Object.freeze({
+            kind: "years_of_experience" as const,
+            max: null,
+            min: 5,
+          }),
+        }),
+      );
+      const age = rowOf("Between 21 and 25");
+      expect(within(age).getByText("Min (yr)")).toBeInTheDocument();
+      expect(within(age).getByText("Max (yr)")).toBeInTheDocument();
+      const yoe = rowOf("Five years in");
+      expect(within(yoe).getByText("Min (yr)")).toBeInTheDocument();
+      expect(within(yoe).queryByText("Max (yr)")).toBeNull();
+      expect(within(yoe).queryByText(/\(mo\)/u)).toBeNull();
+    });
+
+    it("hides the unset side of a one-bound months rule but keeps a stored value visible", () => {
+      renderRequirements(
+        requirement({
+          allowanceMaxMonths: null,
+          allowanceMinMonths: 3,
+          allowanceUnit: "months" as const,
+          id: "tenure",
+          label: "A year in the role",
+          rule: Object.freeze({
+            kind: "role_tenure_months" as const,
+            max: null,
+            min: 12,
+          }),
+        }),
+        requirement({
+          allowanceMaxMonths: 6,
+          allowanceMinMonths: 3,
+          allowanceUnit: "months" as const,
+          id: "tenure-stored",
+          label: "A year with a stored ceiling",
+          rule: Object.freeze({
+            kind: "role_tenure_months" as const,
+            max: null,
+            min: 12,
+          }),
+        }),
+      );
+      const plain = rowOf("A year in the role");
+      expect(within(plain).getByText("Min (mo)")).toBeInTheDocument();
+      expect(within(plain).queryByText("Max (mo)")).toBeNull();
+      const stored = rowOf("A year with a stored ceiling");
+      expect(within(stored).getByText("Max (mo)")).toBeInTheDocument();
+    });
+
+    it("stops the years stepper at ten", () => {
+      renderRequirements(
+        requirement({ allowanceMaxMonths: 10, id: "age", label: "Under 25" }),
+      );
+      expect(
+        within(rowOf("Under 25")).getByRole("button", { name: "Increase" }),
+      ).toBeDisabled();
+    });
+  });
+
   it("names each requirement's origin, but only for assumed/chosen", () => {
     renderWithIntl(<SourcingChecklist archived={false} view={view} />);
     expect(screen.getByText("Assumed")).toBeInTheDocument();
@@ -377,6 +738,44 @@ describe("SourcingChecklist", () => {
     ).toBeNull();
   });
 
+  it("shows a derived experience chip's text, Safe narrowing badge and no remove control (T5, PRO-312)", () => {
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        view={{
+          ...view,
+          filterGroups: Object.freeze([
+            Object.freeze({
+              chips: Object.freeze([
+                Object.freeze({
+                  derived: true,
+                  displayGroup: "experience" as const,
+                  field: "years_of_experience" as const,
+                  format: "range" as const,
+                  key: "years_of_experience|include|",
+                  max: 9,
+                  min: null,
+                  mode: "include" as const,
+                  origin: null,
+                  radiusKm: null,
+                  value: null,
+                }),
+              ]),
+              group: "experience" as const,
+            }),
+          ]),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Up to 9 years of experience, or none recorded"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Safe narrowing")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Remove Up to 9 years/u }),
+    ).toBeNull();
+  });
+
   it("shows a min-only derived pool chip's before-date text (S4, PRO-304)", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-27T00:00:00.000Z"));
@@ -432,6 +831,7 @@ describe("SourcingChecklist", () => {
     const [, formData] = removeSourcingStrategyFilterAction.mock.calls[0]!;
     expect(formData.get("chipKey")).toBe("requirement|worked-at-ramp");
     expect(formData.get("roleId")).toBe(roleId);
+    expect(formData.get("threadId")).toBe(soleThreadView.threadId);
     expect(formData.get("currentVersionId")).toBe(versionId);
     expect(formData.get("lockVersion")).toBe("1");
   });
@@ -618,6 +1018,10 @@ describe("SourcingChecklist", () => {
                 minTotalRaisedUsd: 0,
                 minHeadcountGrowthPctPerYear: 20,
                 measured: "while_there" as const,
+                fundingStages: null,
+                minHeadcount: null,
+                maxHeadcount: null,
+                raisedWithinMonths: null,
               }),
               usedByCount: 1,
             }),
@@ -645,6 +1049,464 @@ describe("SourcingChecklist", () => {
       ).not.toBeInTheDocument();
     });
     expect(screen.getByRole("alert")).toHaveTextContent(/Version 2 saved/u);
+  });
+
+  // PRO-313 F4: the two definition checkboxes used to carry their own
+  // `name`, so a ticked box posted an extra `notAcquiredCheckbox` /
+  // `notPublicCheckbox` key and the strict action rejected the whole form.
+  describe.each([
+    ["Not acquired", "notAcquired", "notAcquiredCheckbox"],
+    ["Not public", "notPublic", "notPublicCheckbox"],
+  ] as const)("the %s checkbox (PRO-313)", (label, field, strayKey) => {
+    const openDefinition = () => {
+      renderWithIntl(
+        <SourcingChecklist
+          archived={false}
+          view={{
+            ...view,
+            checklistDefinitions: Object.freeze([
+              Object.freeze({
+                id: "high-growth",
+                name: "High-growth company",
+                predicate: Object.freeze({
+                  notAcquired: false,
+                  notPublic: false,
+                  foundedAfter: null,
+                  minTotalRaisedUsd: 0,
+                  minHeadcountGrowthPctPerYear: 20,
+                  measured: "while_there" as const,
+                  fundingStages: null,
+                  minHeadcount: null,
+                  maxHeadcount: null,
+                  raisedWithinMonths: null,
+                }),
+                usedByCount: 1,
+              }),
+            ]),
+          }}
+        />,
+      );
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Edit definition: High-growth company",
+        }),
+      );
+    };
+
+    it("posts the checked value under the field name and no stray key", async () => {
+      openDefinition();
+      fireEvent.click(screen.getByRole("checkbox", { name: label }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(saveSourcingChecklistTuningAction).toHaveBeenCalledOnce(),
+      );
+      const [, formData] = saveSourcingChecklistTuningAction.mock.calls[0]!;
+      expect(formData.getAll(field)).toEqual(["true"]);
+      expect(formData.has(strayKey)).toBe(false);
+    });
+
+    it("posts false when the box is left unticked", async () => {
+      openDefinition();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(saveSourcingChecklistTuningAction).toHaveBeenCalledOnce(),
+      );
+      const [, formData] = saveSourcingChecklistTuningAction.mock.calls[0]!;
+      expect(formData.getAll(field)).toEqual(["false"]);
+      expect(formData.has(strayKey)).toBe(false);
+    });
+  });
+
+  describe("definition stage, headcount and predicate text (PRO-313)", () => {
+    type Predicate = {
+      foundedAfter: number | null;
+      fundingStages: readonly string[] | null;
+      maxHeadcount: number | null;
+      measured: "today" | "while_there";
+      minHeadcount: number | null;
+      minHeadcountGrowthPctPerYear: number;
+      minTotalRaisedUsd: number;
+      notAcquired: boolean;
+      notPublic: boolean;
+      raisedWithinMonths: number | null;
+    };
+    const renderDefinition = (overrides: Partial<Predicate> = {}) =>
+      renderWithIntl(
+        <SourcingChecklist
+          archived={false}
+          view={
+            {
+              ...view,
+              checklistDefinitions: Object.freeze([
+                Object.freeze({
+                  id: "series-c",
+                  name: "Series C company",
+                  predicate: Object.freeze({
+                    foundedAfter: null,
+                    fundingStages: null,
+                    maxHeadcount: null,
+                    measured: "while_there" as const,
+                    minHeadcount: null,
+                    minHeadcountGrowthPctPerYear: 0,
+                    minTotalRaisedUsd: 0,
+                    notAcquired: false,
+                    notPublic: false,
+                    raisedWithinMonths: null,
+                    ...overrides,
+                  }),
+                  usedByCount: 1,
+                }),
+              ]),
+            } as unknown as SourcingWorkspaceView
+          }
+        />,
+      );
+    const openForm = () =>
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Edit definition: Series C company",
+        }),
+      );
+    const save = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(saveSourcingChecklistTuningAction).toHaveBeenCalledOnce(),
+      );
+      return saveSourcingChecklistTuningAction.mock.calls[0]![1];
+    };
+
+    it("reads a stage-only definition", () => {
+      renderDefinition({ fundingStages: ["series_c"] });
+      expect(
+        screen.getByText("Series C stage · measured while there"),
+      ).toBeInTheDocument();
+    });
+
+    it("lists several stages in contract order", () => {
+      renderDefinition({ fundingStages: ["series_a", "seed"] });
+      expect(
+        screen.getByText("Seed or Series A stage · measured while there"),
+      ).toBeInTheDocument();
+    });
+
+    it("reads stage and both headcount bounds with a zero growth floor", () => {
+      renderDefinition({
+        fundingStages: ["series_c"],
+        maxHeadcount: 200,
+        minHeadcount: 50,
+      });
+      expect(
+        screen.getByText(
+          "Series C stage · 50–200 people · measured while there",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("reads a minimum-only and a maximum-only headcount", () => {
+      renderDefinition({ minHeadcount: 1000 });
+      expect(
+        screen.getByText("at least 1,000 people · measured while there"),
+      ).toBeInTheDocument();
+    });
+
+    it("reads a maximum-only headcount", () => {
+      renderDefinition({ maxHeadcount: 200, measured: "today" });
+      expect(
+        screen.getByText("at most 200 people · measured today"),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps the growth text when the floor is above zero", () => {
+      renderDefinition({
+        fundingStages: ["series_c"],
+        minHeadcountGrowthPctPerYear: 20,
+      });
+      expect(
+        screen.getByText(
+          "Series C stage · headcount growth >= 20%/yr, measured while there",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps the growth text for a definition with no stage or headcount", () => {
+      renderDefinition();
+      expect(
+        screen.getByText("headcount growth >= 0%/yr, measured while there"),
+      ).toBeInTheDocument();
+    });
+
+    it("writes the founded year without a thousands separator", () => {
+      renderDefinition({ foundedAfter: 2015 });
+      expect(screen.getByText(/founded after 2015/u)).toBeInTheDocument();
+    });
+
+    it("shows twelve stage checkboxes in one named group, ticked from the predicate", () => {
+      renderDefinition({ fundingStages: ["seed", "series_d"] });
+      openForm();
+      const group = screen.getByRole("group", { name: "Funding stage" });
+      const boxes = within(group).getAllByRole("checkbox");
+      expect(boxes).toHaveLength(12);
+      expect(
+        within(group).getByRole("checkbox", { name: "Seed" }),
+      ).toBeChecked();
+      expect(
+        within(group).getByRole("checkbox", { name: "Series D" }),
+      ).toBeChecked();
+      expect(
+        within(group).getByRole("checkbox", { name: "IPO" }),
+      ).not.toBeChecked();
+    });
+
+    it("posts ticked stages in contract order", async () => {
+      renderDefinition();
+      openForm();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Series C" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Seed" }));
+      const formData = await save();
+      expect(formData.getAll("fundingStages")).toEqual(["seed,series_c"]);
+    });
+
+    it("posts an empty stage field when every box is unticked", async () => {
+      renderDefinition({ fundingStages: ["series_c"] });
+      openForm();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Series C" }));
+      const formData = await save();
+      expect(formData.getAll("fundingStages")).toEqual([""]);
+    });
+
+    it("prefills the headcount inputs and posts a cleared one as empty", async () => {
+      renderDefinition({ maxHeadcount: 200, minHeadcount: 50 });
+      openForm();
+      expect(screen.getByLabelText("Minimum headcount")).toHaveValue(50);
+      expect(screen.getByLabelText("Maximum headcount")).toHaveValue(200);
+      fireEvent.change(screen.getByLabelText("Minimum headcount"), {
+        target: { value: "" },
+      });
+      const formData = await save();
+      expect(formData.get("minHeadcount")).toBe("");
+      expect(formData.get("maxHeadcount")).toBe("200");
+    });
+
+    it("refuses an inverted range before posting and clears the error on the next edit", async () => {
+      renderDefinition();
+      openForm();
+      fireEvent.change(screen.getByLabelText("Minimum headcount"), {
+        target: { value: "500" },
+      });
+      fireEvent.change(screen.getByLabelText("Maximum headcount"), {
+        target: { value: "50" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(
+        await screen.findByText(
+          "Minimum headcount can't be more than the maximum.",
+        ),
+      ).toBeInTheDocument();
+      expect(saveSourcingChecklistTuningAction).not.toHaveBeenCalled();
+      for (const label of ["Minimum headcount", "Maximum headcount"]) {
+        const input = screen.getByLabelText(label);
+        expect(input).toHaveAttribute("aria-invalid", "true");
+        expect(input).toHaveAttribute(
+          "aria-describedby",
+          "series-c-headcount-error",
+        );
+      }
+
+      fireEvent.change(screen.getByLabelText("Minimum headcount"), {
+        target: { value: "40" },
+      });
+      expect(
+        screen.queryByText("Minimum headcount can't be more than the maximum."),
+      ).toBeNull();
+      expect(screen.getByLabelText("Minimum headcount")).not.toHaveAttribute(
+        "aria-invalid",
+      );
+    });
+
+    it("stays open when reopened after a save", async () => {
+      saveSourcingChecklistTuningAction.mockResolvedValueOnce({
+        lockVersion: "2",
+        rescoreTriggered: false,
+        status: "success",
+        versionId: "33333333-3333-4333-8333-333333333333",
+        versionNumber: 2,
+      });
+      renderDefinition();
+      openForm();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(screen.queryByLabelText("Measured")).not.toBeInTheDocument(),
+      );
+
+      openForm();
+      expect(screen.getByLabelText("Measured")).toBeInTheDocument();
+    });
+
+    it("explains that Measured also governs stage and size", () => {
+      renderDefinition();
+      openForm();
+      expect(screen.getByLabelText("Measured")).toBeInTheDocument();
+      expect(
+        screen.getByText(/Applies to stage, size and growth/u),
+      ).toBeInTheDocument();
+    });
+
+    describe("raised-within window (PRO-318)", () => {
+      const noteText =
+        'Read from round dates, whatever "measured" says. With no stage named, any equity round counts, but not debt, grants or secondary sales. A round up to 3 months earlier is a near miss, and a company with no funding record reads Not known.';
+
+      it.each<[string, Partial<Predicate>, string]>([
+        [
+          "one stage",
+          { fundingStages: ["series_c"], raisedWithinMonths: 12 },
+          "raised Series C in the last 12 months",
+        ],
+        [
+          "no stage",
+          { raisedWithinMonths: 12 },
+          "raised a round in the last 12 months",
+        ],
+        [
+          "IPO alone",
+          { fundingStages: ["ipo"], raisedWithinMonths: 18 },
+          "went public in the last 18 months",
+        ],
+        [
+          "a single month",
+          { fundingStages: ["series_c"], raisedWithinMonths: 1 },
+          "raised Series C in the last month",
+        ],
+        [
+          "two stages in contract order",
+          { fundingStages: ["series_d", "series_c"], raisedWithinMonths: 12 },
+          "raised Series C or Series D in the last 12 months",
+        ],
+        [
+          "a stage and the IPO",
+          { fundingStages: ["ipo", "series_c"], raisedWithinMonths: 12 },
+          "raised Series C or went public in the last 12 months",
+        ],
+        [
+          "a headcount range",
+          {
+            fundingStages: ["series_c"],
+            maxHeadcount: 200,
+            minHeadcount: 50,
+            raisedWithinMonths: 12,
+          },
+          "raised Series C in the last 12 months · 50–200 people · size measured while there",
+        ],
+        [
+          "a growth floor",
+          {
+            fundingStages: ["series_c"],
+            minHeadcountGrowthPctPerYear: 20,
+            raisedWithinMonths: 12,
+          },
+          "raised Series C in the last 12 months · headcount growth >= 20%/yr, measured while there",
+        ],
+        [
+          "a headcount range, a growth floor and measured today",
+          {
+            fundingStages: ["series_c"],
+            maxHeadcount: 200,
+            measured: "today",
+            minHeadcount: 50,
+            minHeadcountGrowthPctPerYear: 20,
+            raisedWithinMonths: 12,
+          },
+          "raised Series C in the last 12 months · 50–200 people · headcount growth >= 20%/yr, measured today",
+        ],
+        [
+          "an earlier condition",
+          {
+            fundingStages: ["series_c"],
+            minTotalRaisedUsd: 20_000_000,
+            notAcquired: true,
+            raisedWithinMonths: 24,
+          },
+          "not acquired · raised >= $20M · raised Series C in the last 24 months",
+        ],
+      ])("reads %s", (_name, overrides, sentence) => {
+        renderDefinition(overrides);
+        expect(screen.getByText(sentence)).toBeInTheDocument();
+      });
+
+      it("leaves a definition without a window exactly as before", () => {
+        renderDefinition({ fundingStages: ["series_c"] });
+        expect(
+          screen.getByText("Series C stage · measured while there"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(noteText)).toBeNull();
+      });
+
+      it("explains how a window is read", () => {
+        renderDefinition({
+          fundingStages: ["series_c"],
+          raisedWithinMonths: 12,
+        });
+        expect(screen.getByText(noteText)).toBeInTheDocument();
+      });
+
+      it("offers a labelled months field inside the Funding stage group", () => {
+        renderDefinition({ fundingStages: ["series_c"] });
+        openForm();
+        const group = screen.getByRole("group", { name: "Funding stage" });
+        const input = within(group).getByLabelText("Raised within (months)");
+        expect(input).toHaveAttribute("type", "number");
+        expect(input).toHaveAttribute("min", "1");
+        expect(input).toHaveAttribute("max", "120");
+        expect(input).toHaveAttribute("step", "1");
+        expect(input).toHaveAttribute("placeholder", "Any time");
+        expect(input).toHaveAttribute(
+          "aria-describedby",
+          "series-c-raised-within-hint",
+        );
+        expect(
+          document.getElementById("series-c-raised-within-hint"),
+        ).toHaveTextContent("Whole months, 1 to 120");
+        expect(within(group).getAllByRole("checkbox")).toHaveLength(12);
+      });
+
+      it("prefills a stored window and posts it unchanged", async () => {
+        renderDefinition({ raisedWithinMonths: 12 });
+        openForm();
+        expect(screen.getByLabelText("Raised within (months)")).toHaveValue(12);
+        const formData = await save();
+        expect(formData.getAll("raisedWithinMonths")).toEqual(["12"]);
+      });
+
+      it("posts a typed window", async () => {
+        renderDefinition({ raisedWithinMonths: 12 });
+        openForm();
+        fireEvent.change(screen.getByLabelText("Raised within (months)"), {
+          target: { value: "24" },
+        });
+        const formData = await save();
+        expect(formData.getAll("raisedWithinMonths")).toEqual(["24"]);
+      });
+
+      it("posts an empty field when the window is cleared", async () => {
+        renderDefinition({ raisedWithinMonths: 12 });
+        openForm();
+        fireEvent.change(screen.getByLabelText("Raised within (months)"), {
+          target: { value: "" },
+        });
+        const formData = await save();
+        expect(formData.getAll("raisedWithinMonths")).toEqual([""]);
+      });
+
+      it("is empty for a definition with no window", async () => {
+        renderDefinition();
+        openForm();
+        expect(screen.getByLabelText("Raised within (months)")).toHaveValue(
+          null,
+        );
+        const formData = await save();
+        expect(formData.getAll("raisedWithinMonths")).toEqual([""]);
+      });
+    });
   });
 
   // S5a (PRO-303): the inline allowance stepper (months unit).
@@ -713,6 +1575,7 @@ describe("SourcingChecklist", () => {
                 kind: "employer_definition" as const,
                 quantifier: "any" as const,
                 definitionId: "high-growth",
+                minMonths: null,
               }),
               allowanceMinMonths: 10,
               allowanceMaxMonths: null,

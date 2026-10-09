@@ -9,7 +9,6 @@ import {
 } from "react";
 import { useTranslations } from "next-intl";
 import { unstable_rethrow } from "next/navigation";
-import type { CandidateReviewDetail } from "@provena/application";
 import {
   candidateReviewReasonTextMaxLength,
   validateCandidateReviewRejectionReason,
@@ -35,17 +34,19 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  rejectReviewedCandidateAction,
-  type CandidateRejectionActionState,
-} from "@/features/roles/candidate-review-actions";
+import { rejectCandidateFromResultsAction } from "@/features/roles/candidate-decision-actions";
+import type { CandidateDecisionActionState } from "@/features/roles/candidate-decision-action-state";
+import type {
+  SourcingResultsDecisionView,
+  SourcingResultsReviewRunView,
+} from "@/features/roles/sourcing-results-view-model";
 
-async function safelyRejectReviewedCandidate(
-  state: CandidateRejectionActionState,
+async function safelyRejectCandidate(
+  state: CandidateDecisionActionState,
   formData: FormData,
-): Promise<CandidateRejectionActionState> {
+): Promise<CandidateDecisionActionState> {
   try {
-    return await rejectReviewedCandidateAction(state, formData);
+    return await rejectCandidateFromResultsAction(state, formData);
   } catch (error) {
     unstable_rethrow(error);
     return { status: "error", code: "unavailable" };
@@ -61,28 +62,33 @@ type Common = Readonly<{
   strategyVersionId: string;
   expectedLockVersion: string;
   expectedReviewDisposition: "pending" | "skipped";
-  pass: "pending" | "skipped";
-  afterResultId: string;
 }>;
 
+/**
+ * Reject with a required reason: a review standard, a current Role Brain
+ * anti-pattern, or custom text. A confirmed save closes the dialog and reports
+ * the stored decision; it never navigates.
+ */
 export function CandidateRejectionDialog({
   common,
   reasons,
   disabled,
   onPending,
   onRecorded,
+  triggerSize = "default",
 }: {
   common: Common;
-  reasons: CandidateReviewDetail["rejectionReasons"];
+  reasons: SourcingResultsReviewRunView["rejectionReasons"];
   disabled: boolean;
   onPending: (pending: boolean) => void;
-  onRecorded: (navigationUnavailable: boolean) => void;
+  onRecorded: (decision: SourcingResultsDecisionView) => void;
+  triggerSize?: "sm" | "default";
 }) {
   const t = useTranslations("Product.rejection");
   const [state, action, actionPending] = useActionState<
-    CandidateRejectionActionState,
+    CandidateDecisionActionState,
     FormData
-  >(safelyRejectReviewedCandidate, { status: "idle" });
+  >(safelyRejectCandidate, { status: "idle" });
   const [transitionPending, startTransition] = useTransition();
   const pending = actionPending || transitionPending;
   const [open, setOpen] = useState(false);
@@ -91,6 +97,10 @@ export function CandidateRejectionDialog({
     crypto.randomUUID(),
   );
   const frozenRequest = useRef<FormData | null>(null);
+  // The words of the reason the Member chose. The command snapshots a Role
+  // Brain reason from the item itself, so the receipt cannot supply them.
+  const chosenReason = useRef<string | null>(null);
+  const recordedState = useRef<CandidateDecisionActionState | null>(null);
   const uncertain = state.status === "error" && state.code === "unavailable";
   const customReasonValid = validateCandidateReviewRejectionReason({
     kind: "custom",
@@ -99,8 +109,14 @@ export function CandidateRejectionDialog({
 
   useEffect(() => onPending(pending), [onPending, pending]);
   useEffect(() => {
-    if (state.status === "success")
-      onRecorded(state.navigationUnavailable === true);
+    if (state.status !== "success" || recordedState.current === state) return;
+    recordedState.current = state;
+    onRecorded({
+      ...state.decision,
+      reasonText: state.decision.reasonText ?? chosenReason.current,
+    });
+    setNote("");
+    setOpen(false);
   }, [onRecorded, state]);
 
   const commonForm = () => {
@@ -122,6 +138,7 @@ export function CandidateRejectionDialog({
   };
   const submitStandard = (code: CandidateReviewStandardReasonCode) => {
     const data = commonForm();
+    chosenReason.current = t(`standards.${code}`);
     data.set("reasonKind", "standard");
     data.set("reasonCode", code);
     data.set("reasonCatalogVersion", String(reasons.standardCatalogVersion));
@@ -130,6 +147,8 @@ export function CandidateRejectionDialog({
   const submitBrain = (itemId: string) => {
     if (reasons.brainVersionId === null) return;
     const data = commonForm();
+    chosenReason.current =
+      reasons.brain.find((reason) => reason.itemId === itemId)?.text ?? null;
     data.set("reasonKind", "brain");
     data.set("reasonItemId", itemId);
     data.set("reasonVersionId", reasons.brainVersionId);
@@ -137,6 +156,7 @@ export function CandidateRejectionDialog({
   };
   const submitCustom = () => {
     const data = commonForm();
+    chosenReason.current = null;
     data.set("reasonKind", "custom");
     submit(data);
   };
@@ -164,7 +184,13 @@ export function CandidateRejectionDialog({
       }}
     >
       <DialogTrigger
-        render={<Button variant="outline" disabled={disabled || pending} />}
+        render={
+          <Button
+            variant="outline"
+            size={triggerSize}
+            disabled={disabled || pending}
+          />
+        }
       >
         {t("trigger")}
       </DialogTrigger>
@@ -246,13 +272,6 @@ export function CandidateRejectionDialog({
             <AlertDescription>{errorDescription()}</AlertDescription>
           </Alert>
         ) : null}
-        {state.status === "success" ? (
-          <p role="status">
-            {state.navigationUnavailable
-              ? t("navigationUnavailable")
-              : t("saved")}
-          </p>
-        ) : null}
         <DialogFooter>
           <Button
             type="button"
@@ -274,7 +293,7 @@ export function CandidateRejectionDialog({
               }
               onClick={submitCustom}
             >
-              {t("saveNext")}
+              {t("save")}
             </Button>
           )}
         </DialogFooter>

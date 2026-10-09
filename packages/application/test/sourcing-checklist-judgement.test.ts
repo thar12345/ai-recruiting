@@ -12,6 +12,15 @@ const emptyEvidence = Object.freeze({
   months: null,
   promotions: null,
   truncated: null,
+  years: null,
+  estimatedAge: null,
+  graduationYear: null,
+  companyHeadcount: null,
+  companyRoundOn: null,
+  ageBasis: null,
+  inferredGender: null,
+  companyStage: null,
+  stageMeasured: null,
 });
 
 const codeEvidence: SourcingChecklistEvidence = Object.freeze({
@@ -33,7 +42,7 @@ const codeEvidence: SourcingChecklistEvidence = Object.freeze({
       status: "pending_judgement" as const,
     },
   ],
-  schemaVersion: 3 as const,
+  schemaVersion: 5 as const,
 });
 
 const signalScores = Object.freeze({

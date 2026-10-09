@@ -131,7 +131,7 @@ describe("sourcing evaluation repository", () => {
   // band/score.
   it("maps a claimed checklist batch with role, requirementId and staged row evidence", async () => {
     const codeEvidence = {
-      schemaVersion: 3,
+      schemaVersion: 5,
       closeness: 1,
       judgement: { state: "none" },
       requirements: [
@@ -140,6 +140,15 @@ describe("sourcing evaluation repository", () => {
           status: "pending_judgement",
           closeness: null,
           evidence: {
+            ageBasis: null,
+            companyHeadcount: null,
+            companyRoundOn: null,
+            companyStage: null,
+            estimatedAge: null,
+            graduationYear: null,
+            inferredGender: null,
+            stageMeasured: null,
+            years: null,
             definitionId: null,
             employer: null,
             growthMeasured: null,
@@ -215,6 +224,127 @@ describe("sourcing evaluation repository", () => {
     );
   });
 
+  describe("staged code evidence across the PRO-308 and PRO-316 version bumps", () => {
+    const v3Detail = {
+      definitionId: null,
+      employer: "Acme",
+      growthMeasured: null,
+      growthPctPerYear: null,
+      months: 6,
+      promotions: 0,
+      truncated: false,
+    };
+    const stagedEvidence = (schemaVersion: number, detail: object) => ({
+      schemaVersion,
+      closeness: 1,
+      judgement: { state: "none" },
+      requirements: [
+        {
+          id: "payments-infra",
+          status: "pending_judgement",
+          closeness: null,
+          evidence: detail,
+          judgement: null,
+        },
+      ],
+    });
+    const claim = (codeChecklistEvidence: unknown) =>
+      repository([
+        {
+          aiRunId: ids.aiRun,
+          attemptNumber: 1,
+          claimToken: ids.claim,
+          criteriaJson: [],
+          model: "gpt-6-sol",
+          outcome: "claimed",
+          outputSchemaJson: {},
+          promptTemplate: "Stored prompt",
+          reasoningEffort: "medium",
+          rowsJson: [
+            {
+              codeChecklistEvidence,
+              profileJson: {},
+              provisionalBand: "match",
+              provisionalMatchScore: 80,
+              resultId: ids.result,
+              signalScoresJson: signalScores,
+            },
+          ],
+          runKind: "checklist",
+        },
+      ]).port.beginSourcingJudgementBatch({ batchIndex: 0, jobId: ids.job });
+
+    it("upgrades a staged v3 row to v5 with the new keys null", async () => {
+      const result = await claim(stagedEvidence(3, v3Detail));
+      expect(result).toMatchObject({
+        rows: [
+          {
+            codeChecklistEvidence: {
+              schemaVersion: 5,
+              requirements: [
+                {
+                  evidence: {
+                    ...v3Detail,
+                    ageBasis: null,
+                    companyHeadcount: null,
+                    companyRoundOn: null,
+                    companyStage: null,
+                    estimatedAge: null,
+                    graduationYear: null,
+                    inferredGender: null,
+                    stageMeasured: null,
+                    years: null,
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    });
+
+    const v4Detail = {
+      ...v3Detail,
+      estimatedAge: 31,
+      ageBasis: null,
+      companyHeadcount: null,
+      companyStage: null,
+      graduationYear: null,
+      inferredGender: null,
+      stageMeasured: null,
+      years: null,
+    };
+
+    it("upgrades a staged v4 row to v5, keeping its values", async () => {
+      const result = await claim(stagedEvidence(4, v4Detail));
+      expect(result).toMatchObject({
+        rows: [
+          {
+            codeChecklistEvidence: stagedEvidence(5, {
+              ...v4Detail,
+              companyRoundOn: null,
+            }),
+          },
+        ],
+      });
+    });
+
+    it("passes a staged v5 row through", async () => {
+      const evidence = stagedEvidence(5, {
+        ...v4Detail,
+        companyRoundOn: "2026-03-15",
+      });
+      const result = await claim(evidence);
+      expect(result).toMatchObject({
+        rows: [{ codeChecklistEvidence: evidence }],
+      });
+    });
+
+    it("refuses a staged v6 row", async () => {
+      await expect(claim(stagedEvidence(6, v4Detail))).rejects.toThrow();
+    });
+  });
+
   it("passes partial rows, diagnostics, usage, and token through one settlement", async () => {
     const { port, execute } = repository([
       { outcome: "settled", scoredCount: 1 },
@@ -253,7 +383,7 @@ describe("sourcing evaluation repository", () => {
           assessments: [],
           band: "match",
           checklistEvidenceJson: {
-            schemaVersion: 3,
+            schemaVersion: 5,
             closeness: 1,
             judgement: { state: "complete" },
             requirements: [
@@ -262,6 +392,15 @@ describe("sourcing evaluation repository", () => {
                 status: "pass",
                 closeness: 1,
                 evidence: {
+                  ageBasis: null,
+                  companyHeadcount: null,
+                  companyRoundOn: null,
+                  companyStage: null,
+                  estimatedAge: null,
+                  graduationYear: null,
+                  inferredGender: null,
+                  stageMeasured: null,
+                  years: null,
                   definitionId: null,
                   employer: null,
                   growthMeasured: null,

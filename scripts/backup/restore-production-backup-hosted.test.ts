@@ -19,6 +19,8 @@ import {
   type ProductionBackupManifest,
 } from "./manifest.js";
 import {
+  classifyRecoveryDatabaseFailure,
+  classifySupabaseCliResetFailure,
   cleanupHostedProductionBackupRecovery,
   clearHostedRecoveryStorage,
   hostedRecoveryClientConfig,
@@ -26,6 +28,7 @@ import {
   hostedSupabaseResetArguments,
   restoreHostedProductionBackup,
   restoreHostedRecoveryStorage,
+  resetHostedRecoveryOwnedSchemas,
   runHostedProductionBackupRecoveryCli,
   verifyHostedRecoveryPreflight,
   verifyRecoveryIdentityIsEmpty,
@@ -102,6 +105,69 @@ const runner: CommandRunner = {
   run: () => ({ status: 0, stdout: "" }),
 };
 
+test("classifies recovery database failures without returning secret-bearing detail", () => {
+  const secret = "do-not-log-this-password";
+  const failures: ReadonlyArray<readonly [unknown, string]> = [
+    [{ code: "28P01", message: secret }, "authentication_rejected"],
+    [
+      new Error(`password authentication failed for ${secret}`),
+      "authentication_rejected",
+    ],
+    [new Error(`lookup ENOTFOUND ${secret}`), "dns_not_found"],
+    [
+      new Error(`x509: certificate rejected ${secret}`),
+      "tls_validation_failed",
+    ],
+    [new Error(secret), "unclassified"],
+    [new Error(`must be owner of schema ${secret}`), "insufficient_privilege"],
+  ];
+  for (const [failure, expected] of failures) {
+    const category = classifyRecoveryDatabaseFailure(failure);
+    assert.equal(category, expected);
+    assert.equal(category.includes(secret), false);
+  }
+});
+
+test("classifies Supabase CLI stdout without reflecting a database URL or password", () => {
+  const secret = "do-not-log-this-password";
+  const output = JSON.stringify({
+    _tag: "Error",
+    error: {
+      code: "LegacyDbResetError",
+      message: `failed to reset postgresql://postgres:do-not-log-this-password@example.test/postgres`,
+    },
+  });
+  const category = classifySupabaseCliResetFailure({
+    status: 1,
+    stderr: "",
+    stdout: output,
+  });
+  assert.equal(
+    category,
+    "cli_status_1__code_LegacyDbResetError__stdout_yes__stderr_no__markers_none",
+  );
+  assert.equal(category.includes(secret), false);
+  assert.equal(
+    classifySupabaseCliResetFailure({
+      status: 1,
+      stderr: "",
+      stdout: JSON.stringify({
+        _tag: "Error",
+        error: { code: "LegacyDbConnectError", message: "dial ECONNREFUSED" },
+      }),
+    }),
+    "connection_refused",
+  );
+  assert.equal(
+    classifySupabaseCliResetFailure({
+      status: 1,
+      stderr: "FileSystem: invalid project config",
+      stdout: `Resetting database for ${secret}`,
+    }),
+    "cli_status_1__code_none__stdout_yes__stderr_yes__markers_config_filesystem_invalid_project",
+  );
+});
+
 test("uses the reviewed transport projection for hosted recovery clients", () => {
   const clientConfig = hostedRecoveryClientConfig(
     config.directUrl,
@@ -149,6 +215,11 @@ test("restores and clears exact classified Storage objects with in-memory creden
     ],
   };
   const objects: Array<{ ETag: string; Key: string; Size: number }> = [];
+  const buckets = [
+    "candidate-imports",
+    "heyreach-exports",
+    "intake-transcripts",
+  ];
   const calls: string[][] = [];
   const storageRunner: CommandRunner = {
     run: (_command, arguments_, environment) => {
@@ -162,11 +233,7 @@ test("restores and clears exact classified Storage objects with in-memory creden
         return {
           status: 0,
           stdout: JSON.stringify({
-            Buckets: [
-              { Name: "candidate-imports" },
-              { Name: "heyreach-exports" },
-              { Name: "intake-transcripts" },
-            ],
+            Buckets: buckets.map((Name) => ({ Name })),
           }),
         };
       }
@@ -190,6 +257,12 @@ test("restores and clears exact classified Storage objects with in-memory creden
         objects.splice(0);
         return { status: 0, stdout: "{}" };
       }
+      if (operation.includes("s3api delete-bucket")) {
+        const bucket = arguments_[arguments_.indexOf("--bucket") + 1]!;
+        if (bucket === "intake-transcripts") assert.equal(objects.length, 0);
+        buckets.splice(buckets.indexOf(bucket), 1);
+        return { status: 0, stdout: "{}" };
+      }
       return { status: 1, stdout: "" };
     },
   };
@@ -199,6 +272,7 @@ test("restores and clears exact classified Storage objects with in-memory creden
     assert.equal(objects.length, 1);
     clearHostedRecoveryStorage(config, storageRunner);
     assert.equal(objects.length, 0);
+    assert.equal(buckets.length, 0);
     assert.equal(
       calls
         .flat()
@@ -207,6 +281,77 @@ test("restores and clears exact classified Storage objects with in-memory creden
     );
   } finally {
     rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("recovery Storage cleanup accepts a classified subset after partial reset", () => {
+  const buckets = ["intake-transcripts"];
+  const calls: string[] = [];
+  clearHostedRecoveryStorage(config, {
+    run: (_command, arguments_) => {
+      const operation = arguments_[arguments_.indexOf("s3api") + 1]!;
+      calls.push(operation);
+      if (operation === "list-buckets") {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            Buckets: buckets.map((Name) => ({ Name })),
+          }),
+        };
+      }
+      if (operation === "list-objects-v2") return { status: 0, stdout: "{}" };
+      if (operation === "delete-bucket") {
+        buckets.splice(0);
+        return { status: 0, stdout: "" };
+      }
+      return { status: 1, stdout: "" };
+    },
+  });
+  assert.deepEqual(calls, [
+    "list-buckets",
+    "list-objects-v2",
+    "list-objects-v2",
+    "delete-bucket",
+    "list-buckets",
+  ]);
+});
+
+test("recovery Storage cleanup refuses unknown buckets before any deletion", () => {
+  const calls: string[] = [];
+  assert.throws(() =>
+    clearHostedRecoveryStorage(config, {
+      run: (_command, arguments_) => {
+        calls.push(arguments_[arguments_.indexOf("s3api") + 1]!);
+        return {
+          status: 0,
+          stdout: JSON.stringify({ Buckets: [{ Name: "unclassified" }] }),
+        };
+      },
+    }),
+  );
+  assert.deepEqual(calls, ["list-buckets"]);
+});
+
+test("recovery Storage cleanup requires bucket deletion success and empty readback", () => {
+  for (const status of [1, 0]) {
+    assert.throws(() =>
+      clearHostedRecoveryStorage(config, {
+        run: (_command, arguments_) => {
+          if (arguments_[arguments_.indexOf("s3api") + 1] === "list-buckets")
+            return {
+              status: 0,
+              stdout: JSON.stringify({
+                Buckets: [{ Name: "intake-transcripts" }],
+              }),
+            };
+          if (arguments_[arguments_.indexOf("s3api") + 1] === "list-objects-v2")
+            return { status: 0, stdout: "{}" };
+          if (arguments_[arguments_.indexOf("s3api") + 1] === "delete-bucket")
+            return { status, stdout: "" };
+          return { status: 1, stdout: "" };
+        },
+      }),
+    );
   }
 });
 
@@ -443,11 +588,13 @@ test("uses pinned standard reset and data-only database restore commands", () =>
   for (const option of ["--db-url", "--no-seed", "--yes", "--workdir"]) {
     assert.equal(reset.includes(option), true);
   }
+  assert.equal(reset[reset.indexOf("--output-format") + 1], "json");
 
   const root = mkdtempSync(path.join(tmpdir(), "provena-hosted-command-"));
   try {
     const restore = hostedPostgresRestoreArguments(root, rootCertificatePath);
     assert.deepEqual(restore.slice(0, 2), ["run", "--rm"]);
+    assert.equal(restore[restore.indexOf("--dbname") + 1], "postgres");
     assert.match(restore.join("\n"), /postgres:17[.]6-bookworm@sha256:/u);
     assert.equal(restore.includes(`${root}:/backup:ro`), true);
     assert.equal(restore.includes("PGSSLMODE=verify-full"), true);
@@ -538,4 +685,21 @@ test("exposes only preflight, restore, and cleanup CLI modes", async () => {
     2,
   );
   assert.equal(configLoads, 3);
+});
+
+test("rolls back an owner or isolation refusal before the CLI reset", async () => {
+  const calls: string[] = [];
+  const refusal = new Error("Hosted recovery schema reset boundary failed");
+  await assert.rejects(
+    resetHostedRecoveryOwnedSchemas({
+      query: async (sql) => {
+        calls.push(sql);
+        if (sql.startsWith("do ")) throw refusal;
+      },
+    }),
+    (error) => error === refusal,
+  );
+  assert.equal(calls[0], "begin");
+  assert.equal(calls.at(-1), "rollback");
+  assert.equal(calls.includes("commit"), false);
 });

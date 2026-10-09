@@ -154,8 +154,10 @@ export const sourcingCanaryEstimateCompanyFactsWorstCaseCredits = 12;
  * company (plan section 12). */
 export const sourcingCanarySnapshotWorstCaseCreditsPerCompany = 0.03;
 export const sourcingCanaryHistoryWorstCaseCreditsPerCompany = 2;
-/** The per-run credit cap a checklist scan is requested with (the Run card's
- * own fixed 30-credit cap). */
+/** The per-run credit cap the canary's scans are requested with. It was the
+ * Run card's cap when the cohort was recorded; the product's default is 250
+ * credits since PRO-320 (100 from PRO-315), and the canary keeps 30 so its
+ * reservation, bounds and recorded evidence stay valid. */
 export const sourcingCanaryScanCreditCap = 30;
 /** A scan's ledger holds the cap plus one page's price: the claim admits a
  * page while the cap still leaves room for one more page, so a full page can
@@ -255,9 +257,8 @@ const noModelTokens = Object.freeze({
 /**
  * The eight F4-F13 cases keep their tool set (`companyFacts` stays null, so
  * `estimate_checklist` is never offered) and their bounds. The seven
- * checklist cases follow the two reference requests of
- * `docs/plans/smart-sourcing-search.md` section 10 and offer the full
- * production tool set.
+ * checklist cases follow the two reference requests (NYC SDRs and SF
+ * engineers) and offer the full production tool set.
  */
 export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
   Object.freeze([
@@ -493,8 +494,7 @@ export interface SourcingCanaryCreditLedger {
   /** Reserves `worstCaseCredits` against the remaining budget and returns
    * whether it was admitted. A turn's tool calls are never refunded: they
    * reserve conservatively once per call and never re-credit themselves
-   * mid-run, the same discipline `docs/plans/immutable-meandering-summit.md`
-   * names as "the product's own admission seam." */
+   * mid-run, the same discipline as the product's own admission seam. */
   readonly reserveSearchCall: (worstCaseCredits: number) => boolean;
   /** Returns the unused part of an earlier reservation once the provider has
    * reported what the call actually cost, so a scan's many small pages do not

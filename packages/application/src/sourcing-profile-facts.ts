@@ -14,6 +14,7 @@
  * thrown.
  */
 
+import type { SourcingChecklistEmployerQuantifier } from "@provena/contracts";
 import { partialDateDayBounds, partialDateMonthSpan } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
 
@@ -75,7 +76,12 @@ function readEmploymentEntries(
   return Object.freeze(entries);
 }
 
-export type SourcingProfileSchoolEntry = Readonly<{ name: string }>;
+export type SourcingProfileSchoolEntry = Readonly<{
+  degree: string | null;
+  endDate: PartialCalendarDate | null;
+  name: string;
+  startDate: PartialCalendarDate | null;
+}>;
 
 function readSchools(value: unknown): readonly SourcingProfileSchoolEntry[] {
   if (!Array.isArray(value)) return [];
@@ -83,7 +89,17 @@ function readSchools(value: unknown): readonly SourcingProfileSchoolEntry[] {
   for (const raw of value) {
     if (!isRecord(raw)) continue;
     if (typeof raw.name === "string" && raw.name.trim() !== "") {
-      schools.push(Object.freeze({ name: raw.name }));
+      schools.push(
+        Object.freeze({
+          degree:
+            typeof raw.degree === "string" && raw.degree.trim() !== ""
+              ? raw.degree
+              : null,
+          endDate: readPartialCalendarDate(raw.endDate),
+          name: raw.name,
+          startDate: readPartialCalendarDate(raw.startDate),
+        }),
+      );
     }
   }
   return Object.freeze(schools);
@@ -100,13 +116,29 @@ export type SourcingReadProfile = Readonly<{
    * `unverified` rather than `fail` when an unread older stint could have
    * decided it. */
   employmentTruncated: boolean | null;
+  /** The display name as saved on the snapshot, or null when the snapshot has
+   * none (malformed, or redacted). Read only by the inferred-gender check. */
+  fullName: string | null;
 }>;
+
+const maximumFullNameLength = 300;
+
+function readFullName(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed !== "" && trimmed.length <= maximumFullNameLength
+    ? trimmed
+    : null;
+}
 
 export function readProfile(profileJson: unknown): SourcingReadProfile {
   if (!isRecord(profileJson)) {
     return Object.freeze({
       currentEmployment: Object.freeze([]),
       employmentTruncated: null,
+      fullName: null,
       pastEmployment: Object.freeze([]),
       schools: Object.freeze([]),
     });
@@ -122,6 +154,7 @@ export function readProfile(profileJson: unknown): SourcingReadProfile {
   return Object.freeze({
     currentEmployment: readEmploymentEntries(profileJson.currentEmployment),
     employmentTruncated,
+    fullName: readFullName(profileJson.fullName),
     pastEmployment: readEmploymentEntries(profileJson.pastEmployment),
     schools: readSchools(profileJson.schools),
   });
@@ -338,6 +371,23 @@ export function buildEmployerStints(
   return Object.freeze(stints);
 }
 
+/**
+ * The stints an `employer`/`employer_definition` quantifier reads: `current`
+ * is every stint `buildEmployerStints` marked current (an entry in
+ * `currentEmployment` or with no end date), `past` every other stint, `any`
+ * all of them. The checklist evaluator, the history planner and the snapshot
+ * collector all pick a stint's scope here, so what is fetched and what is read
+ * can never disagree (PRO-324).
+ */
+export function employerStintsForQuantifier(
+  stints: readonly SourcingEmployerStint[],
+  quantifier: SourcingChecklistEmployerQuantifier,
+): readonly SourcingEmployerStint[] {
+  if (quantifier === "any") return stints;
+  const wantCurrent = quantifier === "current";
+  return stints.filter((stint) => stint.isCurrent === wantCurrent);
+}
+
 // ---------------------------------------------------------------------------
 // Current-role selection: the one entry a role-level (not company-level)
 // tenure or title check reads.
@@ -418,4 +468,28 @@ export function wasPromotedIntoCurrentRole(
   const toRank = titleSeniorityRank(current.title);
   if (fromRank === null || toRank === null) return false;
   return isPromotionTransition(fromRank, toRank);
+}
+
+// ---------------------------------------------------------------------------
+// Career span
+// ---------------------------------------------------------------------------
+
+/** Whole months from the earliest dated stint start to `asOf`, or null when
+ * no stint carries a start date. Shared by the checklist evaluator and the F7
+ * signal scorer so both read the same span. */
+export function careerSpanMonths(
+  stints: readonly SourcingEmployerStint[],
+  asOf: PartialCalendarDate,
+): number | null {
+  let earliest: PartialCalendarDate | null = null;
+  for (const stint of stints) {
+    if (stint.earliestStart === null) continue;
+    earliest =
+      earliest === null
+        ? stint.earliestStart
+        : earlierDate(earliest, stint.earliestStart);
+  }
+  if (earliest === null) return null;
+  const span = monthsBetween(earliest, asOf);
+  return span === null ? null : Math.max(0, span);
 }

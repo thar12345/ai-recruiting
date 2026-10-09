@@ -212,8 +212,10 @@ describe("proxy matcher", () => {
   it.each([
     "/",
     "/roles",
-    "/api/health",
     "/api/new-route",
+    "/api/health/internal",
+    "/api/ready/internal",
+    "/api/slack/events/other",
     "/favicon.ico",
     "/robots.txt",
     "/sitemap.xml",
@@ -230,6 +232,9 @@ describe("proxy matcher", () => {
   });
 
   it.each([
+    "/api/health",
+    "/api/ready",
+    "/api/slack/events",
     "/_next/static/chunks/app.js",
     "/_next/image",
     "/brand/google-g.png",

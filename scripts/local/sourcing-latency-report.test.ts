@@ -174,6 +174,7 @@ test("finds the newest completed checklist run and an active Member to read it a
         member_id: "member-1",
         role_id: "role-1",
         run_id: "run-1",
+        strategy_id: "strategy-1",
       },
     ],
   }));
@@ -182,6 +183,7 @@ test("finds the newest completed checklist run and an active Member to read it a
     memberId: "member-1",
     roleId: "role-1",
     runId: "run-1",
+    strategyId: "strategy-1",
   });
   const sql = owner.calls[0]!.sql;
   assert.match(sql, /status = 'completed'/u);
@@ -202,6 +204,7 @@ test("times the workspace read and both results-page bands, warming each read on
     memberId: "member-1",
     roleId: "role-1",
     runId: "run-1",
+    strategyId: "strategy-1",
   };
   const web = fakeClient(() => ({ rows: [] }));
   let clock = 0;
@@ -226,12 +229,17 @@ test("times the workspace read and both results-page bands, warming each read on
   assert.equal(web.calls.length, 3 * 4);
   const workspace = web.calls[0]!;
   assert.match(workspace.sql, /private\.load_sourcing_workspace/u);
-  assert.deepEqual(workspace.parameters, ["member-1", "auth-1", "role-1"]);
+  assert.deepEqual(workspace.parameters, [
+    "member-1",
+    "auth-1",
+    "role-1",
+    "strategy-1",
+  ]);
   const results = web.calls.filter((call) =>
     call.sql.includes("load_sourcing_run_results_filtered_page"),
   );
   assert.deepEqual(
-    results.map((call) => call.parameters.at(-1)),
+    results.map((call) => call.parameters.at(-2)),
     [
       "match",
       "match",
@@ -243,7 +251,7 @@ test("times the workspace read and both results-page bands, warming each read on
       "near_miss",
     ],
   );
-  // The ten-argument overload: identity, run, page, size, three filters, band.
+  // The thread overload: identity, run, page, size, three filters, band, thread.
   assert.deepEqual(results[0]!.parameters, [
     "member-1",
     "auth-1",
@@ -255,6 +263,7 @@ test("times the workspace read and both results-page bands, warming each read on
     "all",
     "all",
     "match",
+    "strategy-1",
   ]);
 });
 

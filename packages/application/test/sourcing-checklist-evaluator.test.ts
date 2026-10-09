@@ -6,6 +6,10 @@ import type {
 } from "@provena/contracts";
 
 import { evaluateSourcingChecklist } from "../src/sourcing-checklist-evaluator.ts";
+import {
+  collectSnapshotCompanyIds,
+  selectRowsNeedingCompanyFacts,
+} from "../src/sourcing-company-facts-selection.ts";
 
 const asOfDateUtc = "2026-01-01";
 
@@ -130,9 +134,11 @@ describe("evaluateSourcingChecklist -- bands", () => {
     expect(result!.band).toBe("match");
     expect(result!.matchRank).toBe(1);
     expect(result!.checklistEvidence.closeness).toBe(1);
+    expect(result!.checklistEvidence.schemaVersion).toBe(5);
     for (const req of result!.checklistEvidence.requirements) {
       expect(req.status).toBe("pass");
       expect(req.closeness).toBe(1);
+      expect(req.evidence).toHaveProperty("companyRoundOn", null);
     }
   });
 
@@ -746,14 +752,17 @@ describe("evaluateSourcingChecklist -- rank order", () => {
 // ---------------------------------------------------------------------------
 // S3 (PRO-302): company facts -- `employer_definition`, `employer_growth`,
 // `current_company_tenure_sweet_spot`, and the `or`/`and` combinator fix.
-// Candidates A-E reproduce `docs/plans/smart-sourcing-search.md` §10.2's
-// worked example (own synthetic headcount history engineered to hit its
-// exact illustrative percentages: Ramp +35%/yr over 27 months, Anrok +60%/yr
+// Candidates A-E reproduce the smart-sourcing plan's worked example (own
+// synthetic headcount history engineered to hit its exact illustrative
+// percentages: Ramp +35%/yr over 27 months, Anrok +60%/yr
 // over 37 months -- comfortably above the >=50% clamp the illustrative
 // "~69%/yr" also clears -- and Daloopa +28%/yr over 52 months).
 // ---------------------------------------------------------------------------
 
-import type { CompanyFactsView } from "../src/sourcing-company-facts.ts";
+import {
+  collectEmployerCompanyIds,
+  type CompanyFactsView,
+} from "../src/sourcing-company-facts.ts";
 
 describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
   const ROBINHOOD = 631432;
@@ -775,6 +784,10 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
       minTotalRaisedUsd: 0,
       notAcquired: true,
       notPublic: true,
+      fundingStages: null,
+      minHeadcount: null,
+      maxHeadcount: null,
+      raisedWithinMonths: null,
     },
   };
 
@@ -783,10 +796,14 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
   ): CompanyFactsView {
     return {
       acquisitionStatus: null,
+      fundingRounds: [],
       growthPctTwelveMonthToday: null,
+      headcountTotal: null,
       history: [],
       historyStatus: "none",
       ipoOn: null,
+      lastFundraiseOn: null,
+      lastRoundType: null,
       providerCompanyId: 0,
       snapshotObservedAt: "2025-12-01T00:00:00.000Z",
       totalInvestmentUsd: null,
@@ -810,6 +827,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
         {
           definitionId: "high-growth",
           kind: "employer_definition",
+          minMonths: null,
           quantifier: "any",
         },
       ],
@@ -1099,6 +1117,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
         rule: {
           definitionId: "high-growth",
           kind: "employer_definition",
+          minMonths: null,
           quantifier: "any",
         },
       }),
@@ -1153,6 +1172,7 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
         rule: {
           definitionId: "high-growth",
           kind: "employer_definition",
+          minMonths: null,
           quantifier: "any",
         },
       }),
@@ -1196,6 +1216,65 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
     expect(evidence.evidence.growthMeasured).toBeNull();
   });
 
+  it("carries the best failing stint's stage and provenance in the evidence (PRO-311)", () => {
+    const stageDefinition = {
+      ...highGrowthDefinition,
+      predicate: {
+        ...highGrowthDefinition.predicate,
+        fundingStages: ["series_c" as const],
+        minHeadcountGrowthPctPerYear: 0,
+      },
+    };
+    const specWithDefinition: SourcingChecklistSpec = {
+      ...checklistSpec([
+        requirement({
+          id: "stage-any",
+          rule: {
+            definitionId: "high-growth",
+            kind: "employer_definition",
+            minMonths: null,
+            quantifier: "any",
+          },
+        }),
+      ]),
+      definitions: [stageDefinition],
+    };
+    const row = {
+      profileJson: profileJson({
+        currentEmployment: [
+          {
+            companyId: RAMP,
+            employerName: "Ramp",
+            endDate: null,
+            startDate: { precision: "day", value: "2024-01-01" },
+            title: "Software Engineer",
+          },
+        ],
+      }),
+      providerRank: 1,
+    };
+    const facts = new Map([
+      [
+        RAMP,
+        companyFacts({
+          lastFundraiseOn: "2023-05-15",
+          lastRoundType: "series_d",
+          providerCompanyId: RAMP,
+        }),
+      ],
+    ]);
+
+    const [result] = evaluateSourcingChecklist(specWithDefinition, [row], {
+      asOfDateUtc,
+      companyFacts: facts,
+    });
+
+    const evidence = requirementEvidence(result!, "stage-any");
+    expect(evidence.status).toBe("fail");
+    expect(evidence.evidence.companyStage).toBe("series_d");
+    expect(evidence.evidence.stageMeasured).toBe("while_there");
+  });
+
   it("or/and fix: a passing named-employer branch outweighs an unresolved definition sibling (was forced unverified pre-S3)", () => {
     const spec = checklistSpec([employerOrDefinitionRequirement]);
     const specWithDefinition: SourcingChecklistSpec = {
@@ -1227,5 +1306,250 @@ describe("evaluateSourcingChecklist -- company facts (S3, PRO-302)", () => {
     const evidence = requirementEvidence(result!, "employer-or-definition");
     expect(evidence.status).toBe("pass");
     expect(evidence.closeness).toBe(1);
+  });
+});
+
+describe("evaluateSourcingChecklist -- narrowed company facts (PRO-324)", () => {
+  const CURRENT_FAST = 910001;
+  const PAST_SLOW = 910002;
+  const PAST_NAMED = 910003;
+  const CURRENT_SLOW = 910004;
+  const PAST_FAST = 910005;
+  const CURRENT_ACQUIRED = 910006;
+  const PAST_OTHER = 910007;
+
+  const todayDefinition = {
+    id: "high-growth",
+    kind: "company_class" as const,
+    name: "High-growth",
+    predicate: {
+      foundedAfter: null,
+      measured: "today" as const,
+      minHeadcountGrowthPctPerYear: 20,
+      minTotalRaisedUsd: 0,
+      notAcquired: true,
+      notPublic: true,
+      fundingStages: null,
+      minHeadcount: null,
+      maxHeadcount: null,
+      raisedWithinMonths: null,
+    },
+  };
+
+  function view(
+    providerCompanyId: number,
+    overrides: Partial<CompanyFactsView>,
+  ): CompanyFactsView {
+    return {
+      acquisitionStatus: null,
+      fundingRounds: [],
+      growthPctTwelveMonthToday: 5,
+      headcountTotal: 200,
+      history: [],
+      historyStatus: "none",
+      ipoOn: null,
+      lastFundraiseOn: null,
+      lastRoundType: "series_b",
+      providerCompanyId,
+      snapshotObservedAt: "2025-12-01T00:00:00.000Z",
+      totalInvestmentUsd: 50_000_000,
+      yearFounded: 2015,
+      ...overrides,
+    };
+  }
+
+  const everyCompanyFacts: ReadonlyMap<number, CompanyFactsView> = new Map(
+    [
+      view(CURRENT_FAST, { growthPctTwelveMonthToday: 35 }),
+      view(PAST_SLOW, { growthPctTwelveMonthToday: 5 }),
+      view(PAST_NAMED, { growthPctTwelveMonthToday: 60 }),
+      view(CURRENT_SLOW, { growthPctTwelveMonthToday: 10 }),
+      view(PAST_FAST, { growthPctTwelveMonthToday: 50 }),
+      view(CURRENT_ACQUIRED, {
+        acquisitionStatus: "acquired",
+        growthPctTwelveMonthToday: 40,
+      }),
+      view(PAST_OTHER, { growthPctTwelveMonthToday: 25 }),
+    ].map((facts) => [facts.providerCompanyId, facts] as const),
+  );
+
+  const employment = (
+    companyId: number,
+    start: string,
+    end: string | null,
+  ) => ({
+    companyId,
+    employerName: `Company ${String(companyId)}`,
+    endDate: end === null ? null : { precision: "day", value: end },
+    startDate: { precision: "day", value: start },
+    title: "Engineer",
+  });
+
+  const rows = [
+    {
+      profileJson: profileJson({
+        currentEmployment: [employment(CURRENT_FAST, "2024-01-01", null)],
+        pastEmployment: [
+          employment(PAST_SLOW, "2019-01-01", "2021-01-01"),
+          employment(PAST_NAMED, "2016-01-01", "2018-01-01"),
+        ],
+      }),
+      providerRank: 1,
+    },
+    {
+      profileJson: profileJson({
+        currentEmployment: [employment(CURRENT_SLOW, "2023-06-01", null)],
+        pastEmployment: [
+          employment(PAST_FAST, "2018-06-01", "2023-01-01"),
+          employment(PAST_NAMED, "2016-01-01", "2018-01-01"),
+        ],
+      }),
+      providerRank: 2,
+    },
+    {
+      // Fails the named past employer outright, so no definition can rescue
+      // it and it is not a deciding row.
+      profileJson: profileJson({
+        currentEmployment: [employment(CURRENT_ACQUIRED, "2022-01-01", null)],
+        pastEmployment: [employment(PAST_OTHER, "2018-01-01", "2021-12-01")],
+      }),
+      providerRank: 3,
+    },
+  ];
+
+  const requirements = [
+    requirement({
+      id: "current-high-growth",
+      rule: {
+        definitionId: "high-growth",
+        kind: "employer_definition",
+        minMonths: null,
+        quantifier: "current",
+      },
+    }),
+    requirement({
+      id: "past-named",
+      rule: {
+        companyIds: [PAST_NAMED],
+        kind: "employer",
+        quantifier: "past",
+        values: ["Company 910003"],
+      },
+    }),
+  ];
+
+  /** The map a scan page loaded before PRO-324 (every employer of every
+   * snapshot row) and the one it loads now, each a subset of one fixture. */
+  function factsFor(ids: readonly number[]) {
+    const wanted = new Set(ids);
+    return new Map(
+      [...everyCompanyFacts].filter(([companyId]) => wanted.has(companyId)),
+    );
+  }
+  function maps(spec: SourcingChecklistSpec) {
+    const selection = selectRowsNeedingCompanyFacts(spec, rows, asOfDateUtc);
+    return {
+      narrowed: factsFor(
+        collectSnapshotCompanyIds(spec, selection, asOfDateUtc),
+      ),
+      previous: factsFor(collectEmployerCompanyIds(selection.snapshotRows)),
+    };
+  }
+
+  const definitionSpec: SourcingChecklistSpec = {
+    ...checklistSpec(requirements),
+    definitions: [todayDefinition],
+  };
+
+  it("reads the same facts whether or not unread employers are in the map", () => {
+    const { narrowed, previous } = maps(definitionSpec);
+    expect([...narrowed.keys()]).toEqual([CURRENT_FAST, CURRENT_SLOW]);
+    expect(previous.size).toBeGreaterThan(narrowed.size);
+
+    const before = evaluateSourcingChecklist(definitionSpec, rows, {
+      asOfDateUtc,
+      companyFacts: previous,
+    });
+    const after = evaluateSourcingChecklist(definitionSpec, rows, {
+      asOfDateUtc,
+      companyFacts: narrowed,
+    });
+    expect(after).toEqual(before);
+    // The fast current employer is a Match; the slow one is not, though its
+    // unread past employer would have passed under an `any` quantifier.
+    expect(after[0]!.band).toBe("match");
+    expect(after[1]!.band).not.toBe("match");
+  });
+
+  it("keeps every deciding row identical, and a hidden row hidden, when a hidden row shares an unread employer", () => {
+    const sharing = [
+      ...rows,
+      {
+        // Currently at the employer row 2 only held in the past, and with no
+        // named past employer: hidden whatever any facts say.
+        profileJson: profileJson({
+          currentEmployment: [employment(PAST_FAST, "2024-01-01", null)],
+        }),
+        providerRank: 4,
+      },
+    ];
+    const selection = selectRowsNeedingCompanyFacts(
+      definitionSpec,
+      sharing,
+      asOfDateUtc,
+    );
+    expect(selection.decidingRows.map((row) => row.providerRank)).toEqual([
+      1, 2,
+    ]);
+    const narrowed = factsFor(
+      collectSnapshotCompanyIds(definitionSpec, selection, asOfDateUtc),
+    );
+    const previous = factsFor(
+      collectEmployerCompanyIds(selection.snapshotRows),
+    );
+    expect(previous.has(PAST_FAST)).toBe(true);
+    expect(narrowed.has(PAST_FAST)).toBe(false);
+
+    const before = evaluateSourcingChecklist(definitionSpec, sharing, {
+      asOfDateUtc,
+      companyFacts: previous,
+    });
+    const after = evaluateSourcingChecklist(definitionSpec, sharing, {
+      asOfDateUtc,
+      companyFacts: narrowed,
+    });
+    expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
+    expect(before[3]!.band).toBe("hidden");
+    expect(after[3]!.band).toBe("hidden");
+  });
+
+  it("reads the same facts under an employer_growth ranking", () => {
+    const spec: SourcingChecklistSpec = {
+      ...checklistSpec(requirements, [
+        {
+          companyIds: null,
+          kind: "signal",
+          max: null,
+          min: null,
+          signal: "employer_growth",
+          text: null,
+          values: null,
+          weight: "medium",
+        },
+      ]),
+      definitions: [todayDefinition],
+    };
+    const { narrowed, previous } = maps(spec);
+    expect(
+      evaluateSourcingChecklist(spec, rows, {
+        asOfDateUtc,
+        companyFacts: narrowed,
+      }),
+    ).toEqual(
+      evaluateSourcingChecklist(spec, rows, {
+        asOfDateUtc,
+        companyFacts: previous,
+      }),
+    );
   });
 });

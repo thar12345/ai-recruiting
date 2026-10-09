@@ -27,6 +27,10 @@ describe("the synthetic sourcing search row matches the normalizer's schema v4 r
     expect(result.row.currentCompanyName).toBe("Initech Labs");
     const profile = result.row.profileJson as Record<string, unknown>;
     expect(profile.schemaVersion).toBe(4);
+    // The photo sits under `basic_profile`, where a real Search response nests it.
+    expect(profile.photoUrl).toBe(
+      "https://cdn.example.com/fixtures/synthetic.jpg",
+    );
 
     const current = profile.currentEmployment as readonly Record<
       string,

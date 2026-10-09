@@ -226,8 +226,8 @@ export type SourcingChatTurnPreview = z.infer<
  * environment, so whether a `scope` filter narrows the result stayed
  * unproven (the wrapper-based evidence showed no effect from one). Per the
  * owner's standing decision for that outcome, this tool ships as
- * `explore_values(field, query)` with no `scope` argument -- see
- * `docs/plans/sourcing-chat.md`'s F10 row for the recorded evidence and gap.
+ * `explore_values(field, query)` with no `scope` argument rather than one
+ * that might silently do nothing.
  */
 export const exploreValuesToolName = "explore_values" as const;
 

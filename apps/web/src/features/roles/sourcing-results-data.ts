@@ -1,65 +1,115 @@
 import "server-only";
 
 import {
-  loadCandidateReviewQueue,
   loadSourcingRunResultsPage,
-  loadSourcingWorkspace,
+  loadSourcingRunReviewFacets,
 } from "@provena/application";
-import type { CandidateReviewQueueOutcome } from "@provena/application";
-import { isSourcingChecklistSpec } from "@provena/contracts";
+import type { SourcingReviewFacetsRow } from "@provena/application";
+import {
+  isSourcingChecklistSpec,
+  type SourcingSearchSpec,
+} from "@provena/contracts";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
 import {
+  toSourcingResultsReviewRunView,
   toSourcingResultsView,
   type SourcingResultsPageQuery,
+  type SourcingResultsReviewRunView,
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
+import { readSourcingWorkspaceForThread } from "@/features/roles/sourcing-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
+
+/** PRO-329. The run's review state, read beside the results page. A failed or
+ * refused read is `unavailable`: the table still renders and offers no
+ * decision controls. */
+export type SourcingResultsReviewData =
+  | Readonly<{ status: "ready"; run: SourcingResultsReviewRunView }>
+  | Readonly<{ status: "unavailable" }>;
 
 export type SourcingResultsData =
   | Readonly<{
       status: "ready";
       view: SourcingResultsView;
-      review?: CandidateReviewQueueOutcome | null;
+      review: SourcingResultsReviewData;
       /** S1 (PRO-300): the current strategy version's requirement id ->
        * label map, for the Why column's chips. Best-effort: a failed or
        * stale-version read leaves this empty and the column falls back to
        * the raw requirement id rather than failing the whole results read. */
       requirementLabels: Readonly<Record<string, string>>;
+      /** PRO-327. The chat the results belong to: the overlap badge reads a
+       * person already found by this chat's own earlier run as "Run N", and
+       * by any other chat as that chat's title. Null when the Role has none. */
+      threadId: string | null;
+      /** PRO-331 (P-1). Today's UTC calendar day, `YYYY-MM-DD`, read once on the
+       * server so the card view's open-ended stint durations are measured
+       * against one injected date rather than a clock in the browser. */
+      asOfUtc: string;
     }>
   | Readonly<{ status: "unavailable" }>;
 
-/** Best-effort, on the same connection as the results read: a checklist
- * requirement can be renamed or removed since a given run was searched, so a
- * missing label is an expected, harmless miss rather than a read failure. */
-async function loadChecklistRequirementLabels(
+/** The current strategy version's requirement id -> label map, read from the
+ * workspace the thread was resolved from. Best-effort: a requirement can be
+ * renamed or removed since a given run was searched, so a missing label is an
+ * expected, harmless miss rather than a read failure. */
+function checklistRequirementLabels(
+  spec: SourcingSearchSpec | null,
+): Readonly<Record<string, string>> {
+  if (spec === null || !isSourcingChecklistSpec(spec)) return {};
+  return Object.freeze(
+    Object.fromEntries(
+      spec.requirements.map((requirement) => [
+        requirement.id,
+        requirement.label,
+      ]),
+    ),
+  );
+}
+
+/** The page's review facets, never throwing: a failure only withholds the
+ * controls. Profiles are requested only for the card view, which reads them
+ * from the same page-scoped facet. */
+async function loadReviewFacets(
   database: Database,
   actor: Readonly<{ authUserId: string; id: string }>,
   roleId: string,
-): Promise<Readonly<Record<string, string>>> {
+  runId: string,
+  resultIds: readonly string[],
+  includeProfiles: boolean,
+): Promise<
+  Readonly<{
+    review: SourcingResultsReviewData;
+    facets: ReadonlyMap<string, SourcingReviewFacetsRow> | null;
+  }>
+> {
   try {
-    const workspace = await loadSourcingWorkspace(
-      database,
-      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+    const outcome = await loadSourcingRunReviewFacets(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
       roleId,
-    );
-    const spec = workspace.ok
-      ? (workspace.snapshot.currentVersion?.spec ?? null)
-      : null;
-    if (spec === null || !isSourcingChecklistSpec(spec)) return {};
-    return Object.freeze(
-      Object.fromEntries(
-        spec.requirements.map((requirement) => [
-          requirement.id,
-          requirement.label,
-        ]),
-      ),
-    );
+      runId,
+      resultIds,
+      includeProfiles,
+    });
+    if (outcome.outcome === "loaded") {
+      return Object.freeze({
+        review: Object.freeze({
+          status: "ready" as const,
+          run: toSourcingResultsReviewRunView(outcome.run),
+        }),
+        facets: new Map(outcome.rows.map((row) => [row.resultId, row])),
+      });
+    }
   } catch {
-    return {};
+    // The table still renders; the decision controls are withheld.
   }
+  return Object.freeze({
+    review: Object.freeze({ status: "unavailable" as const }),
+    facets: null,
+  });
 }
 
 /**
@@ -72,6 +122,7 @@ async function loadChecklistRequirementLabels(
  */
 export async function loadSourcingResultsData(
   roleId: string,
+  threadId: string | null,
   page: SourcingResultsPageQuery &
     Readonly<{
       runId: string | null;
@@ -79,6 +130,7 @@ export async function loadSourcingResultsData(
     }>,
 ): Promise<SourcingResultsData> {
   if (page.runInvalid) return Object.freeze({ status: "unavailable" });
+  const asOfUtc = new Date().toISOString().slice(0, 10);
   const actor = await requireActiveMember();
   let database: Database | undefined;
 
@@ -87,6 +139,33 @@ export async function loadSourcingResultsData(
       runtime: "web",
       readDiagnostics: await sourcingReadReporter(),
     });
+    // PRO-327: the chat the URL names, resolved exactly as the strategy card
+    // above resolves it. A Role with no chat has no results to show.
+    const { result: workspace } = await readSourcingWorkspaceForThread(
+      database,
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+      threadId,
+    );
+    if (
+      !workspace.ok &&
+      workspace.error.code !== "sourcing_workspace_thread_not_found"
+    ) {
+      await database.close();
+      return Object.freeze({ status: "unavailable" });
+    }
+    const strategyId = workspace.ok ? workspace.snapshot.strategyId : null;
+    if (strategyId === null) {
+      await database.close();
+      return Object.freeze({
+        review: Object.freeze({ status: "unavailable" as const }),
+        requirementLabels: {},
+        status: "ready",
+        threadId: null,
+        asOfUtc,
+        view: Object.freeze({ outcome: "no_completed_run" as const }),
+      });
+    }
     const command = {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
@@ -96,8 +175,10 @@ export async function loadSourcingResultsData(
       tier: page.tier,
       score: page.score,
       band: page.band,
+      review: page.review,
       roleId,
       runId: page.runId,
+      strategyId,
     } as const;
     let result = await loadSourcingRunResultsPage(database, command);
     // A reset can remove a run while a browser tab still has its pinned URL.
@@ -117,9 +198,11 @@ export async function loadSourcingResultsData(
       await database.close();
       if (result.error.code === "sourcing_run_results_no_completed_run") {
         return Object.freeze({
-          review: null,
+          review: Object.freeze({ status: "unavailable" as const }),
           requirementLabels: {},
           status: "ready",
+          threadId: strategyId,
+          asOfUtc,
           view: Object.freeze({ outcome: "no_completed_run" as const }),
         });
       }
@@ -140,16 +223,21 @@ export async function loadSourcingResultsData(
       if (reband.ok) result = reband;
     }
 
-    const [review, requirementLabels] = await Promise.all([
-      loadCandidateReviewQueue(database, {
-        actorAuthUserId: actor.authUserId,
-        actorMemberId: actor.id,
+    const [{ review, facets }, requirementLabels] = await Promise.all([
+      loadReviewFacets(
+        database,
+        actor,
         roleId,
-        runId: result.run.id,
-        resultId: null,
-      }).catch(() => null),
-      result.run.kind === "checklist"
-        ? loadChecklistRequirementLabels(database, actor, roleId)
+        result.run.id,
+        result.rows.map((row) => row.resultId),
+        page.view === "cards",
+      ),
+      result.run.kind === "checklist" && workspace.ok
+        ? Promise.resolve(
+            checklistRequirementLabels(
+              workspace.snapshot.currentVersion?.spec ?? null,
+            ),
+          )
         : Promise.resolve({}),
     ]);
     await database.close();
@@ -158,7 +246,9 @@ export async function loadSourcingResultsData(
       review,
       requirementLabels,
       status: "ready",
-      view: toSourcingResultsView(result),
+      threadId: strategyId,
+      asOfUtc,
+      view: toSourcingResultsView(result, facets),
     });
   } catch {
     await database?.close().catch(() => undefined);

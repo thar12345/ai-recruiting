@@ -673,6 +673,9 @@ test.describe("the Sourcing tab's stored strategy", () => {
     await expect(
       page.getByText("Judged Match Maya", { exact: true }),
     ).toBeVisible();
+    // Let the initial checklist URL canonicalization finish before measuring
+    // idle requests; the default Matches tab is reflected in the URL once.
+    await expect(page).toHaveURL(/resultsBand=match/u);
     await expect(
       page.getByText(sourcing.run.scoring, { exact: true }),
     ).toHaveCount(0);

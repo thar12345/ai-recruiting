@@ -38,13 +38,14 @@ const maximumRequirementLabelLength = 200;
 const maximumRuleDepth = 3;
 const maximumRuleGroupChildren = 8;
 const maximumRequirementValues = 25;
-const maximumAllowanceMonths = 120;
+const maximumAllowance = 120;
 const maximumNotesLength = 500;
 const maximumNotesCount = 20;
 const maximumEvidenceBytes = 16_384;
 const maximumDefinitionNameLength = 80;
 const maximumDefinitions = 6;
 const maximumHeadcountGrowthPctPerYear = 500;
+const maximumRaisedWithinMonths = 120;
 const defaultEmployerDefinitionAllowanceMin = 10;
 /** S6 (PRO-305): the judge's output schema addresses a criterion by a 0..11
  * index (`sourcingProfileJudgementAssessmentSchema.criterion`), so
@@ -77,17 +78,25 @@ export const sourcingChecklistPoolFieldKeys = Object.freeze([
 ] as const satisfies readonly SourcingFieldKey[]);
 
 /**
- * S4 (PRO-304): the one derived-only pool key `deriveSafeNarrowing`
- * (`@provena/application`) may write. A widened bound on the person's
- * *current* role start date is the sole safe way code can narrow the
- * recall-safe pool from a tenure requirement -- it can only ever admit more
- * of the pool than the requirement alone would pass, never fewer, because
- * every bound is widened by the requirement's own allowance before it is
- * ever sent (see that module's own doc comment for the proof). No other
- * field may carry a `derived` filter.
+ * The derived-only pool keys `deriveSafeNarrowing` (`@provena/application`)
+ * may write, each one a loose, recall-safe bound computed from a checklist
+ * requirement and never authored by the model or a Member:
+ *
+ * - `current_role_tenure_months` (S4, PRO-304): a widened bound on the
+ *   person's *current* role start date, from a tenure requirement.
+ * - `years_of_experience` (T5, PRO-312): a ceiling on career length, from an
+ *   `estimated_age` maximum. It is a derived key only; the model-facing
+ *   schema's pool-field enum is `sourcingChecklistPoolFieldKeys`, which never
+ *   listed it.
+ *
+ * Every bound is widened before it is sent, so the filter can only admit more
+ * of the pool than the requirement alone would pass, never fewer (see that
+ * module's own doc comment for the proofs). No other field may carry a
+ * `derived` filter.
  */
 export const sourcingChecklistDerivedPoolFieldKeys = Object.freeze([
   "current_role_tenure_months",
+  "years_of_experience",
 ] as const satisfies readonly SourcingFieldKey[]);
 
 /** `member` is reserved for a human edit; the model-facing JSON schema below
@@ -119,8 +128,9 @@ const requirementIdSchema = z
 const maximumDerivedFromRequirementIds = 12;
 
 /**
- * S4 (PRO-304): what `deriveSafeNarrowing` stamps on the one filter it
- * writes, naming the requirement(s) whose bounds it merged. Never authored
+ * S4 (PRO-304): what `deriveSafeNarrowing` stamps on each filter it
+ * writes (at most one per derived key), naming the requirement(s) whose
+ * bounds it merged. Never authored
  * by the model -- `sourcingChecklistSpecJsonSchema`'s `checklistFilter` `$def`
  * has no `derived` property at all, so the Structured Outputs contract cannot
  * produce one; `runSourcingChatTurn` also strips any `derived` a model or a
@@ -203,6 +213,9 @@ export const sourcingChecklistRuleKinds = Object.freeze([
   "title_held",
   "school",
   "years_of_experience",
+  "estimated_age",
+  "years_since_graduation",
+  "inferred_gender",
   "judgement",
 ] as const);
 export type SourcingChecklistRuleKind =
@@ -222,6 +235,48 @@ export const sourcingChecklistTitleScopes = Object.freeze([
 ] as const);
 export type SourcingChecklistTitleScope =
   (typeof sourcingChecklistTitleScopes)[number];
+
+/**
+ * PRO-308 (T1): the funding stages a company-class definition can name,
+ * earliest to latest. `growth` and `ipo` are the two non-letter stages the
+ * company-facts provider reports beyond the lettered rounds.
+ */
+export const sourcingChecklistFundingStages = Object.freeze([
+  "pre_seed",
+  "seed",
+  "series_a",
+  "series_b",
+  "series_c",
+  "series_d",
+  "series_e",
+  "series_f",
+  "series_g",
+  "series_h",
+  "growth",
+  "ipo",
+] as const);
+export type SourcingChecklistFundingStage =
+  (typeof sourcingChecklistFundingStages)[number];
+
+/** The two values a name-based gender inference can claim; "unknown" is an
+ * unverified requirement, never a third value. */
+export const sourcingChecklistInferredGenders = Object.freeze([
+  "male",
+  "female",
+] as const);
+export type SourcingChecklistInferredGender =
+  (typeof sourcingChecklistInferredGenders)[number];
+
+/** Which dated fact an estimated age was derived from, so the evidence can
+ * say how rough the estimate is. */
+export const sourcingChecklistAgeBases = Object.freeze([
+  "degree_start",
+  "degree_end",
+  "high_school",
+  "first_job",
+] as const);
+export type SourcingChecklistAgeBasis =
+  (typeof sourcingChecklistAgeBases)[number];
 
 export const sourcingChecklistGroupOperators = Object.freeze([
   "and",
@@ -255,12 +310,26 @@ export interface SourcingChecklistEmployerDefinitionRule {
   kind: "employer_definition";
   quantifier: SourcingChecklistEmployerQuantifier;
   definitionId: string;
+  /** PRO-308 (T1): the stint must have lasted at least this many months;
+   * `null` places no floor. */
+  minMonths: number | null;
 }
 
 export interface SourcingChecklistNumericRule {
-  kind: "role_tenure_months" | "company_tenure_months" | "years_of_experience";
+  kind:
+    | "role_tenure_months"
+    | "company_tenure_months"
+    | "years_of_experience"
+    | "estimated_age"
+    | "years_since_graduation";
   min: number | null;
   max: number | null;
+}
+
+/** PRO-308 (T1): the person's name-inferred gender equals `value`. */
+export interface SourcingChecklistInferredGenderRule {
+  kind: "inferred_gender";
+  value: SourcingChecklistInferredGender;
 }
 
 export interface SourcingChecklistPromotionCountRule {
@@ -300,6 +369,7 @@ export type SourcingChecklistPredicateRule =
   | SourcingChecklistPromotionCountRule
   | SourcingChecklistTitleHeldRule
   | SourcingChecklistSchoolRule
+  | SourcingChecklistInferredGenderRule
   | SourcingChecklistJudgementRule;
 
 export type SourcingChecklistRule =
@@ -341,6 +411,7 @@ const employerDefinitionRuleSchema = z
     kind: z.literal("employer_definition"),
     quantifier: z.enum(sourcingChecklistEmployerQuantifiers),
     definitionId: requirementIdSchema,
+    minMonths: z.number().int().positive().nullable().default(null),
   })
   .strict();
 
@@ -378,6 +449,17 @@ const yearsOfExperienceRuleSchema = numericPredicateSchema(
   "years_of_experience",
 );
 const promotionCountRuleSchema = numericPredicateSchema("promotion_count");
+const estimatedAgeRuleSchema = numericPredicateSchema("estimated_age");
+const yearsSinceGraduationRuleSchema = numericPredicateSchema(
+  "years_since_graduation",
+);
+
+const inferredGenderRuleSchema = z
+  .object({
+    kind: z.literal("inferred_gender"),
+    value: z.enum(sourcingChecklistInferredGenders),
+  })
+  .strict();
 
 const titleHeldRuleSchema = z
   .object({
@@ -420,6 +502,9 @@ const predicateRuleSchema = z.discriminatedUnion("kind", [
   titleHeldRuleSchema,
   schoolRuleSchema,
   yearsOfExperienceRuleSchema,
+  estimatedAgeRuleSchema,
+  yearsSinceGraduationRuleSchema,
+  inferredGenderRuleSchema,
   judgementRuleSchema,
 ]);
 
@@ -465,8 +550,8 @@ export const sourcingChecklistRuleSchema: z.ZodType<SourcingChecklistRule> =
 
 const allowanceSchema = z
   .object({
-    min: z.number().int().nonnegative().max(maximumAllowanceMonths).nullable(),
-    max: z.number().int().nonnegative().max(maximumAllowanceMonths).nullable(),
+    min: z.number().int().nonnegative().max(maximumAllowance).nullable(),
+    max: z.number().int().nonnegative().max(maximumAllowance).nullable(),
   })
   .strict();
 export type SourcingChecklistAllowance = z.infer<typeof allowanceSchema>;
@@ -500,8 +585,46 @@ const companyClassPredicateSchema = z
       .min(0)
       .max(maximumHeadcountGrowthPctPerYear),
     measured: z.enum(sourcingChecklistDefinitionMeasured),
+    // PRO-308 (T1): stage and size gates. `null` places no condition. The
+    // evaluator does not read them until the company-facts ticket (T4).
+    fundingStages: z
+      .array(z.enum(sourcingChecklistFundingStages))
+      .min(1)
+      .max(sourcingChecklistFundingStages.length)
+      .refine((stages) => new Set(stages).size === stages.length, {
+        message: "Funding stages must be unique.",
+      })
+      .nullable()
+      .default(null),
+    minHeadcount: z.number().int().nonnegative().nullable().default(null),
+    maxHeadcount: z.number().int().nonnegative().nullable().default(null),
+    // PRO-316 (M1): "raised a round within the last N months". `null` places
+    // no condition. Set with `fundingStages`, a round at one of those stages;
+    // with `fundingStages` null, any equity round; `fundingStages: ["ipo"]`
+    // reads the IPO date. Evaluated per employer from
+    // company facts (PRO-317).
+    raisedWithinMonths: z
+      .number()
+      .int()
+      .min(1)
+      .max(maximumRaisedWithinMonths)
+      .nullable()
+      .default(null),
   })
-  .strict();
+  .strict()
+  .superRefine((predicate, context) => {
+    if (
+      predicate.minHeadcount !== null &&
+      predicate.maxHeadcount !== null &&
+      predicate.minHeadcount > predicate.maxHeadcount
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: '"minHeadcount" must not exceed "maxHeadcount".',
+        path: ["minHeadcount"],
+      });
+    }
+  });
 export type SourcingChecklistCompanyClassPredicate = z.infer<
   typeof companyClassPredicateSchema
 >;
@@ -539,37 +662,49 @@ export function forEachSourcingChecklistPredicate(
 
 /**
  * The unit a requirement's `allowance` is expressed in, driven by its rule's
- * predicate kind (S3, PRO-302): every existing predicate tolerates months (or
- * an exact count for `promotion_count`, still rendered "mo" today), while
- * `employer_definition`'s allowance is growth-percentage-point tolerance.
- * Descends into a group's first child exactly like
- * `sourcingChecklistDefaultAllowance`, since a requirement's allowance is
- * rendered once, not per nested predicate.
+ * predicate kind: the tenure predicates tolerate months, `promotion_count` an
+ * exact count (still rendered "mo" today), `years_of_experience`,
+ * `estimated_age` and `years_since_graduation` years (PRO-308), and
+ * `employer_definition` growth-percentage points. A membership predicate
+ * (`inferred_gender`, `judgement`, ...) has no allowance. Descends into a
+ * group's first child exactly like `sourcingChecklistDefaultAllowance`, since
+ * a requirement's allowance is rendered once, not per nested predicate.
  */
 export function sourcingChecklistAllowanceUnit(
   rule: SourcingChecklistRule,
-): "months" | "points" | "none" {
+): "months" | "years" | "points" | "none" {
   if (rule.kind === "group") {
     const first = rule.rules[0];
     return first === undefined
       ? "months"
       : sourcingChecklistAllowanceUnit(first);
   }
-  if (rule.kind === "judgement") return "none";
-  return rule.kind === "employer_definition" ? "points" : "months";
+  switch (rule.kind) {
+    case "judgement":
+    case "inferred_gender":
+      return "none";
+    case "employer_definition":
+      return "points";
+    case "years_of_experience":
+    case "estimated_age":
+    case "years_since_graduation":
+      return "years";
+    default:
+      return "months";
+  }
 }
 
 /**
  * `null` on either side of a requirement's stored `allowance` means "use the
- * default for this rule": 3 months of tolerance below a floor and 12 above a
- * ceiling for the two tenure predicates, 0 (exact) for `promotion_count`, and
- * none for a membership predicate. `years_of_experience` has no owner-set
- * default (out of scope for the S1 acceptance example); it reuses the tenure
- * defaults as the closest analog rather than inventing an unreviewed number
- * -- flag this to the owner before S1 ships a requirement of that kind.
- * For a group rule this inspects the first predicate reachable by descending
- * into `not`/single-child groups, since S1's acceptance examples never nest
- * heterogeneous numeric predicates under one requirement's allowance.
+ * default for this rule", conditioned on which bound the rule actually sets:
+ * 3 months of tolerance below a floor and 12 above a ceiling for the two
+ * tenure predicates, 0 (exact) for `promotion_count`, 1 year below a floor and
+ * 2 above a ceiling for `years_of_experience`, 2 years either way for
+ * `estimated_age` and `years_since_graduation`, and none
+ * for a membership predicate. For a group rule this inspects the first
+ * predicate reachable by descending into `not`/single-child groups, since the
+ * acceptance examples never nest heterogeneous numeric predicates under one
+ * requirement's allowance.
  */
 export function sourcingChecklistDefaultAllowance(
   rule: SourcingChecklistRule,
@@ -585,6 +720,7 @@ export function sourcingChecklistDefaultAllowance(
     case "title_held":
     case "school":
     case "judgement":
+    case "inferred_gender":
       return { min: null, max: null };
     case "employer_definition":
       return { min: defaultEmployerDefinitionAllowanceMin, max: null };
@@ -595,10 +731,24 @@ export function sourcingChecklistDefaultAllowance(
       };
     case "role_tenure_months":
     case "company_tenure_months":
-    case "years_of_experience":
       return {
         min: rule.min !== null ? 3 : null,
         max: rule.max !== null ? 12 : null,
+      };
+    case "years_of_experience":
+      return {
+        min: rule.min !== null ? 1 : null,
+        max: rule.max !== null ? 2 : null,
+      };
+    case "estimated_age":
+      return {
+        min: rule.min !== null ? 2 : null,
+        max: rule.max !== null ? 2 : null,
+      };
+    case "years_since_graduation":
+      return {
+        min: rule.min !== null ? 2 : null,
+        max: rule.max !== null ? 2 : null,
       };
   }
 }
@@ -903,14 +1053,14 @@ const sourcingChecklistEvidenceDetailV1Schema = z
   .strict();
 
 /**
- * S3 (PRO-302) evidence v2: adds the company-fact growth figure, whether it
- * was measured while the person was there or today, and which definition (if
- * any) decided the requirement -- what the Sourcing tab's `WhyChips` needs to
- * render "measured while there" / "measured today" without a second read.
- * `sourcingRunScoredRowSchema.checklistEvidence` (`sourcing-run.ts`) validates
- * against this shape only; every fresh evaluation writes it.
+ * S3 (PRO-302) evidence v2/v3 detail: adds the company-fact growth figure,
+ * whether it was measured while the person was there or today, and which
+ * definition (if any) decided the requirement -- what the Sourcing tab's
+ * `WhyChips` needs to render "measured while there" / "measured today"
+ * without a second read. Kept so the v2 and v3 requirement schemas still
+ * accept a historical row; nothing writes it any more.
  */
-const sourcingChecklistEvidenceDetailSchema = z
+const sourcingChecklistEvidenceDetailV3Schema = z
   .object({
     employer: z.string().min(1).max(300).nullable(),
     months: z.number().int().nullable(),
@@ -919,6 +1069,44 @@ const sourcingChecklistEvidenceDetailSchema = z
     growthPctPerYear: z.number().nullable(),
     growthMeasured: z.enum(sourcingChecklistDefinitionMeasured).nullable(),
     definitionId: requirementIdSchema.nullable(),
+  })
+  .strict();
+
+/** PRO-308 (T1) evidence v4 detail. Historical: kept so the v4 requirement
+ * schema still accepts a stored row; nothing writes it any more. */
+const sourcingChecklistEvidenceDetailV4Schema = z
+  .object({
+    employer: z.string().min(1).max(300).nullable(),
+    months: z.number().int().nullable(),
+    promotions: z.number().int().nonnegative().nullable(),
+    truncated: z.boolean().nullable(),
+    growthPctPerYear: z.number().nullable(),
+    growthMeasured: z.enum(sourcingChecklistDefinitionMeasured).nullable(),
+    definitionId: requirementIdSchema.nullable(),
+    years: z.number().nullable(),
+    estimatedAge: z.number().int().nullable(),
+    graduationYear: z.number().int().nullable(),
+    companyHeadcount: z.number().int().nullable(),
+    ageBasis: z.enum(sourcingChecklistAgeBases).nullable(),
+    inferredGender: z.enum(sourcingChecklistInferredGenders).nullable(),
+    companyStage: z.enum(sourcingChecklistFundingStages).nullable(),
+    stageMeasured: z.enum(sourcingChecklistDefinitionMeasured).nullable(),
+  })
+  .strict();
+
+/**
+ * PRO-316 (M1) evidence v5 detail: the v4 keys plus `companyRoundOn`, the
+ * ISO day (`YYYY-MM-DD`) of the funding round a "raised within" requirement
+ * was decided on. Every key is present (nullable) so the shape stays closed;
+ * `companyRoundOn` is set only for a "raised within" requirement, with
+ * `stageMeasured` null.
+ * `sourcingRunScoredRowSchema.checklistEvidence` (`sourcing-run.ts`)
+ * validates against the v5 envelope only; every fresh evaluation writes it.
+ */
+const sourcingChecklistEvidenceDetailSchema = z
+  .object({
+    ...sourcingChecklistEvidenceDetailV4Schema.shape,
+    companyRoundOn: z.iso.date().nullable(),
   })
   .strict();
 export type SourcingChecklistEvidenceDetail = z.infer<
@@ -934,12 +1122,12 @@ const sourcingChecklistRequirementEvidenceV1Schema = z
   })
   .strict();
 
-const sourcingChecklistRequirementEvidenceSchema = z
+const sourcingChecklistRequirementEvidenceV2Schema = z
   .object({
     id: requirementIdSchema,
     status: z.enum(sourcingChecklistRequirementStatuses),
     closeness: z.number().min(0).max(1).nullable(),
-    evidence: sourcingChecklistEvidenceDetailSchema,
+    evidence: sourcingChecklistEvidenceDetailV3Schema,
   })
   .strict();
 
@@ -955,6 +1143,26 @@ const sourcingChecklistRequirementJudgementSchema = z
   .strict();
 
 const sourcingChecklistRequirementEvidenceV3Schema = z
+  .object({
+    id: requirementIdSchema,
+    status: z.enum(sourcingChecklistRequirementStatuses),
+    closeness: z.number().min(0).max(1).nullable(),
+    evidence: sourcingChecklistEvidenceDetailV3Schema,
+    judgement: sourcingChecklistRequirementJudgementSchema.nullable(),
+  })
+  .strict();
+
+const sourcingChecklistRequirementEvidenceV4Schema = z
+  .object({
+    id: requirementIdSchema,
+    status: z.enum(sourcingChecklistRequirementStatuses),
+    closeness: z.number().min(0).max(1).nullable(),
+    evidence: sourcingChecklistEvidenceDetailV4Schema,
+    judgement: sourcingChecklistRequirementJudgementSchema.nullable(),
+  })
+  .strict();
+
+const sourcingChecklistRequirementEvidenceV5Schema = z
   .object({
     id: requirementIdSchema,
     status: z.enum(sourcingChecklistRequirementStatuses),
@@ -1005,14 +1213,14 @@ export type SourcingChecklistEvidenceV1 = z.infer<
 >;
 
 /** The S3 evidence envelope. Nothing in this codebase writes v2 evidence any
- * more (see `sourcingChecklistEvidenceV3Schema` below); kept only so the
+ * more (see `sourcingChecklistEvidenceV5Schema` below); kept only so the
  * reader union can still accept a historical row. */
 export const sourcingChecklistEvidenceV2Schema = z
   .object({
     schemaVersion: z.literal(2),
     closeness: z.number().min(0).max(1),
     requirements: z
-      .array(sourcingChecklistRequirementEvidenceSchema)
+      .array(sourcingChecklistRequirementEvidenceV2Schema)
       .max(maximumChecklistRequirements),
   })
   .strict()
@@ -1021,9 +1229,9 @@ export type SourcingChecklistEvidenceV2 = z.infer<
   typeof sourcingChecklistEvidenceV2Schema
 >;
 
-/** The current (S6) evidence envelope. `sourcingRunScoredRowSchema` writes
- * this shape only; use this schema (not the reader union below) wherever
- * fresh evidence is produced or validated. */
+/** The S6 evidence envelope. Historical: nothing in this codebase writes v3
+ * evidence any more, but rows staged or stored before PRO-308 still carry it,
+ * so the reader union accepts it and the database repositories upgrade it. */
 export const sourcingChecklistEvidenceV3Schema = z
   .object({
     schemaVersion: z.literal(3),
@@ -1037,18 +1245,59 @@ export const sourcingChecklistEvidenceV3Schema = z
   })
   .strict()
   .superRefine(checklistEvidenceByteLimitCheck);
-export type SourcingChecklistEvidence = z.infer<
+export type SourcingChecklistEvidenceV3 = z.infer<
   typeof sourcingChecklistEvidenceV3Schema
 >;
 
+/** The PRO-308 evidence envelope. Historical: nothing in this codebase writes
+ * v4 evidence any more, but rows staged or stored before PRO-316 still carry
+ * it, so the reader union accepts it and the database repositories upgrade
+ * it. */
+export const sourcingChecklistEvidenceV4Schema = z
+  .object({
+    schemaVersion: z.literal(4),
+    closeness: z.number().min(0).max(1),
+    judgement: z
+      .object({ state: z.enum(sourcingChecklistEvidenceJudgementStates) })
+      .strict(),
+    requirements: z
+      .array(sourcingChecklistRequirementEvidenceV4Schema)
+      .max(maximumChecklistRequirements),
+  })
+  .strict()
+  .superRefine(checklistEvidenceByteLimitCheck);
+export type SourcingChecklistEvidenceV4 = z.infer<
+  typeof sourcingChecklistEvidenceV4Schema
+>;
+
+/** The current (PRO-316) evidence envelope. `sourcingRunScoredRowSchema`
+ * writes this shape only; use this schema (not the reader union below)
+ * wherever fresh evidence is produced or validated. */
+export const sourcingChecklistEvidenceV5Schema = z
+  .object({
+    schemaVersion: z.literal(5),
+    closeness: z.number().min(0).max(1),
+    judgement: z
+      .object({ state: z.enum(sourcingChecklistEvidenceJudgementStates) })
+      .strict(),
+    requirements: z
+      .array(sourcingChecklistRequirementEvidenceV5Schema)
+      .max(maximumChecklistRequirements),
+  })
+  .strict()
+  .superRefine(checklistEvidenceByteLimitCheck);
+export type SourcingChecklistEvidence = z.infer<
+  typeof sourcingChecklistEvidenceV5Schema
+>;
+
 /**
- * Reader union: accepts a historical v1 or v2 row, or a current v3 row,
- * discriminated by `schemaVersion`. Nothing in this codebase writes v1 or v2
- * evidence any more (see `sourcingChecklistEvidenceV3Schema` above);
- * `packages/database/src/sourcing-run-repository.ts` is the one caller that
- * may read an old row, and it upgrades it to the v3 shape (new fields null,
- * `judgement.state` "none") at that single boundary so every other reader
- * sees `SourcingChecklistEvidence` (v3) only.
+ * Reader union: accepts a historical v1 to v4 row, or a current v5 row,
+ * discriminated by `schemaVersion`. Nothing in this codebase writes v1 to v4
+ * evidence any more (see `sourcingChecklistEvidenceV5Schema` above);
+ * `packages/database` is the one caller that may read an old row, and it
+ * upgrades it to the v5 shape (new fields null, `judgement.state` "none" for
+ * v1/v2) at that single boundary so every other reader sees
+ * `SourcingChecklistEvidence` (v5) only.
  */
 export const sourcingChecklistEvidenceSchema = z.discriminatedUnion(
   "schemaVersion",
@@ -1056,6 +1305,8 @@ export const sourcingChecklistEvidenceSchema = z.discriminatedUnion(
     sourcingChecklistEvidenceV1Schema,
     sourcingChecklistEvidenceV2Schema,
     sourcingChecklistEvidenceV3Schema,
+    sourcingChecklistEvidenceV4Schema,
+    sourcingChecklistEvidenceV5Schema,
   ],
 );
 export type SourcingChecklistEvidenceEither = z.infer<
@@ -1090,6 +1341,18 @@ const nullableCompanyIdsJsonSchema = {
     {
       items: { type: "integer" },
       maxItems: maximumSourcingSearchCompanyIds,
+      minItems: 1,
+      type: "array",
+    },
+    { type: "null" },
+  ],
+} as const;
+
+const nullableFundingStagesJsonSchema = {
+  anyOf: [
+    {
+      items: { enum: [...sourcingChecklistFundingStages], type: "string" },
+      maxItems: sourcingChecklistFundingStages.length,
       minItems: 1,
       type: "array",
     },
@@ -1227,6 +1490,9 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
             "title_held",
             "school",
             "years_of_experience",
+            "estimated_age",
+            "years_since_graduation",
+            "inferred_gender",
             "judgement",
           ],
           type: "string",
@@ -1248,6 +1514,11 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
           maxLength: maximumJudgementTextLength,
           type: ["string", "null"],
         },
+        minMonths: { type: ["integer", "null"] },
+        value: {
+          enum: [...sourcingChecklistInferredGenders, null],
+          type: ["string", "null"],
+        },
       },
       required: [
         "kind",
@@ -1259,6 +1530,8 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
         "min",
         "max",
         "text",
+        "minMonths",
+        "value",
       ],
       type: "object",
     },
@@ -1285,6 +1558,10 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
             minTotalRaisedUsd: { type: "integer" },
             minHeadcountGrowthPctPerYear: { type: "integer" },
             measured: { enum: ["while_there", "today"], type: "string" },
+            fundingStages: nullableFundingStagesJsonSchema,
+            minHeadcount: { type: ["integer", "null"] },
+            maxHeadcount: { type: ["integer", "null"] },
+            raisedWithinMonths: { type: ["integer", "null"] },
           },
           required: [
             "notAcquired",
@@ -1293,6 +1570,10 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
             "minTotalRaisedUsd",
             "minHeadcountGrowthPctPerYear",
             "measured",
+            "fundingStages",
+            "minHeadcount",
+            "maxHeadcount",
+            "raisedWithinMonths",
           ],
           type: "object",
         },

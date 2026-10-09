@@ -4,13 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       source_profile:
-        description: Exact reviewed source contract (sending or Slack current-main)
+        description: Exact reviewed source contract (Sending, Slack, Sourcing or candidate review)
         required: true
         default: sending
         type: choice
         options:
           - sending
           - slack
+          - sourcing
+          - review
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true
@@ -117,7 +119,12 @@ jobs:
             const {prepareStagingMaintenance} = require("./scripts/infrastructure/prepare-staging-maintenance.ts");
             void prepareStagingMaintenance(JSON.parse(readFileSync("maintenance-request.json", "utf8")))
               .then(result => console.log(JSON.stringify(result)))
-              .catch(() => { throw new Error("Staging maintenance preparation failed. Keep Auth closed and workers archived; inspect canonical identities before retrying."); });
+              .catch(error => {
+                const code = error instanceof Error && /^staging_maintenance_preparation_failed:(platform|source|(?:workflow|web)_[a-z0-9_]+)$/.test(error.message)
+                  ? error.message
+                  : "staging_maintenance_preparation_failed:runtime_or_configuration";
+                throw new Error(`${code}. Keep Auth closed and workers archived; inspect canonical identities before retrying.`);
+              });
           ' > maintenance-result.json
           cat maintenance-result.json >> "${GITHUB_STEP_SUMMARY}"
       - name: Record maintenance boundary
