@@ -390,7 +390,10 @@ test("fails closed on unsafe lock roots and database files", async (t) => {
           dependencies.accountDirectory = `${environment.accountDirectory}${path.sep}child${path.sep}..`;
           break;
         case "wrong root mode":
-          mkdirSync(environment.lockRoot, { mode: 0o755 });
+          // mkdir's mode is masked by the umask; a 077 umask (as in Codex
+          // cloud) would leave the expected 0700 root, so set it explicitly.
+          mkdirSync(environment.lockRoot);
+          chmodSync(environment.lockRoot, 0o755);
           break;
         case "symlinked root": {
           const target = path.join(environment.accountDirectory, "target");
