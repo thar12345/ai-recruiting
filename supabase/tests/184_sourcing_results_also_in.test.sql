@@ -6,7 +6,7 @@
 -- persist and completion doors across two threads of one Role.
 begin;
 
-select plan(34);
+select plan(36);
 
 select ok(
   exists (
@@ -217,6 +217,8 @@ where result_row.candidacy_id = candidacy.id
 update app.sourcing_run_results
 set review_disposition = 'skipped'
 where sourcing_run_id = :'one_run_id'::uuid and provider_rank = 3;
+select id as one_r3 from app.sourcing_run_results
+where sourcing_run_id = :'one_run_id'::uuid and provider_rank = 3 \gset
 
 -- ---------------------------------------------------------------------------
 -- Run 2, thread B: re-finds all four, finds one new person, one suppressed
@@ -332,6 +334,26 @@ select is(
   ),
   'skipped',
   'a surfaced person whose review was skipped reads Skipped'
+);
+
+-- PRO-333: with Skip retired, a stored skipped row is undecided history (D4).
+select
+  (pg_catalog.jsonb_agg(f.run_json) filter (where f.run_json is not null)) -> 0 as run,
+  (pg_catalog.jsonb_agg(f.row_json) filter (where f.row_json is not null)) -> 0 as row
+from private.load_sourcing_run_review_facets(
+  '00000000-0000-4000-8000-000000018411', '00000000-0000-4000-8000-000000018401',
+  '00000000-0000-4000-8000-000000018431', :'one_run_id'::uuid,
+  array[:'one_r3'::uuid], false) as f \gset s_
+
+select is(
+  (:'s_row'::jsonb ->> 'reviewable') || ':' || (:'s_row'::jsonb ->> 'reviewDisposition')
+    || ':' || (:'s_row'::jsonb -> 'decision' = 'null'::jsonb)::text,
+  'true:skipped:true',
+  'the stored skipped row is undecided and still reviewable through the facets read'
+);
+select is(
+  :'s_run'::jsonb ->> 'undecidedCount', '2',
+  'the skipped row counts as undecided beside the pending one; the two decided Candidacies do not'
 );
 select is(
   (

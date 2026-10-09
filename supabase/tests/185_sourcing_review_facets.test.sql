@@ -1,10 +1,11 @@
 -- PRO-329 (P1): the page-scoped review facets read and the Decision filter on
 -- the results reader. The fixture uses the real request, claim, persist and
--- completion doors and the real Approve, Reject and Skip commands, so every
--- stored decision here is one a Member could have made.
+-- completion doors and the real Approve and Reject commands; the skipped row
+-- is stored directly, because PRO-333 retired Skip and D4 keeps skipped a
+-- legal historical value.
 begin;
 
-select plan(50);
+select plan(49);
 
 -- ---------------------------------------------------------------------------
 -- Structure and privileges.
@@ -242,17 +243,14 @@ select outcome from private.reject_reviewed_candidate(
   0, 'pending', '00000000-0000-4000-8000-000000018582', pg_catalog.gen_random_uuid(),
   'standard', 'too_senior', 1, null, null, 'Note 185'
 ) \gset reject_
-select outcome from private.skip_reviewed_candidate(
-  '00000000-0000-4000-8000-000000018511', '00000000-0000-4000-8000-000000018501',
-  '00000000-0000-4000-8000-000000018531', :'one_run_id'::uuid,
-  :'r3'::uuid, :'c3'::uuid, :'p3'::uuid, '00000000-0000-4000-8000-000000018571',
-  0, 'pending', '00000000-0000-4000-8000-000000018583', pg_catalog.gen_random_uuid()
-) \gset skip_
 
 set local role provena_migrator;
+update app.sourcing_run_results
+set review_disposition = 'skipped', reviewed_at = pg_catalog.now()
+where id = :'r3'::uuid;
 select is(
-  :'approve_outcome'::text || ':' || :'reject_outcome'::text || ':' || :'skip_outcome'::text,
-  'approved:rejected:skipped',
+  :'approve_outcome'::text || ':' || :'reject_outcome'::text,
+  'approved:rejected',
   'the fixture decisions are stored by the real commands'
 );
 
@@ -375,12 +373,6 @@ select is(
   'rows come back ordered by match rank whatever the requested order'
 );
 
-select load_queue.queue_json as queue
-from private.load_candidate_review_queue(
-  '00000000-0000-4000-8000-000000018511', '00000000-0000-4000-8000-000000018501',
-  '00000000-0000-4000-8000-000000018531', :'one_run_id'::uuid, null, 'pending', null
-) as load_queue \gset q1_
-
 select is(
   (
     select pg_catalog.concat_ws(':',
@@ -390,17 +382,6 @@ select is(
   ),
   '2:1:1:2:1',
   'run counts: undecided includes the skipped row; suppressed and moved-on rows are unavailable'
-);
-select is(
-  (
-    select pg_catalog.concat_ws(':',
-      ((:'q1_queue'::jsonb ->> 'pendingCount')::integer
-        + (:'q1_queue'::jsonb ->> 'skippedCount')::integer)::text,
-      :'q1_queue'::jsonb ->> 'approvedCount', :'q1_queue'::jsonb ->> 'rejectedCount',
-      :'q1_queue'::jsonb ->> 'unavailableCount', :'q1_queue'::jsonb ->> 'readyCount')
-  ),
-  '2:1:1:2:1',
-  'the counts equal the queue read''s pending plus skipped, approved, rejected, unavailable and ready'
 );
 select is(
   (:'f1_run'::jsonb ->> 'runSuperseded') || ':' || (:'f1_run'::jsonb ->> 'roleActive')

@@ -281,10 +281,12 @@ select is((select outcome from private.approve_reviewed_candidate(
   :'first_profile_snapshot_id'::uuid,:'first_strategy_version_id'::uuid,
   1,'pending',pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid())),
   'run_not_finished','legacy completed label cannot approve partial evidence');
-select is((select outcome from private.load_candidate_review_queue(
+select is((select (row_json->>'reviewable')||':'||(row_json->>'unavailableReason')
+  from private.load_sourcing_run_review_facets(
   '00000000-0000-4000-8000-000000015911','00000000-0000-4000-8000-000000015901',
-  '00000000-0000-4000-8000-000000015931',:'judged_run_id'::uuid,null)),
-  'run_not_finished','review queue also fails closed on partial coverage');
+  '00000000-0000-4000-8000-000000015931',:'judged_run_id'::uuid,
+  array[:'first_result_id'::uuid],false) where row_json is not null),
+  'false:candidate_changed','the facets read also fails closed on partial coverage');
 -- Only the migration owner can call the preserved pre-guard implementation.
 -- Reconstruct a historical approval to test the Ready projection's separate
 -- exact-origin guard; this is never an app-role permission or a production path.
