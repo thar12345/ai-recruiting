@@ -129,7 +129,12 @@ test("opens a completed run as pinned saved profiles across the whole run", asyn
     });
   });
   await page.goto(`/roles/${fixture.roleId}/sourcing?run=${completed.runId}`);
-  await page.getByRole("link", { name: /Review/u }).click();
+  // The results footer no longer links into the review screen (PRO-329);
+  // the unfinished-reviews list still does.
+  await page
+    .getByRole("link", { name: /Resume review/u })
+    .first()
+    .click();
   await expect(page).toHaveURL(
     new RegExp(`run=${completed.runId}&pass=pending&candidate=`),
   );
@@ -308,7 +313,7 @@ test("finishes a pending pass, bounds re-Skip, and resumes an older 50-plus run"
   const current = await settleQueuedSourcingRun(fixture.roleId, currentRows);
   await page.goto(`/roles/${fixture.roleId}/sourcing?run=${current.runId}`);
   await page
-    .getByRole("link", { name: /Review/u })
+    .getByRole("link", { name: /Resume review/u })
     .first()
     .click();
   await expect(

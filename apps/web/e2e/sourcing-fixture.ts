@@ -272,6 +272,106 @@ export async function readCandidateRejectionFootprint(roleId: string) {
   );
 }
 
+/**
+ * PRO-329 (P-15). A second active Member decides a row through the real
+ * protected Approve command while the browser's Member still sees its controls.
+ * The extra Member is revoked straight afterwards so it never counts as active
+ * for a later spec; its decision keeps the name it was made under.
+ */
+export async function decideSourcingResultAsAnotherMember(
+  roleId: string,
+  fullName: string,
+  action: "approve",
+): Promise<Readonly<{ actorMemberId: string; displayName: string }>> {
+  if (action !== "approve") fail("unsupported decision");
+  const displayName = "Second Reviewer";
+  const authUserId = randomUUID();
+  const memberId = randomUUID();
+  return withOwnerClient("provena-e2e-second-reviewer", async (client) => {
+    await client.query("begin");
+    try {
+      await client.query("insert into auth.users (id) values ($1::uuid)", [
+        authUserId,
+      ]);
+      await client.query("set local role provena_migrator");
+      await client.query(
+        `insert into app.members (id, auth_user_id, email, display_name)
+         values ($1::uuid, $2::uuid, $3::extensions.citext, $4::text)`,
+        [
+          memberId,
+          authUserId,
+          `second-reviewer-${memberId}@example.test`,
+          displayName,
+        ],
+      );
+      await client.query("reset role");
+      const target = await client.query<{
+        resultId: string;
+        runId: string;
+        candidacyId: string;
+        profileSnapshotId: string;
+        strategyVersionId: string;
+        lockVersion: string;
+      }>(
+        `select rr.id "resultId", rr.sourcing_run_id "runId",
+                rr.candidacy_id "candidacyId",
+                rr.profile_snapshot_id "profileSnapshotId",
+                rr.strategy_version_id "strategyVersionId",
+                ca.lock_version::text "lockVersion"
+           from app.sourcing_run_results rr
+           join app.people person on person.id = rr.person_id
+           join app.candidacies ca on ca.id = rr.candidacy_id
+          where rr.role_id = $1::uuid and person.full_name = $2::text
+            and rr.review_disposition = 'pending'`,
+        [roleId, fullName],
+      );
+      const row = target.rows[0];
+      if (target.rows.length !== 1 || row === undefined) fail("target");
+      // The command is granted to the web runtime role alone; the local owner
+      // holds the admin option but not SET, so take it the way pgTAP does.
+      await client.query(
+        "grant provena_web to current_user with inherit false, set true",
+      );
+      await client.query("set local role provena_web");
+      const decided = await client.query<{ outcome: string }>(
+        `select outcome from private.approve_reviewed_candidate(
+           $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::uuid,
+           $8::uuid, $9::bigint, 'pending', $10::uuid, $11::uuid)`,
+        [
+          memberId,
+          authUserId,
+          roleId,
+          row.runId,
+          row.resultId,
+          row.candidacyId,
+          row.profileSnapshotId,
+          row.strategyVersionId,
+          row.lockVersion,
+          randomUUID(),
+          randomUUID(),
+        ],
+      );
+      if (decided.rows[0]?.outcome !== "approved") fail("decision");
+      await client.query("reset role");
+      await client.query("set local role provena_migrator");
+      await client.query(
+        `update app.members
+            set status = 'revoked'::app.member_status,
+                revoked_at = pg_catalog.transaction_timestamp(),
+                lock_version = lock_version + 1,
+                updated_at = pg_catalog.transaction_timestamp()
+          where id = $1::uuid`,
+        [memberId],
+      );
+      await client.query("commit");
+      return Object.freeze({ actorMemberId: memberId, displayName });
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
+    }
+  });
+}
+
 /** Open Publish's ordinary sequence gate without publishing or calling a provider. */
 export async function saveCandidateReviewPublicationSequence(
   roleId: string,

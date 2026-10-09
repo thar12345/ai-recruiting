@@ -12,6 +12,7 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { candidateRow, reviewCountsLine } from "./sourcing-review-locators";
 import {
   readCandidateApprovalFootprint,
   readNewestSourcingRunIdentity,
@@ -24,7 +25,7 @@ import { runSourcingWorkerBridge } from "./sourcing-worker-bridge";
 const roles = englishMessages.Product.Roles;
 const role = englishMessages.Product.Role;
 const sourcing = role.sourcing;
-const review = role.review;
+const decision = sourcing.results.decision;
 const rejection = englishMessages.Product.rejection;
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -253,9 +254,10 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     forbiddenNetworkAttempts: 0,
   });
   await page.reload();
-  await page.getByRole("link", { name: "Review · 3 remaining" }).click();
+  await expect(page.getByText(reviewCountsLine(3, 0, 0))).toBeVisible();
+  const firstRow = candidateRow(page, "Worker Candidate 001");
   await expect(
-    page.getByRole("button", { name: review.approval.approve }),
+    firstRow.getByRole("button", { name: decision.approve }),
   ).toBeEnabled();
   await expectNoAccessibilityViolations({
     attachmentName: "created-role-review-narrow-axe",
@@ -279,22 +281,20 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     "synthetic-sourcing-created-review-desktop",
   );
 
-  await page.getByRole("button", { name: review.approval.approve }).click();
+  await firstRow.getByRole("button", { name: decision.approve }).click();
   await expect(
-    page.getByRole("heading", { name: "Worker Candidate 002" }),
-  ).toBeFocused();
-  await page.getByRole("button", { name: rejection.trigger }).click();
+    firstRow.getByText(decision.approved, { exact: true }),
+  ).toBeVisible();
+  const secondRow = candidateRow(page, "Worker Candidate 002");
+  await secondRow.getByRole("button", { name: rejection.trigger }).click();
   await page
     .getByRole("dialog", { name: rejection.title })
     .getByRole("button", { name: rejection.standards.too_senior })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Worker Candidate 003" }),
-  ).toBeFocused();
-  await submitAction(
-    page,
-    page.getByRole("button", { name: review.skip.action }),
-  );
+    secondRow.getByText(decision.rejected, { exact: true }),
+  ).toBeVisible();
+  // The third candidate stays undecided: there is no Skip to defer it with.
   expect(await readReviewPublicationFootprint(roleId)).toMatchObject({
     batches: 0,
     memberships: [],
@@ -302,7 +302,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     reviewResults: [
       { fullName: "Worker Candidate 001", disposition: "approved" },
       { fullName: "Worker Candidate 002", disposition: "rejected" },
-      { fullName: "Worker Candidate 003", disposition: "skipped" },
+      { fullName: "Worker Candidate 003", disposition: "pending" },
     ],
   });
   expect(await readCandidateApprovalFootprint(roleId)).toMatchObject({
@@ -311,15 +311,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     enrichmentOutbox: 0,
   });
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: review.finish.pendingCompleteTitle }),
-  ).toBeFocused();
-  await expect(
-    page.getByRole("link", { name: "Review skipped (1)" }),
-  ).toHaveAttribute(
-    "href",
-    `/roles/${roleId}/review?run=${queued.runId}&pass=skipped`,
-  );
+  await expect(page.getByText(reviewCountsLine(1, 1, 1))).toBeVisible();
   expect(await readRoleActivationFootprint(roleId)).toMatchObject({
     status: "active",
     runCount: 1,
