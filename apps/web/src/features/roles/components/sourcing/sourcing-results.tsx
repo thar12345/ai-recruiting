@@ -6,11 +6,12 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, LayoutGridIcon, Table2Icon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type {
@@ -25,6 +26,7 @@ import {
   type SourcingRescoreActionState,
 } from "@/features/roles/sourcing-action-state";
 
+import { CandidateCardGrid } from "./candidate-card-grid";
 import { ResultsBandTabs } from "./results-band-tabs";
 import type { Translate } from "./results-evidence";
 import { ResultsFilters } from "./results-filters";
@@ -100,6 +102,45 @@ function ReviewBanner({
     );
   }
   return null;
+}
+
+/** PRO-331 (D6, P-8). Table or cards, in the URL alone. */
+function ResultsViewToggle({
+  busy,
+  navigate,
+  query,
+  t,
+}: Readonly<{
+  busy: boolean;
+  navigate: (next: SourcingResultsPageQuery) => void;
+  query: SourcingResultsPageQuery;
+  t: Translate;
+}>) {
+  return (
+    <ToggleGroup
+      aria-label={t("results.view.label")}
+      disabled={busy}
+      onValueChange={(value) => {
+        // Pressing the pressed item would otherwise empty the group.
+        const [next] = value;
+        if ((next === "table" || next === "cards") && next !== query.view) {
+          navigate({ ...query, view: next });
+        }
+      }}
+      size="sm"
+      value={[query.view]}
+      variant="outline"
+    >
+      <ToggleGroupItem value="table">
+        <Table2Icon aria-hidden="true" />
+        {t("results.view.table")}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="cards">
+        <LayoutGridIcon aria-hidden="true" />
+        {t("results.view.cards")}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
 }
 
 /**
@@ -279,14 +320,22 @@ export function SourcingResults({
                 view={data.view}
               />
             ) : null}
-            <ResultsFilters
-              busy={navigationPending}
-              hideTier={data.view.run.kind === "checklist"}
-              query={effectiveQuery}
-              view={data.view}
-              navigate={navigate}
-              t={t}
-            />
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <ResultsFilters
+                busy={navigationPending}
+                hideTier={data.view.run.kind === "checklist"}
+                query={effectiveQuery}
+                view={data.view}
+                navigate={navigate}
+                t={t}
+              />
+              <ResultsViewToggle
+                busy={navigationPending}
+                navigate={navigate}
+                query={effectiveQuery}
+                t={t}
+              />
+            </div>
             {data.view.run.status !== "completed" ? null : data.review
                 .status === "unavailable" ? (
               <Alert variant="warning">
@@ -306,17 +355,30 @@ export function SourcingResults({
                 threadId={data.threadId}
               />
             )}
-            <ResultsTable
-              query={effectiveQuery}
-              requirementLabels={
-                data.status === "ready" ? data.requirementLabels : {}
-              }
-              review={reviewRun}
-              roleId={roleId}
-              t={t}
-              threadId={data.status === "ready" ? data.threadId : null}
-              view={data.view}
-            />
+            {effectiveQuery.view === "cards" ? (
+              <CandidateCardGrid
+                asOfUtc={data.asOfUtc}
+                query={effectiveQuery}
+                requirementLabels={data.requirementLabels}
+                review={reviewRun}
+                roleId={roleId}
+                t={t}
+                threadId={data.threadId}
+                view={data.view}
+              />
+            ) : (
+              <ResultsTable
+                query={effectiveQuery}
+                requirementLabels={
+                  data.status === "ready" ? data.requirementLabels : {}
+                }
+                review={reviewRun}
+                roleId={roleId}
+                t={t}
+                threadId={data.status === "ready" ? data.threadId : null}
+                view={data.view}
+              />
+            )}
             <ResultsPagination
               busy={navigationPending}
               href={(page) =>

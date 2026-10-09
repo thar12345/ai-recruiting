@@ -1296,6 +1296,11 @@
             "counts": "{undecided, number} undecided · {approved, number} approved · {rejected, number} rejected",
             "outreach": "Go to Outreach · {count, number} Ready from this run"
           },
+          "view": {
+            "label": "View",
+            "table": "Table",
+            "cards": "Cards"
+          },
           "decision": {
             "approve": "Approve",
             "approving": "Approving…",
