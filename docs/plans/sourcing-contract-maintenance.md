@@ -7,6 +7,13 @@ refuses to migrate underneath the old runtime. The exception is pinned to this
 checked target and to production project `rnhlaavrhzcjalzhsomi`. It does not
 permit an empty-database bootstrap or any other production contract transition.
 
+The populated staging rehearsal found pending deferred aggregate-trigger events
+after the thread migration backfilled existing strategies. The unreleased
+October 8 migration now completes those checks before its next `ALTER TABLE`
+and keeps constraint checks immediate for the remaining backfills in that
+transaction. All constraints remain enforced. Verify this against retained
+source data: a fresh-database migration does not exercise those pending events.
+
 ## Prepare and retain recovery evidence
 
 1. Record both environments' current canonical Vercel deployment IDs, positive
