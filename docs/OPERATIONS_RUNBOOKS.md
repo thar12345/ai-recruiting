@@ -1405,6 +1405,18 @@ transaction, including migrations that rely on `SET LOCAL ROLE` without their
 own transaction wrapper. This preserves normal migration ownership and atomicity;
 the production backup format and Auth-clearing policy remain unchanged.
 
+## Runbook: October 8 Sourcing contract maintenance
+
+The October 7 to October 8 Sourcing contract transition requires coordinated
+maintenance on staging and production. Follow [the pinned maintenance procedure](plans/sourcing-contract-maintenance.md)
+for archived and drained workers, closed Auth and provider gates, the encrypted
+Auth-preserving snapshot and isolated migration rehearsal. The production
+release request uses `sourcingContractBridge=true` with `bootstrapFoundation=false`;
+its separate preparation and snapshot workflows admit only the reviewed
+production project and October 7 source. Ordinary releases retain their existing
+compatibility checks. Restore the recorded settings through an ordinary release
+after the compatible worker registry and both canonical apps are verified.
+
 ## Runbook: Triage phase 1 enablement
 
 **Status:** checked procedure, not executed in any hosted environment. Phase 1

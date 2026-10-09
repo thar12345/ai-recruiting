@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
@@ -151,7 +151,42 @@ const row = {
   tier: 2,
 };
 
+const minimalProfile = {
+  collectionEvidence: {
+    currentEmployment: {
+      invalidWithinLimitCount: 0,
+      omittedByLimitCount: 0,
+      receivedCount: 0,
+    },
+    pastEmployment: {
+      invalidWithinLimitCount: 0,
+      omittedByLimitCount: 0,
+      receivedCount: 0,
+    },
+    schools: {
+      invalidWithinLimitCount: 0,
+      omittedByLimitCount: 0,
+      receivedCount: 0,
+    },
+  },
+  currentCompanyName: null,
+  currentEmployment: [],
+  currentTitle: null,
+  fullName: "Jane Doe",
+  headline: null,
+  linkedinUrl: null,
+  location: null,
+  pastEmployment: [],
+  photoUrl: null,
+  richerDetailsSaved: true,
+  schools: [],
+};
+
 describe("sourcing results data", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
@@ -203,6 +238,28 @@ describe("sourcing results data", () => {
     );
   });
 
+  it("names today's UTC day for the card view (PRO-331)", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-09T23:30:00Z"));
+
+    const loaded = await loadSourcingResultsData("role-id", null, page);
+    expect(loaded).toMatchObject({ asOfUtc: "2026-10-09", status: "ready" });
+
+    mocks.loadSourcingRunResultsPage.mockResolvedValue({
+      error: {
+        code: "sourcing_run_results_no_completed_run",
+        kind: "not_found",
+      },
+      ok: false,
+    });
+    const empty = await loadSourcingResultsData("role-id", null, page);
+    expect(empty).toMatchObject({
+      asOfUtc: "2026-10-09",
+      status: "ready",
+      view: { outcome: "no_completed_run" },
+    });
+  });
+
   describe("review facets (PRO-329)", () => {
     it("reads the page's result ids without profiles, for the loaded run", async () => {
       mocks.loadSourcingRunResultsPage.mockResolvedValue({
@@ -223,6 +280,86 @@ describe("sourcing results data", () => {
         resultIds: ["result-one", "result-two"],
         roleId: "role-id",
         runId: "selected-run",
+      });
+    });
+
+    it("reads profiles only for the card view (PRO-331)", async () => {
+      await loadSourcingResultsData("role-id", null, {
+        ...page,
+        view: "cards",
+      });
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+        database,
+        expect.objectContaining({ includeProfiles: true }),
+      );
+
+      await loadSourcingResultsData("role-id", null, page);
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+        database,
+        expect.objectContaining({ includeProfiles: false }),
+      );
+    });
+
+    it("attaches a loaded profile to its row", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        rows: [row],
+      });
+      mocks.loadSourcingRunReviewFacets.mockResolvedValue({
+        outcome: "loaded",
+        rows: [
+          {
+            ...facetRow("result-one"),
+            profile: {
+              profile: minimalProfile,
+              schemaVersion: 4,
+              status: "loaded",
+            },
+          },
+        ],
+        run: reviewRun,
+      });
+
+      const result = await loadSourcingResultsData("role-id", null, {
+        ...page,
+        view: "cards",
+      });
+
+      if (result.status !== "ready" || result.view.outcome !== "loaded") {
+        throw new Error("unreachable");
+      }
+      expect(result.view.rows[0]?.review?.profile).toMatchObject({
+        profile: { fullName: "Jane Doe" },
+        status: "loaded",
+      });
+    });
+
+    it("carries an unsupported profile as such", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        rows: [row],
+      });
+      mocks.loadSourcingRunReviewFacets.mockResolvedValue({
+        outcome: "loaded",
+        rows: [
+          {
+            ...facetRow("result-one"),
+            profile: { status: "unsupported_profile" },
+          },
+        ],
+        run: reviewRun,
+      });
+
+      const result = await loadSourcingResultsData("role-id", null, {
+        ...page,
+        view: "cards",
+      });
+
+      if (result.status !== "ready" || result.view.outcome !== "loaded") {
+        throw new Error("unreachable");
+      }
+      expect(result.view.rows[0]?.review?.profile).toEqual({
+        status: "unsupported_profile",
       });
     });
 

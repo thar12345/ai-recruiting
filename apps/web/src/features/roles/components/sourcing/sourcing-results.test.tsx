@@ -330,6 +330,7 @@ describe("SourcingResults", () => {
       {
         status: "ready",
         view: filtered.view,
+        asOfUtc: "2026-01-15",
         review: reviewReady({
           undecidedCount: 60,
           approvedCount: 0,
@@ -529,6 +530,7 @@ describe("SourcingResults", () => {
           review: { status: "unavailable" },
           requirementLabels: {},
           threadId,
+          asOfUtc: "2026-01-15",
         }}
         roleId={roleId}
         query={query}
@@ -741,6 +743,200 @@ describe("SourcingResults inline review (PRO-329)", () => {
       screen.queryByText("Review controls aren't available right now"),
     ).toBeNull();
     expect(screen.queryByText(/undecided/u)).toBeNull();
+  });
+});
+
+describe("SourcingResults card view (PRO-331)", () => {
+  const noEvidence = {
+    invalidWithinLimitCount: 0,
+    omittedByLimitCount: 0,
+    receivedCount: 0,
+  };
+  const cardRow = {
+    ...row,
+    review: reviewRow(row.resultId, {
+      profile: {
+        profile: {
+          collectionEvidence: {
+            currentEmployment: noEvidence,
+            pastEmployment: noEvidence,
+            schools: noEvidence,
+          },
+          currentCompanyName: "Ramp",
+          currentEmployment: [
+            {
+              employerName: "Ramp",
+              endDate: null,
+              startDate: { precision: "month" as const, value: "2024-07" },
+              title: "Founding AE",
+            },
+          ],
+          currentTitle: "Founding AE",
+          fullName: "Jane Doe",
+          headline: "Sales leader",
+          linkedinUrl: "https://www.linkedin.com/in/jane-doe",
+          location: "New York",
+          pastEmployment: [],
+          photoUrl: null,
+          richerDetailsSaved: true,
+          schools: [
+            {
+              degree: "BA",
+              degreeTruncated: false,
+              description: null,
+              descriptionTruncated: false,
+              endDate: { precision: "year" as const, value: "2021" },
+              location: null,
+              locationTruncated: false,
+              name: "Baruch College",
+              startDate: { precision: "year" as const, value: "2017" },
+            },
+          ],
+        },
+        schemaVersion: 4,
+        status: "loaded" as const,
+      },
+    }),
+  };
+  const cardQuery = { ...query, view: "cards" as const };
+  const decidedDecision = {
+    action: "approve" as const,
+    actorDisplayName: "Synthetic Operator",
+    actorMemberId: "77777777-7777-4777-8777-777777777777",
+    note: null,
+    occurredAt: "2026-09-21T12:00:00.000Z",
+    reasonText: null,
+  };
+
+  beforeEach(() => {
+    mocks.search = "";
+    mocks.push.mockClear();
+    mocks.refresh.mockClear();
+    mocks.approve.mockReset();
+    mocks.reject.mockReset();
+  });
+
+  it("offers Table and Cards with Table pressed by default", () => {
+    render(data());
+    expect(screen.getByRole("group", { name: "View" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Table" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Cards" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("table")).toBeInTheDocument();
+  });
+
+  it("navigates to the card view keeping run, chat, page and filters", async () => {
+    mocks.search = `run=${runId}&resultsPage=2&resultsReview=undecided`;
+    render(data({ rows: [cardRow] }), {
+      ...query,
+      page: 2,
+      review: "undecided",
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cards" }));
+    });
+    expect(mocks.push).toHaveBeenCalledOnce();
+    expect(mocks.push).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}&resultsPage=2&resultsReview=undecided&resultsView=cards`,
+      { scroll: false },
+    );
+  });
+
+  it("ignores a press on the pressed view", async () => {
+    render(data());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    });
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("renders the page as cards with the shared tabs, filters, counts and pagination", () => {
+    render(data({ rows: [cardRow] }), cardQuery);
+    expect(
+      screen.getByRole("article", { name: "Jane Doe" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByRole("button", { name: "Cards" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Decision" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1–1 of 1 candidates")).toBeInTheDocument();
+    expect(
+      screen.getByText("2 undecided · 1 approved · 1 rejected"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Recent experience" }),
+    ).toBeInTheDocument();
+  });
+
+  it("returns to the table from the card view", async () => {
+    mocks.search = `run=${runId}&resultsView=cards`;
+    render(data({ rows: [cardRow] }), cardQuery);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    });
+    expect(mocks.push).toHaveBeenCalledOnce();
+    expect(mocks.push).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}`,
+      { scroll: false },
+    );
+  });
+
+  it("approves from a card without a second refresh", async () => {
+    mocks.approve.mockResolvedValue({
+      status: "success",
+      decision: decidedDecision,
+    });
+    render(data({ rows: [cardRow] }), cardQuery);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    });
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("shows the empty state in the card view", () => {
+    render(
+      data({
+        pagination: {
+          hasNext: false,
+          hasPrevious: false,
+          page: 1,
+          pageSize: 25,
+          rangeEnd: 0,
+          rangeStart: 0,
+          totalCount: 0,
+          totalPages: 0,
+        },
+        rows: [],
+      }),
+      cardQuery,
+    );
+    expect(screen.getByText("No candidates found")).toBeInTheDocument();
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("shows the unavailable alert and no control in the card view when the review read failed", () => {
+    render(data({ rows: [row] }, {}, { status: "unavailable" }), cardQuery);
+    expect(
+      screen.getByText("Review controls aren't available right now"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "Jane Doe" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Profile details aren't available right now"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 });
 

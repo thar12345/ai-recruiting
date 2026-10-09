@@ -1,0 +1,556 @@
+import {
+  expect,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import { reviewCountsLine as countsLine } from "./sourcing-review-locators";
+import {
+  createSourcingFixture,
+  readCandidateApprovalFootprint,
+  readCandidateRejectionFootprint,
+  seedSourcingStrategy,
+  settleQueuedSourcingRun,
+  type SourcingRunResultFixtureRow,
+} from "./sourcing-fixture";
+
+const sourcing = englishMessages.Product.Role.sourcing;
+const decision = sourcing.results.decision;
+const rejection = englishMessages.Product.rejection;
+const view = sourcing.results.view;
+const card = sourcing.candidateCard;
+
+const oneFilterSpec = Object.freeze({
+  filters: Object.freeze([
+    Object.freeze({
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: Object.freeze(["Founding Account Executive"]),
+    }),
+  ]),
+  ranking: Object.freeze([]),
+  sort: "stable",
+});
+
+/** Seeds an approved strategy and lands on the Sourcing tab through the real
+ * F5 approval control, so Run starts enabled. */
+async function seedApprovedRole(
+  page: Page,
+  roleId: string,
+  memberId: string,
+  spec: unknown = oneFilterSpec,
+  criteriaDisplayText = "No ranking criteria yet.",
+): Promise<void> {
+  await seedSourcingStrategy(
+    roleId,
+    memberId,
+    spec,
+    "Current title includes Founding Account Executive",
+    criteriaDisplayText,
+  );
+  await page.goto(`/roles/${roleId}/sourcing`);
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+}
+
+async function requestRun(page: Page): Promise<void> {
+  const actionResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/sourcing"),
+  );
+  await page.getByRole("button", { name: sourcing.run.run }).click();
+  expect((await actionResponse).ok()).toBe(true);
+}
+
+function candidateCard(page: Page, name: string): Locator {
+  return page.getByRole("article", { name, exact: true });
+}
+
+/** The employer headings of a card's experience section, in order. */
+function employerLines(page: Page, article: Locator): Locator {
+  return article
+    .locator("section")
+    .filter({
+      has: page.getByRole("heading", { name: card.experience, exact: true }),
+    })
+    .locator("p.font-medium");
+}
+
+async function routeFixturePhotos(page: Page): Promise<void> {
+  await page.route("https://images.example.test/**", (route) =>
+    route.request().url().endsWith("/broken.jpg")
+      ? route.abort()
+      : route.fulfill({
+          status: 200,
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#96704f"/></svg>',
+        }),
+  );
+}
+
+function month(value: string) {
+  return { precision: "month", value } as const;
+}
+
+const river: SourcingRunResultFixtureRow = {
+  currentCompanyName: "Rippling",
+  currentTitle: "Senior Sales Development Representative",
+  employment: {
+    current: [
+      {
+        employerName: "Rippling",
+        endDate: null,
+        startDate: month("2025-10"),
+        title: "Senior Sales Development Representative",
+      },
+    ],
+    past: [
+      {
+        employerName: "Rippling",
+        endDate: month("2025-10"),
+        startDate: month("2024-07"),
+        title: "Sales Development Representative",
+      },
+      {
+        employerName: "Ping Identity",
+        endDate: month("2023-11"),
+        startDate: month("2022-04"),
+        title: "Associate Account Manager",
+      },
+      {
+        employerName: "Ping Identity",
+        endDate: month("2022-04"),
+        startDate: month("2021-09"),
+        title: "Outbound Sales Development Representative",
+      },
+      {
+        employerName: "Ping Identity",
+        endDate: month("2021-09"),
+        startDate: month("2021-06"),
+        title: "Inbound Sales Development Representative",
+      },
+    ],
+  },
+  fullName: "River Bista",
+  headline: "Senior SDR",
+  linkedinUrl: "https://www.linkedin.com/in/river-bista",
+  location: "New York, New York, United States",
+  photoUrl: "https://images.example.test/river.jpg",
+  profileSchemaVersion: 4,
+  providerRank: 1,
+  schools: [
+    {
+      degree: "Bachelor of Arts - BA",
+      endDate: { precision: "year", value: "2021" },
+      name: "Baruch College",
+      startDate: { precision: "year", value: "2017" },
+    },
+  ],
+};
+
+const casey: SourcingRunResultFixtureRow = {
+  currentCompanyName: "Ping Identity",
+  currentTitle: "Account Executive",
+  employment: {
+    current: [
+      {
+        employerName: "Ping Identity",
+        endDate: null,
+        startDate: month("2024-02"),
+        title: "Account Executive",
+      },
+    ],
+    past: [
+      {
+        employerName: "Rippling",
+        endDate: month("2024-01"),
+        startDate: month("2023-01"),
+        title: "SDR",
+      },
+      {
+        employerName: "Ping Identity",
+        endDate: month("2022-12"),
+        startDate: month("2021-01"),
+        title: "BDR",
+      },
+    ],
+  },
+  fullName: "Casey Returns",
+  linkedinUrl: "https://www.linkedin.com/in/casey-returns",
+  photoUrl: "https://images.example.test/broken.jpg",
+  profileSchemaVersion: 4,
+  providerRank: 2,
+  schools: [],
+};
+
+const older: SourcingRunResultFixtureRow = {
+  fullName: "Older Snapshot",
+  linkedinUrl: "https://www.linkedin.com/in/older-snapshot",
+  profileSchemaVersion: 1,
+  providerRank: 3,
+};
+
+function plain(rank: number): SourcingRunResultFixtureRow {
+  return {
+    currentCompanyName: "Ramp",
+    currentTitle: "Founding AE",
+    fullName: `Candidate ${rank}`,
+    linkedinUrl: `https://www.linkedin.com/in/candidate-${rank}`,
+    profileSchemaVersion: 4,
+    providerRank: rank,
+  };
+}
+
+async function noHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page
+    .locator('[data-slot="sidebar-inset"]')
+    .evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function attachScreenshot(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+): Promise<void> {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.screenshot({ fullPage: true, path });
+  await testInfo.attach(name, { contentType: "image/png", path });
+}
+
+function cardsUrl(roleId: string, runId?: string): string {
+  const params = new URLSearchParams();
+  if (runId !== undefined) params.set("run", runId);
+  params.set("resultsView", "cards");
+  return `/roles/${roleId}/sourcing?${params.toString()}`;
+}
+
+test.describe("the Sourcing tab's card view", () => {
+  test("renders the page as cards and carries the view in every link", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [
+      river,
+      casey,
+      older,
+      ...Array.from({ length: 24 }, (_, index) => plain(index + 4)),
+    ]);
+    await routeFixturePhotos(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(cardsUrl(fixture.roleId));
+
+    await expect(
+      page.getByRole("button", { name: view.cards, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("table")).toHaveCount(0);
+    await expect(page.getByRole("article")).toHaveCount(25);
+
+    const riverCard = candidateCard(page, "River Bista");
+    const photo = riverCard.locator(
+      'img[src="https://images.example.test/river.jpg"]',
+    );
+    await expect(photo).toBeVisible();
+    await expect(photo).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(
+      await photo.evaluate(
+        (image: HTMLImageElement) => image.complete && image.naturalWidth > 0,
+      ),
+    ).toBe(true);
+    await expect(
+      riverCard.getByText("New York, New York, United States"),
+    ).toBeVisible();
+    const link = riverCard.getByRole("link", {
+      name: "LinkedIn profile for River Bista",
+    });
+    await expect(link).toHaveAttribute(
+      "href",
+      "https://www.linkedin.com/in/river-bista",
+    );
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noreferrer");
+    for (const heading of [card.evidence, card.experience, card.education]) {
+      await expect(
+        riverCard.getByRole("heading", { name: heading, exact: true }),
+      ).toBeVisible();
+    }
+    await expect(employerLines(page, riverCard)).toHaveText([
+      "Rippling",
+      "Ping Identity",
+    ]);
+    for (const range of [
+      "Jul 2024 → Oct 2025 (1 yr 4 mos)",
+      "Apr 2022 → Nov 2023 (1 yr 8 mos)",
+      "Sep 2021 → Apr 2022 (8 mos)",
+      "Jun 2021 → Sep 2021 (4 mos)",
+    ]) {
+      await expect(riverCard.getByText(range, { exact: true })).toBeVisible();
+    }
+    await expect(riverCard.getByText(/^Oct 2025 → Now \(/u)).toBeVisible();
+    await expect(riverCard.getByText("Baruch College")).toBeVisible();
+    await expect(riverCard.getByText("Bachelor of Arts - BA")).toBeVisible();
+    await expect(riverCard.getByText("2017 → 2021")).toBeVisible();
+
+    const caseyCard = candidateCard(page, "Casey Returns");
+    await expect(caseyCard.getByText("CR", { exact: true })).toBeVisible();
+    await expect(employerLines(page, caseyCard)).toHaveText([
+      "Ping Identity",
+      "Rippling",
+      "Ping Identity",
+    ]);
+
+    const olderCard = candidateCard(page, "Older Snapshot");
+    await expect(olderCard.getByText("OS", { exact: true })).toBeVisible();
+    await expect(olderCard.getByText(card.detailsNotSaved)).toBeVisible();
+    await expect(olderCard.getByText(card.noEducation)).toBeVisible();
+    await expect(olderCard.getByText(card.noWorkHistory)).toBeVisible();
+
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    await expect(
+      page.getByRole("article").filter({ hasText: /Overview|Contact/u }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Maybe" })).toHaveCount(0);
+
+    await attachScreenshot(page, testInfo, "sourcing-candidate-cards-desktop");
+    await page.setViewportSize({ width: 320, height: 900 });
+    await noHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-candidate-cards-320-axe",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(page, testInfo, "sourcing-candidate-cards-320");
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // Every link keeps the view.
+    const pageSize = page.getByRole("combobox", {
+      name: sourcing.results.filters.pageSize,
+    });
+    await pageSize.click();
+    await page.getByRole("option", { name: "50", exact: true }).click();
+    await expect(page).toHaveURL(/resultsPageSize=50/u);
+    await expect(page).toHaveURL(/resultsView=cards/u);
+    await expect(page.getByRole("article")).toHaveCount(27);
+    await pageSize.click();
+    await page.getByRole("option", { name: "25", exact: true }).click();
+    await expect(page.getByRole("article")).toHaveCount(25);
+
+    const next = page.getByRole("link", {
+      name: sourcing.results.pagination.next,
+    });
+    await expect(next).toHaveAttribute("href", /resultsView=cards/u);
+    await next.click();
+    await expect(page).toHaveURL(/resultsPage=2/u);
+    await expect(page).toHaveURL(/resultsView=cards/u);
+    await expect(page.getByRole("article")).toHaveCount(2);
+
+    await page
+      .getByRole("combobox", { name: sourcing.results.filters.decision })
+      .click();
+    await page
+      .getByRole("option", {
+        name: sourcing.results.filters.decisionUndecided,
+        exact: true,
+      })
+      .click();
+    await expect(page).toHaveURL(/resultsReview=undecided/u);
+    await expect(page).toHaveURL(/resultsView=cards/u);
+
+    // The toggle, by mouse and by keyboard.
+    await page.getByRole("button", { name: view.table, exact: true }).click();
+    await expect(page).not.toHaveURL(/resultsView=/u);
+    await expect(page.getByRole("table")).toBeVisible();
+    await page.getByRole("button", { name: view.cards, exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/resultsView=cards/u);
+    await expect(page.getByRole("article").first()).toBeVisible();
+    await expect(
+      page.getByRole("group", { name: view.label, exact: true }),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: view.cards, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("article").first()).toBeVisible();
+  });
+
+  test("approves and rejects from a card with the row's footprints and keeps focus in the card", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [
+      plain(1),
+      plain(2),
+      plain(3),
+    ]);
+    await page.goto(cardsUrl(fixture.roleId));
+    await expect(page.getByText(countsLine(3, 0, 0))).toBeVisible();
+
+    const approvalBefore = await readCandidateApprovalFootprint(fixture.roleId);
+    const sourcingUrl = page.url();
+    const first = candidateCard(page, "Candidate 1");
+    await first.getByRole("button", { name: decision.approve }).click();
+    await expect(
+      first.getByText(decision.approved, { exact: true }),
+    ).toBeVisible();
+    await expect(first.getByText(/^by Synthetic Operator ·/u)).toBeVisible();
+    await expect(page).toHaveURL(sourcingUrl);
+    await expect(
+      first.getByRole("button", { name: decision.approve }),
+    ).toHaveCount(0);
+    await expect(
+      first.getByRole("button", { name: rejection.trigger }),
+    ).toHaveCount(0);
+    await expect(first.getByRole("status")).toBeFocused();
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual({
+      enrichmentOutbox: approvalBefore.enrichmentOutbox,
+      memberships: approvalBefore.memberships,
+      ready: approvalBefore.ready + 1,
+      reviewActions: approvalBefore.reviewActions + 1,
+    });
+    await expect(page.getByText(countsLine(2, 1, 0))).toBeVisible();
+
+    const second = candidateCard(page, "Candidate 2");
+    const rejectionBefore = await readCandidateRejectionFootprint(
+      fixture.roleId,
+    );
+    await second.getByRole("button", { name: rejection.trigger }).click();
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      second.getByRole("button", { name: rejection.trigger }),
+    ).toBeFocused();
+    expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual(
+      rejectionBefore,
+    );
+
+    await second.getByRole("button", { name: rejection.trigger }).click();
+    await page
+      .getByRole("dialog", { name: rejection.title })
+      .getByRole("button", { name: rejection.standards.too_senior })
+      .click();
+    await expect(
+      second.getByText(decision.rejected, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      second.getByText(rejection.standards.too_senior),
+    ).toBeVisible();
+    expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual({
+      ...rejectionBefore,
+      rejected: rejectionBefore.rejected + 1,
+      rejectionFeedback: rejectionBefore.rejectionFeedback + 1,
+      reviewActions: rejectionBefore.reviewActions + 1,
+    });
+
+    const third = candidateCard(page, "Candidate 3");
+    await third.getByRole("button", { name: rejection.trigger }).click();
+    const customDialog = page.getByRole("dialog", { name: rejection.title });
+    await customDialog
+      .getByLabel(rejection.customLabel)
+      .fill("Missing the required customer discovery experience");
+    await customDialog.getByRole("button", { name: rejection.save }).click();
+    await expect(
+      third.getByText("Missing the required customer discovery experience"),
+    ).toBeVisible();
+    await expect(page.getByText(countsLine(0, 1, 2))).toBeVisible();
+
+    await page.reload();
+    await expect(
+      candidateCard(page, "Candidate 1").getByText(decision.approved, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      candidateCard(page, "Candidate 2").getByText(
+        rejection.standards.too_senior,
+      ),
+    ).toBeVisible();
+    await expect(
+      candidateCard(page, "Candidate 3").getByText(
+        "Missing the required customer discovery experience",
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: decision.approve }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: rejection.trigger }),
+    ).toHaveCount(0);
+    await attachScreenshot(page, testInfo, "sourcing-candidate-cards-decided");
+  });
+});
+
+test.describe("the Sourcing tab's card view in dark mode at phone width", () => {
+  test.use({ colorScheme: "dark", viewport: { width: 320, height: 900 } });
+
+  test("keeps the cards, the stored decisions and the reason dialog readable", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [river, plain(2)]);
+    await routeFixturePhotos(page);
+    await page.goto(cardsUrl(fixture.roleId));
+    await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
+
+    await candidateCard(page, "River Bista")
+      .getByRole("button", { name: decision.approve })
+      .click();
+    await expect(
+      candidateCard(page, "River Bista").getByText(decision.approved, {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const other = candidateCard(page, "Candidate 2");
+    await other.getByRole("button", { name: rejection.trigger }).click();
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await expect(dialog).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-candidate-cards-dialog-dark-320-axe",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(
+      page,
+      testInfo,
+      "sourcing-candidate-cards-dialog-dark-320",
+    );
+    await dialog
+      .getByRole("button", { name: rejection.standards.too_senior })
+      .click();
+    await expect(
+      other.getByText(decision.rejected, { exact: true }),
+    ).toBeVisible();
+
+    await noHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-candidate-cards-dark-320-axe",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(page, testInfo, "sourcing-candidate-cards-dark-320");
+  });
+});

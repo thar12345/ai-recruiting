@@ -135,7 +135,13 @@ export async function verifyStagingRestoreBundle(
     await readFile(path.join(root, "manifest.json"), "utf8"),
   ) as StagingMaintenanceManifest;
   assert.equal(manifest.formatVersion, 1);
-  assert.equal(manifest.environment, "staging");
+  assert.ok(
+    manifest.environment === "staging" ||
+      (manifest.environment === "production" &&
+        manifest.projectRef === "rnhlaavrhzcjalzhsomi" &&
+        manifest.database.currentRevision === "20261007000000" &&
+        manifest.database.minimumRuntimeRevision === "20261007000000"),
+  );
   assert.equal(manifest.projectRef, expectedProjectRef);
   assert.match(manifest.gitSha, /^[0-9a-f]{40}$/);
   stagingMaintenanceSourceFromLedger(
