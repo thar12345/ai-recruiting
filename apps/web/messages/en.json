@@ -1154,6 +1154,10 @@
             "score80Plus": "80 and above",
             "score50To80": "50 to below 80",
             "scoreBelow50": "Below 50",
+            "decision": "Decision",
+            "decisionUndecided": "Undecided",
+            "decisionApproved": "Approved",
+            "decisionRejected": "Rejected",
             "clear": "Clear filters",
             "noMatchesTitle": "No matching candidates",
             "noMatchesDescription": "Try changing or clearing the filters."
@@ -1196,7 +1200,8 @@
             "reason": "Reason",
             "trajectory": "Growth trajectory",
             "tenure": "Tenure",
-            "status": "Status"
+            "status": "Status",
+            "decision": "Decision"
           },
           "why": {
             "chip": "{label} · {status}",
@@ -1288,10 +1293,8 @@
             "next": "Next"
           },
           "review": {
-            "action": "Review · {count, number} remaining",
-            "reviewSkipped": "Review skipped · {count, number}",
-            "description": "Open the saved profiles from completed Run {run, number}.",
-            "counts": "{pending, number} pending · {skipped, number} skipped"
+            "counts": "{undecided, number} undecided · {approved, number} approved · {rejected, number} rejected",
+            "outreach": "Go to Outreach · {count, number} Ready from this run"
           },
           "decision": {
             "approve": "Approve",
@@ -1302,6 +1305,18 @@
             "unknownMember": "a Member",
             "reasonWithNote": "{reason} — {note}",
             "retry": "Retry same request",
+            "unavailableTitle": "Review controls aren't available right now",
+            "unavailableDescription": "Reload the page in a moment. The candidates are still listed below.",
+            "banner": {
+              "roleInactiveTitle": "Role not active",
+              "roleInactive": "This Role is not active. Activate it from the Role activation card above before approving or rejecting candidates.",
+              "roleBrainNotApprovedTitle": "Role Brain not approved",
+              "roleBrainNotApproved": "Approve the current Role Brain before reviewing candidates.",
+              "roleBrainLink": "Open the Role overview",
+              "supersededTitle": "This run has newer results",
+              "superseded": "A newer search already carried these candidates forward with their decisions kept.",
+              "supersededLink": "Go to the newest run"
+            },
             "errors": {
               "title": "Could not record the decision",
               "invalid": "The submitted decision was invalid. Reload and try again.",
@@ -1321,7 +1336,7 @@
             "unknown": "Also a candidacy on this Role",
             "decision": {
               "pending": "Pending",
-              "skipped": "Skipped",
+              "skipped": "Pending",
               "approved": "Approved",
               "rejected": "Rejected"
             }

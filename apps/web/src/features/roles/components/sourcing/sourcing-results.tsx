@@ -13,10 +13,12 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
-import type { SourcingResultsPageQuery } from "@/features/roles/sourcing-results-view-model";
+import type {
+  SourcingResultsPageQuery,
+  SourcingResultsReviewRunView,
+} from "@/features/roles/sourcing-results-view-model";
 import { sourcingResultsHref } from "@/features/roles/sourcing-results-view-model";
 import { sourcingResultsQuerySignature } from "@/features/roles/sourcing-results-view-model";
-import { candidateReviewHref } from "@/features/roles/scoped-review-query";
 import { requestSourcingRunRescoreAction } from "@/features/roles/sourcing-actions";
 import {
   idleSourcingRescoreActionState,
@@ -24,9 +26,81 @@ import {
 } from "@/features/roles/sourcing-action-state";
 
 import { ResultsBandTabs } from "./results-band-tabs";
+import type { Translate } from "./results-evidence";
 import { ResultsFilters } from "./results-filters";
 import { ResultsPagination } from "./results-pagination";
 import { ResultsEmptyCard, ResultsTable } from "./results-table";
+
+/**
+ * PRO-329 (D10). Why no row of this run can be decided, once for the page
+ * rather than as a caption on every row. Null when decisions are open.
+ */
+function ReviewBanner({
+  roleId,
+  run,
+  t,
+  threadId,
+}: Readonly<{
+  roleId: string;
+  run: SourcingResultsReviewRunView;
+  t: Translate;
+  threadId: string | null;
+}>) {
+  const linkClassName = "underline underline-offset-2";
+  if (!run.roleActive) {
+    return (
+      <Alert variant="warning">
+        <CircleAlertIcon aria-hidden="true" />
+        <AlertTitle>
+          {t("results.decision.banner.roleInactiveTitle")}
+        </AlertTitle>
+        <AlertDescription>
+          {t("results.decision.banner.roleInactive")}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (!run.roleBrainApproved) {
+    return (
+      <Alert variant="warning">
+        <CircleAlertIcon aria-hidden="true" />
+        <AlertTitle>
+          {t("results.decision.banner.roleBrainNotApprovedTitle")}
+        </AlertTitle>
+        <AlertDescription>
+          {t("results.decision.banner.roleBrainNotApproved")}
+          <span className="block">
+            <Link className={linkClassName} href={`/roles/${roleId}` as Route}>
+              {t("results.decision.banner.roleBrainLink")}
+            </Link>
+          </span>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (run.runSuperseded) {
+    const newestRunHref = (
+      threadId === null
+        ? `/roles/${roleId}/sourcing`
+        : `/roles/${roleId}/sourcing?thread=${threadId}`
+    ) as Route;
+    return (
+      <Alert variant="warning">
+        <CircleAlertIcon aria-hidden="true" />
+        <AlertTitle>{t("results.decision.banner.supersededTitle")}</AlertTitle>
+        <AlertDescription>
+          {t("results.decision.banner.superseded")}
+          <span className="block">
+            <Link className={linkClassName} href={newestRunHref}>
+              {t("results.decision.banner.supersededLink")}
+            </Link>
+          </span>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  return null;
+}
 
 /**
  * The selected run's summary and one stable, server-filtered result page,
@@ -88,6 +162,10 @@ export function SourcingResults({
         : query,
     [loadedView, query],
   );
+  const reviewRun =
+    data.status === "ready" && data.review.status === "ready"
+      ? data.review.run
+      : null;
   const band: "match" | "near_miss" =
     effectiveQuery.band === "near_miss" ? "near_miss" : "match";
   const navigate = (next: SourcingResultsPageQuery) => {
@@ -209,11 +287,31 @@ export function SourcingResults({
               navigate={navigate}
               t={t}
             />
+            {data.view.run.status !== "completed" ? null : data.review
+                .status === "unavailable" ? (
+              <Alert variant="warning">
+                <CircleAlertIcon aria-hidden="true" />
+                <AlertTitle>
+                  {t("results.decision.unavailableTitle")}
+                </AlertTitle>
+                <AlertDescription>
+                  {t("results.decision.unavailableDescription")}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <ReviewBanner
+                roleId={roleId}
+                run={data.review.run}
+                t={t}
+                threadId={data.threadId}
+              />
+            )}
             <ResultsTable
               query={effectiveQuery}
               requirementLabels={
                 data.status === "ready" ? data.requirementLabels : {}
               }
+              review={reviewRun}
               roleId={roleId}
               t={t}
               threadId={data.status === "ready" ? data.threadId : null}
@@ -280,57 +378,20 @@ export function SourcingResults({
               ) : null}
             </div>
           ) : null}
-          {data.review?.outcome === "loaded" &&
-          data.view.run.status === "completed" &&
-          data.review.queue.selectedResultId !== null ? (
+          {reviewRun !== null && data.view.run.status === "completed" ? (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <p className="text-sm text-muted-foreground">
-                {t("results.review.description", {
-                  run: data.review.queue.runNumber,
-                })}
-                <span className="block">
-                  {t("results.review.counts", {
-                    pending: data.review.queue.pendingCount,
-                    skipped: data.review.queue.skippedCount,
-                  })}
-                </span>
-              </p>
-              <Link
-                className={buttonVariants()}
-                href={candidateReviewHref(roleId, {
-                  runId: data.review.queue.runId,
-                  pass: "pending",
-                  afterResultId: null,
-                  candidateId: data.review.queue.selectedResultId,
-                })}
-              >
-                {t("results.review.action", {
-                  count: data.review.queue.pendingCount,
-                })}
-              </Link>
-            </div>
-          ) : data.view.run.status === "completed" &&
-            data.review?.outcome === "no_pending_candidates" &&
-            data.review.queue.skippedCount > 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground" role="status">
                 {t("results.review.counts", {
-                  pending: data.review.queue.pendingCount,
-                  skipped: data.review.queue.skippedCount,
+                  undecided: reviewRun.undecidedCount,
+                  approved: reviewRun.approvedCount,
+                  rejected: reviewRun.rejectedCount,
                 })}
               </p>
               <Link
-                className={buttonVariants()}
-                href={candidateReviewHref(roleId, {
-                  runId: data.review.queue.runId,
-                  pass: "skipped",
-                  afterResultId: null,
-                  candidateId: null,
-                })}
+                className={buttonVariants({ variant: "outline" })}
+                href={`/roles/${roleId}/outreach` as Route}
               >
-                {t("results.review.reviewSkipped", {
-                  count: data.review.queue.skippedCount,
-                })}
+                {t("results.review.outreach", { count: reviewRun.readyCount })}
               </Link>
             </div>
           ) : null}

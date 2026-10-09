@@ -24,7 +24,8 @@ export function hasActiveResultsFilters(
   return (
     query.company !== null ||
     (!hideTier && query.tier !== "all") ||
-    query.score !== "all"
+    query.score !== "all" ||
+    query.review !== "all"
   );
 }
 
@@ -81,6 +82,12 @@ export function ResultsFilters({
     { value: "80_plus", label: t("results.filters.score80Plus") },
     { value: "50_to_80", label: t("results.filters.score50To80") },
     { value: "below_50", label: t("results.filters.scoreBelow50") },
+  ];
+  const reviewItems = [
+    { value: "all", label: t("results.filters.all") },
+    { value: "undecided", label: t("results.filters.decisionUndecided") },
+    { value: "approved", label: t("results.filters.decisionApproved") },
+    { value: "rejected", label: t("results.filters.decisionRejected") },
   ];
   const pageSizeItems = ([25, 50, 100] as const).map((size) => ({
     value: String(size),
@@ -187,6 +194,37 @@ export function ResultsFilters({
           </SelectContent>
         </Select>
       </div>
+      <div className="min-w-36 space-y-1">
+        <label
+          className="type-label font-medium"
+          htmlFor="sourcing-results-review"
+        >
+          {t("results.filters.decision")}
+        </label>
+        <Select
+          disabled={busy}
+          items={reviewItems}
+          value={query.review}
+          onValueChange={(value) =>
+            change({ review: value as SourcingResultsPageQuery["review"] })
+          }
+        >
+          <SelectTrigger
+            className="w-full"
+            id="sourcing-results-review"
+            size="sm"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="start">
+            {reviewItems.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       <div className="min-w-32 space-y-1">
         <label
           className="type-label font-medium"
@@ -223,7 +261,9 @@ export function ResultsFilters({
       {hasFilters ? (
         <Button
           disabled={busy}
-          onClick={() => change({ company: null, tier: "all", score: "all" })}
+          onClick={() =>
+            change({ company: null, tier: "all", score: "all", review: "all" })
+          }
           size="sm"
           type="button"
           variant="outline"

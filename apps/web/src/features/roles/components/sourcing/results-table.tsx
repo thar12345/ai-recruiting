@@ -18,10 +18,13 @@ import {
 } from "@/components/ui/table";
 
 import type {
+  SourcingResultsDecisionView,
   SourcingResultsPageQuery,
+  SourcingResultsReviewRunView,
   SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
+import { CandidateDecisionControls } from "./candidate-decision-controls";
 import { currentRoleText } from "./sourcing-current-role-text";
 import {
   AlsoInStatus,
@@ -68,6 +71,8 @@ export function ResultsTable({
   threadId,
   view,
   requirementLabels,
+  review,
+  onDecided,
 }: Readonly<{
   query: SourcingResultsPageQuery;
   roleId: string;
@@ -75,6 +80,13 @@ export function ResultsTable({
   threadId: string | null;
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
   requirementLabels: Readonly<Record<string, string>>;
+  /** PRO-329: the run's review state, null when it could not be read -- the
+   * Decision column then keeps its header and offers no control. */
+  review: SourcingResultsReviewRunView | null;
+  /** Called once with the stored decision after a confirmed save. The page
+   * itself needs no refresh: the action revalidates the Role's layout and its
+   * response carries the fresh tree. */
+  onDecided?: ((decision: SourcingResultsDecisionView) => void) | undefined;
 }>) {
   // Judgement-only reasons are absent in signal-only runs; deterministic Tier
   // is still real saved evaluation evidence and remains visible.
@@ -166,10 +178,32 @@ export function ResultsTable({
           <TableHead role="columnheader" scope="col">
             {t("results.columns.status")}
           </TableHead>
+          <TableHead
+            className="min-w-44 whitespace-normal"
+            role="columnheader"
+            scope="col"
+          >
+            {t("results.columns.decision")}
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody className="block @2xl/results:table-row-group" role="rowgroup">
         {view.rows.map((row) => {
+          // A row with a stored decision always shows it; otherwise the
+          // controls appear only where the commands would accept them.
+          const decisionContent =
+            review !== null &&
+            row.review !== null &&
+            (row.review.decision !== null || row.review.reviewable) ? (
+              <CandidateDecisionControls
+                onDecided={onDecided}
+                reasons={review.rejectionReasons}
+                roleId={roleId}
+                row={row.review}
+                runId={view.run.id}
+                threadId={threadId}
+              />
+            ) : null;
           return (
             <TableRow
               className="block py-3 @2xl/results:table-row @2xl/results:py-0"
@@ -287,6 +321,19 @@ export function ResultsTable({
                     t={t}
                     threadId={threadId}
                   />
+                )}
+              </TableCell>
+              <TableCell
+                className="block whitespace-normal @2xl/results:table-cell"
+                role="cell"
+              >
+                {decisionContent === null ? null : (
+                  <>
+                    <span className="sr-only @2xl/results:hidden">
+                      {t("results.columns.decision")}
+                    </span>
+                    {decisionContent}
+                  </>
                 )}
               </TableCell>
             </TableRow>
