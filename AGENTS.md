@@ -178,11 +178,19 @@ environment's settings in claude.ai. Do not start `dockerd` by hand or touch
 container marker files there; if the hook reported no Docker, use GitHub CI for
 database and browser validation.
 
-For a Codex cloud checkout, use the scripts in `scripts/codex/`. The managed
-environment uses `bash scripts/codex/managed.sh` for setup and maintenance. It
-installs tools without attempting a database reset; the managed runtime tested
-September 6, 2026 cannot run this repository's Docker stack. Use the following
-full-stack scripts only on a Docker-capable runtime.
+For a Codex cloud checkout, use the scripts in `scripts/codex/`. The Codex
+cloud VM environment runs `scripts/codex/install.sh` as its install script,
+which writes `/workspace/.provena-tools/env.sh`; change that script rather than
+the environment settings. In that environment, run
+`source /workspace/.provena-tools/env.sh` in each new shell before `pnpm`,
+`node` or Playwright commands. Its October 9, 2026 onboarding
+passed tooling, builds and browser harness tests, but Docker's `vfs` storage
+exhausted the disk during Supabase installation, so use GitHub CI for database
+validation there. The older container environment uses
+`bash scripts/codex/managed.sh` for setup and maintenance; it installs tools
+without attempting a database reset and, as tested September 6, 2026, cannot
+run this repository's Docker stack. Use the following full-stack scripts only on
+a Docker-capable runtime.
 `bash scripts/codex/setup.sh` installs tooling and resets the disposable local
 database; `bash scripts/codex/maintenance.sh` resumes services and checks health
 without resetting data. Container support requires a proven local daemon in the
