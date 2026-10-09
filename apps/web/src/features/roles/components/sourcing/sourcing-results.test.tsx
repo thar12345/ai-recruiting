@@ -330,6 +330,7 @@ describe("SourcingResults", () => {
       {
         status: "ready",
         view: filtered.view,
+        asOfUtc: "2026-01-15",
         review: reviewReady({
           undecidedCount: 60,
           approvedCount: 0,
@@ -529,6 +530,7 @@ describe("SourcingResults", () => {
           review: { status: "unavailable" },
           requirementLabels: {},
           threadId,
+          asOfUtc: "2026-01-15",
         }}
         roleId={roleId}
         query={query}
