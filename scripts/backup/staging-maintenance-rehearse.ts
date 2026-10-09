@@ -68,7 +68,11 @@ export async function rehearseStagingMaintenanceArtifact(
     await readFile(path.join(directory, "retention.json"), "utf8"),
   ) as Record<string, unknown>;
   assert.equal(retention.formatVersion, 1);
-  assert.equal(retention.environment, "staging");
+  assert.ok(
+    retention.environment === "staging" ||
+      (retention.environment === "production" &&
+        expectedProjectRef === "rnhlaavrhzcjalzhsomi"),
+  );
   assert.equal(retention.projectRef, expectedProjectRef);
   assert.match(String(retention.gitSha), /^[0-9a-f]{40}$/);
   assert.equal(

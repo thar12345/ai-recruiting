@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   deployments: read
 
 concurrency:
@@ -49,12 +50,16 @@ jobs:
           test "$(git diff --name-only "${RELEASE_BRANCH_BEFORE}" "${GITHUB_SHA}" -- "${request_file}")" = "${request_file}"
           jq --exit-status '
             type == "object" and
-            (keys | sort) == ["bootstrapFoundation", "releaseSha"] and
+            ((keys | sort) == ["bootstrapFoundation", "releaseSha"] or
+              ((keys | sort) == ["bootstrapFoundation", "releaseSha", "sourcingContractBridge"] and
+                (.sourcingContractBridge | type == "boolean"))) and
             (.releaseSha | type == "string" and test("^[0-9a-f]{40}$")) and
             (.bootstrapFoundation | type == "boolean")
           ' "${request_file}" > /dev/null
           release_sha="$(jq --exit-status --raw-output '.releaseSha' "${request_file}")"
           bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation | tostring' "${request_file}")"
+          sourcing_contract_bridge="$(jq --raw-output '.sourcingContractBridge // false | tostring' "${request_file}")"
+          if [[ "${sourcing_contract_bridge}" == "true" ]]; then test "${bootstrap_foundation}" = "false"; fi
           RELEASE_SHA="${release_sha}"
           [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
 
@@ -115,6 +120,7 @@ jobs:
           test "${staged_release}" = "true"
           echo "release_sha=${RELEASE_SHA}" >> "${GITHUB_OUTPUT}"
           echo "bootstrap_foundation=${bootstrap_foundation}" >> "${GITHUB_OUTPUT}"
+          echo "sourcing_contract_bridge=${sourcing_contract_bridge}" >> "${GITHUB_OUTPUT}"
 
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -385,6 +391,54 @@ jobs:
           echo "web_runtime_minimum=$(jq --raw-output '.webRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
           echo "worker_runtime_minimum=$(jq --raw-output '.workerRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
 
+      - name: Verify exact Sourcing maintenance boundary
+        if: ${{ steps.authorize.outputs.sourcing_contract_bridge == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_ENV: production
+          APP_VERSION: ${{ github.sha }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
+          VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+          BACKUP_RUN_ID: ${{ vars.SOURCING_MAINTENANCE_BACKUP_RUN_ID }}
+          RESTORE_EVIDENCE: ${{ vars.SOURCING_MAINTENANCE_RESTORE_EVIDENCE }}
+        run: |
+          [[ "${BACKUP_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
+          [[ "${RESTORE_EVIDENCE}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$ ]]
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}" | jq --exit-status --arg sha "${GITHUB_SHA}" '
+            .head_sha == $sha and .head_branch == "production-release" and
+            .name == "Snapshot production sourcing maintenance" and
+            .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success" and
+            (now - (.created_at | fromdateiso8601)) < 86400
+          ' > /dev/null
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${BACKUP_RUN_ID}/artifacts" | jq --exit-status --arg prefix "production-maintenance-${BACKUP_RUN_ID}-" '
+            [.artifacts[] | select(.name | startswith($prefix))] | length == 1 and all(.[]; .expired == false)
+          ' > /dev/null
+          node --import tsx -e '
+            const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
+            const {verifySourcingProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+            void verifySourcingProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("sourcing_production_maintenance_preflight_failed");});
+          '
+          pnpm db:hosted:provision -- production --verify-sourcing-contract-bridge
+
       - name: Build production web candidate
         env:
           APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
@@ -533,6 +587,7 @@ jobs:
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
           BOOTSTRAP_FOUNDATION: ${{ steps.authorize.outputs.bootstrap_foundation }}
+          SOURCING_CONTRACT_BRIDGE: ${{ steps.authorize.outputs.sourcing_contract_bridge }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
           PREVIOUS_DEPLOYMENT_URL: ${{ steps.previous.outputs.url }}
@@ -619,7 +674,7 @@ jobs:
             exit 0
           fi
 
-          test "${BOOTSTRAP_FOUNDATION}" = "true"
+          [[ "${BOOTSTRAP_FOUNDATION}" == "true" || "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]
           test -n "${BOOTSTRAP_DEPLOYMENT_ID}"
           test "${PREVIOUS_DEPLOYMENT_ID}" = "${BOOTSTRAP_DEPLOYMENT_ID}"
           health_file="${RUNNER_TEMP}/production-web-bootstrap-health.json"
@@ -644,6 +699,7 @@ jobs:
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
           BOOTSTRAP_FOUNDATION: ${{ steps.authorize.outputs.bootstrap_foundation }}
+          SOURCING_CONTRACT_BRIDGE: ${{ steps.authorize.outputs.sourcing_contract_bridge }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
@@ -814,7 +870,7 @@ jobs:
             exit 0
           fi
 
-          test "${BOOTSTRAP_FOUNDATION}" = "true"
+          [[ "${BOOTSTRAP_FOUNDATION}" == "true" || "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]
           test -n "${BOOTSTRAP_DEPLOYMENT_ID}"
           test "${PREVIOUS_DEPLOYMENT_ID}" = "${BOOTSTRAP_DEPLOYMENT_ID}"
           test "${http_status}" = "503"
@@ -861,6 +917,22 @@ jobs:
 
       - name: Provision hosted database
         env:
+          SOURCING_CONTRACT_BRIDGE: ${{ steps.authorize.outputs.sourcing_contract_bridge }}
+          APP_ENV: production
+          APP_VERSION: ${{ github.sha }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
+          VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -881,7 +953,16 @@ jobs:
           jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
             .id == $previous_id and .readyState == "READY"
           ' "${deployment_file}" > /dev/null
-          pnpm db:hosted:provision -- production
+          if [[ "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]; then
+            node --import tsx -e '
+              const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
+              const {verifySourcingProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+              void verifySourcingProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("sourcing_production_maintenance_preflight_failed");});
+            '
+            pnpm db:hosted:provision -- production --apply-sourcing-contract-bridge
+          else
+            pnpm db:hosted:provision -- production
+          fi
 
       - name: Recheck serving web deployment after migration
         env:

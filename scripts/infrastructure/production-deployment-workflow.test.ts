@@ -602,7 +602,7 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.equal(
     workflow.match(/pnpm db:hosted:provision -- production/gu)?.length,
-    1,
+    3,
   );
 });
 
@@ -1269,7 +1269,9 @@ test("allows only the two recorded liveness bootstraps", () => {
   assert.match(workflow, /VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID/u);
   assert.match(workflow, /VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID/u);
   assert.equal(
-    workflow.match(/test "\$\{BOOTSTRAP_FOUNDATION\}" = "true"/gu)?.length,
+    workflow.match(
+      /\[\[ "\$\{BOOTSTRAP_FOUNDATION\}" == "true" \|\| "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]/gu,
+    )?.length,
     2,
   );
   assert.match(
@@ -1456,4 +1458,21 @@ test("rollback admits supported web readiness formats and refuses invalid eviden
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("production applies exactly one provisioning path after its read-only maintenance preflight", () => {
+  const preview = step(
+    "Verify exact Sourcing maintenance boundary",
+    "Build production web candidate",
+  );
+  assert.match(preview, /--verify-sourcing-contract-bridge/u);
+  assert.doesNotMatch(preview, /--apply-sourcing-contract-bridge/u);
+  const apply = step(
+    "Provision hosted database",
+    "Recheck serving web deployment after migration",
+  );
+  assert.match(
+    apply,
+    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifySourcingProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-sourcing-contract-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
+  );
 });
