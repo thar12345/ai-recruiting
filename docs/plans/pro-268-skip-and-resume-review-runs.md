@@ -1,18 +1,18 @@
 # PRO-268: Save skipped candidates and resume review runs
 
-| Field                    | Value                                                                                                                                               |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | Implemented; focused validation passed and broad gates have documented blockers                                                                     |
-| Owner                    | Shivam Suri                                                                                                                                         |
-| Tracking                 | [PRO-268 / AF-04](https://linear.app/provena-os/issue/PRO-268/save-skipped-candidates-and-resume-unfinished-review-runs)                            |
-| Parent                   | [Approval Flow implementation plan](https://linear.app/provena-os/document/approval-flow-implementation-plan-fe9ef1c1b4e9)                          |
-| Dependencies             | [PRO-266 / PR #552](https://github.com/provena-eng/provena-os/pull/552) and [PRO-267 / PR #554](https://github.com/provena-eng/provena-os/pull/554) |
-| Working branch           | `codex/pro-268-skip-and-resume-review-runs` — already selected in this checkout                                                                     |
-| Proposed PR base         | `feat/pro-267-reject-reviewed-candidate` while #554 remains open                                                                                    |
-| Verified repository base | `551b19d972e78b4b4fa2cce6fe58cec4b52e1a72`                                                                                                          |
-| Last verified            | 2026-09-21, America/Toronto                                                                                                                         |
-| Delivery                 | One complete vertical PR: database, application, web, tests and current-boundary documentation                                                      |
-| Reverification           | Before implementation and after predecessor, review, sourcing or publication changes                                                                |
+| Field                    | Value                                                                                                                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Superseded` by [Candidate review revamp](candidate-review-revamp.md) (PRO-332, 2026-10-08): the review screen, Skip and the review passes were removed; Approve and Reject live on the Sourcing results table and card view |
+| Owner                    | Shivam Suri                                                                                                                                                                                                                  |
+| Tracking                 | [PRO-268 / AF-04](https://linear.app/provena-os/issue/PRO-268/save-skipped-candidates-and-resume-unfinished-review-runs)                                                                                                     |
+| Parent                   | [Approval Flow implementation plan](https://linear.app/provena-os/document/approval-flow-implementation-plan-fe9ef1c1b4e9)                                                                                                   |
+| Dependencies             | [PRO-266 / PR #552](https://github.com/provena-eng/provena-os/pull/552) and [PRO-267 / PR #554](https://github.com/provena-eng/provena-os/pull/554)                                                                          |
+| Working branch           | `codex/pro-268-skip-and-resume-review-runs` — already selected in this checkout                                                                                                                                              |
+| Proposed PR base         | `feat/pro-267-reject-reviewed-candidate` while #554 remains open                                                                                                                                                             |
+| Verified repository base | `551b19d972e78b4b4fa2cce6fe58cec4b52e1a72`                                                                                                                                                                                   |
+| Last verified            | 2026-09-21, America/Toronto                                                                                                                                                                                                  |
+| Delivery                 | One complete vertical PR: database, application, web, tests and current-boundary documentation                                                                                                                               |
+| Reverification           | Before implementation and after predecessor, review, sourcing or publication changes                                                                                                                                         |
 
 ## Outcome
 

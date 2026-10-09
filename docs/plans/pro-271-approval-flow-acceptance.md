@@ -1,17 +1,17 @@
 # PRO-271: Verify the Approval Flow journey
 
-| Field                    | Value                                                                                                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | `Implemented with an environment blocker` — static and disposable-local concurrency checks pass; guarded browser/visual acceptance is blocked on occupied port 8288 |
-| Owner                    | Shivam Suri                                                                                                                                                         |
-| Tracking                 | [PRO-271 / AF-07](https://linear.app/provena-os/issue/PRO-271/verify-the-approval-flow-journey-and-update-product-contracts)                                        |
-| Parent                   | [Approval Flow implementation plan](https://linear.app/provena-os/document/approval-flow-implementation-plan-fe9ef1c1b4e9)                                          |
-| Outcome                  | Completed sourcing run → saved-profile review → Ready → explicit subset publication, with traceable evidence                                                        |
-| Working branch           | `codex/pro-271-verify-the-approval-flow-journey-and-update-product-contracts`                                                                                       |
-| Integration base         | [PR #561 / PRO-270](https://github.com/provena-eng/provena-os/pull/561), `codex/pro-270-connect-completed-reviews-to-explicit-publish-to-outreach`                  |
-| Verified repository base | `8d087cac1410f113cd8a8679bd51c2cdcc53d069`                                                                                                                          |
-| Last verified            | `2026-09-22`                                                                                                                                                        |
-| Review cadence           | Recheck after any predecessor update and before recording final acceptance                                                                                          |
+| Field                    | Value                                                                                                                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Superseded` by [Candidate review revamp](candidate-review-revamp.md) (PRO-332, 2026-10-08): the review screen, Skip and the review passes were removed; Approve and Reject live on the Sourcing results table and card view |
+| Owner                    | Shivam Suri                                                                                                                                                                                                                  |
+| Tracking                 | [PRO-271 / AF-07](https://linear.app/provena-os/issue/PRO-271/verify-the-approval-flow-journey-and-update-product-contracts)                                                                                                 |
+| Parent                   | [Approval Flow implementation plan](https://linear.app/provena-os/document/approval-flow-implementation-plan-fe9ef1c1b4e9)                                                                                                   |
+| Outcome                  | Completed sourcing run → saved-profile review → Ready → explicit subset publication, with traceable evidence                                                                                                                 |
+| Working branch           | `codex/pro-271-verify-the-approval-flow-journey-and-update-product-contracts`                                                                                                                                                |
+| Integration base         | [PR #561 / PRO-270](https://github.com/provena-eng/provena-os/pull/561), `codex/pro-270-connect-completed-reviews-to-explicit-publish-to-outreach`                                                                           |
+| Verified repository base | `8d087cac1410f113cd8a8679bd51c2cdcc53d069`                                                                                                                                                                                   |
+| Last verified            | `2026-09-22`                                                                                                                                                                                                                 |
+| Review cadence           | Recheck after any predecessor update and before recording final acceptance                                                                                                                                                   |
 
 ## Outcome and delivery boundary
 
