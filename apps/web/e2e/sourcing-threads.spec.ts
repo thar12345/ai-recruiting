@@ -102,7 +102,14 @@ async function requestRun(page: Page): Promise<void> {
 
 async function sendMessage(page: Page, message: string): Promise<void> {
   await page.getByLabel(sourcing.chat.inputLabel).fill(message);
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/sourcing"),
+  );
   await page.getByRole("button", { name: sourcing.chat.send }).click();
+  // The bubble is optimistic; a reload must wait for the stored turn.
+  expect((await saved).ok()).toBe(true);
   await expect(
     page.getByRole("log", { name: sourcing.chat.transcriptLabel }),
   ).toContainText(message);
