@@ -90,6 +90,7 @@ export function data(
     requirementLabels,
     review,
     threadId,
+    asOfUtc: "2026-01-15",
     view: {
       outcome: "loaded",
       rows: [row],

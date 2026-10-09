@@ -44,6 +44,10 @@ export type SourcingResultsData =
        * person already found by this chat's own earlier run as "Run N", and
        * by any other chat as that chat's title. Null when the Role has none. */
       threadId: string | null;
+      /** PRO-331 (P-1). Today's UTC calendar day, `YYYY-MM-DD`, read once on the
+       * server so the card view's open-ended stint durations are measured
+       * against one injected date rather than a clock in the browser. */
+      asOfUtc: string;
     }>
   | Readonly<{ status: "unavailable" }>;
 
@@ -66,13 +70,15 @@ function checklistRequirementLabels(
 }
 
 /** The page's review facets, never throwing: a failure only withholds the
- * controls. Profiles are not requested; the card view asks for them itself. */
+ * controls. Profiles are requested only for the card view, which reads them
+ * from the same page-scoped facet. */
 async function loadReviewFacets(
   database: Database,
   actor: Readonly<{ authUserId: string; id: string }>,
   roleId: string,
   runId: string,
   resultIds: readonly string[],
+  includeProfiles: boolean,
 ): Promise<
   Readonly<{
     review: SourcingResultsReviewData;
@@ -86,7 +92,7 @@ async function loadReviewFacets(
       roleId,
       runId,
       resultIds,
-      includeProfiles: false,
+      includeProfiles,
     });
     if (outcome.outcome === "loaded") {
       return Object.freeze({
@@ -124,6 +130,7 @@ export async function loadSourcingResultsData(
     }>,
 ): Promise<SourcingResultsData> {
   if (page.runInvalid) return Object.freeze({ status: "unavailable" });
+  const asOfUtc = new Date().toISOString().slice(0, 10);
   const actor = await requireActiveMember();
   let database: Database | undefined;
 
@@ -155,6 +162,7 @@ export async function loadSourcingResultsData(
         requirementLabels: {},
         status: "ready",
         threadId: null,
+        asOfUtc,
         view: Object.freeze({ outcome: "no_completed_run" as const }),
       });
     }
@@ -194,6 +202,7 @@ export async function loadSourcingResultsData(
           requirementLabels: {},
           status: "ready",
           threadId: strategyId,
+          asOfUtc,
           view: Object.freeze({ outcome: "no_completed_run" as const }),
         });
       }
@@ -221,6 +230,7 @@ export async function loadSourcingResultsData(
         roleId,
         result.run.id,
         result.rows.map((row) => row.resultId),
+        page.view === "cards",
       ),
       result.run.kind === "checklist" && workspace.ok
         ? Promise.resolve(
@@ -237,6 +247,7 @@ export async function loadSourcingResultsData(
       requirementLabels,
       status: "ready",
       threadId: strategyId,
+      asOfUtc,
       view: toSourcingResultsView(result, facets),
     });
   } catch {

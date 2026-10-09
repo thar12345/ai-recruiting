@@ -3046,7 +3046,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     ...Array(3).fill(
-      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge]",
+      "Usage: pnpm db:hosted:provision -- <staging|production> [--verify-empty-staging-upgrade|--apply-empty-staging-upgrade|--verify-staging-contract-bridge|--apply-staging-contract-bridge|--verify-scoped-sending-contract-bridge|--apply-scoped-sending-contract-bridge|--verify-slack-contract-bridge|--apply-slack-contract-bridge|--verify-sourcing-contract-bridge|--apply-sourcing-contract-bridge]",
     ),
   ]);
 });
@@ -3368,4 +3368,159 @@ test("fails after one refreshed hosted credential rejection", async () => {
   await assert.rejects(() => connectHostedRuntime(connection(), connection));
   assert.equal(attempts, 2);
   assert.equal(closed, 2);
+});
+
+test("retired production Sourcing bridge stays closed once the head moves past its pinned target", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let revision = "20261007000000";
+  let floor = revision;
+  let ledger = true;
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: ledger,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              { current_revision: revision, minimum_runtime_revision: floor },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const verify = (target = production) =>
+    verifyHostedReleaseCompatibility(
+      target,
+      inventory,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+  try {
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(production, inventory),
+    );
+    // The bridge was pinned to the October 8 release it was reviewed for. Once
+    // the checked head moves past that release, every boundary it once
+    // admitted, including the target itself, is refused.
+    for (const target of [
+      "20261007000000",
+      "20261008000000",
+      "20261008010000",
+      MAX_SCHEMA_REVISION,
+    ]) {
+      revision = floor = target;
+      await assert.rejects(verify());
+    }
+    for (const [head, minimum] of [
+      ["20261004050000", "20261004050000"],
+      ["20261008000000", "20261007000000"],
+      ["20261008010000", "20261008000000"],
+    ]) {
+      revision = head!;
+      floor = minimum!;
+      await assert.rejects(verify());
+    }
+    revision = floor = "20261007000000";
+    await assert.rejects(verify({ ...production, projectRef: projectRef }));
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        config,
+        inventory,
+        false,
+        false,
+        false,
+        false,
+        true,
+      ),
+    );
+    await assert.rejects(
+      verifyHostedReleaseCompatibility(
+        production,
+        inventory,
+        false,
+        false,
+        false,
+        true,
+        true,
+      ),
+    );
+    ledger = false;
+    await assert.rejects(verify());
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
+test("production Sourcing preview reads project and compatibility without changing SSL or schema", async () => {
+  const production = {
+    ...config,
+    environment: "production" as const,
+    projectRef: "rnhlaavrhzcjalzhsomi",
+  };
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => production,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      assert.fail("preview must not provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (args: readonly string[]) => {
+      calls.push(args.join(" "));
+      assert.equal(args[0], "projects");
+      return {
+        status: 0,
+        stdout: projectOutput({ id: production.projectRef }),
+      };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      _config: HostedDatabaseProvisioningConfig,
+      _inventory: readonly MigrationFile[],
+      ...flags: (boolean | undefined)[]
+    ) => {
+      assert.deepEqual(flags, [false, false, false, false, true]);
+    },
+    waitForSsl: async () => {
+      assert.fail("preview must not change SSL");
+    },
+  };
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["production", "--verify-sourcing-contract-bridge"],
+      dependencies,
+    ),
+    0,
+  );
+  for (const mode of [
+    "--verify-sourcing-contract-bridge",
+    "--apply-sourcing-contract-bridge",
+  ])
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(["staging", mode], dependencies),
+      2,
+    );
+  assert.deepEqual(calls, ["projects list --output json"]);
 });
