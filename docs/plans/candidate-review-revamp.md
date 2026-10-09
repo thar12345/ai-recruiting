@@ -450,10 +450,11 @@ recommended option recorded in **Product decisions** above:
 
 ## Progress log
 
-| Date         | SHA          | Change or evidence                                                                          | Next step                                  |
-| ------------ | ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `2026-10-08` | `fbb4ea16b9` | Plan drafted from the verified base; no code change                                         | Owner answers D1–D8; create Linear tickets |
-| `2026-10-08` | `fbb4ea16b9` | Owner answered D1–D8 (all recommended options); Linear project P-PRO-18 and tickets created | Start P1 in its own worktree               |
+| Date         | SHA          | Change or evidence                                                                                                                                                                                                                                  | Next step                                    |
+| ------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `2026-10-08` | `fbb4ea16b9` | Plan drafted from the verified base; no code change                                                                                                                                                                                                 | Owner answers D1–D8; create Linear tickets   |
+| `2026-10-08` | `fbb4ea16b9` | Owner answered D1–D8 (all recommended options); Linear project P-PRO-18 and tickets created                                                                                                                                                         | Start P1 in its own worktree                 |
+| `2026-10-08` | PRO-329 head | P1 implemented locally on `feat/pro-329-candidate-review-foundation` (migration `20261009000000`, facets read, inline Approve/Reject, five specs); see `candidate-review-revamp/pro-329-foundation.md` section 11 for the corrections P2 to P4 need | Push, open the PR; P2, P3, P4 branch from it |
 
 ## Completion and archive
 

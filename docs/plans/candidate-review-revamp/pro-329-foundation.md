@@ -1498,17 +1498,59 @@ in this ticket's files is a contract.
 - `route-authorization-policy.test.ts` lists `features/roles/candidate-decision-actions.ts`; PRO-332 removes `features/roles/candidate-review-actions.ts` from it.
 - Browser lane: `decideSourcingResultAsAnotherMember` in `sourcing-fixture.ts`; the five rewritten specs assert the counts line, the Decision column and the dialog; `candidate-review.spec.ts` is untouched here and deleted by PRO-332.
 
+### Corrections after implementation
+
+Where the code differs from the text above, the code is the contract:
+
+- **No explicit `router.refresh()`.** The Approve and Reject actions call
+  `revalidatePath("/roles/{id}", "layout")`, and the action response carries the
+  refreshed tree, so the counts line, the Decision filter and the row all update
+  from it. An extra `router.refresh()` repeated that round trip and, when a later
+  request failed while that refresh was still streaming, left the Reject dialog on
+  "Saving rejection…" until reload (reproduced in the lost-response journey, and
+  gone without it). The shell therefore passes no `onDecided`, and PRO-331 must
+  not add one. `onDecided` is optional on `CandidateDecisionControls` and
+  `ResultsTable` and fires once with the stored decision.
+- **A decided row leaves an Undecided page with its confirmation.** The refreshed
+  tree arrives in the same commit as the local decision, so under Decision =
+  Undecided the badge is not observable first; the spec asserts the counts and the
+  absence of the row instead.
+- **`ResultsTable` renders the empty state or the table only.** The summary line,
+  band tabs, filters, banner or alert, and pagination moved into the shell inside
+  the `@container/results` wrapper, so a second presentation shares them. Its props
+  are `{ query, roleId, t, threadId, view, requirementLabels, review, onDecided? }`.
+- **Carried rows read the Candidacy's decision.** `load_sourcing_run_review_facets`
+  finds a row's terminal action on its own result, or, for a row whose disposition
+  is approved or rejected, on the same Candidacy (a continuation's carried row is
+  a different result decided on its parent). pgTAP 185 covers it.
+- **Decision = Undecided filters by stored disposition** (pending or skipped), so a
+  suppressed or moved-on row still shows under it; the counts line's "undecided"
+  keeps the queue read's narrower "actionable" meaning. pgTAP 185 asserts four
+  rows (ranks 3 to 6), not two.
+- **`results-evidence.tsx` looks messages up through tables of full keys**
+  (`eligibilityKeys`, `alsoInDecisionKeys`, `tierUnscoredKeys`, `reasonUnscoredKeys`,
+  `trajectoryLabelKeys`) rather than template literals, because the catalogue-usage
+  check attributes a message to the file that calls `useTranslations`.
+- Added beyond the file list: `apps/web/e2e/sourcing-review-locators.ts`
+  (`reviewCountsLine`, `candidateRow`), a `loadSourcingRunReviewFacets` mock in the
+  two `api/ready/route.test.ts` files, a dark-mode phone-width case in
+  `sourcing-run.spec.ts`, and a two-line change to `candidate-review.spec.ts`
+  (it now enters review through the unfinished-reviews list, because the results
+  footer link it clicked is gone).
+- `pnpm --filter @provena/web typecheck` runs `next typegen`, which regenerates the
+  typed message keys; a bare `tsc` reports new keys as missing until it has run.
+
 ## 12. Validation evidence
 
-| Scope      | Command or evidence                                                                               | Result  | SHA/date | Owner       |
-| ---------- | ------------------------------------------------------------------------------------------------- | ------- | -------- | ----------- |
-| Narrow     | `pnpm db:test`                                                                                    | Planned |          | Implementer |
-| Narrow     | `pnpm --filter @provena/database test`, `pnpm --filter @provena/application test`                 | Planned |          | Implementer |
-| Narrow     | `pnpm --filter @provena/web test`, `pnpm --filter @provena/web lint`                              | Planned |          | Implementer |
-| Repository | `pnpm check`                                                                                      | Planned |          | Implementer |
-| Repository | `pnpm check:database:core`                                                                        | Planned |          | Implementer |
-| Browser    | the five specs on `playwright.config.ts` after `pnpm local:setup`; 320px and dark-mode inspection | Planned |          | Implementer |
-| Remote CI  | CI + Database workflows on the PR head                                                            | Planned |          | Owner       |
+| Scope      | Command or evidence                                                                               | Result                                                                                                                                                                                                                                                                | SHA/date     | Owner       |
+| ---------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ----------- |
+| Narrow     | `pnpm db:test`                                                                                    | Passed before the carried-decision change: 147 files, 7,088 tests. Re-run inside `check:database:core` on the final head: passed.                                                                                                                                     | `2026-10-08` | Implementer |
+| Narrow     | `pnpm --filter @provena/database test`, `pnpm --filter @provena/application test`                 | Passed (database 2,460 tests; application 3,083; contracts 502).                                                                                                                                                                                                      | `2026-10-08` | Implementer |
+| Narrow     | `pnpm --filter @provena/web test`, `pnpm --filter @provena/web lint`                              | Passed inside `pnpm check`.                                                                                                                                                                                                                                           | `2026-10-08` | Implementer |
+| Repository | `pnpm check`                                                                                      | Passed at checkpoint A and on the final head. One unrelated `create-role-dialog.test.tsx` timeout under load on the first checkpoint-A run passed alone and on the rerun.                                                                                             | `2026-10-08` | Implementer |
+| Repository | `pnpm check:database:core`                                                                        | Every step passed except the last, `test:slack-decision-concurrency`, which refuses a local database by design and runs only in GitHub CI.                                                                                                                            | `2026-10-08` | Implementer |
+| Browser    | the five specs on `playwright.config.ts` after `pnpm local:setup`; 320px and dark-mode inspection | 24 passed, no retries (the five specs plus the second-Member and dark-mode cases). `candidate-review.spec.ts` and `roles-dashboard.spec.ts` passed. 320px and dark-mode screenshots of the table, a stored decision, the reason dialog and the Role banner were read. | `2026-10-08` | Implementer |
+| Remote CI  | CI + Database workflows on the PR head                                                            | Planned                                                                                                                                                                                                                                                               |              | Owner       |
 
 ## 13. Open decisions
 
@@ -1517,13 +1559,14 @@ planner's own choices are P-1…P-16 above.
 
 ## 14. Progress log
 
-| Date         | SHA         | Change or evidence                              | Next step                 |
-| ------------ | ----------- | ----------------------------------------------- | ------------------------- |
-| `2026-10-08` | `7904ff1aa` | Plan written against the verified base; no code | Implementer starts step 1 |
+| Date         | SHA         | Change or evidence                                                  | Next step                     |
+| ------------ | ----------- | ------------------------------------------------------------------- | ----------------------------- |
+| `2026-10-08` | `7904ff1aa` | Plan written against the verified base; no code                     | Implementer starts step 1     |
+| `2026-10-08` | final head  | Steps 1-10 implemented and gated locally; corrections in section 11 | Owner pushes and opens the PR |
 
 ## 15. Completion and archive
 
-- [ ] Steps 1–10 committed in order with the listed messages.
-- [ ] Checkpoints A and B green; evidence recorded in §12.
-- [ ] §11 re-read against the final diff and corrected if anything drifted.
+- [x] Steps 1–10 committed in order with the listed messages.
+- [x] Checkpoints A and B green; evidence recorded in §12.
+- [x] §11 re-read against the final diff and corrected if anything drifted.
 - [ ] Branch pushed and PR opened (by the owner's instruction only); PRO-331/332/333 branch from this branch's head.
