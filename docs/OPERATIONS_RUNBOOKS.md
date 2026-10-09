@@ -1215,6 +1215,8 @@ tab, revert the web code and ship a forward migration that replaces the reader w
 database. A web build from before the tabs, against a Role that has two open chats, answers
 `thread_required` and shows the unavailable card until it is redeployed.
 
+Migration `20261009000000` (PRO-329) adds the review facets read and the 12-argument results overload and moves the head and floors so a web build that would call the 11-argument reader with the new query cannot overlap it. It needs the same maintenance cutover. To roll back, revert the web code and ship a forward migration dropping `private.load_sourcing_run_review_facets` and the 12-argument overload and recreating the 11-argument body from `20261008010000`; no data was written by this migration.
+
 ### Live attribute check
 
 `apps/web/e2e/sourcing-attributes.live.spec.ts` drives the real chat and scan

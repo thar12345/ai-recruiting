@@ -1,10 +1,10 @@
 import "server-only";
 
 import {
-  loadCandidateReviewQueue,
   loadSourcingRunResultsPage,
+  loadSourcingRunReviewFacets,
 } from "@provena/application";
-import type { CandidateReviewQueueOutcome } from "@provena/application";
+import type { SourcingReviewFacetsRow } from "@provena/application";
 import {
   isSourcingChecklistSpec,
   type SourcingSearchSpec,
@@ -13,19 +13,28 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
 import {
+  toSourcingResultsReviewRunView,
   toSourcingResultsView,
   type SourcingResultsPageQuery,
+  type SourcingResultsReviewRunView,
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 import { readSourcingWorkspaceForThread } from "@/features/roles/sourcing-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
+/** PRO-329. The run's review state, read beside the results page. A failed or
+ * refused read is `unavailable`: the table still renders and offers no
+ * decision controls. */
+export type SourcingResultsReviewData =
+  | Readonly<{ status: "ready"; run: SourcingResultsReviewRunView }>
+  | Readonly<{ status: "unavailable" }>;
+
 export type SourcingResultsData =
   | Readonly<{
       status: "ready";
       view: SourcingResultsView;
-      review?: CandidateReviewQueueOutcome | null;
+      review: SourcingResultsReviewData;
       /** S1 (PRO-300): the current strategy version's requirement id ->
        * label map, for the Why column's chips. Best-effort: a failed or
        * stale-version read leaves this empty and the column falls back to
@@ -54,6 +63,47 @@ function checklistRequirementLabels(
       ]),
     ),
   );
+}
+
+/** The page's review facets, never throwing: a failure only withholds the
+ * controls. Profiles are not requested; the card view asks for them itself. */
+async function loadReviewFacets(
+  database: Database,
+  actor: Readonly<{ authUserId: string; id: string }>,
+  roleId: string,
+  runId: string,
+  resultIds: readonly string[],
+): Promise<
+  Readonly<{
+    review: SourcingResultsReviewData;
+    facets: ReadonlyMap<string, SourcingReviewFacetsRow> | null;
+  }>
+> {
+  try {
+    const outcome = await loadSourcingRunReviewFacets(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId,
+      runId,
+      resultIds,
+      includeProfiles: false,
+    });
+    if (outcome.outcome === "loaded") {
+      return Object.freeze({
+        review: Object.freeze({
+          status: "ready" as const,
+          run: toSourcingResultsReviewRunView(outcome.run),
+        }),
+        facets: new Map(outcome.rows.map((row) => [row.resultId, row])),
+      });
+    }
+  } catch {
+    // The table still renders; the decision controls are withheld.
+  }
+  return Object.freeze({
+    review: Object.freeze({ status: "unavailable" as const }),
+    facets: null,
+  });
 }
 
 /**
@@ -101,7 +151,7 @@ export async function loadSourcingResultsData(
     if (strategyId === null) {
       await database.close();
       return Object.freeze({
-        review: null,
+        review: Object.freeze({ status: "unavailable" as const }),
         requirementLabels: {},
         status: "ready",
         threadId: null,
@@ -117,6 +167,7 @@ export async function loadSourcingResultsData(
       tier: page.tier,
       score: page.score,
       band: page.band,
+      review: page.review,
       roleId,
       runId: page.runId,
       strategyId,
@@ -139,7 +190,7 @@ export async function loadSourcingResultsData(
       await database.close();
       if (result.error.code === "sourcing_run_results_no_completed_run") {
         return Object.freeze({
-          review: null,
+          review: Object.freeze({ status: "unavailable" as const }),
           requirementLabels: {},
           status: "ready",
           threadId: strategyId,
@@ -163,14 +214,14 @@ export async function loadSourcingResultsData(
       if (reband.ok) result = reband;
     }
 
-    const [review, requirementLabels] = await Promise.all([
-      loadCandidateReviewQueue(database, {
-        actorAuthUserId: actor.authUserId,
-        actorMemberId: actor.id,
+    const [{ review, facets }, requirementLabels] = await Promise.all([
+      loadReviewFacets(
+        database,
+        actor,
         roleId,
-        runId: result.run.id,
-        resultId: null,
-      }).catch(() => null),
+        result.run.id,
+        result.rows.map((row) => row.resultId),
+      ),
       result.run.kind === "checklist" && workspace.ok
         ? Promise.resolve(
             checklistRequirementLabels(
@@ -186,7 +237,7 @@ export async function loadSourcingResultsData(
       requirementLabels,
       status: "ready",
       threadId: strategyId,
-      view: toSourcingResultsView(result),
+      view: toSourcingResultsView(result, facets),
     });
   } catch {
     await database?.close().catch(() => undefined);

@@ -2,10 +2,17 @@ import type {
   SourcingChecklistEvidence,
   SourcingResultsBandFilter,
   SourcingResultsPageSize,
+  SourcingResultsReviewFilter,
   SourcingResultsScoreFilter,
   SourcingResultsTierFilter,
 } from "@provena/contracts";
 import type {
+  SourcingReviewDisposition,
+  SourcingReviewFacetsProfile,
+  SourcingReviewFacetsRejectionReasons,
+  SourcingReviewFacetsRow,
+  SourcingReviewFacetsRun,
+  SourcingReviewUnavailableReason,
   SourcingRunResultAlsoIn,
   SourcingRunResultEligibility,
   SourcingRunResultsPageResult,
@@ -23,7 +30,13 @@ export const sourcingResultsQueryKeys = [
   "resultsBand",
   "resultsAfter",
   "resultsBefore",
+  "resultsReview",
+  "resultsView",
 ] as const;
+
+/** PRO-329 (D6): the results presentation. URL only, default table, nothing
+ * stored; the cards are rendered by PRO-331. */
+export type SourcingResultsViewMode = "table" | "cards";
 
 export type SourcingResultsPageQuery = Readonly<{
   page: number;
@@ -36,11 +49,107 @@ export type SourcingResultsPageQuery = Readonly<{
    * "match" for a checklist run and canonicalizes the URL, mirroring how it
    * already pins `run=`. Always "all" for a legacy run. */
   band: SourcingResultsBandFilter;
+  /** PRO-329 (D7): the Decision filter, applied in SQL before pagination.
+   * "undecided" is a stored pending or skipped disposition. */
+  review: SourcingResultsReviewFilter;
+  /** PRO-329 (D6): table or cards. */
+  view: SourcingResultsViewMode;
 }>;
 
 export type SourcingResultsTrajectoryView =
   SourcingSignalScores["facts"]["trajectory"];
 export type SourcingResultsTenureView = SourcingSignalScores["facts"]["tenure"];
+
+/** PRO-329. A stored decision as the screen reads it: either the database's
+ * own (`toSourcingResultsReviewRowView`) or the receipt an Approve or Reject
+ * Server Action returned a moment ago. `reasonText` is the standard, Brain or
+ * custom reason in words; `note` rides beside a quick pick. */
+export type SourcingResultsDecisionView = Readonly<{
+  action: "approve" | "reject";
+  actorMemberId: string;
+  actorDisplayName: string | null;
+  occurredAt: string;
+  reasonText: string | null;
+  note: string | null;
+}>;
+
+export type SourcingResultsProfileView = SourcingReviewFacetsProfile;
+
+/** PRO-329. One row's review state, read beside the results page: the fence
+ * operands the commands check, whether the row can be decided and, when not,
+ * the closed reason, and the stored decision. `profile` is null unless the
+ * facet read asked for profiles. */
+export type SourcingResultsReviewRowView = Readonly<{
+  resultId: string;
+  candidacyId: string | null;
+  profileSnapshotId: string;
+  strategyVersionId: string;
+  candidacyLockVersion: string | null;
+  reviewDisposition: SourcingReviewDisposition;
+  reviewable: boolean;
+  unavailableReason: SourcingReviewUnavailableReason | null;
+  decision: SourcingResultsDecisionView | null;
+  profile: SourcingResultsProfileView | null;
+}>;
+
+/** PRO-329. The run-level review state: counts, Role and Brain flags,
+ * supersession and the rejection reasons a row's Reject dialog offers. */
+export type SourcingResultsReviewRunView = Readonly<{
+  runId: string;
+  runSuperseded: boolean;
+  roleActive: boolean;
+  roleBrainApproved: boolean;
+  undecidedCount: number;
+  approvedCount: number;
+  rejectedCount: number;
+  unavailableCount: number;
+  readyCount: number;
+  rejectionReasons: SourcingReviewFacetsRejectionReasons;
+}>;
+
+export function toSourcingResultsReviewRunView(
+  run: SourcingReviewFacetsRun,
+): SourcingResultsReviewRunView {
+  return Object.freeze({
+    runId: run.runId,
+    runSuperseded: run.runSuperseded,
+    roleActive: run.roleActive,
+    roleBrainApproved: run.roleBrainApproved,
+    undecidedCount: run.undecidedCount,
+    approvedCount: run.approvedCount,
+    rejectedCount: run.rejectedCount,
+    unavailableCount: run.unavailableCount,
+    readyCount: run.readyCount,
+    rejectionReasons: run.rejectionReasons,
+  });
+}
+
+export function toSourcingResultsReviewRowView(
+  row: SourcingReviewFacetsRow,
+): SourcingResultsReviewRowView {
+  return Object.freeze({
+    resultId: row.resultId,
+    candidacyId: row.candidacyId,
+    profileSnapshotId: row.profileSnapshotId,
+    strategyVersionId: row.strategyVersionId,
+    candidacyLockVersion: row.candidacyLockVersion,
+    reviewDisposition: row.reviewDisposition,
+    reviewable: row.reviewable,
+    unavailableReason: row.unavailableReason,
+    decision:
+      row.decision === null
+        ? null
+        : Object.freeze({
+            action: row.decision.action,
+            actorMemberId: row.decision.actorMemberId,
+            actorDisplayName: row.decision.actorDisplayName,
+            occurredAt: row.decision.occurredAt.toISOString(),
+            reasonText: row.decision.feedback?.sourceText ?? null,
+            note: row.decision.feedback?.note ?? null,
+          }),
+    profile: row.profile,
+  });
+}
 
 export type SourcingResultsRowView = Readonly<{
   /** PRO-327. On a duplicate row: where the person's existing Candidacy came
@@ -82,6 +191,9 @@ export type SourcingResultsRowView = Readonly<{
   /** S6 (PRO-305): true when the judge never resolved this row and it was
    * admitted on its provisional code band. */
   notFullyScored: boolean;
+  /** PRO-329: this row's review state, null when the facet read failed or
+   * did not name the row. */
+  review: SourcingResultsReviewRowView | null;
 }>;
 
 export type SourcingResultsRunView = Readonly<{
@@ -132,6 +244,7 @@ export type SourcingResultsView =
 
 export function toSourcingResultsView(
   result: SourcingRunResultsPageResult & Readonly<{ ok: true }>,
+  facets: ReadonlyMap<string, SourcingReviewFacetsRow> | null = null,
 ): SourcingResultsView {
   return Object.freeze({
     outcome: "loaded" as const,
@@ -165,6 +278,10 @@ export function toSourcingResultsView(
           displayedScore: row.displayedScore,
           scoringState: row.scoringState,
           notFullyScored: row.notFullyScored,
+          review: ((facet) =>
+            facet === undefined ? null : toSourcingResultsReviewRowView(facet))(
+            facets?.get(row.resultId),
+          ),
         }),
       ),
     ),
@@ -227,6 +344,8 @@ export function parseSourcingResultsPage(
   const rawTier = single(searchParams.resultsTier);
   const rawScore = single(searchParams.resultsScore);
   const rawBand = single(searchParams.resultsBand);
+  const rawReview = single(searchParams.resultsReview);
+  const rawView = single(searchParams.resultsView);
   const band: SourcingResultsBandFilter =
     rawBand === "match" || rawBand === "near_miss" ? rawBand : "all";
   return Object.freeze({
@@ -256,6 +375,13 @@ export function parseSourcingResultsPage(
         ? rawScore
         : "all",
     band,
+    review:
+      rawReview === "undecided" ||
+      rawReview === "approved" ||
+      rawReview === "rejected"
+        ? rawReview
+        : "all",
+    view: rawView === "cards" ? "cards" : "table",
   });
 }
 
@@ -290,6 +416,8 @@ export function sourcingResultsHref(
   }
   if (state.score !== "all") params.set("resultsScore", state.score);
   if (state.band !== "all") params.set("resultsBand", state.band);
+  if (state.review !== "all") params.set("resultsReview", state.review);
+  if (state.view !== "table") params.set("resultsView", state.view);
   const query = params.toString();
   return `/roles/${roleId}/sourcing${query.length === 0 ? "" : `?${query}`}`;
 }

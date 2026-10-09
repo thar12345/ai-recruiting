@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { candidateRow, reviewCountsLine } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   makeZonelessDraftRole,
@@ -16,7 +17,7 @@ import {
 import { runSourcingWorkerBridge } from "./sourcing-worker-bridge";
 
 const sourcing = englishMessages.Product.Role.sourcing;
-const review = englishMessages.Product.Role.review;
+const decision = sourcing.results.decision;
 const rejection = englishMessages.Product.rejection;
 const role = englishMessages.Product.Role;
 
@@ -86,24 +87,16 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   await expect(
     page.getByRole("button", { name: sourcing.run.runAgain }),
   ).toBeDisabled();
-  await page.getByRole("link", { name: "Review · 3 remaining" }).click();
+  // One banner says why nothing can be decided yet; no row offers a control.
+  await expect(page.getByText(decision.banner.roleInactiveTitle)).toBeVisible();
   await expect(
-    page.getByText(review.approval.reasons.role_inactive),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: review.approval.approve }),
+    page.getByRole("button", { name: decision.approve }),
   ).toHaveCount(0);
-  await page
-    .getByRole("link", { name: review.approval.activateRoleLink })
-    .click();
-  await expect(page).toHaveURL(`/roles/${fixture.roleId}/sourcing`);
+  await expect(page.getByText(reviewCountsLine(3, 0, 0))).toBeVisible();
   const activate = page.getByRole("button", {
     name: sourcing.activation.activate,
   });
   await expect(activate).toBeEnabled();
-  await expect(
-    page.getByRole("link", { name: "Review · 3 remaining" }),
-  ).toBeVisible();
   const draftDesktop = testInfo.outputPath(
     "synthetic-sourcing-draft-desktop.png",
   );
@@ -125,6 +118,14 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   });
   await expect(
     page.getByRole("button", { name: sourcing.run.runAgain }),
+  ).toBeEnabled();
+  await expect(page.getByText(decision.banner.roleInactiveTitle)).toHaveCount(
+    0,
+  );
+  await expect(
+    candidateRow(page, "Worker Candidate 001").getByRole("button", {
+      name: decision.approve,
+    }),
   ).toBeEnabled();
   await expectNoAccessibilityViolations({
     attachmentName: "historical-sourcing-activation-desktop-axe",
@@ -156,34 +157,30 @@ test("a historical completed Draft run becomes reviewable through explicit activ
     contentType: "image/png",
   });
 
-  await page.getByRole("link", { name: "Review · 3 remaining" }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await candidateRow(page, "Worker Candidate 001")
+    .getByRole("button", { name: decision.approve })
+    .click();
   await expect(
-    page.getByRole("button", { name: review.approval.approve }),
-  ).toBeEnabled();
-  await page.getByRole("button", { name: review.approval.approve }).click();
-  await expect(
-    page.getByRole("heading", { name: "Worker Candidate 002" }),
-  ).toBeFocused();
-  await page.getByRole("button", { name: rejection.trigger }).click();
+    candidateRow(page, "Worker Candidate 001").getByText(decision.approved, {
+      exact: true,
+    }),
+  ).toBeVisible();
+  const secondRow = candidateRow(page, "Worker Candidate 002");
+  await secondRow.getByRole("button", { name: rejection.trigger }).click();
   const dialog = page.getByRole("dialog", { name: rejection.title });
   await dialog
     .getByRole("button", { name: rejection.standards.too_senior })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Worker Candidate 003" }),
-  ).toBeFocused();
-  const skipResponse = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      "next-action" in response.request().headers(),
-  );
-  await page.getByRole("button", { name: review.skip.action }).click();
-  expect((await skipResponse).ok()).toBe(true);
+    secondRow.getByText(decision.rejected, { exact: true }),
+  ).toBeVisible();
+  // The third candidate is left undecided: there is no Skip to defer it with.
   const footprint = await readReviewPublicationFootprint(fixture.roleId);
   expect(footprint.reviewResults).toEqual([
     { fullName: "Worker Candidate 001", disposition: "approved" },
     { fullName: "Worker Candidate 002", disposition: "rejected" },
-    { fullName: "Worker Candidate 003", disposition: "skipped" },
+    { fullName: "Worker Candidate 003", disposition: "pending" },
   ]);
   expect(footprint).toMatchObject({
     batches: 0,
@@ -191,21 +188,21 @@ test("a historical completed Draft run becomes reviewable through explicit activ
     publicationOutbox: [],
   });
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: review.finish.pendingCompleteTitle }),
-  ).toBeFocused();
-  await expect(
-    page.getByRole("link", { name: "Review skipped (1)" }),
-  ).toHaveAttribute(
-    "href",
-    `/roles/${fixture.roleId}/review?run=${queued.runId}&pass=skipped`,
-  );
+  await expect(page.getByText(reviewCountsLine(1, 1, 1))).toBeVisible();
   expect(await readRoleActivationFootprint(fixture.roleId)).toEqual({
     status: "active",
     runCount: before.runCount,
     searchJobs: before.searchJobs,
     activationAudits: 1,
   });
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
   await expectNoAccessibilityViolations({
     attachmentName: "historical-sourcing-review-320-axe",
     page,

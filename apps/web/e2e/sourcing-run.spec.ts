@@ -12,7 +12,12 @@ import {
 } from "./sourcing-worker-bridge";
 import { readSourcingScoringFootprint } from "./sourcing-scoring-fixture";
 import {
+  candidateRow,
+  reviewCountsLine as countsLine,
+} from "./sourcing-review-locators";
+import {
   createSourcingFixture,
+  decideSourcingResultAsAnotherMember,
   failQueuedSourcingRun,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
@@ -26,7 +31,7 @@ import {
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
-const review = englishMessages.Product.Role.review;
+const decision = sourcing.results.decision;
 const rejection = englishMessages.Product.rejection;
 const members = englishMessages.Product.Outreach.members;
 
@@ -363,17 +368,19 @@ test.describe("the Sourcing tab's Run", () => {
     await page
       .getByRole("option", { name: sourcing.results.filters.score80Plus })
       .click();
+    // Candidate, Current role, Match, Tier, Reason, Trajectory, Tenure, Status
+    // and the Decision column PRO-329 adds.
     await expect(page.getByRole("table").getByRole("columnheader")).toHaveCount(
-      8,
+      9,
     );
     await expect(
       page.getByRole("combobox", { name: sourcing.results.filters.score }),
     ).toContainText(sourcing.results.filters.score80Plus);
     const judgedScreenshot = testInfo.outputPath(
-      "synthetic-sourcing-results-judged-eight-columns.png",
+      "synthetic-sourcing-results-judged-nine-columns.png",
     );
     await page.screenshot({ path: judgedScreenshot, fullPage: true });
-    await testInfo.attach("sourcing-results-judged-eight-columns", {
+    await testInfo.attach("sourcing-results-judged-nine-columns", {
       path: judgedScreenshot,
       contentType: "image/png",
     });
@@ -416,15 +423,9 @@ test.describe("the Sourcing tab's Run", () => {
     await page.reload();
     await expect(page.getByText("Not fully scored")).toHaveCount(0);
 
-    await page.getByRole("link", { name: "Review · 2 remaining" }).click();
+    await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: /Worker Candidate/u }),
-    ).toBeFocused();
-    await expect(
-      page.getByText(review.evidence.judgementUnavailable),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: review.approval.approve }),
+      page.getByRole("button", { name: decision.approve }).first(),
     ).toBeEnabled();
   });
 
@@ -487,7 +488,7 @@ test.describe("the Sourcing tab's Run", () => {
       page.getByText("Ready to publish", { exact: true }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: "Review · 2 remaining" }),
+      page.getByRole("button", { name: decision.approve }),
     ).toHaveCount(0);
     const retry = page.getByRole("button", { name: "Retry scoring" });
     await expect(retry).toBeEnabled();
@@ -589,8 +590,8 @@ test.describe("the Sourcing tab's Run", () => {
     );
     await page.reload();
     await expect(
-      page.getByRole("link", { name: "Review · 2 remaining" }),
-    ).toBeVisible();
+      page.getByRole("button", { name: decision.approve }).first(),
+    ).toBeEnabled();
     await expect(
       page.getByText("2 of 2 candidates fully scored", { exact: true }),
     ).toBeVisible();
@@ -713,26 +714,28 @@ test.describe("the Sourcing tab's Run", () => {
     const footprintBefore = await readCandidateApprovalFootprint(
       fixture.roleId,
     );
-    await page.getByRole("link", { name: "Review · 2 remaining" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Candidate 1" }),
-    ).toBeFocused();
+    await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
     const before = testInfo.outputPath("candidate-review-before.png");
-    const approvedUrl = page.url();
+    const sourcingUrl = page.url();
     await page.screenshot({ path: before, fullPage: true });
     await testInfo.attach("candidate-review-before-desktop", {
       path: before,
       contentType: "image/png",
     });
-    await page.getByRole("button", { name: "Approve" }).click();
+    const firstRow = candidateRow(page, "Candidate 1");
+    await firstRow.getByRole("button", { name: decision.approve }).click();
     await expect(
-      page.getByRole("heading", { name: "Candidate 2" }),
-    ).toBeFocused();
-    const secondCandidateUrl = page.url();
-    await expect(page.getByLabel("Whole-run review counts")).toHaveAttribute(
-      "aria-live",
-      "polite",
-    );
+      firstRow.getByText(decision.approved, { exact: true }),
+    ).toBeVisible();
+    await expect(firstRow.getByText(/^by Synthetic Operator ·/u)).toBeVisible();
+    // The decision stays on the page: no navigation, no controls left on the row.
+    await expect(page).toHaveURL(sourcingUrl);
+    await expect(
+      firstRow.getByRole("button", { name: decision.approve }),
+    ).toHaveCount(0);
+    await expect(
+      firstRow.getByRole("button", { name: rejection.trigger }),
+    ).toHaveCount(0);
     const footprintAfter = await readCandidateApprovalFootprint(fixture.roleId);
     expect(footprintAfter).toEqual({
       reviewActions: footprintBefore.reviewActions + 1,
@@ -740,6 +743,16 @@ test.describe("the Sourcing tab's Run", () => {
       memberships: footprintBefore.memberships,
       enrichmentOutbox: footprintBefore.enrichmentOutbox,
     });
+    // The page refreshes after the confirmed save, and a reload reads the same
+    // stored decision from the database.
+    await expect(page.getByText(countsLine(1, 1, 0))).toBeVisible();
+    await page.reload();
+    await expect(
+      candidateRow(page, "Candidate 1").getByText(decision.approved, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(countsLine(1, 1, 0))).toBeVisible();
 
     // Confirm the same persisted candidate reaches the real protected Ready
     // selector. Sequence setup opens its existing gate; no Publish is clicked.
@@ -772,42 +785,22 @@ test.describe("the Sourcing tab's Run", () => {
       footprintAfter,
     );
 
-    // Approving the last pending result keeps its saved profile and decision.
-    await page.goto(secondCandidateUrl);
-    await page.getByRole("button", { name: "Approve" }).click();
+    // Approving the last undecided result leaves no control on the page.
+    await page.goto(sourcingUrl);
+    await candidateRow(page, "Candidate 2")
+      .getByRole("button", { name: decision.approve })
+      .click();
+    await expect(page.getByText(countsLine(0, 2, 0))).toBeVisible();
     await expect(
-      page.getByText("This candidate was approved into the Ready pool."),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Candidate 2" }),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
-    await expect(page.getByText(/1 of 0/)).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Exit Run 1" })).toBeEnabled();
-    await page.reload();
-    await expect(
-      page.getByText("This candidate was approved into the Ready pool."),
-    ).toBeVisible();
+      page.getByRole("button", { name: decision.approve }),
+    ).toHaveCount(0);
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual({
       ...footprintAfter,
       ready: footprintAfter.ready + 1,
       reviewActions: footprintAfter.reviewActions + 1,
     });
-
-    // A terminal candidate canonicalizes to the next pending result while the
-    // pass is active. Once the pass is complete, its pinned profile and saved
-    // decision remain directly browsable for audit.
-    await page.goto(approvedUrl);
-    await expect(
-      page.getByText("This candidate was approved into the Ready pool."),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Approve" }),
-    ).not.toBeVisible();
     await page.reload();
-    await expect(
-      page.getByText("This candidate was approved into the Ready pool."),
-    ).toBeVisible();
+    await expect(page.getByText(countsLine(0, 2, 0))).toBeVisible();
     const after = testInfo.outputPath("candidate-review-after.png");
     await page.screenshot({ path: after, fullPage: true });
     await testInfo.attach("candidate-review-after-desktop", {
@@ -883,53 +876,44 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(
       membersCard.getByRole("button", { name: members.publish.open }),
     ).toHaveAttribute("aria-disabled", "true");
-    // The worker fixture's provider row nests the photo under `basic_profile`
-    // exactly as a real Search response does, so this image reaching the card
-    // proves the real normalizer's read path end to end.
-    await page.route("https://images.example.test/**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#96704f"/></svg>',
-      }),
-    );
     await page.getByRole("link", { name: "Sourcing", exact: true }).click();
-    await page.getByRole("link", { name: "Review · 55 remaining" }).click();
-    await expect(page).toHaveURL(
-      new RegExp(`run=${workerSettlement.runId}&pass=pending&candidate=`),
-    );
-    await expect(
-      page.getByText("Degree: Master of Applied Science"),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Synthetic robotics research lab"),
-    ).toBeVisible();
-    const savedPhoto = page.locator(
-      'img[src="https://images.example.test/worker-candidate-001.jpg"]',
-    );
-    await expect(savedPhoto).toBeVisible();
-    await expect(savedPhoto).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(page.getByText(countsLine(55, 0, 0))).toBeVisible();
+    const sourcingUrl = page.url();
 
+    // A response lost after the command committed leaves the row asking for the
+    // exact same request; retrying it records nothing twice.
     const approvalDrop = committedActionResponseDropper();
-    await page.route("**/roles/**/review**", approvalDrop.handler);
-    await page.getByRole("button", { name: review.approval.approve }).click();
+    await page.route("**/roles/**/sourcing**", approvalDrop.handler);
+    const firstWorker = candidateRow(page, "Worker Candidate 001");
+    await firstWorker.getByRole("button", { name: decision.approve }).click();
     await expect(
-      page.getByText(review.approval.errorDescription),
+      firstWorker.getByText(decision.errors.unavailable),
     ).toBeVisible();
     expect(approvalDrop.dropped()).toBe(1);
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
       ready: 1,
       reviewActions: 1,
     });
-    await page.getByRole("button", { name: review.approval.approve }).click();
+    await firstWorker.getByRole("button", { name: decision.retry }).click();
     await expect(
-      page.getByRole("heading", { name: "Worker Candidate 002" }),
-    ).toBeFocused();
-    await page.unroute("**/roles/**/review**", approvalDrop.handler);
-    await page.getByRole("button", { name: review.approval.approve }).click();
+      firstWorker.getByText(decision.approved, { exact: true }),
+    ).toBeVisible();
+    // The action's own revalidation refreshes the counts.
+    await expect(page.getByText(countsLine(54, 1, 0))).toBeVisible();
+    await page.unroute("**/roles/**/sourcing**", approvalDrop.handler);
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
+      ready: 1,
+      reviewActions: 1,
+    });
+    await candidateRow(page, "Worker Candidate 002")
+      .getByRole("button", { name: decision.approve })
+      .click();
     await expect(
-      page.getByRole("heading", { name: "Worker Candidate 003" }),
-    ).toBeFocused();
+      candidateRow(page, "Worker Candidate 002").getByText(decision.approved, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(countsLine(53, 2, 0))).toBeVisible();
 
     // Approval alone only creates Ready candidates; it does not publish,
     // enrich, launch, release, or contact a provider.
@@ -947,9 +931,10 @@ test.describe("the Sourcing tab's Run", () => {
       publicationOutbox: [],
     });
 
-    await page.getByRole("button", { name: rejection.trigger }).click();
+    const thirdWorker = candidateRow(page, "Worker Candidate 003");
+    await thirdWorker.getByRole("button", { name: rejection.trigger }).click();
     const rejectionDrop = committedActionResponseDropper();
-    await page.route("**/roles/**/review**", rejectionDrop.handler);
+    await page.route("**/roles/**/sourcing**", rejectionDrop.handler);
     const rejectionDialog = page.getByRole("dialog", { name: rejection.title });
     await rejectionDialog
       .getByRole("button", { name: rejection.standards.too_senior })
@@ -967,43 +952,18 @@ test.describe("the Sourcing tab's Run", () => {
     await rejectionDialog
       .getByRole("button", { name: rejection.retry })
       .click();
+    await expect(rejectionDialog).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "Worker Candidate 004" }),
-    ).toBeFocused();
-    await page.unroute("**/roles/**/review**", rejectionDrop.handler);
-    const skipDrop = committedActionResponseDropper();
-    await page.route("**/roles/**/review**", skipDrop.handler);
-    await page.getByRole("button", { name: review.skip.action }).click();
-    await expect(page.getByText(review.skip.errorDescription)).toBeVisible();
-    expect(skipDrop.dropped()).toBe(1);
-    const afterLostSkip = await readReviewPublicationFootprint(fixture.roleId);
-    expect(
-      afterLostSkip.reviewResults.find(
-        (row) => row.fullName === "Worker Candidate 004",
-      )?.disposition,
-    ).toBe("skipped");
-    await page.getByRole("button", { name: review.skip.action }).click();
+      thirdWorker.getByText(decision.rejected, { exact: true }),
+    ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Worker Candidate 005" }),
-    ).toBeFocused();
-    await page.unroute("**/roles/**/review**", skipDrop.handler);
-    for (let ordinal = 5; ordinal <= 55; ordinal += 1) {
-      await page.getByRole("button", { name: review.skip.action }).click();
-      if (ordinal < 55) {
-        await expect(
-          page.getByRole("heading", {
-            name: `Worker Candidate ${String(ordinal + 1).padStart(3, "0")}`,
-          }),
-        ).toBeFocused();
-      }
-    }
+      thirdWorker.getByText(rejection.standards.too_senior),
+    ).toBeVisible();
+    await page.unroute("**/roles/**/sourcing**", rejectionDrop.handler);
 
-    const finish = page.getByRole("heading", {
-      name: review.finish.pendingCompleteTitle,
-    });
-    await expect(finish).toBeFocused();
-    await expect(page.getByText(review.finish.publishGuidance)).toBeVisible();
-    const finishUrl = page.url();
+    // Nothing else was decided: the other fifty-two stay undecided, and the
+    // counts line and the Outreach hand-off say so.
+    await expect(page.getByText(countsLine(52, 2, 1))).toBeVisible();
     const handoff = page.getByRole("link", {
       name: "Go to Outreach · 2 Ready from this run",
     });
@@ -1137,16 +1097,16 @@ test.describe("the Sourcing tab's Run", () => {
         { fullName: "Worker Candidate 001", disposition: "approved" },
         { fullName: "Worker Candidate 002", disposition: "approved" },
         { fullName: "Worker Candidate 003", disposition: "rejected" },
-        { fullName: "Worker Candidate 004", disposition: "skipped" },
-        { fullName: "Worker Candidate 055", disposition: "skipped" },
+        { fullName: "Worker Candidate 004", disposition: "pending" },
+        { fullName: "Worker Candidate 055", disposition: "pending" },
       ]),
     );
     expect(
-      committed.reviewResults.filter((row) => row.disposition === "skipped"),
+      committed.reviewResults.filter((row) => row.disposition === "pending"),
     ).toHaveLength(52);
     expect(
       committed.reviewResults
-        .filter((row) => row.disposition === "skipped")
+        .filter((row) => row.disposition === "pending")
         .map((row) => row.fullName),
     ).toEqual(
       Array.from(
@@ -1203,22 +1163,17 @@ test.describe("the Sourcing tab's Run", () => {
       committed,
     );
 
-    // The back navigation returns to the real run finish and reads the
+    // The back navigation returns to the Sourcing tab and reads the
     // publication-invalidated count: one approved candidate remains Ready.
     await page.goBack();
-    await expect(page).toHaveURL(finishUrl);
-    await expect(
-      page
-        .getByText(review.counts.ready, { exact: true })
-        .locator("..")
-        .getByText("1", { exact: true }),
-    ).toBeVisible();
+    await expect(page).toHaveURL(sourcingUrl);
     await page.reload();
     await expect(
       page.getByRole("link", {
         name: "Go to Outreach · 1 Ready from this run",
       }),
     ).toBeVisible();
+    await expect(page.getByText(countsLine(52, 2, 1))).toBeVisible();
   });
 
   test("rejects persisted results with quick-pick and custom reasons without side effects", async ({
@@ -1234,13 +1189,9 @@ test.describe("the Sourcing tab's Run", () => {
     ]);
     await page.reload();
     const before = await readCandidateRejectionFootprint(fixture.roleId);
-    await page.getByRole("link", { name: "Review · 2 remaining" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Candidate 1" }),
-    ).toBeFocused();
-    const firstUrl = page.url();
+    const firstRow = candidateRow(page, "Candidate 1");
 
-    await page.getByRole("button", { name: rejection.trigger }).click();
+    await firstRow.getByRole("button", { name: rejection.trigger }).click();
     const dialog = page.getByRole("dialog", { name: rejection.title });
     await expect(dialog).toBeVisible();
     const picker = testInfo.outputPath("candidate-rejection-picker.png");
@@ -1277,15 +1228,17 @@ test.describe("the Sourcing tab's Run", () => {
     );
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.getByRole("button", { name: rejection.trigger }).click();
+    await firstRow.getByRole("button", { name: rejection.trigger }).click();
     await page
       .getByRole("dialog", { name: rejection.title })
       .getByRole("button", { name: rejection.standards.too_senior })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Candidate 2" }),
-    ).toBeFocused();
-    const secondUrl = page.url();
+      firstRow.getByText(decision.rejected, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      firstRow.getByText(rejection.standards.too_senior),
+    ).toBeVisible();
     expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual({
       ...before,
       reviewActions: before.reviewActions + 1,
@@ -1293,19 +1246,15 @@ test.describe("the Sourcing tab's Run", () => {
       rejected: before.rejected + 1,
     });
 
-    await page.getByRole("button", { name: rejection.trigger }).click();
+    const secondRow = candidateRow(page, "Candidate 2");
+    await secondRow.getByRole("button", { name: rejection.trigger }).click();
     const customDialog = page.getByRole("dialog", { name: rejection.title });
     await customDialog
       .getByLabel(rejection.customLabel)
       .fill("Missing the required customer discovery experience");
-    await customDialog
-      .getByRole("button", { name: rejection.saveNext })
-      .click();
+    await customDialog.getByRole("button", { name: rejection.save }).click();
     await expect(
-      page.getByRole("heading", { name: "Run review complete" }),
-    ).toBeFocused();
-    await expect(
-      page.getByRole("heading", { name: "Candidate 2" }),
+      secondRow.getByText("Missing the required customer discovery experience"),
     ).toBeVisible();
     expect(await readCandidateRejectionFootprint(fixture.roleId)).toEqual({
       ...before,
@@ -1314,12 +1263,21 @@ test.describe("the Sourcing tab's Run", () => {
       rejected: before.rejected + 2,
     });
 
-    await page.goto(firstUrl);
+    await page.reload();
+    await expect(page.getByText(countsLine(0, 0, 2))).toBeVisible();
     await expect(
-      page.getByText("This candidate was rejected in CPL review."),
+      candidateRow(page, "Candidate 1").getByText(
+        rejection.standards.too_senior,
+      ),
     ).toBeVisible();
-    await expect(page.getByText(rejection.standards.too_senior)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    await expect(
+      candidateRow(page, "Candidate 2").getByText(
+        "Missing the required customer discovery experience",
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: decision.approve }),
+    ).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: rejection.trigger }),
     ).toHaveCount(0);
@@ -1329,15 +1287,58 @@ test.describe("the Sourcing tab's Run", () => {
       path: saved,
       contentType: "image/png",
     });
+  });
+});
 
-    await page.goto(secondUrl);
+test.describe("the Sourcing tab's inline review across Members", () => {
+  test("shows the other Member's stored decision when two Members decide one row", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [
+      fixtureRow(1),
+      fixtureRow(2),
+    ]);
+    await page.reload();
+    const firstRow = candidateRow(page, "Candidate 1");
     await expect(
-      page.getByText("Missing the required customer discovery experience"),
+      firstRow.getByRole("button", { name: decision.approve }),
+    ).toBeEnabled();
+
+    // The first Member's page is still open on controls the second Member's
+    // decision has just made stale.
+    const other = await decideSourcingResultAsAnotherMember(
+      fixture.roleId,
+      "Candidate 1",
+      "approve",
+    );
+    expect(other.displayName).toBe("Second Reviewer");
+    const before = await readCandidateApprovalFootprint(fixture.roleId);
+
+    await firstRow.getByRole("button", { name: decision.approve }).click();
+    await expect(
+      firstRow.getByText(decision.errors.existingApproved),
     ).toBeVisible();
+    await expect(
+      firstRow.getByRole("button", { name: decision.approve }),
+    ).toHaveCount(0);
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual(
+      before,
+    );
+
     await page.reload();
     await expect(
-      page.getByText("Missing the required customer discovery experience"),
+      candidateRow(page, "Candidate 1").getByText(decision.approved, {
+        exact: true,
+      }),
     ).toBeVisible();
+    await expect(
+      candidateRow(page, "Candidate 1").getByText(/^by Second Reviewer ·/u),
+    ).toBeVisible();
+    await expect(page.getByText(countsLine(1, 1, 0))).toBeVisible();
   });
 });
 
@@ -1445,6 +1446,78 @@ test.describe("the Sourcing tab's Run card at desktop width", () => {
       attachmentName: "sourcing-run-desktop-axe-results",
       page,
       testInfo,
+    });
+  });
+});
+
+test.describe("the Sourcing tab's inline review in dark mode at phone width", () => {
+  test.use({ colorScheme: "dark", viewport: { width: 320, height: 900 } });
+
+  test("keeps the Decision controls, the stored decisions and the reason dialog readable", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    await settleQueuedSourcingRun(fixture.roleId, [
+      fixtureRow(1),
+      fixtureRow(2),
+      fixtureRow(3),
+    ]);
+    await page.reload();
+    await expect(page.getByText(countsLine(3, 0, 0))).toBeVisible();
+
+    await candidateRow(page, "Candidate 1")
+      .getByRole("button", { name: decision.approve })
+      .click();
+    await expect(
+      candidateRow(page, "Candidate 1").getByText(decision.approved, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await candidateRow(page, "Candidate 2")
+      .getByRole("button", { name: rejection.trigger })
+      .click();
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await expectNoAccessibilityViolations({
+      attachmentName: "candidate-rejection-dialog-dark-320-axe",
+      page,
+      testInfo,
+    });
+    const dialogScreenshot = testInfo.outputPath(
+      "candidate-rejection-dialog-dark-320.png",
+    );
+    await page.screenshot({ path: dialogScreenshot, fullPage: true });
+    await testInfo.attach("candidate-rejection-dialog-dark-320", {
+      path: dialogScreenshot,
+      contentType: "image/png",
+    });
+    await dialog
+      .getByRole("button", { name: rejection.standards.too_senior })
+      .click();
+    await expect(
+      candidateRow(page, "Candidate 2").getByText(decision.rejected, {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+    await expectNoAccessibilityViolations({
+      attachmentName: "candidate-review-decisions-dark-320-axe",
+      page,
+      testInfo,
+    });
+    const screenshot = testInfo.outputPath("candidate-review-dark-320.png");
+    await page.screenshot({ path: screenshot, fullPage: true });
+    await testInfo.attach("candidate-review-dark-320", {
+      path: screenshot,
+      contentType: "image/png",
     });
   });
 });

@@ -5,14 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
-  loadCandidateReviewQueue: vi.fn(),
+  loadSourcingRunReviewFacets: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   loadSourcingWorkspace: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
-  loadCandidateReviewQueue: mocks.loadCandidateReviewQueue,
+  loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingWorkspace: mocks.loadSourcingWorkspace,
 }));
@@ -38,6 +38,8 @@ const page = {
   tier: "2" as const,
   score: "50_to_80" as const,
   band: "all" as const,
+  review: "all" as const,
+  view: "table" as const,
   runId: "selected-run",
   runInvalid: false,
 };
@@ -73,14 +75,90 @@ const read = {
   },
 };
 
+const reviewRun = {
+  approvedCount: 1,
+  readyCount: 1,
+  rejectedCount: 0,
+  rejectionReasons: {
+    brain: [],
+    brainVersionId: null,
+    standardCatalogVersion: 1,
+    standards: ["too_senior"],
+  },
+  roleActive: true,
+  roleBrainApproved: true,
+  runId: "selected-run",
+  runSuperseded: false,
+  undecidedCount: 2,
+  unavailableCount: 0,
+};
+function facetRow(resultId: string) {
+  return {
+    candidacyId: "candidacy-id",
+    candidacyLockVersion: "0",
+    decision: null,
+    profile: null,
+    profileSnapshotId: "snapshot-id",
+    resultId,
+    reviewable: true,
+    reviewDisposition: "pending" as const,
+    strategyVersionId: "version-id",
+    unavailableReason: null,
+  };
+}
+function facetsOutcome(resultIds: readonly string[]) {
+  return {
+    outcome: "loaded" as const,
+    rows: resultIds.map(facetRow),
+    run: reviewRun,
+  };
+}
+const row = {
+  alsoIn: null,
+  band: null,
+  candidacyId: "candidacy-id",
+  checklistEvidence: null,
+  currentCompanyName: "Ramp",
+  currentTitle: "AE",
+  displayedScore: 80,
+  eligibility: "eligible" as const,
+  evaluatedScore: 80,
+  evaluationKind: "judgement" as const,
+  fullName: "Jane Doe",
+  fullyScored: true,
+  headline: null,
+  linkedinUrl: null,
+  matchRank: 1,
+  matchScore: 80,
+  notFullyScored: false,
+  providerRank: 1,
+  rankingReason: null,
+  resultId: "result-one",
+  scoringState: null,
+  signalScores: {
+    criteria: [],
+    facts: {
+      tenure: { averageMonths: null, currentMonths: null, employers: 0 },
+      trajectory: {
+        label: "unknown" as const,
+        promotions: 0,
+        spanMonths: null,
+      },
+    },
+    judgementPending: 0,
+    schemaVersion: 1,
+  },
+  tier: 2,
+};
+
 describe("sourcing results data", () => {
   beforeEach(() => {
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
     mocks.loadSourcingRunResultsPage.mockReset().mockResolvedValue(read);
-    mocks.loadCandidateReviewQueue
+    mocks.loadSourcingRunReviewFacets
       .mockReset()
-      .mockResolvedValue({ outcome: "no_pending_candidates" });
+      .mockResolvedValue(facetsOutcome([]));
     mocks.loadSourcingWorkspace.mockReset().mockResolvedValue({
       ok: true,
       snapshot: { currentVersion: null, strategyId: "strategy-id" },
@@ -101,6 +179,7 @@ describe("sourcing results data", () => {
       tier: "2",
       score: "50_to_80",
       band: "all",
+      review: "all",
       strategyId: "strategy-id",
     });
     expect(result).toMatchObject({
@@ -111,12 +190,119 @@ describe("sourcing results data", () => {
         run: { eligibleCount: 124, scoredCount: 124 },
       },
     });
-    expect(mocks.loadCandidateReviewQueue).toHaveBeenCalledWith(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      roleId: "role-id",
-      runId: "selected-run",
-      resultId: null,
+  });
+
+  it("passes the Decision filter to the page read (PRO-329)", async () => {
+    await loadSourcingResultsData("role-id", null, {
+      ...page,
+      review: "undecided",
+    });
+    expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({ review: "undecided" }),
+    );
+  });
+
+  describe("review facets (PRO-329)", () => {
+    it("reads the page's result ids without profiles, for the loaded run", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        rows: [row, { ...row, resultId: "result-two", matchRank: 2 }],
+      });
+      mocks.loadSourcingRunReviewFacets.mockResolvedValue(
+        facetsOutcome(["result-one", "result-two"]),
+      );
+
+      await loadSourcingResultsData("role-id", null, page);
+
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(database, {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        includeProfiles: false,
+        resultIds: ["result-one", "result-two"],
+        roleId: "role-id",
+        runId: "selected-run",
+      });
+    });
+
+    it("attaches a loaded facet to its row by id and carries the run facet", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        rows: [row, { ...row, resultId: "result-two", matchRank: 2 }],
+      });
+      mocks.loadSourcingRunReviewFacets.mockResolvedValue(
+        facetsOutcome(["result-one"]),
+      );
+
+      const result = await loadSourcingResultsData("role-id", null, page);
+
+      expect(result).toMatchObject({
+        review: {
+          status: "ready",
+          run: { approvedCount: 1, roleActive: true, undecidedCount: 2 },
+        },
+        status: "ready",
+      });
+      if (result.status !== "ready" || result.view.outcome !== "loaded") {
+        throw new Error("unreachable");
+      }
+      expect(result.view.rows[0]?.review).toMatchObject({
+        candidacyLockVersion: "0",
+        reviewable: true,
+      });
+      expect(result.view.rows[1]?.review).toBeNull();
+    });
+
+    it("leaves the table readable when the facet read throws", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        rows: [row],
+      });
+      mocks.loadSourcingRunReviewFacets.mockRejectedValue(new Error("boom"));
+
+      const result = await loadSourcingResultsData("role-id", null, page);
+
+      expect(result).toMatchObject({
+        review: { status: "unavailable" },
+        status: "ready",
+      });
+      if (result.status !== "ready" || result.view.outcome !== "loaded") {
+        throw new Error("unreachable");
+      }
+      expect(result.view.rows[0]?.review).toBeNull();
+    });
+
+    it("leaves the table readable when the facet read refuses", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        rows: [row],
+      });
+      mocks.loadSourcingRunReviewFacets.mockResolvedValue({
+        outcome: "run_not_found",
+      });
+
+      const result = await loadSourcingResultsData("role-id", null, page);
+
+      expect(result).toMatchObject({ review: { status: "unavailable" } });
+    });
+
+    it("does not read facets when no run has completed", async () => {
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        error: {
+          code: "sourcing_run_results_no_completed_run",
+          kind: "not_found",
+        },
+        ok: false,
+      });
+
+      const result = await loadSourcingResultsData("role-id", null, page);
+
+      expect(mocks.loadSourcingRunReviewFacets).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        review: { status: "unavailable" },
+        view: { outcome: "no_completed_run" },
+      });
     });
   });
 
@@ -146,7 +332,11 @@ describe("sourcing results data", () => {
         pagination: { totalCount: 0 },
       },
     });
-    expect(mocks.loadCandidateReviewQueue).toHaveBeenCalledOnce();
+    expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+    expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({ includeProfiles: false, resultIds: [] }),
+    );
   });
 
   it("loads the latest run when a pinned run was removed", async () => {
@@ -175,7 +365,7 @@ describe("sourcing results data", () => {
       status: "ready",
       view: { outcome: "loaded", run: { id: "latest-run" } },
     });
-    expect(mocks.loadCandidateReviewQueue).toHaveBeenCalledWith(
+    expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(
       database,
       expect.objectContaining({ runId: "latest-run" }),
     );
@@ -221,6 +411,11 @@ describe("sourcing results data", () => {
         2,
         database,
         expect.objectContaining({ band: "match", runId: "selected-run" }),
+      );
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledOnce();
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledWith(
+        database,
+        expect.objectContaining({ runId: "selected-run" }),
       );
       expect(result).toMatchObject({
         status: "ready",

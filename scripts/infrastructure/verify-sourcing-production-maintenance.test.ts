@@ -17,12 +17,17 @@ const environment = {
   INNGEST_ENVIRONMENT: "production",
 };
 
-test("admits only the exact production project and pinned maintenance profile", async () => {
+test("refuses once the checked head moves past the pinned October 8 target", async () => {
+  // The admission is pinned to the one reviewed production transition. A later
+  // migration retires it rather than letting it admit an unreviewed target.
   let checks = 0;
-  await verifySourcingProductionMaintenance(environment, async () => {
-    checks++;
-  });
-  assert.equal(checks, 1);
+  await assert.rejects(
+    verifySourcingProductionMaintenance(environment, async () => {
+      checks++;
+    }),
+    /sourcing_production_maintenance_preflight_failed/u,
+  );
+  assert.equal(checks, 0);
   assert.equal(
     stagingMaintenanceSourceFromLedger("20261007000000", "20261007000000"),
     "sourcing",

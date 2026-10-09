@@ -190,10 +190,15 @@ describe("schema compatibility", () => {
     // row reader checks its keys exactly, so a build from before this revision
     // refuses every results row once `alsoIn` is present, and the head and
     // every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261008010000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261008010000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261008010000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261008010000");
+    //
+    // 20261009000000 is the review facets (PRO-329): a page-scoped review read
+    // and a 12-argument results reader whose `p_review` narrows by decision.
+    // The web adapter calls the overload, so a build from before this revision
+    // cannot overlap it and the head and every floor raise to it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261009000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261009000000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261009000000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261009000000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

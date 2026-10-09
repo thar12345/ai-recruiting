@@ -2,6 +2,8 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  approve: vi.fn(),
+  reject: vi.fn(),
   push: vi.fn(),
   refresh: vi.fn(),
   replace: vi.fn(),
@@ -10,6 +12,10 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/features/roles/sourcing-actions", () => ({
   requestSourcingRunRescoreAction: mocks.requestSourcingRunRescoreAction,
+}));
+vi.mock("@/features/roles/candidate-decision-actions", () => ({
+  approveCandidateFromResultsAction: mocks.approve,
+  rejectCandidateFromResultsAction: mocks.reject,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -23,111 +29,23 @@ vi.mock("next/navigation", () => ({
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import {
   sourcingResultsQuerySignature,
-  type SourcingResultsPageQuery,
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { SourcingResults } from "./sourcing-results";
+import {
+  data,
+  idsOtherRun,
+  query,
+  reviewReady,
+  reviewRow,
+  roleId,
+  row,
+  run,
+  runId,
+  threadId,
+} from "./results-test-fixtures";
 
-const roleId = "11111111-1111-4111-8111-111111111111";
-const runId = "33333333-3333-4333-8333-333333333333";
-const idsOtherRun = "44444444-4444-4444-8444-444444444444";
-const query: SourcingResultsPageQuery = Object.freeze({
-  page: 1,
-  pageSize: 25,
-  company: null,
-  tier: "all",
-  score: "all",
-  band: "all",
-});
-const signalScores = Object.freeze({
-  tenure: Object.freeze({ averageMonths: 35, currentMonths: 35, employers: 1 }),
-  trajectory: Object.freeze({
-    label: "steady" as const,
-    promotions: 1,
-    spanMonths: 47,
-  }),
-});
-const row = Object.freeze({
-  alsoIn: null,
-  resultId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-  candidacyId: "22222222-2222-4222-8222-222222222222",
-  currentCompanyName: "Ramp",
-  currentTitle: "Founding AE",
-  eligibility: "eligible" as const,
-  evaluationKind: "judgement" as const,
-  evaluatedScore: 79.9999,
-  fullName: "Jane Doe",
-  fullyScored: true,
-  headline: "Sales leader",
-  judgementPending: 1,
-  linkedinUrl: "https://www.linkedin.com/in/jane-doe",
-  matchRank: 1,
-  matchScore: 83.2,
-  providerRank: 1,
-  rankingReason: "Strong match",
-  tier: 2,
-  band: null,
-  checklistEvidence: null,
-  displayedScore: 83.2,
-  scoringState: null,
-  notFullyScored: false,
-  ...signalScores,
-});
-const threadId = "99999999-9999-4999-8999-999999999999";
-const run = Object.freeze({
-  batchSize: 300,
-  eligibleCount: 1,
-  scoredCount: 1,
-  missingCount: 0,
-  evaluationJobId: null,
-  completedAt: "2026-09-18T09:12:00.000Z",
-  createdAt: "2026-09-18T09:10:00.000Z",
-  failureCode: null,
-  id: runId,
-  judgementCriteriaCount: 1,
-  netNewCount: 5,
-  returnedCount: 30,
-  runNumber: 2,
-  status: "completed",
-  kind: "legacy" as const,
-  matchCount: 0,
-  nearMissCount: 0,
-  hiddenCount: 0,
-  pendingJudgementCount: 0,
-});
-function data(
-  overrides: Partial<
-    NonNullable<Extract<SourcingResultsData, { status: "ready" }>["view"]>
-  > = {},
-  requirementLabels: Readonly<Record<string, string>> = {},
-): SourcingResultsData {
-  return {
-    status: "ready",
-    requirementLabels,
-    threadId,
-    view: {
-      outcome: "loaded",
-      rows: [row],
-      run,
-      companyOptions: [
-        { value: "name:Ramp", label: "Ramp" },
-        { value: "unknown", label: "Company not recorded" },
-      ],
-      pagination: {
-        page: 1,
-        pageSize: 25,
-        totalCount: 1,
-        totalPages: 1,
-        rangeStart: 1,
-        rangeEnd: 1,
-        hasPrevious: false,
-        hasNext: false,
-      },
-      ...overrides,
-    },
-  };
-}
 function render(dataValue: SourcingResultsData, state = query) {
   return renderWithIntl(
     <SourcingResults
@@ -262,7 +180,8 @@ describe("SourcingResults", () => {
 
     it.each([
       ["pending", "Pending"],
-      ["skipped", "Skipped"],
+      // PRO-329 (D4): Skip is gone, so a skipped Candidacy reads as undecided.
+      ["skipped", "Pending"],
       ["rejected", "Rejected"],
     ] as const)("reads a %s decision as words", (decision, word) => {
       render(data({ rows: [duplicateRow({ ...origin, decision })] }));
@@ -405,37 +324,18 @@ describe("SourcingResults", () => {
         hasNext: false,
       },
     });
-    const review = {
-      outcome: "loaded" as const,
-      queue: {
-        runId,
-        runNumber: 2,
-        runStatus: "completed",
-        strategyVersionId: runId,
-        storedCount: 124,
-        pendingCount: 57,
-        approvedCount: 0,
-        rejectedCount: 0,
-        skippedCount: 3,
-        unavailableCount: 0,
-        readyCount: 0,
-        pass: "pending" as const,
-        afterResultId: null,
-        recoveryAfterResultId: null,
-        selectedResultId: row.resultId,
-        selectedReviewable: true,
-        selectedPosition: 1,
-        previousResultId: null,
-        nextResultId: null,
-      },
-    };
     expect(filtered.status).toBe("ready");
     if (filtered.status !== "ready") throw new Error("Fixture must be ready.");
     render(
       {
         status: "ready",
         view: filtered.view,
-        review,
+        review: reviewReady({
+          undecidedCount: 60,
+          approvedCount: 0,
+          rejectedCount: 0,
+          readyCount: 0,
+        }),
         requirementLabels: {},
         threadId,
       },
@@ -446,10 +346,10 @@ describe("SourcingResults", () => {
       screen.getByText("124 of 124 candidates fully scored"),
     ).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Score" })).toBeInTheDocument();
+    // The counts are whole-run values, whatever the visible page holds.
     expect(
-      screen.getByRole("link", { name: "Review · 57 remaining" }),
+      screen.getByText("60 undecided · 0 approved · 0 rejected"),
     ).toBeInTheDocument();
-    expect(screen.getByText("57 pending · 3 skipped")).toBeInTheDocument();
   });
 
   it("keeps repair tied to the full failed run", () => {
@@ -626,6 +526,7 @@ describe("SourcingResults", () => {
         data={{
           status: "ready",
           view: { outcome: "no_completed_run" },
+          review: { status: "unavailable" },
           requirementLabels: {},
           threadId,
         }}
@@ -635,6 +536,211 @@ describe("SourcingResults", () => {
       />,
     );
     expect(screen.getByText("No candidates yet")).toBeInTheDocument();
+  });
+});
+
+describe("SourcingResults inline review (PRO-329)", () => {
+  const reviewableRow = { ...row, review: reviewRow(row.resultId) };
+  const decidedDecision = {
+    action: "approve" as const,
+    actorDisplayName: "Synthetic Operator",
+    actorMemberId: "77777777-7777-4777-8777-777777777777",
+    note: null,
+    occurredAt: "2026-09-21T12:00:00.000Z",
+    reasonText: null,
+  };
+
+  beforeEach(() => {
+    mocks.search = "";
+    mocks.push.mockClear();
+    mocks.refresh.mockClear();
+    mocks.approve.mockReset();
+    mocks.reject.mockReset();
+  });
+
+  it("shows the whole-run counts and the Outreach link from the review facet", () => {
+    render(data({ rows: [reviewableRow] }));
+    expect(
+      screen.getByText("2 undecided · 1 approved · 1 rejected"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", {
+        name: "Go to Outreach · 1 Ready from this run",
+      }),
+    ).toHaveAttribute("href", `/roles/${roleId}/outreach`);
+    expect(screen.queryByRole("link", { name: /Review/u })).toBeNull();
+  });
+
+  it("adds a Decision column and offers Approve and Reject on a reviewable row only", () => {
+    render(
+      data({
+        rows: [
+          reviewableRow,
+          {
+            ...row,
+            fullName: "Dana Duplicate",
+            resultId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+            review: reviewRow("dddddddd-dddd-4ddd-8ddd-dddddddddddd", {
+              reviewable: false,
+              unavailableReason: "suppressed",
+            }),
+          },
+          {
+            ...row,
+            fullName: "No Facet",
+            resultId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          },
+        ],
+      }),
+    );
+    expect(
+      screen.getByRole("columnheader", { name: "Decision" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Reject" })).toHaveLength(1);
+  });
+
+  it("shows a stored decision in place of the controls", () => {
+    render(
+      data({
+        rows: [
+          {
+            ...row,
+            review: reviewRow(row.resultId, {
+              decision: decidedDecision,
+              reviewable: false,
+              reviewDisposition: "approved",
+              unavailableReason: "already_decided",
+            }),
+          },
+        ],
+      }),
+    );
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(
+      screen.getByText("by Synthetic Operator · Sep 21, 2026"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("shows the stored decision after a confirmed Approve without a second refresh or a navigation", async () => {
+    mocks.approve.mockResolvedValue({
+      status: "success",
+      decision: decidedDecision,
+    });
+    render(data({ rows: [reviewableRow] }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    });
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+    // The action revalidates the Role's layout and its response carries the
+    // fresh page, so a second round trip would only repeat it.
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("narrows by Decision, restarting at page one and pinning the run", async () => {
+    mocks.search = `run=${runId}&resultsPage=2`;
+    render(data({ rows: [reviewableRow] }), { ...query, page: 2 });
+    const trigger = screen.getByRole("combobox", { name: "Decision" });
+    expect(trigger).toHaveTextContent("All");
+    await act(async () => {
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    });
+    const undecided = await screen.findByRole("option", { name: "Undecided" });
+    await act(async () => {
+      undecided.focus();
+      fireEvent.keyDown(undecided, { key: "Enter" });
+    });
+    expect(mocks.push).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?run=${runId}&thread=${threadId}&resultsReview=undecided`,
+      { scroll: false },
+    );
+  });
+
+  it("restores a Decision filter from the URL and offers Clear", () => {
+    render(data({ rows: [reviewableRow] }), { ...query, review: "undecided" });
+    expect(
+      screen.getByRole("combobox", { name: "Decision" }),
+    ).toHaveTextContent("Undecided");
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
+  });
+
+  it("explains an inactive Role once and offers no control anywhere", () => {
+    render(
+      data(
+        {
+          rows: [
+            {
+              ...row,
+              review: reviewRow(row.resultId, {
+                reviewable: false,
+                unavailableReason: "role_inactive",
+              }),
+            },
+          ],
+        },
+        {},
+        reviewReady({ roleActive: false }),
+      ),
+    );
+    expect(screen.getByText("Role not active")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+  });
+
+  it("links an unapproved Role Brain to the Role overview", () => {
+    render(
+      data(
+        { rows: [reviewableRow] },
+        {},
+        reviewReady({ roleBrainApproved: false }),
+      ),
+    );
+    expect(screen.getByText("Role Brain not approved")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open the Role overview" }),
+    ).toHaveAttribute("href", `/roles/${roleId}`);
+  });
+
+  it("links a superseded run to the newest run of the chat", () => {
+    render(
+      data({ rows: [reviewableRow] }, {}, reviewReady({ runSuperseded: true })),
+    );
+    expect(screen.getByText("This run has newer results")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Go to the newest run" }),
+    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+  });
+
+  it("keeps the table and says controls are unavailable when the review read failed", () => {
+    render(data({ rows: [row] }, {}, { status: "unavailable" }));
+    expect(
+      screen.getByText("Review controls aren't available right now"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByText(/undecided/u)).toBeNull();
+  });
+
+  it("shows neither the counts nor the alert while a run is still evaluating", () => {
+    render(
+      data(
+        {
+          rows: [reviewableRow],
+          run: { ...run, status: "evaluating", completedAt: null },
+        },
+        {},
+        { status: "unavailable" },
+      ),
+    );
+    expect(
+      screen.queryByText("Review controls aren't available right now"),
+    ).toBeNull();
+    expect(screen.queryByText(/undecided/u)).toBeNull();
   });
 });
 

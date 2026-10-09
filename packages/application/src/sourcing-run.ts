@@ -33,6 +33,7 @@ import {
   type SourcingResultsTierFilter,
   type SourcingResultsScoreFilter,
   type SourcingResultsBandFilter,
+  type SourcingResultsReviewFilter,
   type SourcingScanStopReason,
   type SourcingSignalScores,
 } from "@provena/contracts";
@@ -548,6 +549,9 @@ export type SourcingRunResultsPageCommand = SourcingRunActor &
      * "all" for a caller that predates it, matching the database's own
      * rolling-compatibility 9-arg wrapper. */
     band?: SourcingResultsBandFilter;
+    /** PRO-329: Decision filter, applied in SQL before pagination; defaults to
+     * `all` for a caller that predates it. */
+    review?: SourcingResultsReviewFilter;
     roleId: string;
     runId?: string | null;
     /** PRO-326. The thread whose run is read. */

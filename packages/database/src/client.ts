@@ -33,6 +33,7 @@ import type {
   RetryEnrichmentBatchPort,
   CampaignCopyDraftPort,
   CandidateReviewPort,
+  SourcingReviewFacetsPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
   CampaignSendingStatePort,
@@ -168,6 +169,7 @@ import {
   type SourcingProfileRedactionStore,
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
+import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
@@ -342,6 +344,7 @@ export interface Database
     SourcingRunScanPort,
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
+    SourcingReviewFacetsPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
@@ -699,6 +702,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const candidateReview = createCandidateReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingReviewFacets = createSourcingReviewFacetsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3319,6 +3326,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.loadSourcingRunResultsPage(...arguments_);
+    },
+    loadSourcingRunReviewFacets: async (
+      ...arguments_: Parameters<
+        SourcingReviewFacetsPort["loadSourcingRunReviewFacets"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
     },
     loadCandidateReviewQueue: async (
       ...arguments_: Parameters<CandidateReviewPort["loadCandidateReviewQueue"]>

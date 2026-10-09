@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
+import { reviewCountsLine } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   scoreSourcingFixtureRows,
@@ -153,9 +154,7 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   await expect(
     page.getByText("124 of 124 candidates fully scored"),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Review · 124 remaining" }),
-  ).toBeVisible();
+  await expect(page.getByText(reviewCountsLine(124, 0, 0))).toBeVisible();
   await expect(
     page.getByRole("link", { name: sourcing.results.pagination.previous }),
   ).toHaveCount(0);
@@ -281,9 +280,7 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   await expect(
     page.getByText(sourcing.results.filters.noMatchesTitle),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Review · 124 remaining" }),
-  ).toBeVisible();
+  await expect(page.getByText(reviewCountsLine(124, 0, 0))).toBeVisible();
   await expect(
     page.getByRole("button", { name: sourcing.results.filters.clear }),
   ).toBeVisible();
@@ -374,4 +371,40 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
     page.getByRole("status").filter({ hasText: "1–25 of 124 candidates" }),
   ).toBeVisible();
   await expect(page.getByText("Successor Candidate")).toHaveCount(0);
+
+  // PRO-329: the Decision filter narrows in SQL, survives page links, and
+  // Clear removes it. A decided row leaves an Undecided page only once its
+  // decision is confirmed, never mid-click.
+  await choose(
+    page,
+    sourcing.results.filters.decision,
+    sourcing.results.filters.decisionUndecided,
+  );
+  await expect(page).toHaveURL(/resultsReview=undecided/u);
+  await expect(
+    page.getByRole("status").filter({ hasText: "1–25 of 124 candidates" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: sourcing.results.pagination.next }),
+  ).toHaveAttribute("href", /resultsReview=undecided/u);
+
+  const firstName = rows[scored[0]!.providerRank - 1]!.fullName;
+  const firstRow = page.getByRole("row", { name: firstName });
+  await firstRow
+    .getByRole("button", { name: sourcing.results.decision.approve })
+    .click();
+  // The confirmed save returns the refreshed page with it, so the decided row
+  // is gone and the counts have moved by the time the Member sees either.
+  await expect(page.getByText(reviewCountsLine(123, 1, 0))).toBeVisible();
+  await expect(page.getByText(firstName)).toHaveCount(0);
+  await expect(visible).toHaveCount(25);
+
+  await page
+    .getByRole("button", { name: sourcing.results.filters.clear })
+    .click();
+  await expect(page).not.toHaveURL(/resultsReview=/u);
+  await expect(
+    page.getByRole("status").filter({ hasText: "1–25 of 124 candidates" }),
+  ).toBeVisible();
+  await expect(page.getByRole("row", { name: firstName })).toBeVisible();
 });

@@ -2027,6 +2027,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 289"]),
     version: "20261008010000",
   }),
+  Object.freeze({
+    filename: "20261009000000_sourcing_review_facets.sql",
+    name: "sourcing_review_facets",
+    statements: Object.freeze(["select 290"]),
+    version: "20261009000000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2679,6 +2685,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261007000000", "20261007000000"],
       ["20261008000000", "20261008000000"],
       ["20261008010000", "20261008010000"],
+      ["20261009000000", "20261009000000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2705,6 +2712,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261007000000", "20261006000000"],
       ["20261008000000", "20261007000000"],
       ["20261008010000", "20261008000000"],
+      ["20261009000000", "20261008010000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3362,7 +3370,7 @@ test("fails after one refreshed hosted credential rejection", async () => {
   assert.equal(closed, 2);
 });
 
-test("production Sourcing bridge admits only its pinned project, source and retry boundaries", async () => {
+test("retired production Sourcing bridge stays closed once the head moves past its pinned target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261007000000";
   let floor = revision;
@@ -3412,13 +3420,17 @@ test("production Sourcing bridge admits only its pinned project, source and retr
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
     );
+    // The bridge was pinned to the October 8 release it was reviewed for. Once
+    // the checked head moves past that release, every boundary it once
+    // admitted, including the target itself, is refused.
     for (const target of [
       "20261007000000",
       "20261008000000",
       "20261008010000",
+      MAX_SCHEMA_REVISION,
     ]) {
       revision = floor = target;
-      await verify();
+      await assert.rejects(verify());
     }
     for (const [head, minimum] of [
       ["20261004050000", "20261004050000"],

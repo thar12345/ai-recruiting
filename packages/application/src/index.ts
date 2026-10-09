@@ -1900,6 +1900,22 @@ export {
   type LoadUnfinishedCandidateReviewRunsOutcome,
 } from "./candidate-review.ts";
 export {
+  loadSourcingRunReviewFacets,
+  sourcingReviewDispositions,
+  sourcingReviewFacetsMaximumResultIds,
+  sourcingReviewUnavailableReasons,
+  type SourcingReviewDisposition,
+  type SourcingReviewFacetsCommand,
+  type SourcingReviewFacetsDecision,
+  type SourcingReviewFacetsOutcome,
+  type SourcingReviewFacetsPort,
+  type SourcingReviewFacetsProfile,
+  type SourcingReviewFacetsRejectionReasons,
+  type SourcingReviewFacetsRow,
+  type SourcingReviewFacetsRun,
+  type SourcingReviewUnavailableReason,
+} from "./sourcing-review-facets.ts";
+export {
   loadSourcingRunResultsPage,
   requestSourcingRun,
   requestSourcingRunRescore,

@@ -1154,6 +1154,10 @@
             "score80Plus": "80 and above",
             "score50To80": "50 to below 80",
             "scoreBelow50": "Below 50",
+            "decision": "Decision",
+            "decisionUndecided": "Undecided",
+            "decisionApproved": "Approved",
+            "decisionRejected": "Rejected",
             "clear": "Clear filters",
             "noMatchesTitle": "No matching candidates",
             "noMatchesDescription": "Try changing or clearing the filters."
@@ -1196,7 +1200,8 @@
             "reason": "Reason",
             "trajectory": "Growth trajectory",
             "tenure": "Tenure",
-            "status": "Status"
+            "status": "Status",
+            "decision": "Decision"
           },
           "why": {
             "chip": "{label} · {status}",
@@ -1288,10 +1293,41 @@
             "next": "Next"
           },
           "review": {
-            "action": "Review · {count, number} remaining",
-            "reviewSkipped": "Review skipped · {count, number}",
-            "description": "Open the saved profiles from completed Run {run, number}.",
-            "counts": "{pending, number} pending · {skipped, number} skipped"
+            "counts": "{undecided, number} undecided · {approved, number} approved · {rejected, number} rejected",
+            "outreach": "Go to Outreach · {count, number} Ready from this run"
+          },
+          "decision": {
+            "approve": "Approve",
+            "approving": "Approving…",
+            "approved": "Approved",
+            "rejected": "Rejected",
+            "byMemberOn": "by {name} · {date}",
+            "unknownMember": "a Member",
+            "reasonWithNote": "{reason} — {note}",
+            "retry": "Retry same request",
+            "unavailableTitle": "Review controls aren't available right now",
+            "unavailableDescription": "Reload the page in a moment. The candidates are still listed below.",
+            "banner": {
+              "roleInactiveTitle": "Role not active",
+              "roleInactive": "This Role is not active. Activate it from the Role activation card above before approving or rejecting candidates.",
+              "roleBrainNotApprovedTitle": "Role Brain not approved",
+              "roleBrainNotApproved": "Approve the current Role Brain before reviewing candidates.",
+              "roleBrainLink": "Open the Role overview",
+              "supersededTitle": "This run has newer results",
+              "superseded": "A newer search already carried these candidates forward with their decisions kept.",
+              "supersededLink": "Go to the newest run"
+            },
+            "errors": {
+              "title": "Could not record the decision",
+              "invalid": "The submitted decision was invalid. Reload and try again.",
+              "forbidden": "Your Member access changed. Reload before continuing.",
+              "conflict": "Another reviewer or workflow changed this candidate. Reload to see the stored decision.",
+              "existingApproved": "This candidate was already approved.",
+              "existingRejected": "This candidate was already rejected: {reason}",
+              "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept.",
+              "supersededLink": "Go to the newest run",
+              "unavailable": "We could not confirm whether the decision was recorded. Retry this same request to check without creating a duplicate."
+            }
           },
           "caption": "Candidates from this completed search, {returnedCount, number} returned.",
           "alsoIn": {
@@ -1300,7 +1336,7 @@
             "unknown": "Also a candidacy on this Role",
             "decision": {
               "pending": "Pending",
-              "skipped": "Skipped",
+              "skipped": "Pending",
               "approved": "Approved",
               "rejected": "Rejected"
             }
@@ -1667,9 +1703,9 @@
       "brainDescription": "These are the anti-patterns from the current approved Role Brain.",
       "customLabel": "Note or custom reason",
       "customPlaceholder": "Add context or write a custom reason",
-      "customDescription": "A note is included with a quick pick. Save & next uses it as the full custom reason.",
+      "customDescription": "A note is included with a quick pick. Save uses it as the full custom reason.",
       "characterCount": "{count, number} of {maximum, number} characters",
-      "saveNext": "Save & next",
+      "save": "Save",
       "cancel": "Cancel",
       "saving": "Saving rejection…",
       "retry": "Retry same request",

@@ -1085,6 +1085,7 @@ High-risk operations use typed wrappers over schema-qualified protected function
 - Web-only `private.start_company_brain_generation(...)` and
   `private.retry_company_brain_generation(...)`
 - Web-only `private.edit_company_brain(...)`
+- Web-only `private.load_sourcing_run_review_facets(...)`
 - Web-only `private.request_company_brain_refresh(...)`
 - Worker-only `private.enqueue_due_company_brain_refreshes(...)`
 - `private.transition_candidacy(...)`
@@ -1760,13 +1761,19 @@ person and its shared decision, read for the selected page only) and
 `sourcing_run_results_candidacy_idx` serves the lookup. The web row reader checks its keys exactly,
 so the head and every floor follow it.
 
-The checked database head is `20261008010000`; its effective minimum runtime
-revision, the web minimum and the worker minimum are all `20261008010000`. A
+PRO-329 then adds `20261009000000`, the review facets: `private.load_sourcing_run_review_facets`
+(page-scoped review state, decision and optional raw profile; web only) and a 12-argument
+`load_sourcing_run_results_filtered_page` overload whose `p_review` narrows by review disposition
+before pagination, the 11-argument signature staying as a wrapper pinned to `all`. The web adapter
+calls the overload, so the head and every floor follow it.
+
+The checked database head is `20261009000000`; its effective minimum runtime
+revision, the web minimum and the worker minimum are all `20261009000000`. A
 clean private replay and a separate normal `supabase db push` from current
-main's 270 applied revisions both reach 289 revisions. The current staging
+main's 270 applied revisions both reach 290 revisions. The current staging
 bridge is pinned to this head: it accepts the exact October 1 source
 (`20261001030000` / `20261001020000`) and the reviewed forward-recovery
-boundaries up to `20261008010000`; the hosted release still requires a
+boundaries up to `20261009000000`; the hosted release still requires a
 maintenance cutover because currently serving runtimes cannot overlap the new
 database floor. Keep Slack's hosted gate off through that cutover and its
 verification.
