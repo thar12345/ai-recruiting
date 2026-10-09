@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { parseScopedId } from "@/features/roles/scoped-review-query";
+import { parseScopedId } from "@/features/roles/scoped-id";
 import { requireMember } from "@/lib/auth/require-member";
 
 /**
