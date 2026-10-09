@@ -78,3 +78,10 @@ routes. Recheck canonical identities before retrying an uncertain routing write.
 After a floor-raising migration, do not route the old runtime onto the new schema.
 Use the retained Auth-preserving backup and isolated rehearsal evidence for a
 reviewed recovery, or resume forward from the admitted exact migration boundary.
+
+## Retirement
+
+The candidate review foundation (PRO-329, migration `20261009000000`) moved the
+checked head past `20261008010000`, so the production Sourcing bridge and its
+maintenance preflight now refuse every transition, as the pin intends. A later
+production contract transition needs its own reviewed bridge.

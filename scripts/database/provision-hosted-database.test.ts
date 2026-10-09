@@ -3370,7 +3370,7 @@ test("fails after one refreshed hosted credential rejection", async () => {
   assert.equal(closed, 2);
 });
 
-test("production Sourcing bridge admits only its pinned project, source and retry boundaries", async () => {
+test("retired production Sourcing bridge stays closed once the head moves past its pinned target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261007000000";
   let floor = revision;
@@ -3420,13 +3420,17 @@ test("production Sourcing bridge admits only its pinned project, source and retr
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
     );
+    // The bridge was pinned to the October 8 release it was reviewed for. Once
+    // the checked head moves past that release, every boundary it once
+    // admitted, including the target itself, is refused.
     for (const target of [
       "20261007000000",
       "20261008000000",
       "20261008010000",
+      MAX_SCHEMA_REVISION,
     ]) {
       revision = floor = target;
-      await verify();
+      await assert.rejects(verify());
     }
     for (const [head, minimum] of [
       ["20261004050000", "20261004050000"],
