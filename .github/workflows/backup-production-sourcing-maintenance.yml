@@ -1,0 +1,140 @@
+name: Snapshot production sourcing maintenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_profile:
+        description: Exact October 7 Sourcing source contract
+        required: true
+        default: sourcing
+        type: choice
+        options:
+          - sourcing
+      confirm_project_ref:
+        description: Exact production Supabase project reference
+        required: true
+        type: string
+      age_recipient:
+        description: Public age1 recipient generated locally; never enter a private identity
+        required: true
+        type: string
+      maintenance_evidence:
+        description: Private evidence reference for archived app, retired handlers and completed drain
+        required: true
+        type: string
+      workers_drained:
+        description: Exact old production handlers are retired and all running steps have completed or stopped
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    name: Capture encrypted production snapshot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: production
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact main checks and maintenance attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKERS_DRAINED: ${{ inputs.workers_drained }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/production-release"
+          test "${WORKERS_DRAINED}" = "true"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          source_sha="$(jq --exit-status --raw-output '.releaseSha' infrastructure/vercel/production-release.json)"
+          [[ "${source_sha}" =~ ^[a-f0-9]{40}$ ]]
+          test "$(gh api repos/${GITHUB_REPOSITORY}/git/ref/heads/main --jq '.object.sha')" = "${source_sha}"
+          test "$(gh api repos/${GITHUB_REPOSITORY}/git/ref/heads/production-release --jq '.object.sha')" = "${GITHUB_SHA}"
+          git diff --exit-code "${source_sha}" "${GITHUB_SHA}" -- . ':!infrastructure/vercel/production-release.json'
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${source_sha}&event=push&per_page=100" | jq --exit-status --arg sha "${source_sha}" '
+            [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")] as $runs |
+            all(["CI", "Database"][]; . as $name |
+              [$runs[] | select(.name == $name)] | sort_by(.created_at) | last |
+              .status == "completed" and .conclusion == "success")
+          ' > /dev/null
+      - name: Set up Docker
+        uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
+        with:
+          version: v29.7.2
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install checked dependencies
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+          pnpm install --frozen-lockfile
+      - name: Capture and encrypt the exact quiesced source
+        id: capture
+        env:
+          APP_ENV: production
+          APP_VERSION: ${{ github.sha }}
+          CONFIRM_PROJECT_REF: ${{ inputs.confirm_project_ref }}
+          AGE_RECIPIENT: ${{ inputs.age_recipient }}
+          MAINTENANCE_EVIDENCE: ${{ inputs.maintenance_evidence }}
+          WORKERS_DRAINED: ${{ inputs.workers_drained }}
+          SOURCE_PROFILE: ${{ inputs.source_profile }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
+          VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+          SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
+        run: |
+          umask 077
+          backup_id="$(date --utc +%Y-%m-%d)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          request="${RUNNER_TEMP}/production-snapshot-request.json"
+          destination="${RUNNER_TEMP}/production-snapshot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          jq --null-input --arg profile "$SOURCE_PROFILE" --arg project "$CONFIRM_PROJECT_REF" --arg recipient "$AGE_RECIPIENT" --arg id "$backup_id" --arg evidence "$MAINTENANCE_EVIDENCE" --arg drained "$WORKERS_DRAINED" '{sourceProfile:$profile,projectRef:$project,recipient:$recipient,backupId:$id,maintenanceEvidence:$evidence,workersDrained:($drained == "true")}' > "$request"
+          node --import tsx scripts/backup/staging-maintenance-snapshot.ts "$request" "$destination"
+          echo "directory=${destination}" >> "${GITHUB_OUTPUT}"
+      - name: Retain encrypted snapshot only
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: production-maintenance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.capture.outputs.directory }}/snapshot.tar.age
+            ${{ steps.capture.outputs.directory }}/retention.json
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+      - name: Record capture boundary
+        run: |
+          {
+            echo "Encrypted production snapshot retained for 30 days."
+            echo "Download it to the operator custody directory and complete local decryption, isolated Auth-preserving restore and migration rehearsal before upgrading production."
+            echo "This job contacts no sending provider and makes no hosted database or platform mutation. Restore proof is still pending."
+          } >> "${GITHUB_STEP_SUMMARY}"

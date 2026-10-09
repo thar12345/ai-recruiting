@@ -34,7 +34,7 @@ export type StagingStorageObject = Readonly<{
 }>;
 export type StagingMaintenanceManifest = Readonly<{
   formatVersion: 1;
-  environment: "staging";
+  environment: "staging" | "production";
   projectRef: string;
   gitSha: string;
   backupId: string;
