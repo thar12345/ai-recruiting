@@ -8,7 +8,6 @@ test-results/
 /supabase/config.toml
 /supabase/**/*.sql
 /packages/database/src/generated/prisma/
-/docs/design_handoff_provena_os/
 pnpm-lock.yaml
 # Hash-pinned canary evidence: each later attempt verifies its predecessor's exact bytes.
 /docs/LOCAL_SOURCING_CANARY_EVIDENCE.json

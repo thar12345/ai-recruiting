@@ -53,8 +53,7 @@ const maximumConditions = 7;
 /** The one proven default sort: largest companies first, provider identity
  * breaking ties -- the 2026-09-12 A5-24 canary's own proven shape. The
  * `headcount.growth_percent.12m desc` sort this ticket's Step 0 probe also
- * proved is not exposed as a tool-selectable option in this slice; see
- * `docs/plans/sourcing-chat.md`'s F11 row. */
+ * proved is not exposed as a tool-selectable option in this slice. */
 const fixedCompanySort: CompiledSourcingSearch["sorts"] = Object.freeze([
   Object.freeze({ field: "headcount.total", order: "desc" as const }),
   Object.freeze({ field: "crustdata_company_id", order: "asc" as const }),

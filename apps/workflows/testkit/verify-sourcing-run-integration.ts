@@ -2927,9 +2927,8 @@ async function exerciseChecklistRescore(
  * can make this scenario's very next claim land inside that spacing window
  * and answer `waiting`. `execute-sourcing-scan-v1`'s existing retry loop
  * would otherwise `step.sleepUntil` that wait, which `InngestTestEngine`
- * cannot resolve (documented in `docs/plans/smart-sourcing-search.md`'s S2
- * evidence row for the same reason its own retry tests call the exported
- * helper directly instead), hanging this check indefinitely rather than
+ * cannot resolve (the same reason the scan worker's own retry tests call the
+ * exported helper directly instead), hanging this check indefinitely rather than
  * failing loudly.
  */
 async function exerciseCompanyFacts(

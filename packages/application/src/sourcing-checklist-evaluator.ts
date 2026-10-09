@@ -11,8 +11,7 @@
  * duration or count predicate degrades gracefully within its allowance.
  * "Unverified" is a third outcome, distinct from a partial score, for a
  * requirement genuinely missing evidence -- an unverified requirement can
- * never contribute to a Match (see `docs/plans/smart-sourcing-search.md`
- * §9.1's "unverified never passes").
+ * never contribute to a Match: unverified never passes.
  */
 
 import type { PartialCalendarDate } from "@provena/domain";

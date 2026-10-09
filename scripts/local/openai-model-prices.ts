@@ -1,9 +1,8 @@
 /**
  * OpenAI list prices for the three models the smart sourcing search
  * compares, USD per 1M tokens at short-context pricing (every sourcing
- * request here is well under any long-context threshold). Dated evidence
- * from `docs/plans/smart-sourcing-search.md` section 12, observed
- * 2026-09-25; a local canary or recorder makes no pricing call to confirm
+ * request here is well under any long-context threshold). Dated evidence,
+ * observed 2026-09-25; a local canary or recorder makes no pricing call to confirm
  * them, so they are conservative planning figures, never a billing record.
  * Shared by the canary's reservation and cost estimate and by the
  * model-comparison scorer so the two can never price the same model twice.

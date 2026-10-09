@@ -1,8 +1,8 @@
 /**
  * One synthetic `/person/search` row shaped exactly like a real one -- key
  * names and date format confirmed 2026-09-19 by one owner-authorized,
- * bounded probe (`crustdata_people_search_db_v2`, limit 1, ~0.03 credit; see
- * `docs/INTEGRATION_API_READINESS.md` Tenure evidence). All names, company
+ * bounded probe (`crustdata_people_search_db_v2`, limit 1, ~0.03 credit).
+ * All names, company
  * ids and URLs below are invented; this is not a captured provider response
  * and no real person's data crosses into this repository.
  *

@@ -4,8 +4,7 @@ import type { SendingFactHandlerResult } from "./observation-router.ts";
  * Complaint measurement has no source. Instantly's public webhook inventory
  * lists no complaint event and the provider spike observed none, so a complaint
  * rate is unavailable rather than zero, and no reader may present it as zero or
- * as a satisfied health threshold. `docs/plans/sending/architecture.md` §9 keeps
- * this a release gate: establishing a vendor-supported, attributable complaint
+ * as a satisfied health threshold. This stays a release gate: establishing a vendor-supported, attributable complaint
  * event with a retained schema is SND-20's work, not an assumption available to
  * a reducer.
  */

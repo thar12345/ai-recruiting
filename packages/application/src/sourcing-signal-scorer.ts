@@ -2,7 +2,7 @@
  * F7 (PRO-257). A completed run's table is ordered by a score this module
  * computes from the approved version's *signal* ranking criteria -- never an
  * AI judgment, unlike the deleted A4/A5 evaluator this shares vocabulary
- * with (`docs/PRD.md` V1-SRC-8's weight/denominator semantics, reused here
+ * with (the V1-SRC-8 weight/denominator semantics, reused here
  * for a code-only blend). Judgement criteria are counted in
  * `judgementPending` and never scored; F13 is what scores them.
  *
@@ -447,8 +447,7 @@ function scoreSignal(
 // Weighted blend
 // ---------------------------------------------------------------------------
 
-/** High/medium/low magnitudes 3/2/1, `docs/PRD.md` V1-SRC-8's own weight
- * semantics. Exported so F13's `sourcing-judgement-blend.ts` weighs a
+/** High/medium/low magnitudes 3/2/1, the V1-SRC-8 weight semantics. Exported so F13's `sourcing-judgement-blend.ts` weighs a
  * judgement criterion identically rather than restating the mapping. */
 export const weightMagnitude = Object.freeze({
   high: 3,

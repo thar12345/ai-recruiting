@@ -6,7 +6,7 @@ import type {
 /**
  * S7 (PRO-306). The deterministic policy a canary answers the agent's
  * clarifying questions with. It stands in for the recruiter the reference
- * requests (`docs/plans/smart-sourcing-search.md` section 10) assume: the
+ * requests (the NYC SDR and SF engineer searches) assume: the
  * SDR and engineer searches are about candidates who are based there, SF
  * means the Bay Area, "too long" is four years and "promoted once" means at
  * least once. Growth timing is the one answer that differs per reference
