@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_profile:
-        description: Exact reviewed source contract (Sending, Slack or October 7 Sourcing)
+        description: Exact reviewed source contract (Sending, Slack, Sourcing or candidate review)
         required: true
         default: sending
         type: choice
@@ -12,6 +12,7 @@ on:
           - sending
           - slack
           - sourcing
+          - review
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true

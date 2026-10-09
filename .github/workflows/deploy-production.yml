@@ -52,13 +52,16 @@ jobs:
             type == "object" and
             ((keys | sort) == ["bootstrapFoundation", "releaseSha"] or
               ((keys | sort) == ["bootstrapFoundation", "releaseSha", "sourcingContractBridge"] and
-                (.sourcingContractBridge | type == "boolean"))) and
+                (.sourcingContractBridge | type == "boolean")) or
+              ((keys | sort) == ["bootstrapFoundation", "candidateReviewContractBridge", "releaseSha"] and
+                (.candidateReviewContractBridge | type == "boolean"))) and
             (.releaseSha | type == "string" and test("^[0-9a-f]{40}$")) and
             (.bootstrapFoundation | type == "boolean")
           ' "${request_file}" > /dev/null
           release_sha="$(jq --exit-status --raw-output '.releaseSha' "${request_file}")"
           bootstrap_foundation="$(jq --exit-status --raw-output '.bootstrapFoundation | tostring' "${request_file}")"
-          sourcing_contract_bridge="$(jq --raw-output '.sourcingContractBridge // false | tostring' "${request_file}")"
+          test "$(jq --raw-output '.sourcingContractBridge // false | tostring' "${request_file}")" = "false"
+          sourcing_contract_bridge="$(jq --raw-output '.candidateReviewContractBridge // false | tostring' "${request_file}")"
           if [[ "${sourcing_contract_bridge}" == "true" ]]; then test "${bootstrap_foundation}" = "false"; fi
           RELEASE_SHA="${release_sha}"
           [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
@@ -391,7 +394,7 @@ jobs:
           echo "web_runtime_minimum=$(jq --raw-output '.webRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
           echo "worker_runtime_minimum=$(jq --raw-output '.workerRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
 
-      - name: Verify exact Sourcing maintenance boundary
+      - name: Verify exact candidate review maintenance boundary
         if: ${{ steps.authorize.outputs.sourcing_contract_bridge == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -434,10 +437,10 @@ jobs:
           ' > /dev/null
           node --import tsx -e '
             const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
-            const {verifySourcingProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
-            void verifySourcingProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("sourcing_production_maintenance_preflight_failed");});
+            const {verifyCandidateReviewProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+            void verifyCandidateReviewProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("candidate_review_production_maintenance_preflight_failed");});
           '
-          pnpm db:hosted:provision -- production --verify-sourcing-contract-bridge
+          pnpm db:hosted:provision -- production --verify-review-contract-bridge
 
       - name: Build production web candidate
         env:
@@ -956,10 +959,10 @@ jobs:
           if [[ "${SOURCING_CONTRACT_BRIDGE}" == "true" ]]; then
             node --import tsx -e '
               const {loadStagingBackupEnvironment} = require("./packages/config/src/staging-backup.ts");
-              const {verifySourcingProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
-              void verifySourcingProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("sourcing_production_maintenance_preflight_failed");});
+              const {verifyCandidateReviewProductionMaintenance} = require("./scripts/infrastructure/verify-sourcing-production-maintenance.ts");
+              void verifyCandidateReviewProductionMaintenance(loadStagingBackupEnvironment()).catch(() => {throw new Error("candidate_review_production_maintenance_preflight_failed");});
             '
-            pnpm db:hosted:provision -- production --apply-sourcing-contract-bridge
+            pnpm db:hosted:provision -- production --apply-review-contract-bridge
           else
             pnpm db:hosted:provision -- production
           fi
@@ -1563,6 +1566,44 @@ jobs:
             .has_signing_key == true and
             .mode == "cloud"
           ' "${registry_file}" > /dev/null
+
+      - name: Wait for candidate review operator unarchive
+        if: ${{ steps.authorize.outputs.sourcing_contract_bridge == 'true' }}
+        env:
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+        run: |
+          test -n "${INNGEST_API_KEY}"
+          test "${INNGEST_ENVIRONMENT}" = "production"
+          echo "Canonical worker is ready. Waiting up to 120 seconds for operator unarchive."
+          app_file="${RUNNER_TEMP}/production-review-unarchive.json"
+          deadline=$((SECONDS + 120))
+          active=false
+          for ((attempt = 1; attempt <= 60; attempt++)); do
+            remaining=$((deadline - SECONDS))
+            if ((remaining <= 0)); then break; fi
+            app_status="$(curl --silent --show-error --proto '=https' --tlsv1.2 \
+              --connect-timeout 10 --max-time "${remaining}" \
+              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+              --output "${app_file}" --write-out "%{http_code}" \
+              "https://api.inngest.com/v2/apps/provena-workflows")"
+            test "${app_status}" = "200"
+            jq --exit-status '
+              .data.id == "provena-workflows" and
+              (.data.isArchived | type == "boolean")
+            ' "${app_file}" > /dev/null
+            if jq --exit-status '.data.isArchived == false' "${app_file}" > /dev/null; then
+              active=true
+              break
+            fi
+            remaining=$((deadline - SECONDS))
+            if ((attempt == 60 || remaining <= 0)); then break; fi
+            if ((remaining < 2)); then sleep "${remaining}"; else sleep 2; fi
+          done
+          if [[ "${active}" != "true" ]]; then
+            echo "Operator unarchive was not verified within the bounded window; retain maintenance." >&2
+            exit 1
+          fi
 
       - name: Sync and verify production workflow registry
         id: inngest_sync

@@ -401,7 +401,7 @@ test("request validation admits both bootstrap modes and refuses malformed reque
         "-c",
         'request_file="$REQUEST_FILE"\n' +
           validation +
-          'printf "%s\\n" "${release_sha}" "${bootstrap_foundation}"',
+          'printf "%s\\n" "${release_sha}" "${bootstrap_foundation}" "${sourcing_contract_bridge}"',
       ],
       {
         encoding: "utf8",
@@ -416,9 +416,54 @@ test("request validation admits both bootstrap modes and refuses malformed reque
     for (const bootstrapFoundation of [true, false]) {
       const result = execute({ releaseSha, bootstrapFoundation });
       assert.equal(result.status, 0, result.stderr);
-      assert.equal(result.stdout, `${releaseSha}\n${bootstrapFoundation}\n`);
+      assert.equal(
+        result.stdout,
+        `${releaseSha}\n${bootstrapFoundation}\nfalse\n`,
+      );
     }
+    for (const candidateReviewContractBridge of [true, false]) {
+      const result = execute({
+        releaseSha,
+        bootstrapFoundation: false,
+        candidateReviewContractBridge,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        result.stdout,
+        `${releaseSha}\nfalse\n${candidateReviewContractBridge}\n`,
+      );
+    }
+    assert.equal(
+      execute({
+        releaseSha,
+        bootstrapFoundation: false,
+        sourcingContractBridge: false,
+      }).status,
+      0,
+    );
     for (const request of [
+      { releaseSha, bootstrapFoundation: false, sourcingContractBridge: true },
+      {
+        releaseSha,
+        bootstrapFoundation: true,
+        candidateReviewContractBridge: true,
+      },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        candidateReviewContractBridge: "true",
+      },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        candidateReviewContractBridge: null,
+      },
+      {
+        releaseSha,
+        bootstrapFoundation: false,
+        candidateReviewContractBridge: true,
+        sourcingContractBridge: false,
+      },
       { releaseSha, bootstrapFoundation: "false" },
       { releaseSha, bootstrapFoundation: null },
       { releaseSha: "main", bootstrapFoundation: false },
@@ -1462,17 +1507,119 @@ test("rollback admits supported web readiness formats and refuses invalid eviden
 
 test("production applies exactly one provisioning path after its read-only maintenance preflight", () => {
   const preview = step(
-    "Verify exact Sourcing maintenance boundary",
+    "Verify exact candidate review maintenance boundary",
     "Build production web candidate",
   );
-  assert.match(preview, /--verify-sourcing-contract-bridge/u);
-  assert.doesNotMatch(preview, /--apply-sourcing-contract-bridge/u);
+  assert.match(preview, /--verify-review-contract-bridge/u);
+  assert.doesNotMatch(preview, /--apply-review-contract-bridge/u);
   const apply = step(
     "Provision hosted database",
     "Recheck serving web deployment after migration",
   );
   assert.match(
     apply,
-    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifySourcingProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-sourcing-contract-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
+    /if \[\[ "\$\{SOURCING_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyCandidateReviewProductionMaintenance[\s\S]+pnpm db:hosted:provision -- production --apply-review-contract-bridge\s+else\s+pnpm db:hosted:provision -- production\s+fi/u,
   );
+});
+
+test("candidate review operator window follows canonical readiness and precedes registry sync", () => {
+  const wait = step(
+    "Wait for candidate review operator unarchive",
+    "Sync and verify production workflow registry",
+  );
+  assert.ok(
+    workflow.indexOf("- name: Check canonical production workflow") <
+      workflow.indexOf("- name: Wait for candidate review operator unarchive"),
+  );
+  assert.match(
+    wait,
+    /if: \$\{\{ steps[.]authorize[.]outputs[.]sourcing_contract_bridge == 'true' \}\}/u,
+  );
+  assert.match(wait, /deadline=\$\(\(SECONDS \+ 120\)\)/u);
+  assert.match(wait, /attempt <= 60/u);
+  assert.match(wait, /--max-time "\$\{remaining\}"/u);
+  assert.doesNotMatch(wait, /--request|--data|PATCH|POST|DELETE/u);
+});
+
+test("operator wait reads exact active app evidence and fails closed at its polling bound", () => {
+  const wait = step(
+    "Wait for candidate review operator unarchive",
+    "Sync and verify production workflow registry",
+  );
+  const marker = "        run: |\n";
+  const script = wait.slice(wait.indexOf(marker) + marker.length);
+  const root = mkdtempSync(path.join(tmpdir(), "provena-review-unarchive-"));
+  const countFile = path.join(root, "count");
+  const argumentsFile = path.join(root, "arguments");
+  writeFileSync(path.join(root, "sleep"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
+  writeFileSync(
+    path.join(root, "curl"),
+    `#!/bin/bash
+set -eu
+count=0
+if [[ -f "$COUNT_FILE" ]]; then count="$(cat "$COUNT_FILE")"; fi
+count=$((count + 1))
+printf '%s' "$count" > "$COUNT_FILE"
+printf '%s\\n' "$@" >> "$ARGUMENTS_FILE"
+while (($#)); do
+  if [[ "$1" == "--output" ]]; then output="$2"; shift; fi
+  shift
+done
+if [[ "$MODE" == "active" && "$count" -ge 3 ]]; then
+  printf '%s' '{"data":{"id":"provena-workflows","isArchived":false}}' > "$output"
+else
+  printf '%s' "$RESPONSE" > "$output"
+fi
+printf '%s' "$HTTP_STATUS"
+`,
+    { mode: 0o755 },
+  );
+  const execute = (response: unknown, mode = "fixed", status = "200") => {
+    rmSync(countFile, { force: true });
+    writeFileSync(argumentsFile, "");
+    return spawnSync("bash", ["-eu", "-c", script], {
+      encoding: "utf8",
+      timeout: 10_000,
+      env: {
+        PATH: `${root}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+        RUNNER_TEMP: root,
+        COUNT_FILE: countFile,
+        ARGUMENTS_FILE: argumentsFile,
+        INNGEST_API_KEY: "synthetic",
+        INNGEST_ENVIRONMENT: "production",
+        MODE: mode,
+        RESPONSE: JSON.stringify(response),
+        HTTP_STATUS: status,
+      },
+    });
+  };
+  const archived = { data: { id: "provena-workflows", isArchived: true } };
+  try {
+    assert.equal(execute(archived, "active").status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "3");
+    const args = readFileSync(argumentsFile, "utf8");
+    assert.equal(
+      args.split("https://api.inngest.com/v2/apps/provena-workflows").length -
+        1,
+      3,
+    );
+    assert.doesNotMatch(args, /--request|--data/u);
+    assert.notEqual(execute(archived).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "60");
+    for (const response of [
+      { data: { id: "another-app", isArchived: false } },
+      { data: { id: "provena-workflows" } },
+      { data: { id: "provena-workflows", isArchived: "false" } },
+      null,
+    ]) {
+      assert.notEqual(execute(response).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
+    assert.notEqual(execute(archived, "fixed", "503").status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "1");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

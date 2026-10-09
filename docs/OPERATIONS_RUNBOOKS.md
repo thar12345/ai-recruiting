@@ -1405,7 +1405,18 @@ transaction, including migrations that rely on `SET LOCAL ROLE` without their
 own transaction wrapper. This preserves normal migration ownership and atomicity;
 the production backup format and Auth-clearing policy remain unchanged.
 
+## Runbook: Candidate review contract maintenance
+
+Follow [the pinned October 8 to October 10 procedure](plans/candidate-review-contract-maintenance.md)
+with the `review` snapshot profile and `candidateReviewContractBridge=true`.
+It retains encrypted Auth-preserving recovery proof, closed Auth/provider gates,
+archived and drained workers, exact maintenance routing and compatible registry
+verification. The previous production Sourcing bridge remains retired.
+
 ## Runbook: October 8 Sourcing contract maintenance
+
+This bridge is retired. The following procedure records its historical boundary;
+use the candidate review procedure above for the current transition.
 
 The October 7 to October 8 Sourcing contract transition requires coordinated
 maintenance on staging and production. Follow [the pinned maintenance procedure](plans/sourcing-contract-maintenance.md)

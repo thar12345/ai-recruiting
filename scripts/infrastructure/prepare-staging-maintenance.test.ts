@@ -10,6 +10,11 @@ import {
   type StagingMaintenanceRequest,
 } from "./prepare-staging-maintenance.js";
 
+import {
+  stagingMaintenanceSources,
+  type StagingMaintenanceSourceProfile,
+} from "../backup/staging-maintenance-source-profile.js";
+
 const projectRef = stagingMaintenanceProjectRef;
 const request: StagingMaintenanceRequest = {
   projectRef,
@@ -44,22 +49,12 @@ const env = {
 };
 function fixture(
   initialFault = "",
-  profile: "sending" | "slack" | "sourcing" = "sending",
+  profile: StagingMaintenanceSourceProfile = "sending",
   surfaceEnv = env,
 ) {
   let fault = initialFault;
-  const sourceHead =
-    profile === "sourcing"
-      ? "20261007000000"
-      : profile === "slack"
-        ? "20261004050000"
-        : "20260924060000";
-  const sourceFloor =
-    profile === "sourcing"
-      ? "20261007000000"
-      : profile === "slack"
-        ? "20261004050000"
-        : "20260923073824";
+  const sourceHead = stagingMaintenanceSources[profile].head;
+  const sourceFloor = stagingMaintenanceSources[profile].floor;
   const canonical = { web: "dpl_oldweb", worker: "dpl_oldworker" };
   const posts: string[] = [];
   const gets: string[] = [];
@@ -458,30 +453,32 @@ test("reads protected schema state as the migrator before returning to the direc
   );
 });
 
-test("prepares the pinned October 7 Sourcing source on both hosted environments", async () => {
-  for (const production of [false, true]) {
-    const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
-    const surface = {
-      ...env,
-      APP_ENV: production ? "production" : "staging",
-      INNGEST_ENVIRONMENT: production ? "production" : "staging",
-      GITHUB_REF: production
-        ? "refs/heads/production-release"
-        : "refs/heads/main",
-      SUPABASE_PROJECT_REF: project,
-      DIRECT_URL: `postgresql://postgres:synthetic@db.${project}.supabase.co:5432/postgres`,
-    };
-    const f = fixture("", "sourcing", surface);
-    await prepareStagingMaintenance(
-      { ...request, projectRef: project, sourceProfile: "sourcing" },
-      surface,
-      f.ports,
-    );
-    assert.equal(f.posts.length, 2);
-    assert.deepEqual(f.canonical, {
-      web: "dpl_bootweb",
-      worker: "dpl_bootworker",
-    });
+test("prepares reviewed Sourcing and candidate review sources on both hosted environments", async () => {
+  for (const profile of ["sourcing", "review"] as const) {
+    for (const production of [false, true]) {
+      const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
+      const surface = {
+        ...env,
+        APP_ENV: production ? "production" : "staging",
+        INNGEST_ENVIRONMENT: production ? "production" : "staging",
+        GITHUB_REF: production
+          ? "refs/heads/production-release"
+          : "refs/heads/main",
+        SUPABASE_PROJECT_REF: project,
+        DIRECT_URL: `postgresql://postgres:synthetic@db.${project}.supabase.co:5432/postgres`,
+      };
+      const f = fixture("", profile, surface);
+      await prepareStagingMaintenance(
+        { ...request, projectRef: project, sourceProfile: profile },
+        surface,
+        f.ports,
+      );
+      assert.equal(f.posts.length, 2);
+      assert.deepEqual(f.canonical, {
+        web: "dpl_bootweb",
+        worker: "dpl_bootworker",
+      });
+    }
   }
 });
 
