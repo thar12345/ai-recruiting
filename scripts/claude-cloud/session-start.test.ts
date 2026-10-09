@@ -34,6 +34,7 @@ function harness(t: TestContext) {
     "mktemp",
     "nohup",
     "sleep",
+    "tar",
     "touch",
     "uname",
   ]) {
@@ -63,6 +64,22 @@ touch "$PROVENA_DAEMON_MARKER"
 sleep 5`,
   );
   executable("timeout", 'shift; exec "$@"');
+  // No test machine has /opt/node-v24.19.0-linux-*, so the download is always
+  // attempted; it fails here and the hook must carry on.
+  executable(
+    "curl",
+    `printf 'curl %s\\n' "$*" >> "$PROVENA_TEST_TRACE"
+exit 22`,
+  );
+  executable(
+    "corepack",
+    `printf 'corepack %s\\n' "$*" >> "$PROVENA_TEST_TRACE"`,
+  );
+  executable(
+    "pnpm",
+    `printf 'pnpm %s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$CRUSTDATA_API_KEY" >> "$PROVENA_TEST_TRACE"
+[ ! -f "$PROVENA_INSTALL_FAILS" ] || [ "$*" != 'install --frozen-lockfile' ]`,
+  );
   const run = (env: Record<string, string>) =>
     spawnSync("/bin/bash", [path.join(scripts, "session-start.sh")], {
       cwd: directory,
@@ -72,6 +89,7 @@ sleep 5`,
         PATH: bin,
         PROVENA_TEST_TRACE: trace,
         PROVENA_DAEMON_MARKER: daemonMarker,
+        PROVENA_INSTALL_FAILS: path.join(directory, "install-fails"),
         ...env,
       },
     });
@@ -120,7 +138,41 @@ test("a cloud session without dockerd reports the gap and still exits 0", (t) =>
   assert.match(result.stdout, /not installed/u);
 });
 
-test("the pinned Node is exported only when installed and an env file is offered", (t) => {
+test("a cloud session reinstalls from the repository and blanks provider credentials", (t) => {
+  const fixture = harness(t);
+  writeFileSync(fixture.daemonMarker, "");
+  const result = fixture.run({
+    CLAUDE_CODE_REMOTE: "true",
+    OPENAI_API_KEY: "synthetic-do-not-use",
+    CRUSTDATA_API_KEY: "synthetic-do-not-use",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Dependencies match pnpm-lock\.yaml/u);
+  assert.match(
+    fixture.calls(),
+    /curl .*https:\/\/nodejs\.org\/dist\/v24\.19\.0\/node-v24\.19\.0-linux-/u,
+  );
+  assert.match(result.stdout, /Node 24\.19\.0 could not be installed/u);
+  const pnpmCalls = fixture
+    .calls()
+    .split("\n")
+    .filter((line) => line.startsWith("pnpm "));
+  assert.deepEqual(pnpmCalls, [
+    "pnpm install --frozen-lockfile||",
+    "pnpm test:e2e:install||",
+  ]);
+});
+
+test("a failed install is reported and Docker still starts", (t) => {
+  const fixture = harness(t);
+  writeFileSync(path.join(fixture.directory, "install-fails"), "");
+  const result = fixture.run({ CLAUDE_CODE_REMOTE: "true" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /pnpm install failed; see \/tmp\//u);
+  assert.match(result.stdout, /Docker Engine 29\.6\.2 started/u);
+});
+
+test("the session environment is written to the offered env file", (t) => {
   const fixture = harness(t);
   writeFileSync(fixture.daemonMarker, "");
   const envFile = path.join(fixture.directory, "claude-env");
@@ -130,6 +182,16 @@ test("the pinned Node is exported only when installed and an env file is offered
     CLAUDE_ENV_FILE: envFile,
   });
   assert.equal(result.status, 0, result.stderr);
-  // The harness has no /opt/node-v24.19.0 install, so nothing is exported.
-  assert.equal(readFileSync(envFile, "utf8"), "");
+  const exported = readFileSync(envFile, "utf8").split("\n");
+  assert.match(
+    exported[0] ?? "",
+    /^export PATH=\/opt\/node-v24\.19\.0-linux-\w+\/bin:"\$PATH"$/u,
+  );
+  for (const line of [
+    "export CI=1",
+    "export OPENAI_API_KEY=",
+    "export CRUSTDATA_API_KEY=",
+    "export INSTANTLY_API_KEY=",
+  ])
+    assert.ok(exported.includes(line), line);
 });

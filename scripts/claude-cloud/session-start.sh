@@ -1,17 +1,50 @@
 #!/usr/bin/env bash
-# Claude Code SessionStart hook. On a Claude cloud session it puts the pinned
-# Node on PATH and starts Docker Engine, which does not survive the environment
-# snapshot. Local sessions exit at once. It never fails the session: a missing
-# capability is reported and the repository's own preflights refuse later.
+# Claude Code SessionStart hook. On a Claude cloud session it brings the machine
+# to what this checkout needs: the pinned Node, the session environment, the
+# frozen install, Chromium and Docker Engine. The environment's cached snapshot
+# can lag the repository by days, so every step runs each session and is cheap
+# when already satisfied; nothing here has to be copied into claude.ai.
+# Local sessions exit at once. It never fails the session: a missing capability
+# is reported and the repository's own preflights refuse later.
 set -uo pipefail
 [[ "${CLAUDE_CODE_REMOTE:-}" == true ]] || exit 0
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 0
+log_directory="$(mktemp -d /tmp/provena-claude-session.XXXXXX)"
 
 node_version="$(cat .node-version)"
 arch="$(uname -m)"; [[ "$arch" == x86_64 ]] && arch=x64 || arch=arm64
 node_home="/opt/node-v${node_version}-linux-${arch}"
-if [[ -x "$node_home/bin/node" && -n "${CLAUDE_ENV_FILE:-}" ]]; then
-  printf 'export PATH=%q:"$PATH"\n' "$node_home/bin" >> "$CLAUDE_ENV_FILE"
+if [[ ! -x "$node_home/bin/node" ]]; then
+  curl --fail --silent --show-error --location --retry 3 \
+    "https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-${arch}.tar.xz" \
+    2>>"${log_directory}/node.log" | tar -xJ -C /opt 2>>"${log_directory}/node.log" ||
+    echo "Node ${node_version} could not be installed; see ${log_directory}/node.log"
+fi
+
+# Blank provider credentials and capability switches make every paid or outbound
+# path fail closed, whatever the environment's variables field holds.
+session_environment=(
+  CI=1 NODE_USE_ENV_PROXY=1 NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+  OPENAI_API_KEY= CRUSTDATA_API_KEY= INSTANTLY_API_KEY= INSTANTLY_PROVIDER_EXECUTION_ENABLED=
+  TRIAGE_CLASSIFIER_ENABLED= TRIAGE_REPLY_SEND_ENABLED=
+  SLACK_CLIENT_APPROVAL_ENABLED= SLACK_BOT_TOKEN= SLACK_SIGNING_SECRET=
+)
+export PATH="$node_home/bin:$PATH" "${session_environment[@]}"
+if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
+  {
+    printf 'export PATH=%q:"$PATH"\n' "$node_home/bin"
+    printf 'export %s\n' "${session_environment[@]}"
+  } >>"$CLAUDE_ENV_FILE"
+fi
+
+if corepack enable pnpm >>"${log_directory}/install.log" 2>&1 &&
+  pnpm install --frozen-lockfile >>"${log_directory}/install.log" 2>&1; then
+  echo "Dependencies match pnpm-lock.yaml."
+else
+  echo "pnpm install failed; see ${log_directory}/install.log"
+fi
+if ! pnpm test:e2e:install >"${log_directory}/chromium.log" 2>&1; then
+  echo "Chromium install failed (check network access); see ${log_directory}/chromium.log"
 fi
 
 if timeout 5 docker info >/dev/null 2>&1; then
@@ -28,11 +61,10 @@ if [[ -f /.dockerenv || -f /run/.containerenv ]]; then
   exit 0
 fi
 
-log_directory="$(mktemp -d /tmp/provena-claude-dockerd.XXXXXX)"
 nohup dockerd --host=unix:///var/run/docker.sock --pidfile=/var/run/docker.pid \
   >"${log_directory}/daemon.log" 2>&1 </dev/null &
-# A wall-clock deadline, not an attempt count, keeps the wait inside the hook's
-# 90-second timeout in .claude/settings.json even when each probe is slow.
+# A wall-clock deadline, not an attempt count, keeps the wait bounded even when
+# each probe is slow.
 deadline=$((SECONDS + 60))
 while ((SECONDS < deadline)); do
   if timeout 2 docker info --format 'Docker Engine {{.ServerVersion}} started.' 2>/dev/null; then
