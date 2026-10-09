@@ -1345,9 +1345,8 @@
         "reviewRuns": {
           "title": "Unfinished candidate reviews",
           "run": "Run {run, number}",
-          "counts": "{pending, number} pending · {skipped, number} skipped",
-          "resume": "Resume review",
-          "reviewSkipped": "Review skipped",
+          "counts": "{count, number} undecided",
+          "review": "Review undecided · {count, number}",
           "results": "View results",
           "more": "Show older runs",
           "unavailableTitle": "Saved review runs aren't available right now",
