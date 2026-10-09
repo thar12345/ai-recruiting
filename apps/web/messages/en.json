@@ -1293,6 +1293,27 @@
             "description": "Open the saved profiles from completed Run {run, number}.",
             "counts": "{pending, number} pending · {skipped, number} skipped"
           },
+          "decision": {
+            "approve": "Approve",
+            "approving": "Approving…",
+            "approved": "Approved",
+            "rejected": "Rejected",
+            "byMemberOn": "by {name} · {date}",
+            "unknownMember": "a Member",
+            "reasonWithNote": "{reason} — {note}",
+            "retry": "Retry same request",
+            "errors": {
+              "title": "Could not record the decision",
+              "invalid": "The submitted decision was invalid. Reload and try again.",
+              "forbidden": "Your Member access changed. Reload before continuing.",
+              "conflict": "Another reviewer or workflow changed this candidate. Reload to see the stored decision.",
+              "existingApproved": "This candidate was already approved.",
+              "existingRejected": "This candidate was already rejected: {reason}",
+              "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept.",
+              "supersededLink": "Go to the newest run",
+              "unavailable": "We could not confirm whether the decision was recorded. Retry this same request to check without creating a duplicate."
+            }
+          },
           "caption": "Candidates from this completed search, {returnedCount, number} returned.",
           "alsoIn": {
             "chat": "Also in <link>“{title}”</link> · {decision}",
@@ -1667,9 +1688,9 @@
       "brainDescription": "These are the anti-patterns from the current approved Role Brain.",
       "customLabel": "Note or custom reason",
       "customPlaceholder": "Add context or write a custom reason",
-      "customDescription": "A note is included with a quick pick. Save & next uses it as the full custom reason.",
+      "customDescription": "A note is included with a quick pick. Save uses it as the full custom reason.",
       "characterCount": "{count, number} of {maximum, number} characters",
-      "saveNext": "Save & next",
+      "save": "Save",
       "cancel": "Cancel",
       "saving": "Saving rejection…",
       "retry": "Retry same request",

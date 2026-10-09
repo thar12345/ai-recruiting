@@ -14,18 +14,22 @@ import type {
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
   approveReviewedCandidateAction,
-  rejectReviewedCandidateAction,
   skipReviewedCandidateAction,
   type CandidateApprovalActionState,
 } from "@/features/roles/candidate-review-actions";
+import { rejectCandidateFromResultsAction } from "@/features/roles/candidate-decision-actions";
 import { ReviewScreen } from "./review-screen";
 vi.mock("@/features/roles/candidate-review-actions", () => ({
   approveReviewedCandidateAction: vi.fn(),
   rejectReviewedCandidateAction: vi.fn(),
   skipReviewedCandidateAction: vi.fn(),
 }));
+vi.mock("@/features/roles/candidate-decision-actions", () => ({
+  approveCandidateFromResultsAction: vi.fn(),
+  rejectCandidateFromResultsAction: vi.fn(),
+}));
 const approveAction = vi.mocked(approveReviewedCandidateAction);
-const rejectAction = vi.mocked(rejectReviewedCandidateAction);
+const rejectAction = vi.mocked(rejectCandidateFromResultsAction);
 const skipAction = vi.mocked(skipReviewedCandidateAction);
 
 const queue: CandidateReviewQueue = {
@@ -1039,18 +1043,26 @@ describe("candidate rejection controls", () => {
   it("lifts confirmed saved truth and suppresses both commands", async () => {
     rejectAction.mockResolvedValueOnce({
       status: "success",
-      navigationUnavailable: true,
+      decision: {
+        action: "reject",
+        actorDisplayName: "Synthetic Operator",
+        actorMemberId: "99999999-9999-4999-8999-999999999999",
+        note: null,
+        occurredAt: "2026-09-21T00:00:00.000Z",
+        reasonText: "Too senior",
+      },
     });
     renderWithIntl(review());
     await openRejection();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Too senior" }));
     });
+    expect(await screen.findByText("Rejection recorded.")).toBeVisible();
     expect(
-      await screen.findByText(
-        "Rejection recorded. Reload this run to continue to the next candidate.",
-      ),
-    ).toBeVisible();
+      screen.queryByRole("heading", {
+        name: "Why are you rejecting this candidate?",
+      }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Approve" }),
     ).not.toBeInTheDocument();

@@ -3,7 +3,7 @@ import type { CandidateReviewPosition } from "@provena/application";
 import {
   formatCandidateReviewDate,
   orderCandidateReviewHistory,
-} from "./candidate-review-view-model";
+} from "./candidate-profile-view-model";
 
 describe("saved candidate chronology", () => {
   it("sorts calendar months chronologically and preserves tied promotions and undated jobs", () => {

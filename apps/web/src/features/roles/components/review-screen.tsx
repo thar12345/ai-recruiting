@@ -46,7 +46,7 @@ import type { CandidateReviewData } from "@/features/roles/candidate-review-data
 import {
   formatCandidateReviewDate,
   orderCandidateReviewHistory,
-} from "@/features/roles/candidate-review-view-model";
+} from "@/features/roles/candidate-profile-view-model";
 import {
   approveReviewedCandidateAction,
   type CandidateApprovalActionState,
@@ -247,9 +247,13 @@ function Profile({
   const [rejectionRecorded, setRejectionRecorded] = useState<{
     navigationUnavailable: boolean;
   } | null>(null);
+  // The dialog no longer navigates, so a recorded rejection ends this screen's
+  // flow with the saved message.
   const handleRejectionRecorded = useCallback(
-    (navigationUnavailable: boolean) =>
-      setRejectionRecorded((recorded) => recorded ?? { navigationUnavailable }),
+    () =>
+      setRejectionRecorded(
+        (recorded) => recorded ?? { navigationUnavailable: false },
+      ),
     [],
   );
   const approvalReason = () => {
@@ -711,8 +715,6 @@ function Profile({
                   expectedLockVersion: detail.candidacyLockVersion!,
                   expectedReviewDisposition: detail.reviewDisposition as
                     "pending" | "skipped",
-                  pass: queue.pass,
-                  afterResultId: queue.afterResultId ?? "",
                 }}
                 reasons={detail.rejectionReasons}
                 disabled={isApproving || isSkipping}
