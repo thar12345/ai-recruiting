@@ -75,7 +75,7 @@ test("recognizes only transaction wrappers after leading SQL comments", () => {
     }),
   );
 });
-async function bundle(profile: "sending" | "slack" = "sending") {
+async function bundle(profile: "sending" | "slack" | "sourcing" = "sending") {
   const root = await mkdtemp(path.join(tmpdir(), "staging-restore-test-"));
   await Promise.all([
     mkdir(path.join(root, "database")),
@@ -83,11 +83,24 @@ async function bundle(profile: "sending" | "slack" = "sending") {
     mkdir(path.join(root, "storage/objects"), { recursive: true }),
   ]);
   const database = {
-    currentRevision: profile === "slack" ? "20261004050000" : "20260924060000",
+    currentRevision:
+      profile === "sourcing"
+        ? "20261007000000"
+        : profile === "slack"
+          ? "20261004050000"
+          : "20260924060000",
     minimumRuntimeRevision:
-      profile === "slack" ? "20261004050000" : "20260923073824",
+      profile === "sourcing"
+        ? "20261007000000"
+        : profile === "slack"
+          ? "20261004050000"
+          : "20260923073824",
     migrationVersions: [
-      profile === "slack" ? "20261004050000" : "20260924060000",
+      profile === "sourcing"
+        ? "20261007000000"
+        : profile === "slack"
+          ? "20261004050000"
+          : "20260924060000",
     ],
     tables: [],
     security: {},
@@ -406,4 +419,27 @@ test("restore container has no network, published port, mutable backup mount, or
       "10000000-0000-4000-8000-000000000001",
     ),
   );
+});
+
+test("production restore preserves the full bundle only for the pinned Sourcing source", async () => {
+  const f = await bundle("sourcing");
+  const project = "rnhlaavrhzcjalzhsomi";
+  try {
+    f.manifest.environment = "production";
+    f.manifest.projectRef = project;
+    await f.save();
+    assert.deepEqual(
+      await verifyStagingRestoreBundle(f.root, project),
+      f.manifest,
+    );
+    f.manifest.database.minimumRuntimeRevision = "20261008000000";
+    await f.save();
+    await assert.rejects(verifyStagingRestoreBundle(f.root, project));
+    f.manifest.database.minimumRuntimeRevision = "20261007000000";
+    f.manifest.projectRef = ref;
+    await f.save();
+    await assert.rejects(verifyStagingRestoreBundle(f.root, ref));
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
 });
