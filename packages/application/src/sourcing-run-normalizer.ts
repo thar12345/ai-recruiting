@@ -24,8 +24,7 @@ import {
  *
  * F7 (PRO-257) confirmed the employment/education entry shape against the
  * real account through one bounded, owner-authorized probe (limit 1-3, see
- * `docs/INTEGRATION_API_READINESS.md` Tenure evidence and the synthetic
- * fixture `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`,
+ * the synthetic fixture `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`,
  * which mirrors the confirmed key names with invented names): an employment
  * entry's company name is keyed `name`, never `employer_name` as F6's
  * original reading guessed (that guess is corrected here, since nothing had

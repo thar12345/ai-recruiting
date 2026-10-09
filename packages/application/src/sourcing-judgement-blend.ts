@@ -1,8 +1,8 @@
 /**
  * F13 (PRO-263). The pure, deterministic blend that combines a row's already-
  * persisted F7 signal scores with a batch of freshly judged judgement
- * verdicts into one 0-100 score and a 1-3 tier -- `docs/PRD.md` V1-SRC-8's
- * weight/denominator semantics again, the same shape
+ * verdicts into one 0-100 score and a 1-3 tier -- the product's sourcing
+ * weight/denominator semantics again (V1-SRC-8), the same shape
  * `sourcing-signal-scorer.ts` already uses: high/medium/low magnitudes 3/2/1
  * over one denominator of every scored-or-unknown signal criterion plus
  * every judgement criterion (a `not_scorable` signal criterion is excluded,

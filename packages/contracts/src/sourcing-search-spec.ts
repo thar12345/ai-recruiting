@@ -15,8 +15,8 @@ import {
  * `compileSourcingSearch` is the only place that turns this into Crustdata's
  * wire format; nothing here knows that shape.
  *
- * The seven ranking signals are the plan's closed vocabulary
- * (`docs/plans/sourcing-chat.md`): scoring each one is a later feature (F7,
+ * The seven ranking signals are the sourcing chat's closed vocabulary:
+ * scoring each one is a later feature (F7,
  * F13). A spec only names which signal a criterion asks for.
  */
 export const sourcingSearchSignals = Object.freeze([

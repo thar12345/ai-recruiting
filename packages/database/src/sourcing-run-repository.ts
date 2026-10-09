@@ -459,8 +459,8 @@ const eligibilities: ReadonlySet<string> = new Set([
 
 /**
  * A shallow structural check, not a full re-validation: the database package
- * may not import `@provena/contracts` (see `docs/TYPESCRIPT_ARCHITECTURE.md`
- * on package boundaries), and `signal_scores_json` is a `security definer`
+ * may not import `@provena/contracts` (the dependency-cruiser package
+ * boundaries forbid it), and `signal_scores_json` is a `security definer`
  * function's own JSON output the application layer already produced and
  * validated once, through `sourcingSignalScoresSchema`, before it was ever
  * persisted -- this only proves the shape survived the round trip.

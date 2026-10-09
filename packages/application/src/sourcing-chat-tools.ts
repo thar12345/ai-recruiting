@@ -4,8 +4,7 @@
  * (PRO-260) to a third, `explore_values`, and to whatever subset of the
  * three is actually configured.
  *
- * Design split (`docs/plans/i-m-working-on-this-magical-adleman.md`): the
- * OpenAI adapter owns the round loop -- replay, `max_tool_calls`, the
+ * Design split: the OpenAI adapter owns the round loop -- replay, `max_tool_calls`, the
  * deadline, forcing a final round. This module owns the rules a round must
  * obey no matter what the model or the adapter would otherwise allow: strict
  * argument validation per tool, the shared per-turn call and query caps, the

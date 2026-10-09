@@ -257,9 +257,8 @@ const noModelTokens = Object.freeze({
 /**
  * The eight F4-F13 cases keep their tool set (`companyFacts` stays null, so
  * `estimate_checklist` is never offered) and their bounds. The seven
- * checklist cases follow the two reference requests of
- * `docs/plans/smart-sourcing-search.md` section 10 and offer the full
- * production tool set.
+ * checklist cases follow the two reference requests (NYC SDRs and SF
+ * engineers) and offer the full production tool set.
  */
 export const sourcingCanaryCases: readonly SourcingCanaryCasePlan[] =
   Object.freeze([
@@ -495,8 +494,7 @@ export interface SourcingCanaryCreditLedger {
   /** Reserves `worstCaseCredits` against the remaining budget and returns
    * whether it was admitted. A turn's tool calls are never refunded: they
    * reserve conservatively once per call and never re-credit themselves
-   * mid-run, the same discipline `docs/plans/immutable-meandering-summit.md`
-   * names as "the product's own admission seam." */
+   * mid-run, the same discipline as the product's own admission seam. */
   readonly reserveSearchCall: (worstCaseCredits: number) => boolean;
   /** Returns the unused part of an earlier reservation once the provider has
    * reported what the call actually cost, so a scan's many small pages do not

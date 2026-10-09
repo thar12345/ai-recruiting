@@ -14,8 +14,7 @@
  * byte-identical list to the unscoped call for every shape tried (an
  * and-group, a single leaf, a bare list, the `in` operator, and an
  * employer-name scope), while a bogus scope field name was rejected --
- * inconclusive evidence recorded in `docs/plans/sourcing-chat.md`'s F10 row
- * rather than trusted, since no direct (non-wrapper) call could be repeated
+ * inconclusive evidence, recorded rather than trusted, since no direct (non-wrapper) call could be repeated
  * in this environment (no `CRUSTDATA_API_KEY` was available locally).
  */
 

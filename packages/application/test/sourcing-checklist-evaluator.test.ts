@@ -752,9 +752,9 @@ describe("evaluateSourcingChecklist -- rank order", () => {
 // ---------------------------------------------------------------------------
 // S3 (PRO-302): company facts -- `employer_definition`, `employer_growth`,
 // `current_company_tenure_sweet_spot`, and the `or`/`and` combinator fix.
-// Candidates A-E reproduce `docs/plans/smart-sourcing-search.md` §10.2's
-// worked example (own synthetic headcount history engineered to hit its
-// exact illustrative percentages: Ramp +35%/yr over 27 months, Anrok +60%/yr
+// Candidates A-E reproduce the smart-sourcing plan's worked example (own
+// synthetic headcount history engineered to hit its exact illustrative
+// percentages: Ramp +35%/yr over 27 months, Anrok +60%/yr
 // over 37 months -- comfortably above the >=50% clamp the illustrative
 // "~69%/yr" also clears -- and Daloopa +28%/yr over 52 months).
 // ---------------------------------------------------------------------------

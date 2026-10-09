@@ -431,7 +431,7 @@ test("points a refused Docker network at the exhausted address pool", async () =
   assert.match(remedy, /supabase_network_provena-os/u);
   assert.match(remedy, /predefined address pools/u);
   assert.match(remedy, /pnpm supabase:stop/u);
-  assert.match(remedy, /docs\/LOCAL_DEVELOPMENT_AND_TESTING\.md/u);
+  assert.match(remedy, /docker network rm/u);
 });
 
 test("rejects failures that the selected core cannot emit", async () => {

@@ -96,8 +96,8 @@ export type HardBounceEvidenceResult =
  *   invalidated, but history is never rewritten to say the member bounced.
  * - When the named enrollment is an old reassigned lead, a current successor
  *   changes only if it still sends to this same address; a successor holding a
- *   different address is untouched. `docs/plans/sending/architecture.md` states
- *   these as two rows rather than one, and collapsing them into "stop this
+ *   different address is untouched. These are two rules rather than one, and
+ *   collapsing them into "stop this
  *   membership's current enrollment" would end a live sequence to a working
  *   address on the strength of a bounce from a dead one.
  * - Sets `message_delivery_events.webhook_inbox_id` from the observation's own
@@ -148,8 +148,8 @@ export type HardBounceEvidenceResult =
  *   reducer can settle.
  * - `severity_unestablished` when the observation does not establish a permanent
  *   failure. Instantly is not currently observed to distinguish soft from hard
- *   (`docs/plans/sending/requirements.md` §4·H2 treats every `email_bounced` as
- *   hard), so this is the writer's refusal, not a soft-bounce feature: it is what
+ *   (the Sending requirements treat every `email_bounced` as hard), so this is
+ *   the writer's refusal, not a soft-bounce feature: it is what
  *   keeps a soft bounce from ever reaching Enrichment's invalidation.
  * - `not_found` when the enrollment or its connection is gone.
  * - It never suppresses a Person, invalidates a contact, or writes a membership

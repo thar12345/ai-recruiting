@@ -144,8 +144,9 @@ const failureRemedies: Readonly<
     'Docker reports "all predefined address pools have been fully subnetted"',
     "once enough of them are left behind, after which no Supabase stack can",
     "start anywhere on the machine. Run pnpm supabase:stop in the worktrees",
-    "that are idle to release theirs; see the Docker address pool section of",
-    "docs/LOCAL_DEVELOPMENT_AND_TESTING.md for the rest.",
+    "that are idle to release theirs. A network whose worktree no longer",
+    "exists can then be removed by its exact name with docker network rm,",
+    "once docker network inspect shows no containers attached to it.",
   ].join("\n"),
 });
 

@@ -61,7 +61,6 @@ export type SourcingRunSearchFakeScenario =
  * names (`name`, `crustdata_company_id`, `start_date`, `end_date`) and date
  * shape (month-granularity ISO datetimes, always the first of the month)
  * follow the owner-authorized probe recorded in
- * `docs/INTEGRATION_API_READINESS.md` and
  * `packages/integrations/test/fixtures/crust/sourcing-search-row.ts`. Sam
  * Rivera's single dateless current role deliberately keeps one row's history
  * unknown, so fixture-driven tests still exercise that path. Jane Doe's photo

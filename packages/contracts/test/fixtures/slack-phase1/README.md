@@ -10,7 +10,7 @@ The payload shapes come from the existing synthetic contract fixtures in
 `block-actions-approve`, and `block-actions-pass`. The event and interaction
 families correspond to the spike paths documented in
 `docs/plans/slack/HANDOFF.md` and implemented by
-`scripts/local/slack-connect-spike-core.ts` on the spike branch. Every identity,
+the owner-run Slack Connect spike script, since removed. Every identity,
 address, token, trigger identifier and message is synthetic. No original secret,
 private payload or real person's card was read to create this corpus.
 

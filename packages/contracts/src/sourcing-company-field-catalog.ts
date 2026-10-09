@@ -38,8 +38,7 @@
  *   contained it). The same probe proved a
  *   `headcount.growth_percent.12m desc` + `crustdata_company_id asc` sort was
  *   accepted and visibly applied, but the tool ships with one fixed default
- *   sort rather than a model-selectable one -- see this module's own "Known
- *   gaps" note in `docs/plans/sourcing-chat.md`'s F11 row.
+ *   sort rather than a model-selectable one.
  *
  * Deliberately excluded: an exclude mode (no `not_in` company-search filter
  * was ever proven), `basic_info.website`/`basic_info.all_domains` (the

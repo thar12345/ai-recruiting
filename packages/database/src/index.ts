@@ -11,22 +11,6 @@ export {
 } from "./sourcing-review-facets-repository.ts";
 
 export {
-  createLocalOutreachAcceptanceRepository,
-  LocalOutreachAcceptanceRepositoryError,
-  type CreateLocalOutreachAcceptanceRunInput,
-  type LocalOutreachAcceptanceCapability,
-  type LocalOutreachAcceptanceCreditDecimal,
-  type LocalOutreachAcceptanceEffectSubject,
-  type LocalOutreachAcceptanceQueryExecutor,
-  type LocalOutreachAcceptanceRecipient,
-  type LocalOutreachAcceptanceRepository,
-  type LocalOutreachAcceptanceReservationResult,
-  type LocalOutreachAcceptanceSettlementResult,
-  type LocalOutreachAcceptanceRunResult,
-  type ReserveLocalOutreachAcceptanceEffectInput,
-} from "./local-outreach-acceptance-repository.ts";
-
-export {
   createCampaignSendingStateRepository,
   type CampaignSendingStateQueryExecutor,
 } from "./campaign-sending-state-repository.ts";
