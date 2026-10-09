@@ -1217,6 +1217,8 @@ database. A web build from before the tabs, against a Role that has two open cha
 
 Migration `20261009000000` (PRO-329) adds the review facets read and the 12-argument results overload and moves the head and floors so a web build that would call the 11-argument reader with the new query cannot overlap it. It needs the same maintenance cutover. To roll back, revert the web code and ship a forward migration dropping `private.load_sourcing_run_review_facets` and the 12-argument overload and recreating the 11-argument body from `20261008010000`; no data was written by this migration.
 
+Migration `20261010000000` (PRO-333) drops the candidate review Skip command and the per-candidate queue and detail reads and moves the head and floors, because a web build from before PRO-332 still calls them. It needs the same maintenance cutover: retire every serving web deployment built before this head before applying it, then deploy at this head. It writes no data and rewrites no `skipped` row. To roll back, ship a forward migration that recreates the six functions from their last definitions — the queue and detail bodies from `20260922004517` under their `_unchecked` names with the coverage guards from `20260923073824` over them, the 5-argument queue wrapper from `20260922004517`, and `skip_reviewed_candidate` from `20260922004517` with the `run_superseded` patch `20260929000000` applied to it — and re-grants `EXECUTE` to `provena_web` on Skip, both queue overloads and detail only; that is data-safe and useful only together with a code revert of PRO-332, since nothing else calls them.
+
 ### Live attribute check
 
 `apps/web/e2e/sourcing-attributes.live.spec.ts` drives the real chat and scan

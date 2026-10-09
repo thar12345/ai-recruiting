@@ -38,9 +38,10 @@ the sourcing strategy. Review reads the run's saved profile without paid
 profile enrichment, and that profile's provider photo renders on the
 candidate card with initials when the provider had none (snapshots saved
 before the 2026-10-05 normalizer fix carry none); bulk decisions, AI
-highlights and company logos remain deferred. The Skip command and the
-per-candidate queue and detail reads are retired at the database by
-PRO-333, the one remaining step; until then they exist with no web caller.
+highlights and company logos remain deferred. PRO-333 dropped
+`private.skip_reviewed_candidate`, both `load_candidate_review_queue`
+overloads and `load_candidate_review_detail` at revision `20261010000000`;
+stored `skipped` rows remain and are approved or rejected like pending ones.
 Most other checked web routes
 still render deterministic fixture-backed product states, and the database layer
 is the generic foundation plus a precreated, default-deny V1 relational
@@ -1454,7 +1455,7 @@ for a Candidacy no sourcing run opened. The table reads it as "Also in “<chat>
 with no review control; it writes nothing and moves no decision. Carried rows of
 a continuation are `eligible` and carry no facet. Pinning a run in the results
 URL pins its thread too. The schema head and every runtime floor are
-`20261009000000` (the results row reader checks its keys exactly and the web adapter calls the 12-argument results overload); the
+`20261010000000` (the results row reader checks its keys exactly, the web adapter calls the 12-argument results overload, and the Skip command and per-candidate review reads no longer exist); the
 maintenance cutover and rollback are in the Operations runbook.
 
 Approving the current strategy version is live too (F5, PRO-255). An active
@@ -2605,7 +2606,7 @@ row's current value (a decision made on the parent while the child ran is
 kept) and advances a `surfaced` Candidacy's `latest_evaluation_id` to the
 child's own evaluation. `private.load_unfinished_candidate_review_runs` lists
 only lineage tips (a run with no completed child), so a lineage appears once
-per Role, and `approve/reject/skip_reviewed_candidate` all refuse
+per Role, and `approve/reject_reviewed_candidate` both refuse
 `run_superseded` once their run has a completed child, so a stale tab cannot
 decide on a superseded row. S5b (PRO-303) carries that refusal through the web
 layer too -- `CandidateReviewPort`'s outcome union, the database repository's

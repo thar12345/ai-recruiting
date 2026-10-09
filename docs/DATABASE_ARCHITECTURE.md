@@ -1609,6 +1609,13 @@ Approve and Reject accept an exact expected `pending` or `skipped` disposition;
 their existing hashes and replay receipts remain unchanged. Pass-aware queue
 reads use a forward-only skipped cursor, and a bounded Role-scoped reader lists
 older completed runs that still have actionable pending or skipped work.
+PRO-333 (`20261010000000`) drops `skip_reviewed_candidate`, both
+`load_candidate_review_queue` overloads with their `_unchecked` body and
+`load_candidate_review_detail` with its `_unchecked` body once the web app
+stopped calling them (PRO-332); the check constraint keeps `skipped`, the
+`review_action` enum keeps `skip` for historical rows, and
+`approve_`/`reject_reviewed_candidate` keep accepting an expected `skipped`
+disposition.
 `strategy_expansion_proposals`, `strategy_feedback_review_inputs`, and
 `strategy_feedback_reviews` are precreated shells this rebuild does not use;
 `sourcing_runs.strategy_feedback_review_id` still points at the last of

@@ -1253,7 +1253,8 @@ the provider had none (snapshots saved before the 2026-10-05 normalizer fix
 carry none). Bulk decisions, AI highlights, company logos and paid per-card
 profile enrichment remain deferred. The separate Candidates tab is still
 fixture-backed. The Skip command and the per-candidate queue and detail
-reads are retired at the database by PRO-333. See the
+reads were dropped at the database in revision `20261010000000` (PRO-333);
+stored `skipped` rows remain and are decided like pending ones. See the
 [candidate review revamp plan](docs/plans/candidate-review-revamp.md) for
 the decisions, test coverage and rollback.
 
