@@ -181,9 +181,14 @@ database and browser validation.
 For a Codex cloud checkout, use the scripts in `scripts/codex/`. The Codex
 cloud VM environment runs `scripts/codex/install.sh` as its install script,
 which writes `/workspace/.provena-tools/env.sh`; change that script rather than
-the environment settings. In that environment, run
-`source /workspace/.provena-tools/env.sh` in each new shell before `pnpm`,
-`node` or Playwright commands. Its October 9, 2026 onboarding
+the environment settings. In that environment, confirm the checkout is based on
+the latest `origin/main` before starting (the published environment can carry
+an older checkout), and run every command from `/workspace/provena-os` after
+`source /workspace/.provena-tools/env.sh`. Run `pnpm check` with full sandbox
+access: under the default workspace-write sandbox `tsx` cannot create its IPC
+pipe and the lock test cannot write `~/.provena-os-local-supabase-locks-v1`, so
+a "uses one system lock" failure there is the sandbox, not a regression. Its
+October 9, 2026 onboarding
 passed tooling, builds and browser harness tests, but Docker's `vfs` storage
 exhausted the disk during Supabase installation, so use GitHub CI for database
 validation there. The older container environment uses
