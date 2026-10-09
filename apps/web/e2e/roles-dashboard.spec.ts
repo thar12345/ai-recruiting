@@ -234,6 +234,15 @@ test.describe("live Roles register", () => {
 
     await page.goto(`/roles/${fixture.activeRoleId}/review`);
     await expect(page).toHaveURL(`/roles/${fixture.activeRoleId}/sourcing`);
+    // D19: a bookmark into the old review screen lands on its run.
+    const bookmarkedRun = randomUUID();
+    const legacyReviewRoute = `/roles/${fixture.activeRoleId}/review`;
+    await page.goto(
+      `${legacyReviewRoute}?${new URLSearchParams({ run: bookmarkedRun, pass: "pending" })}`,
+    );
+    await expect(page).toHaveURL(
+      `/roles/${fixture.activeRoleId}/sourcing?run=${bookmarkedRun}`,
+    );
     await expect(page.getByText("Warp · Sr SDR")).toHaveCount(0);
   });
 

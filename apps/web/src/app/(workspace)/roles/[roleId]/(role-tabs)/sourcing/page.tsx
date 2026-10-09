@@ -17,7 +17,7 @@ import {
 import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { loadSourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import { requireMember } from "@/lib/auth/require-member";
-import { parseScopedId } from "@/features/roles/scoped-review-query";
+import { parseScopedId } from "@/features/roles/scoped-id";
 import { loadCandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import { UnfinishedReviewRuns } from "@/features/roles/components/sourcing/unfinished-review-runs";
 

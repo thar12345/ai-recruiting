@@ -1296,6 +1296,11 @@
             "counts": "{undecided, number} undecided · {approved, number} approved · {rejected, number} rejected",
             "outreach": "Go to Outreach · {count, number} Ready from this run"
           },
+          "view": {
+            "label": "View",
+            "table": "Table",
+            "cards": "Cards"
+          },
           "decision": {
             "approve": "Approve",
             "approving": "Approving…",
@@ -1342,12 +1347,36 @@
             }
           }
         },
+        "candidateCard": {
+          "evidence": "Match evidence",
+          "experience": "Recent experience",
+          "education": "Education",
+          "linkedin": "LinkedIn",
+          "now": "Now",
+          "range": "{start} → {end}",
+          "rangeWithDuration": "{start} → {end} ({duration})",
+          "duration": {
+            "yearsMonths": "{years, plural, one {# yr} other {# yrs}} {months, plural, one {# mo} other {# mos}}",
+            "years": "{years, plural, one {# yr} other {# yrs}}",
+            "months": "{months, plural, one {# mo} other {# mos}}"
+          },
+          "unknownStart": "Start date not recorded",
+          "unknownEnd": "End date not recorded",
+          "unknownTitle": "Title not recorded",
+          "unknownCompany": "Company not recorded",
+          "noWorkHistory": "No work history saved",
+          "noEducation": "No education saved",
+          "omittedHistory": "{count, plural, one {# additional returned entry was omitted by the saved-profile limit.} other {# additional returned entries were omitted by the saved-profile limit.}}",
+          "invalidHistory": "{count, plural, one {# returned entry was incomplete or unreadable and could not be saved.} other {# returned entries were incomplete or unreadable and could not be saved.}}",
+          "detailsNotSaved": "Degree, location, and school description details were not saved in this older profile.",
+          "shortenedText": "Saved source text was shortened by Provena.",
+          "profileUnavailable": "Profile details aren't available right now"
+        },
         "reviewRuns": {
           "title": "Unfinished candidate reviews",
           "run": "Run {run, number}",
-          "counts": "{pending, number} pending · {skipped, number} skipped",
-          "resume": "Resume review",
-          "reviewSkipped": "Review skipped",
+          "counts": "{count, number} undecided",
+          "review": "Review undecided · {count, number}",
           "results": "View results",
           "more": "Show older runs",
           "unavailableTitle": "Saved review runs aren't available right now",
@@ -1409,178 +1438,6 @@
           },
           "tabWorking": "{title}, answering a message",
           "tabSearching": "{title}, search running"
-        }
-      },
-      "review": {
-        "approval": {
-          "title": "Review decision",
-          "description": "Approve this candidate into the Ready pool or reject them with a saved reason.",
-          "activateRoleLink": "Review Role activation on Sourcing.",
-          "approve": "Approve",
-          "saving": "Approving…",
-          "saved": "This candidate was approved into the Ready pool.",
-          "rejected": "This candidate was rejected in CPL review.",
-          "success": "Approval recorded.",
-          "navigationUnavailable": "Approval recorded. Reload this run to continue to the next candidate.",
-          "conflictTitle": "Candidate changed",
-          "conflictDescription": "Another reviewer or workflow changed this candidate. Refresh to continue.",
-          "existingApproved": "This candidate was already approved.",
-          "existingRejected": "This candidate was already rejected: {reason}",
-          "savedReasonUnavailable": "saved reason unavailable",
-          "savedReasonWithNote": " — {note}",
-          "errorTitle": "Could not confirm approval",
-          "errorDescription": "We could not confirm whether the approval was recorded. Retry this same request to check without creating a duplicate.",
-          "reasons": {
-            "already_decided": "A review decision is already stored for this candidate.",
-            "role_inactive": "This Role is not active.",
-            "role_brain_not_approved": "Approve the current Role Brain before reviewing candidates.",
-            "ineligible": "This result is not eligible for approval.",
-            "candidate_changed": "This candidate is no longer awaiting review.",
-            "suppressed": "This person is suppressed for this Company."
-          },
-          "supersededTitle": "This run has newer results",
-          "supersededDescription": "A newer search has already carried this candidate forward with its decision kept.",
-          "supersededLink": "Go to Sourcing to review the newest run."
-        },
-        "skip": {
-          "action": "Skip for now",
-          "saving": "Skipping…",
-          "saved": "Candidate skipped. They remain available for a later review pass.",
-          "previous": "This candidate was skipped earlier and remains open for a decision.",
-          "navigationUnavailable": "Skip recorded. Reload this run to continue.",
-          "errorTitle": "Could not confirm Skip",
-          "errorDescription": "We could not confirm whether Skip was recorded. Retry this same request to check without creating a duplicate.",
-          "refusedTitle": "Candidate could not be skipped",
-          "refusedDescription": "The saved candidate or Role state no longer permits this review action. Refresh to continue."
-        },
-        "finish": {
-          "pendingCompleteTitle": "Pending review is complete",
-          "pendingCompleteDescription": "Every pending candidate was reviewed. Deferred candidates remain available in a separate pass.",
-          "skippedPassTitle": "Skipped pass complete",
-          "skippedPassDescription": "You reached the end of this skipped pass. Deferred candidates remain saved for another pass.",
-          "pendingRemainsTitle": "Pending candidates remain",
-          "pendingRemainsDescription": "Shared review work changed while this pass was open. Resume the pending queue to continue.",
-          "allDecidedTitle": "Run review complete",
-          "allDecidedDescription": "Every reviewable candidate has an approval or rejection decision.",
-          "publishGuidance": "Approving puts candidates in Ready. Outreach opens the Role-wide Ready pool, where you choose who to publish; approval alone does not start enrichment or sending.",
-          "resumePending": "Resume pending ({count, number})",
-          "reviewSkipped": "Review skipped ({count, number})",
-          "outreach": "Go to Outreach · {count, number} Ready from this run",
-          "exit": "View this run's results"
-        },
-        "evidence": {
-          "description": "Provider facts, deterministic signals and model judgement are shown separately.",
-          "judgement": "Model judgement",
-          "judgementUnavailable": "No model judgement was stored for this result. That does not mean the candidate is a poor fit.",
-          "notRanked": "The saved criteria could not produce a score. This candidate was not ranked.",
-          "signalOnly": "Ranked from saved, deterministic signals. No model judgement was needed.",
-          "signalScore": "The stored blended match score is {score, number}.",
-          "signals": "Deterministic signals",
-          "signalsUnavailable": "No final match score was stored.",
-          "signalStatuses": {
-            "notScorable": "Not scorable",
-            "unknown": "Unknown"
-          },
-          "title": "Match evidence",
-          "signalFulfilment": "{percent, number}% fulfilment · {weight} weight",
-          "judgementOutcomes": {
-            "matched": "Matched",
-            "partial": "Partial match",
-            "missed": "Missed",
-            "unknown": "Unknown"
-          },
-          "unknown": "Not recorded",
-          "months": "{count, number} months",
-          "currentTenure": "Current tenure when saved",
-          "averageTenure": "Average company tenure",
-          "trajectory": "Growth trajectory",
-          "promotions": "Observed promotions",
-          "trajectories": {
-            "fast": "Fast",
-            "steady": "Steady",
-            "flat": "Flat",
-            "unknown": "Unknown"
-          }
-        },
-        "navigation": {
-          "label": "Candidate review navigation",
-          "next": "Next",
-          "nextAvailable": "Open next available",
-          "previous": "Previous"
-        },
-        "profile": {
-          "currentWhenObserved": "Current when saved",
-          "currentWork": "Current work when saved",
-          "detailsNotSaved": "Degree, location, and school description details were not saved in this older profile.",
-          "education": "Education",
-          "invalidHistory": "{count, plural, one {# returned entry was incomplete or unreadable and could not be saved.} other {# returned entries were incomplete or unreadable and could not be saved.}}",
-          "linkedin": "View saved LinkedIn profile",
-          "missingEducation": "No schools were present in this saved search profile.",
-          "missingHeadline": "No headline was present in this saved search profile.",
-          "missingLinkedin": "No valid LinkedIn profile link was stored.",
-          "missingWork": "No positions were present in this saved search profile.",
-          "omittedHistory": "{count, plural, one {# additional returned entry was omitted by the saved-profile limit.} other {# additional returned entries were omitted by the saved-profile limit.}}",
-          "pastWork": "Past experience",
-          "position": "{current, number} of {total, number} reviewable",
-          "skippedPass": "Skipped pass · {count, number} deferred in this run",
-          "signalScore": "Match {score, number}",
-          "schoolDegree": "Degree: {degree}",
-          "schoolLocation": "Location: {location}",
-          "shortenedText": "Saved source text was shortened by Provena.",
-          "tierScore": "{score, number} · Tier {tier, number}",
-          "notRanked": "Not ranked",
-          "unknownCompany": "Company not recorded",
-          "unknownEnd": "End date not recorded",
-          "unknownTitle": "Title not recorded",
-          "unscored": "Score unavailable",
-          "unknownStart": "Start date not recorded"
-        },
-        "provenance": {
-          "description": "Observed {date} against pinned strategy v{strategy, number}. This is saved search data, not a complete or currently verified profile.",
-          "title": "Run {run, number} saved evidence"
-        },
-        "states": {
-          "changedDescription": "This result is no longer available for review. Continue to the next reviewable candidate without changing the saved run.",
-          "changedTitle": "Candidate is no longer reviewable",
-          "detailDescription": "The saved profile or scoring evidence could not be read. Run counts and navigation are still available.",
-          "detailTitle": "Profile detail is unavailable",
-          "emptyDescription": "The completed run stored no candidate results.",
-          "emptyTitle": "This run is empty",
-          "notFinishedDescription": "This run is {status} and cannot be reviewed until it completes.",
-          "notFinishedTitle": "Run is not finished",
-          "notFoundDescription": "The requested run or candidate does not belong to this role.",
-          "notFoundTitle": "Review selection not found",
-          "noReviewableDescription": "The run has stored results, but none are currently eligible and surfaced without suppression.",
-          "noReviewableTitle": "No reviewable candidates",
-          "unavailableDescription": "The saved review queue could not be read. Reload the page to try again.",
-          "unavailableTitle": "Candidate review is unavailable",
-          "unsupportedDescription": "This profile was stored in a version this build cannot safely display.",
-          "runStatuses": {
-            "queued": "queued",
-            "running": "running",
-            "evaluating": "being evaluated",
-            "partially_completed": "partially completed",
-            "completed": "completed",
-            "failed": "failed",
-            "cancelled": "cancelled",
-            "unknown": "unavailable"
-          }
-        },
-        "topbar": {
-          "exit": "Exit Run {run, number}",
-          "outreach": "Outreach · {count, number} Ready from this run",
-          "breadcrumb": "{company} · {role}",
-          "title": "Run {run, number} review"
-        },
-        "counts": {
-          "label": "Whole-run review counts",
-          "stored": "Stored results",
-          "pending": "Awaiting review",
-          "approved": "Approved",
-          "rejected": "Rejected",
-          "skipped": "Skipped",
-          "unavailable": "Unavailable for review",
-          "ready": "Ready from this run"
         }
       },
       "candidates": {
@@ -1709,8 +1566,6 @@
       "cancel": "Cancel",
       "saving": "Saving rejection…",
       "retry": "Retry same request",
-      "saved": "Rejection recorded.",
-      "navigationUnavailable": "Rejection recorded. Reload this run to continue to the next candidate.",
       "savedReasonUnavailable": "saved reason unavailable",
       "errors": {
         "title": "Could not record rejection",

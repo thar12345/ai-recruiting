@@ -151,15 +151,21 @@ A quick example. Warp needs a Sr SDR; the CPL types “founding SDRs who worked 
 
 **What happens:** the CPL flies through the batch, approving or rejecting, and every rejection records the judgment for later learning. This screen is where CPL hours go — treat its speed as a feature.
 
-**Current Approval Flow boundary (2026-09-22):** a completed sourcing run opens
-its saved profiles and pinned scoring evidence in Review (V1-SCR-7/8). Approve
-moves the candidacy into Ready; Reject atomically saves the required reason,
-feedback and Role-specific terminal decision; Skip leaves it surfaced for a
-finite, explicitly started revisit pass. Only the separate Publish selection
-creates campaign membership and contact-enrichment intent. Stored feedback does
-not automatically rewrite the current sourcing strategy. Bulk actions
-(V1-REV-9), company logos (V1-REV-11), AI highlights and paid profile enrichment
-(V1-REV-13) remain target capabilities outside this delivered slice.
+**Current Approval Flow boundary (2026-10-08):** a completed sourcing run's
+candidates are reviewed on the Sourcing results section (V1-SCR-7/8), in
+the table or the card view, from their saved profiles and pinned scoring
+evidence. Approve moves the candidacy into Ready; Reject atomically saves
+the required reason, feedback and Role-specific terminal decision; the row
+then shows the stored decision. Skip and the review passes were removed
+(owner decision, 2026-10-08): a candidate is undecided until Approve or
+Reject is stored, and a Decision filter narrows the run to undecided,
+approved or rejected rows. Only the separate Publish selection creates
+campaign membership and contact-enrichment intent. Stored feedback does not
+automatically rewrite the current sourcing strategy. Reversing a stored
+decision is a tracked follow-up (D5 in `plans/candidate-review-revamp.md`).
+Bulk actions (V1-REV-9), company logos (V1-REV-11), AI highlights and paid
+profile enrichment (V1-REV-13) remain target capabilities outside this
+delivered slice.
 
 The card uses the exact run-result snapshot. New v3 snapshots can include
 verified education degree, school description and location; older v1/v2
@@ -169,13 +175,13 @@ dates preserved. Employment descriptions and field of study remain unavailable
 until their returned source shapes are verified. Missing photos, history or
 AI judgement render as missing evidence rather than invented content or failed
 criteria. Review makes no per-card enrichment request. The
-[Approval Flow acceptance plan](plans/pro-271-approval-flow-acceptance.md)
-records verification status and residual limits.
+[candidate review revamp plan](plans/candidate-review-revamp.md) records
+the decisions, verification status and residual limits.
 
-- **V1-REV-1 (CPL):** The review queue shows one candidate card at a time.
+- **V1-REV-1 (CPL):** The review queue is the Sourcing results section: the run's candidates as a table or, with a toggle, as profile cards. (Amended 2026-10-08; the one-card-at-a-time focus mode was removed — see `plans/candidate-review-revamp.md`.)
 - **V1-REV-2:** A card shows: name, headline, current company and tenure, Tier, the ranking reason, and a LinkedIn link — plus the profile media and work history required by V1-REV-11/12.
 - **V1-REV-3:** A card highlights which Criteria the profile matched and missed, so the CPL sees why it scored the way it did.
-- **V1-REV-4 (CPL):** Three large, clearly separated buttons under the card: Approve, Reject, Skip. Everything in V1 is clickable — no keyboard shortcuts (those arrive in V2 once the flows are settled — see V2-TRI-4).
+- **V1-REV-4 (CPL):** Two clearly separated buttons on every reviewable row and card: Approve, Reject. (Skip was removed 2026-10-08; a candidate is undecided until one of the two is stored.) Everything in V1 is clickable — no keyboard shortcuts (those arrive in V2 once the flows are settled — see V2-TRI-4).
 - **V1-REV-5:** Rejecting requires a reason. Never optional.
 - **V1-REV-6:** Rejection reasons are quick-pick chips built from the Role Brain’s anti-patterns plus standards (“too senior,” “too junior,” “wrong industry,” “tenure too long,” “already done this exact role”), plus a free-text option.
 - **V1-REV-7:** Rejecting takes at most two clicks: the Reject button, then a reason chip (free text optional on top).
@@ -410,7 +416,7 @@ Right: the post-approval kanban — four columns (Introduced / Scheduled / Inter
 
 #### V1-SCR-7 — Role: Sourcing tab (amended 2026-09-20; see `docs/plans/sourcing-chat.md`)
 
-Above everything below sits a strip of the Role's chats, one browser-like tab each (amended 2026-10-08; see `docs/plans/sourcing-chat-threads.md`). A chat has its own conversation, strategy versions, approval and runs; the chat panel, Checklist or Filters card, Run, Find N more, activation readiness and results table beneath the strip are all about the selected chat, and the URL's `?thread=` carries which. New chat opens a blank chat (the Role Brain and Company Brain still apply) that reads “New chat” until the first message names it; a tab can be renamed in place, and closing a tab archives the chat (refused while it has an agent turn or a search in flight) to an Archived chats menu where it opens read-only with Restore. A Role keeps at most ten open chats. A Role still runs one search at a time: while a search runs in one chat, Run and Find N more in the others are disabled with a reason that names and links to that chat, and chatting continues. Candidacies, the Ready pool and every review decision stay Role-wide, so approving from any chat lands in the same pool. A person a chat's run finds who already has a Candidacy on the Role is shown as “Also in “<chat>” · Pending, Skipped, Approved or Rejected” (or “Also in Run N” for an earlier run of the same chat), linking to that run, with no review action: the decision stays the Candidacy's. The unfinished-review list labels each run with its chat.
+Above everything below sits a strip of the Role's chats, one browser-like tab each (amended 2026-10-08; see `docs/plans/sourcing-chat-threads.md`). A chat has its own conversation, strategy versions, approval and runs; the chat panel, Checklist or Filters card, Run, Find N more, activation readiness and results table beneath the strip are all about the selected chat, and the URL's `?thread=` carries which. New chat opens a blank chat (the Role Brain and Company Brain still apply) that reads “New chat” until the first message names it; a tab can be renamed in place, and closing a tab archives the chat (refused while it has an agent turn or a search in flight) to an Archived chats menu where it opens read-only with Restore. A Role keeps at most ten open chats. A Role still runs one search at a time: while a search runs in one chat, Run and Find N more in the others are disabled with a reason that names and links to that chat, and chatting continues. Candidacies, the Ready pool and every review decision stay Role-wide, so approving from any chat lands in the same pool. A person a chat's run finds who already has a Candidacy on the Role is shown as “Also in “<chat>” · Pending, Approved or Rejected” (or “Also in Run N” for an earlier run of the same chat), linking to that run, with no review action: the decision stays the Candidacy's. The unfinished-review list labels each run with its chat.
 
 Top of the selected chat: the chat panel — a message box, the CPL’s and agent’s turns, the agent’s stated assumptions, a thinking indicator naming what the agent is doing (looking something up, checking the data’s vocabulary, finding companies, checking who matches), a labelled list of any web sources it consulted, and, when the agent needs an answer, a bundle of up to three closed-option questions (one radio group each, the default preselected) and, once it has tested a checklist, a one-line estimate of pool size, sample pass rate and cost.
 
@@ -420,25 +426,25 @@ A Run control: for a legacy version, a batch-size selector (100 to 500, default 
 
 Below: the run status — queued, running with scan progress, a completed count and why it stopped, credits spent, or a named failure — and, once complete, the results table. A checklist run’s table has Matches and Near-misses tabs with run-wide counts, Score and Why columns (one chip per requirement with its met/near/not met/unverified status as text, and a judged requirement’s verdict and the judge’s sentence), current company and title, and a LinkedIn link; a person awaiting AI judgement reads “Scoring…” and counts only provisionally. A legacy run’s table has Tier, score, reason, Match/Growth trajectory/Tenure, current company and title, and a LinkedIn link, and shows a brief “Scoring candidates…” note while judging is in progress.
 
-There is no Expand prompt or import control on this tab in the shipped design (V1-SRC-13/14/15/16/17/26 remain deferred, tracked as a follow-up in the Strategy + Sourcing v2 Linear project). A completed persisted run opens its saved profiles in the Review route. Approve atomically records the decision and moves the exact surfaced Candidacy into Ready. Reject requires a reason and atomically records feedback and the rejected decision for that Role. Skip durably defers the result without changing its surfaced Candidacy or starting enrichment, publication, or sending; unfinished runs remain discoverable on Sourcing. Publish (V1-OUT-14 onward) remains a separate explicit step.
+There is no Expand prompt or import control on this tab in the shipped design (V1-SRC-13/14/15/16/17/26 remain deferred, tracked as a follow-up in the Strategy + Sourcing v2 Linear project). A completed persisted run's rows carry Approve and Reject in the results table and the card view. Approve atomically records the decision and moves the exact surfaced Candidacy into Ready. Reject requires a reason and atomically records feedback and the rejected decision for that Role. There is no Skip; a Decision filter shows the undecided rows, and unfinished runs remain discoverable on Sourcing. Publish (V1-OUT-14 onward) remains a separate explicit step.
 
-#### V1-SCR-8 — Review Queue (opened from a run; full-screen focus mode)
+#### V1-SCR-8 — Review (on the Sourcing results section; table and card view)
 
-The current slice browses the completed run's saved profiles and pinned scoring evidence with Previous/Next navigation. Approve, Reject, and Skip are live for an eligible pending or skipped result and advance only after persistence is confirmed. Reject opens a dialog: a standard or current approved Role Brain reason saves on the second click; custom text uses Save & next. The protected detail retains the saved reason; active review resumes past a terminal selection and shows that reason below the finish state when it is the last-action anchor. Skip appends an attributed action and leaves the candidate available in a deliberate, finite skipped pass. Pending and skipped progress is shared across Members, and older unfinished runs can be resumed from Sourcing. Bulk decisions shown in the target design are not available yet.
+The current slice reviews the completed run's saved profiles and pinned scoring evidence on the results section: the table, or the card view behind a Table / Cards toggle (`?resultsView=cards`, URL only). Approve and Reject are live on every reviewable row and card and show the stored decision — the word, the reason, who decided and when — once persistence is confirmed; no row advances or disappears before that. Reject opens a dialog: a standard or current approved Role Brain reason saves on the second click; custom text uses Save. A Decision filter (All / Undecided / Approved / Rejected) narrows the run, and the Unfinished candidate reviews list on Sourcing opens a run on Undecided. Skip and the review passes were removed on 2026-10-08. Bulk decisions shown in the target design are not available yet.
 
-One large centered candidate card: profile photo, name, headline, current company + tenure, tier badge, ranking reason, matched-vs-missed criteria, LinkedIn link (opens a new tab).
+Each candidate card: profile photo, name, headline, current company + tenure, tier badge, ranking reason, matched-vs-missed criteria, LinkedIn link (opens a new tab).
 
 Directly under the name: the standout-signal chips (V1-REV-13), each clicking through to the profile field it came from. The row is absent, not empty-stated, when the profile supports nothing.
 
 Below that header, the work-experience timeline — one row per role with the company logo, title, dates, and duration — plus education and the profile’s own summary text (V1-REV-11/12). Missing photos and logos render as initial-based placeholders.
 
-Three big buttons under the card: Approve · Reject · Skip.
+Approve · Reject in the card footer.
 
-A progress marker (“12 of 87”) and an exit link.
+Whole-run counts (undecided · approved · rejected) above the cards.
 
-Pressing Reject slides in the reason picker: chips from the Brain’s anti-patterns + the standard set, a free-text field, “Save & next.”
+Pressing Reject slides in the reason picker: chips from the Brain’s anti-patterns + the standard set, a free-text field, “Save.”
 
-A toggle switches to the table view for bulk actions (V1-REV-9).
+A toggle switches between the table and the card view; bulk actions on the table remain a target capability (V1-REV-9).
 
 #### V1-SCR-9 — Role: Candidates tab
 

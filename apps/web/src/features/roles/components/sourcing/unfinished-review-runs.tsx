@@ -5,7 +5,6 @@ import type { Route } from "next";
 import { useTranslations } from "next-intl";
 import { CircleAlertIcon } from "lucide-react";
 import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
-import { candidateReviewHref } from "@/features/roles/scoped-review-query";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -51,50 +50,47 @@ export function UnfinishedReviewRuns({
       </CardHeader>
       <CardContent className="space-y-4">
         <ul className="divide-y">
-          {data.result.runs.map((run) => (
-            <li
-              className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
-              key={run.runId}
-            >
-              <div>
-                <p className="font-medium">
-                  {t("run", { run: run.runNumber })}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {t("thread", {
-                    title: run.threadTitle ?? untitledChat,
-                  })}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {t("counts", {
-                    pending: run.pendingCount,
-                    skipped: run.skippedCount,
-                  })}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  className={buttonVariants({ size: "sm" })}
-                  href={candidateReviewHref(roleId, {
-                    runId: run.runId,
-                    pass: run.entryPass,
-                    afterResultId: null,
-                    candidateId: run.entryResultId,
-                  })}
-                >
-                  {run.entryPass === "pending"
-                    ? t("resume")
-                    : t("reviewSkipped")}
-                </Link>
-                <Link
-                  className={buttonVariants({ size: "sm", variant: "outline" })}
-                  href={`/roles/${roleId}/sourcing?thread=${run.strategyId}&run=${run.runId}`}
-                >
-                  {t("results")}
-                </Link>
-              </div>
-            </li>
-          ))}
+          {data.result.runs.map((run) => {
+            // D4: a row stored as skipped before Skip was removed is undecided.
+            const undecided = run.pendingCount + run.skippedCount;
+            return (
+              <li
+                className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                key={run.runId}
+              >
+                <div>
+                  <p className="font-medium">
+                    {t("run", { run: run.runNumber })}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("thread", {
+                      title: run.threadTitle ?? untitledChat,
+                    })}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("counts", { count: undecided })}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    className={buttonVariants({ size: "sm" })}
+                    href={`/roles/${roleId}/sourcing?thread=${run.strategyId}&run=${run.runId}&resultsReview=undecided`}
+                  >
+                    {t("review", { count: undecided })}
+                  </Link>
+                  <Link
+                    className={buttonVariants({
+                      size: "sm",
+                      variant: "outline",
+                    })}
+                    href={`/roles/${roleId}/sourcing?thread=${run.strategyId}&run=${run.runId}`}
+                  >
+                    {t("results")}
+                  </Link>
+                </div>
+              </li>
+            );
+          })}
         </ul>
         {data.result.hasMore ? (
           <Link

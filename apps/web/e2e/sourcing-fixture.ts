@@ -200,48 +200,6 @@ export async function readReviewPublicationFootprint(roleId: string) {
   );
 }
 
-export async function readCandidateReviewReadFootprint(roleId: string) {
-  return withOwnerClient(
-    "provena-e2e-candidate-review-read-footprint",
-    async (client) => {
-      const result = await client.query<{
-        jobs: number;
-        outboxEvents: number;
-        runs: number;
-        storedSearchEvidence: unknown;
-      }>(
-        `select
-          (select count(*)::int
-             from app.sourcing_runs as run
-            where run.role_id=$1::uuid) runs,
-          (select count(*)::int
-             from app.job_runs as job
-             join app.sourcing_runs as run on run.id=job.subject_id
-            where job.subject_type='sourcing_run' and run.role_id=$1::uuid) jobs,
-          (select count(*)::int
-             from app.outbox_events as event
-             join app.sourcing_runs as run on run.id=event.aggregate_id
-            where event.aggregate_type='sourcing_run' and run.role_id=$1::uuid) "outboxEvents",
-          (select coalesce(
-             jsonb_agg(jsonb_build_object(
-               'runId', run.id,
-               'providerQuery', run.provider_query_json,
-               'providerCursor', run.provider_cursor_json,
-               'creditsUsedMilli', run.credits_used_milli
-             ) order by run.run_number),
-             '[]'::jsonb
-           )
-             from app.sourcing_runs as run
-            where run.role_id=$1::uuid) "storedSearchEvidence"`,
-        [roleId],
-      );
-      const row = result.rows[0];
-      if (!row) throw new Error(fixtureFailureMessage);
-      return row;
-    },
-  );
-}
-
 export async function readCandidateRejectionFootprint(roleId: string) {
   return withOwnerClient(
     "provena-e2e-candidate-rejection-footprint",

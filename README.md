@@ -838,7 +838,7 @@ The protected public Publish action on the Members card writes this durable
 intent and contacts no provider in its transaction. Enrichment is reached only
 after a Member explicitly selects Ready candidates and confirms
 Publish; review approval itself creates no Membership or enrichment intent. The
-completed and partial review states link to Outreach, whose selector remains
+results section's Ready count links to Outreach, whose selector remains
 Role-wide rather than filtering or preselecting the source run.
 The registered enrichment parent and child
 are described below. The mutually exclusive generic, A2,
@@ -1205,55 +1205,58 @@ remain separately controlled actions. A committed revocation blocks future
 admissions; it does not cancel an already admitted or in-flight provider
 effect.
 
-| Route                              | Current surface                                                                                                                                                   |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                                                                                                                                  |
-| `/login`                           | sole public human product entry                                                                                                                                   |
-| `/not-authorized`                  | generic Auth denial transition with logout                                                                                                                        |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                                                            |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                                                              |
-| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` + `find_companies` + `web_search` tools + approval + run + results |
-| `/roles/[roleId]/review`           | persisted, run-pinned profiles and evidence; Approve writes Ready; Reject saves a required reason; Skip defers into a resumable, finite review pass               |
-| `/roles/[roleId]/candidates`       | fixture-backed candidate table and detail drawer                                                                                                                  |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                                                               |
-| `/triage`                          | grouped reply list and thread workspace                                                                                                                           |
-| `/companies`                       | live persisted Company listing and detail links                                                                                                                   |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                                                                              |
-| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                                                                      |
-| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                                                                        |
-| `/dev/design-system` (development) | colour, typography, and component reference                                                                                                                       |
+| Route                              | Current surface                                                                                                                                                                                                                          |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                                                                                                                                                                                                         |
+| `/login`                           | sole public human product entry                                                                                                                                                                                                          |
+| `/not-authorized`                  | generic Auth denial transition with logout                                                                                                                                                                                               |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                                                                                                                                                   |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                                                                                                                                                     |
+| `/roles/[roleId]/sourcing`         | live stored strategy + chat with a real agent, `resolve` + `preview_people` + `explore_values` + `find_companies` + `web_search` tools + approval + run + results table and card view with inline Approve / Reject and a Decision filter |
+| `/roles/[roleId]/candidates`       | fixture-backed candidate table and detail drawer                                                                                                                                                                                         |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                                                                                                                                                      |
+| `/triage`                          | grouped reply list and thread workspace                                                                                                                                                                                                  |
+| `/companies`                       | live persisted Company listing and detail links                                                                                                                                                                                          |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                                                                                                                                                     |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                                                                                                                                                             |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                                                                                                                                               |
+| `/dev/design-system` (development) | colour, typography, and component reference                                                                                                                                                                                              |
 
-Candidate review shares persisted progress across Members. Skip records the
-reviewer and audit evidence without moving the candidacy out of surfaced or
-creating feedback, enrichment or outreach work. After pending work ends,
-Review skipped starts an explicit pass that ends even if every candidate is
-skipped again. Approve and Reject remain available for skipped candidates.
-Sourcing lists unfinished completed runs with run-wide pending/skipped counts
-and links to resume review or open that run's results; a newer run does not
-replace those links or the run pinned in an open review. Sourcing strategy
-approval leaves a newly created Role in Draft. A Member explicitly
-activates it on Sourcing after choosing its time zone, which the card
-suggests from the Role's stored zone or else the browser's, with its current
-approved Role Brain and approved nonempty strategy. Activation stores the
-reviewed time zone with the Role transition, an idempotency receipt and a
-redacted audit; it starts no provider search, enrichment or publication.
-Run and decisions on saved completed runs require the Role to be Active. A
-historical completed Draft run stays readable and becomes reviewable through
-the same activation control, without another search. The finish screen's
-Ready count names candidates from that run currently in Ready; Publish remains
-a separate action. The sourcing worker creates the surfaced candidacies that
-review can approve. A Member then selects the publication subset from Outreach's
-Role-wide Ready pool; unselected approvals remain Ready, while rejected and
-skipped candidates are absent from that selection. Review records rejection
-feedback without automatically changing the sourcing strategy or creating
-suppression. The review card shows the saved profile's provider photo, with
-initials when the provider had none (snapshots saved before the 2026-10-05
-normalizer fix carry none). Bulk decisions, AI highlights, company logos and
-paid per-card profile enrichment remain deferred. The separate Candidates tab is still
-fixture-backed. See the [Approval Flow acceptance plan](docs/plans/pro-271-approval-flow-acceptance.md)
-for test coverage, validation status, rollout order and history-preserving
-rollback, and the [Skip/resume contract](docs/plans/pro-268-skip-and-resume-review-runs.md)
-for the finite-pass behavior.
+Candidate review happens on the Sourcing results section: the table, or the
+card view behind `?resultsView=cards`, shows Approve and Reject on every
+reviewable row and the stored decision — the word, the reason, who decided
+and when — in their place afterwards. There is no Skip; a Decision filter
+(All, Undecided, Approved, Rejected) narrows the run before pagination, and
+a row stored as `skipped` before Skip was removed reads as undecided. Sourcing
+lists unfinished completed runs with their undecided count and opens each
+on its results with Decision = Undecided; a newer run does not replace those
+links. `/roles/[roleId]/review` redirects onto the run's results for one
+release. Sourcing strategy approval leaves a newly created Role in Draft. A
+Member explicitly activates it on Sourcing after choosing its time zone,
+which the card suggests from the Role's stored zone or else the browser's,
+with its current approved Role Brain and approved nonempty strategy.
+Activation stores the reviewed time zone with the Role transition, an
+idempotency receipt and a redacted audit; it starts no provider search,
+enrichment or publication. Run and decisions on saved completed runs require
+the Role to be Active. A historical completed Draft run stays readable and
+becomes reviewable through the same activation control, without another
+search. The results section's Ready count names candidates from that run
+currently in Ready and links to Outreach; Publish remains a separate action.
+The sourcing worker creates the surfaced candidacies that review can approve.
+A Member then selects the publication subset from Outreach's Role-wide Ready
+pool; unselected approvals remain Ready, while rejected and undecided
+candidates are absent from that selection. Review records rejection feedback
+without automatically changing the sourcing strategy or creating
+suppression; a stored decision cannot be reversed in this release. The
+candidate card shows the saved profile's provider photo, with initials when
+the provider had none (snapshots saved before the 2026-10-05 normalizer fix
+carry none). Bulk decisions, AI highlights, company logos and paid per-card
+profile enrichment remain deferred. The separate Candidates tab is still
+fixture-backed. The Skip command and the per-candidate queue and detail
+reads were dropped at the database in revision `20261010000000` (PRO-333);
+stored `skipped` rows remain and are decided like pending ones. See the
+[candidate review revamp plan](docs/plans/candidate-review-revamp.md) for
+the decisions, test coverage and rollback.
 
 The chat-driven Sourcing rebuild's search spec, field catalog, compiler and
 diff (`packages/contracts/src/sourcing-search-spec.ts`,
@@ -1560,9 +1563,9 @@ completed continuation ("Found N more people scanned · M matches … in all").
 The Checklist card's inline allowance stepper (a new `number-field.tsx`
 base-nova primitive) and preference weight `Select` post through one
 `kind`-discriminated `saveSourcingChecklistTuningAction`, which also folds in
-S3-2's definition-edit action; `approve/reject/skip_reviewed_candidate`'s
-`run_superseded` refusal is now named distinctly on the review screen too,
-with a link back to Sourcing. See `AGENTS.md`'s own Sourcing section for the
+S3-2's definition-edit action; `approve/reject_reviewed_candidate`'s
+`run_superseded` refusal is named on the results section too, as a Role-level
+banner with a link to the newest run and no controls on the superseded rows. See `AGENTS.md`'s own Sourcing section for the
 full detail.
 
 A checklist requirement or preference can now be AI-judged, and only for
