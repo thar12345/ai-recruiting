@@ -1499,6 +1499,28 @@ describe("semantic colour policy", () => {
     expect(codes).toContain("raw-svg-colour");
   });
 
+  it.each([
+    ["public/brand/provena-logo.svg", "#F3F2E9"],
+    ["public/brand/provena-logo-black.svg", "#000000"],
+  ])("allows only the supplied brand fill in %s", (brandPath, fill) => {
+    const brandSource = `<svg><path fill="${fill}" /></svg>`;
+
+    expect(
+      auditFixture({ files: [{ path: brandPath, source: brandSource }] }),
+    ).toEqual([]);
+
+    for (const file of [
+      { path: "public/other.svg", source: brandSource },
+      { path: brandPath, source: '<svg><path fill="#fff" /></svg>' },
+      { path: brandPath, source: `<svg><path stroke="${fill}" /></svg>` },
+      { path: brandPath, source: `<svg><rect fill="${fill}" /></svg>` },
+    ]) {
+      expect(issueCodes(auditFixture({ files: [file] }))).toContain(
+        "raw-svg-colour",
+      );
+    }
+  });
+
   it("allows local SVG paint servers and ignores commented markup", () => {
     const issues = auditFixture({
       files: [

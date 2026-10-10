@@ -31,6 +31,35 @@ for (const viewport of viewports) {
       await expect(
         main.getByRole("img", { name: auth.appName, exact: true }),
       ).toHaveCount(1);
+      await expect(
+        main.getByRole("img", { name: auth.appName, exact: true }),
+      ).toHaveAttribute("src", "/brand/provena-logo-black.svg");
+      await expect(
+        page.locator('link[rel="icon"][href^="/favicon.ico"]'),
+      ).toHaveAttribute("href", /^\/favicon\.ico(?:\?|$)/);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        const logoPath =
+          colorScheme === "light"
+            ? "/brand/provena-logo-black.svg"
+            : "/brand/provena-logo.svg";
+        const mark = main.getByRole("img", {
+          name: auth.appName,
+          exact: true,
+        });
+        await expect(mark).toHaveCount(1);
+        await expect(mark).toHaveAttribute("src", logoPath);
+        await expect(mark.locator("..")).toHaveCSS(
+          "background-color",
+          "rgba(0, 0, 0, 0)",
+        );
+        await expect(
+          page.locator(
+            `link[rel="icon"][media="(prefers-color-scheme: ${colorScheme})"]`,
+          ),
+        ).toHaveAttribute("href", logoPath);
+      }
+      await page.emulateMedia({ colorScheme: "light" });
       const action = main.getByRole("button", {
         name: auth.signIn,
         exact: true,
@@ -176,9 +205,21 @@ anonymousTest(
     const readyResponse = await request.get("/api/ready");
     expect(readyResponse.status()).toBe(401);
 
-    const markResponse = await request.get("/brand/provena-logo.png");
+    const markResponse = await request.get("/brand/provena-logo.svg");
     expect(markResponse.status()).toBe(200);
-    expect(markResponse.headers()["content-type"]).toContain("image/");
+    expect(markResponse.headers()["content-type"]).toContain("image/svg+xml");
+
+    const blackMarkResponse = await request.get(
+      "/brand/provena-logo-black.svg",
+    );
+    expect(blackMarkResponse.status()).toBe(200);
+    expect(blackMarkResponse.headers()["content-type"]).toContain(
+      "image/svg+xml",
+    );
+
+    const faviconResponse = await request.get("/favicon.ico");
+    expect(faviconResponse.status()).toBe(200);
+    expect(faviconResponse.headers()["content-type"]).toContain("image/");
 
     const googleMarkResponse = await request.get("/brand/google-g.png");
     expect(googleMarkResponse.status()).toBe(200);

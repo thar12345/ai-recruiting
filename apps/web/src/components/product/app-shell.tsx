@@ -7,7 +7,6 @@ import {
   useSyncExternalStore,
   type ComponentType,
 } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -145,7 +144,7 @@ export function AppShell({
             href="/roles"
             className="flex h-9 items-center gap-2 rounded-lg px-2 font-heading font-semibold text-sidebar-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
-            <ProvenaMark className="size-6" />
+            <ProvenaMark className="size-6" surface="sidebar" />
             <span>{t("appName")}</span>
           </Link>
         </SidebarHeader>
@@ -216,13 +215,7 @@ export function AppShell({
         <div className="flex min-h-12 items-center gap-2 border-b bg-card px-3 md:hidden">
           <SidebarTrigger label={t("mobile.toggle")} />
           <div className="flex items-center gap-2 font-heading font-semibold">
-            <Image
-              src="/brand/provena-logo.png"
-              alt=""
-              width={22}
-              height={26}
-              className="size-5 object-contain"
-            />
+            <ProvenaMark className="size-5" />
             <span>{t("appName")}</span>
           </div>
         </div>
