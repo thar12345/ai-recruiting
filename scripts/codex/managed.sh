@@ -37,13 +37,17 @@ provena_provider_free
 # Keep operational CLIs outside application dependencies and install no account credentials.
 mkdir -p /opt/provena-tools
 # This app needs Ubuntu packages only. An unrelated image source (for example LLVM)
-# must not break apt-get inside Playwright. Keep source files and signature checks intact.
-[[ -r /etc/apt/sources.list.d/ubuntu.sources ]] || provena_fail 'Managed Ubuntu package sources are missing.'
-cat > /opt/provena-tools/apt.conf <<'APT'
-Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";
-Dir::Etc::sourceparts "-";
-APT
-export APT_CONFIG=/opt/provena-tools/apt.conf
+# must not break apt-get inside Playwright, so apt reads only the file holding the
+# Ubuntu entries. Images have shipped them in either file; with neither, apt keeps
+# the image's own sources. Keep source files and signature checks intact.
+for provena_ubuntu_sources in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
+  if [[ -r "$provena_ubuntu_sources" ]] && grep -Eq '^(URIs:|deb )' "$provena_ubuntu_sources"; then
+    printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "-";\n' "$provena_ubuntu_sources" \
+      > /opt/provena-tools/apt.conf
+    export APT_CONFIG=/opt/provena-tools/apt.conf
+    break
+  fi
+done
 printf '%s\n' '{"private":true,"allowScripts":{"@sentry/cli":true,"esbuild":true,"fsevents":false}}' > /opt/provena-tools/package.json
 npm install --prefix /opt/provena-tools --no-save --package-lock=false --no-audit --no-fund --strict-allow-scripts \
   vercel@59.3.0 @sentry/cli@2.58.6

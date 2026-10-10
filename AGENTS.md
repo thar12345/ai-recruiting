@@ -203,10 +203,11 @@ a "uses one system lock" failure there is the sandbox, not a regression. Its
 October 9, 2026 onboarding
 passed tooling, builds and browser harness tests, but Docker's `vfs` storage
 exhausted the disk during Supabase installation, so use GitHub CI for database
-validation there. The older container environment uses
-`bash scripts/codex/managed.sh` for setup and maintenance; it installs tools
-without attempting a database reset and, as tested September 6, 2026, cannot
-run this repository's Docker stack. Use the following full-stack scripts only on
+validation there. Codex still runs Linear, GitHub and Code Review tasks in the
+legacy container environment, which uses `bash scripts/codex/managed.sh` for
+setup and maintenance and loads `/root/.provena-codex-env.sh` through
+`BASH_ENV`; it installs tools without attempting a database reset and, as
+tested September 6, 2026, cannot run this repository's Docker stack. Use the following full-stack scripts only on
 a Docker-capable runtime.
 `bash scripts/codex/setup.sh` installs tooling and resets the disposable local
 database; `bash scripts/codex/maintenance.sh` resumes services and checks health
