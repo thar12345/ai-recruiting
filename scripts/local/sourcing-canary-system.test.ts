@@ -12,8 +12,6 @@ import {
   localSourcingCanaryContinuationEvidencePath,
   localSourcingCanaryContinuationEvidenceRepoPath,
   localSourcingCanaryEvidencePath,
-  localSourcingCanaryPredecessorEvidenceRepoPath,
-  localSourcingCanaryPredecessorEvidenceSha256,
   parseSourcingCanaryAttemptNumber,
   prepareSourcingCanaryRehearsalOutput,
   resolveSourcingCanaryRehearsalOutput,
@@ -48,24 +46,6 @@ describe("sourcing canary continuation predecessor", () => {
     await writeFile(file, contents);
     return { contents, file };
   }
-
-  it("pins the committed first-attempt evidence to its exact bytes", async () => {
-    assert.equal(
-      localSourcingCanaryPredecessorEvidenceRepoPath,
-      "docs/LOCAL_SOURCING_CANARY_EVIDENCE.json",
-    );
-    assert.equal(
-      sha256(await readFile(localSourcingCanaryEvidencePath)),
-      localSourcingCanaryPredecessorEvidenceSha256,
-    );
-    assert.equal(
-      await failedPredecessorEvidenceVerified(
-        localSourcingCanaryEvidencePath,
-        localSourcingCanaryPredecessorEvidenceSha256,
-      ),
-      true,
-    );
-  });
 
   it("keeps the continuation's own evidence path distinct", () => {
     assert.equal(
@@ -359,20 +339,6 @@ describe("sourcing canary attempt chain", () => {
         false,
       );
     });
-  });
-
-  it("verifies the committed second-attempt evidence as a failed continuation report", async () => {
-    const contents = await readFile(
-      localSourcingCanaryContinuationEvidencePath,
-    );
-    assert.equal(
-      await failedPredecessorEvidenceVerified(
-        localSourcingCanaryContinuationEvidencePath,
-        sha256(contents),
-        { formatVersion: sourcingCanaryContinuationFormat },
-      ),
-      true,
-    );
   });
 });
 

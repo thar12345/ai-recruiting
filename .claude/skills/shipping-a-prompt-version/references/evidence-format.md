@@ -60,8 +60,9 @@ default. Do not create, edit or delete one of these files by hand.
 
 ## Key set of a sourcing canary file
 
-Cited from `docs/LOCAL_SOURCING_CANARY_ATTEMPT_5_EVIDENCE.json`
-(`formatVersion` `local-sourcing-canary-attempt-v1`). Top level keys, sorted:
+Taken from an attempt report written by `scripts/local/sourcing-canary.ts`
+(`formatVersion` `local-sourcing-canary-attempt-v1`). Past reports are in git
+history; the working tree keeps none. Top level keys, sorted:
 
 `attempt`, `authorization`, `blockers`, `cases`, `cohort`, `commit`,
 `completedAt`, `formatVersion`, `predecessorEvidence`, `promptPins`,
