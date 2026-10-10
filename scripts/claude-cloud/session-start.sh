@@ -67,7 +67,10 @@ nohup dockerd --host=unix:///var/run/docker.sock --pidfile=/var/run/docker.pid \
 # each probe is slow.
 deadline=$((SECONDS + 60))
 while ((SECONDS < deadline)); do
-  if timeout 2 docker info --format 'Docker Engine {{.ServerVersion}} started.' 2>/dev/null; then
+  # docker info prints its template even while the daemon is still starting.
+  if version="$(timeout 2 docker info --format '{{.ServerVersion}}' 2>/dev/null)" &&
+    [[ -n "$version" ]]; then
+    echo "Docker Engine ${version} started."
     exit 0
   fi
   sleep 1

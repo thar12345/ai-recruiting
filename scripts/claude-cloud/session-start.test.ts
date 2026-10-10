@@ -23,7 +23,9 @@ function harness(t: TestContext) {
     recursive: true,
     filter: (file) => !file.endsWith(".test.ts"),
   });
-  writeFileSync(path.join(directory, ".node-version"), "24.19.0\n");
+  // A version no machine has under /opt: a real pinned install (as in a
+  // Claude cloud session) would otherwise put real pnpm ahead of the fakes.
+  writeFileSync(path.join(directory, ".node-version"), "0.0.0\n");
   const bin = path.join(directory, "bin");
   mkdirSync(bin);
   // The PATH holds only fakes and these system tools: CI runners ship a real
@@ -50,21 +52,23 @@ function harness(t: TestContext) {
     writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, {
       mode: 0o700,
     });
-  // `docker info` answers only while the fake daemon marker exists.
+  // Like the real CLI, `docker info` prints its template with an empty version
+  // and fails until the fake daemon marker exists.
   executable(
     "docker",
     `printf 'docker %s\\n' "$*" >> "$PROVENA_TEST_TRACE"
-[ -f "$PROVENA_DAEMON_MARKER" ] || exit 1
-echo "Docker Engine 29.6.2 started."`,
+[ -f "$PROVENA_DAEMON_MARKER" ] || { echo; exit 1; }
+echo 29.6.2`,
   );
   executable(
     "dockerd",
     `printf 'dockerd %s\\n' "$*" >> "$PROVENA_TEST_TRACE"
+sleep 1
 touch "$PROVENA_DAEMON_MARKER"
 sleep 5`,
   );
   executable("timeout", 'shift; exec "$@"');
-  // No test machine has /opt/node-v24.19.0-linux-*, so the download is always
+  // The fixture's Node is never installed, so the download is always
   // attempted; it fails here and the hook must carry on.
   executable(
     "curl",
@@ -122,6 +126,8 @@ test("a cloud session starts Docker Engine on a local Unix socket and waits for 
   const fixture = harness(t);
   const result = fixture.run({ CLAUDE_CODE_REMOTE: "true" });
   assert.equal(result.status, 0, result.stderr);
+  // The fake daemon answers a second late, so earlier empty probes must stay silent.
+  assert.equal(result.stdout.match(/Docker Engine/gu)?.length, 1);
   assert.match(result.stdout, /Docker Engine 29\.6\.2 started/u);
   assert.match(
     fixture.calls(),
@@ -150,9 +156,9 @@ test("a cloud session reinstalls from the repository and blanks provider credent
   assert.match(result.stdout, /Dependencies match pnpm-lock\.yaml/u);
   assert.match(
     fixture.calls(),
-    /curl .*https:\/\/nodejs\.org\/dist\/v24\.19\.0\/node-v24\.19\.0-linux-/u,
+    /curl .*https:\/\/nodejs\.org\/dist\/v0\.0\.0\/node-v0\.0\.0-linux-/u,
   );
-  assert.match(result.stdout, /Node 24\.19\.0 could not be installed/u);
+  assert.match(result.stdout, /Node 0\.0\.0 could not be installed/u);
   const pnpmCalls = fixture
     .calls()
     .split("\n")
@@ -185,7 +191,7 @@ test("the session environment is written to the offered env file", (t) => {
   const exported = readFileSync(envFile, "utf8").split("\n");
   assert.match(
     exported[0] ?? "",
-    /^export PATH=\/opt\/node-v24\.19\.0-linux-\w+\/bin:"\$PATH"$/u,
+    /^export PATH=\/opt\/node-v0\.0\.0-linux-\w+\/bin:"\$PATH"$/u,
   );
   for (const line of [
     "export CI=1",
