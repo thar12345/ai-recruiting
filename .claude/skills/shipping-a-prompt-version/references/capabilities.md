@@ -1,0 +1,80 @@
+# Prompt capabilities
+
+Every row below was checked against the migrations, the contracts package, the
+adapters and the tests named in it. Contents:
+
+- Table
+- Reading the table
+- Migration shapes by activation mode
+- Capabilities with no adapter in the tree
+
+## Table
+
+| Capability                   | UUID scheme (`id`)                                                    | Activation mode                                                                                                                                                                                 | Drift or pin tests                                                                                                                                         | Contracts schema file                                                                            | Adapter file                                                                    |
+| ---------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `sourcing_chat_turn`         | `c7000000-0000-4000-8000-0000000000NN`, NN is the version, two digits | Shipped active. Each version retires its predecessor in the same migration.                                                                                                                     | `scripts/database/sourcing-chat-prompt-schema-drift.test.ts`; active version pinned in pgTAP `140`, `150`, `151`, `152`, `153`, `154` in `supabase/tests/` | `packages/contracts/src/sourcing-search-spec.ts`, `packages/contracts/src/sourcing-checklist.ts` | `packages/integrations/src/sourcing-chat/openai-sourcing-chat.ts`               |
+| `sourcing_profile_judgement` | `f13a0000-0000-4000-8000-0000000000NN`, NN is the version             | Shipped active. v2 retires v1 in `supabase/migrations/20260930010000_sourcing_profile_judgement_prompt_v2.sql`.                                                                                 | No drift test. Active row pinned in `supabase/tests/155_sourcing_profile_judgement.test.sql`                                                               | `packages/contracts/src/sourcing-profile-judgement.ts`                                           | `packages/integrations/src/sourcing-judgement/openai-sourcing-profile-judge.ts` |
+| `campaign_copy_generation`   | v1 `c6000000-0000-4000-8000-000000000001`, v2 `...000000000002`       | v1 shipped active. v2 is seeded inactive in `supabase/migrations/20260921090000_campaign_copy_sender_safe_prompt.sql` and needs local activation.                                               | `reviewedLocalPrompts` entry plus its test in `scripts/local/ai-prompts.test.ts`; `supabase/tests/161_campaign_copy_sender_safe_prompt.test.sql`           | `packages/contracts/src/campaign-copy-draft.ts`                                                  | `packages/integrations/src/campaign-copy/openai-campaign-copy.ts`               |
+| `reply_classification`       | `b7000000-0000-4000-8000-000000000001`                                | Seeded inactive in `supabase/migrations/20260917010000_triage_intake_and_inbox.sql`, then activated by `supabase/migrations/20260917060000_activate_triage_reply_classification_prompt.sql`.    | `supabase/tests/143_triage_reply_classification_prompt_activation.test.sql`                                                                                | `packages/contracts/src/triage-classification.ts`                                                | `packages/integrations/src/triage/openai-reply-classifier.ts`                   |
+| `triage_submission_note`     | `b7000000-0000-4000-8000-000000000002`                                | Seeded inactive in `supabase/migrations/20260917050000_triage_decisions_and_submission.sql`, then activated by `supabase/migrations/20260917090000_activate_triage_submission_note_prompt.sql`. | `supabase/tests/146_triage_submission_note_prompt_activation.test.sql`                                                                                     | `packages/contracts/src/triage-message-draft.ts`                                                 | `packages/integrations/src/triage/openai-message-drafter.ts`                    |
+| `triage_reply_draft`         | `b7000000-0000-4000-8000-000000000003`                                | Seeded inactive in `supabase/migrations/20260917070000_triage_reply_send.sql`. Needs local activation.                                                                                          | `reviewedLocalPrompts` entry plus its test in `scripts/local/ai-prompts.test.ts`; `supabase/tests/144_triage_reply_send.test.sql`                          | `packages/contracts/src/triage-message-draft.ts`                                                 | `packages/integrations/src/triage/openai-message-drafter.ts`                    |
+| `role_brain_generation`      | `a2000000-0000-4000-8000-000000000001`                                | Shipped active in `supabase/migrations/20260902150000_activate_role_brain_generation.sql`.                                                                                                      | `localAiPromptExpectations` in `scripts/local/ai-status.ts` pins id and model                                                                              | `packages/contracts/src/role-brain-generation.ts`                                                | `packages/integrations/src/role-brain/openai-role-brain.ts`                     |
+| `role_brain_weekly_diff`     | `a2000000-0000-4000-8000-000000000002` (ordinal 2 for version 1)      | Shipped active in `supabase/migrations/20260902200000_activate_role_brain_weekly_diffs.sql`.                                                                                                    | `localAiPromptExpectations` in `scripts/local/ai-status.ts`                                                                                                | `packages/contracts/src/role-brain-diff.ts`                                                      | `packages/integrations/src/role-brain/openai-role-brain-diff.ts`                |
+| `company_brain_generation`   | `a3000000-0000-4000-8000-000000000001`                                | Shipped active in `supabase/migrations/20260903230000_activate_company_brain_generation.sql`.                                                                                                   | `localAiPromptExpectations` in `scripts/local/ai-status.ts`                                                                                                | `packages/contracts/src/company-brain-research.ts`                                               | `packages/integrations/src/company-brain/openai-company-brain.ts`               |
+
+## Reading the table
+
+- Latest version. Find it with `ls supabase/migrations | grep -i prompt` and
+  `grep -rl "capability = '<name>'" supabase/migrations`. The highest version
+  number with `activated_at` set and `retired_at` null is live. Never assume a
+  version from this file.
+- Inactive means `activated_at` is null. The adapters and claim functions read
+  only the single active row per capability, so an inactive row changes
+  nothing until it is activated.
+- Local activation only covers the two ids in `reviewedLocalPrompts` in
+  `scripts/local/ai-prompts.ts`. Activation in any hosted environment is an
+  environment-owned operation. `AGENTS.md` ("Security and authority") makes any
+  hosted database change need explicit, task-specific approval.
+- Reasoning effort. Only `openai-sourcing-chat.ts` and
+  `openai-sourcing-profile-judge.ts` read `reasoning_effort` from the row. They
+  fall back to `"low"`. Every other adapter hardcodes `"low"`, so a stored
+  effort on those capabilities changes nothing until the adapter changes.
+- Model. A new `model_default` for the sourcing capabilities needs a price in
+  `scripts/local/openai-model-prices.ts`, or the recorder and comparison
+  scorer treat it as unpriced.
+- The JSON schemas in `packages/contracts/src/` are hand written beside their
+  zod schemas. They are not generated from zod. Contract tests in
+  `packages/contracts/test/` hold each pair together.
+- Role Brain and Company Brain adapters send a projection of the stored schema
+  (`projectProviderSchema` in each adapter), so a schema edit also needs the
+  adapter test fixtures to pass through that projection.
+- The Role Brain, Company Brain and diff fixtures live in
+  `packages/integrations/test/fixtures/` and are read by
+  `openai-role-brain.test.ts`, `openai-role-brain-diff.test.ts` and
+  `company-brain-evaluation.test.ts`.
+
+## Migration shapes by activation mode
+
+- Retire then activate (a successor replaces the active row): the template in
+  `references/prompt-migration-template.sql`. Used by every `sourcing_chat_turn`
+  version and by `sourcing_profile_judgement` v2.
+- First row, shipped active: insert with `activated_at` set, after checking the
+  expected hashes. See
+  `supabase/migrations/20260920150000_sourcing_profile_judgement.sql`.
+- Seed inactive: insert without `activated_at`, verify an existing row by id,
+  provider, model and both hashes, and keep the previous runtime floor. See
+  `supabase/migrations/20260921090000_campaign_copy_sender_safe_prompt.sql`.
+- Activate a seeded row: a separate migration that locks the row, re-verifies
+  its hashes, refuses a retired row or a second active row, then sets
+  `activated_at`. See
+  `supabase/migrations/20260917060000_activate_triage_reply_classification_prompt.sql`.
+
+## Capabilities with no adapter in the tree
+
+Migrations seed `strategy_generation`, `strategy_agent_response`,
+`strategy_expansion`, `strategy_feedback_review` and `candidate_scoring` rows.
+No package under `packages/*/src` or `apps/*/src` reads those capabilities, and
+the criterion evidence classifier is a code classifier
+(`classifier_version` in `supabase/migrations/20260913140100_candidate_evidence_classifier_v4.sql`),
+not a prompt row. Do not ship a new version for these without first finding
+the adapter that would read it. If none exists, stop and ask.
