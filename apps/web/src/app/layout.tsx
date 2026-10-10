@@ -14,6 +14,22 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: t("name"),
     description: t("description"),
+    icons: {
+      icon: [
+        {
+          url: "/brand/provena-logo-black.svg",
+          type: "image/svg+xml",
+          sizes: "any",
+          media: "(prefers-color-scheme: light)",
+        },
+        {
+          url: "/brand/provena-logo.svg",
+          type: "image/svg+xml",
+          sizes: "any",
+          media: "(prefers-color-scheme: dark)",
+        },
+      ],
+    },
   };
 }
 

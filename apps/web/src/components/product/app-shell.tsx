@@ -144,7 +144,7 @@ export function AppShell({
             href="/roles"
             className="flex h-9 items-center gap-2 rounded-lg px-2 font-heading font-semibold text-sidebar-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
-            <ProvenaMark className="size-6" />
+            <ProvenaMark className="size-6" surface="sidebar" />
             <span>{t("appName")}</span>
           </Link>
         </SidebarHeader>
