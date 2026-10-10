@@ -71,10 +71,11 @@ adapters and the tests named in it. Contents:
 
 ## Capabilities with no adapter in the tree
 
-Migrations seed `strategy_generation`, `strategy_agent_response`,
+Earlier migrations seeded `strategy_generation`, `strategy_agent_response`,
 `strategy_expansion`, `strategy_feedback_review` and `candidate_scoring` rows.
-No package under `packages/*/src` or `apps/*/src` reads those capabilities, and
-the criterion evidence classifier is a code classifier
-(`classifier_version` in `supabase/migrations/20260913140100_candidate_evidence_classifier_v4.sql`),
-not a prompt row. Do not ship a new version for these without first finding
-the adapter that would read it. If none exists, stop and ask.
+`supabase/migrations/20260917042941_remove_strategy_and_sourcing_lanes.sql`
+deleted those rows with the immutability trigger disabled, and nothing under
+`packages/*/src` or `apps/*/src` reads those capabilities. The criterion
+evidence classifier was a code classifier, not a prompt row. Do not ship a new
+version for a capability without first finding the adapter that would read it.
+If none exists, stop and ask.
