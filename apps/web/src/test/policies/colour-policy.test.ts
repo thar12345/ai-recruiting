@@ -1499,6 +1499,26 @@ describe("semantic colour policy", () => {
     expect(codes).toContain("raw-svg-colour");
   });
 
+  it("allows only the supplied Provena artwork's ivory path fill", () => {
+    const brandPath = "public/brand/provena-logo.svg";
+    const brandSource = '<svg><path fill="#F3F2E9" /></svg>';
+
+    expect(
+      auditFixture({ files: [{ path: brandPath, source: brandSource }] }),
+    ).toEqual([]);
+
+    for (const file of [
+      { path: "public/other.svg", source: brandSource },
+      { path: brandPath, source: '<svg><path fill="#fff" /></svg>' },
+      { path: brandPath, source: '<svg><path stroke="#F3F2E9" /></svg>' },
+      { path: brandPath, source: '<svg><rect fill="#F3F2E9" /></svg>' },
+    ]) {
+      expect(issueCodes(auditFixture({ files: [file] }))).toContain(
+        "raw-svg-colour",
+      );
+    }
+  });
+
   it("allows local SVG paint servers and ignores commented markup", () => {
     const issues = auditFixture({
       files: [

@@ -15,11 +15,11 @@ export function ProvenaMark({
 }: ProvenaMarkProps) {
   return (
     <Image
-      src="/brand/provena-logo.png"
+      src="/brand/provena-logo.svg"
       alt={alt}
       width={28}
-      height={32}
-      className={cn("size-7 object-contain", className)}
+      height={28}
+      className={cn("size-7 rounded-md bg-sidebar object-contain", className)}
       priority={priority}
     />
   );

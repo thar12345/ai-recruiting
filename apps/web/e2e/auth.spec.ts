@@ -31,6 +31,13 @@ for (const viewport of viewports) {
       await expect(
         main.getByRole("img", { name: auth.appName, exact: true }),
       ).toHaveCount(1);
+      await expect(
+        main.getByRole("img", { name: auth.appName, exact: true }),
+      ).toHaveAttribute("src", "/brand/provena-logo.svg");
+      await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+        "href",
+        /^\/favicon\.ico(?:\?|$)/,
+      );
       const action = main.getByRole("button", {
         name: auth.signIn,
         exact: true,
@@ -176,9 +183,13 @@ anonymousTest(
     const readyResponse = await request.get("/api/ready");
     expect(readyResponse.status()).toBe(401);
 
-    const markResponse = await request.get("/brand/provena-logo.png");
+    const markResponse = await request.get("/brand/provena-logo.svg");
     expect(markResponse.status()).toBe(200);
-    expect(markResponse.headers()["content-type"]).toContain("image/");
+    expect(markResponse.headers()["content-type"]).toContain("image/svg+xml");
+
+    const faviconResponse = await request.get("/favicon.ico");
+    expect(faviconResponse.status()).toBe(200);
+    expect(faviconResponse.headers()["content-type"]).toContain("image/");
 
     const googleMarkResponse = await request.get("/brand/google-g.png");
     expect(googleMarkResponse.status()).toBe(200);
