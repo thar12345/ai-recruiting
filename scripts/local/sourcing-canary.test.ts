@@ -649,7 +649,7 @@ it("continuation evidence carries the hash-pinned predecessor and its own format
     "local-sourcing-canary-continuation-v1",
   );
   assert.deepEqual(continuation["predecessorEvidence"], {
-    path: "docs/LOCAL_SOURCING_CANARY_EVIDENCE.json",
+    path: "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_EVIDENCE.json",
     sha256: localSourcingCanaryPredecessorEvidenceSha256,
   });
   assert.equal(
@@ -888,7 +888,7 @@ it("attempt evidence carries its number, format and the operator-pinned predeces
   ) as Record<string, unknown>;
   assert.equal(fifth["attempt"], 5);
   assert.deepEqual(fifth["predecessorEvidence"], {
-    path: "docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json",
+    path: "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json",
     sha256: "e".repeat(64),
   });
 
@@ -986,10 +986,19 @@ it("rejects a rehearsal with the wrong shape, unknown cases or an out path insid
     rehearsalArguments(""),
     rehearsalArguments("simple_turn,,vague_resolve"),
     rehearsalArguments("simple_turn,simple_turn"),
-    // The report path: inside docs/, not a .json file, empty.
-    rehearsalArguments("simple_turn", "docs/rehearsal.json"),
-    rehearsalArguments("simple_turn", "docs/nested/rehearsal.json"),
-    rehearsalArguments("simple_turn", "./docs/../docs/rehearsal.json"),
+    // The report path: inside scripts/local/canary-evidence/, not a .json file, empty.
+    rehearsalArguments(
+      "simple_turn",
+      "scripts/local/canary-evidence/rehearsal.json",
+    ),
+    rehearsalArguments(
+      "simple_turn",
+      "scripts/local/canary-evidence/nested/rehearsal.json",
+    ),
+    rehearsalArguments(
+      "simple_turn",
+      "./scripts/local/canary-evidence/../canary-evidence/rehearsal.json",
+    ),
     rehearsalArguments("simple_turn", "docs"),
     rehearsalArguments("simple_turn", ".canary-rehearsal/x.txt"),
     rehearsalArguments("simple_turn", ""),

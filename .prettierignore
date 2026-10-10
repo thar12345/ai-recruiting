@@ -9,3 +9,5 @@ test-results/
 /supabase/**/*.sql
 /packages/database/src/generated/prisma/
 pnpm-lock.yaml
+# Hash-pinned canary evidence: each later attempt verifies its predecessor's exact bytes.
+/scripts/local/canary-evidence/

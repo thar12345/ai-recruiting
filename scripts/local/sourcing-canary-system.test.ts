@@ -161,7 +161,7 @@ describe("sourcing canary attempt chain", () => {
   it("names each attempt's own evidence file", () => {
     assert.equal(
       localSourcingCanaryAttemptEvidenceRepoPath(3),
-      "docs/LOCAL_SOURCING_CANARY_ATTEMPT_3_EVIDENCE.json",
+      "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_3_EVIDENCE.json",
     );
     assert.equal(
       path.basename(sourcingCanaryAttemptTarget(7, pinned).evidencePath),
@@ -178,7 +178,7 @@ describe("sourcing canary attempt chain", () => {
     );
     assert.equal(
       target.predecessorRepoPath,
-      "docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json",
+      "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json",
     );
     assert.equal(
       target.predecessorPath,
@@ -194,7 +194,7 @@ describe("sourcing canary attempt chain", () => {
       const target = sourcingCanaryAttemptTarget(attempt, pinned);
       assert.equal(
         target.predecessorRepoPath,
-        `docs/LOCAL_SOURCING_CANARY_ATTEMPT_${attempt - 1}_EVIDENCE.json`,
+        `scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_${attempt - 1}_EVIDENCE.json`,
       );
       assert.equal(target.predecessorFormat, sourcingCanaryAttemptFormat);
       assert.equal(target.predecessorAttempt, attempt - 1);
@@ -360,7 +360,7 @@ describe("sourcing canary rehearsal output", () => {
     );
   });
 
-  it("accepts a .json file outside docs/, relative to the repository or absolute", () => {
+  it("accepts a .json file outside scripts/local/canary-evidence/, relative to the repository or absolute", () => {
     const relative = resolveSourcingCanaryRehearsalOutput(
       ".canary-rehearsal/nyc.json",
     );
@@ -370,24 +370,30 @@ describe("sourcing canary rehearsal output", () => {
     );
     const absolute = path.join(directory, "report.json");
     assert.equal(resolveSourcingCanaryRehearsalOutput(absolute), absolute);
-    // A name that merely starts like docs is not inside it.
+    // A name that merely starts like the evidence directory is not inside it.
     assert.notEqual(
-      resolveSourcingCanaryRehearsalOutput("docs-scratch/report.json"),
+      resolveSourcingCanaryRehearsalOutput(
+        "scripts/local/canary-evidence-scratch/report.json",
+      ),
       null,
     );
   });
 
-  it("refuses anything inside docs/, however it is spelled, and anything not a .json file", () => {
+  it("refuses anything inside scripts/local/canary-evidence/, however it is spelled, and anything not a .json file", () => {
     for (const out of [
-      "docs/report.json",
-      "docs/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json",
-      "./docs/report.json",
-      "docs/../docs/report.json",
-      "docs/a/b/report.json",
-      path.join(localSupabaseIdentity.workdir, "docs", "report.json"),
+      "scripts/local/canary-evidence/report.json",
+      "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_4_EVIDENCE.json",
+      "./scripts/local/canary-evidence/report.json",
+      "scripts/local/canary-evidence/../canary-evidence/report.json",
+      "scripts/local/canary-evidence/a/b/report.json",
+      path.join(
+        localSupabaseIdentity.workdir,
+        "scripts/local/canary-evidence",
+        "report.json",
+      ),
       ".canary-rehearsal/report.txt",
       ".canary-rehearsal/report",
-      "docs",
+      "scripts/local/canary-evidence",
       "",
     ]) {
       assert.equal(resolveSourcingCanaryRehearsalOutput(out), null, out);
@@ -402,12 +408,20 @@ describe("sourcing canary rehearsal output", () => {
     assert.equal(await readFile(out, "utf8"), '{"n":2}\n');
   });
 
-  it("refuses a directory that reaches docs/ through a symlink", async () => {
-    const link = path.join(directory, "into-docs");
-    await symlink(path.join(localSupabaseIdentity.workdir, "docs"), link);
+  it("refuses a directory that reaches scripts/local/canary-evidence/ through a symlink", async () => {
+    const link = path.join(directory, "into-evidence");
+    await symlink(
+      path.join(
+        localSupabaseIdentity.workdir,
+        "scripts",
+        "local",
+        "canary-evidence",
+      ),
+      link,
+    );
     await assert.rejects(
       prepareSourcingCanaryRehearsalOutput(path.join(link, "report.json")),
-      /docs\//u,
+      /canary-evidence\//u,
     );
   });
 

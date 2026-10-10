@@ -119,7 +119,7 @@ import {
  * exists yet.
  *
  * `attempt` is the same shape for every later retry (attempt 3 and up): each
- * attempt writes `docs/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`
+ * attempt writes `scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_<N>_EVIDENCE.json`
  * (`local-sourcing-canary-attempt-v1`, which is also its own one-shot guard)
  * and is blocked unless the failed evidence of the attempt before it -- the
  * continuation file for attempt 3, attempt N-1's own file after that -- exists
@@ -1960,7 +1960,7 @@ export async function runSourcingCanaryCli(
   }
 
   // A rehearsal runs only the named cases and their dependencies, and writes
-  // its report to a scratch file the operator names, never to `docs/`.
+  // its report to a scratch file the operator names, never to `scripts/local/canary-evidence/`.
   let rehearsal:
     | Readonly<{
         out: string;
@@ -1974,7 +1974,7 @@ export async function runSourcingCanaryCli(
       console.error(
         requested === null
           ? "A rehearsal needs a non-empty list of distinct case ids."
-          : "A rehearsal's --out must be a .json file outside docs/.",
+          : "A rehearsal's --out must be a .json file outside scripts/local/canary-evidence/.",
       );
       console.error(sourcingCanaryUsage);
       return 2;

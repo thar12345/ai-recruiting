@@ -152,7 +152,7 @@ Live and local, owner-approved only, never in CI. The procedure is the
 - Canaries `pnpm local:ai:canary` and `pnpm local:sourcing:canary` run real
   pipelines in one-shot phases with exclusive-create evidence files chained by
   SHA-256, pinned prompt ids, exact commit and a confirmation flag.
-- The evidence files are `docs/LOCAL_*_EVIDENCE.json`.
+- The evidence files are `scripts/local/canary-evidence/LOCAL_*_EVIDENCE.json`.
 
 ## Data handling
 
