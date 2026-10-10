@@ -34,6 +34,10 @@ Then load only the references needed for the task:
 | Workflow or provider integration                           | Event schemas in `packages/contracts/src/`, nearby functions in `apps/workflows/src/inngest/`, and adapter tests in `packages/integrations/`       |
 | Hosted config, release, or operations                      | `.env.example` and `.github/workflows/`                                                                                                            |
 
+Repeatable procedures are skills under `.agents/skills/<name>/SKILL.md`, which
+Codex and Cursor read directly. `.claude/skills/` and `apps/web/.claude/skills/`
+hold only the stubs Claude Code needs; the body lives in `.agents/skills`.
+
 When editing either Next.js app, also obey its generated `AGENTS.md` block and
 read the relevant installed guide under that app's `node_modules/next/dist/docs/`.
 Do not remove or hand-edit the generated block.
@@ -81,7 +85,7 @@ Do not remove or hand-edit the generated block.
 - `docs/` holds only `docs/architecture/*.md`: pages that describe how the
   system works, where its data comes from and what state and invariants it
   keeps. Plans, tickets, designs, runbooks, evidence, status reports and other
-  generated prose go to Linear, the pull request, or `.claude/skills/`, never
+  generated prose go to Linear, the pull request, or `.agents/skills/`, never
   to `docs/`. `scripts/architecture/verify-docs-tree.test.ts` enforces the
   layout, and the `maintaining-architecture-docs` skill decides whether a
   change needs a page update.

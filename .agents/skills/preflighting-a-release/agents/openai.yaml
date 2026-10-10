@@ -1,0 +1,5 @@
+interface:
+  display_name: "Preflighting a release"
+  short_description: "Checks, read-only, whether a staging or production release of a main commit is ready, and writes a go/no-go report wi..."
+policy:
+  allow_implicit_invocation: false

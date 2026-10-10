@@ -1,7 +1,7 @@
 # Operations and infrastructure
 
 How the system is hosted, verified, released, backed up and observed. Operating
-procedures live in `.claude/skills/operating-runbooks/`. This page describes the
+procedures live in `.agents/skills/operating-runbooks/`. This page describes the
 design only.
 
 ## Hosting topology

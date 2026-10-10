@@ -1,0 +1,5 @@
+interface:
+  display_name: "Operating runbooks"
+  short_description: "Provides step-by-step operational runbooks as references, each step labelled with whether it needs explicit approval,..."
+policy:
+  allow_implicit_invocation: false

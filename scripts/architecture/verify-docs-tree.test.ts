@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 // docs/ holds architecture pages only. Plans, tickets, designs, runbooks,
 // evidence and status reports have other homes (Linear, the pull request,
-// .claude/skills), so a file that is not an architecture page fails here
+// .agents/skills), so a file that is not an architecture page fails here
 // before it reaches review.
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

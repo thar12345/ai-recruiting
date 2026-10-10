@@ -3,7 +3,7 @@
 These pages describe how Provena OS works: the components, where data comes from
 and goes, what state is kept, which invariants hold, and which code owns each
 part. They are not plans, runbooks, tickets, status reports, evidence or design
-history. Procedures for changing the system live in `.claude/skills/`, and these
+history. Procedures for changing the system live in `.agents/skills/`, and these
 pages are maintained with the `maintaining-architecture-docs` skill.
 
 ## Reading order

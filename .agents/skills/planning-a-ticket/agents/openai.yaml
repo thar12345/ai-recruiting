@@ -1,0 +1,5 @@
+interface:
+  display_name: "Planning a ticket"
+  short_description: "Turns a Linear ticket (PRO-nnn) or a described task into a verified implementation plan with evidence, acceptance cri..."
+policy:
+  allow_implicit_invocation: false
