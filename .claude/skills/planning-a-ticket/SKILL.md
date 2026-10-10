@@ -116,15 +116,14 @@ planned commands as passing evidence.
 
 ## 9. Decide where the plan lives
 
-The plan documents tree was removed ahead of a rewrite. Do not assume
-`docs/plans/` exists.
+`docs/` holds architecture pages only, and `scripts/architecture/verify-docs-tree.test.ts`
+fails CI on anything else there. A plan never goes under `docs/`.
 
 - Default: return the plan in chat.
-- Ask the user before writing a file. If they confirm, write
-  `docs/plans/<initiative>/<pro-nnn>-<kebab-summary>.md`, creating the folder.
-  One folder per initiative and one file per ticket. A large initiative may add
-  shared `architecture.md`, `requirements.md` and `screens.md` files.
-- Run `pnpm exec prettier --write` and `--check` on a written plan.
+- When the user wants it kept, put it where the work is tracked: the Linear
+  ticket's description or a comment, or the pull request body under "Plan".
+- If the user asks for a file, write it outside the repository (for example a
+  scratch directory) or to a path they name that is not under `docs/`.
 - Do not commit or push unless asked.
 
 Lifecycle statuses: `Draft` (assumptions under review), `Active` (owners, bases

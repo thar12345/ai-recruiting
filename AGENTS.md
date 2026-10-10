@@ -78,6 +78,13 @@ Do not remove or hand-edit the generated block.
 - Prefer the smallest clear implementation with explicit names. Remove dead code;
   do not add speculative abstractions, dependencies, feature flags, or fallback
   paths without a current requirement.
+- `docs/` holds only `docs/architecture/*.md`: pages that describe how the
+  system works, where its data comes from and what state and invariants it
+  keeps. Plans, tickets, designs, runbooks, evidence, status reports and other
+  generated prose go to Linear, the pull request, or `.claude/skills/`, never
+  to `docs/`. `scripts/architecture/verify-docs-tree.test.ts` enforces the
+  layout, and the `maintaining-architecture-docs` skill decides whether a
+  change needs a page update.
 - Comments preserve non-obvious rationale, external constraints, or a public
   contract. Do not restate the code, narrate a task or pull request, use banner
   comments as structure, retain commented-out code, or leave a vague `TODO`.
