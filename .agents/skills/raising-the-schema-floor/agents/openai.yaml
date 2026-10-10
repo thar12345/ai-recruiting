@@ -1,0 +1,5 @@
+interface:
+  display_name: "Raising the schema floor"
+  short_description: "Prepares a migration that drops, renames or reshapes something a deployed build still calls, so the runtime schema fl..."
+policy:
+  allow_implicit_invocation: false

@@ -650,7 +650,7 @@ function systemDependencies(
               continuationCanaryCases,
               "local-ai-account-canary-continuation-v1",
               {
-                path: "docs/LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json",
+                path: "scripts/local/canary-evidence/LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json",
                 sha256: localAiCanaryPredecessorEvidenceSha256,
               },
             )
@@ -660,7 +660,7 @@ function systemDependencies(
                 resolutionCanaryCases,
                 "local-ai-account-canary-resolution-v1",
                 {
-                  path: "docs/LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json",
+                  path: "scripts/local/canary-evidence/LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json",
                   sha256: localAiCanaryContinuationEvidenceSha256,
                 },
               )
@@ -669,7 +669,7 @@ function systemDependencies(
                 workflowAcceptanceCases,
                 "local-ai-workflow-acceptance-v1",
                 {
-                  path: "docs/LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json",
+                  path: "scripts/local/canary-evidence/LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json",
                   sha256: localAiCanaryResolutionEvidenceSha256,
                 },
               ),

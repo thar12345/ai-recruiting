@@ -1,0 +1,166 @@
+# Sourcing
+
+Sourcing turns recruiter intent in a chat into a reviewed set of candidates.
+This page holds the flow, the checklist model, strategy versions, data sources
+and invariants. [sourcing-chat.md](sourcing-chat.md) covers the agent and its
+tools. [sourcing-runs.md](sourcing-runs.md) covers scans, company facts,
+judgement, continuation and review.
+
+The earlier autonomous strategy and lane engine was removed by
+`supabase/migrations/20260917042941_remove_strategy_and_sourcing_lanes.sql`. It
+dropped route pools, ranked routes, signal probes, top-K enrichment, employer
+facts and candidate signal policies, and its AI prompt rows. Only the shell
+tables `strategies`, `strategy_versions`, `strategy_criteria`,
+`strategy_approvals`, `sourcing_runs`, `sourcing_run_results`,
+`candidate_evaluations` and `criterion_evaluations` remain, and the chat-driven
+design fills them. Code that mentions route pools, probes or top-K enrichment
+describes the removed engine.
+
+## End-to-end flow
+
+1. **Send message.** On the Sourcing tab,
+   `apps/web/src/features/roles/sourcing-actions.ts` `sendSourcingMessageAction`
+   calls `requireActiveMember()` and validates the exact form fields. It calls
+   `requestSourcingChatTurn` in `packages/application/src/sourcing-chat-turn.ts`,
+   which runs the door `request_sourcing_chat_turn`. In one transaction the door
+   writes `app.sourcing_chat_turns`, an `app.job_runs` row, an `app.ai_runs` row
+   pinned to the active prompt, `ai_run_sources` for the Role Brain and Company
+   Brain versions, and an outbox row. It calls no provider. The Role Brain must be
+   approved and current. One turn may be active per thread.
+2. **Dispatch.** The outbox publishes `provena/sourcing-chat.turn.requested.v1`,
+   an identifiers-only envelope.
+3. **Answer.** `respond-sourcing-chat-v1` runs `runSourcingChatTurn` in one step.
+   The claim reloads the message, both Brains, recent turns, the base spec and
+   the stored prompt, model, schema and reasoning effort.
+4. **Agent.** The adapter runs a bounded tool loop and returns a reply,
+   assumptions and either a spec or questions. See
+   [sourcing-chat.md](sourcing-chat.md).
+5. **Validate in code.** `checkAgentSpec` in
+   `packages/application/src/sourcing-chat-turn.ts` runs a branch-aware schema
+   parse, company id grounding, canonical name regrounding, `deriveSafeNarrowing`
+   and `compileSourcingSearch`. A failing spec gets one repair round. If it still
+   fails the turn ends `sourcing_chat_output_invalid` and writes no version.
+6. **Persist.** `complete_sourcing_chat_turn` appends an immutable
+   `strategy_versions` row with source `prompt_generated` and moves
+   `strategies.current_version_id`. A null spec appends nothing.
+7. **Edit, tune, approve.** See [Strategy versions](#strategy-versions-and-approval).
+8. **Activate the Role** once, from draft to active, with an approved version, an
+   approved Role Brain and a reviewed time zone (`activateRoleForSourcingAction`,
+   `packages/application/src/role-sourcing-activation.ts`).
+9. **Run.** `runSourcingSearchAction` compiles the approved version and calls
+   `request_sourcing_run`. A checklist version emits
+   `provena/sourcing-scan.requested.v1`. A legacy-spec version emits
+   `provena/sourcing-run.requested.v1`.
+10. **Scan, judge, continue, review.** See [sourcing-runs.md](sourcing-runs.md).
+    An approved Candidacy joins the Role's Ready pool. The publish gate then hands
+    it to [outreach-and-sending.md](outreach-and-sending.md).
+
+## The checklist model
+
+A version spec is `sourcingSearchSpecSchema`, a union of the legacy spec and the
+checklist spec told apart by `kind`. The checklist contract is
+`packages/contracts/src/sourcing-checklist.ts`. Current prompts emit only
+`kind: "checklist"`. A legacy spec still parses and runs only on the single-shot
+path.
+
+| Part                | Contract                                          | Checked by                                                                                      | Notes                                                                                                                                                                                                                                                                |
+| ------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `filters` (pool)    | `sourcingChecklistFilterSchema`                   | The provider search                                                                             | Closed recall-safe fields: titles, person location, profile freshness, seniority and function enums. A company is never a pool condition.                                                                                                                            |
+| Derived filters     | `sourcingChecklistDerivedPoolFieldKeys`           | The provider search                                                                             | Tenure and experience bounds written by `deriveSafeNarrowing` in `packages/application/src/sourcing-safe-narrowing.ts`, widened by the full allowance so they admit only a superset of match and near-miss. The model never authors them.                            |
+| `requirements`      | `requirementSchema`, bounded count and rule depth | Code: `evaluateSourcingChecklist` in `packages/application/src/sourcing-checklist-evaluator.ts` | Rule kinds: group, employer, employer definition, role and company tenure, promotion count, title held, school, experience, estimated age, years since graduation, inferred gender, judgement. Each has an allowance and an origin (agent, assumed, chosen, member). |
+| Judgement predicate | `SourcingChecklistJudgementRule`                  | AI, survivors only                                                                              | Allowed only as a requirement's whole top-level rule. Code marks it `pending_judgement`, a provisional pass.                                                                                                                                                         |
+| `ranking`           | `sourcingSearchCriterionSchema`                   | Code signals plus AI judgement criteria                                                         | Signals are scored by `packages/application/src/sourcing-signal-scorer.ts`. Weights are high, medium, low.                                                                                                                                                           |
+| `definitions`       | `sourcingChecklistDefinitionSchema`               | Code, from company facts                                                                        | A `company_class` predicate over acquisition, public status, founding year, funding, headcount and growth. Used through `employer_definition`.                                                                                                                       |
+| `notes`             | Assumptions and answers                           | Display only                                                                                    |                                                                                                                                                                                                                                                                      |
+| Questions           | `sourcingChatQuestionsSchema`                     | Display only                                                                                    | Bundled questions are valid only with a null spec.                                                                                                                                                                                                                   |
+
+Judgement criteria across requirements and preferences share one index space,
+because the judge addresses a criterion by index. The helper
+`sourcingChecklistJudgementCriteria` is mirrored in SQL by
+`private.sourcing_version_judgement_criteria`.
+
+Banding is `computeBand` in `packages/application/src/sourcing-checklist-evaluator.ts`.
+All requirements passing is `match`. Exactly one near or one unverified is
+`near_miss`. Anything else is `hidden`. Unverified never passes alone. A hidden
+row is stored with `eligibility = 'filtered'` and no Candidacy. Evidence
+envelopes are versioned and old versions stay readable. They hold data only, and
+the UI renders words from message keys.
+
+The stored prompt states the same split. Prompt versioning is in
+[ai-platform.md](ai-platform.md).
+
+## Strategy versions and approval
+
+- A strategy row is a sourcing thread. A Role can have several threads.
+  Candidacies, decisions and suppression are Role-wide. Threads scope only
+  strategies, turns and runs.
+- `strategy_versions` are immutable. The chat writes `prompt_generated`
+  versions and Member edits write `human_edit` versions. The enum
+  `app.strategy_version_source` also keeps values from the removed engine.
+- A Member can remove a filter chip (`removeSourcingStrategyFilterAction`, a
+  `human_edit` version) and tune allowances, weights or definitions
+  (`saveSourcingChecklistTuningAction`, which also starts a rescore).
+- Approval is `setSourcingStrategyApprovalAction`. It writes
+  `strategies.latest_approved_version_id` and an immutable `strategy_approvals`
+  row. Any newer version withdraws approval, because the two pointers no longer
+  match.
+- A run needs an approved and current version. Tuning is refused while a run is
+  active. A rescore pins a new, unapproved version, so it can be reviewed but not
+  spent.
+
+## Data sources and what is persisted
+
+| Step             | External source                            | Persisted                                                                                                                                                          | Transient                        |
+| ---------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| Chat answer      | OpenAI Responses and hosted web search     | Reply, assumptions, spec version, questions, web sources, token counts on `ai_runs`                                                                                | Reasoning items, tool results    |
+| Resolve, explore | Crust identify and autocomplete            | Grounded ids and names inside the saved spec                                                                                                                       | Lookup results                   |
+| Preview          | Crust person search                        | `preview_json` samples, kept only if filters equal the saved spec                                                                                                  | Model-facing projection          |
+| Estimate         | Crust person search and company snapshots  | `estimate_json` counts and projection, company facts snapshots                                                                                                     | Sample profiles                  |
+| Find companies   | Crust company search                       | Ids and names only if saved in the spec                                                                                                                            | Rows                             |
+| Scan page        | Crust person search                        | `people`, `person_identifiers`, `person_profile_snapshots`, `sourcing_run_results`, `sourcing_run_pages`, `candidate_evaluations`, `candidacies` for eligible rows | Raw response                     |
+| Company facts    | Crust company search by id, company enrich | `company_facts`, `company_headcount_history`, `company_funding_rounds`                                                                                             | None                             |
+| Judgement        | OpenAI                                     | `candidate_evaluations`, `criterion_evaluations`, `ai_runs`, batch rows                                                                                            | Model text that fails validation |
+
+Contact enrichment is not part of sourcing. See
+[outreach-and-sending.md](outreach-and-sending.md).
+
+## Web surface
+
+Under `apps/web/src/features/roles/`:
+
+| Kind        | Files                                                                                                          |
+| ----------- | -------------------------------------------------------------------------------------------------------------- |
+| Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                    |
+| Loaders     | `sourcing-data.ts`, `sourcing-results-data.ts`, `sourcing-activation-data.ts`, `candidate-review-runs-data.ts` |
+| Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`                                                         |
+| View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`                     |
+| Components  | `components/sourcing/`                                                                                         |
+
+Repositories are `packages/database/src/sourcing-*-repository.ts` and
+`role-sourcing-activation-repository.ts`.
+
+## Invariants
+
+- Events carry identifiers only. All sourcing envelopes extend
+  `outboxEventEnvelopeSchema` and reload content in the claim.
+- Each sensitive operation is one `step.run` whose result holds only ids, counts
+  and closed codes. Failure telemetry is content-free.
+- Every worker door checks the exact claim token and a live lease. Stale claims
+  write nothing. Dead-letter handlers wait out a live lease.
+- A paid call is never billed twice. The legacy run has zero retries. Scan pages
+  use the provider-effect fence. Judge batches are idempotent and bounded.
+  Rescore makes no provider calls.
+- One active run per Role. Decisions on a superseded run are refused.
+- Web actions call `requireActiveMember` and validate exact fields. Doors recheck
+  Member, Role, Company and Role Brain status. Question-bundle answers are rebuilt
+  in SQL from stored options, so the browser cannot spoof them.
+- The agent has no special write rights. Its output passes the same schema as
+  human edits, plus grounding and compilation. Derived filters are always
+  recomputed by code.
+- Snapshots referenced only by hidden rows are redacted after a retention
+  window by `redact-filtered-profile-snapshots-v1`.
+
+## Known gaps
+
+- `createCrustPersonEnrich` in `packages/integrations/src/crust/person-enrich.ts`
+  is exported and has no production consumer.

@@ -1,0 +1,256 @@
+# Data model
+
+Product tables live in schema `app`. Protected functions live in schema
+`private`. `supabase/migrations/` is the only DDL authority.
+`packages/database/prisma/schema.prisma` is a read-only projection made by
+introspection. Access rules are in [database-access.md](database-access.md).
+
+## Entity map
+
+Notation: `a -> b` is a foreign key. Status columns are in bold. Most
+vocabularies are Postgres enums created in
+`supabase/migrations/20260830020852_create_v1_product_schema_baseline.sql`.
+Newer vocabularies are `text` with a named check constraint.
+
+### Identity, access and tenancy
+
+| Table                                                                                      | Purpose and key foreign keys                                                     | Status                                     |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------ |
+| `members`                                                                                  | Staff allowlist. `auth_user_id -> auth.users`.                                   | **status** active, revoked                 |
+| `external_actors`                                                                          | Slack users and similar. `provider_connection_id`.                               | none                                       |
+| `companies`                                                                                | Client companies. `slug`, `primary_domain`, `time_zone`.                         | **status** active, archived                |
+| `roles`                                                                                    | A hiring Role. `company_id`, `assigned_member_id`, `current_job_description_id`. | **status** draft, active, paused, archived |
+| `role_requests`                                                                            | Slack-noticed role requests.                                                     | **status** noticed, converted, dismissed   |
+| `job_description_versions`, `intake_transcripts`, `transcript_lines`, `role_target_events` | Append-only Role inputs. `role_id`.                                              | `fetch_status` on JD versions              |
+| `file_artifacts`, `imports`, `exports`                                                     | File and CSV bookkeeping. `company_id`, `role_id`.                               | `status`                                   |
+
+### Company Brain and Role Brain
+
+| Table                                                                                            | Purpose and key foreign keys                                                                      | Status                                                                                     |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `company_brains` -> `company_brain_versions` -> `company_brain_items` -> `company_brain_sources` | One Brain per Company. Versions are append-only. `current_version_id`.                            | version `source` ai, human_edit, import                                                    |
+| `role_brains` -> `role_brain_versions` -> `role_brain_items` -> `role_brain_item_evidence`       | Pointers `current_version_id`, `latest_approved_version_id`. Evidence links `transcript_line_id`. | version `source`                                                                           |
+| `role_brain_approvals`                                                                           | One row per approved version.                                                                     | none                                                                                       |
+| `role_brain_change_sets` -> `role_brain_change_proposals`                                        | Weekly diff review.                                                                               | set **status** pending to dead_lettered; proposal **decision** pending, accepted, rejected |
+| `company_profile_facts`                                                                          | Per-Company facts.                                                                                | none                                                                                       |
+
+### Sourcing
+
+| Table                                                                          | Purpose and key foreign keys                                                                  | Status                                                 |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `strategies`                                                                   | A sourcing thread. `role_id`, `current_version_id`, `latest_approved_version_id`.             | `archived_at`, `lock_version`                          |
+| `strategy_versions`, `strategy_criteria`, `strategy_approvals`                 | Append-only spec versions and approvals. `role_brain_version_id`, `company_brain_version_id`. | version `source`                                       |
+| `sourcing_chat_turns`                                                          | One chat turn. `base_version_id`, `result_version_id`, `ai_run_id`, `job_run_id`.             | **status** pending to dead_lettered                    |
+| `sourcing_runs`                                                                | One scan. `[strategy_version_id, strategy_id]`, `job_run_id`, `parent_run_id`.                | **status** `run_status`; `stop_reason`; `lineage_kind` |
+| `sourcing_run_pages`, `sourcing_judgement_batches`, `sourcing_rescore_batches` | Fenced page and batch work. `sourcing_run_id`.                                                | page **status** claimed to ambiguous                   |
+| `sourcing_run_results`                                                         | One row per person per run. `person_id`, `candidacy_id`, `profile_snapshot_id`.               | **eligibility**, **review_disposition**, **band**      |
+| `candidate_evaluations`, `criterion_evaluations`                               | Append-only evaluation evidence. `ai_run_id`.                                                 | none                                                   |
+| `company_facts`, `company_headcount_history`, `company_funding_rounds`         | Keyed by provider company id, not a Company foreign key.                                      | `history_status`                                       |
+
+### Candidates and contact
+
+| Table                                                                           | Purpose and key foreign keys                                            | Status                                      |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------- |
+| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots.             | none                                        |
+| `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.      | **current_pipeline_state**                  |
+| `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.             | none                                        |
+| `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`.                 | `action` approve, reject, skip              |
+| `feedback_events`                                                               | Learning signals such as rejection, client pass, regenerate complaints. | `kind`                                      |
+| `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                            | `verification_status`, work item **status** |
+| `enrichment_policy`, `enrichment_call_gate`                                     | Singletons.                                                             | none                                        |
+
+### Suppression and contact safety
+
+| Table                                                               | Purpose                                                                           |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `company_suppressions` and `company_suppression_identifiers`        | Per-Company do-not-contact. Identifiers store normalized values and `value_hmac`. |
+| `suppression_events`                                                | Added, identifier_added, revoked, reactivated.                                    |
+| `contact_safety_subjects`, `contact_safety_checks`                  | Lock rows and check receipts for phases surface, publish, send.                   |
+| `triggered_suppression_applications`, `contact_bounce_applications` | Webhook-driven applications.                                                      |
+
+### Campaigns, sequences and sending
+
+| Table                                                                                                   | Purpose and key foreign keys                                        | Status                                              |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------- |
+| `campaigns` -> `campaign_versions` -> `campaign_steps`                                                  | One per Role. Versions are immutable and pin Brain and JD versions. | **status** draft, ready, launched, paused, archived |
+| `campaign_copy_drafts`                                                                                  | AI sequence drafts.                                                 | `work_status` vocabulary                            |
+| `campaign_publication_batches` -> `campaign_memberships`                                                | Published candidates.                                               | **status** pending_enrichment to completed          |
+| `sequence_enrollments`                                                                                  | A candidate in a sequence. `sending_inbox_id`, `release_batch_id`.  | **status** `sequence_status`                        |
+| `sequence_step_executions`, `sequence_send_plans`, `enrollment_control_transitions`, `enrollment_holds` | Per-step state, stop or resume intents, holds.                      | transition **state** pending to superseded          |
+| `sending_domains` -> `sending_inboxes`                                                                  | Per-Role domain and mailboxes.                                      | domain **status**; inbox **warmup_status**          |
+| `sending_policy`, `sending_warmup_policy`                                                               | Singleton policy rows.                                              | none                                                |
+| `mailbox_send_ledger`, `send_release_batches`, `send_execution_reservations`                            | Day plan and immutable release batches.                             | batch **state** prepared to settled                 |
+| `provider_campaigns`, `provider_campaign_transitions`, `provider_campaign_control_requests`             | Provider-side campaign state and ordered controls.                  | `launch_state`, `desired_state`, `observed_state`   |
+| `sending_release_*`, `scoped_sending_*`                                                                 | Release authority and scoped acceptance ledgers.                    | grants and receipts                                 |
+
+A done-for-you provider order has no table. It is recorded on `sending_domains`
+and `sending_inboxes` by the `private.record_sending_*` doors.
+
+### Messaging and triage
+
+| Table                                                                                                   | Purpose and key foreign keys                                                     | Status                                                  |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `conversations`                                                                                         | Thread. `company_id`, `role_id`, `candidacy_id`, `campaign_id`, `submission_id`. | **triage_state** unread, open, handled; `close_outcome` |
+| `messages`, `message_participants`, `message_delivery_events`, `message_revisions`                      | Bodies and delivery facts.                                                       | `delivery_status`                                       |
+| `replies`                                                                                               | Keyed by `message_id`.                                                           | **triage_status**, **classification_state**             |
+| `reply_label_events`, `reply_classification_jobs`, `reply_classification_handoffs`, `triage_edge_cases` | Label history, fenced jobs, handoff generations.                                 | job **status**                                          |
+| `message_draft_jobs`, `message_drafts`                                                                  | Reply and note drafts.                                                           | draft **status** suggested to discarded                 |
+| `triage_reply_sends`                                                                                    | Frozen outbound reply.                                                           | **status** queued to failed                             |
+| `webhook_inbox`, `webhook_dedupe_keys`, `sending_observations`                                          | Provider intake.                                                                 | inbox **status**                                        |
+
+### Client approval and tasks
+
+| Table                                                                                         | Purpose and key foreign keys                                          | Status                                |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------- |
+| `provider_connections` -> `slack_installations` -> `slack_channels`                           | Slack connection and one live channel per Company.                    | **status** `connection_status`        |
+| `slack_channel_requests`                                                                      | Channel creation requests.                                            | requested, created, failed            |
+| `submissions`                                                                                 | `[candidacy_id, role_id]`, `slack_channel_id`, `delivery_channel_id`. | **status** `submission_status`        |
+| `submission_decisions`, `submission_decision_corrections`                                     | Append-only client decisions and Member corrections.                  | `decision` approve, pass, bypass      |
+| `submission_transcript_messages`, `submission_slack_transcript_chunks`, `slack_thread_events` | Frozen transcript and receipts.                                       | none                                  |
+| `slack_client_policy`                                                                         | Singleton chase policy.                                               | none                                  |
+| `operator_tasks`                                                                              | Tasks surface. Unique `dedupe_key` while open.                        | **status** open, completed, dismissed |
+
+## State machines and their doors
+
+| Machine                  | Writer                                                                                                                                                                                  |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Candidate pipeline       | `private.transition_candidate` is the only writer. Each call appends one `candidate_state_events` row and bumps `lock_version`.                                                         |
+| Review disposition       | `private.approve_reviewed_candidate`, `private.reject_reviewed_candidate`. `not_reviewable` comes from the judgement settle doors.                                                      |
+| Sourcing run             | `request_sourcing_run`, `claim_sourcing_run`, `complete_sourcing_run`, `fail_sourcing_run`, `dead_letter_sourcing_run`, and the page and judgement doors.                               |
+| Sequence enrollment      | `settle_pending_enrollments`, `stop_enrollment`, `record_reply`, `record_hard_bounce`, `cascade_company_suppression`, `record_enrollment_stopped`, `complete_sequence_from_send_facts`. |
+| Triage thread            | `accept_reply_handoff`, `open_triage_thread`, `close_triage_thread_internal` and its callers.                                                                                           |
+| Submission               | `submit_from_triage`, `claim_submission_delivery`, `settle_submission_delivery`, `record_submission_decision`, `withdraw_submission`.                                                   |
+| Sending domain and inbox | `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`.                                                                                             |
+| Campaign                 | `launch_campaign`, `pause_campaign`, trigger `roles_archive_stops_campaign`.                                                                                                            |
+| Member                   | `bootstrap_member`, `bind_authenticated_member`, `manage_member_add`, `manage_member_revoke`.                                                                                           |
+| Role                     | `activate_role_for_sourcing` writes draft to active.                                                                                                                                    |
+| Provider effect          | Claim, complete, fail, mark ambiguous, release doors over `app.idempotency_records`.                                                                                                    |
+
+Candidate pipeline edges, defined twice and kept equal:
+
+- `surfaced` to `cpl_approved` or `cpl_rejected`.
+- `cpl_approved` to `published`, then to `in_sequence` or `replied`.
+- `in_sequence` to `replied`, then `submitted`.
+- `submitted` to `client_approved`, `client_passed` or `introduced`.
+- `client_passed` and `client_approved` move to each other. `client_approved`
+  moves to `introduced`.
+- `introduced` to `scheduled`, `interviewing`, `offer`.
+
+The SQL function is `private.candidate_transition_is_legal`. The TypeScript copy
+is `legalTransitions` in `packages/domain/src/candidate-pipeline.ts`. A check
+requires a reason for `cpl_rejected` and `client_passed`.
+
+Review dispositions are `pending`, `approved`, `rejected`, `skipped` and
+`not_reviewable`. The partial unique index `review_actions_one_terminal_idx`
+allows one approve or reject per result.
+
+A sourcing run has at most one active run per Role, enforced by
+`sourcing_runs_one_active_crust_idx`. A failed run must carry a failure code,
+enforced by `sourcing_runs_failure_code_status_check`.
+
+Provider effect states live in `packages/domain/src/provider-effect.ts`:
+`pending` to `accepted`, `ambiguous` or `failed`; `accepted` to `confirmed`,
+`ambiguous` or `failed`; `ambiguous` to `confirmed`, `failed` or `pending`.
+
+## Cross-cutting tables
+
+| Table                                                         | Purpose                                                                                                                        |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `app.schema_revisions`                                        | One row per migration with `minimum_runtime_revision`. Excluded from Prisma.                                                   |
+| `app.idempotency_records`                                     | Unique `(scope, idempotency_key)`, `request_hash`, stored receipt, claim token and generation. Also the provider-effect store. |
+| `app.audit_events`                                            | Append-only. Actor kind, correlation id, before and after JSON, `ip_hash`.                                                     |
+| `app.outbox_events`                                           | Transactional outbox. See [background-jobs.md](background-jobs.md).                                                            |
+| `app.job_runs`                                                | Durable worker attempt with lane, lease and heartbeat.                                                                         |
+| `app.ai_prompt_versions`, `app.ai_runs`, `app.ai_run_sources` | Prompt rows, one row per model call, immutable input sources. See [ai-platform.md](ai-platform.md).                            |
+| `app.webhook_inbox`                                           | Verified provider payloads with lease and retention columns.                                                                   |
+
+## Modelling conventions
+
+- Ids are `uuid default gen_random_uuid()`. Singletons use
+  `singleton boolean primary key default true check (singleton)`.
+- Parents expose `unique (id, role_id)` or `(company_id, id)`. Children use
+  multi-column foreign keys so a row cannot cross Company or Role scope.
+- Timestamps are `timestamptz` defaulting to `pg_catalog.transaction_timestamp()`.
+  Event tables split `occurred_at` from `recorded_at`. Checks tie lifecycle
+  timestamps to status.
+- Optimistic concurrency uses `lock_version bigint`. Doors take
+  `p_expected_lock_version` and answer `state_conflict` or `conflict`.
+- Constraints are named `<table>_pkey`, `_key`, `_fkey`, `_check`, `_idx`.
+- Append-only history uses `<table>_immutable` triggers that call
+  `private.reject_immutable_product_row()` with errcode `55000`. Specialised
+  guards include `protect_ai_prompt_version`, `protect_outbox_event_intent` and
+  `protect_job_description_version`.
+- Enum changes use a swap that appends labels. Newer status columns use text
+  with a named check. `comment on` statements record column contracts.
+
+## Domain package invariants
+
+`packages/domain` has no runtime dependencies and exports from
+`packages/domain/src/index.ts`. Many rules mirror SQL.
+
+| Module                                           | Holds                                                                                    |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `packages/domain/src/company-suppression.ts`     | Email and LinkedIn normalization and identifier matching. Gmail dots are not folded.     |
+| `packages/domain/src/candidate-pipeline.ts`      | Legal graph, reason rules, history replay checks.                                        |
+| `packages/domain/src/candidate-review-reason.ts` | Standard rejection codes and the text limit.                                             |
+| `packages/domain/src/triage/`                    | Labels, thread states, badges, grounding rules for drafts, quoted text handling.         |
+| `packages/domain/src/slack/`                     | Decision kinds, channel health vocabularies, task kinds, templates, transcript chunking. |
+| `packages/domain/src/sending/`                   | Day policy, ramp ceilings, control intents, scoped authority, send attribution.          |
+| `packages/domain/src/provider-effect.ts`         | Effect identity and state machine.                                                       |
+| `packages/domain/src/personal-data.ts`           | Guards that keep personal data out of events and logs.                                   |
+
+Shared vector files run one case list in several places. The suppression vectors
+`packages/domain/src/company-suppression.vectors.json` run in
+`packages/domain/test/company-suppression-conformance.test.ts`. The same JSON is
+embedded in `supabase/tests/38_publish_campaign_members.test.sql`.
+`scripts/database/publication-normalizer-vectors.test.ts` asserts the two copies
+are equal.
+
+## Personal data classification
+
+Tables that hold personal data:
+
+- Candidates: `people`, `person_profile_snapshots`, `person_identifiers`,
+  `person_highlights`.
+- Contact and suppression: `contact_methods`, `company_suppression_identifiers`.
+- Message bodies: `messages`, `message_revisions`, `message_participants`,
+  `message_drafts`, `triage_reply_sends`, `submission_slack_transcript_chunks`,
+  and note text on `submissions`.
+- Sending ledgers: `sending_outbound_evidence_acknowledgements`,
+  `sending_observations`, `send_release_batch_members`,
+  `sending_address_ownership`, `scoped_sending_grant_members`.
+- Provider intake: `webhook_inbox.payload_json`, `import_rows.raw_json`.
+- Intake: `intake_transcripts`, `transcript_lines`, `role_requests`, and
+  hiring-manager columns on `roles`.
+- People and channels: `external_actors`, `members`, `slack_channels`,
+  `slack_channel_requests`, `sourcing_chat_turns.member_message`.
+
+Protection layers:
+
+1. Structural: RLS on every table, no runtime table grants, access only through
+   doors.
+2. Hashing instead of storage: `value_hmac`, `checked_identifier_hashes_json`,
+   `ip_hash`, test recipient hashes.
+3. Retention doors: `private.redact_expired_webhook_payloads`,
+   `redact_sending_outbound_evidence`, `redact_expired_filtered_profile_snapshots`.
+4. Events and logs: `findUnsafeEventValues` allowlists event values and
+   `findPersonalDataMatches` detects emails, URLs, phones and credentials. Names
+   cannot be detected by shape. The canary is
+   `packages/testkit/src/personal-data-canary.ts`.
+5. Backups: `infrastructure/backups/production-classification.json` assigns a
+   disposition per table. See
+   [operations-and-infrastructure.md](operations-and-infrastructure.md).
+
+## Known gaps
+
+- No door writes `roles.status` to `paused` or `archived`. Triggers react to
+  archive, and pgTAP tests update roles directly.
+- No door writes `sourcing_runs.status` to `partially_completed` or `cancelled`.
+- The doc string on `isSuppressionReason` in
+  `packages/domain/src/company-suppression.ts` says six reasons. The list holds
+  seven, including `bounce` and `unsubscribe`, which the database check refuses.
+- The write path for `campaigns.status = 'ready'` is not traced.
+- `app.role_requests` has no producer after the baseline migration.
+- The SQL comment on `private.record_reply_content` states that nothing
+  redacts an inbound message body. `messages.raw_payload_retention_expires_at`
+  exists, and no redaction door for message bodies was found.

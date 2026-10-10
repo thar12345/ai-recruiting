@@ -37,7 +37,8 @@ apps/web/messages/*.d.json.ts
 CLAUDE.local.md
 .claude/settings.local.json
 .claude/launch.json
-.codex/
+.codex/*
+!.codex/agents/
 
 # Debug logs
 npm-debug.log*

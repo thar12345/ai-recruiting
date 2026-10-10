@@ -1,0 +1,5 @@
+interface:
+  display_name: "Reviewing a diff"
+  short_description: "Reviews the full diff of the current branch against a base ref in a read-only forked reviewer and reports only action..."
+policy:
+  allow_implicit_invocation: false

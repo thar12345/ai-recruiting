@@ -1,0 +1,5 @@
+interface:
+  display_name: "Writing a skill"
+  short_description: "Creates or revises a skill in this repository's library so it follows the library conventions, cites verified paths a..."
+policy:
+  allow_implicit_invocation: false

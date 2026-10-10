@@ -1,0 +1,5 @@
+interface:
+  display_name: "Finishing a change"
+  short_description: "Stages explicit paths, writes template-conformant commits, and drafts the pull request body from real validation evid..."
+policy:
+  allow_implicit_invocation: false

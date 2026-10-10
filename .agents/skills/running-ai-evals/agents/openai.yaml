@@ -1,0 +1,5 @@
+interface:
+  display_name: "Running ai evals"
+  short_description: "Proves a prompt, model or reasoning-effort change in provena-os with the AI evaluation fixtures, the live sourcing ch..."
+policy:
+  allow_implicit_invocation: false

@@ -55,22 +55,30 @@ export type LocalAiCanaryContext = Readonly<{
 
 export const localAiCanaryEvidencePath = path.join(
   localSupabaseIdentity.workdir,
-  "docs",
+  "scripts",
+  "local",
+  "canary-evidence",
   "LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json",
 );
 export const localAiCanaryContinuationEvidencePath = path.join(
   localSupabaseIdentity.workdir,
-  "docs",
+  "scripts",
+  "local",
+  "canary-evidence",
   "LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json",
 );
 export const localAiCanaryResolutionEvidencePath = path.join(
   localSupabaseIdentity.workdir,
-  "docs",
+  "scripts",
+  "local",
+  "canary-evidence",
   "LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json",
 );
 export const localAiWorkflowAcceptanceEvidencePath = path.join(
   localSupabaseIdentity.workdir,
-  "docs",
+  "scripts",
+  "local",
+  "canary-evidence",
   "LOCAL_AI_WORKFLOW_ACCEPTANCE_EVIDENCE.json",
 );
 export const localAiCanaryPredecessorEvidenceSha256 =

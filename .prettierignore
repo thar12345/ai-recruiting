@@ -10,6 +10,4 @@ test-results/
 /packages/database/src/generated/prisma/
 pnpm-lock.yaml
 # Hash-pinned canary evidence: each later attempt verifies its predecessor's exact bytes.
-/docs/LOCAL_SOURCING_CANARY_EVIDENCE.json
-/docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json
-/docs/LOCAL_SOURCING_CANARY_ATTEMPT_*_EVIDENCE.json
+/scripts/local/canary-evidence/

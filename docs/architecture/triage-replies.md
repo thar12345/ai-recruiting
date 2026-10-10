@@ -1,0 +1,76 @@
+# Triage replies
+
+AI drafting and the outbound reply send. The inbox, thread model and decisions
+are in [triage.md](triage.md). The generic provider-effect protocol is in
+[background-jobs.md](background-jobs.md).
+
+## Drafting
+
+- One job model, two kinds (`packages/application/src/triage/drafting.ts`):
+  `candidate_reply` and `submission_note`. Trigger is `first_draft` or
+  `regenerate`. A regenerate carries a complaint
+  (`packages/domain/src/triage/draft-complaints.ts`) stored as a
+  `draft_regenerate` feedback event.
+- Job states `pending`, `processing`, `succeeded`, `failed`, `dead_lettered`,
+  `cancelled`. Draft states `suggested`, `edited`, `approved`, `sent`, `discarded`.
+  The `message_drafts` row exists only once a job completes.
+- Inputs: a note uses the profile snapshot text and the candidate's messages. A
+  reply uses both sides of the thread, the approved Role Brain selling points, the
+  Company Brain summary and domain, the scheduling URL and the mailbox person.
+  Sources are pinned at request time.
+- Grounding: `packages/domain/src/triage/note-grounding.ts` requires every note
+  sentence to trace to the profile or the candidate's words.
+  `reply-grounding.ts` restricts links to the Company domain or scheduling URL and
+  forbids compensation figures and claims to know the recipient. `reply-body.ts`
+  is the single plain-text sanitiser. A refusal is `draft_grounding_refused`.
+- Worker: `generate-message-draft-v1` serialises per Role. The drafter shares the
+  classifier gate and key. With the gate off a job is still written and fails
+  closed as `configuration_unavailable`.
+
+## Reply send
+
+- `app.triage_reply_sends` freezes the Member's body, subject, the external email
+  being answered, the sending inbox and an optional draft. Status is `queued`,
+  `claimed`, `sent`, `ambiguous`, `refused`, `failed`. The effect key is
+  `v1|instantly_email_reply|<id>`. The partial unique index
+  `triage_reply_sends_one_live_key` allows one live send per Candidacy.
+- `private.request_triage_reply_send` refuses up front: `reply_send_disabled`,
+  `mailbox_unusable`, `provider_disconnected`, `person_suppressed`,
+  `send_in_flight`, `thread_closed`, `thread_unmatched`, `no_inbound_to_answer`,
+  `recipient_unverified`, `intro_not_approved`, `intro_already_sent`.
+- `claim_triage_reply_send` rechecks suppression, mailbox, recipient,
+  `send_expired` and `thread_closed`.
+- `sendTriageReply` in `packages/application/src/triage/reply-send.ts` appends the
+  sender closing and calls the provider inside `executeProviderEffect`. It never
+  resends. An outcome that may hide a delivered email settles the row `ambiguous`.
+  The adapter is `createInstantlySendingReply` in
+  `packages/integrations/src/outreach/instantly/index.ts`.
+- Reconciliation in `apps/workflows/src/inngest/reconcile-sending.ts`:
+  `settle-ambiguous-triage-reply-sends` reads mailbox sent history under a shared
+  endpoint budget and records a found email as sent. After two passes with no trace
+  it records `provider_lost_no_evidence`. `recover-stuck-triage-reply-sends`
+  handles stale claims.
+- The steps `sweep-stuck-triage-reply-sends` and
+  `sweep-stale-ambiguous-triage-reply-sends` run ungated. They expire queued
+  sends nobody can deliver and raise the operator task. Without them a web gate on
+  with the worker gate off would block a Candidacy with `send_in_flight`.
+- The intro email after client approval reuses this path
+  (`supabase/migrations/20261002020000_slack_intro_send.sql`).
+- Drill variables `TRIAGE_REPLY_DRILL_SEND_ID` and `TRIAGE_REPLY_DRILL_EXPIRES_AT`
+  are parsed in `packages/config/src/internal/triage-reply-drill.ts`. They are
+  allowed only in staging or locally with a loopback database. The drill dispatches
+  one send id before its expiry and withholds the 2xx response so the adapter times
+  out into `ambiguous`, which exercises reconciliation
+  (`apps/workflows/src/lib/triage-reply-send.ts`).
+
+## Tables, doors and functions
+
+| Kind        | Names                                                                                                                                                                                                                                                                 |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tables      | `message_draft_jobs`, `message_drafts`, `triage_reply_sends`, `triage_reply_send_history_corrections`                                                                                                                                                                 |
+| Draft doors | `request_message_draft`, `claim_message_draft`, `complete_message_draft`, `fail_message_draft`, `dead_letter_message_draft`, `discard_message_draft`, `load_triage_message_draft_state`                                                                               |
+| Send doors  | `request_triage_reply_send`, `claim_triage_reply_send`, `record_triage_reply_sent`, `settle_triage_reply_send`, `record_ambiguous_triage_reply_sent`, `sweep_stuck_triage_reply_sends`, `sweep_stale_ambiguous_triage_reply_sends`, `admit_triage_reply_history_read` |
+| Functions   | `generate-message-draft-v1` (retries 5, one per Role), `send-triage-reply-v1` (retries 3, one per send), `reconcile-sending-v1`                                                                                                                                       |
+
+`onFailure` of `send-triage-reply-v1` only logs the exhausted retries. The
+settlement sweeps decide the final state.

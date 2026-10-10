@@ -1,0 +1,208 @@
+# Triage
+
+Triage takes an inbound candidate reply to a Member decision, an optional AI
+reply, and a submission to the client. Drafting and reply sending are in
+[triage-replies.md](triage-replies.md). Sending owns reply capture, see
+[sending-authority.md](sending-authority.md). Slack delivery and client decisions
+are in [slack-client-approval.md](slack-client-approval.md).
+
+## Flow
+
+1. **Capture.** `process-webhook-inbox-v1` (`reply_received` branch in
+   `apps/workflows/src/inngest/process-webhook-inbox.ts`) normalizes the body
+   (`packages/integrations/src/outreach/reply-content.ts`) and calls Sending's
+   `reduceInboundObservation`. Sending matches the enrollment, runs `record_reply`
+   or `record_unattributed_inbound`, binds the conversation thread, and writes
+   `app.reply_classification_handoffs` plus the outbox event
+   `provena/reply.classify.requested.v1`. The provider history poll is a second
+   path into the same reducer.
+2. **Thread opens in SQL.** The trigger `replies_open_triage_thread`
+   (`private.open_triage_thread_on_reply`) sets the conversation's
+   `triage_state = 'unread'`, bumps `triage_lock_version` and, for a handled
+   thread, stamps `reopened_at` and `reopened_from_outcome`.
+3. **Outreach stops at capture.** The stop cascade belongs to `record_reply`, so a
+   hand-linked reply stops the same work.
+4. **Accept.** `accept-reply-v1` (`apps/workflows/src/inngest/accept-reply.ts`)
+   runs `private.accept_reply_handoff` in one step. It marks the reply accepted,
+   transitions a matched Candidacy to `replied`, requests classification,
+   acknowledges the dispatch generation and writes an audit row. With the
+   classifier unavailable the reply is still accepted with
+   `classification_state = 'not_enabled'`.
+5. **Classify.** The request writes `reply_classification_jobs` and
+   `provena/triage-classification.run.requested.v1`. `classify-reply-v1` claims,
+   calls the model and completes in one step, then sets the label. A Member's
+   label is never overwritten.
+6. **Member works the inbox** at `/triage`. A Member opens, relabels, tags or
+   classifies again, then decides: Decline, Not interested or Submit. An unmatched
+   thread can be linked or dismissed.
+7. **Optional draft.** A reply draft or submission note writes
+   `message_draft_jobs` and `provena/message-draft.generate.requested.v1`.
+   `generate-message-draft-v1` writes `message_drafts` after grounding checks.
+8. **Reply send.** The send freezes the text into `triage_reply_sends` and emits
+   `provena/triage-reply.send.requested.v1`. `send-triage-reply-v1` claims the row,
+   rechecks suppression and the mailbox, and calls the provider's reply endpoint
+   once as a claimed provider effect.
+9. **Submit.** `private.submit_from_triage` closes the thread `submitted`, inserts
+   `app.submissions` in `awaiting_delivery` and freezes transcript rows. It
+   requests delivery, which `post-submission-card-v1` performs.
+10. **Late reply.** A later reply reopens a handled thread as unread and keeps the
+    earlier outcome. After a confirmed intro, a reopened thread cannot submit again
+    (`supabase/migrations/20261002040000_block_resubmission_after_intro.sql`).
+
+## Thread model
+
+- The thread is `app.conversations`. Triage columns: `triage_state`
+  (`unread`, `open`, `handled`, null for a non-Triage thread),
+  `triage_lock_version`, `triage_last_actor_member_id`, `close_outcome`
+  (`submitted`, `declined`, `not_interested`, `dismissed`), `reopened_at`,
+  `reopened_from_outcome`, `last_inbound_at` and `current_label`.
+- The reply is `app.replies`, keyed by `message_id`. Triage columns:
+  acceptance and acknowledgement facts, `classification_state`
+  (`not_requested`, `requested`, `labelled`, `failed`, `not_enabled`,
+  `awaiting_content`), a bounded `classification_rationale` and
+  `current_label_source` (`ai`, `member`).
+- The domain mirror is `packages/domain/src/triage/thread.ts`: states, tabs
+  (`interested`, `not_interested`, `other`, `unmatched`), edge tags in
+  `triage_edge_cases`, and row badges in priority order.
+- `private.fold_triage_thread_on_message_move` merges Triage facts when Sending
+  repoints messages to a canonical conversation.
+- Acceptance and acknowledgement are separate facts. A redelivered older
+  generation is `already_accepted` or `stale_generation`
+  (`packages/application/src/triage/intake.ts`).
+- Missed handoffs are swept by the `accept-due-triage-reply-handoffs` step of
+  `reconcile-sending-v1`, one transaction per row to avoid Candidacy deadlocks.
+- A body-less reply waits as `awaiting_content`. When the poll attaches the body
+  the step `request-triage-classification-for-arrived-content` requests
+  classification (`packages/application/src/triage/content-arrived.ts`).
+- Unmatched replies carry no label and cannot be classified. A Member can link one
+  (`private.link_unmatched_reply`, which moves it into the enrollment's
+  conversation then runs the stop cascade, pipeline transition and classification
+  request) or dismiss it (`private.dismiss_unmatched_reply`). Application code:
+  `packages/application/src/triage/unmatched.ts`.
+
+## Classification
+
+- Labels: `interested`, `not_interested`, `other`
+  (`packages/domain/src/triage/labels.ts`). Trigger kinds: `intake`,
+  `content_arrived`, `retry`.
+- Input: thread messages (direction, sender kind, body), the Role title and the
+  Company name. No profile, Brain, addresses or headers.
+- Output: `{label, rationale}` strict
+  (`packages/contracts/src/triage-classification.ts`). An over-length rationale is
+  invalid output and is never truncated.
+- Adapter: `packages/integrations/src/triage/openai-reply-classifier.ts`. See
+  [ai-platform.md](ai-platform.md).
+- Worker: `classify-reply-v1` serialises per Company. A retryable failure throws,
+  a busy claim throws `RetryAfterError`, a terminal failure returns. Application:
+  `runReplyClassification` in `packages/application/src/triage/classification.ts`.
+  The index `reply_classification_jobs_one_active_key` allows one live job per
+  reply.
+- Dead letter: `settleReplyClassificationFailure` waits out a live lease and calls
+  `private.dead_letter_reply_classification`. The reply ends `failed` with
+  `workflow_retries_exhausted` and shows as needing a label.
+- Completion (`private.complete_reply_classification`) writes `predicted_label`,
+  appends `reply_label_events` with source `ai`, and sets `current_label` only if
+  the source is not `member`.
+- Classify again: `classifyAgainAction` in
+  `apps/web/src/features/triage/triage-actions.ts` calls
+  `private.request_reply_classification` with kind `retry`. Refusals include a live
+  job, a Member label, unavailable content, unmatched, unavailable prompt and
+  `retry_limit_reached`, because each request is a paid call.
+
+## Decisions and concurrency
+
+Every Member command takes `expectedLockVersion` and `idempotencyKey`. A stale
+write returns `triage_conflict` and names the Member who acted first
+(`packages/application/src/triage/decisions.ts`, `thread-commands.ts`).
+
+| Command                   | Door (`private.*`)                                | Effect                                                                                                                                                                                                                                          |
+| ------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open                      | `open_triage_thread`                              | `unread` to `open`. No lock version.                                                                                                                                                                                                            |
+| Relabel                   | `relabel_triage_thread`                           | Member label, final. Writes `reply_label_events`. Notes via `annotate_reply_label_event`.                                                                                                                                                       |
+| Tag                       | `tag_triage_thread`                               | Writes `triage_edge_cases`.                                                                                                                                                                                                                     |
+| Decline                   | `decline_triage_thread`                           | Closes `declined`. Writes a `triage_decline` feedback event. Suppresses nobody.                                                                                                                                                                 |
+| Not interested            | `close_triage_thread_not_interested`              | Calls `apply_company_suppression` first, in the same transaction, then closes `not_interested`. Shows `stopping_at_provider` until Sending confirms the stop.                                                                                   |
+| Submit                    | `submit_from_triage`                              | Closes `submitted`, inserts the submission, freezes the transcript, pins the approved Role Brain version. Refusals include `submission_in_flight`, `client_passed_for_role`, `intro_already_sent`, `role_brain_unapproved`, `draft_not_usable`. |
+| Link or dismiss unmatched | `link_unmatched_reply`, `dismiss_unmatched_reply` | See thread model.                                                                                                                                                                                                                               |
+
+- All closes go through `private.close_triage_thread_internal`, which sets
+  `handled`, the outcome and reason and bumps the lock version.
+- Triage commands that call Sending cascades take Sending's lock order (Company and
+  Person before Candidacy). Two Submits on sibling threads of one Candidacy
+  serialise. `submissions_one_open_post_idx` allows one open submission per
+  Candidacy. The proofs are `scripts/local/verify-triage-decision-concurrency.ts`
+  and the verifiers chained in `pnpm test:enrollment-control-concurrency`.
+- `private.reopen_dismissed_unmatched_reply` exists for operators. No Member path
+  calls it.
+
+## Submission to the client
+
+The submission starts `awaiting_delivery` and moves through the status set in
+`app.submission_status` (`draft`, `posting`, `pending`, `approved`, `passed`,
+`bypassed`, `post_failed`, `awaiting_delivery`, `withdrawn`).
+`request_submission_delivery_internal` emits
+`provena/submission.delivery.requested.v1`, or holds the submission when no
+channel exists, the channel is unhealthy or the gate is off. Withdraw and retry are
+`withdrawSubmissionAction` and `retrySubmissionDeliveryAction` in
+`apps/web/src/features/triage/submission-delivery-actions.ts`. Cards, decisions
+and corrections are in [slack-client-approval.md](slack-client-approval.md).
+
+## Gates and phases
+
+| Gate (exact `1`)            | Read by           | When off                                                                                                                                                 |
+| --------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TRIAGE_INBOX_ENABLED`      | web only          | `/triage` renders the unavailable screen and reads nothing. Every action returns `not_enabled`. Intake still runs in workflows.                          |
+| `TRIAGE_CLASSIFIER_ENABLED` | web and workflows | Workflows accept every reply as `not_enabled` and request no job. Adapters fail closed. Web refuses Classify again.                                      |
+| `TRIAGE_REPLY_SEND_ENABLED` | web and workflows | Web disables Reply and the reply-draft actions. Workflows need the gate, the provider execution gate and key, otherwise deliveries finish `not_enabled`. |
+
+The thread read returns an `availability` object (`closingDetails`, `submission`,
+`unmatchedLinking`, `replySend`) that says which groups the database revision
+fills (`packages/application/src/triage/inbox.ts`). The web renders absent groups
+as not available (`apps/web/src/features/triage/view-model.ts`).
+Acceptance stories are `apps/workflows/testkit/verify-triage-phase1-acceptance.ts`
+and `verify-triage-phase2-acceptance.ts`, run by `pnpm test:triage-acceptance`.
+
+## Tables, doors and functions
+
+- Tables: `conversations`, `messages`, `replies`, `reply_classification_handoffs`,
+  `reply_classification_jobs`, `reply_label_events`, `reply_label_event_notes`,
+  `triage_edge_cases`, `submissions`, `submission_transcript_messages`. Draft and
+  send tables are in [triage-replies.md](triage-replies.md).
+- Doors: `accept_reply_handoff`, the `request_`, `claim_`, `complete_`, `fail_`
+  and `dead_letter_reply_classification` family, `load_triage_inbox`,
+  `load_triage_counts`, `load_triage_badge`, `load_triage_thread` and the
+  thread commands in the table above.
+- Functions: `accept-reply-v1`, `classify-reply-v1` and the Triage steps of
+  `reconcile-sending-v1`. See [background-functions.md](background-functions.md).
+
+## Web surface
+
+- Route `apps/web/src/app/(workspace)/triage/page.tsx` calls `requireMember`,
+  applies the gate and loads regions in parallel. Search parameters are parsed in
+  `triage-search-params.ts`.
+- Loaders in `apps/web/src/features/triage/` end in `-data.ts`. `triage-read.ts`
+  never throws and turns a failure into `unavailable` with a correlation id.
+- Every active Member reads every thread. Scope is a projection, not an
+  authorization (`packages/application/src/triage/inbox.ts`).
+- Actions are `"use server"` modules gated on the inbox: `triage-actions.ts`,
+  `triage-decision-actions.ts`, `triage-submit-actions.ts`,
+  `triage-reply-actions.ts`, `triage-unmatched-actions.ts`,
+  `submission-delivery-actions.ts`, `submission-correction-actions.ts`.
+- `triage-command-runner.server.ts` is the shared command path.
+  `triage-runtime-availability.server.ts` fails closed on unreadable config.
+
+## Personal data
+
+- Bodies live in `app.messages.body_text` and `body_html`,
+  `app.triage_reply_sends.body_text`, `app.message_drafts`, `app.submissions`
+  note text and `app.submission_slack_transcript_chunks`. Provider HTML is
+  converted to inert text before storage. `app.ai_runs.output_json` holds label and
+  rationale.
+- Events carry identifiers only. `recordId` is a job, send or submission id.
+- Each AI or send attempt is one step that returns outcomes and codes only.
+- The web logs operation, correlation id and outcome only.
+
+## Known gaps
+
+- Triage adds no redaction for `app.messages` bodies. Raw webhook payloads are
+  redacted by `redact-webhook-payloads-v1`.

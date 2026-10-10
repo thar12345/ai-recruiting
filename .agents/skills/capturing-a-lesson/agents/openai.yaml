@@ -1,0 +1,5 @@
+interface:
+  display_name: "Capturing a lesson"
+  short_description: "Records a repeated mistake at the highest level where the repository can enforce it (test or lint, hook, path-scoped..."
+policy:
+  allow_implicit_invocation: false

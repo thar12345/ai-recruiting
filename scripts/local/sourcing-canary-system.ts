@@ -114,13 +114,17 @@ export function sourcingCanaryPromptPins(
 
 export const localSourcingCanaryEvidencePath = path.join(
   localSupabaseIdentity.workdir,
-  "docs",
+  "scripts",
+  "local",
+  "canary-evidence",
   "LOCAL_SOURCING_CANARY_EVIDENCE.json",
 );
 
 export const localSourcingCanaryContinuationEvidencePath = path.join(
   localSupabaseIdentity.workdir,
-  "docs",
+  "scripts",
+  "local",
+  "canary-evidence",
   "LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json",
 );
 
@@ -130,7 +134,7 @@ export const localSourcingCanaryContinuationEvidencePath = path.join(
  * continuation phase is pinned to exactly these bytes, so it can only ever
  * follow that recorded failure. */
 export const localSourcingCanaryPredecessorEvidenceRepoPath =
-  "docs/LOCAL_SOURCING_CANARY_EVIDENCE.json";
+  "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_EVIDENCE.json";
 export const localSourcingCanaryPredecessorEvidenceSha256 =
   "baa48cff16c67c6943a3ce92c45cb3a2bd223150efc7a5fdc9805a6de462914c";
 
@@ -139,7 +143,7 @@ export const localSourcingCanaryPredecessorEvidenceSha256 =
  * first `attempt` phase (attempt 3) is pinned by its SHA-256, given on the
  * command line, to this file. */
 export const localSourcingCanaryContinuationEvidenceRepoPath =
-  "docs/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json";
+  "scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_CONTINUATION_EVIDENCE.json";
 
 /** The first attempt number the `attempt` phase serves: attempts 1 and 2 are
  * `execute` and `continue`, whose evidence already exists. */
@@ -152,7 +156,12 @@ export const sourcingCanaryAttemptFormat = "local-sourcing-canary-attempt-v1";
 export const sourcingCanaryRehearsalFormat =
   "local-sourcing-canary-rehearsal-v1";
 
-const docsDirectory = path.join(localSupabaseIdentity.workdir, "docs");
+const evidenceDirectory = path.join(
+  localSupabaseIdentity.workdir,
+  "scripts",
+  "local",
+  "canary-evidence",
+);
 
 function isInside(directory: string, candidate: string): boolean {
   const relative = path.relative(directory, candidate);
@@ -165,7 +174,7 @@ function isInside(directory: string, candidate: string): boolean {
 /**
  * The file a rehearsal writes its report to, or null when the operator's
  * `--out` is not acceptable: it must name a `.json` file, and it may not sit
- * inside the repository's `docs/` directory, where the evidence files live.
+ * inside the repository's `scripts/local/canary-evidence/` directory, where the evidence files live.
  * A rehearsal is never evidence, so it can never be allowed to overwrite one
  * or to pass for one; the resolved directory is checked again once it exists
  * (`prepareSourcingCanaryRehearsalOutput`), so a symlink cannot smuggle it in.
@@ -175,22 +184,24 @@ export function resolveSourcingCanaryRehearsalOutput(
 ): string | null {
   if (out === "" || out.includes("\0") || !out.endsWith(".json")) return null;
   const resolved = path.resolve(localSupabaseIdentity.workdir, out);
-  return isInside(docsDirectory, resolved) ? null : resolved;
+  return isInside(evidenceDirectory, resolved) ? null : resolved;
 }
 
 /** Creates the report's directory and re-checks, on real paths, that it is
- * still outside `docs/`. Throws when it is not. */
+ * still outside `scripts/local/canary-evidence/`. Throws when it is not. */
 export async function prepareSourcingCanaryRehearsalOutput(
   resolvedOut: string,
 ): Promise<void> {
   const directory = path.dirname(resolvedOut);
   await mkdir(directory, { recursive: true });
-  const [realDirectory, realDocs] = await Promise.all([
+  const [realDirectory, realEvidence] = await Promise.all([
     realpath(directory),
-    realpath(docsDirectory).catch(() => docsDirectory),
+    realpath(evidenceDirectory).catch(() => evidenceDirectory),
   ]);
-  if (isInside(realDocs, realDirectory)) {
-    throw new Error("A canary rehearsal may not write inside docs/.");
+  if (isInside(realEvidence, realDirectory)) {
+    throw new Error(
+      "A canary rehearsal may not write inside scripts/local/canary-evidence/.",
+    );
   }
 }
 
@@ -208,7 +219,7 @@ export function parseSourcingCanaryAttemptNumber(value: string): number | null {
 export function localSourcingCanaryAttemptEvidenceRepoPath(
   attempt: number,
 ): string {
-  return `docs/LOCAL_SOURCING_CANARY_ATTEMPT_${attempt}_EVIDENCE.json`;
+  return `scripts/local/canary-evidence/LOCAL_SOURCING_CANARY_ATTEMPT_${attempt}_EVIDENCE.json`;
 }
 
 /** One link of the attempt chain: attempt N writes its own evidence file,

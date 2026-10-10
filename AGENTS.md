@@ -24,14 +24,19 @@ otherwise surface the conflict instead of silently choosing a source.
 Start with `README.md`, the nearest instructions, nearby code, and nearby tests.
 Then load only the references needed for the task:
 
-| Work                                  | Read first                                                                                                                                         |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Product behavior or UI                | The feature's code and tests under `apps/web/src/features/` and `apps/web/src/app/`                                                                |
-| Colour, type, copy, or accessibility  | `apps/web/src/app/globals.css`, `apps/web/src/design-system/colour-registry.ts`, `apps/web/messages/en.json`, and `/dev/design-system`             |
-| TypeScript/package boundaries         | Package `exports`, `eslint.config.mjs`, `dependency-cruiser.config.mjs`, and `scripts/architecture/verify-boundaries.ts`                           |
-| Database or persistence               | Nearby SQL in `supabase/migrations/`, pgTAP in `supabase/tests/`, `packages/database/prisma/schema.prisma`, and `scripts/backup/classification.ts` |
-| Workflow or provider integration      | Event schemas in `packages/contracts/src/`, nearby functions in `apps/workflows/src/inngest/`, and adapter tests in `packages/integrations/`       |
-| Hosted config, release, or operations | `.env.example` and `.github/workflows/`                                                                                                            |
+| Work                                                       | Read first                                                                                                                                         |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How a subsystem works, or a change that crosses subsystems | `docs/architecture/README.md`, then the page for that subsystem                                                                                    |
+| Product behavior or UI                                     | The feature's code and tests under `apps/web/src/features/` and `apps/web/src/app/`                                                                |
+| Colour, type, copy, or accessibility                       | `apps/web/src/app/globals.css`, `apps/web/src/design-system/colour-registry.ts`, `apps/web/messages/en.json`, and `/dev/design-system`             |
+| TypeScript/package boundaries                              | Package `exports`, `eslint.config.mjs`, `dependency-cruiser.config.mjs`, and `scripts/architecture/verify-boundaries.ts`                           |
+| Database or persistence                                    | Nearby SQL in `supabase/migrations/`, pgTAP in `supabase/tests/`, `packages/database/prisma/schema.prisma`, and `scripts/backup/classification.ts` |
+| Workflow or provider integration                           | Event schemas in `packages/contracts/src/`, nearby functions in `apps/workflows/src/inngest/`, and adapter tests in `packages/integrations/`       |
+| Hosted config, release, or operations                      | `.env.example` and `.github/workflows/`                                                                                                            |
+
+Repeatable procedures are skills under `.agents/skills/<name>/SKILL.md`, which
+Codex and Cursor read directly. `.claude/skills/` and `apps/web/.claude/skills/`
+hold only the stubs Claude Code needs; the body lives in `.agents/skills`.
 
 When editing either Next.js app, also obey its generated `AGENTS.md` block and
 read the relevant installed guide under that app's `node_modules/next/dist/docs/`.
@@ -77,6 +82,13 @@ Do not remove or hand-edit the generated block.
 - Prefer the smallest clear implementation with explicit names. Remove dead code;
   do not add speculative abstractions, dependencies, feature flags, or fallback
   paths without a current requirement.
+- `docs/` holds only `docs/architecture/*.md`: pages that describe how the
+  system works, where its data comes from and what state and invariants it
+  keeps. Plans, tickets, designs, runbooks, evidence, status reports and other
+  generated prose go to Linear, the pull request, or `.agents/skills/`, never
+  to `docs/`. `scripts/architecture/verify-docs-tree.test.ts` enforces the
+  layout, and the `maintaining-architecture-docs` skill decides whether a
+  change needs a page update.
 - Comments preserve non-obvious rationale, external constraints, or a public
   contract. Do not restate the code, narrate a task or pull request, use banner
   comments as structure, retain commented-out code, or leave a vague `TODO`.

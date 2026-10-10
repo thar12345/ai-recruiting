@@ -1,0 +1,62 @@
+# Runbook: sending release authority
+
+Hosted for `staging` and `production`. Read `guardrails.md` first. Entry point: `scripts/operators/sending-release-authority.ts`, run as `pnpm sending-release:authority`.
+
+Contents: what it records, trigger, preconditions, every flag, steps, verification, rollback, evidence, drift.
+
+## What it is
+
+Three append-only, default-empty ledgers hold provider capability evidence, release authorizations and revocations. Applying the migration or merging code creates no evidence or authorization, opens no gate, makes no paid request and sends no email. The worker reads the ledgers content-free and derives the provider credential digest itself, so a raw credential never travels through an event, job input, database command or this procedure. Provider-mutating effects (campaign activation, leads add, lead Resume) are admitted only against the exact current authority and evidence (`provider-outage-or-revoked-credential.md`, sending release authority sub-procedure).
+
+## Trigger
+
+A reviewed release needs capability evidence recorded, a release authorized, or an authorization revoked (including as an emergency stop, `suppression-or-unintended-send.md`).
+
+## Preconditions
+
+- Run with the reviewed environment's owner `DIRECT_URL`. The transaction assumes `provena_release_operator`, a non-login, non-inheriting role whose only member is `postgres` with `SET` permitted. Never create, store or distribute a login for it.
+- Environment variables checked: `DIRECT_URL`; for hosted also `SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `PRODUCTION_SUPABASE_PROJECT_REF`, `SUPABASE_REGION=us-east-1`. Production additionally requires GitHub Actions `workflow_dispatch` on `main` in repository `provena-eng/provena-os` with `PROVENA_GITHUB_ENVIRONMENT=production`. No workflow in `.github/workflows/` runs this command against production, so a local shell fails closed there. Do not invent a workflow to get around it; escalate.
+- Inputs contain no provider credential, raw candidate data or recipient PII. The credential and evidence values are SHA-256 digests.
+- Local rehearsal is allowed unprompted: `--environment local` accepts only `127.0.0.1:54322`. The proof of the ledgers is `pnpm test:sending-release-authority-concurrency --confirm-disposable-local` and `pnpm test:sending-release-effect-admission-concurrency --confirm-disposable-local`.
+
+## Flags (every flag is required; repeats, unknown flags and odd argument counts are rejected)
+
+Common: `--environment <local|staging|production>`, `--actor-member-id <uuid>`, `--correlation-id <uuid>`. UUIDs are versions 1 to 5. Digests are `sha256:` followed by 64 lowercase hex characters. Timestamps are ISO 8601 with `Z` or a numeric offset. Reasons are 1 to 500 characters with no leading or trailing space.
+
+| Operation           | Flags beyond the common three                                                                                                                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `record-capability` | `--provider-connection-id <uuid>`, `--provider-workspace-key <key, 1 to 200 chars>`, `--provider-credential-digest <digest>`, `--evidence-digest <digest>`, `--observed-at <timestamp>`, `--valid-until <timestamp>` (nine flags in total) |
+| `authorize`         | `--capability-evidence-id <uuid>`, `--reason <text>`, `--valid-from <timestamp>`, `--valid-until <timestamp>`, `--idempotency-key <uuid>` (eight in total)                                                                                 |
+| `revoke`            | `--authorization-id <uuid>`, `--reason <text>`, `--idempotency-key <uuid>` (six in total)                                                                                                                                                  |
+
+`record-capability` records the fixed required capability set in the script (counting, reset time zone, reopen of unfinished positions, same-day counter preservation, seven-zero-day restart, stale-control fencing, unattended-window expiry). Edit the set only with a reviewed code change.
+
+## Steps
+
+1. Check the preflight in `guardrails.md` (target verification). Ask for approval with the exact command. Example shape, placeholders only: (approval: EXPLICIT for staging and production)
+   `pnpm sending-release:authority record-capability --environment staging --provider-connection-id <uuid> --provider-workspace-key <workspace-key> --provider-credential-digest <sha256:hex> --evidence-digest <sha256:hex> --observed-at <timestamp> --valid-until <timestamp> --actor-member-id <uuid> --correlation-id <uuid>`
+2. Success prints one JSON line: operation, outcome (`recorded` or `replayed`) and `evidenceId`. Keep the id. Do not query the ledgers through the owner connection. (approval: none)
+3. Authorize against that evidence: (approval: EXPLICIT)
+   `pnpm sending-release:authority authorize --environment staging --capability-evidence-id <evidence-id> --actor-member-id <uuid> --reason <reason> --valid-from <timestamp> --valid-until <timestamp> --idempotency-key <uuid> --correlation-id <uuid>`
+   Outcome `authorized` or `replayed`, with `authorizationId`. Authorization alone opens no gate. The runtime gates and a bounded real send remain separately approved.
+4. Revoke to stop future admissions: (approval: EXPLICIT)
+   `pnpm sending-release:authority revoke --environment staging --authorization-id <authorization-id> --actor-member-id <uuid> --reason <reason> --idempotency-key <uuid> --correlation-id <uuid>`
+   Outcome `revoked` or `replayed`, with `revocationId`. A committed revocation blocks future admissions. An effect already admitted or in flight is handled by the provider stop and readback procedures.
+5. Reuse the same `--idempotency-key` to retry a lost response. A replay returns the original id. Use a fresh key only for a genuinely new decision.
+
+## Verification
+
+Each invocation printed one JSON line with the expected outcome and id. Workflows `/api/ready` still reports the gate booleans as intended. An admission attempt after revocation fails closed (covered locally by the effect-admission concurrency test).
+
+## Rollback
+
+Records are append-only and are not deleted. Undo an authorization with `revoke`. Undo a gate with its own approved release.
+
+## Evidence to record
+
+Operation, outcome, the generated id, correlation id, environment, the approver, and the validity window. No digests of credentials beyond what the ledger already holds, no workspace key, no Member email.
+
+## Drift notes
+
+- changed: the old doc named ticket-style labels (SND-20A, SND-20B) for these ledgers. Use the command and file names above.
+- failure output is always `Sending release authority operation failed.` (exit 1) or the usage text (exit 2).

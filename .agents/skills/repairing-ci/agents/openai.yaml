@@ -1,0 +1,5 @@
+interface:
+  display_name: "Repairing ci"
+  short_description: "Drives a pull request's CI and Database workflows to green for its current head, or reports the specific blocker, wit..."
+policy:
+  allow_implicit_invocation: false

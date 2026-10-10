@@ -1,0 +1,204 @@
+# Outreach and sending
+
+Outreach carries an approved candidate from the Ready pool to a delivered
+provider sequence. The authority layers, provider execution, webhooks and
+observation are in [sending-authority.md](sending-authority.md). Reply handling
+after capture is in [triage.md](triage.md).
+
+## Flow
+
+1. **Ready pool.** Candidacies with `current_pipeline_state = 'cpl_approved'`
+   form a Role's Ready pool. The index `candidacies_ready_pool_idx` supports it.
+   The web loads it with `loadReadyPoolAction` in
+   `apps/web/src/features/outreach/publish-selection-actions.ts`.
+2. **Publish.** `publishCampaignMembersAction` in
+   `apps/web/src/features/outreach/members-actions.ts` calls
+   `packages/application/src/campaign-publication.ts`. It writes an immutable
+   `campaign_publication_batches` row and `campaign_memberships` in status
+   `pending_enrichment`. Exclusions are `suppressed`, `already_published` and
+   `not_in_ready_pool`. It appends `provena/publication.enrich.requested.v1`.
+3. **Contact enrichment.** `enrich-publication-v1` fans out `enrichment_work_items`.
+   `enrich-campaign-member-v1` calls Crust contact enrich by LinkedIn URL through
+   `packages/integrations/src/outreach/crust/index.ts`. A verified personal email
+   becomes a `contact_methods` row and the member becomes `email_eligible`,
+   `linkedin_only` or `blocked`. Recent contacts are reused before paying.
+4. **Sending setup.** `setupRoleSendingAction` in
+   `apps/web/src/features/outreach/sending-actions.ts` records a lookalike domain
+   and a small number of mailboxes plus `provena/role-sending.setup.requested.v1`.
+   `provision-role-sending-v1` places the paid done-for-you order.
+   `addRoleSendingMailboxAction` queues `role-sending.mailbox.requested.v1`. Domain
+   availability checks go from web to the workflows internal sending-orders route.
+5. **Warm-up and identity.** `reconcile-provider-v1` syncs provider accounts and
+   warm-up analytics into `sending_inboxes`. Launch requires the warm-up floor and
+   health threshold from `app.sending_warmup_policy`, plus a verified sender
+   identity: the provider first and last name must equal the mailbox's.
+6. **Sequence copy.** A Member edits a short sequence with bounded day offsets
+   (`packages/domain/src/campaign-copy/sequence.ts`) through
+   `saveCampaignSequenceAction`. An AI draft comes from
+   `requestCampaignCopyDraftAction` and `draft-campaign-copy-v1`. Versions are
+   immutable `campaign_versions` with history and restore.
+7. **Client review.** `setCampaignClientReviewAction` in
+   `apps/web/src/features/outreach/campaign-review-actions.ts` records a review of
+   an exact version. Launch and Resume require it.
+8. **Launch.** `launchCampaignAction` refuses unless `SENDING_RELEASE_ENABLED` is
+   on for web (`campaign-runtime-availability.server.ts`). It checks the launch
+   gates in `CampaignLaunchGate` (`packages/domain/src/outreach-setup.ts`) and
+   persists launch intent with `provena/provider-campaign.launch.requested.v1`.
+9. **Inactive campaigns.** `launch-campaign-v1` serializes the pinned version
+   (`packages/application/src/sending/serialize-campaign.ts`) and creates one
+   inactive provider campaign per mailbox in `provider_campaigns`, with an
+   all-events webhook that carries the bearer secret.
+   `join-ready-sending-mailboxes-v1` joins mailboxes that become ready later.
+10. **Day authorization.** Campaign-level commands (`create`, `update`,
+    `configure_day`, `activate`, `pause`) are ordered rows in
+    `provider_campaign_control_requests`, executed by `execute-provider-command-v1`.
+    `renew-sending-days-v1` configures and activates each mailbox's day inside the
+    policy window using `mailbox_send_ledger`.
+11. **Release.** `release-sends-v1` recovers unfinished batches, then calls
+    `private.release_members`. One transaction freezes an immutable
+    `send_release_batches` row and members, creates `pending` enrollments, debits
+    the day ledger, records address ownership and writes `contact_safety_checks`.
+    Only then does `packages/application/src/sending/ordered-leads-add.ts` call
+    the provider `leads.bulkAdd`, once, under fences. Each lead carries the custom
+    variable `provena_enrollment_id`.
+12. **Observation.** Webhooks and polling converge on `sending_observations`. See
+    [sending-authority.md](sending-authority.md).
+13. **Reply handoff.** A matched reply stops the person's work at that Company and
+    writes a `reply_classification_handoffs` row, which `accept-reply-v1` accepts
+    into Triage. The cascade helper is in
+    `supabase/migrations/20260917000000_extract_reply_stop_cascade.sql`.
+14. **Stop or withdraw.** A Member can stop or resume a member
+    (`member-sending-control-actions.ts`), pause or resume the campaign
+    (`campaign-review-actions.ts`), resume halted mailbox sends
+    (`resume-mailbox-sends-actions.ts`), or add a Company suppression
+    (`apps/web/src/features/companies/suppression-actions.ts`). Each writes durable
+    intent. `stop-enrollment-v1` and `execute-provider-command-v1` perform the
+    provider stop or pause. A lead stop sets interest status to a negative value
+    and resume clears it (`packages/integrations/src/outreach/instantly/leads.ts`).
+
+## Tables
+
+| Area                  | Tables                                                                                                                                                                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mailboxes and domains | `sending_domains`, `sending_inboxes`, `sending_warmup_policy`, `sending_policy`                                                                                                                                                              |
+| Campaign and copy     | `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_memberships`, `campaign_batch_dismissals`                                                                              |
+| Contacts              | `contact_methods`, `contact_bounce_applications`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                         |
+| Enrichment            | `enrichment_policy`, `enrichment_work_items`, `enrichment_attempts`, `enrichment_call_gate`                                                                                                                                                  |
+| Provider campaigns    | `provider_campaigns`, `provider_campaign_transitions`, `provider_campaign_serializations`, `provider_campaign_control_requests`, `provider_campaign_control_settlement_receipts`                                                             |
+| Release               | `mailbox_send_ledger`, `send_release_batches`, `send_release_batch_members`, `send_execution_reservations`, `sending_address_ownership`, `sending_address_current_owners`, `send_release_not_dispatched_settlements`                         |
+| Enrollments           | `sequence_enrollments`, `sequence_send_plans`, `sequence_step_executions`, `enrollment_control_transitions`, `enrollment_holds`                                                                                                              |
+| Suppression           | `company_suppressions`, `company_suppression_identifiers`, `suppression_events`, `triggered_suppression_applications`                                                                                                                        |
+| Observation           | `webhook_inbox`, `webhook_dedupe_keys`, `sending_observations`, `enrollment_conversations`, `reply_classification_handoffs`, `reply_handoff_dispatches`, `sending_outbound_evidence_acknowledgements`, `messages`, `message_delivery_events` |
+| Provider effects      | `idempotency_records`, `provider_object_mappings`, `provider_connections`                                                                                                                                                                    |
+| Release authority     | `sending_release_capability_evidence`, `sending_release_authorizations`, `sending_release_authorization_revocations`, `sending_release_effect_admissions`                                                                                    |
+| Scoped acceptance     | `scoped_sending_*` tables, `sending_mailbox_identity_alignments`                                                                                                                                                                             |
+| Local acceptance      | `local_outreach_acceptance_*`, operator-only and local                                                                                                                                                                                       |
+
+## Sending policy
+
+`app.sending_policy` is a singleton row, not code constants. Migration
+`supabase/migrations/20260908010000_sending_policy_and_ledger.sql` creates it and
+`supabase/migrations/20260923200000_extend_sending_window.sql` changes the window.
+
+| Field               | Meaning                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| Time zone, weekdays | A fixed business time zone and weekday set.                                              |
+| Window              | Start and end minutes of the sending day.                                                |
+| Inbox daily cap     | Maximum per mailbox. `sending_inboxes.daily_cap` may not exceed it.                      |
+| Ramp                | Starting allowance and daily step. Restarts after consecutive confirmed zero days.       |
+| Release interval    | Minimum minutes between releases.                                                        |
+| Halt thresholds     | Bounce and complaint rates that halt a mailbox.                                          |
+| Mailboxes per Role  | `maximumRoleInboxes` in `packages/application/src/outreach-sending.ts`, enforced in SQL. |
+
+Day allowance logic is `deriveSendingDayAllowance` and `deriveSendingRampCeiling`
+in `packages/domain/src/sending/day-policy.ts`, with `calendar.ts`. Provider
+evidence can only tighten limits. A missing historical day fails closed and is
+never treated as a measured zero.
+
+## Runtime gates
+
+All parse as the exact string `1`. The workflows readiness route reports them.
+
+| Gate                                                            | Where             | Effect when blank                                                                                                                                                                           |
+| --------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INSTANTLY_PROVIDER_EXECUTION_ENABLED` with `INSTANTLY_API_KEY` | workflows         | No provider adapter is composed in `apps/workflows/src/lib/sending-infrastructure.ts`. Every outbound provider path is closed.                                                              |
+| `SENDING_RELEASE_ENABLED`                                       | web and workflows | Web refuses Launch, Resume and mailbox resume. Pause stays available. Workflows compose no release campaign and no effect admission.                                                        |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`                               | workflows         | `createSendingCampaign` returns null, so no inactive campaign is created.                                                                                                                   |
+| `SENDING_AUTHORITY_POLICY`, `SENDING_SCOPED_GRANT_ID`           | workflows         | Blank or `general_v1` with no grant selects the general policy. `scoped_acceptance_v1` needs one UUID. Other mixes throw at config load (`packages/config/src/internal/scoped-sending.ts`). |
+| `CONTACT_ENRICHMENT_ENABLED` with `CRUSTDATA_API_KEY`           | workflows         | The key alone permits account discovery only.                                                                                                                                               |
+| `INSTANTLY_WEBHOOK_SECRET`                                      | workflows         | The webhook route returns 503.                                                                                                                                                              |
+| `TRIAGE_REPLY_SEND_ENABLED`                                     | web and workflows | Triage reply send also needs the provider gate.                                                                                                                                             |
+
+Browser suites blank every provider credential and gate
+(`apps/web/playwright.shared.ts`). Only `apps/web/playwright.sending-release.config.ts`
+reopens `SENDING_RELEASE_ENABLED`.
+
+## Suppression
+
+- Pure matching rules are in `packages/domain/src/company-suppression.ts`. Emails
+  match case-insensitively with the plus tag stripped and no dot folding. LinkedIn
+  URLs are normalized.
+- Member path: `private.apply_company_suppression`. Worker path:
+  `private.apply_triggered_company_suppression`, which accepts reason `complaint`
+  only. A bounce invalidates the contact and does not suppress. There is no
+  unsubscribe signal.
+- Cascade: `private.cascade_company_suppression` runs at Company scope. It writes
+  immutable `enrollment_control_transitions` that survive a campaign pause or
+  generation bump, writes `enrollment_holds` and queues provider lead stops.
+- Checks run at surface time (publish excludes `suppressed`) and at send time.
+  `release_members` calls `find_person_suppression` per member and records a
+  `contact_safety_checks` row. A suppression that overtakes an in-flight batch is
+  retained as a lead stop.
+- A `lead_not_interested` webhook is treated as the echo of Provena's own stop
+  (`stop_echo` in the observation router).
+
+## Enrichment ledger
+
+- `app.enrichment_policy` holds reuse freshness, attempt budget and lease, global
+  and per-person call spacing, and the recovery limit.
+- `enrichment_attempts.provider_credits_used` records credits. Account credits and
+  rate limits are probed by `crust/account.ts`. Batch halt codes include
+  `provider_credits_exhausted`, `provider_not_entitled`,
+  `provider_discovery_billed` and `provider_authentication_failed`.
+- Recovery: `reconcile-provider-v1` runs `recoverEnrichmentDeliveries` and
+  `probeEnrichmentConnection`. The UI retry is `retryEnrichmentBatchAction`.
+- Only personal emails that pass suppression normalization are kept
+  (`packages/integrations/src/outreach/crust/response.ts`). Business emails are
+  counted and discarded. Control transitions reference contacts by id.
+
+## Functions
+
+The functions of this subsystem are in the sending section of the inventory in
+[background-functions.md](background-functions.md). Concurrency keys: Role for provisioning,
+drafting and provider commands, record for launch and stop, work item for
+enrichment. Release, renewal, reconciliation and redaction run with
+environment-wide concurrency 1.
+
+## Web surface
+
+- The page `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/outreach/page.tsx`
+  loads sending, sequence, campaign state, mailbox health and members data and
+  renders `apps/web/src/features/roles/components/outreach-screen.tsx`.
+- The export download route is
+  `apps/web/src/app/(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts`.
+  It serves a HeyReach CSV from Storage. No HeyReach adapter exists.
+- Components are in `apps/web/src/features/outreach/components/`. Settings sending
+  health and enrichment are in `apps/web/src/features/settings/`.
+
+## Invariants
+
+- Durable intent precedes every provider call. Provider calls never run inside a
+  transaction. Events carry ids only.
+- One immutable batch per mailbox, run and slot. A replay returns the same batch.
+  The day debit commits with the batch. Recovery runs before new admission.
+- One normalized address per mailbox and enrollment identity. In-request
+  duplicates become `address_conflict`.
+- Send-time eligibility requires: not suppressed, `email_eligible`, a usable first
+  name, and a personal, verified, non-invalidated contact.
+- Sender identity is frozen once a mailbox has sent.
+- A reply or stop survives a later Resume. A Resume after a safety pause owns its
+  own pause effect.
+
+## Known gaps
+
+- No HeyReach API adapter exists. HeyReach is a CSV export only.

@@ -1,0 +1,162 @@
+# Providers and integrations
+
+Every external system is an adapter behind a port. Postgres stays the source of
+truth. Only `apps/workflows` composes provider adapters, with a few narrow
+exceptions in web.
+
+## Provider inventory
+
+| Provider and endpoints                      | Data in, effects out                                                                                                                                    | Subsystem                                                                  | Adapter directory (`packages/integrations/src/`) and export subpath                                                                            | Variables                                                                                                                                     | Gate                                                                                                                  | Testkit fake                                                                                                     | Fixture strategy                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Crustdata people search                     | In: profile rows, cursor, total.                                                                                                                        | Sourcing runs, chat preview and estimate.                                  | `crust/professional-search*.ts`, `./crust`                                                                                                     | `CRUSTDATA_API_KEY`                                                                                                                           | Key only.                                                                                                             | `FakeSourcingRunSearch`, `FakeSourcingPeoplePreview`                                                             | Synthetic rows shaped after owner-authorized probes (`test/fixtures/crust/`).                                                             |
+| Crustdata company identify and autocomplete | In: company matches, filter vocabulary.                                                                                                                 | Sourcing chat tools.                                                       | `crust/company-identify.ts`, `crust/search-autocomplete.ts`, `./crust`                                                                         | same                                                                                                                                          | Key only.                                                                                                             | `FakeSourcingResolve`, `FakeSourcingExploreValues`                                                               | Synthetic after free probes.                                                                                                              |
+| Crustdata company search and enrich         | In: company facts, headcount, funding.                                                                                                                  | Find companies, company facts.                                             | `crust/company-cohort-search.ts`, `company-search-by-ids.ts`, `company-enrich.ts`, `./crust`                                                   | same                                                                                                                                          | Key only.                                                                                                             | `FakeSourcingFindCompanies`                                                                                      | Synthetic.                                                                                                                                |
+| Crustdata contact enrich                    | In: personal email and deliverability. Business emails and phones are discarded.                                                                        | Campaign member enrichment.                                                | `outreach/crust/`, `./outreach/crust`                                                                                                          | same                                                                                                                                          | `CONTACT_ENRICHMENT_ENABLED=1` and key, plus database admission.                                                      | `FakeContactEnrichmentProvider` (shares the pure contract parser)                                                | Documented synthetic base plus one sanitized observed projection.                                                                         |
+| Crustdata account                           | In: capability grants, credit balance.                                                                                                                  | Publication enrichment discovery.                                          | `crust/account*.ts`, `outreach/crust/account*.ts`, `./crust/account-contract`                                                                  | same                                                                                                                                          | Key only, behind a shared probe lease.                                                                                | `FakeCrustCapabilityDiscovery`                                                                                   | None.                                                                                                                                     |
+| Instantly                                   | Out: campaigns, sequences, leads, webhook registration, replies, done-for-you orders, account config. In: accounts, warm-up, plan, jobs, email history. | Sending, Triage reply send.                                                | `outreach/instantly/`, `./outreach/instantly`                                                                                                  | `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET` (set together)                                                                                | `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` plus narrower gates. See [outreach-and-sending.md](outreach-and-sending.md). | `FakeSendingInfrastructureProvider`, `FakeOutreachSendProvider`, `FakeReplySyncProvider`, `FakeSendingReplyPort` | Files in `test/fixtures/instantly/`. Documented ones are marked, the rest are sanitized and checked by `test/instantly-fixtures.test.ts`. |
+| Instantly webhooks                          | In: send, bounce, reply, completion, not-interested events.                                                                                             | Webhook intake.                                                            | Route `apps/workflows/src/app/api/webhooks/instantly/[connectionPublicId]/handler.ts`, contract `packages/contracts/src/instantly-webhooks.ts` | `INSTANTLY_WEBHOOK_SECRET`                                                                                                                    | Secret present, else 503.                                                                                             | `InMemoryWebhookInbox`                                                                                           | `webhook-event-types.json`.                                                                                                               |
+| OpenAI Responses                            | Out: prompts, transcripts, profiles, replies. In: structured JSON, token usage.                                                                         | All AI capabilities. See [ai-platform.md](ai-platform.md).                 | `role-brain/`, `company-brain/`, `campaign-copy/`, `sourcing-chat/`, `sourcing-judgement/`, `triage/`, each with an `openai` subpath           | `OPENAI_API_KEY`                                                                                                                              | Key. Triage also needs `TRIAGE_CLASSIFIER_ENABLED=1`.                                                                 | One fake per port, such as `FakeSourcingChatAgent`, `FakeReplyClassifier`                                        | Synthetic evaluation corpora in `test/fixtures/`.                                                                                         |
+| Slack Web API, events, interactions         | In: signed events and interactions. Out: channel, invite, message and modal calls.                                                                      | Client approval. See [slack-client-approval.md](slack-client-approval.md). | `slack/{ingress,interactive,execution,compose}`, matching subpaths                                                                             | `SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN`, `SLACK_CORE_MEMBER_USER_IDS`                                                                       | `SLACK_CLIENT_APPROVAL_ENABLED=1` plus secrets.                                                                       | `createFakeSlackPort` in `packages/application/src/slack-fakes.ts`                                               | Synthetic payloads.                                                                                                                       |
+| Google sign-in                              | Sign-in through Supabase Auth OAuth.                                                                                                                    | Auth.                                                                      | `supabase/config.toml` `[auth.external.google]`, no adapter                                                                                    | `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID`, `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET` (local Supabase)                                     | None.                                                                                                                 | Tests create synthetic users.                                                                                    | None.                                                                                                                                     |
+| Public HTTPS fetch                          | In: job description text from a user URL. Credentialless.                                                                                               | Role intake.                                                               | `jd-extraction/`, `./jd-extraction`, composed only in `apps/web/src/server/job-description-resolver.ts`                                        | none                                                                                                                                          | Always on.                                                                                                            | Injected transport in unit tests.                                                                                | Synthetic.                                                                                                                                |
+| Supabase Storage                            | Transcript uploads, CSV exports.                                                                                                                        | Role Brain intake, HeyReach export.                                        | `apps/web/src/server/role-brain-transcript-storage.ts`, `heyreach-export-storage.ts`                                                           | Supabase session client                                                                                                                       | None.                                                                                                                 | None.                                                                                                            | None.                                                                                                                                     |
+| AWS S3 and KMS                              | Out: encrypted production backups.                                                                                                                      | Backup tooling.                                                            | `infrastructure/aws/`, `packages/config/src/internal/backup-env.ts`                                                                            | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_BACKUP_ROLE_ARN`, `AWS_RESTORE_ROLE_ARN`, `AWS_REGION`, `BACKUP_DATABASE_URL`             | Protected GitHub workflows.                                                                                           | None.                                                                                                            | None.                                                                                                                                     |
+| Sentry and OTLP                             | Out: errors and traces.                                                                                                                                 | Both apps.                                                                 | `packages/observability/src/sentry.ts`                                                                                                         | `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`                                    | Empty disables.                                                                                                       | None.                                                                                                            | None.                                                                                                                                     |
+| Inngest                                     | Durable functions and events.                                                                                                                           | Workflows runtime.                                                         | `apps/workflows/src/inngest/client.ts`                                                                                                         | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, `INNGEST_SIGNING_KEY_FALLBACK`, `INNGEST_DEV`, `INNGEST_BASE_URL`; release-only `INNGEST_API_KEY` | None.                                                                                                                 | `RecordingEventPublisher`, `InMemoryOutbox`                                                                      | None.                                                                                                                                     |
+
+Rate and credit handling in code:
+
+- Crust: `x-credits-used` becomes milli-credits and `x-ratelimit-*` becomes a
+  cooldown (`packages/integrations/src/crust/metadata.ts`). Database gates
+  `app.sourcing_endpoint_call_gates`, `app.crust_token_rate_gate` and
+  `app.enrichment_call_gate` pace calls. A body size cap applies.
+- Instantly: `Retry-After` parsing in `outreach/instantly/retry-after.ts` and a
+  status taxonomy in `outreach/execution.ts`. A paid order's 408, 5xx or malformed
+  answer becomes `provider_mutation_unconfirmed`.
+- OpenAI: no SDK retries, a per-call timeout, `store: false`.
+- Slack: 429 becomes `ratelimited` plus the retry delay
+  (`packages/integrations/src/slack/execution/call.ts`).
+
+## Port and adapter architecture
+
+- Ports are TypeScript types in `packages/application/src/`. Provider-facing ports
+  include `sending-infrastructure-port.ts`, `sending-campaign-port.ts`,
+  `outreach-ports.ts`, `contact-enrichment-port.ts`, `crust-capabilities.ts`,
+  `slack-port.ts`, `sourcing-run-search-port.ts`, `sourcing-resolve-port.ts`,
+  `sourcing-explore-values-port.ts`, `sourcing-find-companies-port.ts` and
+  `sourcing-people-preview-port.ts`. Extractor and drafter ports sit in their
+  feature modules. The application layer also owns the `unavailable*` constants for
+  several ports.
+- Adapters implement those ports. The package reads no configuration. The key,
+  `fetchApi`, clock, randomness and telemetry sink are injected. Every adapter entry
+  starts with `import "server-only"`.
+- Composition is in `apps/workflows/src/app/api/inngest/route.ts` (`createHandlers`),
+  which picks real or unavailable adapters from `WorkflowsConfig` through helpers in
+  `apps/workflows/src/lib/`. The web composes only `slack/ingress`,
+  `slack/interactive`, `campaign-copy/ingress` (a sanitizer with no network access)
+  and `jd-extraction`.
+- OpenAI three-export pattern: `createOpenAI<X>FromSender(sender)` over a narrow
+  `create` sender, `createOpenAI<X>(apiKey)` wrapping the SDK, and
+  `unavailable<X>`. Variations: Crust factories return their unavailable value for
+  a blank key. Instantly composition returns undefined or a gated variant when
+  disabled, and `unavailableSendingReply` refuses with `provider_unauthorized`.
+  Slack uses `unavailableSlackPort`, which returns `provider_not_configured`.
+- Import restrictions: `packages/integrations` has no root export, and
+  `scripts/architecture/verify-boundaries.ts` asserts the reviewed `exports` map.
+  `application`, `contracts` and `database` may not import `integrations`.
+  `integrations` may not import `config`, `database`, `observability`, `testkit`,
+  `next` or `react`. Rules are in `eslint.config.mjs` and
+  `dependency-cruiser.config.mjs`. A new adapter follows the
+  `adding-a-provider-adapter` skill.
+
+## Boundary validation
+
+- Crust: each adapter owns closed Zod request and response schemas. The transport
+  reads JSON with fatal UTF-8 decoding, a byte limit and a deadline
+  (`crust/http.ts`) and refuses non-JSON. Results are outcome unions: `failed`
+  with a closed error code, or `ambiguous` after dispatch. Search profile rows stay
+  opaque until the application normalizer accepts or quarantines each row into
+  `app.sourcing_search_quarantines`. A checksum over canonical JSON is kept per
+  receipt. A contact response must match the requested LinkedIn URL exactly.
+- Instantly: `parseResponse(schema, body)` in `outreach/instantly/client.ts` turns
+  a mismatch into non-retryable `provider_response_malformed`. Unknown enum values
+  are counted, not trusted.
+- OpenAI: strict `json_schema` output from the pinned prompt version. The adapter
+  checks refusal, incomplete status and `response.error`. The use case validates
+  against `@provena/contracts` schemas.
+- Slack: every Web API method is parsed against its contract. Ingress checks body
+  bound, signature and parse in that order.
+- Instantly webhooks: secret, connection, body bound, UTF-8, schema, then storage
+  with a hash and dedupe key. `process-webhook-inbox.ts` parses again and
+  dead-letters mismatches.
+- JD extraction: URL policy, DNS-pinned destination policy, bounded decompression.
+- Environment: Zod schemas in `packages/config/src/internal/runtime-env.ts`. Gates
+  accept the exact literal `1`. Placeholder secrets are rejected outside local.
+
+## Side-effect safety
+
+- `executeProviderEffect` claims, performs outside any transaction, then
+  completes, fails or releases. See [background-jobs.md](background-jobs.md).
+- Timeout means ambiguous. `callProviderWithDeadline` turns an abort or an
+  unrecognized throw into `ambiguous`. Crust transports treat any post-dispatch
+  transport failure as ambiguous.
+- Retry classification: `classifyProviderHttpStatus` in `outreach/execution.ts`,
+  `openai-provider-failure.ts`, and `crustProfessionalSearchHttpFailure`, which maps
+  credit and entitlement failures to non-retryable codes.
+- Paid calls are never repeated blindly. An Instantly paid order with an
+  unconfirmed result is not re-placed before reconciliation. A lost Crust contact
+  response is treated as possible spend. Errors carry codes only, never bodies,
+  headers or URLs.
+- Reconciliation workers: `reconcile-provider-v1`, `reconcile-sending-v1`, the
+  sending day control recovery and the scoped stop recovery.
+
+## Credentials
+
+- Hosted secrets live in GitHub environment secrets and gates in GitHub variables.
+  The deploy workflows pass an allowlist to Vercel at deploy time. Instantly secrets
+  are forwarded only when the Instantly gate is `1`. Slack secrets only when the
+  Slack gate is `1`. Release-only values never enter a runtime.
+- Web holds `SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN`, `INNGEST_EVENT_KEY`,
+  `DATABASE_URL`, the service tokens and the Supabase publishable key. OpenAI,
+  Crust, Instantly, the Inngest signing keys and `SLACK_CORE_MEMBER_USER_IDS` are
+  workflows only. Lists: `WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES` and
+  `WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES` in `packages/config/src/internal/runtime-env.ts`.
+- Provider-free policy: `packages/config/src/provider-free-test.ts` classifies
+  every workflows variable as `blank` or `preserve` and throws at import if one is
+  unclassified. Builds, Playwright and the workflow runtime check apply it. See
+  [testing-and-quality-gates.md](testing-and-quality-gates.md).
+- Cloud agent sessions blank provider credentials through
+  `scripts/claude-cloud/session-start.sh`.
+- Local `.env.example` leaves every provider key blank. Manual paid probes use
+  `scripts/providers/crustdata-probe.ts` and need separate authorization.
+
+## Data residency of provider data
+
+- Sourcing: `app.sourcing_search_receipts` and `sourcing_search_receipt_rows` hold
+  restricted normalized receipts. Provider cursors are kept privately and never
+  followed automatically. Profiles go to `person_profile_snapshots`,
+  `sourcing_search_profile_references` and `sourcing_search_quarantines`. Company
+  data goes to `company_facts`, `company_headcount_history` and
+  `company_funding_rounds`. Snapshots referenced only by hidden results are
+  redacted after a retention window.
+- Enrichment: `enrichment_work_items`, `enrichment_attempts`, `enrichment_call_gate`.
+  Only personal-email observations are kept. A safe request id is retained as
+  `privateRequestId`.
+- Webhooks: `webhook_inbox.payload_json` is redacted after retention. Dedupe keys
+  expire.
+- AI: `store: false` on every call. Runs, prompts and sources are persisted. Intake
+  transcripts live in `intake_transcripts`, `transcript_lines` and the private
+  Storage bucket.
+- Rules: events carry ids only, telemetry carries no bodies, Sentry scrubs events,
+  fixtures are synthetic or sanitized and guarded by
+  `packages/testkit/src/personal-data-canary.ts`.
+
+## Known gaps
+
+- `createCrustPersonEnrich` and the employer facts factory in
+  `packages/integrations/src/crust/` are exported and composed nowhere.
+- Crust sourcing has no execution flag beyond the key.
+- The Slack fake lives in `packages/application/src/slack-fakes.ts`, not in the
+  testkit.
+- `A5_RANKED_ROUTE_ENABLED` is named in a Crust options comment and has no
+  environment wiring.
