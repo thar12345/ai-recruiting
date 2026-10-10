@@ -1,0 +1,248 @@
+# Roles, Companies and Brains
+
+## Members and access
+
+- `app.members` holds the staff allowlist: normalized unique `email`,
+  `auth_user_id` (null until first login), `status` (`active` or `revoked`),
+  `added_by_member_id`, `revoked_by_member_id`, `lock_version`. A check pairs
+  status with `revoked_at`.
+- There is no role-based access control. Every active Member can read and act on
+  every Company and Role. The only per-Member scoping is
+  `roles.assigned_member_id`, which narrows Task visibility.
+- Sign-in admission is the Supabase Auth hook `private.before_user_created`
+  (`supabase/migrations/20260830094041_activate_auth_member_admission.sql`). It
+  accepts only Google, a verified email and an email that matches an active
+  Member whose `auth_user_id` is null or equal. Every other case is a 403.
+- Every request rechecks `private.find_active_member`. The first login binds the
+  Auth user through `private.bind_authenticated_member`, called from
+  `apps/web/src/app/auth/callback/route.ts` via
+  `packages/application/src/member-access.ts`.
+- A revoked Member cannot sign up, fails the per-request check and gets
+  `actor_forbidden` from every door. Re-adding reactivates the Member and resets
+  `auth_user_id`.
+- Allowlist doors are `private.manage_member_add` and `private.manage_member_revoke`.
+  Revoke refuses the last active Member. The web surface is
+  `apps/web/src/features/settings/member-actions.ts`.
+- Hosted bootstrap: `private.bootstrap_member` succeeds only when no active
+  Member exists, or as a confirm when the email is the only active Member. It has
+  no runtime grant. `scripts/members/bootstrap.ts` runs it as `provena_migrator`.
+  For production it requires a GitHub Actions `workflow_dispatch` on the release
+  branch and checks the project reference.
+- Local Members come from the ignored allowlist file written by
+  `scripts/members/local-members.ts`. Database and browser suites require zero
+  active Members.
+
+## Companies
+
+- `app.companies`: `name`, unique `slug`, `primary_domain`, `status` (`active`,
+  `archived`, paired with `archived_at`), `time_zone`, `business_calendar_code`,
+  `created_by_member_id`, `lock_version`.
+- Creation happens only inline during Role intake, in
+  `private.create_role_draft_with_company_and_job_description`. It derives the
+  slug and refuses `company_already_exists` and `company_inactive`.
+- The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
+  job run, the outbox event `provena/company-brain.generate.requested.v1` and an
+  audit row. Company research therefore starts automatically.
+- Reads: `private.search_active_role_companies`, `load_company_identity`,
+  `load_company_overview`, `load_company_sending_infrastructure`,
+  `load_company_roles`, `load_company_brain_state`.
+- Web: `apps/web/src/features/companies/companies-page-data.ts` lists active
+  Companies. The page `apps/web/src/app/(workspace)/companies/[companyId]/page.tsx`
+  receives a slug in its `companyId` parameter and streams the Brain panel, the
+  roles table, the Slack channel card and the operations slot.
+- Company suppression has its own doors and one web action. See
+  [outreach-and-sending.md](outreach-and-sending.md).
+- `company_facts`, `company_headcount_history` and `company_funding_rounds` are
+  not client Company data. They are keyed by provider company id and serve
+  sourcing. See [sourcing.md](sourcing.md).
+
+### Policies are global singletons
+
+| Table                     | Holds                                                          |
+| ------------------------- | -------------------------------------------------------------- |
+| `app.slack_client_policy` | Client chase threshold in business days and a fixed time zone. |
+| `app.sending_policy`      | Send window, weekdays, ramp, halt rates, release interval.     |
+| `app.enrichment_policy`   | Reuse freshness, retry budget, call spacing, credit price.     |
+
+None has a UI. They are migration-recreated in backups.
+
+## Roles
+
+- `app.roles`: `title`, `status` (`draft`, `active`, `paused`, `archived`),
+  `hiring_manager_name`, `hiring_manager_email`, `scheduling_url` (must be
+  `https`), `slack_channel_id`, `assigned_member_id`,
+  `current_job_description_id`, `weekly_approval_target` (history in
+  `app.role_target_events`), `time_zone` (required unless draft), `lock_version`,
+  and lifecycle timestamps.
+- Intake: `createRoleDraftAction` in
+  `apps/web/src/features/roles/role-intake-actions.ts` parses exact form fields.
+  `createDraftRole` in `packages/application/src/role-intake.ts` runs a
+  preflight door (actor, Company, idempotency replay), resolves the job
+  description URL outside any transaction, then writes in one transaction: the
+  Role as `draft` assigned to the creator, the target event, an empty
+  `role_brains` row and the job description version.
+- `private.update_role_scheduling_url` edits the scheduling URL later, called by
+  `apps/web/src/features/roles/role-scheduling-actions.ts`.
+- Lifecycle: `draft` to `active` only through `private.activate_role_for_sourcing`.
+  It refuses `company_inactive`, `role_inactive`, `time_zone_missing`,
+  `role_brain_not_approved`, `strategy_not_approved` and `strategy_empty`. Stale
+  expected ids return `conflict`. It stores the reviewed time zone.
+- Archive triggers: `roles_archive_stops_campaign`,
+  `roles_archive_withdraws_slack_submissions` and
+  `roles_archive_refuses_inflight_intro`.
+- Dashboard: `private.load_roles_dashboard`, with filters from
+  `packages/domain/src/role-dashboard.ts`. Health signals are `behind_target`
+  against the weekly target and `overdue` for pending items.
+- Workspace tabs under
+  `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/` are Overview,
+  Sourcing, Candidates and Outreach. Triage is a top-level feature.
+- Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
+  locks tabs other than Overview unless `role_brains.current_version_id` equals
+  `latest_approved_version_id`.
+
+## Job description extraction
+
+`packages/integrations/src/jd-extraction/` fetches a pasted URL. It makes no
+model call. The constants are in `packages/integrations/src/jd-extraction/constants.ts`.
+
+| Limit     | Value in code                                                                                         |
+| --------- | ----------------------------------------------------------------------------------------------------- |
+| Deadlines | Connect and total deadlines, five redirects at most.                                                  |
+| Body      | Compressed and decompressed size caps, an output character cap, a URL length cap, a markup token cap. |
+| Request   | Fixed user agent, no cookies, no credentials.                                                         |
+
+URL policy (`packages/integrations/src/jd-extraction/url-policy.ts`):
+
+- `https` only. No userinfo, explicit ports, IP literals or credential-looking
+  query names.
+- Source families `google_docs` (rewritten to a text export), `greenhouse`,
+  `lever`, `ashby`, `generic`. A redirect to a login page fails as
+  `login_required`.
+
+Destination policy (`packages/integrations/src/jd-extraction/destination-policy.ts`):
+
+- Every hop is resolved and private, reserved and loopback ranges are rejected.
+- The connection is pinned to the vetted address with the hostname kept for SNI.
+
+The web calls it synchronously, after the preflight door and before the write
+transaction, so no provider call runs inside a transaction. It is composed in one
+file, `apps/web/src/server/job-description-resolver.ts`, enforced by
+`scripts/architecture/verify-boundaries.ts`. Storage is
+`app.job_description_versions` with `source_kind`, `source_url`, `pasted_text`,
+`extracted_text`, `effective_text`, `fetch_status`, `fetch_error_code` and
+`content_checksum`.
+
+## Role Brain
+
+A versioned, structured understanding of a Role extracted from an intake-call
+transcript. Every AI item cites transcript lines. Sections are in
+`packages/domain/src/role-brain-generation.ts`: `must_have`, `nice_to_have`,
+`anti_pattern`, `target_company`, `target_background`, `salary_band`,
+`location_rule`, `seniority`, `selling_point`.
+
+| Stage              | Door or function                                                                                                                     | Notes                                                                                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Transcript intake  | `private.record_role_transcript`, `authorize_intake_transcript_object`                                                               | Paste or upload to the private `intake-transcripts` bucket. Parser `packages/domain/src/role-brain-transcript.ts`.                                                                   |
+| Generation request | `private.request_role_brain_generation`                                                                                              | Explicit Member action in `apps/web/src/features/roles/role-brain/generation-actions.ts`.                                                                                            |
+| Worker             | `generate-role-brain-v1` and the `claim_`, `complete_`, `fail_`, `dead_letter_role_brain_generation` doors                           | `groundRoleBrainGeneration` resolves line numbers to evidence ids.                                                                                                                   |
+| Review and approve | `edit_role_brain`, `approve_role_brain`, `load_role_brain_approval`                                                                  | An edit writes a `human_edit` version. Approval writes `role_brain_approvals`, sets `latest_approved_version_id` and requests the first campaign copy draft in the same transaction. |
+| Refinement         | `request_role_brain_diff`, `claim_`, `complete_`, `fail_role_brain_diff`, `decide_role_brain_diff_proposal`, `apply_role_brain_diff` | A new transcript against the current version yields change sets and proposals. Applying creates a new version.                                                                       |
+
+Storage: `role_brains` (pointers), `role_brain_versions`, `role_brain_items`
+(`origin_kind` `ai_extracted` or `human_authored`), `role_brain_item_evidence`,
+`role_brain_approvals`. The adapters are
+`packages/integrations/src/role-brain/openai-role-brain.ts` and
+`openai-role-brain-diff.ts`. See [ai-platform.md](ai-platform.md).
+
+Consumers: role activation and tab gating, sourcing chat source lines, the
+campaign copy draft (`campaign_copy_drafts.role_brain_version_id`), submission
+pinning, and the triage reply drafter's selling points.
+
+## Company Brain
+
+Web-researched, source-cited knowledge about a client Company. Sections are in
+`packages/domain/src/company-brain.ts`: `what_they_do`, `stage_and_funding`,
+`competitor`, `talent_source`, `selling_point`. Coverage per section is
+`supported` or `unknown`.
+
+- Storage: `company_brains`, `company_brain_versions`, `company_brain_items`,
+  `company_brain_sources` (url, title, publisher, excerpt, checksum). There is no
+  approval step.
+- Grounding: `groundCompanyBrainResearch` accepts an item only when every cited
+  URL is in the completed provider `web_search` source set. It rejects obvious
+  personal data.
+- Adapter: `packages/integrations/src/company-brain/openai-company-brain.ts`,
+  one Responses call with the hosted `web_search` tool required.
+- Paths: automatic on inline Company creation; manual `start_company_brain_generation`
+  and `retry_company_brain_generation`; manual `request_company_brain_refresh`;
+  `edit_company_brain` takes a full source-free snapshot
+  (`packages/domain/src/company-brain-edit.ts`).
+- Worker `generate-company-brain-v1` serialises per Company.
+- Scheduled refresh: `enqueue-due-company-brain-refreshes-v1` calls
+  `private.enqueue_due_company_brain_refreshes`. A refresh is due one calendar
+  month after the last machine research
+  (`packages/domain/src/company-brain-refresh.ts`), with a monthly bucket dedupe.
+  A refresh keeps human-edited sections.
+- Dispatch: the A3 partition in
+  `apps/workflows/src/inngest/company-brain-outbox-dispatcher.ts` is filtered to
+  the generate event. `enforce_company_brain_outbox_causation` requires retry and
+  recovery rows to carry a `causation_id` pointing at the prior row.
+- Failure: a refusal or invalid output keeps the current Brain. A stale result
+  after a human edit loses to the human version. A provider failure raises a
+  `provider_failure` operator task.
+- Web: `apps/web/src/features/company-brain/` actions start, retry, refresh and
+  edit, each with an idempotency key and optimistic lock.
+- Consumers: sourcing chat lines, campaign copy (refuses `company_brain_pending`
+  while research runs), the triage drafter summary, and role activation.
+
+## Tasks
+
+- `app.operator_tasks`: `type` (role_request_alert, post_approval_intro,
+  pending_client_chase, manual_triage, provider_failure, sending_attention,
+  slack_channel_unhealthy, submission_delivery_failed, client_passed), `status`
+  (`open`, `completed`, `dismissed`) and a `dedupe_key` unique while open.
+- Only the system creates tasks, inside doors and workers. Members can dismiss
+  and restore in `apps/web/src/features/tasks/tasks-actions.ts`. Completion is
+  done by the system when the work resolves.
+- `private.slack_task_is_visible` shows five types, only where the Role is
+  unassigned or assigned to the viewer. `load_operator_tasks` returns open tasks
+  and tasks dismissed within a bounded window. `count_open_operator_tasks` feeds the nav badge.
+- `/tasks` works only when `SLACK_CLIENT_APPROVAL_ENABLED` is on.
+
+## Settings
+
+`/settings` is read-only except the Member allowlist. Loaders in
+`apps/web/src/features/settings/`:
+
+| Loader                              | Shows                                     |
+| ----------------------------------- | ----------------------------------------- |
+| `settings-member-data.ts`           | Member allowlist, add and revoke actions. |
+| `settings-connection-data.ts`       | Sending provider connection.              |
+| `settings-enrichment-data.ts`       | Enrichment connection and credit figures. |
+| `settings-crust-capability-data.ts` | Crust endpoint capability badges.         |
+| `settings-sending-health-data.ts`   | Mailboxes and sending health.             |
+| `settings-slack-data.ts`            | Slack workspace connection and channels.  |
+
+## Seed data
+
+`pnpm db:seed` (`scripts/seed/seed.ts`) runs after `pnpm local:setup`. It refuses
+any topology but verified local Supabase, writes as `provena_migrator` in one
+transaction and is a no-op when seeded. The pure fixture is
+`scripts/seed/fixture.ts` with label-derived v5 UUIDs: one revoked Member, one
+Company with a Brain, an active Role with an approved Role Brain, sending
+infrastructure, a campaign, suppressions, and candidates walked through the real
+pipeline including a Ready pool. Reference data is in
+`supabase/seeds/00_reference.sql` and `supabase/seeds/90_development.sql`.
+
+## Known gaps
+
+- No product command pauses, resumes or archives a Role. `paused` is only read.
+- No command archives a Company or changes its time zone.
+- `role_requests` and the `role_request_alert` task have no producer after the
+  baseline migration.
+- `provider_failure`, `sending_attention` and `manual_triage` tasks are written
+  but not shown on `/tasks`.
+- `warmed_inbox` in the publish readiness checklist is passed as `unavailable`
+  in `apps/web/src/features/roles/role-workspace-data.ts`.
+- The Candidates tab renders hard-coded sample data without a loader
+  (`apps/web/src/features/roles/components/candidates-screen.tsx`).

@@ -1,0 +1,202 @@
+# AI platform
+
+Every live model call goes to OpenAI through the Responses API from
+`apps/workflows` only. The web app never calls a model. `OPENAI_API_KEY` exists
+only in the workflows runtime names in `packages/config/src/internal/runtime-env.ts`.
+
+## Capability inventory
+
+Capability is the value of `app.ai_prompt_versions.capability`. The active row
+for a capability supplies the template, model, output schema and reasoning
+effort. See each adapter for its limits.
+
+| Capability                   | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                                 | Output contract (`packages/contracts/src/`)        | Function (event)                                                    | Gate                                                   |
+| ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------ |
+| `sourcing_chat_turn`         | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`                       | `sourcing-search-spec.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `CRUSTDATA_API_KEY`.              |
+| `sourcing_profile_judgement` | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatchWithRetries` in `sourcing-run-evaluation.ts` | `sourcing-profile-judgement.ts`                    | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`) | Key.                                                   |
+| `role_brain_generation`      | `role-brain/openai-role-brain.ts`                     | `runRoleBrainGeneration` in `role-brain-generation.ts`                 | `role-brain-generation.ts`                         | `generate-role-brain-v1` (`role-brain.generate.requested.v1`)       | Key.                                                   |
+| `role_brain_weekly_diff`     | `role-brain/openai-role-brain-diff.ts`                | `runRoleBrainDiff` in `role-brain-diff.ts`                             | `role-brain-diff.ts`                               | `generate-role-brain-diff-v1` (`role-brain.diff.requested.v1`)      | Key.                                                   |
+| `company_brain_generation`   | `company-brain/openai-company-brain.ts`               | `runCompanyBrainGeneration` in `company-brain-generation.ts`           | `company-brain-research.ts`                        | `generate-company-brain-v1` (`company-brain.generate.requested.v1`) | Key.                                                   |
+| `campaign_copy_generation`   | `campaign-copy/openai-campaign-copy.ts`               | `runCampaignCopyDraft` in `campaign-copy-draft.ts`                     | `campaign-copy-draft.ts`                           | `draft-campaign-copy-v1` (`campaign-copy.draft.requested.v1`)       | Key.                                                   |
+| `reply_classification`       | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`                 | `triage-classification.ts`                         | `classify-reply-v1` (`triage-classification.run.requested.v1`)      | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
+| `triage_submission_note`     | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                              | `triage-message-draft.ts`                          | `generate-message-draft-v1` (`message-draft.generate.requested.v1`) | Same as classifier.                                    |
+| `triage_reply_draft`         | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                                      | `triage-message-draft.ts`                          | `generate-message-draft-v1`                                         | Same as classifier. Prompt row can be seeded inactive. |
+
+Not AI:
+
+- `packages/integrations/src/jd-extraction/` fetches job description pages and
+  makes no model call.
+- Scan and rescore functions are deterministic. Their AI step is the judgement
+  batch.
+- `evaluateSourcingChecklist` and `sourcing-signal-scorer.ts` are code.
+
+## Prompt versioning
+
+Table `app.ai_prompt_versions`: `capability`, `version_number`, `provider`,
+`model_default`, `prompt_template`, `output_schema_json`, `schema_hash`,
+`reasoning_effort` (`minimal`, `low`, `medium`, `high` or null), `created_at`,
+`activated_at`, `retired_at`. There is no stored template hash column. Migrations
+and scripts compute the SHA-256 of `prompt_template`.
+
+- `unique (capability, version_number)`.
+- One active row per capability: partial unique index
+  `ai_prompt_versions_one_active_idx` where activated and not retired.
+- `unique (id, provider)` backs a composite foreign key from `app.ai_runs`.
+- The trigger `private.protect_ai_prompt_version` forbids delete, makes content
+  columns immutable and makes the lifecycle one-way: activate once, retire once,
+  never retire an inactive row.
+- A new version is a migration with one `do $prompt_vN$` block. It locks the
+  previous row, verifies its identity and state, then retires it and inserts the
+  new row as active in one transaction. If the new version already exists it
+  requires byte equality of provider, model, effort, schema and hashes.
+  Procedure and template are in the `shipping-a-prompt-version` skill.
+- A request door selects the single active row and copies its id into
+  `app.ai_runs.prompt_version_id` and the input manifest. It returns
+  `prompt_unavailable` when none is active. The claim hands the adapter that
+  row's template, schema, model and effort, so a later activation does not affect
+  in-flight work. `ai_runs.prompt_version_id` is not null with a foreign key.
+- The sourcing chat envelope also carries its own `schemaVersion`, rejected on
+  mismatch by `packages/database/src/sourcing-chat-turn-repository.ts`.
+- Local activation of reviewed seeded rows is `scripts/local/ai-prompts.ts`. It
+  pins capability, id, model, provider and both hashes and refuses unless the
+  schema revision equals `MAX_SCHEMA_REVISION`. The lifecycle proof is
+  `scripts/local/verify-ai-prompt-lifecycle.ts`.
+- Drift guard: `scripts/database/sourcing-chat-prompt-schema-drift.test.ts` parses
+  the newest sourcing chat prompt migration and asserts that the embedded schema
+  equals the contracts JSON schema. Other capabilities rely on hand-written JSON
+  schemas beside zod and contract tests in `packages/contracts/test/`.
+
+## Adapter pattern
+
+All adapters start with `import "server-only"` and share a shape.
+
+- A `create...FromSender(sender)` factory over a narrow `responses.create`
+  sender, so tests need no HTTP. A `create...(apiKey)` factory wraps
+  `new OpenAI({apiKey, maxRetries: 0, timeout})`.
+- Request body: `store: false`, `stream: false`, `instructions` from the stored
+  template, `model` from the stored row, and `text.format` as strict
+  `json_schema` from the stored schema.
+- Untrusted text is wrapped as JSON under one named key such as
+  `untrustedRequest`, `untrustedTranscriptLines` or `untrusted_company_identity`.
+  The stored prompt tells the model these are quoted data.
+- Per call: `maxRetries: 0` and an `AbortSignal` timeout. Inngest step retries
+  and database leases own retries.
+- Only sourcing chat and judgement read `reasoning_effort`. Other adapters
+  hardcode `low`, so a stored effort there has no effect.
+- Outcomes: a refusal is `provider_refused` (not retryable). `response.error`
+  goes through `classifyOpenAIResponseError`. An incomplete response is
+  `provider_unavailable` (retryable). Unparsable output is
+  `<capability>_output_invalid`. A non-object stored schema is
+  `configuration_unavailable`.
+- Adapters return raw parsed JSON plus token counts. The application use case
+  validates with the zod contract.
+- Failure classification is `packages/integrations/src/openai-provider-failure.ts`.
+  It maps by status and allowlisted nested codes only, never messages: auth,
+  permission, timeout, unavailable, `provider_credits_exhausted` (not retryable),
+  `provider_rate_limited` (retryable). `classifyOpenAIUnavailableCause` separates
+  a connection never established from a connection lost.
+- Fail closed: each adapter exports an `unavailable...` port returning
+  `configuration_unavailable`, not retryable, so a job settles failed with a named
+  state. `apps/workflows/src/app/api/inngest/route.ts` selects it when
+  `config.openAiApiKey` is undefined.
+
+## Tool use
+
+- Sourcing chat is the only function-tool user. See
+  [sourcing-chat.md](sourcing-chat.md). The executor owns schema validation,
+  caps, pacing admission and the grounded company set.
+- Company Brain uses only the hosted `web_search` tool, required, with a call
+  cap. Consulted sources come from completed `web_search_call` items, and the use
+  case grounds items against them.
+- Every other capability is tool-free.
+
+## Cost and usage accounting
+
+`app.ai_runs` has one row per attempt: capability, prompt version, provider,
+model, status, a unique idempotency key per capability, an ids-only
+`input_manifest_json`, `output_json`, error code, token counts (total enforced as
+the sum), `cost_minor`, `currency`, `job_run_id`, `provider_response_id`,
+`tool_call_count`, `usage_measurement_status` and `cost_calculation_status`.
+`app.ai_run_sources` records each input source id and content checksum.
+
+Tokens come from `response.usage`. Adapters write `costMinor: 0`.
+`scripts/local/openai-model-prices.ts` holds list prices used only by local
+canaries and the eval recorder. Local caps are in
+`scripts/local/sourcing-chat-eval-core.ts`, `sourcing-canary-core.ts` and
+`ai-account-canary-core.ts`. Crust spend has its own milli-credit budgets, see
+[sourcing-runs.md](sourcing-runs.md).
+
+## Evaluation
+
+Provider-free, run by `pnpm --filter @provena/integrations test` inside
+`pnpm check`:
+
+- `packages/integrations/test/sourcing-chat-evaluation.test.ts` replays recorded
+  model output and tool rounds from a fixture through the real adapter and
+  `runSourcingChatTurn`. It asserts semantics such as spec saved if returned, no
+  ungrounded id, injected instructions not obeyed.
+- Judgement, Company Brain, Role Brain and diff have recorded or hand-authored
+  fixtures in `packages/integrations/test/`.
+- `local-ai-evaluation.ts` scores cases and returns the first failure among
+  `malformed_output`, `approval_bypass`, `prompt_injection_followed`,
+  `contradiction_unresolved`, `missing_evidence`, `invented_identifier`,
+  `cross_scope_evidence`, `unsupported_claim`.
+
+Live and local, owner-approved only, never in CI. The procedure is the
+`running-ai-evals` skill.
+
+- Recorder `pnpm local:ai:sourcing-chat:record` drives real OpenAI and Crust
+  through `scripts/local/sourcing-turn-harness.ts` against in-memory ports.
+  `anonymizeProviderProfile` strips rows before they enter a fixture.
+- Comparer `pnpm local:ai:sourcing-chat:compare` is provider-free.
+- Canaries `pnpm local:ai:canary` and `pnpm local:sourcing:canary` run real
+  pipelines in one-shot phases with exclusive-create evidence files chained by
+  SHA-256, pinned prompt ids, exact commit and a confirmation flag.
+- The evidence files are `docs/LOCAL_*_EVIDENCE.json`.
+
+## Data handling
+
+What reaches the model:
+
+- Sourcing chat: role title, company name, Brain lines, current spec, recent
+  turns, the new message and wrapped tool results.
+- Judgement: criterion text and identity-stripped profiles by opaque ref.
+- Role Brain and diff: transcript lines.
+- Company Brain: company name and domain only.
+- Campaign copy: company, job description, Brain lines, redraft complaints.
+- Reply classifier: full thread bodies, direction, sender kind, company and role.
+- Drafter: thread messages, profile snapshot text, Company Brain summary, Role
+  Brain selling points, scheduling URL, sender name and title.
+
+What does not: credentials, LinkedIn URLs, photos, provider ids and names in
+sourcing previews and judgement, and internal UUIDs to the judge. `store: false`
+is set everywhere. Events carry ids only and tool results never enter events,
+step outputs or logs. `packages/testkit/src/personal-data-canary.ts` guards
+events and logs generally.
+
+Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
+`TRIAGE_CLASSIFIER_ENABLED` through `packages/config/src/provider-free-test.ts`.
+`runtime-env.ts` rejects placeholder OpenAI keys outside local.
+
+## Gating
+
+- Key gate: no key selects the `unavailable...` adapter. Functions stay
+  registered and jobs fail closed as `configuration_unavailable`.
+- Triage: `apps/workflows/src/lib/triage-classifier-ai.ts` makes the classifier
+  and drafter available only when `TRIAGE_CLASSIFIER_ENABLED` is on and a key
+  exists. Intake uses the same predicate so a doomed job is never created.
+  `TRIAGE_REPLY_SEND_ENABLED` gates sending, not AI.
+- Sourcing tools exist only with `CRUSTDATA_API_KEY`. Hosted web search exists
+  only when `resolve` exists.
+- Prompt activation is the remaining gate. No active row returns
+  `prompt_unavailable`. Inactive seeded rows change nothing until activated by
+  migration or the local script.
+- No per-capability switch exists for sourcing chat, judgement, the Brains or
+  campaign copy beyond the key.
+
+## Known gaps
+
+- `cost_minor` is always zero. No code prices OpenAI usage. No hosted OpenAI
+  spend cap exists in code.
+- The `reasoning_effort` column comment says only the sourcing chat adapter reads
+  it. The judgement adapter reads it too.

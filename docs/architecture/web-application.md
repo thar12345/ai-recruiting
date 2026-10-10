@@ -1,0 +1,205 @@
+# Web application
+
+`apps/web` is the Next.js product app. It renders the UI, runs server actions,
+hosts the Slack ingress and exposes probes. It never calls a model and holds no
+provider credentials except the Slack pair.
+
+## App Router structure
+
+| Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `/`                                                  | `page.tsx`                                                | `requireMember()` then redirect to `/roles`.                             |
+| `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                     |
+| `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                           |
+| `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                         |
+| `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                |
+| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs.                                                               |
+| `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                  |
+| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                       |
+| `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                   |
+| `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                   |
+| `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.               |
+| `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                    |
+| `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md). |
+
+Layouts:
+
+- `layout.tsx` is the root: intl provider, theme provider, tooltip provider, font
+  and metadata from the `App` catalog.
+- `(workspace)/layout.tsx` calls `requireMember()` and `requireActiveMember()` and
+  renders `AppShell` (`apps/web/src/components/product/app-shell.tsx`). It reads
+  Triage and Tasks badge counts only when their gates are open.
+- `(role-tabs)/layout.tsx` loads the Role workspace, calls `notFound()` on
+  `not_found` and renders the header.
+- State files: `loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`.
+
+`apps/web/src/proxy.ts` replaces middleware. Its matcher excludes static assets,
+`/api/health`, `/api/ready` and `/api/slack/events`. It refreshes the session with
+`refreshProxySession` (`apps/web/src/lib/supabase/proxy-session.ts`), returning
+`authenticated`, `anonymous` or `unavailable`. Unavailable is 503. Anonymous
+redirects to `/login` or returns JSON 401 under `/api`. Every response is
+`private, no-store`. The proxy is an optimistic check. The authoritative Member
+check runs on the server.
+
+## Authentication and membership
+
+- Sign-in is Google only. `signInWithGoogle` in `apps/web/src/lib/auth/actions.ts`
+  starts PKCE OAuth and validates the returned authorize URL strictly before
+  redirecting.
+- A Supabase Auth hook, `private.before_user_created`, refuses signup unless the
+  email matches an active Member. See
+  [roles-companies-and-brains.md](roles-companies-and-brains.md).
+- The callback (`apps/web/src/app/auth/callback/route.ts`) parses exact query keys,
+  exchanges the code with deferred cookie writes, requires a verified Google
+  identity (`apps/web/src/lib/auth/google-identity.ts`), binds the first login and
+  authorizes the active Member. Any failure signs out locally and redirects to
+  `/not-authorized`.
+- Guards in `apps/web/src/lib/auth/require-member.ts`: `requireActiveMember`
+  (memoised per request, verified server round trip, Member check) and
+  `requireMember` (shell identity only). Pages use `requireMember`. Actions,
+  loaders and the export route use `requireActiveMember`.
+- Revocation fails closed on the next request because every request rechecks the
+  Member.
+- `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
+  page except the two auth pages calls `requireMember`, the `route.ts` inventory is
+  exact, the Slack handler checks gate, bounded body, signature, parse and store in
+  that order, and the `"use server"` module inventory is exact with a
+  `requireActiveMember` call in each listed exported action.
+- Test users are synthetic, created by `apps/web/e2e/authenticated-test.ts`. No
+  Google account is involved.
+
+## Feature module pattern
+
+Directory `apps/web/src/features/<area>/`.
+
+| File kind                    | Role                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| `*-actions.ts`               | `"use server"` and `server-only`. Each exported action re-authenticates.      |
+| `*-action-state.ts`          | Serializable result unions for `useActionState`. No server imports.           |
+| `*-data.ts`                  | `server-only` loaders returning `ready`, `unavailable` or `not_found` unions. |
+| `*-view-model.ts`            | Pure projections from application types to UI props, unit tested.             |
+| `*.server.ts`                | Server-only helpers that are not actions, such as gate readers.               |
+| `components/`                | Components with colocated tests.                                              |
+| `*-browser-contract.test.ts` | Pins Playwright suite config: ports, gates, spec ownership.                   |
+
+Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
+
+1. The action is `"use server"` with signature `(previousState, formData)`.
+2. `requireActiveMember()` yields the actor.
+3. `exactInput(formData, allowedKeys)` rejects extra, missing or repeated keys,
+   then a `.strict()` Zod schema validates the values.
+4. `correlationId = randomUUID()` is minted per command, not taken from headers.
+5. `createDatabase(loadWebServerConfig().databaseUrl, { runtime: "web" })` opens a
+   short-lived handle.
+6. The application use case runs. `catch` maps to `unavailable` and `finally`
+   closes the database.
+7. The outcome maps to a result: `forbidden` redirects to `/not-authorized`,
+   `not_found` and `conflict` become error states.
+8. On success it calls `scheduleCommittedOutboxWake`, then `revalidatePath`, and
+   returns a frozen success state.
+
+## Features map
+
+| Feature directory        | Surface                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| `features/companies`     | Register, Company page, manual suppression, Slack channel card.                       |
+| `features/company-brain` | Panel, editor, start, retry, refresh, edit actions.                                   |
+| `features/roles`         | Dashboard, create dialog, Role workspace, Role Brain, sourcing, candidate decisions.  |
+| `features/outreach`      | Members, publish, enrichment retry, sequence, sending setup, review, launch, exports. |
+| `features/settings`      | Member allowlist and read-only loaders.                                               |
+| `features/tasks`         | Operator task list, dismiss, restore, badge.                                          |
+| `features/triage`        | Inbox, decisions, drafts, submission and unmatched handling. Three gates.             |
+
+Details are in the subsystem docs: [roles-companies-and-brains.md](roles-companies-and-brains.md),
+[sourcing.md](sourcing.md), [outreach-and-sending.md](outreach-and-sending.md),
+[triage.md](triage.md).
+
+## Data access rules
+
+- All product data goes through `createDatabase(url, {runtime})`. Runtimes are
+  `web`, `web-readiness` and the `slack-interaction` profile. Every helper is
+  short-lived: open, call the use case, close. See [database-access.md](database-access.md).
+- `apps/web/eslint.config.mjs` allows only `@provena/config/web-public`,
+  `web-server` and `web-readiness`, and only ingress, Slack interactive, Slack
+  compose, campaign copy ingress and `jd-extraction` integration subpaths.
+  `jd-extraction` is limited to `apps/web/src/server/job-description-resolver.ts`
+  and banned in Client Components. It bans `@provena/*/src` and generated imports,
+  `@provena/testkit`, computed dynamic imports and re-exports of integrations.
+- Synchronous external calls from web: the credentialless job description fetch
+  (`apps/web/src/server/job-description-resolver.ts`), Slack interactive responses
+  from the ingress route, and the sending-orders call
+  (`apps/web/src/lib/workflows/sending-orders-client.ts`) with a short timeout and
+  a strict response schema. It never throws and a fault returns `unverified`.
+- The outbox wake is `apps/web/src/server/a2-outbox-wake.ts`. See
+  [background-jobs.md](background-jobs.md).
+- The Role Brain transcript upload uses Storage through
+  `apps/web/src/server/role-brain-transcript-storage.ts`.
+
+## Design system and i18n
+
+- Primitives are shadcn components on Base UI in `apps/web/src/components/ui/`.
+  Product components are in `apps/web/src/components/product/`.
+- `apps/web/src/app/globals.css` (Tailwind) maps semantic colour tokens as
+  `--color-*`, with light values in `:root` and dark in `.dark`. Type roles are
+  `type-*` utilities such as `type-page-title`, `type-body` and `type-label`.
+  Explicit `text-sm` and `text-xs` compatibility sizes exist.
+- `apps/web/src/design-system/colour-registry.ts` groups specimens, with label keys
+  typed against `apps/web/messages/en.json`. `/dev/design-system` renders it.
+- Policy tests: `apps/web/src/test/policies/colour-policy.test.ts` audits CSS, TSX
+  and SVG for raw colours, palette utilities and registry drift.
+  `localized-copy-policy.test.ts` runs the real ESLint config to prove raw JSX text
+  and text-like props are rejected.
+- i18n uses next-intl with the single locale `en`, in `apps/web/src/i18n/`. The
+  catalog is `apps/web/messages/en.json`. Tests `catalogs.test.ts` and
+  `catalog-usage.test.ts` check completeness, ICU validity and that every key is
+  written once and rendered somewhere.
+- Accessibility: `apps/web/e2e/accessibility.ts` runs axe with WCAG A and AA rules
+  through WCAG 2.2 AA. `apps/web/e2e/landmarks.ts` provides landmark locators.
+
+## Observability
+
+- `apps/web/src/observability.ts` creates the logger. Successful sourcing reads
+  are sampled on hosted environments.
+- `contextFromHeaders` in `packages/observability/src/index.ts` accepts validated
+  request and correlation ids or generates UUIDs. Commands mint their own
+  correlation ids, persisted with the command and outbox event.
+- Sentry: `apps/web/src/sentry.server.config.ts` and
+  `apps/web/src/instrumentation-client.ts` scrub events and send no default PII.
+  `apps/web/src/instrumentation.ts` registers OpenTelemetry on the Node runtime
+  with a redaction processor that strips query strings, `db.*` statements and
+  exception messages. Export runs only when both OTLP names are set.
+- The client-bundle scan `scripts/architecture/verify-web-client-bundle.ts` proves
+  the generated first-name table never reaches a client chunk. It is not a secret
+  scan. Secret separation is `import "server-only"`, the `web-public` subpath and
+  `assertWebDeploymentBoundary` in
+  `packages/config/src/internal/environment-boundary.ts`.
+
+## Testing
+
+- Vitest runs in jsdom over `apps/web/src/**/*.test.{ts,tsx}`. `renderWithIntl` in
+  `apps/web/src/test/render-with-intl.tsx` wraps with the English catalog and
+  throws on a missing key.
+- Playwright configs `apps/web/playwright*.config.ts` share
+  `apps/web/playwright.shared.ts`: Chromium, one worker, provider overrides on
+  every server. See [testing-and-quality-gates.md](testing-and-quality-gates.md).
+- CI smoke selects named specs through `scripts/ci-browser-smoke.sh`.
+
+## Build and deploy
+
+- `apps/web/next.config.ts` sets a server action body size limit, typed routes,
+  `transpilePackages` for the runtime workspace packages, the next-intl plugin and
+  `withSentryConfig`.
+- Provider-free build: root `build:test` runs `scripts/test/run-provider-free.ts`.
+- `apps/web/vercel.json` sets the framework, region, build command, frozen install
+  and disables Git deployments. Deploys come from GitHub Actions. See
+  [operations-and-infrastructure.md](operations-and-infrastructure.md).
+- Environment classes: browser (`web-public`), server (`web-server`), readiness
+  (`web-readiness`). Release-only names are forbidden at runtime and worker-only
+  names are forbidden in hosted web.
+
+## Known gaps
+
+- `candidate-decision-actions.ts` calls `requireActiveMember()` and is not in the
+  re-check list of `route-authorization-policy.test.ts`.
+- The Candidates tab renders hard-coded sample data without a loader.
+- The `[companyId]` route parameter holds a slug.
