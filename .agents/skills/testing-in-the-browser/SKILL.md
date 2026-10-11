@@ -46,7 +46,11 @@ This drives the real web app on the local stack as a synthetic Member called Age
 
 ### Prompts and AI features
 
-- AI features call providers with keys from `.env.local`. Cloud sessions blank those keys, so those features show their unavailable state there. Test the flow around the model, and list real model output under "Not run".
+- AI features call providers with keys from `.env.local` locally, or from the environment's variables in a cloud session. A key already in the process environment wins over the blank value `pnpm local:setup` writes, so cloud sessions reach the real model and Crustdata.
+- Those calls spend real money. Make only the few the change needs, then report the runs from `app.ai_runs` and the Crustdata credits used (`AGENTS.md`).
+- A capability needs an active local prompt. Check with `pnpm local:ai:prompts -- preview` before testing it.
+- Sourcing stays locked until the role's Role Brain is approved. Extract one from a short synthetic intake transcript and approve it first. Company Brain fails for a made-up company with no domain. That is expected.
+- With a key missing, a feature shows its unavailable state. Then test the flow around the model and list real model output under "Not run".
 - Write prompts with synthetic roles and companies only.
 
 ## 4. Finish
