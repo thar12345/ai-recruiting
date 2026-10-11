@@ -214,16 +214,17 @@ test("authenticates cloud Inngest registry probes", () => {
   );
 });
 
-test("runs production only for a reviewed release-branch request", () => {
-  assert.match(workflow, /on:\s+push:\s+branches:\s+- production-release/u);
-  assert.doesNotMatch(workflow, /workflow_dispatch:/u);
+test("runs production for an admitted batch or a reviewed release-branch request", () => {
+  assert.match(workflow, /push:\s+branches:\s+- production-release/u);
+  assert.match(workflow, /workflow_dispatch:/u);
+  assert.match(workflow, /release-batches-cli[.]ts claim/u);
   assert.doesNotMatch(
     workflow.slice(0, workflow.indexOf("permissions:")),
     /paths:/u,
   );
   assert.match(workflow, /environment: production/u);
-  assert.match(workflow, /deployments: read/u);
-  assert.match(workflow, /group: release-production/u);
+  assert.match(workflow, /deployments: write/u);
+  assert.match(workflow, /group: release-lane/u);
   assert.match(workflow, /cancel-in-progress: false/u);
   assert.match(workflow, /VERCEL_WEB_PROJECT_ID/u);
   assert.match(workflow, /VERCEL_WORKFLOWS_PROJECT_ID/u);

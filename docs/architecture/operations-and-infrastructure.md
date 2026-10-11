@@ -20,9 +20,9 @@ design only.
   configured project domain is public.
 - Projects store no persistent custom environment variables. Every value is
   deployment-scoped and passed by the release.
-- Isolation layers: separate GitHub environments (`staging` permits only `main`,
-  `production` permits only `production-release`, `production-backup` and
-  `production-recovery` permit `main`); separate Supabase projects with a
+- Isolation layers: separate GitHub environments (`staging` accepts `main` and pinned candidate branches,
+  automated `production` accepts pinned candidate branches, `production-backup`
+  and `production-recovery` accept `main`); separate Supabase projects with a
   preflight that production and staging references differ; exact Vercel project
   ids; exact Inngest environment names; a dedicated recovery Supabase project for
   drills.
@@ -57,69 +57,8 @@ Workflow shapes are pinned by tests in `scripts/infrastructure/`:
 
 ## Release
 
-Shared mechanics of `.github/workflows/deploy-staging.yml` and
-`.github/workflows/deploy-production.yml`:
-
-1. Gate. Staging is a manual dispatch of `main` that requires successful push
-   `CI` and `Database` runs for the exact SHA. Production is described below.
-2. Preflight. Frozen install, exact Vercel project settings, validated release and
-   runtime values, Inngest API preflight.
-3. Schema contract. Read the revision constants from
-   `packages/database/src/schema-compatibility.ts`.
-4. Candidate builds before any database mutation, with source maps uploaded to
-   Sentry.
-5. Capture serving deployments and call each one's authenticated `/api/ready`.
-   This is the schema floor gate. The serving runtime's window must overlap the
-   target database window, unless a reviewed bridge applies.
-6. Hosted provisioning once: `pnpm db:hosted:provision -- <env>`
-   (`scripts/database/provision-hosted-database.ts`). It verifies project and
-   region, release compatibility, SSL, runs a dry run then the push, verifies
-   migration history and the sending operator boundary, provisions runtime logins
-   and verifies each by connecting. It then rechecks that the unchanged serving
-   deployments still pass readiness.
-7. Workflows before web. Deploy the workflows candidate with an allowlisted
-   `--env` set, check liveness, readiness and cloud registration, promote it, sync
-   `/api/inngest` to the Inngest environment through `INNGEST_API_KEY`, verify the
-   registry and run the triggerless `infrastructure-canary` to exact completion.
-8. Web. Deploy, check liveness and readiness while the old web is canonical,
-   promote, recheck.
-9. Evidence goes to the job summary: prior and new deployment ids, schema and
-   runtime windows.
-10. Rollback restores the captured prior immutable deployment only when a project
-    domain still points at this run's candidate, and resyncs the prior Inngest
-    registry if a sync was attempted. Migrations are never reversed. Fixes go
-    forward.
-
-Blue and green logins: runtime logins are `provena_web_login_{blue|green}` and
-`provena_worker_login_{blue|green}`. The slot comes from the login suffix in
-`WEB_DATABASE_URL` and `WORKER_DATABASE_URL`, both must agree, and the owner, web
-and worker passwords must differ (`packages/config/src/internal/release-env.ts`).
-Switching slot rotates credentials.
-
-Staging specifics: lock `release-staging`. Mutually exclusive bridge inputs
-(`bootstrap_foundation`, `empty_staging_contract_upgrade`,
-`staging_contract_bridge`, `scoped_sending_contract_bridge`,
-`slack_contract_bridge`) each allow one exact reviewed head and floor transition.
-Bridges route canonical domains to recorded database-independent bootstrap
-deployments before migrating. Once migration starts, recovery is forward only.
-
-Production specifics: the trigger is a push to `production-release` that changes
-the release request file. The workflow reads that file from the branch, and it is
-not present on `main`. Authorization requires that the
-commit is the branch tip, the release SHA is the current `main` tip, and GitHub has
-a successful `staging` deployment for that SHA. Approval comes from branch
-protection on `production-release`. A disposable local `local:setup` and `db:test`
-run precedes hosted provisioning. Slack secrets reach web only when the Slack gate
-is exactly `1`.
-
-Maintenance and operator workflows, all manual:
-
-| Workflow                                                                         | Purpose                                                                                                       |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `prepare-staging-maintenance.yml`, `prepare-production-sourcing-maintenance.yml` | Route workflows then web to database-independent bootstrap deployments and stop in maintenance.               |
-| `backup-staging-maintenance.yml`, `backup-production-sourcing-maintenance.yml`   | Capture a quiesced source encrypted to an operator-supplied public recipient, kept as a short-lived artifact. |
-| `bootstrap-production-member.yml`                                                | Create the first production Member with `pnpm members:bootstrap`.                                             |
-| `scoped-sending-health.yml`                                                      | One bounded provider health read with fenced persistence.                                                     |
+See [releases.md](releases.md) for candidate admission, the release state machine,
+staging observation, promotion, maintenance and rollback.
 
 ## Backups and recovery
 
@@ -224,6 +163,7 @@ path on synthetic data.
 | Class                                     | Where                             | Names                                                                                                                                                                                                                                           |
 | ----------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub `staging` and `production` secrets | Environment scoped                | Vercel token and ids, Supabase access token, `DIRECT_URL`, `WEB_DATABASE_URL`, `WORKER_DATABASE_URL`, `HEALTHCHECK_TOKEN`, `INTERNAL_SERVICE_TOKEN`, Inngest keys, Sentry tokens and DSNs, provider keys, `BOOTSTRAP_MEMBER_EMAIL` (production) |
+| GitHub repository variables               | Release orchestration only        | `RELEASE_BATCHES_ENABLED`                                                                                                                                                                                                                       |
 | GitHub environment variables              | Environment scoped                | Supabase org, project and region references, public Supabase values, Vercel origins, bootstrap deployment ids, `INNGEST_ENVIRONMENT`, Sentry names, capability gates                                                                            |
 | `production-backup`                       | Backup only                       | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_BACKUP_ROLE_ARN`, `AWS_REGION`, `SUPABASE_STORAGE_S3_*`, `BACKUP_DATABASE_URL`. No long-lived AWS keys.                                                                                     |
 | `production-recovery`                     | Drills only                       | `AWS_RESTORE_ROLE_ARN`, bucket and KMS names, recovery `DIRECT_URL`, project references                                                                                                                                                         |

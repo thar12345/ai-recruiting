@@ -1,0 +1,149 @@
+# Releases
+
+## Deployment mechanics
+
+Shared mechanics of `.github/workflows/deploy-staging.yml` and
+`.github/workflows/deploy-production.yml`:
+
+1. Gate. Both environments admit an exact green main SHA through the batch
+   controller. Manual staging accepts `main` only when no batch is active.
+   Both paths require successful exact-SHA `CI` and `Database` runs.
+2. Preflight. Frozen install, exact Vercel project settings, validated release and
+   runtime values, Inngest API preflight.
+3. Schema contract. Read the revision constants from
+   `packages/database/src/schema-compatibility.ts`.
+4. Candidate builds before any database mutation, with source maps uploaded to
+   Sentry.
+5. Capture serving deployments and call each one's authenticated `/api/ready`.
+   This is the schema floor gate. The serving runtime's window must overlap the
+   target database window, unless a reviewed bridge applies.
+6. Hosted provisioning once: `pnpm db:hosted:provision -- <env>`
+   (`scripts/database/provision-hosted-database.ts`). It verifies project and
+   region, release compatibility, SSL, runs a dry run then the push, verifies
+   migration history and the sending operator boundary, provisions runtime logins
+   and verifies each by connecting. It then rechecks that the unchanged serving
+   deployments still pass readiness.
+7. Workflows before web. Deploy the workflows candidate with an allowlisted
+   `--env` set, check liveness, readiness and cloud registration, promote it, sync
+   `/api/inngest` to the Inngest environment through `INNGEST_API_KEY`, verify the
+   registry and run the triggerless `infrastructure-canary` to exact completion.
+8. Web. Deploy, check liveness and readiness while the old web is canonical,
+   promote, recheck.
+9. Evidence goes to the job summary: prior and new deployment ids, schema and
+   runtime windows.
+10. Rollback restores the captured prior immutable deployment only when a project
+    domain still points at this run's candidate, and resyncs the prior Inngest
+    registry if a sync was attempted. Migrations are never reversed. Fixes go
+    forward.
+
+Blue and green logins: runtime logins are `provena_web_login_{blue|green}` and
+`provena_worker_login_{blue|green}`. The slot comes from the login suffix in
+`WEB_DATABASE_URL` and `WORKER_DATABASE_URL`, both must agree, and the owner, web
+and worker passwords must differ (`packages/config/src/internal/release-env.ts`).
+Switching slot rotates credentials.
+
+Staging specifics: the shared `release-lane` lock serializes the controller,
+observer and both deployment workflows. Mutually exclusive bridge inputs
+(`bootstrap_foundation`, `empty_staging_contract_upgrade`,
+`staging_contract_bridge`, `scoped_sending_contract_bridge`,
+`slack_contract_bridge`) each allow one exact reviewed head and floor transition.
+Bridges route canonical domains to recorded database-independent bootstrap
+deployments before migrating. Once migration starts, recovery is forward only.
+
+The manual production path is a push to `production-release` that changes
+the release request file. The workflow reads that file from the branch, and it is
+not present on `main`. Authorization requires that the
+commit is the branch tip, the release SHA is the current `main` tip, and GitHub has
+a successful `staging` deployment for that SHA. Approval comes from branch
+protection on `production-release`. This maintenance path requires automation
+to be paused and the environment policy to permit the branch. Automated admission
+uses the batch ledger instead of requiring the source to remain the main tip.
+A disposable local `local:setup` and `db:test`
+run precedes hosted provisioning. Slack secrets reach web only when the Slack gate
+is exactly `1`.
+
+Maintenance and operator workflows, all manual:
+
+| Workflow                                                                         | Purpose                                                                                                       |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `prepare-staging-maintenance.yml`, `prepare-production-sourcing-maintenance.yml` | Route workflows then web to database-independent bootstrap deployments and stop in maintenance.               |
+| `backup-staging-maintenance.yml`, `backup-production-sourcing-maintenance.yml`   | Capture a quiesced source encrypted to an operator-supplied public recipient, kept as a short-lived artifact. |
+| `bootstrap-production-member.yml`                                                | Create the first production Member with `pnpm members:bootstrap`.                                             |
+| `scoped-sending-health.yml`                                                      | One bounded provider health read with fenced persistence.                                                     |
+
+## Batched release flow
+
+The controller is `.github/workflows/release-batches.yml`.
+It runs after workflow completion, on a bounded schedule and on manual dispatch.
+It checks out trusted main and consumes no artifacts from the triggering run.
+
+1. Admission selects the newest green main commit after the successful production
+   baseline. Each candidate needs successful push CI and Database runs for its
+   exact SHA. Pending and failed results never count as green.
+2. A candidate branch pins both source and deployment workflow definitions.
+   Its name includes the full source SHA. Every child claim rechecks the branch,
+   main ancestry, exact CI, production baseline and environment policies.
+3. A GitHub deployment in the `release-batch` environment stores the candidate
+   SHA, previous production SHA and protocol version. Its task separates release
+   state from GitHub's environment deployment records.
+4. Append-only deployment statuses record intent before dispatch, child run and
+   attempt identities, successful observations, promotion and terminal state.
+   The state machine is `scripts/infrastructure/release-batches.ts`.
+5. Staging deploys through its full migration, readiness, registry and canary
+   gates. New merges accumulate for the next batch while staging stays fixed.
+6. The observer checks canonical Vercel identity, liveness, authenticated
+   readiness, schema windows, sending gates, the active Inngest registry and the
+   triggerless infrastructure canary. It is
+   `.github/workflows/observe-release-batch.yml`.
+7. A healthy window lasts at least two hours. Samples occur at bounded intervals.
+   A long sample gap restarts the window. Promotion requires a recent sample and
+   its successful workflow conclusion.
+8. Production receives the exact staged source SHA. Main can advance without
+   changing the candidate. The production child rejects expired samples.
+9. Successful production closes the batch. The next admission coalesces waiting
+   merges into the newest green main commit.
+
+## Gates and authority
+
+`RELEASE_BATCHES_ENABLED` is a nonsecret GitHub repository variable. Only exact
+`1` enables transitions. Blank or absent pauses them. Pause does not interrupt an
+already executing deployment.
+
+The shared concurrency queue never cancels a running release. No runner sleeps
+through the observation window. Manual deploys cannot replace a healthy held batch. A paused blocked batch
+permits explicit manual repair under the same lock.
+Automated production permits only candidate branches in its environment policy;
+staging also permits guarded manual main deployments. The controller verifies
+these policies rather than assuming they are configured.
+
+The controller has repository contents, actions, deployments and issue write
+permissions. It has no provider, database or runtime secrets. Environment-scoped
+credentials reach only deployment jobs and the staging observer. The observer
+never receives outbound provider credentials.
+
+Target schema windows must overlap the recorded staging and production runtime
+windows. A raised floor outside either serving window blocks for maintenance.
+Automated requests cannot select bootstrap or contract bridge options. The full
+serving-runtime checks still run before hosted provisioning.
+
+## Failures and recovery
+
+A failed child or health observation blocks the lane and opens a GitHub issue.
+Candidate movement or changed exact CI also blocks dispatch. An unclaimed
+workflow dispatch times out without retrying its uncertain external effect.
+Duplicate claims and reruns fail closed.
+
+An explicit stop requires the repository gate to be paused and marks the exact
+held batch blocked for maintenance. Queued children then fail admission.
+Acknowledgment requires the repository gate to be paused, the exact blocked batch
+ID and no pending child workflow. It closes the failed record and permits a fresh
+admission after repair. It never retries a dispatch or rolls back migrations.
+Operator procedures are in
+`.agents/skills/operating-runbooks/references/batched-releases.md`.
+
+## Known gaps
+
+- GitHub schedules can be delayed. Sample freshness and gap checks extend the
+  release delay rather than treating unobserved time as healthy.
+- Observation checks service readiness and the infrastructure canary. It does not
+  classify Sentry issues, evaluate provider delivery outcomes or send test outreach.

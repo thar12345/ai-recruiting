@@ -41,7 +41,7 @@ Never read, print or paste secret values, project refs, bucket names, account id
 
 ## Index
 
-All sixteen are hosted. Each also names its local-safe steps (rehearsals and read-only checks) inside the file.
+All runbooks below are hosted. Each also names its local-safe steps (rehearsals and read-only checks) inside the file.
 
 | Runbook                               | Reference                                             | Trigger symptom                                                                  | Hosted |
 | ------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------- | ------ |
@@ -60,6 +60,7 @@ All sixteen are hosted. Each also names its local-safe steps (rehearsals and rea
 | staging-ready-pool-admission          | `references/staging-ready-pool-admission.md`          | Staging needs three candidates approved on a Role                                | yes    |
 | member-bootstrap                      | `references/member-bootstrap.md`                      | First Member for an environment; local Members; hosted sign-in activation        | yes    |
 | triage-enablement                     | `references/triage-enablement.md`                     | Enabling Triage gates, an open Triage task flag, reopening a dismissed reply     | yes    |
+| batched-releases                      | `references/batched-releases.md`                      | Activate, pause or repair automatic staging-to-production batches                | yes    |
 | failed-application-release            | `references/failed-application-release.md`            | A staging or production release run failed or was cancelled                      | yes    |
 
 Shared: `references/guardrails.md` (confirmation flags, target verification, content-free failures, evidence hygiene).

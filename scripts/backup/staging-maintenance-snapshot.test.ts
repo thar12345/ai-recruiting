@@ -251,7 +251,7 @@ test("manual snapshot uploads only ciphertext and demands exact successful main 
     "utf8",
   );
   assert.match(workflow, /environment: staging/u);
-  assert.match(workflow, /group: release-staging/u);
+  assert.match(workflow, /group: release-lane/u);
   assert.doesNotMatch(
     workflow,
     /schedule:|id-token: write|backup:production|db:reset|db:push/u,
