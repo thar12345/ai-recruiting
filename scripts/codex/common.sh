@@ -59,10 +59,10 @@ provena_prepare_docker() {
   provena_fail "Nested Docker could not start. The platform must permit Docker namespaces, mounts, cgroups and networking. Private diagnostics: ${log_directory}/daemon.log"
 }
 
-provena_provider_free() {
-  export OPENAI_API_KEY='' INSTANTLY_API_KEY=''
-  export INSTANTLY_PROVIDER_EXECUTION_ENABLED=''
-  export TRIAGE_CLASSIFIER_ENABLED='' TRIAGE_REPLY_SEND_ENABLED=''
-  export SLACK_CLIENT_APPROVAL_ENABLED='' SLACK_BOT_TOKEN='' SLACK_SIGNING_SECRET=''
+# Provider credentials pass through from the environment's variables; only the
+# switches that send email, replies or Slack messages to real people stay off.
+provena_outbound_off() {
+  export INSTANTLY_PROVIDER_EXECUTION_ENABLED='' TRIAGE_REPLY_SEND_ENABLED=''
+  export SLACK_CLIENT_APPROVAL_ENABLED=''
   export NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 }

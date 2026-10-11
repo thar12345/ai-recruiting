@@ -105,7 +105,7 @@ exit 22`,
   );
   executable(
     "pnpm",
-    `printf 'pnpm %s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$CRUSTDATA_API_KEY" >> "$PROVENA_TEST_TRACE"
+    `printf 'pnpm %s|%s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$CRUSTDATA_API_KEY" "$INSTANTLY_PROVIDER_EXECUTION_ENABLED" >> "$PROVENA_TEST_TRACE"
 [ ! -f "$PROVENA_INSTALL_FAILS" ] || [ "$*" != 'install --frozen-lockfile' ]`,
   );
   const run = (env: Record<string, string>) =>
@@ -208,13 +208,14 @@ test("a cloud session without dockerd reports the gap and still exits 0", (t) =>
   assert.match(result.stdout, /not installed/u);
 });
 
-test("a cloud session reinstalls from the repository and blanks provider credentials", (t) => {
+test("a cloud session reinstalls from the repository, keeps provider credentials and turns real sends off", (t) => {
   const fixture = harness(t);
   writeFileSync(fixture.daemonMarker, "");
   const result = fixture.run({
     CLAUDE_CODE_REMOTE: "true",
     OPENAI_API_KEY: "synthetic-do-not-use",
     CRUSTDATA_API_KEY: "synthetic-do-not-use",
+    INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Dependencies match pnpm-lock\.yaml/u);
@@ -228,8 +229,8 @@ test("a cloud session reinstalls from the repository and blanks provider credent
     .split("\n")
     .filter((line) => line.startsWith("pnpm "));
   assert.deepEqual(pnpmCalls, [
-    "pnpm install --frozen-lockfile||",
-    "pnpm test:e2e:install||",
+    "pnpm install --frozen-lockfile|synthetic-do-not-use|synthetic-do-not-use|",
+    "pnpm test:e2e:install|synthetic-do-not-use|synthetic-do-not-use|",
   ]);
 });
 
@@ -259,9 +260,14 @@ test("the session environment is written to the offered env file", (t) => {
   );
   for (const line of [
     "export CI=1",
-    "export OPENAI_API_KEY=",
-    "export CRUSTDATA_API_KEY=",
-    "export INSTANTLY_API_KEY=",
+    "export INSTANTLY_PROVIDER_EXECUTION_ENABLED=",
+    "export TRIAGE_REPLY_SEND_ENABLED=",
+    "export SLACK_CLIENT_APPROVAL_ENABLED=",
   ])
     assert.ok(exported.includes(line), line);
+  // Credentials come from the environment's variables, never overwritten here.
+  assert.equal(
+    exported.some((line) => /(?:_API_KEY|_TOKEN|_SECRET)=/u.test(line)),
+    false,
+  );
 });

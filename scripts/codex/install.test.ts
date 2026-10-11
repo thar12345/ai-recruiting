@@ -50,7 +50,7 @@ function harness(t: TestContext) {
   executable(
     "pnpm",
     `if [ "$*" = --version ]; then echo "\${PROVENA_PNPM_VERSION:-11.24.0}"; exit 0; fi
-printf 'pnpm %s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$PLAYWRIGHT_BROWSERS_PATH" >> "$PROVENA_TEST_TRACE"`,
+printf 'pnpm %s|%s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$INSTANTLY_PROVIDER_EXECUTION_ENABLED" "$PLAYWRIGHT_BROWSERS_PATH" >> "$PROVENA_TEST_TRACE"`,
   );
   const trace = path.join(root, "calls");
   const run = (
@@ -68,6 +68,7 @@ printf 'pnpm %s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$PLAYWRIGHT_BROWSERS_PATH" >> 
           PATH: bin,
           PROVENA_TEST_TRACE: trace,
           OPENAI_API_KEY: "synthetic-do-not-use",
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
           ...env,
         },
       },
@@ -80,7 +81,7 @@ printf 'pnpm %s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$PLAYWRIGHT_BROWSERS_PATH" >> 
   };
 }
 
-test("installs pinned tooling beside the checkout with provider credentials blanked", (t) => {
+test("installs pinned tooling beside the checkout, keeps provider credentials and turns real sends off", (t) => {
   const fixture = harness(t);
   const result = fixture.run();
   assert.equal(result.status, 0, result.stderr);
@@ -88,20 +89,23 @@ test("installs pinned tooling beside the checkout with provider credentials blan
   assert.deepEqual(fixture.calls().trim().split("\n"), [
     `corepack enable --install-directory ${tools}/bin pnpm`,
     "corepack install",
-    `pnpm install --frozen-lockfile||${tools}/playwright`,
-    `pnpm db:generate||${tools}/playwright`,
-    `pnpm --filter @provena/web exec playwright install --no-shell chromium||${tools}/playwright`,
-    `pnpm --filter @provena/web exec node --input-type=module -e import { chromium } from "@playwright/test"; const browser = await chromium.launch({ channel: "chromium", headless: true }); console.log("CHROMIUM_SMOKE_PASSED " + browser.version()); await browser.close();||${tools}/playwright`,
+    `pnpm install --frozen-lockfile|synthetic-do-not-use||${tools}/playwright`,
+    `pnpm db:generate|synthetic-do-not-use||${tools}/playwright`,
+    `pnpm --filter @provena/web exec playwright install --no-shell chromium|synthetic-do-not-use||${tools}/playwright`,
+    `pnpm --filter @provena/web exec node --input-type=module -e import { chromium } from "@playwright/test"; const browser = await chromium.launch({ channel: "chromium", headless: true }); console.log("CHROMIUM_SMOKE_PASSED " + browser.version()); await browser.close();|synthetic-do-not-use||${tools}/playwright`,
   ]);
   const environment = readFileSync(path.join(tools, "env.sh"), "utf8");
   for (const line of [
     `export PATH=${tools}/bin:"$PATH"`,
     `export PLAYWRIGHT_BROWSERS_PATH=${tools}/playwright`,
-    "export OPENAI_API_KEY=",
-    "export CRUSTDATA_API_KEY=",
+    "export INSTANTLY_PROVIDER_EXECUTION_ENABLED=",
+    "export TRIAGE_REPLY_SEND_ENABLED=",
+    "export SLACK_CLIENT_APPROVAL_ENABLED=",
     'export NO_PROXY="localhost,127.0.0.1,::1${NO_PROXY:+,$NO_PROXY}"',
   ])
     assert.ok(environment.split("\n").includes(line), line);
+  // Credentials come from the environment's variables, never overwritten here.
+  assert.doesNotMatch(environment, /(?:_API_KEY|_TOKEN|_SECRET)=/u);
 });
 
 test("a wrong Node version fails before anything is installed", (t) => {

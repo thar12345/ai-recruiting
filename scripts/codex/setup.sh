@@ -3,7 +3,7 @@ set -euo pipefail
 # shellcheck source=scripts/codex/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 [[ $# == 0 ]] || provena_fail 'Usage: bash scripts/codex/setup.sh'
-provena_provider_free
+provena_outbound_off
 provena_prepare_tools
 provena_prepare_docker
 pnpm local:setup

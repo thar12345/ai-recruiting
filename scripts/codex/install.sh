@@ -16,8 +16,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 tools="$(cd .. && pwd)/.provena-tools"
 mkdir -p "$tools/bin" "$tools/corepack"
 
-# Blank provider credentials and capability switches make every paid or outbound
-# path fail closed, whatever the environment's variables hold.
+# Provider credentials from the environment's variables pass through so agents
+# can exercise AI and sourcing paths. The switches that send email, replies or
+# Slack messages to real people stay off whatever the variables hold.
 {
   printf 'export PATH=%q:"$PATH"\n' "$tools/bin"
   printf 'export %s=%q\n' \
@@ -29,10 +30,8 @@ mkdir -p "$tools/bin" "$tools/corepack"
     npm_config_store_dir "$tools/pnpm-store" \
     PLAYWRIGHT_BROWSERS_PATH "$tools/playwright"
   printf 'export %s\n' COREPACK_ENABLE_DOWNLOAD_PROMPT=0 NEXT_TELEMETRY_DISABLED=1 \
-    NODE_USE_ENV_PROXY=1 OPENAI_API_KEY= CRUSTDATA_API_KEY= INSTANTLY_API_KEY= \
-    INSTANTLY_PROVIDER_EXECUTION_ENABLED= TRIAGE_CLASSIFIER_ENABLED= \
-    TRIAGE_REPLY_SEND_ENABLED= SLACK_CLIENT_APPROVAL_ENABLED= SLACK_BOT_TOKEN= \
-    SLACK_SIGNING_SECRET=
+    NODE_USE_ENV_PROXY=1 INSTANTLY_PROVIDER_EXECUTION_ENABLED= \
+    TRIAGE_REPLY_SEND_ENABLED= SLACK_CLIENT_APPROVAL_ENABLED=
   # shellcheck disable=SC2016 # Expanded when env.sh is sourced.
   printf '%s\n' 'export NO_PROXY="localhost,127.0.0.1,::1${NO_PROXY:+,$NO_PROXY}"' \
     'export no_proxy="$NO_PROXY"'

@@ -187,12 +187,22 @@ processes you started.
 
 In a Claude Code on the web session, the checked `SessionStart` hook in
 `.claude/settings.json` (`scripts/claude-cloud/session-start.sh`, a no-op
-locally) installs the pinned Node, the frozen dependencies and Chromium, blanks
-provider credentials and starts Docker Engine; `scripts/claude-cloud/setup.sh`
+locally) installs the pinned Node, the frozen dependencies and Chromium, turns
+off the real-send switches and starts Docker Engine; `scripts/claude-cloud/setup.sh`
 only warms the environment snapshot. Change those scripts rather than the
 environment's settings in claude.ai. Do not start `dockerd` by hand or touch
 container marker files there; if the hook reported no Docker, use GitHub CI for
 database and browser validation.
+
+Cloud environments may carry the owner's provider credentials (OpenAI,
+Crustdata and others) in their variables, and the cloud scripts pass them
+through so agents can exercise AI prompts and sourcing in the local app. Those
+calls spend real money within the owner's account limits: make them only to
+test the change at hand, keep runs small, and say in the hand-off what was
+called. The scripts force `INSTANTLY_PROVIDER_EXECUTION_ENABLED`,
+`TRIAGE_REPLY_SEND_ENABLED` and `SLACK_CLIENT_APPROVAL_ENABLED` off; never turn
+them on, and never call Instantly or Slack directly, because those reach real
+people. Never print, log or commit a credential.
 
 For a Codex cloud checkout, use the scripts in `scripts/codex/`. The Codex
 cloud VM environment runs `scripts/codex/install.sh` as its install script,
