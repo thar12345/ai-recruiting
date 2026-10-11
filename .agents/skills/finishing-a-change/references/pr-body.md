@@ -45,7 +45,7 @@ Cover data, security, configuration, migrations, and external side effects. Use 
 
 ## Visual evidence
 
-Required for user-visible UI changes: before and after screenshots or recordings, at the viewport sizes inspected. Otherwise "N/A". Screenshots must use synthetic data.
+Required for user-visible UI changes: before and after screenshots or recordings, at the viewport sizes inspected. Otherwise "N/A". Screenshots must use synthetic data. Capture them with `testing-in-the-browser` and upload them with `attaching-visual-evidence`, which puts them on the Linear ticket and links it here.
 
 ## Stack
 

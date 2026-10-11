@@ -1,0 +1,6 @@
+# Project settings Codex reads in a trusted checkout. The Playwright server
+# drives the local web app as the synthetic Member from `pnpm agent:session`;
+# see .agents/skills/testing-in-the-browser/SKILL.md.
+[mcp_servers.playwright]
+command = "pnpm"
+args = ["exec", "playwright-mcp", "--config", "apps/web/playwright-mcp.config.json"]
