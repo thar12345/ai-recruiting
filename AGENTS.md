@@ -109,7 +109,11 @@ Do not remove or hand-edit the generated block.
 6. Review the final diff for boundary leaks, authorization or data-scope mistakes,
    PII or secret exposure, unsafe retries/side effects, migration compatibility,
    accessibility, and missing failure-path coverage.
-7. Recheck `git status` and report exact commands and results. Never claim a check
+7. Before handing off a change, classify it with the `maintaining-architecture-docs`
+   skill unprompted, unless the diff only touches tests, copy, styling, or
+   dependency versions. Report its verdict line; when it says a documentation
+   change is needed, update `docs/architecture` in the same change.
+8. Recheck `git status` and report exact commands and results. Never claim a check
    was run or passed when it was not.
 
 For diagnosis or review requests, remain read-only unless the task also asks for

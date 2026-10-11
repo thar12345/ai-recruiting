@@ -17,6 +17,7 @@ Rules come from `AGENTS.md` "Validation contract". Commands come from root `pack
 4. User-visible web: `pnpm local:setup`, `pnpm db:test`, `pnpm test:e2e`, then inspect states at phone and desktop widths.
 5. Many unrelated failures at once: run `pnpm local:health`. If it fails, run `pnpm local:setup`.
 6. Report exact commands and results. Never claim a check that did not run.
+7. Architecture docs: unless the diff only touches tests, copy, styling or dependency versions, run `maintaining-architecture-docs` and carry its verdict line into the hand-off.
 
 ## Decision table
 
@@ -77,7 +78,7 @@ Log: <path to saved output, or "terminal only">
 Not run: pnpm test:slack-decision-concurrency (CI-only; Database workflow covers it)
 ```
 
-Give one block per command, plus a "Not run" line for each skipped check and the reason.
+Give one block per command, plus a "Not run" line for each skipped check and the reason. End with the `maintaining-architecture-docs` verdict line, or `Docs: not classified (tests, copy, styling or dependency versions only)`.
 
 ## Hand-offs
 
