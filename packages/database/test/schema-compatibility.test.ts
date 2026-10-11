@@ -199,8 +199,15 @@ describe("schema compatibility", () => {
     // 20261010000000 retires the candidate review Skip command and the queue and
     // detail reads (PRO-333). A build from before PRO-332 called them, so the
     // head and every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261010000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
+    //
+    // 20261011010000 stores the presentation context of an approval or
+    // rejection (PRO-344): a nullable column and two doors with a trailing
+    // `p_context`, the old signatures kept as wrappers. A worker never calls
+    // them and a web build from before it still works through the wrappers, so
+    // the ledger floor and the worker minimum stay. The current web build calls
+    // the new signatures, so only its minimum and the head move.
+    expect(MAX_SCHEMA_REVISION).toBe("20261011010000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011010000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });
