@@ -32,7 +32,7 @@ function repository(rows: unknown) {
   };
 }
 const decisionContext = {
-  schemaVersion: 1 as const,
+  schemaVersion: 2 as const,
   band: "match" as const,
   review: "all" as const,
   tier: "all" as const,
@@ -43,7 +43,15 @@ const decisionContext = {
   pageSize: 25 as const,
   ordinalOnPage: 1,
   dwellMs: 5321,
+  firstReasonCode: "strong_trajectory",
+  dialogOpenMs: 4210,
 };
+const approvalReason = {
+  codes: ["strong_trajectory", "other"] as ["strong_trajectory", "other"],
+  catalogVersion: 2 as const,
+  note: "Led the migration we need",
+};
+const feedbackEventId = "12121212-1212-4121-8121-121212121212";
 const approvalCommand = {
   ...command,
   candidacyId: ids.candidacyId,
@@ -54,6 +62,7 @@ const approvalCommand = {
   idempotencyKey: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   correlationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
   context: decisionContext,
+  reason: approvalReason,
 };
 function receipt(overrides: Record<string, unknown> = {}) {
   return {
@@ -69,6 +78,7 @@ function receipt(overrides: Record<string, unknown> = {}) {
     actorMemberId: ids.actorMemberId,
     occurredAt: "2026-09-21T12:34:56.123Z",
     resultingLockVersion: "9007199254740994",
+    feedbackEventId,
     ...overrides,
   };
 }
@@ -107,6 +117,9 @@ describe("candidate approval database boundary", () => {
         approvalCommand.idempotencyKey,
         approvalCommand.correlationId,
         JSON.stringify(decisionContext),
+        ["strong_trajectory", "other"],
+        2,
+        "Led the migration we need",
       ]);
     },
   );
@@ -128,8 +141,26 @@ describe("candidate approval database boundary", () => {
     { expectedLockVersion: "9223372036854775808" },
     { context: null },
     { context: [] },
-    { context: { ...decisionContext, schemaVersion: 2 } },
+    { context: { ...decisionContext, schemaVersion: 3 } },
     { context: undefined },
+    { reason: { ...approvalReason, codes: [] } },
+    { reason: { ...approvalReason, codes: ["invented"] } },
+    { reason: { ...approvalReason, codes: ["other", "other"] } },
+    {
+      reason: {
+        ...approvalReason,
+        codes: [
+          "strong_trajectory",
+          "target_company_match",
+          "exact_skill_match",
+          "brain_must_have_met",
+        ],
+      },
+    },
+    { reason: { ...approvalReason, catalogVersion: 1 } },
+    { reason: { ...approvalReason, note: null } },
+    { reason: { ...approvalReason, note: "\u00a0\u2003" } },
+    { reason: { ...approvalReason, note: "x".repeat(2001) } },
   ])(
     "refuses malformed request %# without a database call",
     async (overrides) => {
@@ -156,6 +187,9 @@ describe("candidate approval database boundary", () => {
     "state_conflict",
     "ineligible",
     "suppressed",
+    "reason_required",
+    "reason_invalid",
+    "reason_too_long",
   ])("keeps %s separate from a saved approval", async (outcome) => {
     const { port } = repository([{ outcome, receiptJson: null }]);
     await expect(
@@ -192,6 +226,9 @@ describe("candidate approval database boundary", () => {
     { resultingLockVersion: 9007199254740994 },
     { resultingLockVersion: "-1" },
     { resultingLockVersion: "9223372036854775808" },
+    { feedbackEventId: null },
+    { feedbackEventId: undefined },
+    { feedbackEventId: "invalid" },
   ])("rejects malformed approval evidence %#", async (overrides) => {
     const { port } = repository([
       { outcome: "approved", receiptJson: receipt(overrides) },
@@ -258,7 +295,6 @@ const rejectionCommand = {
     note: "Leadership scope mismatch",
   },
 };
-const feedbackEventId = "12121212-1212-4121-8121-121212121212";
 
 describe("candidate rejection database boundary", () => {
   it.each(["rejected", "replayed"])(
@@ -324,8 +360,8 @@ describe("candidate rejection database boundary", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it.each([{ context: null }, { context: { schemaVersion: 2 } }])(
-    "refuses a rejection without a version 1 decision context %# before SQL",
+  it.each([{ context: null }, { context: { schemaVersion: 3 } }])(
+    "refuses a rejection without a version 1 or 2 decision context %# before SQL",
     async (overrides) => {
       const { port, execute } = repository([]);
       await expect(
@@ -486,5 +522,28 @@ describe("unfinished candidate review runs database boundary", () => {
         },
       ],
     });
+  });
+});
+
+describe("candidate approval with a version 1 context", () => {
+  it("still passes a version 1 context through", async () => {
+    const { port, execute } = repository([
+      { outcome: "approved", receiptJson: receipt() },
+    ]);
+    const v1 = {
+      schemaVersion: 1 as const,
+      band: decisionContext.band,
+      review: decisionContext.review,
+      tier: decisionContext.tier,
+      score: decisionContext.score,
+      company: decisionContext.company,
+      view: decisionContext.view,
+      page: decisionContext.page,
+      pageSize: decisionContext.pageSize,
+      ordinalOnPage: decisionContext.ordinalOnPage,
+      dwellMs: decisionContext.dwellMs,
+    };
+    await port.approveReviewedCandidate({ ...approvalCommand, context: v1 });
+    expect(execute.mock.calls[0]?.slice(13, 14)).toEqual([JSON.stringify(v1)]);
   });
 });

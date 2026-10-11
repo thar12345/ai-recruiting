@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { useTranslations } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 
@@ -14,6 +14,7 @@ import type {
   SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { approveThroughDialog } from "./approve-through-dialog";
 import {
   data,
   query as baseQuery,
@@ -103,11 +104,9 @@ describe("ResultsTable", () => {
         rows={[withReview(), withReview({}, second)]}
       />,
     );
-    await act(async () => {
-      fireEvent.click(
-        bodyRow("John Roe").getByRole("button", { name: "Approve" }),
-      );
-    });
+    await approveThroughDialog(
+      bodyRow("John Roe").getByRole("button", { name: "Approve" }),
+    );
     expect(mocks.approve).toHaveBeenCalledOnce();
     expect(
       Object.fromEntries(

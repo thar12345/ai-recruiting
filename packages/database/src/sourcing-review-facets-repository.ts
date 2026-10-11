@@ -238,7 +238,8 @@ function readDecision(value: unknown): SourcingReviewFacetsDecision | null {
     if (
       stored.sourceKind !== "standard" &&
       stored.sourceKind !== "brain" &&
-      stored.sourceKind !== "custom"
+      stored.sourceKind !== "custom" &&
+      stored.sourceKind !== "approval"
     ) {
       throw new Error("Invalid review facets feedback source.");
     }

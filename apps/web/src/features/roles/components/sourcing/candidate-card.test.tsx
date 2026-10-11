@@ -1,10 +1,4 @@
-import {
-  act,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { useTranslations } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,6 +18,7 @@ import type {
   SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { approveThroughDialog } from "./approve-through-dialog";
 import { CandidateCard } from "./candidate-card";
 import {
   reviewRow,
@@ -592,11 +587,9 @@ describe("CandidateCard", () => {
   it("approves from the card", async () => {
     mocks.approve.mockResolvedValue({ decision, status: "success" });
     renderWithIntl(<Harness />);
-    await act(async () => {
-      fireEvent.click(
-        within(article()).getByRole("button", { name: "Approve" }),
-      );
-    });
+    await approveThroughDialog(
+      within(article()).getByRole("button", { name: "Approve" }),
+    );
     const card = within(article());
     expect(card.getByText("Approved")).toBeInTheDocument();
     expect(card.getByRole("status")).toBeInTheDocument();

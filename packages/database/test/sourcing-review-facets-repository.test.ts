@@ -178,6 +178,37 @@ describe("createSourcingReviewFacetsRepository", () => {
     expect(call[6]).toBe(false);
   });
 
+  it("reads the saved reason of an approval", async () => {
+    const approved = envelope([
+      rowJson({
+        decision: {
+          action: "approve",
+          actorDisplayName: "Facet Reviewer",
+          actorMemberId: ids.actorMemberId,
+          feedback: {
+            note: "Shipped the same platform",
+            sourceKind: "approval",
+            sourceText: "Strong trajectory, Other",
+          },
+          occurredAt: "2026-10-08T23:29:44Z",
+        },
+        reviewable: false,
+        reviewDisposition: "approved",
+        unavailableReason: "already_decided",
+      }),
+    ]);
+    const result = await repository(approved).port.loadSourcingRunReviewFacets({
+      ...command,
+      resultIds: [ids.resultOne],
+    });
+    if (result.outcome !== "loaded") throw new Error("unreachable");
+    expect(result.rows[0]?.decision?.feedback).toEqual({
+      note: "Shipped the same platform",
+      sourceKind: "approval",
+      sourceText: "Strong trajectory, Other",
+    });
+  });
+
   it("decodes a v2 profile when asked and flags an unsupported version", async () => {
     const withProfile = (version: number) =>
       envelope([

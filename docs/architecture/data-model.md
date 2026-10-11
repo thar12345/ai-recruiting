@@ -55,7 +55,7 @@ Newer vocabularies are `text` with a named check constraint.
 | `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.                                                      | **current_pipeline_state**                  |
 | `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.                                                             | none                                        |
 | `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`. `decision_context_json` holds the list the Member decided from. | `action` approve, reject, skip              |
-| `feedback_events`                                                               | Learning signals such as rejection, client pass, regenerate complaints.                                                 | `kind`                                      |
+| `feedback_events`                                                               | Learning signals such as approval and rejection reasons, client pass, regenerate complaints.                            | `kind`                                      |
 | `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                                                                            | `verification_status`, work item **status** |
 | `enrichment_policy`, `enrichment_call_gate`                                     | Singletons.                                                                                                             | none                                        |
 
@@ -147,7 +147,12 @@ allows one approve or reject per result.
 `review_actions.decision_context_json` is null or a schema-tagged object. Its
 check `review_actions_decision_context_check` calls
 `private.review_decision_context_valid`, which dispatches on `schemaVersion` to
-one validator per version.
+one validator per version. Versions 1 and 2 are valid.
+
+`feedback_events.kind` includes `cpl_approval`, written by the approve door. The
+check `feedback_events_cpl_approval_shape_check` requires a Member actor, a
+Candidacy, a `review_action` source, a `reason_code` and a version 2 snapshot of
+one to three tags.
 
 A sourcing run has at most one active run per Role, enforced by
 `sourcing_runs_one_active_crust_idx`. A failed run must carry a failure code,

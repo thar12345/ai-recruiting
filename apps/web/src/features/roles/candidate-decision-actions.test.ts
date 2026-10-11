@@ -57,9 +57,11 @@ const contextFields = {
   contextPageSize: "25",
   contextOrdinalOnPage: "1",
   contextShownAt: String(now - 5_000),
+  contextFirstReasonCode: "",
+  contextDialogOpenedAt: String(now - 2_500),
 };
 const context = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   band: "match",
   review: "all",
   tier: "all",
@@ -70,6 +72,8 @@ const context = {
   pageSize: 25,
   ordinalOnPage: 1,
   dwellMs: 5_000,
+  firstReasonCode: null,
+  dialogOpenMs: 2_500,
 };
 const receipt = {
   roleId: fields.roleId,
@@ -84,6 +88,7 @@ const receipt = {
   actorMemberId: actor.id,
   occurredAt: new Date("2026-09-21T00:00:00Z"),
   resultingLockVersion: "9007199254740994",
+  feedbackEventId: "00000000-0000-4000-8000-000000000304",
 };
 function form(overrides: Readonly<Record<string, string>> = {}) {
   const submitted = new FormData();
@@ -96,6 +101,22 @@ function form(overrides: Readonly<Record<string, string>> = {}) {
   return submitted;
 }
 const idle = { status: "idle" } as const;
+
+const approvalFields = {
+  reasonCodes: "strong_trajectory,exact_skill_match",
+  reasonCatalogVersion: "2",
+  reasonText: "",
+  contextFirstReasonCode: "strong_trajectory",
+};
+const approvalReason = {
+  codes: ["strong_trajectory", "exact_skill_match"],
+  catalogVersion: 2,
+  note: null,
+};
+/** An approval submission: the row's fields, its context and the dialog's reason. */
+function approvalForm(overrides: Readonly<Record<string, string>> = {}) {
+  return form({ ...approvalFields, ...overrides });
+}
 
 function database() {
   return {
@@ -129,12 +150,13 @@ describe("approveCandidateFromResultsAction", () => {
     });
   });
 
-  it("sends the nine posted fields and the decision context with the authenticated Member pair and a correlation id", async () => {
-    await approveCandidateFromResultsAction(idle, form());
+  it("sends the nine posted fields, the decision context and the reason with the authenticated Member pair and a correlation id", async () => {
+    await approveCandidateFromResultsAction(idle, approvalForm());
     expect(mocks.requireActiveMember).toHaveBeenCalledOnce();
     expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
       ...fields,
-      context,
+      context: { ...context, firstReasonCode: "strong_trajectory" },
+      reason: approvalReason,
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
       correlationId: expect.stringMatching(
@@ -149,9 +171,14 @@ describe("approveCandidateFromResultsAction", () => {
   });
 
   it("forwards no raw context field to the command", async () => {
-    await approveCandidateFromResultsAction(idle, form());
+    await approveCandidateFromResultsAction(idle, approvalForm());
     const command = mocks.approveReviewedCandidate.mock.calls[0]?.[0];
-    for (const key of Object.keys(contextFields))
+    for (const key of [
+      ...Object.keys(contextFields),
+      "reasonCodes",
+      "reasonCatalogVersion",
+      "reasonText",
+    ])
       expect(command).not.toHaveProperty(key);
   });
 
@@ -171,16 +198,18 @@ describe("approveCandidateFromResultsAction", () => {
     ["a shownAt that is not a number", { contextShownAt: "soon" }, null],
     ["a shownAt that is fractional", { contextShownAt: "1.5" }, null],
   ])("records the dwell for %s as %s", async (_label, overrides, dwellMs) => {
-    await approveCandidateFromResultsAction(idle, form(overrides));
+    await approveCandidateFromResultsAction(idle, approvalForm(overrides));
     expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ context: { ...context, dwellMs } }),
+      expect.objectContaining({
+        context: { ...context, firstReasonCode: "strong_trajectory", dwellMs },
+      }),
     );
   });
 
   it("carries a company filter and the cards view through to the context", async () => {
     await approveCandidateFromResultsAction(
       idle,
-      form({
+      approvalForm({
         contextBand: "near_miss",
         contextReview: "undecided",
         contextCompany: "name:Acme Robotics",
@@ -193,6 +222,7 @@ describe("approveCandidateFromResultsAction", () => {
       expect.objectContaining({
         context: {
           ...context,
+          firstReasonCode: "strong_trajectory",
           band: "near_miss",
           review: "undecided",
           company: "name:Acme Robotics",
@@ -206,7 +236,7 @@ describe("approveCandidateFromResultsAction", () => {
 
   it("returns the stored decision from the receipt and revalidates the Role layout without redirecting", async () => {
     await expect(
-      approveCandidateFromResultsAction(idle, form()),
+      approveCandidateFromResultsAction(idle, approvalForm()),
     ).resolves.toEqual({
       status: "success",
       decision: {
@@ -215,7 +245,7 @@ describe("approveCandidateFromResultsAction", () => {
         actorMemberId: actor.id,
         note: null,
         occurredAt: "2026-09-21T00:00:00.000Z",
-        reasonText: null,
+        reasonText: "Strong trajectory, Exact skill match",
       },
     });
     expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith(
@@ -230,7 +260,7 @@ describe("approveCandidateFromResultsAction", () => {
       receipt,
     });
     await expect(
-      approveCandidateFromResultsAction(idle, form()),
+      approveCandidateFromResultsAction(idle, approvalForm()),
     ).resolves.toMatchObject({ status: "success" });
   });
 
@@ -258,11 +288,14 @@ describe("approveCandidateFromResultsAction", () => {
     { contextOrdinalOnPage: "0" },
     { contextOrdinalOnPage: "26" },
     { contextOrdinalOnPage: "-1" },
+    { contextFirstReasonCode: "" },
+    { contextFirstReasonCode: "too_senior" },
+    { contextFirstReasonCode: "Strong" },
   ])(
     "rejects invalid form values %# without opening a database",
     async (overrides) => {
       await expect(
-        approveCandidateFromResultsAction(idle, form(overrides)),
+        approveCandidateFromResultsAction(idle, approvalForm(overrides)),
       ).resolves.toEqual({ status: "error", code: "invalid" });
       expect(mocks.createDatabase).not.toHaveBeenCalled();
     },
@@ -273,15 +306,19 @@ describe("approveCandidateFromResultsAction", () => {
     "missing",
     "missingContext",
     "duplicateContext",
+    "missingReason",
+    "duplicateReason",
     "actor",
     "pass",
     "afterResultId",
   ])("rejects a %s field attack", async (kind) => {
-    const submitted = form();
+    const submitted = approvalForm();
     if (kind === "duplicate") submitted.append("resultId", fields.resultId);
     if (kind === "missing") submitted.delete("profileSnapshotId");
     if (kind === "missingContext") submitted.delete("contextBand");
     if (kind === "duplicateContext") submitted.append("contextPage", "2");
+    if (kind === "missingReason") submitted.delete("reasonCodes");
+    if (kind === "duplicateReason") submitted.append("reasonText", "");
     if (kind === "actor") submitted.set("actorMemberId", actor.id);
     // The review screen's navigation context is not part of this contract.
     if (kind === "pass") submitted.set("pass", "pending");
@@ -294,7 +331,7 @@ describe("approveCandidateFromResultsAction", () => {
   });
 
   it("accepts framework action fields without forwarding them", async () => {
-    const submitted = form();
+    const submitted = approvalForm();
     submitted.set("$ACTION_REF_synthetic", "synthetic");
     await expect(
       approveCandidateFromResultsAction(idle, submitted),
@@ -307,10 +344,77 @@ describe("approveCandidateFromResultsAction", () => {
   it("preserves the authentication redirect before any database access", async () => {
     mocks.requireActiveMember.mockRejectedValueOnce(new Error("AUTH_REDIRECT"));
     await expect(
-      approveCandidateFromResultsAction(idle, form()),
+      approveCandidateFromResultsAction(idle, approvalForm()),
     ).rejects.toThrow("AUTH_REDIRECT");
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
+
+  it("saves the note and the reason words for the row", async () => {
+    await expect(
+      approveCandidateFromResultsAction(
+        idle,
+        approvalForm({
+          reasonCodes: "other,near_miss_worth_a_look",
+          reasonText: "  Referred by a peer  ",
+          contextFirstReasonCode: "near_miss_worth_a_look",
+        }),
+      ),
+    ).resolves.toMatchObject({
+      status: "success",
+      decision: {
+        reasonText: "Other, Near miss worth a look",
+        note: "Referred by a peer",
+      },
+    });
+    expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        reason: {
+          codes: ["other", "near_miss_worth_a_look"],
+          catalogVersion: 2,
+          note: "Referred by a peer",
+        },
+        context: expect.objectContaining({
+          firstReasonCode: "near_miss_worth_a_look",
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    ["no tag", { reasonCodes: "" }],
+    ["an unknown tag", { reasonCodes: "great_vibes" }],
+    ["a repeated tag", { reasonCodes: "other,other", reasonText: "Note" }],
+    [
+      "four tags",
+      {
+        reasonCodes:
+          "strong_trajectory,target_company_match,exact_skill_match,brain_must_have_met",
+      },
+    ],
+    ["Other without a note", { reasonCodes: "other" }],
+    ["Other with a blank note", { reasonCodes: "other", reasonText: "  " }],
+    ["the rejection catalogue version", { reasonCatalogVersion: "1" }],
+    ["a catalogue version that is not a number", { reasonCatalogVersion: "x" }],
+    ["an oversized note", { reasonText: "x".repeat(2_001) }],
+    ["a comma-only list", { reasonCodes: "," }],
+  ])("refuses %s before the database", async (_label, overrides) => {
+    await expect(
+      approveCandidateFromResultsAction(idle, approvalForm(overrides)),
+    ).resolves.toEqual({ status: "error", code: "reason" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+    expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+  });
+
+  it.each(["reason_required", "reason_invalid", "reason_too_long"])(
+    "maps a database %s refusal to reason",
+    async (outcome) => {
+      mocks.approveReviewedCandidate.mockResolvedValueOnce({ outcome });
+      await expect(
+        approveCandidateFromResultsAction(idle, approvalForm()),
+      ).resolves.toEqual({ status: "error", code: "reason" });
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     ["actor_forbidden", "forbidden"],
@@ -327,7 +431,7 @@ describe("approveCandidateFromResultsAction", () => {
   ])("maps %s to %s without revalidating", async (outcome, code) => {
     mocks.approveReviewedCandidate.mockResolvedValueOnce({ outcome });
     await expect(
-      approveCandidateFromResultsAction(idle, form()),
+      approveCandidateFromResultsAction(idle, approvalForm()),
     ).resolves.toMatchObject({ status: "error", code });
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
@@ -358,7 +462,7 @@ describe("approveCandidateFromResultsAction", () => {
       ],
     });
     await expect(
-      approveCandidateFromResultsAction(idle, form()),
+      approveCandidateFromResultsAction(idle, approvalForm()),
     ).resolves.toEqual({
       status: "error",
       code: "conflict",
@@ -382,7 +486,7 @@ describe("approveCandidateFromResultsAction", () => {
       outcome: "run_not_found",
     });
     await expect(
-      approveCandidateFromResultsAction(idle, form()),
+      approveCandidateFromResultsAction(idle, approvalForm()),
     ).resolves.toEqual({ status: "error", code: "conflict" });
   });
 
@@ -391,7 +495,7 @@ describe("approveCandidateFromResultsAction", () => {
       new Error("synthetic lost response"),
     );
     await expect(
-      approveCandidateFromResultsAction(idle, form()),
+      approveCandidateFromResultsAction(idle, approvalForm()),
     ).resolves.toEqual({ status: "error", code: "unavailable" });
   });
 
@@ -400,7 +504,7 @@ describe("approveCandidateFromResultsAction", () => {
       throw new Error("revalidation unavailable");
     });
     await expect(
-      approveCandidateFromResultsAction(idle, form()),
+      approveCandidateFromResultsAction(idle, approvalForm()),
     ).resolves.toMatchObject({ status: "success" });
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -408,7 +512,7 @@ describe("approveCandidateFromResultsAction", () => {
   it("does not report a confirmed write as failed when closing the handle fails", async () => {
     mocks.close.mockRejectedValueOnce(new Error("synthetic close failure"));
     await expect(
-      approveCandidateFromResultsAction(idle, form()),
+      approveCandidateFromResultsAction(idle, approvalForm()),
     ).resolves.toMatchObject({ status: "success" });
   });
 
@@ -423,7 +527,7 @@ describe("approveCandidateFromResultsAction", () => {
         throw new Error("synthetic private configuration");
       });
       await expect(
-        approveCandidateFromResultsAction(idle, form()),
+        approveCandidateFromResultsAction(idle, approvalForm()),
       ).resolves.toEqual({ status: "error", code: "unavailable" });
       expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
     },
@@ -445,6 +549,7 @@ function rejectionForm(
   submitted.set("reasonKind", reason.kind);
   if (reason.kind === "standard") {
     submitted.set("reasonCode", reason.code);
+    submitted.set("contextFirstReasonCode", reason.code);
     submitted.set("reasonCatalogVersion", "1");
     submitted.set("reasonText", reason.note ?? "");
   } else if (reason.kind === "brain") {
@@ -486,6 +591,7 @@ describe("rejectCandidateFromResultsAction", () => {
         note: "Context",
       },
       { reasonText: "Too senior", note: "Context" },
+      "too_senior",
     ],
     [
       "standard without a note",
@@ -497,6 +603,7 @@ describe("rejectCandidateFromResultsAction", () => {
         note: null,
       },
       { reasonText: "Wrong industry", note: null },
+      "wrong_industry",
     ],
     [
       "Brain",
@@ -513,16 +620,24 @@ describe("rejectCandidateFromResultsAction", () => {
         note: "Because",
       },
       { reasonText: null, note: "Because" },
+      null,
     ],
     [
       "custom",
       rejectionForm({ kind: "custom", text: "  Not a fit.  " }),
       { kind: "custom", text: "Not a fit." },
       { reasonText: "Not a fit.", note: null },
+      null,
     ],
   ])(
     "saves a %s reason and returns it for the row",
-    async (_label, submitted, expectedReason, expectedDecision) => {
+    async (
+      _label,
+      submitted,
+      expectedReason,
+      expectedDecision,
+      firstReason,
+    ) => {
       await expect(
         rejectCandidateFromResultsAction(idle, submitted),
       ).resolves.toEqual({
@@ -537,7 +652,7 @@ describe("rejectCandidateFromResultsAction", () => {
       });
       expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
         ...fields,
-        context,
+        context: { ...context, firstReasonCode: firstReason },
         actorMemberId: actor.id,
         actorAuthUserId: actor.authUserId,
         correlationId: expect.any(String),
@@ -583,6 +698,23 @@ describe("rejectCandidateFromResultsAction", () => {
     expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ context: { ...context, dwellMs: null } }),
     );
+  });
+
+  it("refuses a first reason that is not the pick", async () => {
+    const wrongStandard = rejectionForm({
+      kind: "standard",
+      code: "too_senior",
+    });
+    wrongStandard.set("contextFirstReasonCode", "too_junior");
+    await expect(
+      rejectCandidateFromResultsAction(idle, wrongStandard),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    const customWithFirst = rejectionForm({ kind: "custom", text: "Reason" });
+    customWithFirst.set("contextFirstReasonCode", "too_senior");
+    await expect(
+      rejectCandidateFromResultsAction(idle, customWithFirst),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
   it("rejects a missing reason kind and a duplicated field", async () => {

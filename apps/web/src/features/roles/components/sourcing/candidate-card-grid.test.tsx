@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { useTranslations } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
+import { approveThroughDialog } from "./approve-through-dialog";
 import { CandidateCardGrid } from "./candidate-card-grid";
 import {
   data,
@@ -71,14 +72,12 @@ beforeEach(() => {
 describe("CandidateCardGrid", () => {
   it("posts each card's place on the served page and the filters of the page (PRO-344)", async () => {
     renderWithIntl(<Harness />);
-    await act(async () => {
-      fireEvent.click(
-        within(screen.getByRole("article", { name: "John Roe" })).getByRole(
-          "button",
-          { name: "Approve" },
-        ),
-      );
-    });
+    await approveThroughDialog(
+      within(screen.getByRole("article", { name: "John Roe" })).getByRole(
+        "button",
+        { name: "Approve" },
+      ),
+    );
     expect(mocks.approve).toHaveBeenCalledOnce();
     expect(
       Object.fromEntries(

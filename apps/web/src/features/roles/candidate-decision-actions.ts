@@ -7,8 +7,11 @@ import {
   rejectReviewedCandidate,
 } from "@provena/application";
 import {
+  candidateReviewApprovalReasonCodes,
+  candidateReviewApprovalReasonLabels,
+  candidateReviewStandardReasonLabels,
+  validateCandidateReviewApprovalReason,
   validateCandidateReviewRejectionReason,
-  type CandidateReviewStandardReasonCode,
 } from "@provena/domain";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -34,6 +37,9 @@ import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-resu
  * `candidate-decision-context.ts`). The form is validated against the same
  * closed vocabularies the database re-checks, and the dwell time is computed
  * here from the client's `shownAt` against this server's clock.
+ *
+ * PRO-346: an approval states its reason as a rejection does. The dialog posts
+ * the tags in pick order, comma-joined, with the catalogue version and the note.
  */
 
 const keys = new Set([
@@ -62,6 +68,17 @@ const schema = z
     idempotencyKey: z.uuid(),
   })
   .strict();
+const approvalKeys = new Set([
+  ...keys,
+  "reasonCodes",
+  "reasonCatalogVersion",
+  "reasonText",
+]);
+const approvalSchema = schema.extend({
+  reasonCodes: z.string(),
+  reasonCatalogVersion: z.string(),
+  reasonText: z.string(),
+});
 const rejectionCommonKeys = new Set([...keys, "reasonKind", "reasonText"]);
 const rejectionStandardKeys = new Set([
   ...rejectionCommonKeys,
@@ -79,16 +96,6 @@ const rejectionCommonSchema = schema
     reasonText: z.string(),
   })
   .passthrough();
-
-/** The English the reject command snapshots for each standard reason, so the
- * row can show the saved reason before the screen has re-read it. */
-const standardReasonText = {
-  already_done_exact_role: "Already done this exact role",
-  tenure_too_long: "Tenure too long",
-  too_junior: "Too junior",
-  too_senior: "Too senior",
-  wrong_industry: "Wrong industry",
-} as const satisfies Record<CandidateReviewStandardReasonCode, string>;
 
 async function existingDecision(
   database: Database,
@@ -142,14 +149,33 @@ export async function approveCandidateFromResultsAction(
     (key) => !key.startsWith("$ACTION_"),
   );
   if (
-    submitted.length !== keys.size ||
-    submitted.some((key) => !keys.has(key) || formData.getAll(key).length !== 1)
+    submitted.length !== approvalKeys.size ||
+    submitted.some(
+      (key) => !approvalKeys.has(key) || formData.getAll(key).length !== 1,
+    )
   )
     return { status: "error", code: "invalid" };
-  const parsed = schema.safeParse(
+  const parsed = approvalSchema.safeParse(
     Object.fromEntries(submitted.map((key) => [key, formData.get(key)])),
   );
   if (!parsed.success) return { status: "error", code: "invalid" };
+  const reason = validateCandidateReviewApprovalReason({
+    codes:
+      parsed.data.reasonCodes === "" ? [] : parsed.data.reasonCodes.split(","),
+    catalogVersion: /^[0-9]{1,3}$/u.test(parsed.data.reasonCatalogVersion)
+      ? Number(parsed.data.reasonCatalogVersion)
+      : Number.NaN,
+    note: parsed.data.reasonText,
+  });
+  if (!reason.ok) return { status: "error", code: "reason" };
+  // The first pick is the Member's own, even if it was unpicked later, so it
+  // need not be among the saved tags; it must still be a catalogue code.
+  if (
+    !(candidateReviewApprovalReasonCodes as readonly string[]).includes(
+      parsed.data.contextFirstReasonCode,
+    )
+  )
+    return { status: "error", code: "invalid" };
   const context = toCandidateDecisionContext(parsed.data, Date.now());
   if (context === null) return { status: "error", code: "invalid" };
   const actor = await requireActiveMember();
@@ -170,6 +196,7 @@ export async function approveCandidateFromResultsAction(
       expectedReviewDisposition: parsed.data.expectedReviewDisposition,
       idempotencyKey: parsed.data.idempotencyKey,
       context,
+      reason: reason.value,
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
       correlationId: randomUUID(),
@@ -179,6 +206,12 @@ export async function approveCandidateFromResultsAction(
         return { status: "error", code: "forbidden" };
       if (result.outcome === "run_superseded")
         return { status: "error", code: "superseded" };
+      if (
+        result.outcome === "reason_required" ||
+        result.outcome === "reason_invalid" ||
+        result.outcome === "reason_too_long"
+      )
+        return { status: "error", code: "reason" };
       const conflict = [
         "idempotency_conflict",
         "state_conflict",
@@ -197,9 +230,11 @@ export async function approveCandidateFromResultsAction(
       action: "approve" as const,
       actorDisplayName: actor.displayName,
       actorMemberId: result.receipt.actorMemberId,
-      note: null,
+      note: reason.value.note,
       occurredAt: result.receipt.occurredAt.toISOString(),
-      reasonText: null,
+      reasonText: reason.value.codes
+        .map((code) => candidateReviewApprovalReasonLabels[code])
+        .join(", "),
     });
     revalidateRole(parsed.data.roleId);
     return { status: "success", decision: saved };
@@ -268,6 +303,13 @@ export async function rejectCandidateFromResultsAction(
   }
   const reason = validateCandidateReviewRejectionReason(reasonInput);
   if (!reason.ok) return { status: "error", code: "reason" };
+  // A rejection has one pick, so the first reason is that pick, or none for a
+  // Role Brain or custom reason.
+  if (
+    common.data.contextFirstReasonCode !==
+    (reason.value.kind === "standard" ? reason.value.code : "")
+  )
+    return { status: "error", code: "invalid" };
   const context = toCandidateDecisionContext(common.data, Date.now());
   if (context === null) return { status: "error", code: "invalid" };
 
@@ -338,7 +380,7 @@ export async function rejectCandidateFromResultsAction(
         reason.value.kind === "custom"
           ? reason.value.text
           : reason.value.kind === "standard"
-            ? standardReasonText[reason.value.code]
+            ? candidateReviewStandardReasonLabels[reason.value.code]
             : null,
     });
     revalidateRole(common.data.roleId);

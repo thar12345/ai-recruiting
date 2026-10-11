@@ -30,6 +30,8 @@ function fields(
   return {
     ...toCandidateDecisionPresentationFields({ ...presentation, ...override }),
     contextShownAt: candidateDecisionShownAtValue(shownAtMs),
+    contextFirstReasonCode: "",
+    contextDialogOpenedAt: "",
   };
 }
 
@@ -38,7 +40,12 @@ describe("candidate decision context fields", () => {
     const rendered = toCandidateDecisionPresentationFields(presentation);
     expect(Object.keys(rendered).sort()).toEqual(
       candidateDecisionContextFieldNames
-        .filter((name) => name !== "contextShownAt")
+        .filter(
+          (name) =>
+            name !== "contextShownAt" &&
+            name !== "contextFirstReasonCode" &&
+            name !== "contextDialogOpenedAt",
+        )
         .sort(),
     );
     expect(rendered).toMatchObject({
@@ -62,17 +69,61 @@ describe("candidate decision context fields", () => {
 
   it("round-trips a presentation into a context with the bounded dwell", () => {
     expect(toCandidateDecisionContext(fields({}, now - 4_000), now)).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       ...presentation,
       dwellMs: 4_000,
+      firstReasonCode: null,
+      dialogOpenMs: null,
     });
     expect(toCandidateDecisionContext(fields({ company: null }), now)).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       ...presentation,
       company: null,
       dwellMs: null,
+      firstReasonCode: null,
+      dialogOpenMs: null,
     });
   });
+
+  it("carries the first reason and the bounded dialog time", () => {
+    expect(
+      toCandidateDecisionContext(
+        {
+          ...fields({}, now - 4_000),
+          contextFirstReasonCode: "exact_skill_match",
+          contextDialogOpenedAt: String(now - 2_500),
+        },
+        now,
+      ),
+    ).toMatchObject({
+      firstReasonCode: "exact_skill_match",
+      dialogOpenMs: 2_500,
+    });
+  });
+
+  it.each(["", "abc", "-5", "1.5", String(Number.MAX_SAFE_INTEGER * 10)])(
+    "reads a dialog clock of %j as an unknown dialog time",
+    (opened) => {
+      expect(
+        toCandidateDecisionContext(
+          { ...fields(), contextDialogOpenedAt: opened },
+          now,
+        ),
+      ).toMatchObject({ dialogOpenMs: null });
+    },
+  );
+
+  it.each(["Strong", "strong-trajectory", "a".repeat(65), "1"])(
+    "refuses the first reason %j",
+    (code) => {
+      expect(
+        toCandidateDecisionContext(
+          { ...fields(), contextFirstReasonCode: code },
+          now,
+        ),
+      ).toBeNull();
+    },
+  );
 
   it("refuses fields outside the vocabularies", () => {
     expect(

@@ -8,14 +8,17 @@ import { z } from "zod";
 import type { SourcingResultsDecisionPresentation } from "@/features/roles/sourcing-results-view-model";
 
 /**
- * PRO-344. The hidden form fields that carry where a row sat from the results
- * screen to the Approve and Reject Server Actions. This list is the one place
- * that names them: the controls render them, the actions accept exactly them,
- * and everything else about a context is derived on the server.
+ * PRO-344. The form fields that carry where a row sat from the results screen
+ * to the Approve and Reject Server Actions. This list is the one place that
+ * names them: the controls render them, the dialog adds its own, the actions
+ * accept exactly them, and everything else about a context is derived on the
+ * server.
  *
  * Every value is a string, as form data is. `contextShownAt` is the client's
- * clock when the row appeared: untrusted telemetry that only ever becomes a
- * bounded dwell time, never a stored timestamp.
+ * clock when the row appeared and `contextDialogOpenedAt` its clock when the
+ * decision dialog opened: untrusted telemetry that only ever becomes a bounded
+ * duration, never a stored timestamp. PRO-346: `contextFirstReasonCode` is the
+ * reason the Member picked first in the dialog, or empty when none was picked.
  */
 export const candidateDecisionContextFieldNames = [
   "contextBand",
@@ -28,6 +31,8 @@ export const candidateDecisionContextFieldNames = [
   "contextPageSize",
   "contextOrdinalOnPage",
   "contextShownAt",
+  "contextFirstReasonCode",
+  "contextDialogOpenedAt",
 ] as const;
 
 export type CandidateDecisionContextFieldName =
@@ -45,6 +50,8 @@ export const candidateDecisionContextFieldsSchema = z
     contextPageSize: z.string(),
     contextOrdinalOnPage: z.string(),
     contextShownAt: z.string(),
+    contextFirstReasonCode: z.string(),
+    contextDialogOpenedAt: z.string(),
   })
   .strict();
 
@@ -52,12 +59,12 @@ export type CandidateDecisionContextFields = z.infer<
   typeof candidateDecisionContextFieldsSchema
 >;
 
-/** The fields a row renders, which are all but `contextShownAt`: that one is
- * read from the browser's clock when the form is submitted. An empty
- * `contextCompany` means no company filter. */
+/** The fields a row renders. The others are read when the decision is
+ * submitted: `contextShownAt` from the row's clock and the other two from the
+ * dialog. An empty `contextCompany` means no company filter. */
 export type CandidateDecisionPresentationFields = Omit<
   CandidateDecisionContextFields,
-  "contextShownAt"
+  "contextShownAt" | "contextFirstReasonCode" | "contextDialogOpenedAt"
 >;
 
 export function toCandidateDecisionPresentationFields(
@@ -90,9 +97,9 @@ function integer(value: string): number {
   return integerPattern.test(value) ? Number(value) : Number.NaN;
 }
 
-/** Milliseconds from the client's `shownAt` to the server's clock, or null
- * when that reading cannot be a dwell: missing, in the future, or more than a
- * day old. */
+/** Milliseconds from a client clock reading (`shownAt`, or the dialog's
+ * `openedAt`) to the server's clock, or null when that reading cannot be a
+ * duration: missing, in the future, or more than a day old. */
 export function boundCandidateDecisionDwellMs(
   shownAtMs: number | null,
   nowMs: number,
@@ -106,15 +113,22 @@ export function boundCandidateDecisionDwellMs(
     : null;
 }
 
+/** A client clock reading, or null when it is empty or not an integer. */
+function clientClock(value: string): number | null {
+  if (value === "") return null;
+  const reading = integer(value);
+  return Number.isNaN(reading) ? null : reading;
+}
+
 /** The context to store, or null when any field is outside its vocabulary. */
 export function toCandidateDecisionContext(
   fields: CandidateDecisionContextFields,
   nowMs: number,
 ): CandidateDecisionContext | null {
-  const shownAt =
-    fields.contextShownAt === "" ? null : integer(fields.contextShownAt);
+  const shownAt = clientClock(fields.contextShownAt);
+  const dialogOpenedAt = clientClock(fields.contextDialogOpenedAt);
   const parsed = candidateDecisionContextSchema.safeParse({
-    schemaVersion: 1,
+    schemaVersion: 2,
     band: fields.contextBand,
     review: fields.contextReview,
     tier: fields.contextTier,
@@ -124,10 +138,12 @@ export function toCandidateDecisionContext(
     page: integer(fields.contextPage),
     pageSize: integer(fields.contextPageSize),
     ordinalOnPage: integer(fields.contextOrdinalOnPage),
-    dwellMs: boundCandidateDecisionDwellMs(
-      Number.isNaN(shownAt) ? null : shownAt,
-      nowMs,
-    ),
+    dwellMs: boundCandidateDecisionDwellMs(shownAt, nowMs),
+    firstReasonCode:
+      fields.contextFirstReasonCode === ""
+        ? null
+        : fields.contextFirstReasonCode,
+    dialogOpenMs: boundCandidateDecisionDwellMs(dialogOpenedAt, nowMs),
   });
   return parsed.success ? parsed.data : null;
 }

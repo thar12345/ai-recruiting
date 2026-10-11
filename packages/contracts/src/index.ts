@@ -3,6 +3,8 @@ export {};
 export {
   candidateDecisionContextSchema,
   candidateDecisionContextV1Schema,
+  candidateDecisionContextV2Schema,
+  candidateDecisionDialogOpenMaximumMs,
   candidateDecisionDwellMaximumMs,
   candidateDecisionPageMaximum,
   candidateDecisionViewModeSchema,

@@ -45,7 +45,7 @@ export type SourcingReviewFacetsDecision = Readonly<{
   actorDisplayName: string | null;
   occurredAt: Date;
   feedback: Readonly<{
-    sourceKind: "standard" | "brain" | "custom";
+    sourceKind: "standard" | "brain" | "custom" | "approval";
     sourceText: string;
     note: string | null;
   }> | null;

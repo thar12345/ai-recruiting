@@ -1861,6 +1861,8 @@ export {
   type ApproveReviewedCandidateCommand,
   type ApproveReviewedCandidateOutcome,
   type CandidateApprovalReceipt,
+  type CandidateReviewDecisionCommand,
+  type CandidateReviewDecisionRefusal,
   type RejectReviewedCandidateCommand,
   type RejectReviewedCandidateOutcome,
   type CandidateRejectionReceipt,

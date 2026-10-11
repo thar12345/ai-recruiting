@@ -3,7 +3,10 @@ import {
   partialDateDayBounds,
 } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
-import type { CandidateReviewRejectionReason } from "@provena/domain";
+import type {
+  CandidateReviewApprovalReason,
+  CandidateReviewRejectionReason,
+} from "@provena/domain";
 import {
   type CandidateDecisionContext,
   sourcingProfileMaximumDegreeLength,
@@ -69,7 +72,7 @@ export interface CandidateReviewPort {
   ): Promise<LoadUnfinishedCandidateReviewRunsOutcome>;
 }
 
-export type ApproveReviewedCandidateCommand = CandidateReviewActor &
+export type CandidateReviewDecisionCommand = CandidateReviewActor &
   Readonly<{
     roleId: string;
     runId: string;
@@ -85,6 +88,12 @@ export type ApproveReviewedCandidateCommand = CandidateReviewActor &
      * decision and part of its idempotency request, except `dwellMs`. */
     context: CandidateDecisionContext;
   }>;
+export type ApproveReviewedCandidateCommand = CandidateReviewDecisionCommand &
+  Readonly<{
+    /** PRO-346. Why the Member approved: one to three catalogue tags and an
+     * optional note. The door refuses an approval without one. */
+    reason: CandidateReviewApprovalReason;
+  }>;
 export type CandidateApprovalReceipt = Readonly<{
   roleId: string;
   runId: string;
@@ -98,50 +107,48 @@ export type CandidateApprovalReceipt = Readonly<{
   actorMemberId: string;
   occurredAt: Date;
   resultingLockVersion: string;
+  /** The `cpl_approval` or `cpl_rejection` feedback event that holds the
+   * decision's reason. */
+  feedbackEventId: string;
 }>;
+export type CandidateReviewDecisionRefusal =
+  | "invalid_request"
+  | "actor_forbidden"
+  | "not_found"
+  | "idempotency_conflict"
+  | "role_inactive"
+  | "role_brain_not_approved"
+  | "run_not_finished"
+  /** S5a (PRO-303): the named run has a completed child in its
+   * lineage, so a stale review tab cannot decide on a superseded
+   * row -- the lineage tip carries every decision this run's own
+   * carried rows already had. */
+  | "run_superseded"
+  | "evidence_conflict"
+  | "state_conflict"
+  | "ineligible"
+  | "suppressed"
+  /** PRO-346: the reason was missing, outside the catalogue, repeated, over
+   * three tags or too long. */
+  | "reason_required"
+  | "reason_invalid"
+  | "reason_too_long";
 export type ApproveReviewedCandidateOutcome =
   | Readonly<{
       outcome: "approved" | "replayed";
       receipt: CandidateApprovalReceipt;
     }>
-  | Readonly<{
-      outcome:
-        | "invalid_request"
-        | "actor_forbidden"
-        | "not_found"
-        | "idempotency_conflict"
-        | "role_inactive"
-        | "role_brain_not_approved"
-        | "run_not_finished"
-        /** S5a (PRO-303): the named run has a completed child in its
-         * lineage, so a stale review tab cannot decide on a superseded
-         * row -- the lineage tip carries every decision this run's own
-         * carried rows already had. */
-        | "run_superseded"
-        | "evidence_conflict"
-        | "state_conflict"
-        | "ineligible"
-        | "suppressed";
-    }>;
-export type RejectReviewedCandidateCommand = Omit<
-  ApproveReviewedCandidateCommand,
-  never
-> &
+  | Readonly<{ outcome: CandidateReviewDecisionRefusal }>;
+export type RejectReviewedCandidateCommand = CandidateReviewDecisionCommand &
   Readonly<{ reason: CandidateReviewRejectionReason }>;
-export type CandidateRejectionReceipt = CandidateApprovalReceipt &
-  Readonly<{ feedbackEventId: string }>;
+export type CandidateRejectionReceipt = CandidateApprovalReceipt;
 export type RejectReviewedCandidateOutcome =
   | Readonly<{
       outcome: "rejected" | "replayed";
       receipt: CandidateRejectionReceipt;
     }>
   | Readonly<{
-      outcome:
-        | ApproveReviewedCandidateOutcome["outcome"]
-        | "reason_required"
-        | "reason_invalid"
-        | "reason_too_long"
-        | "reason_stale";
+      outcome: CandidateReviewDecisionRefusal | "reason_stale";
     }>;
 export type CandidateReviewRunSummary = Readonly<{
   runId: string;

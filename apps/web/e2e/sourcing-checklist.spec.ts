@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import type { CompanyFactsView } from "@provena/application";
 
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -727,7 +728,7 @@ test.describe("the decision presentation context (PRO-344)", () => {
     await expect(approveButtons).toHaveCount(2);
 
     // The first row of page 2 is the 26th Match and sits first on its page.
-    await approveButtons.first().click();
+    await approveCandidate(page, approveButtons.first());
     await expect
       .poll(
         async () =>
@@ -753,11 +754,11 @@ test.describe("the decision presentation context (PRO-344)", () => {
       contentType: "image/png",
       path: screenshot,
     });
-    await approveButtons.click();
+    await approveCandidate(page, approveButtons);
     await expect(approveButtons).toHaveCount(0);
 
     const shared = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       band: "match",
       review: "all",
       tier: "all",
@@ -766,6 +767,8 @@ test.describe("the decision presentation context (PRO-344)", () => {
       page: 2,
       pageSize: 25,
       dwellMs: expect.any(Number),
+      firstReasonCode: "strong_trajectory",
+      dialogOpenMs: expect.any(Number),
     };
     await expect
       .poll(() => readCandidateDecisionContexts(fixture.roleId))

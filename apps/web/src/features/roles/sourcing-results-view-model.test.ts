@@ -398,6 +398,31 @@ describe("toSourcingResultsView", () => {
       toSourcingResultsReviewRowView({ ...facet, decision: null }).decision,
     ).toBeNull();
   });
+
+  it("reads a saved approval reason the way it reads a rejection reason (PRO-346)", () => {
+    expect(
+      toSourcingResultsReviewRowView({
+        ...facet,
+        decision: {
+          ...facet.decision!,
+          action: "approve",
+          feedback: {
+            note: "Led the migration",
+            sourceKind: "approval",
+            sourceText: "Exact skill match, Strong trajectory",
+          },
+        },
+        reviewDisposition: "approved",
+      }).decision,
+    ).toEqual({
+      action: "approve",
+      actorDisplayName: "Facet Reviewer",
+      actorMemberId: "55555555-5555-4555-8555-555555555555",
+      note: "Led the migration",
+      occurredAt: "2026-10-08T23:29:44.628Z",
+      reasonText: "Exact skill match, Strong trajectory",
+    });
+  });
 });
 
 describe("toSourcingResultsDecisionPresentation", () => {

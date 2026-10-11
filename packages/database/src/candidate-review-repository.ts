@@ -1,7 +1,11 @@
-import { validateCandidateReviewRejectionReason } from "@provena/domain";
+import {
+  validateCandidateReviewApprovalReason,
+  validateCandidateReviewRejectionReason,
+} from "@provena/domain";
 import type {
   CandidateReviewPort,
   ApproveReviewedCandidateCommand,
+  CandidateReviewDecisionCommand,
   CandidateApprovalReceipt,
   RejectReviewedCandidateCommand,
   CandidateRejectionReceipt,
@@ -17,7 +21,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const rec = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const id = (v: unknown) => (typeof v === "string" && uuid.test(v) ? v : null);
-function valid(command: ApproveReviewedCandidateCommand) {
+function valid(command: CandidateReviewDecisionCommand) {
   return (
     id(command.actorMemberId) &&
     id(command.actorAuthUserId) &&
@@ -27,10 +31,10 @@ function valid(command: ApproveReviewedCandidateCommand) {
   );
 }
 /** The database validates the whole shape; this only keeps a value that is not
- * a version 1 object from reaching the call, because the database package
- * cannot import the contracts that define it. */
+ * a version 1 or 2 object from reaching the call, because the database
+ * package cannot import the contracts that define it. */
 const contextValid = (value: unknown) =>
-  rec(value) && value.schemaVersion === 1;
+  rec(value) && (value.schemaVersion === 1 || value.schemaVersion === 2);
 function row(value: unknown) {
   if (!Array.isArray(value) || value.length !== 1 || !rec(value[0]))
     throw new Error("Invalid candidate review result.");
@@ -44,9 +48,9 @@ const decimal = (value: unknown) => {
     return null;
   }
 };
-function approvalReceipt(
+function decisionReceipt(
   value: unknown,
-  command: ApproveReviewedCandidateCommand,
+  command: CandidateReviewDecisionCommand,
 ): CandidateApprovalReceipt | null {
   if (!rec(value)) return null;
   const fields = [
@@ -73,6 +77,7 @@ function approvalReceipt(
   ] as const)
     if (String(value[field]).toLowerCase() !== command[field].toLowerCase())
       return null;
+  if (id(value.feedbackEventId) === null) return null;
   if (typeof value.occurredAt !== "string") return null;
   const occurredAt = new Date(value.occurredAt);
   if (
@@ -93,17 +98,6 @@ function approvalReceipt(
     actorMemberId: value.actorMemberId as string,
     occurredAt,
     resultingLockVersion: value.resultingLockVersion as string,
-  });
-}
-function rejectionReceipt(
-  value: unknown,
-  command: RejectReviewedCandidateCommand,
-): CandidateRejectionReceipt | null {
-  const base = approvalReceipt(value, command);
-  if (base === null || !rec(value) || id(value.feedbackEventId) === null)
-    return null;
-  return Object.freeze({
-    ...base,
     feedbackEventId: value.feedbackEventId as string,
   });
 }
@@ -122,6 +116,11 @@ const decisionRefusals = new Set([
   "state_conflict",
   "ineligible",
   "suppressed",
+  // PRO-346: approve_reviewed_candidate refuses a missing or invalid reason
+  // as reject_reviewed_candidate always has.
+  "reason_required",
+  "reason_invalid",
+  "reason_too_long",
 ]);
 
 export function createCandidateReviewRepository(
@@ -132,6 +131,11 @@ export function createCandidateReviewRepository(
   return Object.freeze({
     async approveReviewedCandidate(command: ApproveReviewedCandidateCommand) {
       try {
+        const validatedReason = validateCandidateReviewApprovalReason({
+          codes: command.reason.codes,
+          catalogVersion: command.reason.catalogVersion,
+          note: command.reason.note,
+        });
         if (
           !valid(command) ||
           [
@@ -144,14 +148,16 @@ export function createCandidateReviewRepository(
           decimal(command.expectedLockVersion) === null ||
           (command.expectedReviewDisposition !== "pending" &&
             command.expectedReviewDisposition !== "skipped") ||
-          !contextValid(command.context)
+          !contextValid(command.context) ||
+          !validatedReason.ok
         )
           return Object.freeze({ outcome: "invalid_request" as const });
+        const reason = validatedReason.value;
         const rows =
-          await execute`select outcome,receipt_json as "receiptJson" from private.approve_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${JSON.stringify(command.context)}::jsonb)`;
+          await execute`select outcome,receipt_json as "receiptJson" from private.approve_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${JSON.stringify(command.context)}::jsonb,${reason.codes}::text[],${reason.catalogVersion}::integer,${reason.note}::text)`;
         const r = row(rows);
         if (r.outcome === "approved" || r.outcome === "replayed") {
-          const receipt = approvalReceipt(r.receiptJson, command);
+          const receipt = decisionReceipt(r.receiptJson, command);
           if (receipt === null) throw new Error();
           return Object.freeze({ outcome: r.outcome, receipt });
         }
@@ -196,17 +202,14 @@ export function createCandidateReviewRepository(
           await execute`select outcome,receipt_json as "receiptJson" from private.reject_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${reason.kind}::text,${reason.kind === "standard" ? reason.code : null}::text,${reason.kind === "standard" ? reason.catalogVersion : null}::integer,${reason.kind === "brain" ? reason.itemId : null}::uuid,${reason.kind === "brain" ? reason.versionId : null}::uuid,${reason.kind === "custom" ? reason.text : reason.note}::text,${JSON.stringify(command.context)}::jsonb)`;
         const r = row(rows);
         if (r.outcome === "rejected" || r.outcome === "replayed") {
-          const receipt = rejectionReceipt(r.receiptJson, command);
+          const receipt: CandidateRejectionReceipt | null = decisionReceipt(
+            r.receiptJson,
+            command,
+          );
           if (receipt === null) throw new Error();
           return Object.freeze({ outcome: r.outcome, receipt });
         }
-        const refusals = new Set([
-          ...decisionRefusals,
-          "reason_required",
-          "reason_invalid",
-          "reason_too_long",
-          "reason_stale",
-        ]);
+        const refusals = new Set([...decisionRefusals, "reason_stale"]);
         if (
           typeof r.outcome !== "string" ||
           !refusals.has(r.outcome) ||

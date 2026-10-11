@@ -32,6 +32,7 @@ import {
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { approveThroughDialog } from "./approve-through-dialog";
 import { SourcingResults } from "./sourcing-results";
 import {
   data,
@@ -631,9 +632,7 @@ describe("SourcingResults inline review (PRO-329)", () => {
       decision: decidedDecision,
     });
     render(data({ rows: [reviewableRow] }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    });
+    await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
     expect(screen.getByText("Approved")).toBeInTheDocument();
     // The action revalidates the Role's layout and its response carries the
     // fresh page, so a second round trip would only repeat it.
@@ -896,9 +895,7 @@ describe("SourcingResults card view (PRO-331)", () => {
       decision: decidedDecision,
     });
     render(data({ rows: [cardRow] }), cardQuery);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    });
+    await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
     expect(screen.getByText("Approved")).toBeInTheDocument();
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();

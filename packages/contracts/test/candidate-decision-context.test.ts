@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   candidateDecisionContextSchema,
+  candidateDecisionDialogOpenMaximumMs,
   candidateDecisionDwellMaximumMs,
 } from "../src/index.js";
 
@@ -42,7 +43,8 @@ describe("candidate decision context", () => {
   });
 
   it.each([
-    ["a later schema version", { schemaVersion: 2 }],
+    ["a later schema version", { schemaVersion: 3 }],
+    ["a version 2 tag on version 1 keys", { schemaVersion: 2 }],
     ["no schema version", { schemaVersion: undefined }],
     ["a band outside the vocabulary", { band: "hidden" }],
     ["a review filter outside the vocabulary", { review: "skipped" }],
@@ -81,5 +83,65 @@ describe("candidate decision context", () => {
   it("refuses anything that is not an object", () => {
     expect(candidateDecisionContextSchema.safeParse(null).success).toBe(false);
     expect(candidateDecisionContextSchema.safeParse("{}").success).toBe(false);
+  });
+});
+
+describe("candidate decision context version 2", () => {
+  const v2 = {
+    ...valid,
+    schemaVersion: 2,
+    firstReasonCode: "strong_trajectory",
+    dialogOpenMs: 4210,
+  } as const;
+  const parseV2 = (overrides: Record<string, unknown>) =>
+    candidateDecisionContextSchema.safeParse({ ...v2, ...overrides });
+
+  it("accepts the version 2 shape", () => {
+    expect(candidateDecisionContextSchema.parse(v2)).toEqual(v2);
+  });
+
+  it.each([
+    ["no first reason", { firstReasonCode: null }],
+    ["an unknown dialog time", { dialogOpenMs: null }],
+    [
+      "the longest dialog time",
+      { dialogOpenMs: candidateDecisionDialogOpenMaximumMs },
+    ],
+    [
+      "a rejection standard as the first reason",
+      { firstReasonCode: "too_senior" },
+    ],
+    ["a 64-character code", { firstReasonCode: "a".repeat(64) }],
+  ])("accepts %s", (_label, overrides) => {
+    expect(parseV2(overrides).success).toBe(true);
+  });
+
+  it.each([
+    ["a missing first reason", { firstReasonCode: undefined }],
+    ["a missing dialog time", { dialogOpenMs: undefined }],
+    ["an empty first reason", { firstReasonCode: "" }],
+    ["an upper-case first reason", { firstReasonCode: "Strong" }],
+    ["a first reason with a dash", { firstReasonCode: "strong-trajectory" }],
+    ["a 65-character first reason", { firstReasonCode: "a".repeat(65) }],
+    ["a negative dialog time", { dialogOpenMs: -1 }],
+    [
+      "a dialog time beyond one day",
+      { dialogOpenMs: candidateDecisionDialogOpenMaximumMs + 1 },
+    ],
+    ["a fractional dialog time", { dialogOpenMs: 1.5 }],
+    ["an extra key", { sort: "match_rank" }],
+    ["an ordinal beyond the page size", { pageSize: 25, ordinalOnPage: 26 }],
+  ])("refuses %s", (_label, overrides) => {
+    expect(parseV2(overrides).success).toBe(false);
+  });
+
+  it("refuses version 1 keys that carry the version 2 tag's extras", () => {
+    expect(
+      candidateDecisionContextSchema.safeParse({
+        ...valid,
+        firstReasonCode: null,
+        dialogOpenMs: null,
+      }).success,
+    ).toBe(false);
   });
 });
