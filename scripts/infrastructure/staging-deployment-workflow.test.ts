@@ -424,10 +424,10 @@ test("authenticates cloud Inngest registry probes", () => {
   );
 });
 
-test("keeps one protected manual staging release boundary", () => {
+test("keeps one protected staging release boundary for manual and batched releases", () => {
   assert.match(workflow, /workflow_dispatch:/u);
   assert.match(workflow, /environment: staging/u);
-  assert.match(workflow, /group: release-staging/u);
+  assert.match(workflow, /group: release-lane/u);
   assert.match(workflow, /cancel-in-progress: false/u);
   assert.match(workflow, /VERCEL_WEB_PROJECT_ID/u);
   assert.match(workflow, /VERCEL_WORKFLOWS_PROJECT_ID/u);

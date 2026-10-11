@@ -1,0 +1,65 @@
+name: Release batches
+run-name: Release batch controller (${{ inputs.operation || github.event_name }})
+
+on:
+  schedule:
+    - cron: "7-59/10 * * * *"
+  workflow_run:
+    workflows:
+      [CI, Database, Deploy staging, Deploy production, Observe release batch]
+    types: [completed]
+    branches: [main, "release-candidate/**"]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Tick normally, stop a paused batch for maintenance, or acknowledge a repaired batch
+        required: true
+        default: tick
+        type: choice
+        options: [tick, stop, acknowledge]
+      release_batch:
+        description: Required deployment ID for stop or acknowledge
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+  deployments: write
+  issues: write
+
+concurrency:
+  group: release-lane
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out trusted controller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Reconcile durable release batch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
+          OPERATION: ${{ inputs.operation || 'tick' }}
+          RELEASE_BATCH: ${{ inputs.release_batch }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/main"
+          log_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          case "${OPERATION}" in
+            tick) node scripts/infrastructure/release-batches-cli.ts tick "${GITHUB_REPOSITORY}" "${log_url}" "${RELEASE_BATCHES_ENABLED}" ;;
+            stop) node scripts/infrastructure/release-batches-cli.ts stop "${GITHUB_REPOSITORY}" "${log_url}" "${RELEASE_BATCH}" "${RELEASE_BATCHES_ENABLED}" ;;
+            acknowledge) node scripts/infrastructure/release-batches-cli.ts acknowledge "${GITHUB_REPOSITORY}" "${log_url}" "${RELEASE_BATCH}" "${RELEASE_BATCHES_ENABLED}" ;;
+            *) exit 1 ;;
+          esac
