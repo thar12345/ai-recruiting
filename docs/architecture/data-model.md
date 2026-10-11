@@ -144,6 +144,28 @@ Review dispositions are `pending`, `approved`, `rejected`, `skipped` and
 `not_reviewable`. The partial unique index `review_actions_one_terminal_idx`
 allows one approve or reject per result.
 
+`private.load_candidate_decision_lineage` is the read model that follows each
+terminal approve or reject to its outcome. Migration
+`supabase/migrations/20261011020000_candidate_decision_lineage.sql` defines it.
+A call names exactly one Role or one Company and pages by keyset
+(`occurred_at`, review action id), at most 500 rows. It returns one row per
+decision and no row for a stored `skip` action. Each row is identifiers, enum
+values and timestamps only, with a missing link as an explicit null:
+
+| Hop                | Columns                                                                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Decision           | review action, `action`, `decided_at`, actor Member, the rejection feedback event, bulk operation                                 |
+| Sourcing           | result, Candidacy, Role, Company, Person, profile snapshot, run, parent and root run, strategy and its version                    |
+| Brain versions     | Role and Company Brain versions of the strategy version and of the run, and the strategy version's `ai_run_id`                    |
+| Judge              | `candidate_evaluations` row, its `ai_run_id` and the run's `prompt_version_id`; null for a result that was never judged           |
+| Candidacy          | current pipeline state and its state event                                                                                        |
+| Client decision    | latest submission attempt, its `submission_decisions` row, and its newest `submission_decision_corrections` row                   |
+| Reply              | newest reply on the Candidacy's messages, `current_label`, `current_label_source`, and the latest `reply_label_events` row        |
+| Feedback and stage | `feedback_events.kind` values of the Candidacy in time order, and the latest `introduced`, `scheduled`, `interviewing` or `offer` |
+
+The door is a stable security definer function granted to `provena_worker`
+alone and takes no actor. No TypeScript adapter calls it.
+
 A sourcing run has at most one active run per Role, enforced by
 `sourcing_runs_one_active_crust_idx`. A failed run must carry a failure code,
 enforced by `sourcing_runs_failure_code_status_check`.

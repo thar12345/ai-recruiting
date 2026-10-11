@@ -199,7 +199,11 @@ describe("schema compatibility", () => {
     // 20261010000000 retires the candidate review Skip command and the queue and
     // detail reads (PRO-333). A build from before PRO-332 called them, so the
     // head and every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261010000000");
+    //
+    // 20261011020000 is the candidate decision lineage read (PRO-345): a
+    // worker-only report door nothing calls yet. It is purely additive, so only
+    // the head moves and the floors stay at 20261010000000.
+    expect(MAX_SCHEMA_REVISION).toBe("20261011020000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
