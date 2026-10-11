@@ -407,7 +407,7 @@ test("manual workflow shares the release lock, demands exact main CI and Databas
     "utf8",
   );
   assert.match(workflow, /environment: staging/u);
-  assert.match(workflow, /group: release-staging/u);
+  assert.match(workflow, /group: release-lane/u);
   assert.match(workflow, /cancel-in-progress: false/u);
   assert.doesNotMatch(
     workflow,

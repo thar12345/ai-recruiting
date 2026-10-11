@@ -1,6 +1,12 @@
 name: Deploy production
 
 on:
+  workflow_dispatch:
+    inputs:
+      release_batch:
+        description: Internal release batch deployment ID
+        required: true
+        type: string
   push:
     branches:
       - production-release
@@ -8,10 +14,11 @@ on:
 permissions:
   contents: read
   actions: read
-  deployments: read
+  deployments: write
 
 concurrency:
-  group: release-production
+  group: release-lane
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -32,14 +39,34 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
 
+      - name: Set up release admission Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
       - name: Authorize staged production release
         id: authorize
         env:
           GH_TOKEN: ${{ github.token }}
           PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          RELEASE_BATCH: ${{ inputs.release_batch }}
+          RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
           RELEASE_BRANCH_BEFORE: ${{ github.event.before }}
           STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
         run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+            [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
+            [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
+            test "${PRODUCTION_SUPABASE_PROJECT_REF}" != "${STAGING_SUPABASE_PROJECT_REF}"
+            node scripts/infrastructure/release-batches-cli.ts claim "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" production "${RELEASE_BATCH}" "${GITHUB_SHA}" "${GITHUB_REF}" "${GITHUB_RUN_ID}" "${GITHUB_RUN_ATTEMPT}" "${RELEASE_BATCHES_ENABLED}"
+            echo "release_sha=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+            echo "bootstrap_foundation=false" >> "${GITHUB_OUTPUT}"
+            echo "sourcing_contract_bridge=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          node scripts/infrastructure/release-batches-cli.ts manual "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" "${RELEASE_BATCHES_ENABLED}"
           test "${GITHUB_EVENT_NAME}" = "push"
           test "${GITHUB_REF}" = "refs/heads/production-release"
           test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
@@ -1223,6 +1250,7 @@ jobs:
         run: |
           deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
             --prebuilt \
+            --meta="provenaReleaseSha=${APP_VERSION}" \
             --prod \
             --skip-domain \
             --env="APP_ENV=production" \
@@ -1923,6 +1951,7 @@ jobs:
         run: |
           deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
             --prebuilt \
+            --meta="provenaReleaseSha=${APP_VERSION}" \
             --prod \
             --skip-domain \
             --env="APP_ENV=production" \

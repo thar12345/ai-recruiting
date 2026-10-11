@@ -161,7 +161,8 @@ test("manual workflow archives/drains and checks main before a separately scoped
   );
   for (const expected of [
     "environment: staging",
-    "group: release-staging",
+    "group: release-lane",
+    "queue: max",
     'test "$WORKERS_DRAINED" = true',
     ".data.isArchived == true",
     '["CI", "Database"]',
