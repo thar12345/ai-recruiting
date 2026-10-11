@@ -3,6 +3,10 @@ name: Deploy staging
 on:
   workflow_dispatch:
     inputs:
+      release_batch:
+        description: Internal release batch deployment ID; blank for a manual release
+        required: false
+        type: string
       bootstrap_foundation:
         description: Allow the recorded database-independent bootstrap deployment
         required: true
@@ -32,9 +36,11 @@ on:
 permissions:
   actions: read
   contents: read
+  deployments: write
 
 concurrency:
-  group: release-staging
+  group: release-lane
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -55,7 +61,9 @@ jobs:
 
       - name: Verify main checkout before preparation
         run: |
-          test "${GITHUB_REF}" = "refs/heads/main"
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            test "${GITHUB_REF}" = "refs/heads/release-candidate/${GITHUB_SHA}"
+          fi
           test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
 
       - name: Set up Node.js
@@ -80,6 +88,21 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Claim release lane
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BATCH: ${{ inputs.release_batch }}
+          RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
+          MAINTENANCE_REQUESTED: ${{ inputs.bootstrap_foundation || inputs.empty_staging_contract_upgrade || inputs.staging_contract_bridge || inputs.scoped_sending_contract_bridge || inputs.slack_contract_bridge }}
+        run: |
+          if [[ -n "${RELEASE_BATCH}" ]]; then
+            test "${MAINTENANCE_REQUESTED}" = "false"
+            node scripts/infrastructure/release-batches-cli.ts claim "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" staging "${RELEASE_BATCH}" "${GITHUB_SHA}" "${GITHUB_REF}" "${GITHUB_RUN_ID}" "${GITHUB_RUN_ATTEMPT}" "${RELEASE_BATCHES_ENABLED}"
+          else
+            test "${GITHUB_REF}" = "refs/heads/main"
+            node scripts/infrastructure/release-batches-cli.ts manual "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" "${RELEASE_BATCHES_ENABLED}"
+          fi
 
       - name: Preflight staging release configuration
         env:
@@ -1568,6 +1591,7 @@ jobs:
         run: |
           deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
             --prebuilt \
+            --meta="provenaReleaseSha=${APP_VERSION}" \
             --prod \
             --skip-domain \
             --env="APP_ENV=staging" \
@@ -2236,6 +2260,7 @@ jobs:
         run: |
           deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
             --prebuilt \
+            --meta="provenaReleaseSha=${APP_VERSION}" \
             --prod \
             --skip-domain \
             --env="APP_ENV=staging" \
