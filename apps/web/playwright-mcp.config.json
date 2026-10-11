@@ -1,0 +1,15 @@
+{
+  "browser": {
+    "browserName": "chromium",
+    "isolated": true,
+    "launchOptions": { "channel": "chromium", "headless": true },
+    "contextOptions": {
+      "viewport": { "width": 1280, "height": 800 }
+    }
+  },
+  "capabilities": ["core", "devtools", "storage", "testing"],
+  "network": {
+    "allowedOrigins": ["http://127.0.0.1:*"]
+  },
+  "outputDir": ".provena-agent/evidence"
+}

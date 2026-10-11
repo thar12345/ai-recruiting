@@ -143,6 +143,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["execPath"]),
   ],
   // Opt-in local-only Sourcing benchmark; no provider configuration reads.
+  ["apps/web/e2e/agent-session.ts", new Set(["argv", "exitCode"])],
   ["apps/web/e2e/authenticated-test.ts", new Set(["cwd"])],
   ["apps/web/e2e/campaign-control-worker-fixture.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],

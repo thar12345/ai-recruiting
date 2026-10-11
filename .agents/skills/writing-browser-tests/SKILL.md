@@ -58,7 +58,7 @@ Browser tests live in `apps/web/e2e/` and run on the Playwright suites in `apps/
 
 7. **Attach visual evidence to the PR.** `.github/PULL_REQUEST_TEMPLATE.md` has a "Visual evidence" section, required for user-visible UI changes.
    - The attached screenshots land in `apps/web/playwright-report/<reportName>/` and `apps/web/test-results/<reportName>/`. CI uploads both as artifacts.
-   - Inspect the affected states at the viewports you tested before you attach anything.
+   - Inspect the affected states at the viewports you tested before you attach anything. `testing-in-the-browser` drives the running app for that, and `attaching-visual-evidence` uploads the result.
    - Use `N/A` only when the change is not user-visible.
 
 ## Hand-offs

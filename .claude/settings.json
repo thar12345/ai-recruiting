@@ -4,6 +4,7 @@
     "pr": "",
     "sessionUrl": false
   },
+  "enabledMcpjsonServers": ["playwright"],
   "hooks": {
     "SessionStart": [
       {
