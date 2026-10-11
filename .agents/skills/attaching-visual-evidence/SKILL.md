@@ -1,6 +1,6 @@
 ---
 name: attaching-visual-evidence
-description: "Uploads the screenshots and video from a browser test session to the change's Linear ticket and points the pull request's Visual evidence section at them. Use when a user-visible change is ready for review and its PR needs visual evidence, or when asked to attach screenshots or a recording to a ticket or PR."
+description: "Uploads the screenshots and video from a browser test session to the change's Linear ticket and points the pull request's Visual evidence section at them. Creates the ticket when the change has none. Use when a user-visible change is ready for review and its PR needs visual evidence, or when asked to attach screenshots or a recording to a ticket or PR."
 ---
 
 # Attaching visual evidence
@@ -11,7 +11,7 @@ Evidence comes from `testing-in-the-browser`, which saves it under `.provena-age
 
 - Upload a file from outside `.provena-agent/evidence/`, or `.provena-agent/storage-state.json`.
 - Upload an image that shows real personal data, a token, an environment value or a hosted URL. Screenshots use synthetic data only (`.agents/skills/finishing-a-change/references/pr-body.md`, "Visual evidence").
-- Attach evidence to any ticket but the one the change refs.
+- Attach evidence to any ticket but the change's own: the one it refs, or the one you created for it in step 2.
 - Commit evidence to the repository.
 
 ## 1. Choose the files
@@ -20,11 +20,18 @@ Evidence comes from `testing-in-the-browser`, which saves it under `.provena-age
 2. Keep one screenshot per acceptance criterion state at each width tested, and the flow video when there is one. Drop duplicates and failed attempts.
 3. Open each kept image with the Read tool and check it against "Never do these". Drop any that fails.
 
-## 2. Find the ticket
+## 2. Find or create the ticket
 
 1. Take the `PRO-nnn` id from the `Refs:` footer of the branch's commits (`git log origin/main..HEAD`), the branch name, or the PR's Tracking section.
-2. Call `get_issue` (a tool whose name starts with `mcp__Linear__`) with that id and keep its URL.
-3. With no ticket or no Linear tool, stop. Say the evidence is in `.provena-agent/evidence/` and was not uploaded.
+2. With an id, call `get_issue` (a tool whose name starts with `mcp__Linear__`) and keep its URL.
+3. With no id, create one ticket for the change with `save_issue`:
+   - `team`: `Provena`, whose ticket ids start with `PRO-`.
+   - `title`: the PR title, or the change in one imperative line.
+   - `description`: what the change does in two or three sentences and the branch name, with no personal data or secrets.
+   - `assignee`: `me`.
+   - `links`: the pull request, when it exists.
+4. Write the new id into the PR's Tracking section, or into the draft body. Do not rewrite pushed commits to add a `Refs:` footer.
+5. Without a Linear tool, stop. Say the evidence is in `.provena-agent/evidence/` and was not uploaded, and that a cloud session loses it when it ends.
 
 ## 3. Upload one file at a time
 
