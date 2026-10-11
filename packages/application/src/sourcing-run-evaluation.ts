@@ -12,6 +12,7 @@
 import {
   type SourcingChecklistBand,
   type SourcingChecklistEvidence,
+  sourcingJudgeProfileProjectionVersion,
   type SourcingSearchCriterionWeight,
   type SourcingSignalScores,
 } from "@provena/contracts";
@@ -224,6 +225,8 @@ export type SettleSourcingJudgementBatchCommand = Readonly<{
   inputTokenCount: number;
   jobId: string;
   outputTokenCount: number;
+  /** The `toModelPreviewSample` projection version the batch was judged on. */
+  projectionVersion: number;
   retryable: boolean;
   rows: readonly SourcingJudgementSettleRowCommand[];
 }>;
@@ -456,6 +459,7 @@ export async function runSourcingJudgementBatch(
     inputTokenCount: judged.inputTokenCount ?? 0,
     jobId,
     outputTokenCount: judged.outputTokenCount ?? 0,
+    projectionVersion: sourcingJudgeProfileProjectionVersion,
     retryable: judged.outcome === "succeeded" || judged.retryable,
     rows: commandRows,
   });

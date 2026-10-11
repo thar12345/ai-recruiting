@@ -199,10 +199,17 @@ describe("schema compatibility", () => {
     // 20261010000000 retires the candidate review Skip command and the queue and
     // detail reads (PRO-333). A build from before PRO-332 called them, so the
     // head and every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261010000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
+    //
+    // 20261011000000 pins the judge's input projection and the checklist
+    // evaluator in the judgement lineage (PRO-343). Checklist evidence v6 adds
+    // `evaluatorVersion`, and a build from before it throws on a stored v6 row
+    // when it reads a results page, so the head and every floor raise to it.
+    // The 11-argument settle door stays as a wrapper, so the floor does not
+    // rest on the new door.
+    expect(MAX_SCHEMA_REVISION).toBe("20261011000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011000000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261011000000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261011000000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

@@ -417,6 +417,7 @@ describe("CandidateCard", () => {
           ...riverRow,
           band: "match",
           checklistEvidence: {
+            evaluatorVersion: 1,
             closeness: 1,
             judgement: { state: "none" },
             requirements: [
@@ -428,7 +429,7 @@ describe("CandidateCard", () => {
                 status: "pass",
               },
             ],
-            schemaVersion: 5,
+            schemaVersion: 6,
           },
           displayedScore: 83.2,
           evaluationKind: "checklist",
