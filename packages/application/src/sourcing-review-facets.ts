@@ -1,3 +1,4 @@
+import type { CriterionVerdictCorrection } from "@provena/contracts";
 import type { CandidateReviewStandardReasonCode } from "@provena/domain";
 import {
   decodeCandidateReviewProfile,
@@ -37,6 +38,9 @@ export type SourcingReviewFacetsCommand = CandidateReviewActor &
     runId: string;
     resultIds: readonly string[];
     includeProfiles: boolean;
+    /** PRO-347. Ask for each row's judged criteria and the corrections stored
+     * with its decision. */
+    includeCriteria: boolean;
   }>;
 
 export type SourcingReviewFacetsDecision = Readonly<{
@@ -48,6 +52,34 @@ export type SourcingReviewFacetsDecision = Readonly<{
     sourceKind: "standard" | "brain" | "custom" | "approval";
     sourceText: string;
     note: string | null;
+  }> | null;
+}>;
+
+export const sourcingReviewCriterionOutcomes = [
+  "matched",
+  "partial",
+  "missed",
+  "unknown",
+  "not_applicable",
+] as const;
+export type SourcingReviewCriterionOutcome =
+  (typeof sourcingReviewCriterionOutcomes)[number];
+
+/** PRO-347. One judged criterion of a row's stored evaluation, with the
+ * correction a Member stored against it with the row's decision, if any.
+ * `requirementId` is the checklist requirement a requirement-role criterion
+ * answers and null for a ranking preference. */
+export type SourcingReviewFacetsCriterion = Readonly<{
+  criterionEvaluationId: string;
+  strategyCriterionId: string;
+  requirementId: string | null;
+  role: "requirement" | "preference";
+  judgeOutcome: SourcingReviewCriterionOutcome;
+  correction: Readonly<{
+    humanVerdict: CriterionVerdictCorrection["humanVerdict"];
+    note: string | null;
+    actorMemberId: string;
+    occurredAt: Date;
   }> | null;
 }>;
 
@@ -71,6 +103,8 @@ export type SourcingReviewFacetsRow = Readonly<{
   decision: SourcingReviewFacetsDecision | null;
   /** Null when the command did not ask for profiles. */
   profile: SourcingReviewFacetsProfile | null;
+  /** Null when the command did not ask for criteria. */
+  criteria: readonly SourcingReviewFacetsCriterion[] | null;
 }>;
 
 export type SourcingReviewFacetsRejectionReasons = Readonly<{

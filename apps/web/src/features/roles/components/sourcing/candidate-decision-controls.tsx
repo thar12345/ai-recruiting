@@ -17,6 +17,11 @@ import {
   candidateDecisionShownAtValue,
   toCandidateDecisionPresentationFields,
 } from "@/features/roles/candidate-decision-context";
+import {
+  criterionCorrectionsField,
+  serializeCriterionCorrections,
+  type CriterionCorrectionDraft,
+} from "@/features/roles/criterion-verdict-corrections";
 import type {
   SourcingResultsDecisionPresentation,
   SourcingResultsDecisionView,
@@ -34,6 +39,9 @@ export type CandidateDecisionControlsProps = Readonly<{
   /** PRO-344. Where this row sits in the list the Member is looking at,
    * stored beside the decision. */
   presentation: SourcingResultsDecisionPresentation;
+  /** PRO-347. The verdicts the Member disagreed with on this row's chips,
+   * sent with Approve or Reject. */
+  corrections?: readonly CriterionCorrectionDraft[];
   /** PRO-331 passes the thread so the superseded link lands on the chat. */
   threadId?: string | null;
   /** Called once with the stored decision after a confirmed save. The action
@@ -89,6 +97,7 @@ export function CandidateDecisionControls({
   runId,
   reasons,
   presentation,
+  corrections = [],
   threadId = null,
   onDecided,
 }: CandidateDecisionControlsProps): ReactNode {
@@ -148,6 +157,7 @@ export function CandidateDecisionControls({
     strategyVersionId: row.strategyVersionId,
     expectedLockVersion: row.candidacyLockVersion,
     expectedReviewDisposition: row.reviewDisposition,
+    [criterionCorrectionsField]: serializeCriterionCorrections(corrections),
     ...contextFields,
   };
   const recorded = (decision: SourcingResultsDecisionView) => {

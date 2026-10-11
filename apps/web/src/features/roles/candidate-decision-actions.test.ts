@@ -95,12 +95,56 @@ function form(overrides: Readonly<Record<string, string>> = {}) {
   for (const [key, value] of Object.entries({
     ...fields,
     ...contextFields,
+    criterionCorrections: "[]",
     ...overrides,
   }))
     submitted.set(key, value);
   return submitted;
 }
 const idle = { status: "idle" } as const;
+
+const corrections = [
+  {
+    criterionEvaluationId: "00000000-0000-4000-8000-000000000501",
+    humanVerdict: "partly",
+    note: "Only adjacent work.",
+  },
+  {
+    criterionEvaluationId: "00000000-0000-4000-8000-000000000502",
+    humanVerdict: "not",
+    note: null,
+  },
+];
+const manyCorrections = Array.from({ length: 13 }, (_value, index) => ({
+  criterionEvaluationId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+  humanVerdict: "not",
+  note: null,
+}));
+const malformedCorrections: readonly (readonly [string, string])[] = [
+  ["empty", ""],
+  ["not JSON", "[not json"],
+  ["an object", "{}"],
+  ["null", "null"],
+  ["a list of 13", JSON.stringify(manyCorrections)],
+  ["a repeated criterion", JSON.stringify([corrections[0], corrections[0]])],
+  [
+    "a verdict outside the judge's vocabulary",
+    JSON.stringify([{ ...corrections[0], humanVerdict: "maybe" }]),
+  ],
+  [
+    "a criterion that is not a uuid",
+    JSON.stringify([{ ...corrections[0], criterionEvaluationId: "x" }]),
+  ],
+  ["a blank note", JSON.stringify([{ ...corrections[0], note: "   " }])],
+  [
+    "a note over 2000 characters",
+    JSON.stringify([{ ...corrections[0], note: "x".repeat(2001) }]),
+  ],
+  [
+    "a correction with an extra key",
+    JSON.stringify([{ ...corrections[0], agrees: true }]),
+  ],
+];
 
 const approvalFields = {
   reasonCodes: "strong_trajectory,exact_skill_match",
@@ -156,6 +200,7 @@ describe("approveCandidateFromResultsAction", () => {
     expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
       ...fields,
       context: { ...context, firstReasonCode: "strong_trajectory" },
+      criterionCorrections: [],
       reason: approvalReason,
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
@@ -308,6 +353,8 @@ describe("approveCandidateFromResultsAction", () => {
     "duplicateContext",
     "missingReason",
     "duplicateReason",
+    "missingCorrections",
+    "duplicateCorrections",
     "actor",
     "pass",
     "afterResultId",
@@ -319,6 +366,9 @@ describe("approveCandidateFromResultsAction", () => {
     if (kind === "duplicateContext") submitted.append("contextPage", "2");
     if (kind === "missingReason") submitted.delete("reasonCodes");
     if (kind === "duplicateReason") submitted.append("reasonText", "");
+    if (kind === "missingCorrections") submitted.delete("criterionCorrections");
+    if (kind === "duplicateCorrections")
+      submitted.append("criterionCorrections", "[]");
     if (kind === "actor") submitted.set("actorMemberId", actor.id);
     // The review screen's navigation context is not part of this contract.
     if (kind === "pass") submitted.set("pass", "pending");
@@ -328,6 +378,55 @@ describe("approveCandidateFromResultsAction", () => {
     ).resolves.toEqual({ status: "error", code: "invalid" });
     expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
     expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("sends the verdict corrections with the approval and nowhere else", async () => {
+    await approveCandidateFromResultsAction(
+      idle,
+      approvalForm({ criterionCorrections: JSON.stringify(corrections) }),
+    );
+    expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ criterionCorrections: corrections }),
+    );
+    expect(mocks.loadSourcingRunReviewFacets).not.toHaveBeenCalled();
+  });
+
+  it.each(malformedCorrections)(
+    "refuses corrections that are %s before the database",
+    async (_label, value) => {
+      await expect(
+        approveCandidateFromResultsAction(
+          idle,
+          approvalForm({ criterionCorrections: value }),
+        ),
+      ).resolves.toEqual({ status: "error", code: "invalid" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+      expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+    },
+  );
+
+  it("shows the stored decision when a correction names a criterion the evidence does not hold", async () => {
+    mocks.approveReviewedCandidate.mockResolvedValueOnce({
+      outcome: "evidence_conflict",
+    });
+    mocks.loadSourcingRunReviewFacets.mockResolvedValueOnce({
+      outcome: "loaded",
+      rows: [
+        {
+          resultId: fields.resultId,
+          decision: { action: "approve", feedback: null },
+        },
+      ],
+    });
+    await expect(
+      approveCandidateFromResultsAction(
+        idle,
+        approvalForm({ criterionCorrections: JSON.stringify(corrections) }),
+      ),
+    ).resolves.toMatchObject({ status: "error", code: "conflict" });
+    expect(mocks.loadSourcingRunReviewFacets).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ includeCriteria: false }),
+    );
   });
 
   it("accepts framework action fields without forwarding them", async () => {
@@ -653,6 +752,7 @@ describe("rejectCandidateFromResultsAction", () => {
       expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
         ...fields,
         context: { ...context, firstReasonCode: firstReason },
+        criterionCorrections: [],
         actorMemberId: actor.id,
         actorAuthUserId: actor.authUserId,
         correlationId: expect.any(String),
@@ -662,6 +762,47 @@ describe("rejectCandidateFromResultsAction", () => {
         `/roles/${fields.roleId}`,
         "layout",
       );
+    },
+  );
+
+  it("sends the verdict corrections with the rejection", async () => {
+    await rejectCandidateFromResultsAction(
+      idle,
+      rejectionForm({ kind: "custom", text: "Reason" }),
+    );
+    expect(mocks.rejectReviewedCandidate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ criterionCorrections: [] }),
+    );
+    const submitted = rejectionForm({ kind: "custom", text: "Reason" });
+    submitted.set("criterionCorrections", JSON.stringify(corrections));
+    await rejectCandidateFromResultsAction(idle, submitted);
+    expect(mocks.rejectReviewedCandidate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ criterionCorrections: corrections }),
+    );
+  });
+
+  it.each(malformedCorrections)(
+    "refuses corrections that are %s before the database",
+    async (_label, value) => {
+      const submitted = rejectionForm({ kind: "custom", text: "Reason" });
+      submitted.set("criterionCorrections", value);
+      await expect(
+        rejectCandidateFromResultsAction(idle, submitted),
+      ).resolves.toEqual({ status: "error", code: "invalid" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["missing", "duplicate"])(
+    "refuses a %s corrections field",
+    async (kind) => {
+      const submitted = rejectionForm({ kind: "custom", text: "Reason" });
+      if (kind === "missing") submitted.delete("criterionCorrections");
+      else submitted.append("criterionCorrections", "[]");
+      await expect(
+        rejectCandidateFromResultsAction(idle, submitted),
+      ).resolves.toEqual({ status: "error", code: "invalid" });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
     },
   );
 

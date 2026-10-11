@@ -12,6 +12,13 @@ export {
   type CandidateDecisionContext,
 } from "./candidate-decision-context.ts";
 export {
+  criterionVerdictCorrectionNoteMaxLength,
+  criterionVerdictCorrectionSchema,
+  criterionVerdictCorrectionsMaximum,
+  criterionVerdictCorrectionsSchema,
+  type CriterionVerdictCorrection,
+} from "./criterion-verdict-correction.ts";
+export {
   campaignMemberEnrichmentRequestedEventName,
   campaignMemberEnrichmentRequestedSchema,
   type CampaignMemberEnrichmentRequested,

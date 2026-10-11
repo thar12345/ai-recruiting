@@ -1850,7 +1850,9 @@ export {
 export {
   decodeCandidateReviewProfile,
   loadUnfinishedCandidateReviewRuns,
+  criterionVerdictCorrectionVerdicts,
   type CandidateReviewActor,
+  type CandidateReviewCriterionCorrection,
   type CandidateReviewPort,
   type CandidateReviewPosition,
   type CandidateReviewProfile,
@@ -1871,11 +1873,14 @@ export {
 } from "./candidate-review.ts";
 export {
   loadSourcingRunReviewFacets,
+  sourcingReviewCriterionOutcomes,
   sourcingReviewDispositions,
   sourcingReviewFacetsMaximumResultIds,
   sourcingReviewUnavailableReasons,
+  type SourcingReviewCriterionOutcome,
   type SourcingReviewDisposition,
   type SourcingReviewFacetsCommand,
+  type SourcingReviewFacetsCriterion,
   type SourcingReviewFacetsDecision,
   type SourcingReviewFacetsOutcome,
   type SourcingReviewFacetsPort,

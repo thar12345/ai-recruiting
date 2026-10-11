@@ -169,6 +169,38 @@ export async function readCandidateDecisionContexts(
   );
 }
 
+/** The verdict corrections each decision on the Role stored, oldest first:
+ * the judge's outcome, the Member's verdict and note, and whether the row
+ * belongs to the decision's own review action and Member. */
+export async function readCriterionVerdictCorrections(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-criterion-verdict-corrections",
+    async (client) => {
+      const result = await client.query<{
+        judgeOutcome: string;
+        humanVerdict: string;
+        note: string | null;
+        action: string;
+        requirementKey: string;
+        sameDecision: boolean;
+      }>(
+        `select corr.judge_outcome "judgeOutcome", corr.human_verdict "humanVerdict", corr.note,
+                ra.action::text action, sc.criterion_key "requirementKey",
+                (corr.actor_member_id = ra.actor_member_id
+                  and corr.occurred_at = ra.occurred_at) "sameDecision"
+         from app.criterion_verdict_corrections corr
+         join app.review_actions ra on ra.id = corr.review_action_id
+         join app.sourcing_run_results rr on rr.id = ra.sourcing_run_result_id
+         join app.strategy_criteria sc on sc.id = corr.strategy_criterion_id
+         where rr.role_id = $1::uuid
+         order by corr.recorded_at, corr.id`,
+        [roleId],
+      );
+      return result.rows;
+    },
+  );
+}
+
 /**
  * Read back the review-to-publication seam without treating Sourcing's own
  * jobs or outbox rows as publication effects. The payload projection exposes

@@ -172,6 +172,25 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   web builds from before the context or the reason. The approve wrappers record no
   reason and leave `feedback_event_id` null. They are removed once the web floor
   moves past `20261011040000`.
+- A Member can disagree with the judge about a checklist requirement's verdict
+  chip before deciding. Each disagreement is `{criterionEvaluationId,
+humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
+  `not_enough_evidence`); the web action takes the list as one JSON form field,
+  `criterionCorrections`, validated by
+  `packages/contracts/src/criterion-verdict-correction.ts`. The approve door's
+  17-argument and the reject door's 20-argument signature take it as
+  `p_criterion_corrections` and write one `app.criterion_verdict_corrections` row
+  per entry, in the decision's transaction, so a refused decision stores none.
+  Every entry must name a criterion of the evaluation stored for the fenced
+  result and strategy version, or the door answers `evidence_conflict`, and must
+  differ from the judge's verdict, or `invalid_request`: only a disagreement is
+  stored, with the judge's outcome copied beside it. Rows are immutable and
+  reference the criterion row, the review action and its Member by composite
+  keys. The idempotency request includes the corrections as sent, with none and
+  an empty list the same request. `private.load_sourcing_run_review_facets` with
+  `p_include_criteria` returns each row's judged criteria and the correction
+  stored with its decision, which the chips show as words. The 16-, 13- and
+  12-argument approve and the 19- and 18-argument reject store none.
 - Refusals: `actor_forbidden`, `run_not_finished`, `run_superseded`,
   `evidence_conflict`, `state_conflict`, `suppressed`, `idempotency_conflict`,
   `already_decided`, `role_inactive`, `role_brain_not_approved`, `ineligible`,

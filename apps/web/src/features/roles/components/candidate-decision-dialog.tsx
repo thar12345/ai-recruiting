@@ -90,6 +90,9 @@ type Common = Readonly<{
   strategyVersionId: string;
   expectedLockVersion: string;
   expectedReviewDisposition: "pending" | "skipped";
+  /** PRO-347. The Member's verdict corrections as the JSON array the Server
+   * Actions accept, `"[]"` when there are none. */
+  criterionCorrections: string;
 }> &
   CandidateDecisionPresentationFields;
 

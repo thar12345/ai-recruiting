@@ -18,12 +18,17 @@ const ids = {
   candidacyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   brainVersionId: "88888888-8888-4888-8888-888888888888",
   brainItemId: "99999999-9999-4999-8999-999999999999",
+  criterionOne: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
+  criterionTwo: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+  strategyCriterionOne: "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
+  strategyCriterionTwo: "cccccccc-cccc-4ccc-8ccc-ccccccccccc2",
 };
 const safeError = "The review facets are unavailable.";
 const command = Object.freeze({
   actorAuthUserId: ids.actorAuthUserId,
   actorMemberId: ids.actorMemberId,
   includeProfiles: false,
+  includeCriteria: false,
   resultIds: Object.freeze([ids.resultOne, ids.resultTwo, ids.resultThree]),
   roleId: ids.roleId,
   runId: ids.runId,
@@ -176,6 +181,175 @@ describe("createSourcingReviewFacetsRepository", () => {
     expect(call[4]).toBe(command.runId);
     expect(call[5]).toEqual(command.resultIds);
     expect(call[6]).toBe(false);
+    expect(call[7]).toBe(false);
+  });
+
+  describe("criteria", () => {
+    const asked = {
+      ...command,
+      includeCriteria: true,
+      resultIds: [ids.resultOne],
+    };
+    const requirementCriterion = {
+      correction: {
+        actorMemberId: ids.actorMemberId,
+        humanVerdict: "partly",
+        note: "Only adjacent work.",
+        occurredAt: "2026-10-11T12:00:00.5+00:00",
+      },
+      criterionEvaluationId: ids.criterionOne,
+      judgeOutcome: "matched",
+      requirementId: "payments-infra",
+      role: "requirement",
+      strategyCriterionId: ids.strategyCriterionOne,
+    };
+    const preferenceCriterion = {
+      correction: null,
+      criterionEvaluationId: ids.criterionTwo,
+      judgeOutcome: "unknown",
+      requirementId: null,
+      role: "preference",
+      strategyCriterionId: ids.strategyCriterionTwo,
+    };
+    const withCriteria = (criteria: unknown) =>
+      envelope([rowJson({ criteria })]);
+
+    it("asks for criteria and decodes each with its stored correction", async () => {
+      const { port, execute } = repository(
+        withCriteria([requirementCriterion, preferenceCriterion]),
+      );
+      const result = await port.loadSourcingRunReviewFacets(asked);
+      if (result.outcome !== "loaded") throw new Error("unreachable");
+      expect(result.rows[0]?.criteria).toEqual([
+        {
+          ...requirementCriterion,
+          correction: {
+            actorMemberId: ids.actorMemberId,
+            humanVerdict: "partly",
+            note: "Only adjacent work.",
+            occurredAt: new Date("2026-10-11T12:00:00.500Z"),
+          },
+        },
+        preferenceCriterion,
+      ]);
+      expect(execute.mock.calls[0]?.[7]).toBe(true);
+    });
+
+    it("reads an empty list for a row with no judged criteria", async () => {
+      const result = await repository(
+        withCriteria([]),
+      ).port.loadSourcingRunReviewFacets(asked);
+      if (result.outcome !== "loaded") throw new Error("unreachable");
+      expect(result.rows[0]?.criteria).toEqual([]);
+    });
+
+    it("reads criteria alongside a profile", async () => {
+      const result = await repository(
+        envelope([
+          rowJson({
+            criteria: [],
+            profile: { currentEmployment: [], fullName: "Ada Lovelace" },
+            profileSchemaVersion: 2,
+          }),
+        ]),
+      ).port.loadSourcingRunReviewFacets({ ...asked, includeProfiles: true });
+      if (result.outcome !== "loaded") throw new Error("unreachable");
+      expect(result.rows[0]).toMatchObject({
+        criteria: [],
+        profile: { status: "loaded" },
+      });
+    });
+
+    it("throws only the safe error for criteria that were not requested", async () => {
+      const { port } = repository(withCriteria([preferenceCriterion]));
+      await expect(port.loadSourcingRunReviewFacets(command)).rejects.toThrow(
+        safeError,
+      );
+    });
+
+    it.each([
+      ["no criteria key", undefined],
+      ["criteria that are not a list", {}],
+      [
+        "more criteria than a strategy carries",
+        Array.from({ length: 13 }, (_value, index) => ({
+          ...preferenceCriterion,
+          criterionEvaluationId: `bbbbbbbb-bbbb-4bbb-8bbb-${String(index).padStart(12, "0")}`,
+        })),
+      ],
+      ["a criterion repeated", [requirementCriterion, requirementCriterion]],
+      [
+        "an extra key on a criterion",
+        [{ ...requirementCriterion, criterionKey: "requirement|x" }],
+      ],
+      ["an unknown role", [{ ...requirementCriterion, role: "ranking" }]],
+      [
+        "a requirement without its requirement id",
+        [{ ...requirementCriterion, requirementId: null }],
+      ],
+      [
+        "a preference with a requirement id",
+        [{ ...preferenceCriterion, requirementId: "payments-infra" }],
+      ],
+      [
+        "an unknown judge outcome",
+        [{ ...requirementCriterion, judgeOutcome: "maybe" }],
+      ],
+      [
+        "a criterion id that is not a uuid",
+        [{ ...requirementCriterion, criterionEvaluationId: "x" }],
+      ],
+      [
+        "a correction with an unknown verdict",
+        [
+          {
+            ...requirementCriterion,
+            correction: {
+              ...requirementCriterion.correction,
+              humanVerdict: "matched",
+            },
+          },
+        ],
+      ],
+      [
+        "a correction with an extra key",
+        [
+          {
+            ...requirementCriterion,
+            correction: { ...requirementCriterion.correction, extra: 1 },
+          },
+        ],
+      ],
+      [
+        "a correction with a bad timestamp",
+        [
+          {
+            ...requirementCriterion,
+            correction: {
+              ...requirementCriterion.correction,
+              occurredAt: "yesterday",
+            },
+          },
+        ],
+      ],
+    ])("throws only the safe error for %s", async (_label, criteria) => {
+      const row = criteria === undefined ? rowJson() : rowJson({ criteria });
+      const { port } = repository(envelope([row]));
+      await expect(port.loadSourcingRunReviewFacets(asked)).rejects.toThrow(
+        safeError,
+      );
+    });
+
+    it("refuses a non-boolean request flag before executing", async () => {
+      const { port, execute } = repository([]);
+      await expect(
+        port.loadSourcingRunReviewFacets({
+          ...asked,
+          includeCriteria: undefined,
+        } as unknown as typeof asked),
+      ).resolves.toEqual({ outcome: "invalid_request" });
+      expect(execute).not.toHaveBeenCalled();
+    });
   });
 
   it("reads the saved reason of an approval", async () => {

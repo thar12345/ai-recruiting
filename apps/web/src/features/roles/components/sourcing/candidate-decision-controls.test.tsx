@@ -10,6 +10,7 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
   rejectCandidateFromResultsAction: mocks.reject,
 }));
 
+import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import type {
   SourcingResultsDecisionPresentation,
   SourcingResultsDecisionView,
@@ -52,6 +53,7 @@ const reviewable: SourcingResultsReviewRowView = Object.freeze({
   unavailableReason: null,
   decision: null,
   profile: null,
+  criteria: [],
 });
 const approvedDecision: SourcingResultsDecisionView = Object.freeze({
   action: "approve",
@@ -99,9 +101,11 @@ const contextFieldNames = [
 function render(
   row: SourcingResultsReviewRowView = reviewable,
   onDecided: (decision: SourcingResultsDecisionView) => void = vi.fn(),
+  corrections: readonly CriterionCorrectionDraft[] = [],
 ) {
   return renderWithIntl(
     <CandidateDecisionControls
+      corrections={corrections}
       onDecided={onDecided}
       presentation={presentation}
       reasons={reasons}
@@ -150,6 +154,27 @@ describe("CandidateDecisionControls", () => {
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
   });
 
+  it("posts the row's verdict corrections as one JSON field", async () => {
+    mocks.approve.mockResolvedValue({ status: "error", code: "unavailable" });
+    const drafts = [
+      {
+        criterionEvaluationId: "99999999-9999-4999-8999-999999999991",
+        humanVerdict: "partly" as const,
+        note: "Only adjacent work.",
+      },
+      {
+        criterionEvaluationId: "99999999-9999-4999-8999-999999999992",
+        humanVerdict: "not" as const,
+        note: null,
+      },
+    ];
+    render(reviewable, vi.fn(), drafts);
+    await clickApprove();
+    expect(JSON.parse(String(submission(0).criterionCorrections))).toEqual(
+      drafts,
+    );
+  });
+
   it("offers the same controls on a skipped row, which reads as undecided", () => {
     render({ ...reviewable, reviewDisposition: "skipped" });
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
@@ -178,6 +203,7 @@ describe("CandidateDecisionControls", () => {
         "roleId",
         "runId",
         "strategyVersionId",
+        "criterionCorrections",
         "reasonCodes",
         "reasonCatalogVersion",
         "reasonText",
@@ -193,6 +219,7 @@ describe("CandidateDecisionControls", () => {
       roleId,
       runId,
       strategyVersionId: reviewable.strategyVersionId,
+      criterionCorrections: "[]",
     });
     expect(posted.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/u);
     expect(posted).toMatchObject({

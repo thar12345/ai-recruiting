@@ -31,6 +31,13 @@ const common = Object.freeze({
   strategyVersionId: "66666666-6666-4666-8666-666666666666",
   expectedLockVersion: "0",
   expectedReviewDisposition: "pending" as const,
+  criterionCorrections: JSON.stringify([
+    {
+      criterionEvaluationId: "99999999-9999-4999-8999-999999999999",
+      humanVerdict: "partly",
+      note: "Only adjacent work.",
+    },
+  ]),
   contextBand: "match",
   contextReview: "all",
   contextTier: "all",
@@ -308,6 +315,44 @@ describe("CandidateDecisionDialog approve variant", () => {
     await press(dialog, "Approve");
     expect(posted(1).idempotencyKey).not.toBe(posted(0).idempotencyKey);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("verdict corrections", () => {
+  it("travel with an approval exactly as the row sent them", async () => {
+    mocks.approve.mockResolvedValue({ status: "success", decision: approved });
+    renderApprove();
+    const dialog = await openApprove();
+    await press(dialog, "Strong trajectory");
+    await press(dialog, "Approve");
+    expect(posted().criterionCorrections).toBe(common.criterionCorrections);
+  });
+
+  it("travel with a rejection exactly as the row sent them", async () => {
+    mocks.reject.mockResolvedValue({
+      status: "success",
+      decision: { ...approved, action: "reject", reasonText: "Too senior" },
+    });
+    renderWithIntl(
+      <CandidateDecisionDialog
+        common={common}
+        disabled={false}
+        onPending={vi.fn()}
+        onRecorded={vi.fn()}
+        readShownAt={() => ""}
+        reasons={reasons}
+        variant="reject"
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    });
+    const dialog = await screen.findByRole("dialog");
+    await press(dialog, "Too senior");
+    const rejection = Object.fromEntries(
+      (mocks.reject.mock.calls[0]?.[1] as FormData).entries(),
+    );
+    expect(rejection.criterionCorrections).toBe(common.criterionCorrections);
   });
 });
 

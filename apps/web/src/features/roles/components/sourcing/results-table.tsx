@@ -26,6 +26,7 @@ import {
 } from "@/features/roles/sourcing-results-view-model";
 
 import { CandidateDecisionControls } from "./candidate-decision-controls";
+import { useCriterionCorrections } from "./use-criterion-corrections";
 import { currentRoleText } from "./sourcing-current-role-text";
 import {
   AlsoInStatus,
@@ -93,6 +94,7 @@ export function ResultsTable({
   // is still real saved evaluation evidence and remains visible.
   const hasJudgement = view.run.judgementCriteriaCount > 0;
   const isChecklist = view.run.kind === "checklist";
+  const criterionCorrections = useCriterionCorrections();
 
   return view.rows.length === 0 ? (
     <ResultsEmptyCard
@@ -197,7 +199,11 @@ export function ResultsTable({
             row.review !== null &&
             (row.review.decision !== null || row.review.reviewable) ? (
               <CandidateDecisionControls
-                onDecided={onDecided}
+                corrections={criterionCorrections.draftsOf(row)}
+                onDecided={(decision) => {
+                  criterionCorrections.markDecided(row.resultId);
+                  onDecided?.(decision);
+                }}
                 presentation={toSourcingResultsDecisionPresentation(
                   query,
                   view.pagination,
@@ -261,6 +267,7 @@ export function ResultsTable({
                     {t("results.columns.why")}
                   </span>
                   <WhyChips
+                    corrections={criterionCorrections.forRow(row)}
                     requirementLabels={requirementLabels}
                     row={row}
                     t={t}

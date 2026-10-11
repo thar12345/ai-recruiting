@@ -24,6 +24,10 @@ import {
   candidateDecisionContextFieldsSchema,
   toCandidateDecisionContext,
 } from "@/features/roles/candidate-decision-context";
+import {
+  criterionCorrectionsField,
+  parseCriterionCorrections,
+} from "@/features/roles/criterion-verdict-corrections";
 import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-results-view-model";
 
 /**
@@ -40,6 +44,10 @@ import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-resu
  *
  * PRO-346: an approval states its reason as a rejection does. The dialog posts
  * the tags in pick order, comma-joined, with the catalogue version and the note.
+ *
+ * PRO-347: both also carry the Member's per-criterion verdict corrections as
+ * one JSON field, `"[]"` when there are none. The database checks each against
+ * the evaluation the decision is fenced to.
  */
 
 const keys = new Set([
@@ -52,6 +60,7 @@ const keys = new Set([
   "expectedLockVersion",
   "expectedReviewDisposition",
   "idempotencyKey",
+  criterionCorrectionsField,
   ...candidateDecisionContextFieldNames,
 ]);
 const schema = z
@@ -66,6 +75,7 @@ const schema = z
     expectedLockVersion: z.string().regex(/^(0|[1-9]\d*)$/u),
     expectedReviewDisposition: z.enum(["pending", "skipped"]),
     idempotencyKey: z.uuid(),
+    [criterionCorrectionsField]: z.string(),
   })
   .strict();
 const approvalKeys = new Set([
@@ -110,6 +120,7 @@ async function existingDecision(
       runId: target.runId,
       resultIds: [target.resultId],
       includeProfiles: false,
+      includeCriteria: false,
     });
     if (facets.outcome !== "loaded") return undefined;
     const decision =
@@ -159,6 +170,11 @@ export async function approveCandidateFromResultsAction(
     Object.fromEntries(submitted.map((key) => [key, formData.get(key)])),
   );
   if (!parsed.success) return { status: "error", code: "invalid" };
+  const criterionCorrections = parseCriterionCorrections(
+    parsed.data.criterionCorrections,
+  );
+  if (criterionCorrections === null)
+    return { status: "error", code: "invalid" };
   const reason = validateCandidateReviewApprovalReason({
     codes:
       parsed.data.reasonCodes === "" ? [] : parsed.data.reasonCodes.split(","),
@@ -196,6 +212,7 @@ export async function approveCandidateFromResultsAction(
       expectedReviewDisposition: parsed.data.expectedReviewDisposition,
       idempotencyKey: parsed.data.idempotencyKey,
       context,
+      criterionCorrections,
       reason: reason.value,
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
@@ -276,6 +293,11 @@ export async function rejectCandidateFromResultsAction(
   );
   const common = rejectionCommonSchema.safeParse(raw);
   if (!common.success) return { status: "error", code: "invalid" };
+  const criterionCorrections = parseCriterionCorrections(
+    common.data.criterionCorrections,
+  );
+  if (criterionCorrections === null)
+    return { status: "error", code: "invalid" };
   let reasonInput;
   if (common.data.reasonKind === "standard") {
     if (typeof raw.reasonCode !== "string")
@@ -331,6 +353,7 @@ export async function rejectCandidateFromResultsAction(
       expectedReviewDisposition: common.data.expectedReviewDisposition,
       idempotencyKey: common.data.idempotencyKey,
       context,
+      criterionCorrections,
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
       correlationId: randomUUID(),

@@ -345,6 +345,7 @@ describe("toSourcingResultsView", () => {
       occurredAt: new Date("2026-10-08T23:29:44.628Z"),
     },
     profile: null,
+    criteria: null,
     profileSnapshotId: "66666666-6666-4666-8666-666666666666",
     resultId,
     reviewable: false,
@@ -396,6 +397,58 @@ describe("toSourcingResultsView", () => {
     ).toMatchObject({ note: null, reasonText: null });
     expect(
       toSourcingResultsReviewRowView({ ...facet, decision: null }).decision,
+    ).toBeNull();
+  });
+
+  it("reads each judged criterion with the judge's verdict and the stored correction (PRO-347)", () => {
+    const requirement = {
+      correction: {
+        actorMemberId: "55555555-5555-4555-8555-555555555555",
+        humanVerdict: "partly" as const,
+        note: "Only adjacent work.",
+        occurredAt: new Date("2026-10-11T12:00:00.000Z"),
+      },
+      criterionEvaluationId: "99999999-9999-4999-8999-999999999991",
+      judgeOutcome: "matched" as const,
+      requirementId: "payments-infra",
+      role: "requirement" as const,
+      strategyCriterionId: "99999999-9999-4999-8999-999999999992",
+    };
+    const preference = {
+      correction: null,
+      criterionEvaluationId: "99999999-9999-4999-8999-999999999993",
+      judgeOutcome: "unknown" as const,
+      requirementId: null,
+      role: "preference" as const,
+      strategyCriterionId: "99999999-9999-4999-8999-999999999994",
+    };
+    expect(
+      toSourcingResultsReviewRowView({
+        ...facet,
+        criteria: [requirement, preference],
+      }).criteria,
+    ).toEqual([
+      {
+        correction: { humanVerdict: "partly", note: "Only adjacent work." },
+        criterionEvaluationId: requirement.criterionEvaluationId,
+        judgeVerdict: "met",
+        requirementId: "payments-infra",
+        role: "requirement",
+      },
+      {
+        correction: null,
+        criterionEvaluationId: preference.criterionEvaluationId,
+        judgeVerdict: "not_enough_evidence",
+        requirementId: null,
+        role: "preference",
+      },
+    ]);
+    expect(toSourcingResultsReviewRowView(facet).criteria).toEqual([]);
+    expect(
+      toSourcingResultsReviewRowView({
+        ...facet,
+        criteria: [{ ...requirement, judgeOutcome: "not_applicable" }],
+      }).criteria[0]?.judgeVerdict,
     ).toBeNull();
   });
 
