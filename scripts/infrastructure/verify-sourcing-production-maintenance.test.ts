@@ -122,7 +122,9 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   }
 });
 
-test("candidate review maintenance admits its current pin and refuses substituted boundaries before platform reads", async () => {
+test("retired candidate review maintenance refuses once the checked head moves past its pinned October 10 target", async () => {
+  // The admission is pinned to the one reviewed production transition. A later
+  // migration retires it rather than letting it admit an unreviewed target.
   const closed = {
     ...environment,
     SENDING_RELEASE_ENABLED: undefined,
@@ -132,10 +134,13 @@ test("candidate review maintenance admits its current pin and refuses substitute
     SLACK_CLIENT_APPROVAL_ENABLED: undefined,
   };
   let reads = 0;
-  await verifyCandidateReviewProductionMaintenance(closed, async () => {
-    reads++;
-  });
-  assert.equal(reads, 1);
+  await assert.rejects(
+    verifyCandidateReviewProductionMaintenance(closed, async () => {
+      reads++;
+    }),
+    /candidate_review_production_maintenance_preflight_failed/u,
+  );
+  assert.equal(reads, 0);
   for (const patch of [
     { APP_ENV: "staging" },
     { GITHUB_REF: "refs/heads/main" },
