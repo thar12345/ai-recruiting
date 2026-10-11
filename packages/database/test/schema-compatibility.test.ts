@@ -217,8 +217,17 @@ describe("schema compatibility", () => {
     // cannot read the facets of a run holding an approval written after this
     // revision, because its strict reader knows only the three rejection
     // source kinds; that page reads as unavailable until the build is replaced.
-    expect(MAX_SCHEMA_REVISION).toBe("20261011040000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011040000");
+    //
+    // 20261011050000 stores a Member's per-criterion verdict corrections with a
+    // decision (PRO-347): a new table, a 17-argument approve and a 20-argument
+    // reject with a trailing `p_criterion_corrections`, and a 7-argument review
+    // facets overload. The 16-, 13-, 12-, 19- and 18-argument signatures and the
+    // 6-argument facets stay as wrappers, and the 6-argument rows are byte for
+    // byte the ones they were, so no deployed build misreads anything and the
+    // ledger floor and the worker minimum stay. The current web build calls the
+    // new signatures, so only its minimum and the head move.
+    expect(MAX_SCHEMA_REVISION).toBe("20261011050000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011050000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });

@@ -51,8 +51,8 @@ select function_privs_are('private','reject_reviewed_candidate',array['uuid','uu
 select function_privs_are('private','reject_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','text','text','integer','uuid','uuid','text'],'provena_worker',array[]::text[],'the worker cannot execute the 18-argument Reject wrapper');
 select hasnt_function('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'],'the 12-argument unchecked approval is gone');
 select hasnt_function('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb'],'the 13-argument unchecked approval is gone (PRO-346 widens it)');
-select has_function('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean'],'the 17-argument unchecked approval exists');
-select function_privs_are('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean'],'provena_web',array[]::text[],'the web runtime cannot call the unchecked approval');
+select has_function('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean','jsonb'],'the 18-argument unchecked approval exists (PRO-346 and PRO-347 widen it)');
+select function_privs_are('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean','jsonb'],'provena_web',array[]::text[],'the web runtime cannot call the unchecked approval');
 grant provena_web to postgres with inherit false, set true;
 insert into auth.users(id) values ('00000000-0000-4000-8000-000000018801');
 set local role provena_migrator;

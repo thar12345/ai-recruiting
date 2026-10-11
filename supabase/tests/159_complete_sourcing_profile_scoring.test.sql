@@ -21,7 +21,7 @@ select is(pg_catalog.has_function_privilege('provena_worker',
     'private.request_sourcing_run_rescore(uuid,uuid,uuid,uuid,uuid,uuid,uuid)',
     'EXECUTE'),false,'worker cannot impersonate a Member repair');
 select is(pg_catalog.has_function_privilege('provena_web',
-    'private.approve_reviewed_candidate_unchecked(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,boolean)',
+    'private.approve_reviewed_candidate_unchecked(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,boolean,jsonb)',
     'EXECUTE'),false,'web cannot call the historical approval fixture door');
 select ok(pg_catalog.to_regprocedure(
     'private.complete_sourcing_judgement_batch(uuid,uuid,jsonb,integer,integer,bigint)') is null
@@ -298,7 +298,7 @@ select outcome from private.approve_reviewed_candidate_unchecked(
   :'first_result_id'::uuid,:'first_candidacy_id'::uuid,
   :'first_profile_snapshot_id'::uuid,:'first_strategy_version_id'::uuid,
   :'historical_lock_version'::bigint,'pending',
-  pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid(),null,null,null,null,true) \gset historical_approval_
+  pg_catalog.gen_random_uuid(),pg_catalog.gen_random_uuid(),null,null,null,null,true,null) \gset historical_approval_
 select is(:'historical_approval_outcome'::text,'approved',
   'owner-only legacy fixture creates an identified historical approval');
 select is(private.sourcing_approval_origin_complete(:'first_candidacy_id'::uuid),

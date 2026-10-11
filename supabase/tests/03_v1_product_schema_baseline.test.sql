@@ -39,6 +39,7 @@ values
   ('contact_safety_subjects'),
   ('conversations'),
   ('criterion_evaluations'),
+  ('criterion_verdict_corrections'),
   ('crust_token_rate_gate'),
   ('enrichment_attempts'),
   ('enrichment_call_gate'),
@@ -1653,6 +1654,7 @@ values
   ('company_brain_sources'),
   ('company_brain_versions'),
   ('criterion_evaluations'),
+  ('criterion_verdict_corrections'),
   ('export_rows'),
   ('exports'),
   ('feedback_events'),
@@ -1809,7 +1811,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 48 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 49 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;
