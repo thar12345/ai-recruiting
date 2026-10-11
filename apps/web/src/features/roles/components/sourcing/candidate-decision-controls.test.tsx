@@ -11,6 +11,7 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
 }));
 
 import type {
+  SourcingResultsDecisionPresentation,
   SourcingResultsDecisionView,
   SourcingResultsReviewRowView,
 } from "@/features/roles/sourcing-results-view-model";
@@ -69,6 +70,30 @@ const rejectedDecision: SourcingResultsDecisionView = Object.freeze({
   reasonText: "Too senior",
 });
 
+const presentation: SourcingResultsDecisionPresentation = Object.freeze({
+  band: "match",
+  review: "all",
+  tier: "all",
+  score: "all",
+  company: null,
+  view: "table",
+  page: 2,
+  pageSize: 25,
+  ordinalOnPage: 3,
+});
+const contextFieldNames = [
+  "contextBand",
+  "contextCompany",
+  "contextOrdinalOnPage",
+  "contextPage",
+  "contextPageSize",
+  "contextReview",
+  "contextScore",
+  "contextShownAt",
+  "contextTier",
+  "contextView",
+];
+
 function render(
   row: SourcingResultsReviewRowView = reviewable,
   onDecided: (decision: SourcingResultsDecisionView) => void = vi.fn(),
@@ -76,6 +101,7 @@ function render(
   return renderWithIntl(
     <CandidateDecisionControls
       onDecided={onDecided}
+      presentation={presentation}
       reasons={reasons}
       roleId={roleId}
       row={row}
@@ -115,7 +141,7 @@ describe("CandidateDecisionControls", () => {
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
   });
 
-  it("posts exactly the nine fence fields, then shows the stored decision in place of the buttons", async () => {
+  it("posts the nine fence fields and the ten context fields, then shows the stored decision in place of the buttons", async () => {
     let settle: (value: unknown) => void = () => undefined;
     mocks.approve.mockImplementation(
       () => new Promise((resolve) => (settle = resolve)),
@@ -137,6 +163,7 @@ describe("CandidateDecisionControls", () => {
         "roleId",
         "runId",
         "strategyVersionId",
+        ...contextFieldNames,
       ].sort(),
     );
     expect(posted).toMatchObject({
@@ -150,6 +177,18 @@ describe("CandidateDecisionControls", () => {
       strategyVersionId: reviewable.strategyVersionId,
     });
     expect(posted.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(posted).toMatchObject({
+      contextBand: "match",
+      contextCompany: "",
+      contextOrdinalOnPage: "3",
+      contextPage: "2",
+      contextPageSize: "25",
+      contextReview: "all",
+      contextScore: "all",
+      contextTier: "all",
+      contextView: "table",
+    });
+    expect(posted.contextShownAt).toMatch(/^[1-9][0-9]{12}$/u);
 
     const pendingButton = screen.getByRole("button", { name: "Approving…" });
     expect(pendingButton).toBeDisabled();
@@ -321,6 +360,16 @@ describe("CandidateDecisionControls", () => {
       );
     });
     expect(mocks.reject).toHaveBeenCalledOnce();
+    const rejection = Object.fromEntries(
+      (mocks.reject.mock.calls[0]?.[1] as FormData).entries(),
+    );
+    expect(rejection).toMatchObject({
+      contextBand: "match",
+      contextOrdinalOnPage: "3",
+      contextPage: "2",
+      contextView: "table",
+    });
+    expect(rejection.contextShownAt).toMatch(/^[1-9][0-9]{12}$/u);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Rejected")).toBeVisible();
     expect(screen.getByText("Too senior")).toBeVisible();

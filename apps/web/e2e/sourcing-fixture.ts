@@ -116,6 +116,27 @@ export async function readCandidateApprovalFootprint(roleId: string) {
   );
 }
 
+/** The presentation context each decision on the Role stored, oldest first.
+ * Null for a decision recorded without one. */
+export async function readCandidateDecisionContexts(
+  roleId: string,
+): Promise<readonly unknown[]> {
+  return withOwnerClient(
+    "provena-e2e-candidate-decision-contexts",
+    async (client) => {
+      const result = await client.query<{ context: unknown }>(
+        `select ra.decision_context_json as context
+         from app.review_actions ra
+         join app.sourcing_run_results rr on rr.id = ra.sourcing_run_result_id
+         where rr.role_id = $1::uuid
+         order by ra.recorded_at, ra.id`,
+        [roleId],
+      );
+      return result.rows.map((row) => row.context);
+    },
+  );
+}
+
 /**
  * Read back the review-to-publication seam without treating Sourcing's own
  * jobs or outbox rows as publication effects. The payload projection exposes

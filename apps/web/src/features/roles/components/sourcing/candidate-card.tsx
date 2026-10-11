@@ -22,6 +22,7 @@ import {
 } from "@/features/roles/candidate-card-view-model";
 import { formatCandidateReviewDate } from "@/features/roles/candidate-profile-view-model";
 import type {
+  SourcingResultsDecisionPresentation,
   SourcingResultsDecisionView,
   SourcingResultsReviewRunView,
   SourcingResultsRowView,
@@ -48,6 +49,8 @@ export type CandidateCardProps = Readonly<{
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
   review: SourcingResultsReviewRunView | null;
+  /** PRO-344. Where this card sits in the page, stored with a decision. */
+  presentation: SourcingResultsDecisionPresentation;
   requirementLabels: Readonly<Record<string, string>>;
   roleId: string;
   threadId: string | null;
@@ -330,6 +333,7 @@ function Education({
 export function CandidateCard({
   asOfUtc,
   onDecided,
+  presentation,
   requirementLabels,
   review,
   roleId,
@@ -355,6 +359,7 @@ export function CandidateCard({
     (row.review.decision !== null || row.review.reviewable) ? (
       <CandidateDecisionControls
         onDecided={onDecided}
+        presentation={presentation}
         reasons={review.rejectionReasons}
         roleId={roleId}
         row={row.review}

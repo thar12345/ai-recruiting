@@ -1,6 +1,15 @@
 // Server-side schemas and data contracts are exported from this boundary.
 export {};
 export {
+  candidateDecisionContextSchema,
+  candidateDecisionContextV1Schema,
+  candidateDecisionDwellMaximumMs,
+  candidateDecisionPageMaximum,
+  candidateDecisionViewModeSchema,
+  candidateDecisionViewModes,
+  type CandidateDecisionContext,
+} from "./candidate-decision-context.ts";
+export {
   campaignMemberEnrichmentRequestedEventName,
   campaignMemberEnrichmentRequestedSchema,
   type CampaignMemberEnrichmentRequested,

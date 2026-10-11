@@ -17,11 +17,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-import type {
-  SourcingResultsDecisionView,
-  SourcingResultsPageQuery,
-  SourcingResultsReviewRunView,
-  SourcingResultsView,
+import {
+  toSourcingResultsDecisionPresentation,
+  type SourcingResultsDecisionView,
+  type SourcingResultsPageQuery,
+  type SourcingResultsReviewRunView,
+  type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
 import { CandidateDecisionControls } from "./candidate-decision-controls";
@@ -188,7 +189,7 @@ export function ResultsTable({
         </TableRow>
       </TableHeader>
       <TableBody className="block @2xl/results:table-row-group" role="rowgroup">
-        {view.rows.map((row) => {
+        {view.rows.map((row, index) => {
           // A row with a stored decision always shows it; otherwise the
           // controls appear only where the commands would accept them.
           const decisionContent =
@@ -197,6 +198,11 @@ export function ResultsTable({
             (row.review.decision !== null || row.review.reviewable) ? (
               <CandidateDecisionControls
                 onDecided={onDecided}
+                presentation={toSourcingResultsDecisionPresentation(
+                  query,
+                  view.pagination,
+                  index + 1,
+                )}
                 reasons={review.rejectionReasons}
                 roleId={roleId}
                 row={row.review}

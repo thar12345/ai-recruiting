@@ -232,6 +232,41 @@ export type SourcingResultsPaginationView = Readonly<{
   hasNext: boolean;
 }>;
 
+/** PRO-344. Where a row sat when the Member decided it: the filters, page and
+ * presentation that rebuild the list it was shown in, and its 1-based place
+ * on the page. The Approve and Reject commands store it beside the decision.
+ * `page` and `pageSize` are the page the server actually served, not the URL
+ * as typed. */
+export type SourcingResultsDecisionPresentation = Readonly<{
+  band: SourcingResultsBandFilter;
+  review: SourcingResultsReviewFilter;
+  tier: SourcingResultsTierFilter;
+  score: SourcingResultsScoreFilter;
+  company: string | null;
+  view: SourcingResultsViewMode;
+  page: number;
+  pageSize: SourcingResultsPageSize;
+  ordinalOnPage: number;
+}>;
+
+export function toSourcingResultsDecisionPresentation(
+  query: SourcingResultsPageQuery,
+  pagination: SourcingResultsPaginationView,
+  ordinalOnPage: number,
+): SourcingResultsDecisionPresentation {
+  return Object.freeze({
+    band: query.band,
+    review: query.review,
+    tier: query.tier,
+    score: query.score,
+    company: query.company,
+    view: query.view,
+    page: pagination.page,
+    pageSize: pagination.pageSize,
+    ordinalOnPage,
+  });
+}
+
 export type SourcingResultsView =
   | Readonly<{ outcome: "no_completed_run" }>
   | Readonly<{

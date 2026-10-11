@@ -2,6 +2,7 @@
 
 import {
   useActionState,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -19,11 +20,16 @@ import { Button } from "@/components/ui/button";
 
 import { approveCandidateFromResultsAction } from "@/features/roles/candidate-decision-actions";
 import {
+  candidateDecisionShownAtValue,
+  toCandidateDecisionPresentationFields,
+} from "@/features/roles/candidate-decision-context";
+import {
   idleCandidateDecisionActionState,
   type CandidateDecisionActionErrorCode,
   type CandidateDecisionActionState,
 } from "@/features/roles/candidate-decision-action-state";
 import type {
+  SourcingResultsDecisionPresentation,
   SourcingResultsDecisionView,
   SourcingResultsReviewRowView,
   SourcingResultsReviewRunView,
@@ -36,6 +42,9 @@ export type CandidateDecisionControlsProps = Readonly<{
   roleId: string;
   runId: string;
   reasons: SourcingResultsReviewRunView["rejectionReasons"];
+  /** PRO-344. Where this row sits in the list the Member is looking at,
+   * stored beside the decision. */
+  presentation: SourcingResultsDecisionPresentation;
   /** PRO-331 passes the thread so the superseded link lands on the chat. */
   threadId?: string | null;
   /** Called once with the stored decision after a confirmed save. The action
@@ -128,6 +137,7 @@ export function CandidateDecisionControls({
   roleId,
   runId,
   reasons,
+  presentation,
   threadId = null,
   onDecided,
 }: CandidateDecisionControlsProps): ReactNode {
@@ -136,10 +146,21 @@ export function CandidateDecisionControls({
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     crypto.randomUUID(),
   );
+  // The browser's clock when this row appeared, for the dwell the action
+  // computes. It is read when a decision is submitted, never during render.
+  const shownAt = useRef<number | null>(null);
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, []);
+  const readShownAt = useCallback(
+    () => candidateDecisionShownAtValue(shownAt.current),
+    [],
+  );
   const [approveState, approveAction, isApproving] = useActionState<
     CandidateDecisionActionState,
     FormData
   >(async (previous, formData) => {
+    formData.set("contextShownAt", readShownAt());
     const result = await safelyApprove(previous, formData);
     // A definitive refusal ends that request; an uncertain one is retried
     // under the same key so it can never be recorded twice.
@@ -147,6 +168,7 @@ export function CandidateDecisionControls({
       setIdempotencyKey(crypto.randomUUID());
     return result;
   }, idleCandidateDecisionActionState);
+  const contextFields = toCandidateDecisionPresentationFields(presentation);
   const [rejectedHere, setRejectedHere] =
     useState<SourcingResultsDecisionView | null>(null);
   const [isRejecting, setIsRejecting] = useState(false);
@@ -231,6 +253,9 @@ export function CandidateDecisionControls({
               value={row.reviewDisposition}
             />
             <input name="idempotencyKey" type="hidden" value={idempotencyKey} />
+            {Object.entries(contextFields).map(([name, value]) => (
+              <input key={name} name={name} type="hidden" value={value} />
+            ))}
             <Button
               disabled={isApproving || isRejecting}
               size="sm"
@@ -253,9 +278,11 @@ export function CandidateDecisionControls({
               strategyVersionId: row.strategyVersionId,
               expectedLockVersion: row.candidacyLockVersion,
               expectedReviewDisposition: row.reviewDisposition,
+              ...contextFields,
             }}
             disabled={isApproving}
             onPending={setIsRejecting}
+            readShownAt={readShownAt}
             onRecorded={(decision) => {
               setRejectedHere(decision);
               onDecided?.(decision);

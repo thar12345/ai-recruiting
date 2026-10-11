@@ -136,6 +136,16 @@ Tables `app.company_facts` (key `provider_company_id`),
   operands: run, result, Candidacy, snapshot, strategy version, expected lock
   version, expected disposition, idempotency key and correlation id. Reject needs
   a reason and writes a feedback event.
+- Each command also carries a decision context. The web action builds it from
+  form fields in `apps/web/src/features/roles/candidate-decision-context.ts`:
+  the filters and view of the page, the page and page size the server served,
+  the row's 1-based place on that page, and a dwell time the server computes from
+  the client's clock and bounds to one day. The schema is in
+  `packages/contracts/src/candidate-decision-context.ts`. The doors store it in
+  `review_actions.decision_context_json` and refuse a malformed one with
+  `invalid_request`. The idempotency request hash includes it except `dwellMs`, so
+  a retry replays. The 12-argument approve and 18-argument reject remain as
+  wrappers that pass a null context, for web builds from before the context.
 - Refusals: `actor_forbidden`, `run_not_finished`, `run_superseded`,
   `evidence_conflict`, `state_conflict`, `suppressed`, `idempotency_conflict`,
   `already_decided`, `role_inactive`, `role_brain_not_approved`, `ineligible`,

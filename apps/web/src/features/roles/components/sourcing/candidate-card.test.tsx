@@ -135,6 +135,17 @@ function Harness(
   return (
     <CandidateCard
       asOfUtc="2026-01-15"
+      presentation={{
+        band: "near_miss",
+        review: "undecided",
+        tier: "all",
+        score: "all",
+        company: "name:Ramp",
+        view: "cards",
+        page: 3,
+        pageSize: 50,
+        ordinalOnPage: 7,
+      }}
       requirementLabels={props.requirementLabels ?? {}}
       review={props.review === undefined ? reviewRun : props.review}
       roleId={roleId}
@@ -600,6 +611,17 @@ describe("CandidateCard", () => {
       profileSnapshotId: riverRow.review?.profileSnapshotId,
       resultId: row.resultId,
       strategyVersionId: riverRow.review?.strategyVersionId,
+    });
+    expect(posted).toMatchObject({
+      contextBand: "near_miss",
+      contextCompany: "name:Ramp",
+      contextOrdinalOnPage: "7",
+      contextPage: "3",
+      contextPageSize: "50",
+      contextReview: "undecided",
+      contextScore: "all",
+      contextTier: "all",
+      contextView: "cards",
     });
   });
 
