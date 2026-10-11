@@ -199,8 +199,15 @@ describe("schema compatibility", () => {
     // 20261010000000 retires the candidate review Skip command and the queue and
     // detail reads (PRO-333). A build from before PRO-332 called them, so the
     // head and every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261010000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
+    //
+    // 20261011030000 adds the post-introduction stage doors (PRO-349): a write
+    // and a read that only the web adapter calls. No existing function or
+    // table changes shape and no worker code calls either, so the stored
+    // ledger floor and the worker minimum stay at 20261010000000, and only the
+    // web minimum follows the head: a web build with the Candidates progress
+    // section must not run against a database without the doors.
+    expect(MAX_SCHEMA_REVISION).toBe("20261011030000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011030000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });

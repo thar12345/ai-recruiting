@@ -94,6 +94,15 @@ export {
   type NormalizedCandidateTransition,
 } from "./candidate-pipeline.ts";
 export {
+  candidateStageReasonMaxLength,
+  candidateStageTargets,
+  isCandidateStageTarget,
+  nextCandidateStage,
+  validateCandidateStageReason,
+  type CandidateStageReasonResult,
+  type CandidateStageTarget,
+} from "./candidate-stage.ts";
+export {
   candidateReviewReasonTextMaxLength,
   candidateReviewReasonCatalogVersion,
   candidateReviewStandardReasonCodes,
