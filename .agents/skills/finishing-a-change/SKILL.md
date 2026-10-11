@@ -19,7 +19,7 @@ Never use `git add -A`, `git add .`, `--no-verify`, `git reset --hard`, or `git 
 
 2. **Review the whole diff against the real base.** Read `references/diff-review-checklist.md` first. The base is `origin/main`, or the predecessor branch for a stack. Run `git diff origin/main...HEAD --stat`, then read the diff and `git diff` for uncommitted work. For a deeper pass, hand off to `reviewing-a-diff`. Fix real defects before committing.
 
-3. **Confirm validation evidence exists.** `AGENTS.md` requires `pnpm check` before handing off a code change. Do not run checks here. If the evidence is missing, hand off to `validating-a-change` and stop. Never write "passed" for a command that was not run in this work.
+3. **Confirm validation evidence exists.** `AGENTS.md` requires `pnpm check` before handing off a code change. Do not run checks here. If the evidence is missing, hand off to `validating-a-change` and stop. Never write "passed" for a command that was not run in this work. The evidence also needs a `maintaining-architecture-docs` verdict line for any diff beyond tests, copy, styling or dependency versions. If it is missing, run that skill first, and commit any `docs/architecture` edit with the code it describes.
 
 4. **Group into logical commits.** One reason to change per commit. Keep a migration with the code that needs it, and tests with the behavior they cover. Do not mix unrelated cleanup. Do not absorb changes you did not make: if `git status` shows files you did not touch, leave them out and tell the user.
 
