@@ -35,6 +35,7 @@ function harness(t: TestContext) {
     "dirname",
     "mktemp",
     "nohup",
+    "rm",
     "sleep",
     "tar",
     "touch",
@@ -48,6 +49,15 @@ function harness(t: TestContext) {
   }
   const trace = path.join(directory, "calls");
   const daemonMarker = path.join(directory, "daemon-running");
+  const runDirectory = path.join(directory, "run");
+  const containerdPidFile = path.join(
+    runDirectory,
+    "docker/containerd/containerd.pid",
+  );
+  mkdirSync(path.dirname(containerdPidFile), { recursive: true });
+  // "PID name" lines; ps and pgrep answer from them as from the process table.
+  const processes = path.join(directory, "processes");
+  writeFileSync(processes, "");
   const executable = (name: string, body: string) =>
     writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, {
       mode: 0o700,
@@ -60,14 +70,28 @@ function harness(t: TestContext) {
 [ -f "$PROVENA_DAEMON_MARKER" ] || { echo; exit 1; }
 echo 29.6.2`,
   );
+  // Like the real daemon, it refuses to start while containerd's PID file
+  // remains, as it does when the recorded PID is alive.
   executable(
     "dockerd",
     `printf 'dockerd %s\\n' "$*" >> "$PROVENA_TEST_TRACE"
+[ ! -f "$PROVENA_DOCKER_RUN_DIRECTORY/docker/containerd/containerd.pid" ] || exit 1
 sleep 1
 touch "$PROVENA_DAEMON_MARKER"
 sleep 5`,
   );
   executable("timeout", 'shift; exec "$@"');
+  executable(
+    "ps",
+    `while read -r pid name; do [ "$pid" != "$4" ] || { echo "$name"; exit 0; }; done < "$PROVENA_PROCESSES"
+exit 1`,
+  );
+  executable(
+    "pgrep",
+    `printf 'pgrep %s\\n' "$*" >> "$PROVENA_TEST_TRACE"
+while read -r pid name; do case "$name" in dockerd|containerd) exit 0;; esac; done < "$PROVENA_PROCESSES"
+exit 1`,
+  );
   // The fixture's Node is never installed, so the download is always
   // attempted; it fails here and the hook must carry on.
   executable(
@@ -93,6 +117,8 @@ exit 22`,
         PATH: bin,
         PROVENA_TEST_TRACE: trace,
         PROVENA_DAEMON_MARKER: daemonMarker,
+        PROVENA_DOCKER_RUN_DIRECTORY: runDirectory,
+        PROVENA_PROCESSES: processes,
         PROVENA_INSTALL_FAILS: path.join(directory, "install-fails"),
         ...env,
       },
@@ -101,6 +127,9 @@ exit 22`,
     directory,
     run,
     daemonMarker,
+    runDirectory,
+    containerdPidFile,
+    processes,
     calls: () => (existsSync(trace) ? readFileSync(trace, "utf8") : ""),
   };
 }
@@ -129,11 +158,46 @@ test("a cloud session starts Docker Engine on a local Unix socket and waits for 
   // The fake daemon answers a second late, so earlier empty probes must stay silent.
   assert.equal(result.stdout.match(/Docker Engine/gu)?.length, 1);
   assert.match(result.stdout, /Docker Engine 29\.6\.2 started/u);
-  assert.match(
+  assert.ok(
+    fixture
+      .calls()
+      .includes(
+        `dockerd --host=unix:///var/run/docker.sock --pidfile=${fixture.runDirectory}/docker.pid`,
+      ),
     fixture.calls(),
-    /dockerd --host=unix:\/\/\/var\/run\/docker\.sock --pidfile=\/var\/run\/docker\.pid/u,
   );
   assert.doesNotMatch(fixture.calls(), /tcp:/u);
+});
+
+test("a resumed session removes PID files left by daemons that did not survive", (t) => {
+  const fixture = harness(t);
+  // After a resume the recorded PIDs belong to unrelated processes.
+  writeFileSync(fixture.processes, "481 node\n1207 bash\n");
+  writeFileSync(fixture.containerdPidFile, "481");
+  const daemonPidFile = path.join(fixture.runDirectory, "docker.pid");
+  writeFileSync(daemonPidFile, "1207\n");
+  const result = fixture.run({ CLAUDE_CODE_REMOTE: "true" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!existsSync(fixture.containerdPidFile));
+  assert.ok(!existsSync(daemonPidFile));
+  assert.match(
+    result.stdout,
+    /Removed stale Docker PID file .*containerd\.pid/u,
+  );
+  assert.match(result.stdout, /Docker Engine 29\.6\.2 started/u);
+});
+
+test("PID files of a running daemon stay and a refused start is reported promptly", (t) => {
+  const fixture = harness(t);
+  writeFileSync(fixture.processes, "481 containerd\n");
+  writeFileSync(fixture.containerdPidFile, "481\n");
+  const started = Date.now();
+  const result = fixture.run({ CLAUDE_CODE_REMOTE: "true" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(fixture.containerdPidFile, "utf8"), "481\n");
+  assert.doesNotMatch(result.stdout, /Removed stale/u);
+  assert.match(result.stdout, /Docker Engine exited during startup/u);
+  assert.ok(Date.now() - started < 10_000);
 });
 
 test("a cloud session without dockerd reports the gap and still exits 0", (t) => {

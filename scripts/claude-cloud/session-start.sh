@@ -61,8 +61,29 @@ if [[ -f /.dockerenv || -f /run/.containerenv ]]; then
   exit 0
 fi
 
-nohup dockerd --host=unix:///var/run/docker.sock --pidfile=/var/run/docker.pid \
+# The daemons' default run directory; the hook test points it at a fixture.
+run_directory="${PROVENA_DOCKER_RUN_DIRECTORY:-/var/run}"
+# A resumed session keeps the PID files of daemons that did not survive, and the
+# recorded PID can since belong to an unrelated process. dockerd and containerd
+# treat any live PID as a running daemon and refuse to start, so a file is
+# removed only while no daemon runs and its PID is not a dockerd or containerd.
+# Without ps and pgrep that cannot be told, so the files stay.
+if command -v ps >/dev/null && command -v pgrep >/dev/null &&
+  ! pgrep -x 'dockerd|containerd' >/dev/null; then
+  for pid_file in "$run_directory/docker.pid" "$run_directory/docker/containerd/containerd.pid"; do
+    [[ -f "$pid_file" ]] || continue
+    read -r recorded_pid <"$pid_file" || true
+    if [[ "${recorded_pid:-}" =~ ^[0-9]+$ ]] &&
+      [[ "$(ps -o comm= -p "$recorded_pid" 2>/dev/null)" =~ ^(dockerd|containerd)$ ]]; then
+      continue
+    fi
+    rm -f "$pid_file" && echo "Removed stale Docker PID file ${pid_file}."
+  done
+fi
+
+nohup dockerd --host=unix:///var/run/docker.sock --pidfile="$run_directory/docker.pid" \
   >"${log_directory}/daemon.log" 2>&1 </dev/null &
+daemon_pid=$!
 # A wall-clock deadline, not an attempt count, keeps the wait bounded even when
 # each probe is slow.
 deadline=$((SECONDS + 60))
@@ -71,6 +92,10 @@ while ((SECONDS < deadline)); do
   if version="$(timeout 2 docker info --format '{{.ServerVersion}}' 2>/dev/null)" &&
     [[ -n "$version" ]]; then
     echo "Docker Engine ${version} started."
+    exit 0
+  fi
+  if ! kill -0 "$daemon_pid" 2>/dev/null; then
+    echo "Docker Engine exited during startup; diagnostics: ${log_directory}/daemon.log"
     exit 0
   fi
   sleep 1
