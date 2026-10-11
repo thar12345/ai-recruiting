@@ -1,5 +1,0 @@
-interface:
-  display_name: "Delivering a project"
-  short_description: "Takes a Linear project or a list of PRO-nnn tickets from plan to one pull request per ticket, running independent tick..."
-policy:
-  allow_implicit_invocation: false

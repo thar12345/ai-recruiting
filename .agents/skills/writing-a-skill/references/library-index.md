@@ -31,7 +31,6 @@ Invocation is who starts the skill. "Model or user" means the description is lis
 | `adding-a-feature-slice`        | root              | a     | Model or user                                                         | Routes a multi-layer capability through the layer order and hands off to the layer skills.                  |
 | `planning-a-ticket`             | root              | c     | User only, `[PRO-nnn or a short task description]`                    | Turns a ticket into a verified plan with acceptance criteria, a PR stack and lanes.                         |
 | `validating-a-change`           | root              | a     | Model or user                                                         | Chooses and orders the local checks and sets the evidence a hand-off carries.                               |
-| `delivering-a-project`          | root              | c     | User only, `[Linear project, or PRO-nnn ids]`                         | Takes a project's tickets from plan to one pull request each, in parallel waves and stacks.                 |
 | `repairing-ci`                  | root              | c     | User only, `[pr-number]`                                              | Drives a PR's CI and Database workflows to green, or reports the blocker.                                   |
 | `debugging-with-evidence`       | root              | a     | Model or user                                                         | Reproduces a failure at the narrowest layer and traces it with sanitized evidence.                          |
 | `maintaining-architecture-docs` | root              | a     | Model or user, `[what changed: a sentence, a PR number, or a branch]` | Decides whether a change alters the architecture and updates only the affected docs in `docs/architecture`. |
@@ -44,7 +43,7 @@ Invocation is who starts the skill. "Model or user" means the description is lis
 | `writing-a-skill`               | root              | c     | User only, `[skill-name]`                                             | Creates or revises a library skill with verified paths and evals.                                           |
 | `capturing-a-lesson`            | root              | c     | User only, `[what went wrong, in one sentence]`                       | Records a repeated mistake at the highest level the repository can enforce.                                 |
 
-The forked reviewer is defined in `.claude/agents/reviewer.md`. The architecture docs maintainer is defined in `.claude/agents/architecture-docs.md` and preloads `maintaining-architecture-docs`. `delivering-a-project` spawns `.claude/agents/ticket-planner.md` and `.claude/agents/ticket-implementer.md`, each in its own worktree.
+The forked reviewer is defined in `.claude/agents/reviewer.md`. The architecture docs maintainer is defined in `.claude/agents/architecture-docs.md` and preloads `maintaining-architecture-docs`.
 
 ## Adding a row
 
