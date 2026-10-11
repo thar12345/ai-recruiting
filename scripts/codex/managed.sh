@@ -15,7 +15,8 @@ nvm install "$provena_node_version"
 nvm alias default "$provena_node_version"
 nvm use "$provena_node_version"
 
-# Setup exports alone do not reach later agent shells. This file contains no credentials.
+# Setup exports alone do not reach later agent shells. This file contains no
+# credentials; it keeps the real-send switches off in agent shells as well.
 printf 'export PATH=%q:/opt/provena-tools/bin:/opt/provena-tools/node_modules/.bin:"$PATH"\n' "$NVM_BIN" > /root/.provena-codex-env.sh
 cat >> /root/.provena-codex-env.sh <<'ENV'
 export NODE_USE_ENV_PROXY=1
@@ -23,6 +24,7 @@ export NO_PROXY="localhost,127.0.0.1,::1${NO_PROXY:+,$NO_PROXY}"
 export no_proxy="$NO_PROXY"
 export GH_PROMPT_DISABLED=1 GH_PAGER=cat AWS_PAGER=''
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 NEXT_TELEMETRY_DISABLED=1
+export INSTANTLY_PROVIDER_EXECUTION_ENABLED= TRIAGE_REPLY_SEND_ENABLED= SLACK_CLIENT_APPROVAL_ENABLED=
 ENV
 for provena_profile in /root/.bashrc /root/.profile; do
   grep -Fqx 'source /root/.provena-codex-env.sh' "$provena_profile" ||
@@ -31,7 +33,7 @@ done
 export BASH_ENV=/root/.provena-codex-env.sh
 source "$BASH_ENV"
 source scripts/codex/common.sh
-provena_provider_free
+provena_outbound_off
 
 # Vercel matches the deployment workflows; Sentry matches the application's lockfile.
 # Keep operational CLIs outside application dependencies and install no account credentials.

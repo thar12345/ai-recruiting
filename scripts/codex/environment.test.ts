@@ -81,18 +81,19 @@ if [ "$*" = 'local:health' ] && [ -f health-fails ]; then exit 8; fi
   };
 }
 
-test("cloud setup installs complete tools, provisions logins and disables provider credentials", (t) => {
+test("cloud setup installs complete tools, provisions logins, keeps provider credentials and turns real sends off", (t) => {
   const fixture = harness(t);
   const result = fixture.run("setup");
   assert.equal(result.status, 0, result.stderr);
+  const keys = "synthetic-do-not-use|synthetic-do-not-use|";
   assert.deepEqual(fixture.calls().trim().split("\n"), [
     "corepack enable pnpm",
     "corepack install",
-    "pnpm install --frozen-lockfile|||",
-    "pnpm exec inngest version|||",
-    "pnpm test:e2e:install|||",
-    "pnpm local:setup|||",
-    "pnpm local:health|||",
+    `pnpm install --frozen-lockfile|${keys}`,
+    `pnpm exec inngest version|${keys}`,
+    `pnpm test:e2e:install|${keys}`,
+    `pnpm local:setup|${keys}`,
+    `pnpm local:health|${keys}`,
   ]);
 });
 

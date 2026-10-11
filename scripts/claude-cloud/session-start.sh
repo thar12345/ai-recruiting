@@ -21,13 +21,12 @@ if [[ ! -x "$node_home/bin/node" ]]; then
     echo "Node ${node_version} could not be installed; see ${log_directory}/node.log"
 fi
 
-# Blank provider credentials and capability switches make every paid or outbound
-# path fail closed, whatever the environment's variables field holds.
+# Provider credentials from the environment's variables pass through so agents
+# can exercise AI and sourcing paths. The switches that send email, replies or
+# Slack messages to real people stay off whatever the variables hold.
 session_environment=(
   CI=1 NODE_USE_ENV_PROXY=1 NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-  OPENAI_API_KEY= CRUSTDATA_API_KEY= INSTANTLY_API_KEY= INSTANTLY_PROVIDER_EXECUTION_ENABLED=
-  TRIAGE_CLASSIFIER_ENABLED= TRIAGE_REPLY_SEND_ENABLED=
-  SLACK_CLIENT_APPROVAL_ENABLED= SLACK_BOT_TOKEN= SLACK_SIGNING_SECRET=
+  INSTANTLY_PROVIDER_EXECUTION_ENABLED= TRIAGE_REPLY_SEND_ENABLED= SLACK_CLIENT_APPROVAL_ENABLED=
 )
 export PATH="$node_home/bin:$PATH" "${session_environment[@]}"
 if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
