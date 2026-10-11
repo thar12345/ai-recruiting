@@ -14,7 +14,7 @@ Rules come from `AGENTS.md` "Validation contract". Commands come from root `pack
 1. Any code change: `pnpm check` before handing off. It needs no Docker.
 2. Docs only: `pnpm exec prettier --check <files>`, `git diff --check`, then verify every changed link, path and command.
 3. Database objects or background jobs: add `pnpm check:database:core` on a disposable stack.
-4. User-visible web: `pnpm local:setup`, `pnpm db:test`, `pnpm test:e2e`, then inspect states at phone and desktop widths.
+4. User-visible web: `pnpm local:setup`, `pnpm db:test`, `pnpm test:e2e`, then inspect states at phone and desktop widths with `testing-in-the-browser`.
 5. Many unrelated failures at once: run `pnpm local:health`. If it fails, run `pnpm local:setup`.
 6. Report exact commands and results. Never claim a check that did not run.
 7. Architecture docs: unless the diff only touches tests, copy, styling or dependency versions, run `maintaining-architecture-docs` and carry its verdict line into the hand-off.

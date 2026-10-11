@@ -65,8 +65,13 @@ check runs on the server.
   exact, the Slack handler checks gate, bounded body, signature, parse and store in
   that order, and the `"use server"` module inventory is exact with a
   `requireActiveMember` call in each listed exported action.
-- Test users are synthetic, created by `apps/web/e2e/authenticated-test.ts`. No
-  Google account is involved.
+- Test users are synthetic. No Google account is involved.
+- `apps/web/e2e/synthetic-member-session.ts` inserts a Google identity, an
+  active Member and a password, then turns a password grant into session
+  cookies. It accepts only the local Supabase URL.
+- The browser suites use it through `apps/web/e2e/authenticated-test.ts`.
+- `pnpm agent:session` uses it to sign an agent into the local app, and
+  `pnpm agent:session:end` removes that Member.
 
 ## Feature module pattern
 
