@@ -28,6 +28,7 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | [web-application.md](web-application.md)                             | App Router, authentication, feature modules, design system, deploy.                     |
 | [providers-and-integrations.md](providers-and-integrations.md)       | Provider inventory, ports and adapters, validation, credentials.                        |
 | [operations-and-infrastructure.md](operations-and-infrastructure.md) | Hosting, CI, release, backups, observability, local stack.                              |
+| [releases.md](releases.md)                                           | Batch state, staging observation, promotion, maintenance and rollback.                  |
 | [testing-and-quality-gates.md](testing-and-quality-gates.md)         | Test layers, testkit, provider-free principle, command contract.                        |
 
 ## Where things live
@@ -42,4 +43,8 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | Slack client approval     | `companies`, `tasks`, `triage`                   | `packages/integrations/src/slack`, `packages/domain/src/slack`                                                  | `submissions`, `submission_decisions`, `slack_channels`, `operator_tasks`                                 | `post-submission-card-v1`, `process-slack-inbox-v1`, `provision-slack-channel-v1`                             |
 | Outbox and effects        | None.                                            | `packages/application/src/outbox-dispatch.ts`, `provider-effects.ts`                                            | `outbox_events`, `job_runs`, `idempotency_records`, `webhook_inbox`                                       | `dispatch-outbox-v1`, `dispatch-a2-outbox-v1`, `dispatch-a3-company-brain-outbox-v1`                          |
 | AI platform               | None.                                            | `packages/integrations/src`, `packages/contracts/src`                                                           | `ai_prompt_versions`, `ai_runs`, `ai_run_sources`                                                         | See [ai-platform.md](ai-platform.md).                                                                         |
+| Release orchestration     | None.                                            | `scripts/infrastructure/release-batches.ts`                                                                     | GitHub Deployments ledger; no product tables.                                                             | None.                                                                                                         |
 | Operations                | None.                                            | `packages/config`, `packages/observability`                                                                     | `schema_revisions`                                                                                        | `infrastructure-canary`                                                                                       |
+
+Release orchestration keeps its operational ledger in GitHub Deployments. See
+[releases.md](releases.md) for the state machine and authority boundary.
