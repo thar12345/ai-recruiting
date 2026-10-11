@@ -36,9 +36,11 @@ on:
 permissions:
   contents: read
   actions: read
+  deployments: read
 
 concurrency:
-  group: release-production
+  group: release-lane
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -85,6 +87,12 @@ jobs:
           corepack install
           test "$(pnpm --version)" = "11.24.0"
           pnpm install --frozen-lockfile
+      - name: Require an unheld or paused blocked release lane
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
+        run: |
+          node scripts/infrastructure/release-batches-cli.ts manual "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" "${RELEASE_BATCHES_ENABLED}"
       - name: Prepare the exact production maintenance aliases
         id: prepare
         env:
