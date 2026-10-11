@@ -4967,6 +4967,7 @@ enum feedback_kind {
   candidate_not_interested
   copy_redraft
   draft_regenerate
+  cpl_approval
 
   @@schema("app")
 }

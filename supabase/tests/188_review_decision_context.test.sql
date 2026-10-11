@@ -7,7 +7,7 @@
 -- The fixture uses the real request, claim, persist and completion doors.
 begin;
 
-select plan(96);
+select plan(97);
 
 select ok(exists (select 1 from app.schema_revisions as revision
   where revision.revision = '20261011010000'
@@ -50,8 +50,9 @@ select has_function('private','reject_reviewed_candidate',array['uuid','uuid','u
 select function_privs_are('private','reject_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','text','text','integer','uuid','uuid','text'],'provena_web',array['EXECUTE'],'the web runtime can execute the 18-argument Reject wrapper');
 select function_privs_are('private','reject_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','text','text','integer','uuid','uuid','text'],'provena_worker',array[]::text[],'the worker cannot execute the 18-argument Reject wrapper');
 select hasnt_function('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'],'the 12-argument unchecked approval is gone');
-select has_function('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb'],'the 13-argument unchecked approval exists');
-select function_privs_are('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb'],'provena_web',array[]::text[],'the web runtime cannot call the unchecked approval');
+select hasnt_function('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb'],'the 13-argument unchecked approval is gone (PRO-346 widens it)');
+select has_function('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean'],'the 17-argument unchecked approval exists');
+select function_privs_are('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean'],'provena_web',array[]::text[],'the web runtime cannot call the unchecked approval');
 grant provena_web to postgres with inherit false, set true;
 insert into auth.users(id) values ('00000000-0000-4000-8000-000000018801');
 set local role provena_migrator;
@@ -117,7 +118,7 @@ select is(private.review_decision_context_valid('[]'::jsonb), false, 'an array i
 select is(private.review_decision_context_valid('5'::jsonb), false, 'a number is refused');
 select is(private.review_decision_context_valid((:'k'::jsonb || '{"sort":"match_rank"}'::jsonb)), false, 'an extra key is refused');
 select is(private.review_decision_context_valid((:'k'::jsonb - 'dwellMs')), false, 'a missing dwell is refused');
-select is(private.review_decision_context_valid((:'k'::jsonb || '{"schemaVersion":2}'::jsonb)), false, 'a later schema version is refused');
+select is(private.review_decision_context_valid((:'k'::jsonb || '{"schemaVersion":3}'::jsonb)), false, 'a later schema version is refused');
 select is(private.review_decision_context_valid((:'k'::jsonb || '{"schemaVersion":1.0}'::jsonb)), false, 'a fractional schema version is refused');
 select is(private.review_decision_context_valid((:'k'::jsonb || '{"schemaVersion":"1"}'::jsonb)), false, 'a string schema version is refused');
 select is(private.review_decision_context_valid((:'k'::jsonb || '{"band":"hidden"}'::jsonb)), false, 'a band outside the vocabulary is refused');
