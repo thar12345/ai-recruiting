@@ -179,9 +179,9 @@ path on synthetic data.
 | Local                                     | `.env.local` in root and each app | Written by `scripts/local/environment.ts` with exclusive create. Fake values, provider keys blank.                                                                                                                                              |
 
 `packages/config/src/internal/environment-boundary.ts` enforces the classes in
-code: release-only and backup-only names may never appear in a runtime, web refuses
-workflows-only names when hosted and the reverse, and unknown `NEXT_PUBLIC_*` names
-are rejected.
+code: release-only, backup-only and training dataset names may never appear in
+a runtime, web refuses workflows-only names when hosted and the reverse, and
+unknown `NEXT_PUBLIC_*` names are rejected.
 
 ## Known gaps
 

@@ -39,6 +39,18 @@ Provisioning:
   (`packages/config/src/internal/release-env.ts`). Passwords travel through
   transaction-local settings, never SQL text.
 - Backup: `scripts/backup/provision-database-login.ts`.
+- Training dataset: `scripts/dataset/provision-database-login.ts`
+  (`pnpm dataset:database:provision -- production`) creates
+  `provena_dataset_reader_login` on production only.
+  `packages/config/src/internal/dataset-env.ts` refuses any `APP_ENV` other
+  than `production` and any project other than the pinned production project.
+  The login inherits `provena_dataset_reader`, has `connection limit 1` and
+  expires four hours after it is provisioned. The script then connects as the
+  login, checks its attributes, membership, function authority, timeouts and
+  schema revision, requires a select on `app.people` to fail with `42501`, and
+  requires a second session to be refused. `--revoke` removes the login
+  attribute, password and membership, and refuses while the login has a
+  session. `pnpm local:health` fails when the login exists locally.
 
 Per-login timeouts: web has short statement, lock and idle limits. Worker has a
 longer statement limit and no lock timeout. The client repeats them in
@@ -264,5 +276,6 @@ runs the check.
   unit tests run, and running them over real migrations is a manual step.
 - No script that provisions `provena_migrator_login` was found, although the
   foundations migration allowlists it.
-- No script provisions a login for `provena_dataset_reader`, and no script reads
-  through it.
+- No script reads through `provena_dataset_reader_login`, and its provisioning
+  check does not compare the reader's column grants with a checked
+  classification.

@@ -26,6 +26,7 @@
     "backup:production:restore:hosted": "tsx scripts/backup/restore-production-backup-hosted.ts",
     "backup:production:verify": "tsx scripts/backup/verify-production-backup-recovery.ts",
     "backup:recovery:smoke": "tsx scripts/backup/verify-production-backup-recovery.smoke.ts",
+    "dataset:database:provision": "tsx scripts/dataset/provision-database-login.ts",
     "local:setup": "pnpm db:generate && tsx scripts/local/setup.ts",
     "local:health": "pnpm db:generate && tsx scripts/local/health.ts",
     "local:ai:status": "tsx scripts/local/ai-status.ts",

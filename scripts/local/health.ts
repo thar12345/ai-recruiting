@@ -281,6 +281,29 @@ function hasSqlState(error: unknown, code: string): boolean {
   );
 }
 
+/** The dataset reader login is production-only; no local stack may hold it. */
+async function verifyDatasetReaderLoginAbsent(): Promise<void> {
+  const client = new Client({
+    application_name: "provena_local_dataset_reader_login_absence",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  try {
+    await client.connect();
+    const result = await client.query<{ readonly login_count: number }>(
+      `select pg_catalog.count(*)::integer as login_count
+       from pg_catalog.pg_roles as role_row
+       where role_row.rolname = 'provena_dataset_reader_login'`,
+    );
+    if (result.rows.length !== 1 || result.rows[0]?.login_count !== 0) {
+      throw new Error("The local stack holds the production dataset login.");
+    }
+  } finally {
+    await client.end();
+  }
+}
+
 async function verifyRuntimeProfile(profile: RuntimeProfile): Promise<void> {
   const database = createDatabase(profile.url, { runtime: profile.runtime });
   try {
@@ -419,6 +442,7 @@ export async function verifyLocalFoundation(
     await verifyBackupClassification();
     await verifyTrainingDatasetClassification();
     for (const profile of runtimeProfiles) await verifyRuntimeProfile(profile);
+    await verifyDatasetReaderLoginAbsent();
     await requireReadyTopology(prepared.session.runtime);
   } catch {
     failed = true;
