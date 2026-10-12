@@ -36,6 +36,7 @@
     "local:ai:sourcing-chat:compare": "tsx scripts/local/sourcing-chat-eval-compare.ts",
     "local:sourcing:canary": "node --conditions=react-server --import tsx scripts/local/sourcing-canary.ts",
     "local:sourcing:latency": "tsx scripts/local/sourcing-latency-report.ts",
+    "local:training-data:coverage": "tsx scripts/local/training-data-coverage.ts",
     "local:outreach-live:preview": "tsx scripts/local/outreach-live-preview.ts",
     "local:outreach-live:snapshot": "tsx scripts/local/outreach-live-snapshot-command.ts",
     "triage:backfill": "tsx scripts/local/triage-backfill.ts",

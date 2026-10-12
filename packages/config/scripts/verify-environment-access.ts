@@ -253,6 +253,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   ["scripts/local/sourcing-latency-report.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/training-data-coverage.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/local/ai-config.ts",
     new Set(["argv", "exitCode", "getuid", "pid", "stdin", "stdout"]),
