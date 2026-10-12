@@ -119,6 +119,7 @@ describe("web authorization inventory", () => {
     });
 
     expect(actionModules).toEqual([
+      "features/companies/data-use-policy-actions.ts",
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
       "features/company-brain/company-brain-actions.ts",
@@ -133,6 +134,7 @@ describe("web authorization inventory", () => {
       "features/outreach/sending-actions.ts",
       "features/outreach/sequence-actions.ts",
       "features/roles/candidate-decision-actions.ts",
+      "features/roles/candidate-stage-actions.ts",
       "features/roles/role-brain/diff-actions.ts",
       "features/roles/role-brain/generation-actions.ts",
       "features/roles/role-brain/review-actions.ts",
@@ -140,6 +142,7 @@ describe("web authorization inventory", () => {
       "features/roles/role-intake-actions.ts",
       "features/roles/role-scheduling-actions.ts",
       "features/roles/sourcing-actions.ts",
+      "features/roles/sourcing-calibration-actions.ts",
       "features/settings/member-actions.ts",
       "features/tasks/tasks-actions.ts",
       "features/triage/submission-correction-actions.ts",
@@ -159,6 +162,7 @@ describe("web authorization inventory", () => {
   it("re-checks the current Member inside every product Server Action", () => {
     for (const file of [
       "features/company-brain/company-brain-actions.ts",
+      "features/companies/data-use-policy-actions.ts",
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
       "features/outreach/campaign-review-actions.ts",
@@ -171,6 +175,7 @@ describe("web authorization inventory", () => {
       "features/outreach/resume-mailbox-sends-actions.ts",
       "features/outreach/sending-actions.ts",
       "features/outreach/sequence-actions.ts",
+      "features/roles/candidate-stage-actions.ts",
       "features/roles/role-brain/diff-actions.ts",
       "features/roles/role-brain/generation-actions.ts",
       "features/roles/role-brain/review-actions.ts",
@@ -178,6 +183,7 @@ describe("web authorization inventory", () => {
       "features/roles/role-intake-actions.ts",
       "features/roles/role-scheduling-actions.ts",
       "features/roles/sourcing-actions.ts",
+      "features/roles/sourcing-calibration-actions.ts",
       "features/settings/member-actions.ts",
       "features/tasks/tasks-actions.ts",
       "features/triage/submission-correction-actions.ts",

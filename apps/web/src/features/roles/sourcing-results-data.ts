@@ -71,7 +71,8 @@ function checklistRequirementLabels(
 
 /** The page's review facets, never throwing: a failure only withholds the
  * controls. Profiles are requested only for the card view, which reads them
- * from the same page-scoped facet. */
+ * from the same page-scoped facet, and criteria only for a checklist run, whose
+ * verdict chips a Member can correct. */
 async function loadReviewFacets(
   database: Database,
   actor: Readonly<{ authUserId: string; id: string }>,
@@ -79,6 +80,7 @@ async function loadReviewFacets(
   runId: string,
   resultIds: readonly string[],
   includeProfiles: boolean,
+  includeCriteria: boolean,
 ): Promise<
   Readonly<{
     review: SourcingResultsReviewData;
@@ -93,6 +95,7 @@ async function loadReviewFacets(
       runId,
       resultIds,
       includeProfiles,
+      includeCriteria,
     });
     if (outcome.outcome === "loaded") {
       return Object.freeze({
@@ -231,6 +234,7 @@ export async function loadSourcingResultsData(
         result.run.id,
         result.rows.map((row) => row.resultId),
         page.view === "cards",
+        result.run.kind === "checklist",
       ),
       result.run.kind === "checklist" && workspace.ok
         ? Promise.resolve(

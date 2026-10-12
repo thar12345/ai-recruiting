@@ -7,6 +7,10 @@ import { CompanyRolesSlot } from "@/features/company-brain/company-roles-slot";
 import { CompanyRolesTableSkeleton } from "@/features/company-brain/company-roles-table";
 import { loadCompanyIdentityData } from "@/features/companies/company-page-data";
 import {
+  CompanyDataUsePolicySkeleton,
+  CompanyDataUsePolicySlot,
+} from "@/features/companies/components/company-data-use-policy-slot";
+import {
   CompanyIdentityUnavailablePage,
   CompanyLivePage,
 } from "@/features/companies/components/company-live-page";
@@ -46,6 +50,17 @@ export default async function CompanyPage(
       roles={
         <Suspense fallback={<CompanyRolesTableSkeleton />}>
           <CompanyRolesSlot companyId={identity.companyId} />
+        </Suspense>
+      }
+      dataUse={
+        <Suspense
+          fallback={<CompanyDataUsePolicySkeleton company={identity.name} />}
+        >
+          <CompanyDataUsePolicySlot
+            companyId={identity.companyId}
+            name={identity.name}
+            slug={identity.slug}
+          />
         </Suspense>
       }
       operations={

@@ -134,6 +134,12 @@ vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
   SourcingResultsSkeleton: () => null,
   SourcingSkeleton: () => null,
 }));
+vi.mock("@/features/roles/sourcing-calibration-data", () => ({
+  loadSourcingCalibrationData: vi.fn(),
+}));
+vi.mock("@/features/roles/components/sourcing/calibration-card", () => ({
+  CalibrationCard: () => null,
+}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireMember: mocks.requireMember,
 }));
@@ -234,6 +240,43 @@ describe("Role Sourcing route", () => {
       page: { page: 1, pageSize: 25, company: null, tier: "all", score: "all" },
       roleId,
     });
+  });
+
+  it("passes an independent, Suspense-wrapped Calibration section on the Review step, scoped to the pinned run", async () => {
+    const runId = "40000000-0000-4000-8000-000000000001";
+    mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValue(readySourcing);
+    const pinned = (await renderSection({
+      run: runId.toUpperCase(),
+      step: "review",
+    })) as ReactElement<{
+      calibrationSection: ReactElement<{ children: ReactElement }>;
+    }>;
+    expect(isValidElement(pinned.props.calibrationSection)).toBe(true);
+    expect(pinned.props.calibrationSection.props.children.props).toEqual({
+      roleId,
+      runId,
+    });
+    const unpinned = (await renderSection({
+      step: "review",
+    })) as ReactElement<{
+      calibrationSection: ReactElement<{ children: ReactElement }>;
+    }>;
+    expect(unpinned.props.calibrationSection.props.children.props).toEqual({
+      roleId,
+      runId: null,
+    });
+    mocks.loadRoleWorkspaceData.mockReset();
+    mocks.loadSourcingWorkspaceData.mockReset();
+  });
+
+  it("passes no Calibration section on the Set up step", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    const screen = (await renderSection({ step: "setup" })) as ReactElement<{
+      calibrationSection: unknown;
+    }>;
+    expect(screen.props.calibrationSection).toBeNull();
   });
 
   it("parses a direct filtered page into the results section", async () => {
