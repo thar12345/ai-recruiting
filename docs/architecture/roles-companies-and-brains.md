@@ -38,18 +38,40 @@
   `archived`, paired with `archived_at`), `time_zone`, `business_calendar_code`,
   `created_by_member_id`, `lock_version`.
 - Creation happens only inline during Role intake, in
-  `private.create_role_draft_with_company_and_job_description`. It derives the
-  slug and refuses `company_already_exists` and `company_inactive`.
+  `private.create_role_draft_with_company_policy_and_job_description`. It calls
+  `private.create_role_draft_with_company_and_job_description`, which derives
+  the slug and refuses `company_already_exists` and `company_inactive`.
 - The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
   job run, the outbox event `provena/company-brain.generate.requested.v1` and an
   audit row. Company research therefore starts automatically.
+- `app.company_data_use_policies` is the append-only history of whether a
+  Company allows its decisions to be used to train a model. `training_use` is
+  `allowed`, `denied` or `unknown`, `basis_code` is a closed list, and
+  `effective_from` is never after `recorded_at`. A `company_data_use_policies_immutable`
+  trigger rejects update and delete. `companies.current_data_use_policy_id`
+  points at the policy in force, the row with the greatest `effective_from`.
+- A Company with no policy row is `unknown`, and `unknown` is not allowed.
+  `private.company_training_use_allowed_at(company_id, at)` returns true only
+  when the policy in force at `at` is `allowed`. It never returns null and has
+  no runtime grant, so only security definer doors call it.
+- A new Company records its required opt-in, `allowed` or `denied` with basis
+  `onboarding_clause`, in the creation transaction. The previous creation door
+  stays callable for the deployed web build and records no policy, so a Company
+  it creates starts `unknown`. An existing Company starts `unknown` too.
+- `private.record_company_data_use_policy` appends a policy for an active
+  Company under the Company `lock_version` and an idempotency scope.
+  `private.load_company_data_use_policies` reads the history for the page.
+  Neither writes an outbox event. The audit row carries identifiers and flags,
+  never the document reference or note.
 - Reads: `private.search_active_role_companies`, `load_company_identity`,
   `load_company_overview`, `load_company_sending_infrastructure`,
   `load_company_roles`, `load_company_brain_state`.
 - Web: `apps/web/src/features/companies/companies-page-data.ts` lists active
   Companies. The page `apps/web/src/app/(workspace)/companies/[companyId]/page.tsx`
   receives a slug in its `companyId` parameter and streams the Brain panel, the
-  roles table, the Slack channel card and the operations slot.
+  roles table, the training data use card, the Slack channel card and the
+  operations slot. The card is `apps/web/src/features/companies/components/company-data-use-policy-card.tsx`
+  and records through `apps/web/src/features/companies/data-use-policy-actions.ts`.
 - Company suppression has its own doors and one web action. See
   [outreach-and-sending.md](outreach-and-sending.md).
 - `company_facts`, `company_headcount_history` and `company_funding_rounds` are
@@ -95,7 +117,13 @@ None has a UI. They are migration-recreated in backups.
   against the weekly target and `overdue` for pending items.
 - Workspace tabs under
   `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/` are Overview,
-  Sourcing, Candidates and Outreach. Triage is a top-level feature.
+  Sourcing, Candidates and Outreach. Triage is a top-level feature. The
+  Candidates tab opens with a live post-introduction progress section
+  (`apps/web/src/features/roles/components/candidate-stages-section.tsx`). It
+  lists introduced candidates from `private.load_role_candidate_stages` and
+  records the next stage or the final outcome (hired, offer declined, rejected
+  by client) through `recordCandidateStageAction`. A candidate at an outcome
+  shows a caption and no action.
 - Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
   locks tabs other than Overview unless `role_brains.current_version_id` equals
   `latest_approved_version_id`.
@@ -244,5 +272,7 @@ pipeline including a Ready pool. Reference data is in
   but not shown on `/tasks`.
 - `warmed_inbox` in the publish readiness checklist is passed as `unavailable`
   in `apps/web/src/features/roles/role-workspace-data.ts`.
-- The Candidates tab renders hard-coded sample data without a loader
-  (`apps/web/src/features/roles/components/candidates-screen.tsx`).
+- The Candidates tab table below the progress section renders hard-coded sample
+  data without a loader
+  (`apps/web/src/features/roles/components/candidates-screen.tsx`). Only the
+  progress section reads live data.

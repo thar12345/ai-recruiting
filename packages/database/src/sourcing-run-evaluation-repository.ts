@@ -9,7 +9,7 @@ import type {
   SourcingRunEvaluationPort,
   SourcingSignalScores,
 } from "@provena/application";
-import { upgradeChecklistEvidenceToV5 } from "./sourcing-checklist-evidence-upgrade.ts";
+import { upgradeChecklistEvidenceToV6 } from "./sourcing-checklist-evidence-upgrade.ts";
 
 /**
  * F13 (PRO-263). Adapts the five worker-only judgement doors in `private` to
@@ -106,12 +106,18 @@ function readCriteria(
   });
 }
 
+/** Evidence staged before the checklist evaluator was versioned was produced
+ * by the evaluator as it stood when `sourcingChecklistEvaluatorVersion`
+ * started at 1, so it is settled as version 1. A literal on purpose: this
+ * must not follow the current constant when the evaluator is bumped. */
+const unversionedStagedEvaluatorVersion = 1;
+
 /** S6 (PRO-305): a shallow structural check, mirroring `readSignalScores`'s
  * own rationale -- this database package does not import `@provena/contracts`'
  * `sourcingChecklistEvidenceSchema`, and this JSON already passed that exact
  * schema once before it was staged as `code_checklist_evidence_json`. A row
- * staged before PRO-308 is still in flight after deploy as schemaVersion 3;
- * it is upgraded to v4 here so the judgement resolver sees v4 only. */
+ * staged before PRO-343 is still in flight after deploy as schemaVersion 3 to
+ * 5; it is upgraded to v6 here so the judgement resolver sees v6 only. */
 function readCodeChecklistEvidence(
   value: unknown,
 ): SourcingJudgementBatchRow["codeChecklistEvidence"] {
@@ -120,20 +126,28 @@ function readCodeChecklistEvidence(
     !isRecord(value) ||
     (value.schemaVersion !== 3 &&
       value.schemaVersion !== 4 &&
-      value.schemaVersion !== 5) ||
+      value.schemaVersion !== 5 &&
+      value.schemaVersion !== 6) ||
     typeof value.closeness !== "number" ||
     !isRecord(value.judgement) ||
     typeof value.judgement.state !== "string" ||
-    !Array.isArray(value.requirements)
+    !Array.isArray(value.requirements) ||
+    (value.schemaVersion === 6 &&
+      !(
+        typeof value.evaluatorVersion === "number" &&
+        Number.isSafeInteger(value.evaluatorVersion) &&
+        value.evaluatorVersion >= 1
+      ))
   ) {
     throw new Error("Invalid sourcing judgement batch row evidence.");
   }
-  if (value.schemaVersion === 5) {
+  if (value.schemaVersion === 6) {
     return value as unknown as SourcingJudgementBatchRow["codeChecklistEvidence"];
   }
-  return upgradeChecklistEvidenceToV5(value, {
+  return upgradeChecklistEvidenceToV6(value, {
     addJudgement: false,
     addV2Detail: false,
+    evaluatorVersion: unversionedStagedEvaluatorVersion,
   });
 }
 
@@ -427,7 +441,9 @@ export function createSourcingRunEvaluationRepository(
           !Number.isSafeInteger(command.outputTokenCount) ||
           command.outputTokenCount < 0 ||
           !Number.isSafeInteger(command.costMinor) ||
-          command.costMinor < 0
+          command.costMinor < 0 ||
+          !Number.isSafeInteger(command.projectionVersion) ||
+          command.projectionVersion < 1
         ) {
           return Object.freeze({
             outcome: "stale" as const,
@@ -447,7 +463,8 @@ export function createSourcingRunEvaluationRepository(
             ${command.retryable}::pg_catalog.bool,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
-            ${command.costMinor}::pg_catalog.int8
+            ${command.costMinor}::pg_catalog.int8,
+            ${command.projectionVersion}::pg_catalog.int4
           )
         `;
         return mapSettleBatch(rows);

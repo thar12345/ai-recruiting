@@ -2,12 +2,16 @@ import { expect, type Page } from "@playwright/test";
 import type { CompanyFactsView } from "@provena/application";
 
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
+import { candidateRow } from "./sourcing-review-locators";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   readCandidacyExistsByFullName,
+  readCandidateDecisionContexts,
+  readCriterionVerdictCorrections,
   readSourcingResultEligibilityByFullName,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
@@ -689,6 +693,93 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(
       page.getByText("Account Executive", { exact: true }),
     ).toBeVisible();
+  });
+});
+
+test.describe("the decision presentation context (PRO-344)", () => {
+  test("approves from page 2 of the Matches band and stores where the row sat, in the table and in the cards", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    // 27 Matches make a second page of two; two protected settlements and
+    // several real navigations share one fixture.
+    test.setTimeout(120_000);
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    const matches = Array.from({ length: 27 }, (_, index) => ({
+      ...matchRow,
+      fullName: `Match Candidate ${String(index + 1).padStart(2, "0")}`,
+      linkedinUrl: `https://www.linkedin.com/in/pro344-match-${index + 1}`,
+      providerRank: index + 1,
+    }));
+    await settleQueuedSourcingRun(fixture.roleId, [
+      ...matches,
+      { ...nearMissRow, providerRank: 28 },
+    ]);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    await expect(page.getByRole("tab", { name: "Matches (27)" })).toBeVisible();
+    await page
+      .getByRole("link", { name: sourcing.results.pagination.next })
+      .click();
+    await expect(page).toHaveURL(/resultsPage=2/u);
+    await expect(page).toHaveURL(/resultsBand=match/u);
+    const approveButtons = page.getByRole("button", {
+      exact: true,
+      name: sourcing.results.decision.approve,
+    });
+    await expect(approveButtons).toHaveCount(2);
+
+    // The first row of page 2 is the 26th Match and sits first on its page.
+    await approveCandidate(page, approveButtons.first());
+    await expect
+      .poll(
+        async () =>
+          (await readCandidateDecisionContexts(fixture.roleId)).length,
+      )
+      .toBe(1);
+    await expect(approveButtons).toHaveCount(1);
+
+    // The remaining row, now in the cards, sits second on the same page.
+    await page
+      .getByRole("button", { name: sourcing.results.view.cards, exact: true })
+      .click();
+    await expect(page).toHaveURL(/resultsView=cards/u);
+    await expect(approveButtons).toHaveCount(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-decision-context-cards-axe",
+      page,
+      testInfo,
+    });
+    const screenshot = testInfo.outputPath("sourcing-decision-context.png");
+    await page.screenshot({ fullPage: true, path: screenshot });
+    await testInfo.attach("sourcing-decision-context", {
+      contentType: "image/png",
+      path: screenshot,
+    });
+    await approveCandidate(page, approveButtons);
+    await expect(approveButtons).toHaveCount(0);
+
+    const shared = {
+      schemaVersion: 2,
+      band: "match",
+      review: "all",
+      tier: "all",
+      score: "all",
+      company: null,
+      page: 2,
+      pageSize: 25,
+      dwellMs: expect.any(Number),
+      firstReasonCode: "strong_trajectory",
+      dialogOpenMs: expect.any(Number),
+    };
+    await expect
+      .poll(() => readCandidateDecisionContexts(fixture.roleId))
+      .toEqual([
+        { ...shared, view: "table", ordinalOnPage: 1 },
+        { ...shared, view: "cards", ordinalOnPage: 2 },
+      ]);
   });
 });
 
@@ -1394,6 +1485,198 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     expect(
       await readCandidacyExistsByFullName(fixture.roleId, "Riley Rejected"),
     ).toBe(true);
+  });
+});
+
+test.describe("disagreeing with a judged verdict (PRO-347)", () => {
+  const correction = sourcing.results.why.correction;
+  const verdicts = sourcing.results.why.verdict;
+  const disagreeName = correction.disagreeFor.replace("{label}", paymentsLabel);
+
+  async function stageJudgedMatch(
+    page: Page,
+    memberId: string,
+    roleId: string,
+  ): Promise<void> {
+    await runAndStageJudgementRole(page, roleId, memberId);
+    await settleSourcingRunEvaluation(roleId, { verdicts: judgedVerdicts });
+    await page.goto(`/roles/${roleId}/sourcing`);
+    await expect(
+      page.getByText(`${paymentsLabel} · ${verdicts.met}`, { exact: true }),
+    ).toBeVisible();
+  }
+
+  async function capture(
+    page: Page,
+    testInfo: import("@playwright/test").TestInfo,
+    name: string,
+  ): Promise<void> {
+    const path = testInfo.outputPath(`${name}.png`);
+    await page.screenshot({ path });
+    await testInfo.attach(name, { contentType: "image/png", path });
+  }
+
+  test("picks a verdict by keyboard, keeps it across Escape and stores it with the approval", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await stageJudgedMatch(page, fixture.memberId, fixture.roleId);
+
+    const row = candidateRow(page, "Morgan Judged");
+    const trigger = row.getByRole("button", { name: disagreeName });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+
+    const popover = page.getByRole("dialog");
+    await expect(popover).toBeVisible();
+    await expect(
+      popover.getByText(correction.title.replace("{label}", paymentsLabel)),
+    ).toBeVisible();
+    const group = popover.getByRole("group", { name: correction.legend });
+    await expect(group.getByRole("radio")).toHaveCount(3);
+    await expect(
+      group.getByRole("radio", { name: verdicts.met, exact: true }),
+    ).toHaveCount(0);
+
+    // Focus opens on the first verdict; the arrow keys move and select.
+    await expect(group.getByRole("radio").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      group.getByRole("radio", { name: verdicts.not, exact: true }),
+    ).toBeChecked();
+    await page.keyboard.press("ArrowUp");
+    await expect(
+      group.getByRole("radio", { name: verdicts.partly, exact: true }),
+    ).toBeChecked();
+
+    const note = popover.getByRole("textbox", { name: correction.noteLabel });
+    await note.fill("Only adjacent work, not payments infrastructure.");
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-correction-popover-axe",
+      page,
+      testInfo,
+    });
+    await capture(page, testInfo, "correction-popover-1280");
+
+    await page.keyboard.press("Escape");
+    await expect(popover).toBeHidden();
+    await expect(trigger).toBeHidden();
+    const change = row.getByRole("button", {
+      name: correction.changeFor.replace("{label}", paymentsLabel),
+    });
+    await expect(change).toBeFocused();
+    await expect(
+      row.getByText(correction.chosen.replace("{verdict}", verdicts.partly), {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await approveCandidate(
+      page,
+      row.getByRole("button", {
+        name: sourcing.results.decision.approve,
+        exact: true,
+      }),
+    );
+    await expect
+      .poll(() => readCriterionVerdictCorrections(fixture.roleId))
+      .toEqual([
+        {
+          action: "approve",
+          humanVerdict: "partly",
+          judgeOutcome: "matched",
+          note: "Only adjacent work, not payments infrastructure.",
+          requirementKey: expect.stringContaining("payments infrastructure"),
+          sameDecision: true,
+        },
+      ]);
+
+    // The decided row reads the stored correction in words, and offers no more.
+    await page.reload();
+    await expect(
+      candidateRow(page, "Morgan Judged").getByText(
+        correction.stored.replace("{verdict}", verdicts.partly),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        correction.storedNote.replace(
+          "{note}",
+          "Only adjacent work, not payments infrastructure.",
+        ),
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: disagreeName })).toHaveCount(
+      0,
+    );
+  });
+
+  test("stores nothing when the Member agrees with every verdict", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.setTimeout(120_000);
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await stageJudgedMatch(page, fixture.memberId, fixture.roleId);
+    const row = candidateRow(page, "Morgan Judged");
+    await approveCandidate(
+      page,
+      row.getByRole("button", {
+        name: sourcing.results.decision.approve,
+        exact: true,
+      }),
+    );
+    await expect(
+      row.getByText(sourcing.results.decision.approved),
+    ).toBeVisible();
+    expect(await readCriterionVerdictCorrections(fixture.roleId)).toEqual([]);
+  });
+});
+
+test.describe("disagreeing with a judged verdict at phone width (PRO-347)", () => {
+  test.use({ viewport: { width: 320, height: 900 } });
+
+  test("opens the verdict form within the screen and keeps the page free of horizontal overflow", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    const correction = sourcing.results.why.correction;
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
+    await settleSourcingRunEvaluation(fixture.roleId, {
+      verdicts: judgedVerdicts,
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", {
+        name: correction.disagreeFor.replace("{label}", paymentsLabel),
+      })
+      .click();
+    const popover = page.getByRole("dialog");
+    await expect(popover).toBeVisible();
+    await page
+      .getByRole("radio", { name: sourcing.results.why.verdict.not })
+      .check();
+    await expectNoHorizontalOverflow(page);
+    const box = await popover.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-correction-popover-phone-axe",
+      page,
+      testInfo,
+    });
+    const path = testInfo.outputPath("correction-popover-320.png");
+    await page.screenshot({ path });
+    await testInfo.attach("correction-popover-320", {
+      contentType: "image/png",
+      path,
+    });
   });
 });
 

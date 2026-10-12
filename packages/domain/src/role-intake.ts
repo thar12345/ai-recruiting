@@ -17,20 +17,34 @@ export type RoleIntakeInput = Readonly<{
 
 export type RoleCompanySelectionInput =
   | Readonly<{ companyId: unknown; kind: "existing" }>
-  | Readonly<{ kind: "new"; name: unknown; primaryDomain: unknown }>;
+  | Readonly<{
+      kind: "new";
+      name: unknown;
+      primaryDomain: unknown;
+      trainingUse: unknown;
+    }>;
 
 export type NormalizedRoleCompanySelection =
   | Readonly<{ companyId: string; kind: "existing" }>
-  | Readonly<{ kind: "new"; name: string; primaryDomain: string | null }>;
+  | Readonly<{
+      kind: "new";
+      name: string;
+      primaryDomain: string | null;
+      trainingUse: "allowed" | "denied";
+    }>;
 
 export type RoleCompanySelectionValidationField =
-  "company" | "company_name" | "company_primary_domain";
+  | "company"
+  | "company_name"
+  | "company_primary_domain"
+  | "company_training_use";
 
 export type RoleCompanySelectionValidationError = Readonly<{
   code:
     | "invalid_role_company_name"
     | "invalid_role_company_primary_domain"
     | "invalid_role_company_selection"
+    | "invalid_role_company_training_use"
     | "role_company_name_required";
   field: RoleCompanySelectionValidationField;
   kind: "validation";
@@ -194,6 +208,12 @@ const invalidCompanyPrimaryDomain = Object.freeze({
   kind: "validation",
 } as const satisfies RoleCompanySelectionValidationError);
 
+const invalidCompanyTrainingUse = Object.freeze({
+  code: "invalid_role_company_training_use",
+  field: "company_training_use",
+  kind: "validation",
+} as const satisfies RoleCompanySelectionValidationError);
+
 function normalizeCompanyName(
   value: unknown,
 ): NormalizedField<string, RoleCompanySelectionValidationError> {
@@ -276,7 +296,7 @@ export function normalizeRoleCompanySelection(
 
   if (
     input.kind !== "new" ||
-    !hasExactKeys(input, ["kind", "name", "primaryDomain"])
+    !hasExactKeys(input, ["kind", "name", "primaryDomain", "trainingUse"])
   ) {
     return Object.freeze({ error: invalidCompanySelection, ok: false });
   }
@@ -285,12 +305,18 @@ export function normalizeRoleCompanySelection(
   if (!name.ok) return name;
   const primaryDomain = normalizeCompanyPrimaryDomain(input.primaryDomain);
   if (!primaryDomain.ok) return primaryDomain;
+  // A new Company records an explicit choice. There is no default, so a
+  // missing value never reads as consent.
+  if (input.trainingUse !== "allowed" && input.trainingUse !== "denied") {
+    return Object.freeze({ error: invalidCompanyTrainingUse, ok: false });
+  }
   return Object.freeze({
     ok: true,
     value: Object.freeze({
       kind: "new" as const,
       name: name.value,
       primaryDomain: primaryDomain.value,
+      trainingUse: input.trainingUse,
     }),
   });
 }

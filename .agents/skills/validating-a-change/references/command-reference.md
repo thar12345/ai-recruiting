@@ -77,6 +77,7 @@ All of these change local rows. The ones with `--confirm-disposable-local` refus
 | `test:worker-foundation`                            | No                                  | `scripts/local/verify-worker-database-access.ts` |
 | `test:ai-prompt-foundation`                         | No                                  | `scripts/local/verify-ai-prompt-lifecycle.ts`    |
 | `test:candidate-review-concurrency`                 | Yes                                 | Pass `--confirm-disposable-local`; reset after   |
+| `test:candidate-stage-concurrency`                  | No                                  | Flags are in the script; reset after             |
 | `test:staging-ready-pool-admission-concurrency`     | No                                  | Pass `--confirm-disposable-local`                |
 | `test:sending-release-authority-concurrency`        | No                                  | Pass `--confirm-disposable-local`                |
 | `test:sending-release-effect-admission-concurrency` | No                                  | Pass `--confirm-disposable-local`                |

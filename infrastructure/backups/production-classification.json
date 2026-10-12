@@ -78,6 +78,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.company_data_use_policies",
+      "disposition": "exported"
+    },
+    {
       "name": "app.company_facts",
       "disposition": "exported"
     },
@@ -123,6 +127,10 @@
     },
     {
       "name": "app.criterion_evaluations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.criterion_verdict_corrections",
       "disposition": "exported"
     },
     {
@@ -594,6 +602,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_label_samples",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_rescore_batches",
       "disposition": "exported"
     },
@@ -607,6 +619,10 @@
     },
     {
       "name": "app.sourcing_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_sample_labels",
       "disposition": "exported"
     },
     {
