@@ -10,7 +10,8 @@
 -- `sourcing_run_results` (20260929000000), and S6 (PRO-305)'s staged
 -- code_checklist_evidence_json on `sourcing_run_results` (20260930000000), and
 -- PRO-326's five thread columns on `strategies` and `strategy_id` on
--- `sourcing_runs` (20261008000000).
+-- `sourcing_runs` (20261008000000), and PRO-350's label_samples_drawn_at on
+-- `sourcing_runs` (20261012150700).
 begin;
 
 select no_plan();
@@ -256,6 +257,7 @@ values
   ('sourcing_runs', 40, 'carried_result_count'),
   ('sourcing_runs', 41, 'carried_requirement_pass_counts_json'),
   ('sourcing_runs', 42, 'strategy_id'),
+  ('sourcing_runs', 43, 'label_samples_drawn_at'),
   ('sourcing_run_results', 1, 'id'),
   ('sourcing_run_results', 2, 'sourcing_run_id'),
   ('sourcing_run_results', 3, 'role_id'),

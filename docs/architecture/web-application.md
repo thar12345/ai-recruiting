@@ -206,5 +206,6 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 
 - `candidate-decision-actions.ts` calls `requireActiveMember()` and is not in the
   re-check list of `route-authorization-policy.test.ts`.
-- The Candidates tab renders hard-coded sample data without a loader.
+- The Candidates tab table renders hard-coded sample data without a loader. Only
+  its progress section, `candidate-stages-section.tsx`, reads live data.
 - The `[companyId]` route parameter holds a slug.
