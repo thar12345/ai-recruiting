@@ -99,6 +99,21 @@ Tables `app.company_facts` (key `provider_company_id`),
   (`packages/contracts/src/sourcing-profile-judgement.ts`). Profiles are
   referenced by opaque refs and stripped of identity. A requirement verdict needs
   evidence, otherwise it is `not_enough_evidence`.
+- Versions pinned in the lineage. `sourcingJudgeProfileProjectionVersion`
+  (`packages/contracts/src/sourcing-profile-judgement.ts`) versions the
+  identity-stripped profile the judge sees (`toModelPreviewSample`). The worker
+  passes it to `settle_sourcing_judgement_batch`, which stores it as
+  `projectionVersion` in the settled `ai_runs.output_json`; it is not part of
+  the settlement hash. The 11-argument settle signature stays as a wrapper that
+  records version 1. `sourcingChecklistEvaluatorVersion`
+  (`packages/contracts/src/sourcing-checklist.ts`) versions
+  `evaluateSourcingChecklist`. Evidence v6 carries it as `evaluatorVersion` in
+  `sourcing_run_results.code_checklist_evidence_json` and
+  `candidate_evaluations.checklist_evidence_json`, and the evaluation constraint
+  requires a positive value on a stored v6 row. Older rows read back with a
+  null `evaluatorVersion`. A change to either output must bump its constant,
+  and `sourcing-profile-projection.test.ts` pins the projection bytes.
+  `criterion_evaluations.evidence_json` stays `{"schemaVersion":1}`.
 - Blend: `sourcing-judgement-blend.ts` combines preference judgements with
   signals using weighted tiers.
 - Durable state: `app.sourcing_judgement_batches` (bounded size and attempts,
@@ -171,7 +186,7 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   12- and 13-argument approve and the 18-argument reject remain as wrappers for
   web builds from before the context or the reason. The approve wrappers record no
   reason and leave `feedback_event_id` null. They are removed once the web floor
-  moves past `20261011040000`.
+  moves past `20261012150400`.
 - A Member can disagree with the judge about a checklist requirement's verdict
   chip before deciding. Each disagreement is `{criterionEvaluationId,
 humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,

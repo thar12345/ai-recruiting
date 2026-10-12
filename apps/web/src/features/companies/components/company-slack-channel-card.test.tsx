@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
+import englishMessages from "../../../../messages/en.json";
 
 const mocks = vi.hoisted(() => ({
   check: vi.fn(),
@@ -538,7 +539,9 @@ describe("CompanySlackChannelCard", () => {
     );
     expect(link).toHaveAttribute("target", "_blank");
     expect(
-      screen.getByRole("button", { name: "Add a person from Warp" }),
+      screen.getByRole("button", {
+        name: englishMessages.Product.Company.slack.addPerson.title,
+      }),
     ).toBeInTheDocument();
 
     fireEvent.click(
@@ -577,11 +580,14 @@ describe("CompanySlackChannelCard", () => {
       screen.queryByRole("link", { name: "Open in Slack" }),
     ).not.toBeInTheDocument();
     const addPerson = screen.getByRole("button", {
-      name: "Add a person from Warp",
+      name: englishMessages.Product.Company.slack.addPerson.title,
     });
     expect(addPerson).toBeDisabled();
     expect(addPerson).toHaveAccessibleDescription(
-      "Nobody from Warp has joined the channel yet, so there is no directory to search.",
+      englishMessages.Product.Company.slack.addPerson.nobodyJoined.replace(
+        "{company}",
+        "Warp",
+      ),
     );
   });
 
@@ -608,7 +614,9 @@ describe("CompanySlackChannelCard", () => {
       }),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Add a person from Warp" }),
+      screen.getByRole("button", {
+        name: englishMessages.Product.Company.slack.addPerson.title,
+      }),
     );
     const dialog = screen.getByRole("dialog");
 
@@ -618,7 +626,9 @@ describe("CompanySlackChannelCard", () => {
     expect(mocks.member).not.toHaveBeenCalled();
 
     fireEvent.change(
-      within(dialog).getByRole("searchbox", { name: "Search Warp's people" }),
+      within(dialog).getByRole("searchbox", {
+        name: englishMessages.Product.Company.slack.addPerson.search,
+      }),
       {
         target: { value: "tom" },
       },
@@ -660,7 +670,9 @@ describe("CompanySlackChannelCard", () => {
       }),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Add a person from Warp" }),
+      screen.getByRole("button", {
+        name: englishMessages.Product.Company.slack.addPerson.title,
+      }),
     );
     const dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Search" }));
@@ -668,7 +680,7 @@ describe("CompanySlackChannelCard", () => {
     await waitFor(() =>
       expect(
         within(dialog).getByText(
-          "Warp's people could not be loaded from Slack. Try again.",
+          englishMessages.Product.Company.slack.addPerson.unavailable,
         ),
       ).toBeInTheDocument(),
     );

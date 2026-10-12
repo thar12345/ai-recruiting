@@ -14,7 +14,7 @@ select plan(160);
 \set k2 '{"schemaVersion":2,"band":"match","review":"all","tier":"all","score":"all","company":null,"view":"table","page":2,"pageSize":25,"ordinalOnPage":1,"dwellMs":5321,"firstReasonCode":"strong_trajectory","dialogOpenMs":4210}'
 
 select ok((exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261011050000'
+  where revision.revision = '20261012150500'
     and revision.minimum_runtime_revision = '20261010000000'
     and revision.release_sha is null)), 'the corrections revision keeps the runtime floor of its predecessor');
 select has_table('app', 'criterion_verdict_corrections', 'the corrections table exists');

@@ -15,8 +15,8 @@ select plan(117);
 
 -- Revision, enum, constraints.
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261011040000'
-    and revision.minimum_runtime_revision = '20261010000000'
+  where revision.revision = '20261012150400'
+    and revision.minimum_runtime_revision = '20261012150000'
     and revision.release_sha is null),
   'the approval reasons revision keeps the runtime floor of its predecessor');
 select is((select pg_catalog.array_agg(label.enumlabel::text order by label.enumsortorder)
