@@ -128,13 +128,13 @@ Contact enrichment is not part of sourcing. See
 
 Under `apps/web/src/features/roles/`:
 
-| Kind        | Files                                                                                                          |
-| ----------- | -------------------------------------------------------------------------------------------------------------- |
-| Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                    |
-| Loaders     | `sourcing-data.ts`, `sourcing-results-data.ts`, `sourcing-activation-data.ts`, `candidate-review-runs-data.ts` |
-| Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`                                                         |
-| View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`                     |
-| Components  | `components/sourcing/`                                                                                         |
+| Kind        | Files                                                                                                                                          |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                                                    |
+| Loaders     | `sourcing-data.ts`, `sourcing-results-data.ts`, `sourcing-activation-data.ts`, `candidate-review-runs-data.ts`, `sourcing-calibration-data.ts` |
+| Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`                                                      |
+| View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`, `sourcing-calibration-view-model.ts`               |
+| Components  | `components/sourcing/`                                                                                                                         |
 
 Repositories are `packages/database/src/sourcing-*-repository.ts` and
 `role-sourcing-activation-repository.ts`.

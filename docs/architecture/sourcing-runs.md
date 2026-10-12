@@ -231,6 +231,39 @@ random sample from every completed run, and redaction honours it.
   sample for it has `retain_until` after the clock it was given. Redaction
   resumes after that instant. Labels (verdicts, no profile text) are kept.
 
+### Labelling a sample
+
+The Calibration card on the Sourcing tab lists up to five samples of a Role and
+stores a Member's labels. Labels teach the judge and never reach the pipeline:
+a label creates no Candidacy and no state event, writes no review action and
+changes no result's eligibility or disposition.
+
+- `private.load_sourcing_label_queue` is the web-only read. It applies the
+  review gates (active Member pair, Role exists with an active Company, Role
+  active, Role Brain approved) and returns a counts row plus one row per
+  sample. A sample is listed only while its profile snapshot is not redacted and
+  no active Company suppression matches its person, so suppression and
+  redaction fail closed and count as withheld or expired in the counts row. A
+  Role that is not active or whose Role Brain is not approved lists no sample.
+- A sample row carries the saved profile and the judgement criteria of its
+  strategy version. It never carries the band, the sample kind, the rank, the
+  checklist evidence or a judge verdict, and the browser never receives them.
+  The order interleaves the sample kinds and breaks ties by a hash of the id.
+- `private.label_sourcing_sample` is the web-only write. It re-checks the gates
+  and the sample's Role and strategy version, refuses a suppressed person or a
+  redacted profile, and replays by idempotency key per sample and Member.
+- `app.sourcing_sample_labels` is immutable and holds one row per judgement
+  criterion (`strategy_criterion_id`, a verdict in the judge's vocabulary) plus
+  one overall row (`strategy_criterion_id` null, `overall_would_approve`, an
+  optional `note`) for each Member. The key `(sample_id, strategy_criterion_id,
+actor_member_id)` treats null as a value, so a Member labels a sample once and
+  several Members label it independently. The submitted criteria must be exactly
+  those of the version the sample was judged under.
+- The door sets `labelled_at` on the first label of any Member and writes
+  nothing else on the sample. `retain_until` follows from the trigger, so the
+  30 day rule counts from the first label. The door writes one
+  `sourcing.sample_labelled` audit event without the note.
+
 ## Cost and caps
 
 - Crust spend is tracked in milli-credits on `sourcing_chat_turns`,
