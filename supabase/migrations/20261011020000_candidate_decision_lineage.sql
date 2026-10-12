@@ -61,7 +61,9 @@ returns table (
   reply_label app.reply_label,
   reply_label_source text,
   reply_label_event_id uuid,
-  feedback_kinds app.feedback_kind[],
+  -- text, not app.feedback_kind[]: a function that names the enum in its return
+  -- type blocks the drop-and-recreate swap of that enum (20261011040000).
+  feedback_kinds text[],
   post_intro_state app.candidate_pipeline_state,
   post_intro_state_event_id uuid
 )
@@ -176,8 +178,8 @@ begin
   ) as label_event on true
   cross join lateral (
     select coalesce(
-      pg_catalog.array_agg(feedback_row.kind order by feedback_row.occurred_at, feedback_row.id),
-      '{}'::app.feedback_kind[]) as kinds
+      pg_catalog.array_agg(feedback_row.kind::text order by feedback_row.occurred_at, feedback_row.id),
+      '{}'::text[]) as kinds
     from app.feedback_events as feedback_row
     where feedback_row.candidacy_id = review.candidacy_id
   ) as feedback
