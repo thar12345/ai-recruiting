@@ -133,6 +133,8 @@ test("retired candidate review maintenance refuses once the checked head moves p
     TRIAGE_REPLY_SEND_ENABLED: undefined,
     SLACK_CLIENT_APPROVAL_ENABLED: undefined,
   };
+  // The admission is pinned to the one reviewed production transition. A later
+  // migration retires it rather than letting it admit an unreviewed target.
   let reads = 0;
   await assert.rejects(
     verifyCandidateReviewProductionMaintenance(closed, async () => {

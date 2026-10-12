@@ -207,6 +207,10 @@ describe("schema compatibility", () => {
     // the ledger floor and the worker minimum stay. The current web build calls
     // the new signatures, so only its minimum and the head move.
     //
+    // 20261011020000 is the candidate decision lineage read (PRO-345): a
+    // worker-only report door nothing calls yet. It is purely additive, so it
+    // moves no floor.
+    //
     // 20261011040000 requires a reason on approval (PRO-346): the 16-argument
     // approve door and a feedback kind. The 13- and 12-argument signatures stay
     // as wrappers that record no reason, so a web build from before it keeps
