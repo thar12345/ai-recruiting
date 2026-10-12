@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
+import type { SourcingResultsViewMode } from "@/features/roles/sourcing-results-view-model";
 import {
   reviewRunHref,
   reviewRunsOlderHref,
@@ -37,19 +38,21 @@ export type ReviewRunPickerCurrentRun = Readonly<{
 
 /** PRO-365. The Review step's run picker: the run on screen first, then the
  * Role's other unfinished runs, whichever chat ran them. Choosing one moves to
- * its chat and run. */
+ * its chat and run, in the Focus or Cards view the Member is on (PRO-370). */
 export function ReviewRunPicker({
   currentRun,
   currentSearch,
   currentThreadId,
   reviewRuns,
   roleId,
+  view,
 }: Readonly<{
   currentRun: ReviewRunPickerCurrentRun | null;
   currentSearch: string;
   currentThreadId: string | null;
   reviewRuns: CandidateReviewRunsData;
   roleId: string;
+  view: SourcingResultsViewMode;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const format = useFormatter();
@@ -106,6 +109,7 @@ export function ReviewRunPicker({
                       roleId,
                       currentThreadId,
                       current.runId,
+                      view,
                     ) as Route
                   }
                 />
@@ -128,7 +132,12 @@ export function ReviewRunPicker({
                 render={
                   <Link
                     href={
-                      reviewRunHref(roleId, run.strategyId, run.runId) as Route
+                      reviewRunHref(
+                        roleId,
+                        run.strategyId,
+                        run.runId,
+                        view,
+                      ) as Route
                     }
                   />
                 }

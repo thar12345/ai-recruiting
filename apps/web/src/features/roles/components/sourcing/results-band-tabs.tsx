@@ -8,7 +8,7 @@ import type {
 import type { Translate } from "./results-evidence";
 
 /** S1 (PRO-300). The Matches / Near-misses tabs above a checklist run's own
- * table: `band` is already resolved (never "all") by the caller, and
+ * candidates: `band` is already resolved (never "all") by the caller, and
  * counts come from the run summary, independent of the requested band or
  * visible page. */
 export function ResultsBandTabs({

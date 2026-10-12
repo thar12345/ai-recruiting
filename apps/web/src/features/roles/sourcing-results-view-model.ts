@@ -34,9 +34,9 @@ export const sourcingResultsQueryKeys = [
   "resultsView",
 ] as const;
 
-/** PRO-329 (D6): the results presentation. URL only, default table, nothing
- * stored; the cards are rendered by PRO-331. */
-export type SourcingResultsViewMode = "table" | "cards";
+/** PRO-370: the Review step's presentation. URL only, default Focus, nothing
+ * stored. An old `resultsView=table` is read as Focus. */
+export type SourcingResultsViewMode = "focus" | "cards";
 
 export type SourcingResultsPageQuery = Readonly<{
   page: number;
@@ -52,7 +52,7 @@ export type SourcingResultsPageQuery = Readonly<{
   /** PRO-329 (D7): the Decision filter, applied in SQL before pagination.
    * "undecided" is a stored pending or skipped disposition. */
   review: SourcingResultsReviewFilter;
-  /** PRO-329 (D6): table or cards. */
+  /** PRO-370: Focus (list and detail) or Cards. */
   view: SourcingResultsViewMode;
 }>;
 
@@ -181,7 +181,7 @@ export type SourcingResultsRowView = Readonly<{
   /** S1 (PRO-300): the grounded predicate-by-predicate evidence behind
    * `band`, null exactly when `band` is null. */
   checklistEvidence: SourcingChecklistEvidence | null;
-  /** S1 (PRO-300): what the results table shows as the row's score --
+  /** S1 (PRO-300): what a results row shows as its score --
    * `matchScore` scaled by the evidence's own closeness for a Near-miss row,
    * `matchScore` otherwise. Null exactly when `matchScore` is null. */
   displayedScore: number | null;
@@ -381,7 +381,7 @@ export function parseSourcingResultsPage(
       rawReview === "rejected"
         ? rawReview
         : "all",
-    view: rawView === "cards" ? "cards" : "table",
+    view: rawView === "cards" ? "cards" : "focus",
   });
 }
 
@@ -423,7 +423,7 @@ export function sourcingResultsHref(
   if (state.score !== "all") params.set("resultsScore", state.score);
   if (state.band !== "all") params.set("resultsBand", state.band);
   if (state.review !== "all") params.set("resultsReview", state.review);
-  if (state.view !== "table") params.set("resultsView", state.view);
+  if (state.view !== "focus") params.set("resultsView", state.view);
   const query = params.toString();
   return `/roles/${roleId}/sourcing${query.length === 0 ? "" : `?${query}`}`;
 }
@@ -584,16 +584,18 @@ export function nextUndecidedResultId(
   return null;
 }
 
-/** PRO-370. The address of the page with `candidate` set (or cleared), for
- * `history.replaceState`. It goes through `sourcingResultsHref` so the open
- * candidate sits where the results canonicalizer keeps it, before the
- * `results*` keys; any other order would make the canonicalizer navigate to
- * move it. No run or chat is pinned: the URL already names them. */
+/** PRO-370. The address of the page with `candidate` set (or cleared). It goes
+ * through `sourcingResultsHref` so the open candidate sits where the results
+ * canonicalizer keeps it, before the `results*` keys; any other order would
+ * make the canonicalizer navigate to move it. `history.replaceState` passes no
+ * pins, because the URL already names the run and the chat; a link to another
+ * view of the page pins them, as every deliberate results interaction does. */
 export function sourcingCandidateHref(
   roleId: string,
   currentSearch: string,
   state: SourcingResultsPageQuery,
   candidateId: string | null,
+  pins: Readonly<{ runId?: string; threadId?: string }> = {},
 ): string {
   const params = new URLSearchParams(currentSearch);
   if (candidateId === null) params.delete("candidate");
@@ -602,8 +604,8 @@ export function sourcingCandidateHref(
     roleId,
     params.toString(),
     state,
-    undefined,
-    undefined,
+    pins.runId,
+    pins.threadId,
     { keepCandidate: true },
   );
 }

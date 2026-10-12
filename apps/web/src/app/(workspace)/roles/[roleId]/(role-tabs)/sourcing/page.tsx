@@ -59,6 +59,7 @@ async function SourcingResultsSection({
   const data = await loadSourcingResultsData(roleId, threadId, page);
   return (
     <SourcingResults
+      candidateId={page.candidateId}
       data={data}
       reviewRuns={reviewRuns}
       roleId={roleId}

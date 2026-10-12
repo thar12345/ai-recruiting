@@ -404,7 +404,7 @@ describe("CandidateCard", () => {
       );
     });
     const card = within(article());
-    expect(card.getByText("Approved")).toBeInTheDocument();
+    expect(card.getByText("Approved · in the Ready pool")).toBeInTheDocument();
     expect(card.getByRole("status")).toBeInTheDocument();
     expect(mocks.approve).toHaveBeenCalledOnce();
     const posted = Object.fromEntries(

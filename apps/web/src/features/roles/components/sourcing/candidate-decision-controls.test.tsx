@@ -72,9 +72,11 @@ const rejectedDecision: SourcingResultsDecisionView = Object.freeze({
 function render(
   row: SourcingResultsReviewRowView = reviewable,
   onDecided: (decision: SourcingResultsDecisionView) => void = vi.fn(),
+  approveLabel?: string,
 ) {
   return renderWithIntl(
     <CandidateDecisionControls
+      approveLabel={approveLabel}
       onDecided={onDecided}
       reasons={reasons}
       roleId={roleId}
@@ -158,7 +160,7 @@ describe("CandidateDecisionControls", () => {
     await act(async () => {
       settle({ status: "success", decision: approvedDecision });
     });
-    expect(screen.getByText("Approved")).toBeVisible();
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
     expect(
       screen.getByText("by Synthetic Operator · Sep 21, 2026"),
     ).toBeVisible();
@@ -176,7 +178,7 @@ describe("CandidateDecisionControls", () => {
       reviewDisposition: "approved",
       unavailableReason: "already_decided",
     });
-    expect(screen.getByText("Approved")).toBeVisible();
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
   });
@@ -189,12 +191,56 @@ describe("CandidateDecisionControls", () => {
       reviewDisposition: "rejected",
       unavailableReason: "already_decided",
     });
-    expect(screen.getByText("Rejected")).toBeVisible();
-    expect(screen.getByText("Too senior — Leadership scope")).toBeVisible();
+    expect(
+      screen.getByText("Rejected · Too senior — Leadership scope"),
+    ).toBeVisible();
     expect(
       screen.getByText("by Synthetic Operator · Sep 21, 2026"),
     ).toBeVisible();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("reads a stored rejection with no saved reason as Rejected alone", () => {
+    render({
+      ...reviewable,
+      decision: { ...rejectedDecision, note: null, reasonText: null },
+      reviewable: false,
+      reviewDisposition: "rejected",
+      unavailableReason: "already_decided",
+    });
+    expect(screen.getByText("Rejected")).toBeVisible();
+  });
+
+  it("draws the stored decision with a decorative icon, not colour alone", () => {
+    const { container } = render({
+      ...reviewable,
+      decision: approvedDecision,
+      reviewable: false,
+      reviewDisposition: "approved",
+      unavailableReason: "already_decided",
+    });
+    const badge = screen.getByText("Approved · in the Ready pool");
+    expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelectorAll("svg")).toHaveLength(1);
+  });
+
+  it("labels Approve with the label it is given and still reads Approving… while saving", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    render(reviewable, vi.fn(), "Approve and next");
+    expect(
+      screen.getByRole("button", { name: "Approve and next" }),
+    ).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Approve and next" }));
+    });
+    expect(screen.getByRole("button", { name: "Approving…" })).toBeDisabled();
+    await act(async () => {
+      settle({ status: "success", decision: approvedDecision });
+    });
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
   });
 
   it("names a Member with no display name", () => {
@@ -261,7 +307,7 @@ describe("CandidateDecisionControls", () => {
       );
     });
     expect(submission(1)).toEqual(submission(0));
-    expect(screen.getByText("Approved")).toBeVisible();
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
   });
 
   it("regenerates the key after a definitive refusal", async () => {
@@ -322,8 +368,7 @@ describe("CandidateDecisionControls", () => {
     });
     expect(mocks.reject).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Rejected")).toBeVisible();
-    expect(screen.getByText("Too senior")).toBeVisible();
+    expect(screen.getByText("Rejected · Too senior")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(onDecided).toHaveBeenCalledOnce();
   });
@@ -343,7 +388,6 @@ describe("CandidateDecisionControls", () => {
         within(dialog).getByRole("button", { name: "Moves too often" }),
       );
     });
-    expect(screen.getByText("Rejected")).toBeVisible();
-    expect(screen.getByText("Moves too often")).toBeVisible();
+    expect(screen.getByText("Rejected · Moves too often")).toBeVisible();
   });
 });

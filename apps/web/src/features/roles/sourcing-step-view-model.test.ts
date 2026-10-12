@@ -277,6 +277,15 @@ describe("reviewRunHref", () => {
       `/roles/${roleId}/sourcing?step=review&thread=${chatB}&run=${runB1}`,
     );
   });
+
+  it("carries the Cards view to the run and leaves the default Focus out (PRO-370)", () => {
+    expect(reviewRunHref(roleId, chatB, runB1, "cards")).toBe(
+      `/roles/${roleId}/sourcing?step=review&thread=${chatB}&run=${runB1}&resultsView=cards`,
+    );
+    expect(reviewRunHref(roleId, chatB, runB1, "focus")).toBe(
+      reviewRunHref(roleId, chatB, runB1),
+    );
+  });
 });
 
 describe("reviewRunsOlderHref", () => {

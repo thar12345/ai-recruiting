@@ -12,6 +12,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { unstable_rethrow } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
+import { CircleCheckIcon, CircleXIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +44,9 @@ export type CandidateDecisionControlsProps = Readonly<{
    * `router.refresh()` here duplicated that round trip and could hold a later
    * lost response on "Saving". */
   onDecided?: ((decision: SourcingResultsDecisionView) => void) | undefined;
+  /** Replaces "Approve" where the control also moves on to the next
+   * candidate. Its saving and retry labels are unchanged. */
+  approveLabel?: string | undefined;
 }>;
 
 type DecisionErrorKey =
@@ -84,30 +88,43 @@ async function safelyApprove(
 }
 
 /**
- * The stored decision as words, never colour alone: the badge names it, the
- * saved reason and note follow, and the caption says who decided and when.
+ * The stored decision as words and a shape, never colour alone: the badge
+ * names it with the same sentence the candidate status reads, the reason and
+ * note ride inside a rejection, and the caption says who decided and when.
  */
 export function CandidateDecisionBadge({
   decision,
 }: Readonly<{ decision: SourcingResultsDecisionView }>): ReactNode {
   const t = useTranslations("Product.Role.sourcing.results.decision");
+  const tStatus = useTranslations(
+    "Product.Role.sourcing.results.candidateStatus",
+  );
   const format = useFormatter();
   const approved = decision.action === "approve";
+  const reason =
+    decision.reasonText === null || decision.note === null
+      ? decision.reasonText
+      : t("reasonWithNote", {
+          reason: decision.reasonText,
+          note: decision.note,
+        });
   return (
     <div className="space-y-1">
-      <Badge variant={approved ? "success" : "destructive"}>
-        {approved ? t("approved") : t("rejected")}
+      <Badge
+        className="h-auto min-h-5 max-w-full rounded-xl py-0.5 text-left whitespace-normal"
+        variant={approved ? "success" : "destructive"}
+      >
+        {approved ? (
+          <CircleCheckIcon aria-hidden="true" data-icon="inline-start" />
+        ) : (
+          <CircleXIcon aria-hidden="true" data-icon="inline-start" />
+        )}
+        {approved
+          ? tStatus("approved")
+          : reason === null
+            ? tStatus("rejectedNoReason")
+            : tStatus("rejected", { reason })}
       </Badge>
-      {decision.reasonText === null ? null : (
-        <p className="type-caption break-words">
-          {decision.note === null
-            ? decision.reasonText
-            : t("reasonWithNote", {
-                reason: decision.reasonText,
-                note: decision.note,
-              })}
-        </p>
-      )}
       <p className="type-caption text-muted-foreground">
         {t("byMemberOn", {
           name: decision.actorDisplayName ?? t("unknownMember"),
@@ -130,6 +147,7 @@ export function CandidateDecisionControls({
   reasons,
   threadId = null,
   onDecided,
+  approveLabel,
 }: CandidateDecisionControlsProps): ReactNode {
   const t = useTranslations("Product.Role.sourcing.results.decision");
   const tRejection = useTranslations("Product.rejection");
@@ -240,7 +258,7 @@ export function CandidateDecisionControls({
                 ? t("approving")
                 : uncertain
                   ? t("retry")
-                  : t("approve")}
+                  : (approveLabel ?? t("approve"))}
             </Button>
           </form>
           <CandidateRejectionDialog

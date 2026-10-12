@@ -39,7 +39,7 @@ const page = {
   score: "50_to_80" as const,
   band: "all" as const,
   review: "all" as const,
-  view: "table" as const,
+  view: "focus" as const,
   runId: "selected-run",
   runInvalid: false,
 };

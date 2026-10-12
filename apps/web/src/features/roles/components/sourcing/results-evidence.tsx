@@ -114,11 +114,15 @@ export function eligibilityText(
  */
 export function AlsoInStatus({
   alsoIn,
+  linked = true,
   roleId,
   t,
   threadId,
 }: Readonly<{
   alsoIn: NonNullable<SourcingResultsRowView["alsoIn"]>;
+  /** False inside a control that is itself the link's target, such as a
+   * Focus list item: the words stay, the nested link goes. */
+  linked?: boolean;
   roleId: string;
   t: Translate;
   threadId: string | null;
@@ -133,11 +137,14 @@ export function AlsoInStatus({
   const decision = t(alsoInDecisionKeys[alsoIn.decision]);
   const href =
     `/roles/${roleId}/sourcing?thread=${alsoIn.strategyId}&run=${alsoIn.runId}` as Route;
-  const link = (chunks: React.ReactNode) => (
-    <Link className="underline underline-offset-2" href={href}>
-      {chunks}
-    </Link>
-  );
+  const link = (chunks: React.ReactNode) =>
+    linked ? (
+      <Link className="underline underline-offset-2" href={href}>
+        {chunks}
+      </Link>
+    ) : (
+      chunks
+    );
   return (
     <>
       {alsoIn.strategyId === threadId
@@ -163,6 +170,7 @@ export function AlsoInStatus({
  */
 export function CandidateStatus({
   fullyScored,
+  linked = true,
   roleId,
   runStatus,
   status,
@@ -170,6 +178,7 @@ export function CandidateStatus({
   threadId,
 }: Readonly<{
   fullyScored: boolean;
+  linked?: boolean;
   roleId: string;
   runStatus: string;
   status: SourcingCandidateStatusView;
@@ -193,6 +202,7 @@ export function CandidateStatus({
       return (
         <AlsoInStatus
           alsoIn={status.alsoIn}
+          linked={linked}
           roleId={roleId}
           t={t}
           threadId={threadId}

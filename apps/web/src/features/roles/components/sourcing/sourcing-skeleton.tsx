@@ -51,8 +51,8 @@ export function SourcingSkeleton({
   );
 }
 
-/** F6's results table Suspense fallback -- its own boundary so a slow
- * results read never blocks the strategy or checklist card above it. */
+/** The Review step's results Suspense fallback -- its own boundary so a slow
+ * results read never blocks the step switch above it. */
 export function SourcingResultsSkeleton() {
   const t = useTranslations("Product.Role.sourcing");
 

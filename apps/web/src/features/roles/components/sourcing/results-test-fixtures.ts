@@ -8,7 +8,7 @@ import type {
   SourcingResultsReviewRunView,
 } from "@/features/roles/sourcing-results-view-model";
 
-/** Shared fixtures for the results table, filters, evidence and shell tests. */
+/** Shared fixtures for the Review step's list, detail, cards, filters, evidence and shell tests. */
 
 export const roleId = "11111111-1111-4111-8111-111111111111";
 export const runId = "33333333-3333-4333-8333-333333333333";
@@ -21,7 +21,7 @@ export const query: SourcingResultsPageQuery = Object.freeze({
   score: "all",
   band: "all",
   review: "all",
-  view: "table",
+  view: "focus",
 });
 export const signalScores = Object.freeze({
   tenure: Object.freeze({ averageMonths: 35, currentMonths: 35, employers: 1 }),

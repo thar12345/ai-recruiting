@@ -123,9 +123,10 @@ Tables `app.company_facts` (key `provider_company_id`),
 
 ## Candidate review and the Ready pool
 
-- Review happens on the results table and cards in the Sourcing tab. The route
-  `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only redirects.
-  Skip and the review queue reads were retired by
+- Review happens in the Review step of the Sourcing tab, as a Focus view (a
+  candidate list beside one candidate) or a Cards view of the same page. The
+  route `apps/web/src/app/(workspace)/roles/[roleId]/review/page.tsx` only
+  redirects. Skip and the review queue reads were retired by
   `supabase/migrations/20261010000000_retire_candidate_review_skip.sql`. Stored
   `skipped` rows can still be decided.
 - Facets come from `private.load_sourcing_run_review_facets` through

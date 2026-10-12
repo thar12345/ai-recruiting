@@ -28,7 +28,7 @@ const defaults = {
   score: "all",
   band: "all",
   review: "all",
-  view: "table",
+  view: "focus",
 } as const;
 
 describe("Sourcing results URL", () => {
@@ -79,16 +79,24 @@ describe("Sourcing results URL", () => {
       );
     },
   );
-  it("reads resultsView=cards as cards and anything else as the table (PRO-329)", () => {
+  it("reads resultsView=cards as cards and anything else as Focus (PRO-370)", () => {
     expect(parseSourcingResultsPage({ resultsView: "cards" }).view).toBe(
       "cards",
     );
+    expect(parseSourcingResultsPage({ resultsView: "focus" }).view).toBe(
+      "focus",
+    );
     expect(parseSourcingResultsPage({ resultsView: "grid" }).view).toBe(
-      "table",
+      "focus",
     );
     expect(
-      parseSourcingResultsPage({ resultsView: ["cards", "table"] }).view,
-    ).toBe("table");
+      parseSourcingResultsPage({ resultsView: ["cards", "focus"] }).view,
+    ).toBe("focus");
+  });
+  it("reads the old resultsView=table as Focus (PRO-370)", () => {
+    expect(parseSourcingResultsPage({ resultsView: "table" }).view).toBe(
+      "focus",
+    );
   });
   it("ignores an unrecognized Band value", () => {
     expect(parseSourcingResultsPage({ resultsBand: "bogus" }).band).toBe("all");
@@ -138,7 +146,7 @@ describe("Sourcing results URL", () => {
         score: "50_to_80",
         band: "all",
         review: "all",
-        view: "table",
+        view: "focus",
       },
       "new",
     );
@@ -189,6 +197,36 @@ describe("Sourcing results URL", () => {
         defaults,
       ),
     ).toBe("/roles/role-1/sourcing?run=r");
+  });
+  it("strips an old resultsView=table when it builds the canonical address (PRO-370)", () => {
+    expect(
+      sourcingResultsHref(
+        "role-1",
+        "step=review&resultsView=table&resultsPage=2",
+        { ...defaults, page: 2 },
+      ),
+    ).toBe("/roles/role-1/sourcing?step=review&resultsPage=2");
+  });
+  it("carries the view across a filter, band and page change (PRO-370)", () => {
+    const cards = { ...defaults, view: "cards" } as const;
+    expect(
+      sourcingResultsHref("role-1", "step=review", {
+        ...cards,
+        review: "undecided",
+      }),
+    ).toBe(
+      "/roles/role-1/sourcing?step=review&resultsReview=undecided&resultsView=cards",
+    );
+    expect(
+      sourcingResultsHref("role-1", "step=review", { ...cards, band: "match" }),
+    ).toBe(
+      "/roles/role-1/sourcing?step=review&resultsBand=match&resultsView=cards",
+    );
+    expect(
+      sourcingResultsHref("role-1", "step=review", { ...cards, page: 3 }),
+    ).toBe(
+      "/roles/role-1/sourcing?step=review&resultsPage=3&resultsView=cards",
+    );
   });
   it("changes the results signature when the Decision filter or the view changes (PRO-329)", () => {
     const base = sourcingResultsQuerySignature(new URLSearchParams("run=r"));

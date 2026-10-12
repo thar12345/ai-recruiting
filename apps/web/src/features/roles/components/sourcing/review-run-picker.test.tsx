@@ -64,6 +64,7 @@ function renderPicker(
       currentThreadId={chatId}
       reviewRuns={loaded([pendingRun, skippedRun])}
       roleId={roleId}
+      view="focus"
       {...props}
     />,
   );
@@ -97,6 +98,16 @@ describe("review run picker", () => {
     expect(
       screen.queryByRole("menuitem", { name: "Show older runs" }),
     ).toBeNull();
+  });
+
+  it("carries the Cards view to every run it opens (PRO-370)", async () => {
+    renderPicker({ currentRun, view: "cards" });
+
+    const items = await openMenu("Run 14 · Sep 25 · 4 undecided");
+    expect(items).toHaveLength(3);
+    for (const item of items) {
+      expect(item.getAttribute("href")).toMatch(/&resultsView=cards$/u);
+    }
   });
 
   it("lists the run on screen first, once, even when the Role-wide list holds it", async () => {

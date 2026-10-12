@@ -112,7 +112,7 @@ async function loadReviewFacets(
 }
 
 /**
- * Load the Sourcing tab's results table, independently of the strategy and
+ * Load the Review step's results, independently of the strategy and
  * Run controls above it: a read failure here shows its own unavailable
  * state rather than taking the whole tab down, following
  * `loadSourcingWorkspaceData`. `no_completed_run` -- no `crust_search` run

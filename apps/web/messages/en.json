@@ -1134,7 +1134,6 @@
           "emptyDescription": "Run a search to see candidates here.",
           "emptyAfterRunTitle": "No candidates found",
           "emptyAfterRunDescription": "This search returned no eligible candidates.",
-          "tableScrollLabel": "Candidate results table; scroll horizontally for all columns",
           "filters": {
             "title": "Filter candidates",
             "company": "Company",
@@ -1184,17 +1183,13 @@
             }
           },
           "columns": {
-            "candidate": "Candidate",
-            "currentRole": "Current role",
             "match": "Match",
             "score": "Score",
             "why": "Why",
             "tier": "Tier",
             "reason": "Reason",
             "trajectory": "Growth trajectory",
-            "tenure": "Tenure",
-            "status": "Status",
-            "decision": "Decision"
+            "tenure": "Tenure"
           },
           "why": {
             "chip": "{label} · {status}",
@@ -1266,7 +1261,7 @@
             "unknown": "Not enough history"
           },
           "status": {
-            "eligible": "Ready to publish",
+            "eligible": "Eligible",
             "scoring": "Scoring…",
             "scoredRunIncomplete": "Scored — run incomplete",
             "scoringIncomplete": "Scoring incomplete",
@@ -1282,7 +1277,6 @@
             "undecidedEligible": "Undecided · eligible"
           },
           "linkedinLink": "LinkedIn profile for {name}",
-          "noCurrentRole": "Not available",
           "pagination": {
             "label": "Candidate result pages",
             "pageLabel": "Page",
@@ -1293,14 +1287,12 @@
           },
           "view": {
             "label": "View",
-            "table": "Table",
+            "focus": "Focus",
             "cards": "Cards"
           },
           "decision": {
             "approve": "Approve",
             "approving": "Approving…",
-            "approved": "Approved",
-            "rejected": "Rejected",
             "byMemberOn": "by {name} · {date}",
             "unknownMember": "a Member",
             "reasonWithNote": "{reason} — {note}",
@@ -1366,6 +1358,18 @@
           "detailsNotSaved": "Degree, location, and school description details were not saved in this older profile.",
           "shortenedText": "Saved source text was shortened by Provena.",
           "profileUnavailable": "Profile details aren't available right now"
+        },
+        "review": {
+          "listLabel": "Candidates on this page",
+          "detailLabel": "Selected candidate",
+          "progress": "{decided, number} of {total, number} decided",
+          "selectPrompt": "Choose a candidate to review.",
+          "allDecided": "Every candidate on this page is decided",
+          "nextPage": "Next page",
+          "back": "Back to candidates",
+          "againstChecklist": "Against your checklist",
+          "approveAndNext": "Approve and next",
+          "notOnPage": "That candidate isn't on this page, so the first undecided candidate is shown."
         },
         "reviewRuns": {
           "pickerLabel": "Choose a run",

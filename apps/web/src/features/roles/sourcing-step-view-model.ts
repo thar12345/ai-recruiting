@@ -2,6 +2,7 @@ import type { CandidateReviewRunSummary } from "@provena/application";
 
 import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import type { ScopedId } from "@/features/roles/scoped-id";
+import type { SourcingResultsViewMode } from "@/features/roles/sourcing-results-view-model";
 
 /** PRO-357. The Sourcing tab's two steps, URL only (`?step=`): nothing is
  * stored. */
@@ -71,17 +72,21 @@ export function sourcingStepHref(
 
 /** A run opened on Review, in the chat that ran it. `step` leads, as in
  * `sourcingStepHref`, and no results filter, page or open candidate carries
- * over: they belong to the run being left. */
+ * over: they belong to the run being left. The Focus or Cards choice is the
+ * Member's, not the run's, so it does (PRO-370); Focus is the default and is
+ * left out. */
 export function reviewRunHref(
   roleId: string,
   strategyId: string,
   runId: string,
+  view: SourcingResultsViewMode = "focus",
 ): string {
   const params = new URLSearchParams({
     step: "review",
     thread: strategyId,
     run: runId,
   });
+  if (view !== "focus") params.set("resultsView", view);
   return `/roles/${roleId}/sourcing?${params.toString()}`;
 }
 
