@@ -19,6 +19,7 @@ import { inferGenderFromFirstName } from "@provena/domain/first-name-gender";
 import {
   isSourcingChecklistSpec,
   sourcingChecklistDefaultAllowance,
+  sourcingChecklistEvaluatorVersion,
   type SourcingChecklistAllowance,
   type SourcingChecklistBand,
   type SourcingChecklistDefinition,
@@ -720,6 +721,7 @@ export function evaluateSourcingChecklist(
     // replace wholesale with "complete"/"unavailable" once verdicts exist.
     const checklistEvidence: SourcingChecklistEvidence = {
       closeness,
+      evaluatorVersion: sourcingChecklistEvaluatorVersion,
       judgement: { state: "none" },
       requirements: results.map((result) => ({
         closeness: result.closeness,
@@ -728,7 +730,7 @@ export function evaluateSourcingChecklist(
         judgement: null,
         status: result.status,
       })),
-      schemaVersion: 5,
+      schemaVersion: 6,
     };
 
     const displayedScore =

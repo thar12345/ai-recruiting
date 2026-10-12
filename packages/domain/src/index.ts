@@ -26,6 +26,21 @@ export {
   type GroundedCompanyBrainSource,
   type GroundCompanyBrainResult,
 } from "./company-brain.ts";
+export {
+  dataUseBasisCodes,
+  isDataUseBasisCode,
+  isTrainingUse,
+  maximumDataUseDocumentReferenceLength,
+  maximumDataUseNoteLength,
+  normalizeCompanyDataUsePolicyInput,
+  trainingUseValues,
+  type CompanyDataUsePolicyInput,
+  type CompanyDataUsePolicyValidationCode,
+  type CompanyDataUsePolicyValidationResult,
+  type DataUseBasisCode,
+  type NormalizedCompanyDataUsePolicy,
+  type TrainingUse,
+} from "./company-data-use-policy.ts";
 export { normalizePublicSourceUrl } from "./public-source-url.ts";
 export {
   calendarDayMonthsBefore,
@@ -103,10 +118,21 @@ export {
   type CandidateStageTarget,
 } from "./candidate-stage.ts";
 export {
+  candidateReviewApprovalMaximumCodes,
+  candidateReviewApprovalNoteRequiredCodes,
+  candidateReviewApprovalReasonCodes,
+  candidateReviewApprovalReasonLabels,
   candidateReviewReasonTextMaxLength,
   candidateReviewReasonCatalogVersion,
+  candidateReviewRejectionStandardsVersion,
   candidateReviewStandardReasonCodes,
+  candidateReviewStandardReasonLabels,
+  validateCandidateReviewApprovalReason,
   validateCandidateReviewRejectionReason,
+  type CandidateReviewApprovalReason,
+  type CandidateReviewApprovalReasonCode,
+  type CandidateReviewApprovalReasonInput,
+  type CandidateReviewApprovalReasonResult,
   type CandidateReviewRejectionReason,
   type CandidateReviewRejectionReasonInput,
   type CandidateReviewRejectionReasonResult,

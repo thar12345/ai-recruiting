@@ -239,6 +239,9 @@ function databaseHandle(
     loadCompanyBrain: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    loadCompanyDataUsePolicies: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadCompanyIdentity: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -569,6 +572,9 @@ function databaseHandle(
     redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue(0),
     redactExpiredSendingOutboundEvidence: vi.fn().mockResolvedValue(0),
     redactExpiredFilteredProfileSnapshots: vi.fn().mockResolvedValue(0),
+    drawSourcingLabelSamples: vi
+      .fn()
+      .mockResolvedValue({ runsDrawn: 0, samplesDrawn: 0 }),
     acknowledge: vi.fn(),
     bindConversationThread: vi.fn(),
     ensureConversation: vi.fn(),
@@ -642,6 +648,7 @@ function databaseHandle(
     completeSourcingChecklistRescore: vi.fn(),
     deadLetterSourcingChecklistRescore: vi.fn(),
     updateRoleSchedulingUrl: vi.fn(),
+    recordCompanyDataUsePolicy: vi.fn(),
   } satisfies Database;
 }
 

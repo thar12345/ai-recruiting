@@ -17,14 +17,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-import type {
-  SourcingResultsDecisionView,
-  SourcingResultsPageQuery,
-  SourcingResultsReviewRunView,
-  SourcingResultsView,
+import {
+  toSourcingResultsDecisionPresentation,
+  type SourcingResultsDecisionView,
+  type SourcingResultsPageQuery,
+  type SourcingResultsReviewRunView,
+  type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
 import { CandidateDecisionControls } from "./candidate-decision-controls";
+import { useCriterionCorrections } from "./use-criterion-corrections";
 import { currentRoleText } from "./sourcing-current-role-text";
 import {
   AlsoInStatus,
@@ -92,6 +94,7 @@ export function ResultsTable({
   // is still real saved evaluation evidence and remains visible.
   const hasJudgement = view.run.judgementCriteriaCount > 0;
   const isChecklist = view.run.kind === "checklist";
+  const criterionCorrections = useCriterionCorrections();
 
   return view.rows.length === 0 ? (
     <ResultsEmptyCard
@@ -188,7 +191,7 @@ export function ResultsTable({
         </TableRow>
       </TableHeader>
       <TableBody className="block @2xl/results:table-row-group" role="rowgroup">
-        {view.rows.map((row) => {
+        {view.rows.map((row, index) => {
           // A row with a stored decision always shows it; otherwise the
           // controls appear only where the commands would accept them.
           const decisionContent =
@@ -196,7 +199,16 @@ export function ResultsTable({
             row.review !== null &&
             (row.review.decision !== null || row.review.reviewable) ? (
               <CandidateDecisionControls
-                onDecided={onDecided}
+                corrections={criterionCorrections.draftsOf(row)}
+                onDecided={(decision) => {
+                  criterionCorrections.markDecided(row.resultId);
+                  onDecided?.(decision);
+                }}
+                presentation={toSourcingResultsDecisionPresentation(
+                  query,
+                  view.pagination,
+                  index + 1,
+                )}
                 reasons={review.rejectionReasons}
                 roleId={roleId}
                 row={row.review}
@@ -255,6 +267,7 @@ export function ResultsTable({
                     {t("results.columns.why")}
                   </span>
                   <WhyChips
+                    corrections={criterionCorrections.forRow(row)}
                     requirementLabels={requirementLabels}
                     row={row}
                     t={t}

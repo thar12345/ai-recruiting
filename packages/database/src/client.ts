@@ -57,6 +57,7 @@ import type {
   CompanyBrainOutboxDispatchPort,
   CompanyBrainReadPort,
   CompanyBrainRecoveryPort,
+  CompanyDataUsePolicyPort,
   MemberAccessPort,
   MemberAdministrationPort,
   CompanyOverviewPort,
@@ -167,6 +168,7 @@ import { createRoleSourcingActivationRepository } from "./role-sourcing-activati
 import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
 import {
   createSourcingRunRepository,
+  type SourcingLabelSampleStore,
   type SourcingProfileRedactionStore,
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
@@ -175,6 +177,7 @@ import { createCandidateStageRepository } from "./candidate-stage-repository.ts"
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
+import { createCompanyDataUsePolicyRepository } from "./company-data-use-policy-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
 import { createCompanyBrainGenerationRepository } from "./company-brain-generation-repository.ts";
 import { createCompanyBrainRefreshRepository } from "./company-brain-refresh-repository.ts";
@@ -356,6 +359,7 @@ export interface Database
     CompanyBrainOutboxDispatchPort,
     CompanyBrainReadPort,
     CompanyBrainRecoveryPort,
+    CompanyDataUsePolicyPort,
     MemberAccessPort,
     CompanyOverviewPort,
     CompanySuppressionPort,
@@ -405,6 +409,7 @@ export interface Database
     RoleSubmissionsReadPort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
+    SourcingLabelSampleStore,
     SourcingProfileRedactionStore,
     SlackInboxStore,
     SendingHistoryCursorStore,
@@ -657,6 +662,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const companyBrainRead = createCompanyBrainReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const companyDataUsePolicy = createCompanyDataUsePolicyRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1139,6 +1148,22 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return companyBrainRead.loadCompanyIdentity(...arguments_);
+    },
+    loadCompanyDataUsePolicies: async (
+      ...arguments_: Parameters<
+        CompanyDataUsePolicyPort["loadCompanyDataUsePolicies"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyDataUsePolicy.loadCompanyDataUsePolicies(...arguments_);
+    },
+    recordCompanyDataUsePolicy: async (
+      ...arguments_: Parameters<
+        CompanyDataUsePolicyPort["recordCompanyDataUsePolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyDataUsePolicy.recordCompanyDataUsePolicy(...arguments_);
     },
     loadCompanyRoles: async (
       ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyRoles"]>
@@ -1716,6 +1741,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.redactExpiredFilteredProfileSnapshots(...arguments_);
+    },
+    drawSourcingLabelSamples: async (
+      ...arguments_: Parameters<
+        SourcingLabelSampleStore["drawSourcingLabelSamples"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.drawSourcingLabelSamples(...arguments_);
     },
     findSendingEnrollment: async (
       ...arguments_: Parameters<SendingWebhookStore["findSendingEnrollment"]>

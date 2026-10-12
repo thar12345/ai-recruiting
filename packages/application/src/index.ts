@@ -658,6 +658,19 @@ export {
   type SendingReleaseEffectOperation,
 } from "./sending-release-effect-admission.ts";
 export {
+  loadCompanyDataUsePolicies,
+  recordCompanyDataUsePolicy,
+  type CompanyDataUsePolicyActor,
+  type CompanyDataUsePolicyEntry,
+  type CompanyDataUsePolicyLoadResult,
+  type CompanyDataUsePolicyPort,
+  type CompanyDataUsePolicyRecordResult,
+  type CompanyDataUsePolicySnapshot,
+  type RecordCompanyDataUsePolicyCommand,
+  type RecordCompanyDataUsePolicyPortCommand,
+  type RecordCompanyDataUsePolicyResult,
+} from "./company-data-use-policy.ts";
+export {
   loadCompanyPage,
   type CompanyOverviewPort,
   type CompanyOverviewSnapshot,
@@ -1850,7 +1863,9 @@ export {
 export {
   decodeCandidateReviewProfile,
   loadUnfinishedCandidateReviewRuns,
+  criterionVerdictCorrectionVerdicts,
   type CandidateReviewActor,
+  type CandidateReviewCriterionCorrection,
   type CandidateReviewPort,
   type CandidateReviewPosition,
   type CandidateReviewProfile,
@@ -1861,6 +1876,8 @@ export {
   type ApproveReviewedCandidateCommand,
   type ApproveReviewedCandidateOutcome,
   type CandidateApprovalReceipt,
+  type CandidateReviewDecisionCommand,
+  type CandidateReviewDecisionRefusal,
   type RejectReviewedCandidateCommand,
   type RejectReviewedCandidateOutcome,
   type CandidateRejectionReceipt,
@@ -1882,11 +1899,14 @@ export {
 } from "./candidate-stage.ts";
 export {
   loadSourcingRunReviewFacets,
+  sourcingReviewCriterionOutcomes,
   sourcingReviewDispositions,
   sourcingReviewFacetsMaximumResultIds,
   sourcingReviewUnavailableReasons,
+  type SourcingReviewCriterionOutcome,
   type SourcingReviewDisposition,
   type SourcingReviewFacetsCommand,
+  type SourcingReviewFacetsCriterion,
   type SourcingReviewFacetsDecision,
   type SourcingReviewFacetsOutcome,
   type SourcingReviewFacetsPort,

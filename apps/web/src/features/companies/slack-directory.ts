@@ -3,7 +3,7 @@ import type { SlackResult, SlackTeamUser } from "@provena/application";
 import type { SlackDirectoryPerson } from "@/features/companies/slack-channel-action-state";
 
 /**
- * A connected client team's people, as the Add-a-person search reads them.
+ * The Provena installation workspace's people, as the Add-a-person search reads them.
  *
  * The list is provider data, not durable state: it is held in process for a
  * minute per team so a CPL's repeated searches never reach Slack per keystroke,
@@ -50,6 +50,7 @@ async function listWholeTeam(
     );
     if (!result.ok) return null;
     for (const user of result.value.users) {
+      if (user.teamId !== teamId) continue;
       const name = user.realName ?? user.displayName;
       // The adapter drops a nameless user already; a fake port may not.
       if (name === null) continue;

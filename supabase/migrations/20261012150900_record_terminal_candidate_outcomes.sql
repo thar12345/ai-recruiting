@@ -653,7 +653,7 @@ $check$;
 
 -- The ledger floor and the worker minimum stay: see the header.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261012030000', '20261010000000', null);
+values ('20261012150900', '20261010000000', null);
 
 reset search_path;
 reset role;

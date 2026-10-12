@@ -106,7 +106,10 @@ export {
   type SendingOutboundEvidenceMaintenanceStore,
   type SendingOutboundEvidenceQueryExecutor,
 } from "./sending-outbound-evidence-repository.ts";
-export { type SourcingProfileRedactionStore } from "./sourcing-run-repository.ts";
+export {
+  type SourcingLabelSampleStore,
+  type SourcingProfileRedactionStore,
+} from "./sourcing-run-repository.ts";
 export {
   createSendingProvisionalSendRepository,
   SendingProvisionalSendRepositoryError,
@@ -234,6 +237,10 @@ export {
   type CompanySuppressionActorSession,
   type CompanySuppressionQueryExecutor,
 } from "./company-suppression-repository.ts";
+export {
+  createCompanyDataUsePolicyRepository,
+  type CompanyDataUsePolicyQueryExecutor,
+} from "./company-data-use-policy-repository.ts";
 export {
   createCompanyOverviewRepository,
   type CompanyOverviewActorSession,

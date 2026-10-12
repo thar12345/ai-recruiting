@@ -15,6 +15,7 @@ const page = (users: readonly string[], nextCursor: string | null) => ({
     nextCursor,
     users: users.map((userId) => ({
       displayName: userId,
+      teamId: "T0X",
       title: null,
       userId,
     })),
@@ -26,11 +27,11 @@ describe("loadSlackTeamDirectory", () => {
     const cache = createSlackDirectoryCache();
     const list = vi.fn().mockResolvedValue(page(["U0A"], null));
 
-    await loadSlackTeamDirectory(cache, list, "T0CLIENT1", 1_000);
+    await loadSlackTeamDirectory(cache, list, "T0X", 1_000);
     await loadSlackTeamDirectory(
       cache,
       list,
-      "T0CLIENT1",
+      "T0X",
       1_000 + slackDirectoryCacheTtlMs - 1,
     );
     expect(list).toHaveBeenCalledTimes(1);
@@ -38,7 +39,7 @@ describe("loadSlackTeamDirectory", () => {
     await loadSlackTeamDirectory(
       cache,
       list,
-      "T0CLIENT1",
+      "T0X",
       1_000 + slackDirectoryCacheTtlMs,
     );
     expect(list).toHaveBeenCalledTimes(2);
@@ -77,22 +78,74 @@ describe("loadSlackTeamDirectory", () => {
         users: [
           {
             displayName: "tom",
+            teamId: "T0X",
             realName: "Tom Becker",
             title: null,
             userId: "U1",
           },
-          { displayName: "ada", realName: null, title: null, userId: "U2" },
-          { displayName: null, realName: null, title: "Ghost", userId: "U3" },
+          {
+            teamId: "T0X",
+            displayName: "ada",
+            realName: null,
+            title: null,
+            userId: "U2",
+          },
+          {
+            teamId: "T0X",
+            displayName: null,
+            realName: null,
+            title: "Ghost",
+            userId: "U3",
+          },
         ],
       },
     });
     const people = await loadSlackTeamDirectory(
       createSlackDirectoryCache(),
       list,
-      "T0N",
+      "T0X",
       0,
     );
     expect(people?.map((person) => person.name)).toEqual(["Tom Becker", "ada"]);
+  });
+
+  it("excludes users from another workspace or with unknown workspace membership", async () => {
+    const list = vi.fn().mockResolvedValue({
+      ok: true,
+      value: {
+        nextCursor: null,
+        users: [
+          {
+            teamId: "T0PROVENA",
+            displayName: "Teammate",
+            realName: null,
+            title: null,
+            userId: "U0LOCAL",
+          },
+          {
+            teamId: "T0CLIENT",
+            displayName: "Client",
+            realName: null,
+            title: null,
+            userId: "U0REMOTE",
+          },
+          {
+            teamId: null,
+            displayName: "Unknown",
+            realName: null,
+            title: null,
+            userId: "U0UNKNOWN",
+          },
+        ],
+      },
+    });
+    const people = await loadSlackTeamDirectory(
+      createSlackDirectoryCache(),
+      list,
+      "T0PROVENA",
+      0,
+    );
+    expect(people?.map((person) => person.userId)).toEqual(["U0LOCAL"]);
   });
 
   it("does not remember a refusal", async () => {

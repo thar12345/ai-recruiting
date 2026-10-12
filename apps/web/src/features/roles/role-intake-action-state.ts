@@ -5,6 +5,7 @@ export type RoleIntakeField =
   | "jobDescription"
   | "newCompanyDomain"
   | "newCompanyName"
+  | "newCompanyTrainingUse"
   | "roleTitle"
   | "schedulingUrl"
   | "weeklyApprovalTarget";
