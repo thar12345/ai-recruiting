@@ -6,6 +6,8 @@ import {
   useRef,
   useState,
   useTransition,
+  type ReactNode,
+  type Ref,
 } from "react";
 import { useTranslations } from "next-intl";
 import { unstable_rethrow } from "next/navigation";
@@ -75,6 +77,8 @@ export function CandidateRejectionDialog({
   disabled,
   onPending,
   onRecorded,
+  triggerHint,
+  triggerRef,
   triggerSize = "default",
 }: {
   common: Common;
@@ -82,6 +86,10 @@ export function CandidateRejectionDialog({
   disabled: boolean;
   onPending: (pending: boolean) => void;
   onRecorded: (decision: SourcingResultsDecisionView) => void;
+  /** A keyboard hint shown after the trigger's label. */
+  triggerHint?: ReactNode | undefined;
+  /** Reaches the trigger button, so a shortcut can open the dialog. */
+  triggerRef?: Ref<HTMLButtonElement> | undefined;
   triggerSize?: "sm" | "default";
 }) {
   const t = useTranslations("Product.rejection");
@@ -184,6 +192,7 @@ export function CandidateRejectionDialog({
       }}
     >
       <DialogTrigger
+        ref={triggerRef}
         render={
           <Button
             variant="outline"
@@ -193,6 +202,7 @@ export function CandidateRejectionDialog({
         }
       >
         {t("trigger")}
+        {triggerHint}
       </DialogTrigger>
       <DialogContent
         closeDisabled={pending || uncertain}

@@ -27,9 +27,15 @@ const currentItemAriaValue = "true" as const;
  *
  * An Also-in status keeps its words but not its link: the row is the button,
  * and the detail pane carries the link.
+ *
+ * PRO-371. The list is one Tab stop: the selected row (the first when none is)
+ * is in the tab order and the others are reached with J and K or the arrow
+ * keys, which move the selection. `describedBy` names the shortcut
+ * description the selected row is announced with.
  */
 export function ReviewCandidateList({
   decisions,
+  describedBy,
   onSelect,
   roleId,
   rows,
@@ -38,6 +44,7 @@ export function ReviewCandidateList({
   threadId,
 }: Readonly<{
   decisions: ReadonlyMap<string, SourcingResultsDecisionView>;
+  describedBy?: string | undefined;
   onSelect: (resultId: string) => void;
   roleId: string;
   rows: readonly SourcingResultsRowView[];
@@ -47,6 +54,9 @@ export function ReviewCandidateList({
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const isChecklist = run.kind === "checklist";
+  const tabStopId = rows.some((row) => row.resultId === selectedId)
+    ? selectedId
+    : (rows[0]?.resultId ?? null);
   return (
     <section aria-label={t("review.listLabel")}>
       <ul className="flex flex-col gap-1">
@@ -55,14 +65,16 @@ export function ReviewCandidateList({
             row,
             decisions.get(row.resultId) ?? row.review?.decision ?? null,
           );
+          const isSelected = row.resultId === selectedId;
           return (
             <li key={row.resultId}>
               <button
-                aria-current={
-                  row.resultId === selectedId ? currentItemAriaValue : undefined
-                }
+                aria-current={isSelected ? currentItemAriaValue : undefined}
+                aria-describedby={isSelected ? describedBy : undefined}
                 className="flex min-h-11 w-full items-start justify-between gap-3 rounded-lg border-2 border-transparent px-3 py-2 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=true]:border-primary aria-[current=true]:bg-muted"
+                data-slot="review-candidate-item"
                 onClick={() => onSelect(row.resultId)}
+                tabIndex={row.resultId === tabStopId ? 0 : -1}
                 type="button"
               >
                 <span className="min-w-0 flex-1">

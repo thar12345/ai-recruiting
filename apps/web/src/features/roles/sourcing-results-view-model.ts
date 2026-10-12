@@ -584,6 +584,19 @@ export function nextUndecidedResultId(
   return null;
 }
 
+/** PRO-371. The row one step above (`-1`) or below (`1`) `currentId` on the
+ * page, decided or not, so the Member can look back at a decision. Null at
+ * either end, where moving stops, and when `currentId` is not on the page. */
+export function adjacentResultId(
+  rows: readonly Pick<SourcingResultsRowView, "resultId">[],
+  currentId: string | null,
+  step: 1 | -1,
+): string | null {
+  const index = rows.findIndex((row) => row.resultId === currentId);
+  if (index === -1) return null;
+  return rows[index + step]?.resultId ?? null;
+}
+
 /** PRO-370. The address of the page with `candidate` set (or cleared). It goes
  * through `sourcingResultsHref` so the open candidate sits where the results
  * canonicalizer keeps it, before the `results*` keys; any other order would

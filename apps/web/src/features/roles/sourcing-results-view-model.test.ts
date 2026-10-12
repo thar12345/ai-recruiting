@@ -5,6 +5,7 @@ import type {
   SourcingRunResultsPageResult,
 } from "@provena/application";
 import {
+  adjacentResultId,
   candidateStatus,
   decisionControlsShown,
   focusSelection,
@@ -821,6 +822,28 @@ describe("Focus selection helpers (PRO-370)", () => {
     it("starts at the top when the current row left the page", () => {
       expect(nextUndecidedResultId(rows, "gone", new Set(["gone"]))).toBe("a");
       expect(nextUndecidedResultId(rows, null, new Set())).toBe("a");
+    });
+  });
+
+  describe("adjacentResultId", () => {
+    const rows = [undecided("a"), approved("b"), undecided("c")];
+
+    it("steps down and up the page, decided rows included", () => {
+      expect(adjacentResultId(rows, "a", 1)).toBe("b");
+      expect(adjacentResultId(rows, "b", 1)).toBe("c");
+      expect(adjacentResultId(rows, "c", -1)).toBe("b");
+      expect(adjacentResultId(rows, "b", -1)).toBe("a");
+    });
+
+    it("stops at either end of the page instead of wrapping", () => {
+      expect(adjacentResultId(rows, "c", 1)).toBeNull();
+      expect(adjacentResultId(rows, "a", -1)).toBeNull();
+    });
+
+    it("has no neighbour for a row that is not on the page", () => {
+      expect(adjacentResultId(rows, "gone", 1)).toBeNull();
+      expect(adjacentResultId(rows, null, -1)).toBeNull();
+      expect(adjacentResultId([], "a", 1)).toBeNull();
     });
   });
 

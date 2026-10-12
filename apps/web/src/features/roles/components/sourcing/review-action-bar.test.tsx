@@ -16,6 +16,8 @@ import type {
   SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { createRef } from "react";
+import type { CandidateDecisionShortcuts } from "./candidate-decision-controls";
 import { ReviewActionBar } from "./review-action-bar";
 import {
   reviewRow,
@@ -50,6 +52,7 @@ function renderBar(
     onDecided?: (decision: SourcingResultsDecisionView) => void;
     review?: SourcingResultsReviewRunView | null;
     row?: SourcingResultsRowView;
+    shortcuts?: CandidateDecisionShortcuts;
   }> = {},
 ) {
   return renderWithIntl(
@@ -60,6 +63,7 @@ function renderBar(
       roleId={roleId}
       row={props.row ?? withReview()}
       runId={runId}
+      shortcuts={props.shortcuts}
       threadId={threadId}
     />,
   );
@@ -78,6 +82,31 @@ describe("ReviewActionBar", () => {
     ).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("hands the shortcuts to the controls, keeping each button's name", () => {
+    const approveFormRef = createRef<HTMLFormElement>();
+    const rejectTriggerRef = createRef<HTMLButtonElement>();
+    renderBar({
+      shortcuts: {
+        approveFormRef,
+        approveHint: <kbd aria-hidden="true">A</kbd>,
+        onPendingChange: vi.fn(),
+        rejectHint: <kbd aria-hidden="true">R</kbd>,
+        rejectTriggerRef,
+      },
+    });
+    const approve = screen.getByRole("button", { name: "Approve and next" });
+    const reject = screen.getByRole("button", { name: "Reject" });
+    expect(approve).toHaveTextContent("Approve and nextA");
+    expect(reject).toHaveTextContent("RejectR");
+    expect(approveFormRef.current).toBe(approve.closest("form"));
+    expect(rejectTriggerRef.current).toBe(reject);
+  });
+
+  it("prints no hint without shortcuts", () => {
+    renderBar();
+    expect(document.querySelector("kbd")).toBeNull();
   });
 
   it("posts the same fence fields the card does", async () => {

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
+import { createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -15,7 +16,10 @@ import type {
   SourcingResultsReviewRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
-import { CandidateDecisionControls } from "./candidate-decision-controls";
+import {
+  CandidateDecisionControls,
+  type CandidateDecisionShortcuts,
+} from "./candidate-decision-controls";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const runId = "22222222-2222-4222-8222-222222222222";
@@ -102,6 +106,113 @@ async function clickApprove() {
 beforeEach(() => {
   mocks.approve.mockReset();
   mocks.reject.mockReset();
+});
+
+describe("CandidateDecisionControls shortcuts", () => {
+  function renderWithShortcuts(onPendingChange = vi.fn()) {
+    const approveFormRef = createRef<HTMLFormElement>();
+    const rejectTriggerRef = createRef<HTMLButtonElement>();
+    const shortcuts: CandidateDecisionShortcuts = {
+      approveFormRef,
+      approveHint: (
+        <kbd aria-hidden="true" data-testid="approve-hint">
+          A
+        </kbd>
+      ),
+      onPendingChange,
+      rejectHint: (
+        <kbd aria-hidden="true" data-testid="reject-hint">
+          R
+        </kbd>
+      ),
+      rejectTriggerRef,
+    };
+    const result = renderWithIntl(
+      <CandidateDecisionControls
+        reasons={reasons}
+        roleId={roleId}
+        row={reviewable}
+        runId={runId}
+        shortcuts={shortcuts}
+        threadId={threadId}
+      />,
+    );
+    return { ...result, approveFormRef, onPendingChange, rejectTriggerRef };
+  }
+
+  it("prints no hint and reaches no ref without shortcuts", () => {
+    render();
+    expect(document.querySelector("kbd")).toBeNull();
+  });
+
+  it("prints the hints inside the buttons and points the refs at the form and the trigger", () => {
+    const { approveFormRef, rejectTriggerRef } = renderWithShortcuts();
+    const approve = screen.getByRole("button", { name: "Approve" });
+    const reject = screen.getByRole("button", { name: "Reject" });
+    expect(within(approve).getByTestId("approve-hint")).toBeInTheDocument();
+    expect(within(reject).getByTestId("reject-hint")).toBeInTheDocument();
+    expect(approveFormRef.current).toBe(approve.closest("form"));
+    expect(rejectTriggerRef.current).toBe(reject);
+  });
+
+  it("reports pending while an approval is being saved, then settled", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    const { onPendingChange } = renderWithShortcuts();
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    await clickApprove();
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByTestId("approve-hint")).toBeNull();
+    await act(async () => {
+      settle({ status: "success", decision: approvedDecision });
+    });
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("reports settled when the controls go away mid-save", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    const { onPendingChange, unmount } = renderWithShortcuts();
+    await clickApprove();
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    await act(async () => {
+      settle({ status: "error", code: "unavailable" });
+    });
+  });
+
+  it("leaves no ref behind on a decided row", () => {
+    const approveFormRef = createRef<HTMLFormElement>();
+    const rejectTriggerRef = createRef<HTMLButtonElement>();
+    renderWithIntl(
+      <CandidateDecisionControls
+        reasons={reasons}
+        roleId={roleId}
+        row={{
+          ...reviewable,
+          decision: approvedDecision,
+          reviewable: false,
+          reviewDisposition: "approved",
+          unavailableReason: "already_decided",
+        }}
+        runId={runId}
+        shortcuts={{
+          approveFormRef,
+          approveHint: null,
+          onPendingChange: vi.fn(),
+          rejectHint: null,
+          rejectTriggerRef,
+        }}
+      />,
+    );
+    expect(approveFormRef.current).toBeNull();
+    expect(rejectTriggerRef.current).toBeNull();
+  });
 });
 
 describe("CandidateDecisionControls", () => {

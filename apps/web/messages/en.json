@@ -1370,6 +1370,15 @@
           "back": "Back to candidates",
           "againstChecklist": "Against your checklist",
           "approveAndNext": "Approve and next",
+          "next": "Next candidate",
+          "previous": "Previous candidate",
+          "shortcuts": {
+            "description": "Shortcuts in this view: J next, K previous, A approve and next, R reject.",
+            "approve": "A",
+            "reject": "R",
+            "next": "J",
+            "previous": "K"
+          },
           "notOnPage": "That candidate isn't on this page, so the first undecided candidate is shown."
         },
         "reviewRuns": {

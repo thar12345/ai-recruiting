@@ -1,6 +1,6 @@
 "use client";
 
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 
 import type { CandidateReviewProfile } from "@provena/application";
 import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
@@ -34,7 +34,19 @@ import {
   tierText,
   trajectoryText,
 } from "./results-evidence";
+import type { CandidateDecisionShortcuts } from "./candidate-decision-controls";
 import { ReviewActionBar } from "./review-action-bar";
+
+/** PRO-371. Previous and Next beside Back: the same move J and K make. They
+ * stop at the ends of the page, and wait while a decision is being saved. */
+export type ReviewDetailStepper = Readonly<{
+  disabled: boolean;
+  hasNext: boolean;
+  hasPrevious: boolean;
+  nextHint: ReactNode;
+  onStep: (step: 1 | -1) => void;
+  previousHint: ReactNode;
+}>;
 
 const termClassName = "type-caption text-muted-foreground";
 const valueClassName = "min-w-0 break-words";
@@ -46,6 +58,9 @@ const valueClassName = "min-w-0 break-words";
  * controls last. The heading takes focus when a decision moves the Member to
  * the next candidate. The Back button only shows where the list and this pane
  * stack, on a phone.
+ *
+ * PRO-371. Previous and Next step through the page. `shortcuts` reaches the
+ * decision controls, which print the Focus view's keyboard hints.
  */
 export function ReviewCandidateDetail({
   asOfUtc,
@@ -59,6 +74,8 @@ export function ReviewCandidateDetail({
   roleId,
   row,
   run,
+  shortcuts,
+  stepper,
   threadId,
 }: Readonly<{
   asOfUtc: string;
@@ -72,6 +89,8 @@ export function ReviewCandidateDetail({
   roleId: string;
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
+  shortcuts?: CandidateDecisionShortcuts | undefined;
+  stepper: ReviewDetailStepper;
   threadId: string | null;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
@@ -89,16 +108,40 @@ export function ReviewCandidateDetail({
       aria-label={t("review.detailLabel")}
       className="flex min-w-0 flex-col gap-4"
     >
-      <Button
-        className="self-start lg:hidden"
-        onClick={onBack}
-        size="sm"
-        type="button"
-        variant="ghost"
-      >
-        <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
-        {t("review.back")}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          className="lg:hidden"
+          onClick={onBack}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
+          {t("review.back")}
+        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            disabled={stepper.disabled || !stepper.hasPrevious}
+            onClick={() => stepper.onStep(-1)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("review.previous")}
+            {stepper.previousHint}
+          </Button>
+          <Button
+            disabled={stepper.disabled || !stepper.hasNext}
+            onClick={() => stepper.onStep(1)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("review.next")}
+            {stepper.nextHint}
+          </Button>
+        </div>
+      </div>
       {notOnPage ? (
         <p className="type-caption text-muted-foreground">
           {t("review.notOnPage")}
@@ -226,6 +269,7 @@ export function ReviewCandidateDetail({
         roleId={roleId}
         row={row}
         runId={run.id}
+        shortcuts={shortcuts}
         threadId={threadId}
       />
     </section>

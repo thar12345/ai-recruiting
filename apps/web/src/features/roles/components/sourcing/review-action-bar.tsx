@@ -9,7 +9,10 @@ import {
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 
-import { CandidateDecisionControls } from "./candidate-decision-controls";
+import {
+  CandidateDecisionControls,
+  type CandidateDecisionShortcuts,
+} from "./candidate-decision-controls";
 
 /**
  * PRO-370. The Focus detail pane's Reject and "Approve and next", through the
@@ -20,7 +23,8 @@ import { CandidateDecisionControls } from "./candidate-decision-controls";
  *
  * `decision` is the receipt of a decision made here a moment ago, which the
  * refreshed page may not carry yet. The controls are keyed by candidate, so
- * each one starts with its own idempotency key and state.
+ * each one starts with its own idempotency key and state. `shortcuts` hands the
+ * Focus view's keyboard shortcuts what they act on, and the hints to print.
  */
 export function ReviewActionBar({
   decision,
@@ -29,6 +33,7 @@ export function ReviewActionBar({
   roleId,
   row,
   runId,
+  shortcuts,
   threadId,
 }: Readonly<{
   decision: SourcingResultsDecisionView | null;
@@ -37,6 +42,7 @@ export function ReviewActionBar({
   roleId: string;
   row: SourcingResultsRowView;
   runId: string;
+  shortcuts?: CandidateDecisionShortcuts | undefined;
   threadId: string | null;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
@@ -57,6 +63,7 @@ export function ReviewActionBar({
         roleId={roleId}
         row={decision === null ? row.review : { ...row.review, decision }}
         runId={runId}
+        shortcuts={shortcuts}
         threadId={threadId}
       />
     </div>

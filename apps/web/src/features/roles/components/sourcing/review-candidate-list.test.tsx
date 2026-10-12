@@ -45,6 +45,7 @@ const third = person("cccccccc-cccc-4ccc-8ccc-cccccccccccc", "Theo Third", {
 function renderList(
   props: Readonly<{
     decisions?: ReadonlyMap<string, SourcingResultsDecisionView>;
+    describedBy?: string;
     onSelect?: (resultId: string) => void;
     rows?: readonly SourcingResultsRowView[];
     runKind?: "checklist" | "legacy";
@@ -54,6 +55,7 @@ function renderList(
   return renderWithIntl(
     <ReviewCandidateList
       decisions={props.decisions ?? new Map()}
+      describedBy={props.describedBy}
       onSelect={props.onSelect ?? vi.fn()}
       roleId={roleId}
       rows={props.rows ?? [first, second, third]}
@@ -99,6 +101,35 @@ describe("ReviewCandidateList", () => {
     expect(item("Dana Second")).toHaveAttribute("aria-current", "true");
     expect(item("Jane Doe")).not.toHaveAttribute("aria-current");
     expect(item("Theo Third")).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps the selected candidate alone in the tab order", () => {
+    renderList({ selectedId: second.resultId });
+    expect(item("Dana Second")).toHaveAttribute("tabindex", "0");
+    expect(item("Jane Doe")).toHaveAttribute("tabindex", "-1");
+    expect(item("Theo Third")).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("puts the first candidate in the tab order when none is selected", () => {
+    renderList();
+    expect(item("Jane Doe")).toHaveAttribute("tabindex", "0");
+    expect(item("Dana Second")).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("marks each candidate as a list item for the shortcut handler", () => {
+    renderList();
+    for (const button of screen.getAllByRole("button")) {
+      expect(button).toHaveAttribute("data-slot", "review-candidate-item");
+    }
+  });
+
+  it("describes only the selected candidate with the given element", () => {
+    renderList({ describedBy: "shortcut-help", selectedId: second.resultId });
+    expect(item("Dana Second")).toHaveAttribute(
+      "aria-describedby",
+      "shortcut-help",
+    );
+    expect(item("Jane Doe")).not.toHaveAttribute("aria-describedby");
   });
 
   it("marks nothing as current when nothing is selected", () => {

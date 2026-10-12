@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 
 import Link from "next/link";
@@ -32,6 +33,18 @@ import type {
 
 import { CandidateRejectionDialog } from "../candidate-rejection-dialog";
 
+/** PRO-371. What the Focus view's keyboard shortcuts need of the controls:
+ * the approve form and the reject trigger to act on, the hints to print in
+ * their buttons, and a report of when a decision is being saved. Cards pass
+ * none, so they carry no refs and no hints. */
+export type CandidateDecisionShortcuts = Readonly<{
+  approveFormRef: Ref<HTMLFormElement>;
+  approveHint: ReactNode;
+  onPendingChange: (pending: boolean) => void;
+  rejectHint: ReactNode;
+  rejectTriggerRef: Ref<HTMLButtonElement>;
+}>;
+
 export type CandidateDecisionControlsProps = Readonly<{
   row: SourcingResultsReviewRowView;
   roleId: string;
@@ -47,6 +60,7 @@ export type CandidateDecisionControlsProps = Readonly<{
   /** Replaces "Approve" where the control also moves on to the next
    * candidate. Its saving and retry labels are unchanged. */
   approveLabel?: string | undefined;
+  shortcuts?: CandidateDecisionShortcuts | undefined;
 }>;
 
 type DecisionErrorKey =
@@ -148,6 +162,7 @@ export function CandidateDecisionControls({
   threadId = null,
   onDecided,
   approveLabel,
+  shortcuts,
 }: CandidateDecisionControlsProps): ReactNode {
   const t = useTranslations("Product.Role.sourcing.results.decision");
   const tRejection = useTranslations("Product.rejection");
@@ -182,6 +197,12 @@ export function CandidateDecisionControls({
     announced.current = approveState;
     onDecided?.(approveState.decision);
   }, [approveState, onDecided]);
+  const onPendingChange = shortcuts?.onPendingChange;
+  const saving = isApproving || isRejecting;
+  useEffect(() => {
+    onPendingChange?.(saving);
+    return () => onPendingChange?.(false);
+  }, [onPendingChange, saving]);
   useEffect(() => {
     // The controls the Member just used are gone; keep their place.
     if (decidedHere !== null) decisionRegion.current?.focus();
@@ -223,7 +244,7 @@ export function CandidateDecisionControls({
     <div className="space-y-2">
       {settledElsewhere ? null : (
         <div className="flex flex-wrap items-start gap-2">
-          <form action={approveAction}>
+          <form action={approveAction} ref={shortcuts?.approveFormRef}>
             <input name="roleId" type="hidden" value={roleId} />
             <input name="runId" type="hidden" value={runId} />
             <input name="resultId" type="hidden" value={row.resultId} />
@@ -249,16 +270,13 @@ export function CandidateDecisionControls({
               value={row.reviewDisposition}
             />
             <input name="idempotencyKey" type="hidden" value={idempotencyKey} />
-            <Button
-              disabled={isApproving || isRejecting}
-              size="sm"
-              type="submit"
-            >
+            <Button disabled={saving} size="sm" type="submit">
               {isApproving
                 ? t("approving")
                 : uncertain
                   ? t("retry")
                   : (approveLabel ?? t("approve"))}
+              {isApproving ? null : shortcuts?.approveHint}
             </Button>
           </form>
           <CandidateRejectionDialog
@@ -279,6 +297,8 @@ export function CandidateDecisionControls({
               onDecided?.(decision);
             }}
             reasons={reasons}
+            triggerHint={shortcuts?.rejectHint}
+            triggerRef={shortcuts?.rejectTriggerRef}
             triggerSize="sm"
           />
         </div>

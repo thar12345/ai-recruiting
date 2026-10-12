@@ -1,0 +1,509 @@
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  approve: vi.fn(),
+  reject: vi.fn(),
+  push: vi.fn(),
+  refresh: vi.fn(),
+  replace: vi.fn(),
+}));
+vi.mock("@/features/roles/sourcing-actions", () => ({
+  requestSourcingRunRescoreAction: vi.fn(),
+}));
+vi.mock("@/features/roles/candidate-decision-actions", () => ({
+  approveCandidateFromResultsAction: mocks.approve,
+  rejectCandidateFromResultsAction: mocks.reject,
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: mocks.push,
+    refresh: mocks.refresh,
+    replace: mocks.replace,
+  }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
+import {
+  sourcingResultsQuerySignature,
+  type SourcingResultsDecisionView,
+  type SourcingResultsRowView,
+} from "@/features/roles/sourcing-results-view-model";
+import { renderWithIntl } from "@/test/render-with-intl";
+import { SourcingResults } from "./sourcing-results";
+import { data, query, reviewRow, roleId, row } from "./results-test-fixtures";
+
+const secondId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const thirdId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const decision: SourcingResultsDecisionView = {
+  action: "approve",
+  actorDisplayName: "Synthetic Operator",
+  actorMemberId: "77777777-7777-4777-8777-777777777777",
+  note: null,
+  occurredAt: "2026-09-21T12:00:00.000Z",
+  reasonText: null,
+};
+
+const person = (
+  resultId: string,
+  fullName: string,
+  overrides: Parameters<typeof reviewRow>[1] = {},
+): SourcingResultsRowView => ({
+  ...row,
+  fullName,
+  resultId,
+  review: reviewRow(resultId, overrides),
+});
+const decidedPerson = (resultId: string, fullName: string) =>
+  person(resultId, fullName, {
+    decision,
+    reviewable: false,
+    reviewDisposition: "approved",
+    unavailableReason: "already_decided",
+  });
+const three = [
+  person(row.resultId, "Jane Doe"),
+  person(secondId, "Dana Second"),
+  person(thirdId, "Theo Third"),
+];
+
+function render(
+  dataValue: SourcingResultsData,
+  state: typeof query & { view: "focus" | "cards" } = query,
+) {
+  return renderWithIntl(
+    <SourcingResults
+      candidateId={null}
+      data={dataValue}
+      reviewRuns={{
+        status: "ready",
+        result: { outcome: "loaded", runs: [], hasMore: false },
+      }}
+      roleId={roleId}
+      query={state}
+      querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
+    />,
+  );
+}
+
+const key = (target: Element, name: string, init: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(target, { key: name, ...init });
+const list = () =>
+  within(screen.getByRole("region", { name: "Candidates on this page" }));
+const detail = () =>
+  within(screen.getByRole("region", { name: "Selected candidate" }));
+const item = (name: RegExp) => list().getByRole("button", { name });
+const selectedNames = () =>
+  list()
+    .getAllByRole("button")
+    .filter((button) => button.getAttribute("aria-current") === "true")
+    .map((button) => button.textContent);
+const approveButton = () =>
+  detail().getByRole("button", { name: "Approve and next" });
+const rejectButton = () => detail().getByRole("button", { name: "Reject" });
+
+async function pressInAct(
+  target: Element,
+  name: string,
+  init?: KeyboardEventInit,
+) {
+  await act(async () => {
+    key(target, name, init);
+  });
+}
+
+describe("the Focus view's keyboard shortcuts", () => {
+  let replaceState: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    mocks.approve.mockReset();
+    mocks.reject.mockReset();
+    replaceState = vi.spyOn(history, "replaceState");
+  });
+  afterEach(() => {
+    replaceState.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  describe("hints", () => {
+    it("print each key inside its button without changing the button's name", () => {
+      render(data({ rows: three }));
+      const hintIn = (element: HTMLElement) =>
+        element.querySelector('kbd[data-slot="kbd"]');
+      for (const [button, letter] of [
+        [approveButton(), "A"],
+        [rejectButton(), "R"],
+        [detail().getByRole("button", { name: "Next candidate" }), "J"],
+        [detail().getByRole("button", { name: "Previous candidate" }), "K"],
+      ] as const) {
+        const hint = hintIn(button);
+        expect(hint).toHaveTextContent(letter);
+        expect(hint).toHaveAttribute("aria-hidden", "true");
+        expect(hint).toHaveClass("max-lg:hidden");
+      }
+    });
+
+    it("describe the shortcuts to the selected candidate and move with the selection", () => {
+      render(data({ rows: three }));
+      const description = screen.getByText(
+        "Shortcuts in this view: J next, K previous, A approve and next, R reject.",
+      );
+      expect(description).toHaveClass("max-lg:sr-only");
+      expect(item(/Jane/u)).toHaveAccessibleDescription(
+        description.textContent ?? "",
+      );
+      expect(item(/Dana/u)).not.toHaveAttribute("aria-describedby");
+      key(item(/Jane/u), "j");
+      expect(item(/Dana/u)).toHaveAccessibleDescription(
+        description.textContent ?? "",
+      );
+      expect(item(/Jane/u)).not.toHaveAttribute("aria-describedby");
+    });
+  });
+
+  describe("J and K", () => {
+    it("move the selection and focus, and write the address without a request", () => {
+      render(data({ rows: three }));
+      item(/Jane/u).focus();
+      key(item(/Jane/u), "j");
+      expect(selectedNames()[0]).toContain("Dana Second");
+      expect(item(/Dana/u)).toHaveFocus();
+      expect(
+        detail().getByRole("heading", { level: 3, name: "Dana Second" }),
+      ).toBeInTheDocument();
+      expect(replaceState).toHaveBeenLastCalledWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${secondId}`,
+      );
+      key(item(/Dana/u), "k");
+      expect(selectedNames()[0]).toContain("Jane Doe");
+      expect(item(/Jane/u)).toHaveFocus();
+      expect(replaceState).toHaveBeenLastCalledWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${row.resultId}`,
+      );
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(mocks.replace).not.toHaveBeenCalled();
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it("visit a decided candidate too", () => {
+      render(
+        data({
+          rows: [
+            person(row.resultId, "Jane Doe"),
+            decidedPerson(secondId, "Dana Second"),
+            person(thirdId, "Theo Third"),
+          ],
+        }),
+      );
+      key(item(/Jane/u), "j");
+      expect(selectedNames()[0]).toContain("Dana Second");
+      expect(detail().getByText("Approved · in the Ready pool")).toBeVisible();
+    });
+
+    it("keep one candidate in the tab order, the selected one", () => {
+      render(data({ rows: three }));
+      const tabIndexes = () =>
+        list()
+          .getAllByRole("button")
+          .map((button) => button.getAttribute("tabindex"));
+      expect(tabIndexes()).toEqual(["0", "-1", "-1"]);
+      key(item(/Jane/u), "j");
+      expect(tabIndexes()).toEqual(["-1", "0", "-1"]);
+      key(item(/Dana/u), "j");
+      expect(tabIndexes()).toEqual(["-1", "-1", "0"]);
+    });
+
+    it("stop at the ends of the page", () => {
+      render(data({ rows: three }));
+      key(item(/Jane/u), "k");
+      expect(selectedNames()[0]).toContain("Jane Doe");
+      key(item(/Jane/u), "j");
+      key(item(/Dana/u), "j");
+      replaceState.mockClear();
+      key(item(/Theo/u), "j");
+      expect(selectedNames()[0]).toContain("Theo Third");
+      expect(replaceState).not.toHaveBeenCalled();
+    });
+
+    it("keep focus in the detail pane when pressed there", () => {
+      render(data({ rows: three }));
+      approveButton().focus();
+      key(approveButton(), "j");
+      expect(selectedNames()[0]).toContain("Dana Second");
+      expect(
+        detail().getByRole("heading", { level: 3, name: "Dana Second" }),
+      ).toHaveFocus();
+    });
+
+    it("move focus to the detail heading on a phone", () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: false }));
+      render(data({ rows: three }));
+      key(item(/Jane/u), "j");
+      expect(
+        detail().getByRole("heading", { level: 3, name: "Dana Second" }),
+      ).toHaveFocus();
+    });
+
+    it("are matched by the arrow keys on a candidate in the list only", () => {
+      render(data({ rows: three }));
+      key(approveButton(), "ArrowDown");
+      expect(selectedNames()[0]).toContain("Jane Doe");
+      key(item(/Jane/u), "ArrowDown");
+      expect(selectedNames()[0]).toContain("Dana Second");
+      key(item(/Dana/u), "ArrowUp");
+      expect(selectedNames()[0]).toContain("Jane Doe");
+    });
+
+    it("are matched by Previous and Next, which stop at the ends", () => {
+      render(data({ rows: three }));
+      const previous = detail().getByRole("button", {
+        name: "Previous candidate",
+      });
+      const next = detail().getByRole("button", { name: "Next candidate" });
+      expect(previous).toBeDisabled();
+      fireEvent.click(next);
+      expect(selectedNames()[0]).toContain("Dana Second");
+      expect(
+        detail().getByRole("heading", { level: 3, name: "Dana Second" }),
+      ).toHaveFocus();
+      fireEvent.click(detail().getByRole("button", { name: "Next candidate" }));
+      expect(selectedNames()[0]).toContain("Theo Third");
+      expect(
+        detail().getByRole("button", { name: "Next candidate" }),
+      ).toBeDisabled();
+      expect(
+        detail().getByRole("button", { name: "Previous candidate" }),
+      ).toBeEnabled();
+    });
+  });
+
+  describe("A", () => {
+    it("submits the approve form once with the selected candidate's fields, then moves on", async () => {
+      mocks.approve.mockResolvedValue({ decision, status: "success" });
+      render(data({ rows: three }));
+      item(/Jane/u).focus();
+      await pressInAct(item(/Jane/u), "a");
+      expect(mocks.approve).toHaveBeenCalledOnce();
+      const posted = Object.fromEntries(
+        (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+      );
+      expect(posted).toMatchObject({
+        expectedLockVersion: "0",
+        expectedReviewDisposition: "pending",
+        resultId: row.resultId,
+        roleId,
+      });
+      expect(item(/Jane/u)).toHaveTextContent("Approved · in the Ready pool");
+      expect(selectedNames()[0]).toContain("Dana Second");
+      expect(
+        detail().getByRole("heading", { level: 3, name: "Dana Second" }),
+      ).toHaveFocus();
+    });
+
+    it("reads a capital letter from Caps Lock the same way", async () => {
+      mocks.approve.mockResolvedValue({ decision, status: "success" });
+      render(data({ rows: three }));
+      await pressInAct(item(/Jane/u), "A");
+      expect(mocks.approve).toHaveBeenCalledOnce();
+    });
+
+    it("does nothing on a decided candidate", async () => {
+      render(
+        data({
+          rows: [decidedPerson(row.resultId, "Jane Doe"), three[1]!],
+        }),
+      );
+      key(item(/Dana/u), "k");
+      expect(selectedNames()[0]).toContain("Jane Doe");
+      await pressInAct(item(/Jane/u), "a");
+      await pressInAct(item(/Jane/u), "r");
+      expect(mocks.approve).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  describe("R", () => {
+    it("opens the rejection dialog, and a reason records the rejection", async () => {
+      mocks.reject.mockResolvedValue({
+        decision: { ...decision, action: "reject", reasonText: "Too senior" },
+        status: "success",
+      });
+      render(data({ rows: three }));
+      item(/Jane/u).focus();
+      await pressInAct(item(/Jane/u), "r");
+      const dialog = await screen.findByRole("dialog");
+      expect(mocks.reject).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Too senior" }),
+        );
+      });
+      expect(mocks.reject).toHaveBeenCalledOnce();
+      expect(item(/Jane/u)).toHaveTextContent("Rejected · Too senior");
+      expect(selectedNames()[0]).toContain("Dana Second");
+    });
+  });
+
+  describe("ignored keys", () => {
+    it("do nothing inside the open rejection dialog, in its text field too", async () => {
+      render(data({ rows: three }));
+      // The open dialog hides the page from queries, so keep the row.
+      const jane = item(/Jane/u);
+      await pressInAct(jane, "r");
+      const dialog = await screen.findByRole("dialog");
+      const reason = within(dialog).getByRole("textbox");
+      replaceState.mockClear();
+      for (const target of [
+        dialog,
+        reason,
+        within(dialog).getAllByRole("button")[0]!,
+      ]) {
+        for (const name of ["a", "r", "j", "k"]) {
+          await pressInAct(target, name);
+        }
+      }
+      expect(mocks.approve).not.toHaveBeenCalled();
+      expect(replaceState).not.toHaveBeenCalled();
+      expect(jane).toHaveAttribute("aria-current", "true");
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    });
+
+    it.each([
+      ["Ctrl", { ctrlKey: true }],
+      ["Meta", { metaKey: true }],
+      ["Alt", { altKey: true }],
+      ["Shift", { shiftKey: true }],
+    ])("do nothing with %s held", async (_label, init) => {
+      render(data({ rows: three }));
+      replaceState.mockClear();
+      for (const name of ["a", "r", "j", "k"]) {
+        await pressInAct(item(/Jane/u), name, init);
+      }
+      expect(mocks.approve).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(replaceState).not.toHaveBeenCalled();
+    });
+
+    it("do nothing while the key is held down", async () => {
+      render(data({ rows: three }));
+      for (const name of ["a", "r", "j", "k"]) {
+        await pressInAct(item(/Jane/u), name, { repeat: true });
+      }
+      expect(mocks.approve).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(selectedNames()[0]).toContain("Jane Doe");
+    });
+
+    it("do nothing outside the Review region, and nothing listens on the page", async () => {
+      const addListener = vi.spyOn(EventTarget.prototype, "addEventListener");
+      render(data({ rows: three }));
+      // React listens at its root element; nothing is added to the document
+      // or the window.
+      const keydownTargets = addListener.mock.calls.flatMap((call, index) =>
+        call[0] === "keydown" ? [addListener.mock.contexts[index]] : [],
+      );
+      expect(keydownTargets.every((target) => target instanceof Element)).toBe(
+        true,
+      );
+      for (const target of [document.body, document.documentElement]) {
+        await act(async () => {
+          fireEvent.keyDown(target, { key: "a" });
+          fireEvent.keyDown(target, { key: "j" });
+        });
+      }
+      expect(mocks.approve).not.toHaveBeenCalled();
+      expect(selectedNames()[0]).toContain("Jane Doe");
+    });
+  });
+
+  describe("while a decision is pending", () => {
+    it("blocks every shortcut and the step buttons until the save settles", async () => {
+      let settle: (value: unknown) => void = () => undefined;
+      mocks.approve.mockImplementation(
+        () => new Promise((resolve) => (settle = resolve)),
+      );
+      render(data({ rows: three }));
+      await pressInAct(item(/Jane/u), "a");
+      expect(mocks.approve).toHaveBeenCalledOnce();
+      expect(
+        detail().getByRole("button", { name: "Approving…" }),
+      ).toBeDisabled();
+      expect(
+        detail().getByRole("button", { name: "Next candidate" }),
+      ).toBeDisabled();
+      expect(
+        detail().getByRole("button", { name: "Previous candidate" }),
+      ).toBeDisabled();
+
+      replaceState.mockClear();
+      for (const name of ["a", "r", "j", "k"]) {
+        await pressInAct(item(/Jane/u), name);
+      }
+      await pressInAct(item(/Jane/u), "ArrowDown");
+      expect(mocks.approve).toHaveBeenCalledOnce();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(replaceState).not.toHaveBeenCalled();
+      expect(selectedNames()[0]).toContain("Jane Doe");
+
+      await act(async () => {
+        settle({ decision, status: "success" });
+      });
+      expect(selectedNames()[0]).toContain("Dana Second");
+      await pressInAct(item(/Dana/u), "j");
+      expect(selectedNames()[0]).toContain("Theo Third");
+    });
+
+    it("blocks them while a rejection is being saved", async () => {
+      let settle: (value: unknown) => void = () => undefined;
+      mocks.reject.mockImplementation(
+        () => new Promise((resolve) => (settle = resolve)),
+      );
+      render(data({ rows: three }));
+      const jane = item(/Jane/u);
+      await pressInAct(jane, "r");
+      const dialog = await screen.findByRole("dialog");
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Too senior" }),
+        );
+      });
+      expect(mocks.reject).toHaveBeenCalledOnce();
+      replaceState.mockClear();
+      for (const name of ["a", "r", "j", "k"]) {
+        await pressInAct(jane, name);
+      }
+      expect(mocks.approve).not.toHaveBeenCalled();
+      expect(replaceState).not.toHaveBeenCalled();
+      await act(async () => {
+        settle({
+          decision: { ...decision, action: "reject", reasonText: "Too senior" },
+          status: "success",
+        });
+      });
+      expect(selectedNames()[0]).toContain("Dana Second");
+    });
+  });
+
+  describe("in the Cards view", () => {
+    it("are inert, with no hints, no description and no refs to act on", async () => {
+      render(data({ rows: three }), { ...query, view: "cards" });
+      expect(document.querySelector('[data-slot="kbd"]')).toBeNull();
+      expect(screen.queryByText(/Shortcuts in this view/u)).toBeNull();
+      const card = screen.getAllByRole("button", { name: "Approve" })[0]!;
+      card.focus();
+      for (const name of ["a", "r", "j", "k"]) {
+        await pressInAct(card, name);
+        await pressInAct(document.body, name);
+      }
+      expect(mocks.approve).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(replaceState).not.toHaveBeenCalled();
+      expect(card).toHaveFocus();
+    });
+  });
+});

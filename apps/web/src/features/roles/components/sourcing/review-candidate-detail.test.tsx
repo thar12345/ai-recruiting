@@ -13,7 +13,10 @@ import type {
   SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
-import { ReviewCandidateDetail } from "./review-candidate-detail";
+import {
+  ReviewCandidateDetail,
+  type ReviewDetailStepper,
+} from "./review-candidate-detail";
 import {
   loaded,
   reviewRow,
@@ -122,6 +125,7 @@ function renderDetail(
     onDecided?: (decision: SourcingResultsDecisionView) => void;
     row?: SourcingResultsRowView;
     run?: SourcingResultsRunView;
+    stepper?: Partial<ReviewDetailStepper>;
   }> = {},
 ) {
   const headingRef = createRef<HTMLHeadingElement>();
@@ -138,6 +142,15 @@ function renderDetail(
       roleId={roleId}
       row={props.row ?? riverRow}
       run={props.run ?? run}
+      stepper={{
+        disabled: false,
+        hasNext: true,
+        hasPrevious: true,
+        nextHint: null,
+        onStep: vi.fn(),
+        previousHint: null,
+        ...props.stepper,
+      }}
       threadId={threadId}
     />,
   );
@@ -316,6 +329,35 @@ describe("ReviewCandidateDetail", () => {
     expect(
       pane().getByRole("button", { name: "Back to candidates" }),
     ).toHaveClass("lg:hidden");
+  });
+
+  it("steps to the previous and the next candidate", () => {
+    const onStep = vi.fn();
+    renderDetail({ stepper: { onStep } });
+    fireEvent.click(pane().getByRole("button", { name: "Previous candidate" }));
+    fireEvent.click(pane().getByRole("button", { name: "Next candidate" }));
+    expect(onStep.mock.calls).toEqual([[-1], [1]]);
+  });
+
+  it.each([
+    ["first", { hasPrevious: false }, "Previous candidate"],
+    ["last", { hasNext: false }, "Next candidate"],
+  ])(
+    "disables the step that has no candidate on the %s row",
+    (_row, stepper, name) => {
+      renderDetail({ stepper });
+      expect(pane().getByRole("button", { name })).toBeDisabled();
+    },
+  );
+
+  it("disables both steps while a decision is being saved", () => {
+    renderDetail({ stepper: { disabled: true } });
+    expect(
+      pane().getByRole("button", { name: "Previous candidate" }),
+    ).toBeDisabled();
+    expect(
+      pane().getByRole("button", { name: "Next candidate" }),
+    ).toBeDisabled();
   });
 
   it("notes a candidate named by the address that is not on this page", () => {
