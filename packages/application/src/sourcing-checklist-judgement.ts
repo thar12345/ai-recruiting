@@ -90,8 +90,11 @@ function tierForBand(band: SourcingChecklistBand): 1 | 2 | null {
 
 /**
  * `codeEvidence` is the row's own staged evidence (`code_checklist_evidence_json`,
- * schemaVersion 5 once the database reader has upgraded a staged v3 or v4 row, every judgement-kind requirement carrying
- * `status: "pending_judgement"`); `assessments` is every judged criterion
+ * schemaVersion 6 once the database reader has upgraded a staged v3 to v5
+ * row, every judgement-kind requirement carrying
+ * `status: "pending_judgement"`); the resolved evidence keeps its
+ * `evaluatorVersion`, since the code evaluator, not the judge, produced
+ * the requirement results; `assessments` is every judged criterion
  * this batch resolved for this row -- a requirement-role assessment
  * overwrites its matching code entry's status/closeness/judgement, a
  * preference-role one blends into `matchScore` alongside the row's own
@@ -165,6 +168,7 @@ export function resolveSourcingChecklistJudgement(
 
   const checklistEvidence: SourcingChecklistEvidence = {
     closeness,
+    evaluatorVersion: input.codeEvidence.evaluatorVersion,
     judgement: { state: "complete" },
     requirements: results.map((result) => {
       const assessment = requirementAssessments.get(result.id);
@@ -182,7 +186,7 @@ export function resolveSourcingChecklistJudgement(
         status: result.status,
       };
     }),
-    schemaVersion: 5,
+    schemaVersion: 6,
   };
 
   return Object.freeze({

@@ -5,7 +5,7 @@
 -- and that awaiting rows cannot be reviewed.
 begin;
 
-select plan(68);
+select plan(71);
 
 select ok(
   exists (
@@ -461,34 +461,31 @@ from pg_catalog.jsonb_array_elements(:'batch_criteria_json'::jsonb) criterion(va
 where criterion.value ->> 'role' = 'requirement'
 \gset pref_
 
--- T1 (PRO-308), M1 (PRO-316): the settle door admits evidence v3, v4 and v5
--- only. The eligible row below settles as v5 while the other rows stay v3, as
--- a batch staged before the deploy would; a v6 row is refused whole.
+-- T1 (PRO-308), M1 (PRO-316), PRO-343: the settle door admits evidence v3 to
+-- v6 only. The eligible row below settles as v6 while the other rows stay v3 or v5,
+-- as a batch staged before the deploy would; a v7 row is refused whole.
 select throws_ok(
   pg_catalog.format(
     $sql$select * from private.settle_sourcing_judgement_batch(
       %L::uuid, 0, %L::uuid, %L::uuid,
-      '[{"resultId":"%s","band":"hidden","checklistEvidenceJson":{"schemaVersion":6,"closeness":0,"judgement":{"state":"complete"},"requirements":[]},"score":null,"tier":null,"assessments":[]}]'::jsonb,
+      '[{"resultId":"%s","band":"hidden","checklistEvidenceJson":{"schemaVersion":7,"closeness":0,"judgement":{"state":"complete"},"requirements":[]},"score":null,"tier":null,"assessments":[]}]'::jsonb,
       '{"expectedCount":5,"validCount":1,"missingCount":4,"invalidCount":0,"reasons":{"response_incomplete":4}}'::jsonb,
       'provider_refused', false, 0, 0, 0)$sql$,
     :'eval_evaluation_job_id', :'batch_ai_run_id', :'batch_claim_token', :'eligible_id'
   ),
   '22023',
   'invalid_sourcing_batch_candidate',
-  'a schemaVersion 6 settle row is refused'
+  'a schemaVersion 7 settle row is refused'
 );
 
-select outcome, scored_count
-from private.settle_sourcing_judgement_batch(
-  :'eval_evaluation_job_id'::uuid, 0, :'batch_ai_run_id'::uuid, :'batch_claim_token'::uuid,
-  (
+select (
     '[' ||
     pg_catalog.format(
-      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":5,"closeness":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null,"years":null,"estimatedAge":null,"graduationYear":null,"companyHeadcount":null,"ageBasis":null,"inferredGender":null,"companyStage":null,"stageMeasured":null,"companyRoundOn":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null,"years":null,"estimatedAge":null,"graduationYear":null,"companyHeadcount":null,"ageBasis":null,"inferredGender":null,"companyStage":null,"stageMeasured":null,"companyRoundOn":null},"judgement":{"verdict":"met","explanation":"Led the payments integrations team for two years."}}]},"score":90,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":0,"explanation":"Requirement met."},{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
+      '{"resultId":"%s","band":"match","checklistEvidenceJson":{"schemaVersion":6,"closeness":1,"evaluatorVersion":1,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null,"years":null,"estimatedAge":null,"graduationYear":null,"companyHeadcount":null,"ageBasis":null,"inferredGender":null,"companyStage":null,"stageMeasured":null,"companyRoundOn":null},"judgement":null},{"id":"payments-infra","status":"pass","closeness":1,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null,"years":null,"estimatedAge":null,"graduationYear":null,"companyHeadcount":null,"ageBasis":null,"inferredGender":null,"companyStage":null,"stageMeasured":null,"companyRoundOn":null},"judgement":{"verdict":"met","explanation":"Led the payments integrations team for two years."}}]},"score":90,"tier":1,"assessments":[{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":0,"explanation":"Requirement met."},{"strategyCriterionId":"%s","outcome":"matched","scoreContribution":100,"explanation":"Clear evidence of ambition."}]}',
       :'eligible_id', :'pref_requirement_criterion_id', :'pref_preference_criterion_id'
     ) || ',' ||
     pg_catalog.format(
-      '{"resultId":"%s","band":"hidden","checklistEvidenceJson":{"schemaVersion":3,"closeness":0,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"fail","closeness":0,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"not","explanation":"No payments-related work in the profile."}}]},"score":null,"tier":null,"assessments":[]}',
+      '{"resultId":"%s","band":"hidden","checklistEvidenceJson":{"schemaVersion":5,"closeness":0,"judgement":{"state":"complete"},"requirements":[{"id":"employer-acme","status":"pass","closeness":1,"evidence":{"employer":"Acme","months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":null},{"id":"payments-infra","status":"fail","closeness":0,"evidence":{"employer":null,"months":null,"promotions":null,"truncated":null,"growthPctPerYear":null,"growthMeasured":null,"definitionId":null},"judgement":{"verdict":"not","explanation":"No payments-related work in the profile."}}]},"score":null,"tier":null,"assessments":[]}',
       :'willhide_id'
     ) || ',' ||
     pg_catalog.format(
@@ -500,13 +497,54 @@ from private.settle_sourcing_judgement_batch(
       :'suppressed_id', :'pref_requirement_criterion_id', :'pref_preference_criterion_id'
     ) ||
     ']'
-  )::jsonb,
+  )::jsonb as settle_rows
+\gset
+
+select throws_ok(
+  pg_catalog.format(
+    $sql$select * from private.settle_sourcing_judgement_batch(
+      %L::uuid, 0, %L::uuid, %L::uuid, %L::jsonb,
+      '{"expectedCount":5,"validCount":1,"missingCount":4,"invalidCount":0,"reasons":{"response_incomplete":4}}'::jsonb,
+      'provider_refused', false, 0, 0, 0, 1)$sql$,
+    :'eval_evaluation_job_id', :'batch_ai_run_id', :'batch_claim_token',
+    pg_catalog.jsonb_build_array((:'settle_rows'::jsonb -> 0) #- '{checklistEvidenceJson,evaluatorVersion}')
+  ),
+  '23514', null,
+  'a v6 settle row without an evaluatorVersion is refused by the evaluation constraint'
+);
+
+select outcome, scored_count
+from private.settle_sourcing_judgement_batch(
+  :'eval_evaluation_job_id'::uuid, 0, :'batch_ai_run_id'::uuid, :'batch_claim_token'::uuid,
+  :'settle_rows'::jsonb,
   '{"expectedCount":5,"validCount":4,"missingCount":1,"invalidCount":0,"reasons":{"response_incomplete":1}}'::jsonb,
-  'provider_refused', false, 900, 400, 0
+  'provider_refused', false, 900, 400, 0, 1
 ) \gset settle_batch_
 
 select is(:'settle_batch_outcome'::text, 'settled', 'the partial batch settles');
 select is(:'settle_batch_scored_count'::integer, 4, 'four of the five rows were processed');
+
+select is(
+  (
+    select (output_json ->> 'projectionVersion') || ':' || (output_json ->> 'settlementHash' is not null)::text
+    from app.ai_runs where id = :'batch_ai_run_id'::uuid
+  ),
+  '1:true',
+  'the judgement run records the projection version beside its settlement hash'
+);
+
+select is(
+  (
+    select outcome from private.settle_sourcing_judgement_batch(
+      :'eval_evaluation_job_id'::uuid, 0, :'batch_ai_run_id'::uuid, :'batch_claim_token'::uuid,
+      :'settle_rows'::jsonb,
+      '{"expectedCount":5,"validCount":4,"missingCount":1,"invalidCount":0,"reasons":{"response_incomplete":1}}'::jsonb,
+      'provider_refused', false, 900, 400, 0
+    )
+  ),
+  'replayed',
+  'an 11-argument replay of the 12-argument settlement reads as replayed'
+);
 
 select is(
   (
@@ -540,10 +578,11 @@ select is(
   (
     select (checklist_evidence_json ->> 'schemaVersion') || ':'
       || (checklist_evidence_json -> 'requirements' -> 0 -> 'evidence' ? 'companyRoundOn')::text
+      || ':' || (checklist_evidence_json ->> 'evaluatorVersion')
     from app.candidate_evaluations where sourcing_run_result_id = :'eligible_id'::uuid
   ),
-  '5:true',
-  'the row settled as v5 is stored as v5 beside its v3-staged batch peers'
+  '6:true:1',
+  'the row settled as v6 is stored as v6 with its evaluator version'
 );
 
 select is(

@@ -9,6 +9,7 @@ import {
   parseSourcingResultsPage,
   sourcingResultsHref,
   sourcingResultsQuerySignature,
+  toSourcingResultsDecisionPresentation,
   toSourcingResultsReviewRowView,
   toSourcingResultsView,
   type SourcingResultsDecisionView,
@@ -406,6 +407,7 @@ describe("toSourcingResultsView", () => {
       occurredAt: new Date("2026-10-08T23:29:44.628Z"),
     },
     profile: null,
+    criteria: null,
     profileSnapshotId: "66666666-6666-4666-8666-666666666666",
     resultId,
     reviewable: false,
@@ -459,6 +461,125 @@ describe("toSourcingResultsView", () => {
       toSourcingResultsReviewRowView({ ...facet, decision: null }).decision,
     ).toBeNull();
   });
+
+  it("reads each judged criterion with the judge's verdict and the stored correction (PRO-347)", () => {
+    const requirement = {
+      correction: {
+        actorMemberId: "55555555-5555-4555-8555-555555555555",
+        humanVerdict: "partly" as const,
+        note: "Only adjacent work.",
+        occurredAt: new Date("2026-10-11T12:00:00.000Z"),
+      },
+      criterionEvaluationId: "99999999-9999-4999-8999-999999999991",
+      judgeOutcome: "matched" as const,
+      requirementId: "payments-infra",
+      role: "requirement" as const,
+      strategyCriterionId: "99999999-9999-4999-8999-999999999992",
+    };
+    const preference = {
+      correction: null,
+      criterionEvaluationId: "99999999-9999-4999-8999-999999999993",
+      judgeOutcome: "unknown" as const,
+      requirementId: null,
+      role: "preference" as const,
+      strategyCriterionId: "99999999-9999-4999-8999-999999999994",
+    };
+    expect(
+      toSourcingResultsReviewRowView({
+        ...facet,
+        criteria: [requirement, preference],
+      }).criteria,
+    ).toEqual([
+      {
+        correction: { humanVerdict: "partly", note: "Only adjacent work." },
+        criterionEvaluationId: requirement.criterionEvaluationId,
+        judgeVerdict: "met",
+        requirementId: "payments-infra",
+        role: "requirement",
+      },
+      {
+        correction: null,
+        criterionEvaluationId: preference.criterionEvaluationId,
+        judgeVerdict: "not_enough_evidence",
+        requirementId: null,
+        role: "preference",
+      },
+    ]);
+    expect(toSourcingResultsReviewRowView(facet).criteria).toEqual([]);
+    expect(
+      toSourcingResultsReviewRowView({
+        ...facet,
+        criteria: [{ ...requirement, judgeOutcome: "not_applicable" }],
+      }).criteria[0]?.judgeVerdict,
+    ).toBeNull();
+  });
+
+  it("reads a saved approval reason the way it reads a rejection reason (PRO-346)", () => {
+    expect(
+      toSourcingResultsReviewRowView({
+        ...facet,
+        decision: {
+          ...facet.decision!,
+          action: "approve",
+          feedback: {
+            note: "Led the migration",
+            sourceKind: "approval",
+            sourceText: "Exact skill match, Strong trajectory",
+          },
+        },
+        reviewDisposition: "approved",
+      }).decision,
+    ).toEqual({
+      action: "approve",
+      actorDisplayName: "Facet Reviewer",
+      actorMemberId: "55555555-5555-4555-8555-555555555555",
+      note: "Led the migration",
+      occurredAt: "2026-10-08T23:29:44.628Z",
+      reasonText: "Exact skill match, Strong trajectory",
+    });
+  });
+});
+
+describe("toSourcingResultsDecisionPresentation", () => {
+  const pagination = {
+    page: 2,
+    pageSize: 50,
+    totalCount: 120,
+    totalPages: 3,
+    rangeStart: 51,
+    rangeEnd: 100,
+    hasPrevious: true,
+    hasNext: true,
+  } as const;
+
+  it("names the filters and view of the query, the page that was served and the row's place on it (PRO-344)", () => {
+    expect(
+      toSourcingResultsDecisionPresentation(
+        {
+          ...defaults,
+          page: 9,
+          pageSize: 25,
+          band: "near_miss",
+          review: "undecided",
+          score: "50_to_80",
+          company: "name:Acme",
+          view: "cards",
+        },
+        pagination,
+        7,
+      ),
+    ).toEqual({
+      band: "near_miss",
+      review: "undecided",
+      tier: "all",
+      score: "50_to_80",
+      company: "name:Acme",
+      view: "cards",
+      page: 2,
+      pageSize: 50,
+      ordinalOnPage: 7,
+    });
+  });
 });
 
 describe("candidateStatus (PRO-357)", () => {
@@ -495,6 +616,7 @@ describe("candidateStatus (PRO-357)", () => {
     unavailableReason: null,
     decision: stored,
     profile: null,
+    criteria: [],
   });
   const row = {
     alsoIn: null,
@@ -508,10 +630,20 @@ describe("candidateStatus (PRO-357)", () => {
         ...row,
         review: review("approved", decision("approve")),
       }),
-    ).toEqual({ kind: "approved" });
+    ).toEqual({ kind: "approved", reasonText: null });
     expect(candidateStatus({ ...row, review: review("approved") })).toEqual({
       kind: "approved",
+      reasonText: null,
     });
+  });
+
+  it("carries the reason a stored approval was given", () => {
+    expect(
+      candidateStatus({
+        ...row,
+        review: review("approved", decision("approve", "Strong fit")),
+      }),
+    ).toEqual({ kind: "approved", reasonText: "Strong fit" });
   });
 
   it("reads a stored rejection with its reason, or without one", () => {
@@ -537,7 +669,11 @@ describe("candidateStatus (PRO-357)", () => {
     const pending = { ...row, review: review("pending") };
     expect(candidateStatus(pending, decision("approve"))).toEqual({
       kind: "approved",
+      reasonText: null,
     });
+    expect(candidateStatus(pending, decision("approve", "Strong fit"))).toEqual(
+      { kind: "approved", reasonText: "Strong fit" },
+    );
     expect(candidateStatus(pending, decision("reject", "Not local"))).toEqual({
       kind: "rejected",
       reasonText: "Not local",
@@ -547,7 +683,7 @@ describe("candidateStatus (PRO-357)", () => {
         { ...row, review: review("approved", decision("approve")) },
         decision("reject", "Changed mind"),
       ),
-    ).toEqual({ kind: "approved" });
+    ).toEqual({ kind: "approved", reasonText: null });
   });
 
   it("reads an eligible row still to decide as undecided, a stored skip included", () => {
@@ -566,7 +702,7 @@ describe("candidateStatus (PRO-357)", () => {
         eligibility: "duplicate",
         review: review("approved", decision("approve")),
       }),
-    ).toEqual({ kind: "approved" });
+    ).toEqual({ kind: "approved", reasonText: null });
     expect(
       candidateStatus({ alsoIn, eligibility: "duplicate", review: null }),
     ).toEqual({ kind: "also_in", alsoIn });

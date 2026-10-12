@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { test } from "./authenticated-test";
 import {
   openReviewStep,
@@ -396,9 +397,10 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
 
   const firstName = rows[scored[0]!.providerRank - 1]!.fullName;
   const firstRow = page.getByRole("row", { name: firstName });
-  await firstRow
-    .getByRole("button", { name: sourcing.results.decision.approve })
-    .click();
+  await approveCandidate(
+    page,
+    firstRow.getByRole("button", { name: sourcing.results.decision.approve }),
+  );
   // The confirmed save returns the refreshed page with it, so the decided row
   // is gone and the counts have moved by the time the Member sees either.
   await expectReviewProgress(page, { undecided: 123, ready: 1 });

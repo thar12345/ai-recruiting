@@ -2,8 +2,9 @@ import { screen, within } from "@testing-library/react";
 import { useTranslations } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 
+const mocks = vi.hoisted(() => ({ approve: vi.fn() }));
 vi.mock("@/features/roles/candidate-decision-actions", () => ({
-  approveCandidateFromResultsAction: vi.fn(),
+  approveCandidateFromResultsAction: mocks.approve,
   rejectCandidateFromResultsAction: vi.fn(),
 }));
 
@@ -13,6 +14,7 @@ import type {
   SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { approveThroughDialog } from "./approve-through-dialog";
 import {
   data,
   query as baseQuery,
@@ -89,6 +91,38 @@ function bodyRow(name: string) {
 }
 
 describe("ResultsTable", () => {
+  it("posts each row's place on the served page and the filters of the page (PRO-344)", async () => {
+    mocks.approve.mockReset();
+    mocks.approve.mockResolvedValue({ status: "error", code: "unavailable" });
+    const second = {
+      resultId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      fullName: "John Roe",
+    };
+    renderWithIntl(
+      <Harness
+        query={{ ...baseQuery, band: "match", company: "unknown" }}
+        rows={[withReview(), withReview({}, second)]}
+      />,
+    );
+    await approveThroughDialog(
+      bodyRow("John Roe").getByRole("button", { name: "Approve" }),
+    );
+    expect(mocks.approve).toHaveBeenCalledOnce();
+    expect(
+      Object.fromEntries(
+        (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+      ),
+    ).toMatchObject({
+      resultId: second.resultId,
+      contextBand: "match",
+      contextCompany: "unknown",
+      contextOrdinalOnPage: "2",
+      contextPage: "1",
+      contextPageSize: "25",
+      contextView: "table",
+    });
+  });
+
   it("shows Approve and Reject on a reviewable row only", () => {
     renderWithIntl(<Harness rows={[withReview()]} />);
     expect(

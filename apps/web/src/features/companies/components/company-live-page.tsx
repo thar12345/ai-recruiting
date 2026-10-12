@@ -9,6 +9,7 @@ import { CompanyAvatar } from "@/features/companies/components/company-avatar";
 
 export type CompanyLivePageProps = Readonly<{
   brain: ReactNode;
+  dataUse: ReactNode;
   identity: CompanyIdentity;
   operations: ReactNode;
   roles: ReactNode;
@@ -16,6 +17,7 @@ export type CompanyLivePageProps = Readonly<{
 
 export function CompanyLivePage({
   brain,
+  dataUse,
   identity,
   operations,
   roles,
@@ -40,7 +42,10 @@ export function CompanyLivePage({
           {brain}
           {roles}
         </div>
-        <div className="flex min-w-0 flex-col gap-4">{operations}</div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {dataUse}
+          {operations}
+        </div>
       </div>
     </div>
   );

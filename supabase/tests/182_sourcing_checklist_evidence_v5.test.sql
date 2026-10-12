@@ -18,23 +18,23 @@ select ok(
 
 select ok(
   (
-    select pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ARRAY[1, 2, 3, 4, 5]%'
-      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ANY (ARRAY[3, 4, 5])%'
+    select pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ARRAY[1, 2, 3, 4, 5, 6]%'
+      and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%ANY (ARRAY[3, 4, 5, 6])%'
     from pg_catalog.pg_constraint as constraint_row
     where constraint_row.conrelid = 'app.candidate_evaluations'::regclass
       and constraint_row.conname = 'candidate_evaluations_kind_check'
   ),
-  'the evaluation constraint admits schema versions 1 to 5 and ties a judged AI run to v3, v4 or v5'
+  'the evaluation constraint admits schema versions 1 to 6 and ties a judged AI run to v3 to v6'
 );
 
 select ok(
   pg_catalog.pg_get_functiondef(
-    'private.settle_sourcing_judgement_batch(uuid,integer,uuid,uuid,jsonb,jsonb,text,boolean,integer,integer,bigint)'::regprocedure
-  ) like '%schemaVersion%not in (3, 4, 5)%'
+    'private.settle_sourcing_judgement_batch(uuid,integer,uuid,uuid,jsonb,jsonb,text,boolean,integer,integer,bigint,integer)'::regprocedure
+  ) like '%schemaVersion%not in (3, 4, 5, 6)%'
   and pg_catalog.pg_get_functiondef(
     'private.sourcing_run_result_evaluation_complete(uuid)'::regprocedure
-  ) like '%in (''3'',''4'',''5'')%',
-  'the settle door and the completeness check both accept evidence v3, v4 and v5'
+  ) like '%in (''3'',''4'',''5'',''6'')%',
+  'the settle door and the completeness check both accept evidence v3 to v6'
 );
 
 -- ---------------------------------------------------------------------------
@@ -190,11 +190,11 @@ set local role provena_migrator;
 
 select throws_ok(
   format($sql$update app.candidate_evaluations
-    set checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{schemaVersion}', '6')
+    set checklist_evidence_json = pg_catalog.jsonb_set(checklist_evidence_json, '{schemaVersion}', '7')
     where sourcing_run_result_id = %L$sql$, :'five_id'),
   '23514',
   null,
-  'a schemaVersion 6 evaluation is refused by the constraint'
+  'a schemaVersion 7 evaluation is refused by the constraint'
 );
 
 select throws_ok(
