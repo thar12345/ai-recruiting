@@ -12,6 +12,12 @@ import {
   MAX_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
+import {
+  readDatasetColumnInventory,
+  readTrainingDatasetColumnClassification,
+  verifyTrainingDatasetColumnClassification,
+  type TrainingDatasetColumnClassification,
+} from "./classification.js";
 
 const failureMessage = "Production dataset reader login provisioning failed.";
 const usageMessage =
@@ -286,16 +292,46 @@ function hasSqlState(error: unknown, code: string): boolean {
   );
 }
 
-async function withOwnerTransaction(
-  directUrl: string,
+export type DatasetLoginSession = Pick<Client, "end" | "query">;
+
+export interface DatasetLoginSessions {
+  /** Opens a connected session; the caller ends it. */
+  readonly open: (
+    connectionString: string,
+    applicationName: string,
+  ) => Promise<DatasetLoginSession>;
+  readonly readClassification: () => TrainingDatasetColumnClassification;
+}
+
+async function openVerifiedSession(
+  connectionString: string,
   applicationName: string,
-  run: (owner: Client) => Promise<void>,
-): Promise<void> {
-  const owner = new Client(
-    datasetLoginClientConfig(directUrl, applicationName),
+): Promise<DatasetLoginSession> {
+  const client = new Client(
+    datasetLoginClientConfig(connectionString, applicationName),
   );
   try {
-    await owner.connect();
+    await client.connect();
+  } catch (error) {
+    await client.end().catch(() => undefined);
+    throw error;
+  }
+  return client;
+}
+
+const verifiedSessions: DatasetLoginSessions = Object.freeze({
+  open: openVerifiedSession,
+  readClassification: readTrainingDatasetColumnClassification,
+});
+
+async function withOwnerTransaction(
+  sessions: DatasetLoginSessions,
+  directUrl: string,
+  applicationName: string,
+  run: (owner: DatasetLoginSession) => Promise<void>,
+): Promise<void> {
+  const owner = await sessions.open(directUrl, applicationName);
+  try {
     await owner.query("begin");
     try {
       await owner.query("set local lock_timeout = '2s'");
@@ -311,29 +347,29 @@ async function withOwnerTransaction(
   }
 }
 
-async function verifySecondSessionRefused(datasetUrl: string): Promise<void> {
-  const second = new Client(
-    datasetLoginClientConfig(
+async function verifySecondSessionRefused(
+  sessions: DatasetLoginSessions,
+  datasetUrl: string,
+): Promise<void> {
+  let second: DatasetLoginSession;
+  try {
+    second = await sessions.open(
       datasetUrl,
       "provena_dataset_reader_login_limit_verification",
-    ),
-  );
-  let connected = false;
-  try {
-    await second.connect();
-    connected = true;
+    );
   } catch {
     return;
-  } finally {
-    if (connected) await second.end().catch(() => undefined);
   }
+  await second.end().catch(() => undefined);
   throw new Error(failureMessage);
 }
 
 export async function provisionDatasetDatabaseLogin(
   config: DatasetDatabaseProvisioningConfig,
+  sessions: DatasetLoginSessions = verifiedSessions,
 ): Promise<void> {
   await withOwnerTransaction(
+    sessions,
     config.directUrl,
     "provena_dataset_reader_login_provisioning",
     async (owner) => {
@@ -346,14 +382,11 @@ export async function provisionDatasetDatabaseLogin(
     },
   );
 
-  const reader = new Client(
-    datasetLoginClientConfig(
-      config.datasetUrl,
-      "provena_dataset_reader_login_verification",
-    ),
+  const reader = await sessions.open(
+    config.datasetUrl,
+    "provena_dataset_reader_login_verification",
   );
   try {
-    await reader.connect();
     const health = await reader.query<DatasetLoginHealthRow>(
       datasetLoginHealthSql,
     );
@@ -366,8 +399,12 @@ export async function provisionDatasetDatabaseLogin(
     } catch (error) {
       if (!hasSqlState(error, "42501")) throw error;
     }
+    verifyTrainingDatasetColumnClassification(
+      sessions.readClassification(),
+      await readDatasetColumnInventory(reader),
+    );
     // The verification session stays open so the limit of one is proven live.
-    await verifySecondSessionRefused(config.datasetUrl);
+    await verifySecondSessionRefused(sessions, config.datasetUrl);
   } finally {
     await reader.end();
   }
@@ -375,8 +412,10 @@ export async function provisionDatasetDatabaseLogin(
 
 export async function revokeDatasetDatabaseLogin(
   config: DatasetDatabaseProvisioningConfig,
+  sessions: DatasetLoginSessions = verifiedSessions,
 ): Promise<void> {
   await withOwnerTransaction(
+    sessions,
     config.directUrl,
     "provena_dataset_reader_login_revocation",
     async (owner) => {
@@ -441,8 +480,8 @@ if (
 ) {
   void runDatasetDatabaseProvisioningCli(process.argv.slice(2), {
     loadConfig: loadDatasetDatabaseProvisioningConfig,
-    provision: provisionDatasetDatabaseLogin,
-    revoke: revokeDatasetDatabaseLogin,
+    provision: (config) => provisionDatasetDatabaseLogin(config),
+    revoke: (config) => revokeDatasetDatabaseLogin(config),
     stderr: (message) => console.error(message),
     stdout: (message) => console.log(message),
   }).then((exitCode) => {

@@ -47,8 +47,9 @@ Provisioning:
   The login inherits `provena_dataset_reader`, has `connection limit 1` and
   expires four hours after it is provisioned. The script then connects as the
   login, checks its attributes, membership, function authority, timeouts and
-  schema revision, requires a select on `app.people` to fail with `42501`, and
-  requires a second session to be refused. `--revoke` removes the login
+  schema revision, requires a select on `app.people` to fail with `42501`,
+  requires the reader's column grants and policies to equal the training dataset
+  classification, and requires a second session to be refused. `--revoke` removes the login
   attribute, password and membership, and refuses while the login has a
   session. `pnpm local:health` fails when the login exists locally.
 
@@ -276,6 +277,4 @@ runs the check.
   unit tests run, and running them over real migrations is a manual step.
 - No script that provisions `provena_migrator_login` was found, although the
   foundations migration allowlists it.
-- No script reads through `provena_dataset_reader_login`, and its provisioning
-  check does not compare the reader's column grants with a checked
-  classification.
+- No script reads through `provena_dataset_reader_login`.

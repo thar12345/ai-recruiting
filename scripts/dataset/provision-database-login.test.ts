@@ -10,16 +10,25 @@ import {
   MAX_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
+import type { Client } from "pg";
+
 import { maintenanceEnvironmentMatches } from "../backup/staging-maintenance-source-profile.js";
 
+import {
+  readTrainingDatasetColumnClassification,
+  type DatasetRelationInventoryRow,
+} from "./classification.js";
 import {
   datasetLoginHealthIsExpected,
   datasetLoginHealthSql,
   datasetLoginPeopleProbeSql,
   datasetLoginProvisioningSql,
   datasetLoginRevocationSql,
+  provisionDatasetDatabaseLogin,
   runDatasetDatabaseProvisioningCli,
   type DatasetLoginHealthRow,
+  type DatasetLoginSession,
+  type DatasetLoginSessions,
 } from "./provision-database-login.js";
 
 const failureLine = "Production dataset reader login provisioning failed.";
@@ -300,4 +309,147 @@ test("maps provisioning and revocation failures to one fixed line", async () => 
     );
     assert.deepEqual(output, [failureLine]);
   }
+});
+
+const classification = readTrainingDatasetColumnClassification();
+
+/** The catalog a correctly migrated database reports for the checked file. */
+function matchingInventory(): DatasetRelationInventoryRow[] {
+  return [
+    ...classification.tables.map((table) => ({
+      granted_columns: table.columns.map(({ name }) => name),
+      name: table.name,
+      reader_policies: [
+        {
+          command: "r",
+          name: `${table.name.slice("app.".length)}_dataset_reader_select`,
+          permissive: true,
+          qual: table.rowFilter,
+          reader_only: true,
+        },
+      ],
+      relkind: "r",
+      row_security: true,
+      table_select: false,
+    })),
+    {
+      granted_columns: [],
+      name: "app.people",
+      reader_policies: [],
+      relkind: "r",
+      row_security: true,
+      table_select: false,
+    },
+  ].sort((left, right) =>
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+  );
+}
+
+function fakeSessions(
+  options: {
+    readonly inventory?: readonly DatasetRelationInventoryRow[];
+    readonly peopleProbe?: () => Promise<unknown>;
+    readonly secondSessionConnects?: boolean;
+  } = {},
+) {
+  const events: string[] = [];
+  let readerSessions = 0;
+  const session = (label: string): DatasetLoginSession => ({
+    end: (async () => {
+      events.push(`${label}:end`);
+    }) as unknown as Client["end"],
+    query: (async (text: string) => {
+      if (text === datasetLoginHealthSql) {
+        events.push(`${label}:health`);
+        return { rows: [healthyRow] };
+      }
+      if (text === datasetLoginPeopleProbeSql) {
+        events.push(`${label}:people-probe`);
+        if (options.peopleProbe !== undefined) return options.peopleProbe();
+        throw Object.assign(new Error("permission denied"), { code: "42501" });
+      }
+      if (text.includes("has_column_privilege")) {
+        events.push(`${label}:inventory`);
+        return { rows: options.inventory ?? matchingInventory() };
+      }
+      events.push(
+        `${label}:${text === datasetLoginProvisioningSql ? "provision" : text.split(" ").slice(0, 2).join(" ")}`,
+      );
+      return { rows: [] };
+    }) as unknown as Client["query"],
+  });
+  const sessions: DatasetLoginSessions = {
+    open: async (connectionString) => {
+      if (connectionString === config.directUrl) {
+        events.push("owner:open");
+        return session("owner");
+      }
+      assert.equal(connectionString, config.datasetUrl);
+      readerSessions += 1;
+      if (readerSessions === 1) {
+        events.push("reader:open");
+        return session("reader");
+      }
+      events.push("second:open");
+      if (options.secondSessionConnects === true) return session("second");
+      throw new Error("too many connections for role");
+    },
+    readClassification: () => classification,
+  };
+  return { events, sessions };
+}
+
+test("checks the reader's live column grants against the classification after the people probe", async () => {
+  const { events, sessions } = fakeSessions();
+  await provisionDatasetDatabaseLogin(config, sessions);
+  assert.deepEqual(events, [
+    "owner:open",
+    "owner:begin",
+    "owner:set local",
+    "owner:set local",
+    "owner:set local",
+    "owner:select pg_catalog.set_config('provena.dataset_password',",
+    "owner:provision",
+    "owner:commit",
+    "owner:end",
+    "reader:open",
+    "reader:health",
+    "reader:people-probe",
+    "reader:inventory",
+    "second:open",
+    "reader:end",
+  ]);
+});
+
+test("refuses a login whose reader can read beyond the classification", async () => {
+  const widened = matchingInventory().map((row) =>
+    row.name === "app.people" ? { ...row, granted_columns: ["id"] } : row,
+  );
+  const { events, sessions } = fakeSessions({ inventory: widened });
+  await assert.rejects(
+    provisionDatasetDatabaseLogin(config, sessions),
+    /^Error: The training dataset column classification is incomplete[.]$/u,
+  );
+  assert.equal(events.includes("second:open"), false);
+  assert.equal(events.at(-1), "reader:end");
+});
+
+test("refuses a login that can read people or holds a second session", async () => {
+  const readable = fakeSessions({ peopleProbe: async () => ({ rows: [] }) });
+  await assert.rejects(
+    provisionDatasetDatabaseLogin(config, readable.sessions),
+    new RegExp(`^Error: ${failureLine.replace(".", "[.]")}$`, "u"),
+  );
+  assert.equal(readable.events.includes("reader:inventory"), false);
+
+  const unlimited = fakeSessions({ secondSessionConnects: true });
+  await assert.rejects(
+    provisionDatasetDatabaseLogin(config, unlimited.sessions),
+    new RegExp(`^Error: ${failureLine.replace(".", "[.]")}$`, "u"),
+  );
+  assert.deepEqual(unlimited.events.slice(-3), [
+    "second:open",
+    "second:end",
+    "reader:end",
+  ]);
 });
