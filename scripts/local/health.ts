@@ -22,6 +22,11 @@ import {
   readProductionBackupClassification,
   verifyDatabaseBackupClassification,
 } from "../backup/classification.js";
+import {
+  readDatasetColumnInventory,
+  readTrainingDatasetColumnClassification,
+  verifyTrainingDatasetColumnClassification,
+} from "../dataset/classification.js";
 
 const healthFailureMessage = "The local infrastructure health check failed.";
 
@@ -249,6 +254,24 @@ async function verifyBackupClassification(): Promise<void> {
   }
 }
 
+async function verifyTrainingDatasetClassification(): Promise<void> {
+  const client = new Client({
+    application_name: "provena_local_training_dataset_classification",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  try {
+    await client.connect();
+    verifyTrainingDatasetColumnClassification(
+      readTrainingDatasetColumnClassification(),
+      await readDatasetColumnInventory(client),
+    );
+  } finally {
+    await client.end();
+  }
+}
+
 function hasSqlState(error: unknown, code: string): boolean {
   return (
     typeof error === "object" &&
@@ -394,6 +417,7 @@ export async function verifyLocalFoundation(
 
     if (options.provision === true) await provisionRuntimeLogins();
     await verifyBackupClassification();
+    await verifyTrainingDatasetClassification();
     for (const profile of runtimeProfiles) await verifyRuntimeProfile(profile);
     await requireReadyTopology(prepared.session.runtime);
   } catch {

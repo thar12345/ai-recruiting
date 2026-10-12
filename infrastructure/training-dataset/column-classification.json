@@ -1,0 +1,1466 @@
+{
+  "formatVersion": 1,
+  "dispositions": {
+    "audit-only": "A JSON document carrying protected-attribute evidence or rules: inferred gender, estimated age, age basis, graduation year and years since graduation. Those values, the derived pool filters and the requirement outcomes they drive are written only to audit/ and are null in feature rows; the rest of the document is written as for include, with its free text gated.",
+    "coarsen": "Written truncated to the UTC day or calendar month named by precision.",
+    "gate": "Free text, written only when it carries no personal-data shape and no name of the data subject or the client Company; otherwise written as null and counted.",
+    "include": "Written as stored. A JSON document is written as the export's closed, versioned projection of it.",
+    "pseudonymize": "Written as the release-keyed HMAC pseudonym of the identifier under the scope of the entity it names, so joins inside a release work and nothing joins back to production without the key.",
+    "read-for-scrub": "Read only to remove the name it holds from free text. Never written.",
+    "selection-only": "Read only to select or bound rows, or to check the release ledger. Never written."
+  },
+  "tables": [
+    {
+      "name": "app.ai_prompt_versions",
+      "output": "tables/prompt_versions.jsonl",
+      "rowFilter": "(capability = 'sourcing_profile_judgement'::text)",
+      "columns": [
+        {
+          "name": "activated_at",
+          "disposition": "include"
+        },
+        {
+          "name": "capability",
+          "disposition": "include"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "prompt_version"
+        },
+        {
+          "name": "model_default",
+          "disposition": "include"
+        },
+        {
+          "name": "output_schema_json",
+          "disposition": "include"
+        },
+        {
+          "name": "prompt_template",
+          "disposition": "include"
+        },
+        {
+          "name": "provider",
+          "disposition": "include"
+        },
+        {
+          "name": "reasoning_effort",
+          "disposition": "include"
+        },
+        {
+          "name": "retired_at",
+          "disposition": "include"
+        },
+        {
+          "name": "schema_hash",
+          "disposition": "include"
+        },
+        {
+          "name": "version_number",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.ai_run_sources",
+      "output": "tables/judge_run_sources.jsonl",
+      "rowFilter": "(EXISTS ( SELECT 1\n   FROM app.ai_runs judge_run\n  WHERE ((judge_run.id = ai_run_sources.ai_run_id) AND (judge_run.capability = 'sourcing_profile_judgement'::text))))",
+      "columns": [
+        {
+          "name": "ai_run_id",
+          "disposition": "pseudonymize",
+          "scope": "ai_run"
+        },
+        {
+          "name": "content_checksum",
+          "disposition": "include"
+        },
+        {
+          "name": "ordinal",
+          "disposition": "include"
+        },
+        {
+          "name": "source_id",
+          "disposition": "pseudonymize",
+          "scope": "snapshot"
+        },
+        {
+          "name": "source_type",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.ai_runs",
+      "output": "tables/judge_runs.jsonl",
+      "rowFilter": "(capability = 'sourcing_profile_judgement'::text)",
+      "columns": [
+        {
+          "name": "capability",
+          "disposition": "include"
+        },
+        {
+          "name": "completed_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "ai_run"
+        },
+        {
+          "name": "model",
+          "disposition": "include"
+        },
+        {
+          "name": "output_json",
+          "disposition": "include"
+        },
+        {
+          "name": "output_schema_version",
+          "disposition": "include"
+        },
+        {
+          "name": "prompt_version_id",
+          "disposition": "pseudonymize",
+          "scope": "prompt_version"
+        },
+        {
+          "name": "provider",
+          "disposition": "include"
+        },
+        {
+          "name": "status",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.candidacies",
+      "output": "tables/candidacies.jsonl",
+      "columns": [
+        {
+          "name": "current_pipeline_state",
+          "disposition": "include"
+        },
+        {
+          "name": "current_state_event_id",
+          "disposition": "pseudonymize",
+          "scope": "state_event"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "candidacy"
+        },
+        {
+          "name": "person_id",
+          "disposition": "pseudonymize",
+          "scope": "person"
+        },
+        {
+          "name": "role_id",
+          "disposition": "pseudonymize",
+          "scope": "role"
+        },
+        {
+          "name": "surfaced_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        }
+      ]
+    },
+    {
+      "name": "app.candidate_evaluations",
+      "output": "tables/evaluations.jsonl",
+      "columns": [
+        {
+          "name": "ai_run_id",
+          "disposition": "pseudonymize",
+          "scope": "ai_run"
+        },
+        {
+          "name": "candidacy_id",
+          "disposition": "pseudonymize",
+          "scope": "candidacy"
+        },
+        {
+          "name": "checklist_evidence_json",
+          "disposition": "audit-only"
+        },
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "evaluation_kind",
+          "disposition": "include"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "evaluation"
+        },
+        {
+          "name": "person_id",
+          "disposition": "pseudonymize",
+          "scope": "person"
+        },
+        {
+          "name": "profile_snapshot_id",
+          "disposition": "pseudonymize",
+          "scope": "snapshot"
+        },
+        {
+          "name": "ranking_reason",
+          "disposition": "gate"
+        },
+        {
+          "name": "role_id",
+          "disposition": "pseudonymize",
+          "scope": "role"
+        },
+        {
+          "name": "score",
+          "disposition": "include"
+        },
+        {
+          "name": "sourcing_run_result_id",
+          "disposition": "pseudonymize",
+          "scope": "result"
+        },
+        {
+          "name": "strategy_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        },
+        {
+          "name": "thresholds_version",
+          "disposition": "include"
+        },
+        {
+          "name": "tier",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.candidate_state_events",
+      "output": "tables/state_events.jsonl",
+      "columns": [
+        {
+          "name": "actor_kind",
+          "disposition": "include"
+        },
+        {
+          "name": "candidacy_id",
+          "disposition": "pseudonymize",
+          "scope": "candidacy"
+        },
+        {
+          "name": "company_id",
+          "disposition": "pseudonymize",
+          "scope": "company"
+        },
+        {
+          "name": "from_state",
+          "disposition": "include"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "state_event"
+        },
+        {
+          "name": "occurred_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "role_id",
+          "disposition": "pseudonymize",
+          "scope": "role"
+        },
+        {
+          "name": "sequence_number",
+          "disposition": "include"
+        },
+        {
+          "name": "source_type",
+          "disposition": "include"
+        },
+        {
+          "name": "to_state",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.companies",
+      "output": "tables/companies.jsonl",
+      "columns": [
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "month"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "company"
+        },
+        {
+          "name": "name",
+          "disposition": "read-for-scrub"
+        },
+        {
+          "name": "primary_domain",
+          "disposition": "read-for-scrub"
+        },
+        {
+          "name": "status",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.company_brain_versions",
+      "output": "tables/brain_versions.jsonl",
+      "columns": [
+        {
+          "name": "company_brain_id",
+          "disposition": "pseudonymize",
+          "scope": "brain"
+        },
+        {
+          "name": "content_checksum",
+          "disposition": "include"
+        },
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "parent_version_id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "schema_version",
+          "disposition": "include"
+        },
+        {
+          "name": "source",
+          "disposition": "include"
+        },
+        {
+          "name": "version_number",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.criterion_evaluations",
+      "output": "tables/criterion_evaluations.jsonl",
+      "columns": [
+        {
+          "name": "candidate_evaluation_id",
+          "disposition": "pseudonymize",
+          "scope": "evaluation"
+        },
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "evidence_json",
+          "disposition": "include"
+        },
+        {
+          "name": "explanation",
+          "disposition": "gate"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "criterion_evaluation"
+        },
+        {
+          "name": "outcome",
+          "disposition": "include"
+        },
+        {
+          "name": "score_contribution",
+          "disposition": "include"
+        },
+        {
+          "name": "strategy_criterion_id",
+          "disposition": "pseudonymize",
+          "scope": "criterion"
+        },
+        {
+          "name": "strategy_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        }
+      ]
+    },
+    {
+      "name": "app.criterion_verdict_corrections",
+      "output": "tables/criterion_corrections.jsonl",
+      "columns": [
+        {
+          "name": "actor_member_id",
+          "disposition": "pseudonymize",
+          "scope": "member"
+        },
+        {
+          "name": "candidate_evaluation_id",
+          "disposition": "pseudonymize",
+          "scope": "evaluation"
+        },
+        {
+          "name": "criterion_evaluation_id",
+          "disposition": "pseudonymize",
+          "scope": "criterion_evaluation"
+        },
+        {
+          "name": "human_verdict",
+          "disposition": "include"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "criterion_correction"
+        },
+        {
+          "name": "judge_outcome",
+          "disposition": "include"
+        },
+        {
+          "name": "note",
+          "disposition": "gate"
+        },
+        {
+          "name": "occurred_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "review_action_id",
+          "disposition": "pseudonymize",
+          "scope": "review_action"
+        },
+        {
+          "name": "strategy_criterion_id",
+          "disposition": "pseudonymize",
+          "scope": "criterion"
+        },
+        {
+          "name": "strategy_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        }
+      ]
+    },
+    {
+      "name": "app.feedback_events",
+      "output": "tables/feedback.jsonl",
+      "columns": [
+        {
+          "name": "actor_kind",
+          "disposition": "include"
+        },
+        {
+          "name": "actor_member_id",
+          "disposition": "pseudonymize",
+          "scope": "member"
+        },
+        {
+          "name": "candidacy_id",
+          "disposition": "pseudonymize",
+          "scope": "candidacy"
+        },
+        {
+          "name": "company_id",
+          "disposition": "pseudonymize",
+          "scope": "company"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "feedback"
+        },
+        {
+          "name": "kind",
+          "disposition": "include"
+        },
+        {
+          "name": "occurred_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "reason_code",
+          "disposition": "include"
+        },
+        {
+          "name": "reason_text",
+          "disposition": "gate"
+        },
+        {
+          "name": "role_brain_version_id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "role_id",
+          "disposition": "pseudonymize",
+          "scope": "role"
+        },
+        {
+          "name": "source_type",
+          "disposition": "include"
+        },
+        {
+          "name": "strategy_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        },
+        {
+          "name": "structured_feedback_json",
+          "disposition": "include"
+        },
+        {
+          "name": "submission_id",
+          "disposition": "pseudonymize",
+          "scope": "submission"
+        }
+      ]
+    },
+    {
+      "name": "app.messages",
+      "output": "tables/reply_labels.jsonl",
+      "columns": [
+        {
+          "name": "candidacy_id",
+          "disposition": "pseudonymize",
+          "scope": "candidacy"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "message"
+        }
+      ]
+    },
+    {
+      "name": "app.person_profile_snapshots",
+      "output": "tables/profiles.jsonl",
+      "columns": [
+        {
+          "name": "content_checksum",
+          "disposition": "include"
+        },
+        {
+          "name": "country_code",
+          "disposition": "include"
+        },
+        {
+          "name": "evidence_scope",
+          "disposition": "include"
+        },
+        {
+          "name": "first_name",
+          "disposition": "read-for-scrub"
+        },
+        {
+          "name": "full_name",
+          "disposition": "read-for-scrub"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "snapshot"
+        },
+        {
+          "name": "last_name",
+          "disposition": "read-for-scrub"
+        },
+        {
+          "name": "observed_at",
+          "disposition": "coarsen",
+          "precision": "month"
+        },
+        {
+          "name": "person_id",
+          "disposition": "pseudonymize",
+          "scope": "person"
+        },
+        {
+          "name": "profile_json",
+          "disposition": "include"
+        },
+        {
+          "name": "profile_redacted_at",
+          "disposition": "coarsen",
+          "precision": "month"
+        },
+        {
+          "name": "profile_schema_version",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.replies",
+      "output": "tables/reply_labels.jsonl",
+      "columns": [
+        {
+          "name": "classification_state",
+          "disposition": "include"
+        },
+        {
+          "name": "current_label",
+          "disposition": "include"
+        },
+        {
+          "name": "current_label_source",
+          "disposition": "include"
+        },
+        {
+          "name": "message_id",
+          "disposition": "pseudonymize",
+          "scope": "message"
+        },
+        {
+          "name": "predicted_label",
+          "disposition": "include"
+        },
+        {
+          "name": "received_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        }
+      ]
+    },
+    {
+      "name": "app.reply_label_events",
+      "output": "tables/reply_label_events.jsonl",
+      "columns": [
+        {
+          "name": "from_label",
+          "disposition": "include"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "reply_label_event"
+        },
+        {
+          "name": "occurred_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "reply_message_id",
+          "disposition": "pseudonymize",
+          "scope": "message"
+        },
+        {
+          "name": "source",
+          "disposition": "include"
+        },
+        {
+          "name": "to_label",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.review_actions",
+      "output": "tables/decisions.jsonl",
+      "rowFilter": "(action = ANY (ARRAY['approve'::app.review_action, 'reject'::app.review_action]))",
+      "columns": [
+        {
+          "name": "action",
+          "disposition": "include"
+        },
+        {
+          "name": "actor_member_id",
+          "disposition": "pseudonymize",
+          "scope": "member"
+        },
+        {
+          "name": "bulk_operation_id",
+          "disposition": "pseudonymize",
+          "scope": "bulk_operation"
+        },
+        {
+          "name": "candidacy_id",
+          "disposition": "pseudonymize",
+          "scope": "candidacy"
+        },
+        {
+          "name": "decision_context_json",
+          "disposition": "include"
+        },
+        {
+          "name": "feedback_event_id",
+          "disposition": "pseudonymize",
+          "scope": "feedback"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "review_action"
+        },
+        {
+          "name": "occurred_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "recorded_at",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "sourcing_run_result_id",
+          "disposition": "pseudonymize",
+          "scope": "result"
+        }
+      ]
+    },
+    {
+      "name": "app.role_brain_versions",
+      "output": "tables/brain_versions.jsonl",
+      "columns": [
+        {
+          "name": "content_checksum",
+          "disposition": "include"
+        },
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "parent_version_id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "role_brain_id",
+          "disposition": "pseudonymize",
+          "scope": "brain"
+        },
+        {
+          "name": "schema_version",
+          "disposition": "include"
+        },
+        {
+          "name": "source",
+          "disposition": "include"
+        },
+        {
+          "name": "version_number",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.roles",
+      "output": "tables/roles.jsonl",
+      "columns": [
+        {
+          "name": "activated_at",
+          "disposition": "coarsen",
+          "precision": "month"
+        },
+        {
+          "name": "archived_at",
+          "disposition": "coarsen",
+          "precision": "month"
+        },
+        {
+          "name": "company_id",
+          "disposition": "pseudonymize",
+          "scope": "company"
+        },
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "month"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "role"
+        },
+        {
+          "name": "status",
+          "disposition": "include"
+        },
+        {
+          "name": "title",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.sourcing_label_samples",
+      "output": "calibration/samples.jsonl",
+      "columns": [
+        {
+          "name": "draw_seed",
+          "disposition": "include"
+        },
+        {
+          "name": "drawn_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "sample"
+        },
+        {
+          "name": "labelled_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "person_id",
+          "disposition": "pseudonymize",
+          "scope": "person"
+        },
+        {
+          "name": "profile_snapshot_id",
+          "disposition": "pseudonymize",
+          "scope": "snapshot"
+        },
+        {
+          "name": "retain_until",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "role_id",
+          "disposition": "pseudonymize",
+          "scope": "role"
+        },
+        {
+          "name": "sample_kind",
+          "disposition": "include"
+        },
+        {
+          "name": "sourcing_run_id",
+          "disposition": "pseudonymize",
+          "scope": "run"
+        },
+        {
+          "name": "sourcing_run_result_id",
+          "disposition": "pseudonymize",
+          "scope": "result"
+        },
+        {
+          "name": "strategy_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        }
+      ]
+    },
+    {
+      "name": "app.sourcing_run_results",
+      "output": "tables/results.jsonl",
+      "columns": [
+        {
+          "name": "band",
+          "disposition": "include"
+        },
+        {
+          "name": "candidacy_id",
+          "disposition": "pseudonymize",
+          "scope": "candidacy"
+        },
+        {
+          "name": "carried_from_result_id",
+          "disposition": "pseudonymize",
+          "scope": "result"
+        },
+        {
+          "name": "code_checklist_evidence_json",
+          "disposition": "audit-only"
+        },
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "eligibility",
+          "disposition": "include"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "result"
+        },
+        {
+          "name": "is_net_new",
+          "disposition": "include"
+        },
+        {
+          "name": "match_rank",
+          "disposition": "include"
+        },
+        {
+          "name": "match_score",
+          "disposition": "include"
+        },
+        {
+          "name": "person_id",
+          "disposition": "pseudonymize",
+          "scope": "person"
+        },
+        {
+          "name": "profile_snapshot_id",
+          "disposition": "pseudonymize",
+          "scope": "snapshot"
+        },
+        {
+          "name": "provider_rank",
+          "disposition": "include"
+        },
+        {
+          "name": "review_disposition",
+          "disposition": "include"
+        },
+        {
+          "name": "role_id",
+          "disposition": "pseudonymize",
+          "scope": "role"
+        },
+        {
+          "name": "signal_scores_json",
+          "disposition": "include"
+        },
+        {
+          "name": "sourcing_run_id",
+          "disposition": "pseudonymize",
+          "scope": "run"
+        },
+        {
+          "name": "strategy_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        }
+      ]
+    },
+    {
+      "name": "app.sourcing_runs",
+      "output": "tables/runs.jsonl",
+      "columns": [
+        {
+          "name": "carried_result_count",
+          "disposition": "include"
+        },
+        {
+          "name": "company_brain_version_id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "completed_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "hidden_count",
+          "disposition": "include"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "run"
+        },
+        {
+          "name": "label_samples_drawn_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "lineage_kind",
+          "disposition": "include"
+        },
+        {
+          "name": "lineage_root_run_id",
+          "disposition": "pseudonymize",
+          "scope": "run"
+        },
+        {
+          "name": "match_count",
+          "disposition": "include"
+        },
+        {
+          "name": "near_miss_count",
+          "disposition": "include"
+        },
+        {
+          "name": "net_new_count",
+          "disposition": "include"
+        },
+        {
+          "name": "page_size",
+          "disposition": "include"
+        },
+        {
+          "name": "parent_run_id",
+          "disposition": "pseudonymize",
+          "scope": "run"
+        },
+        {
+          "name": "pool_as_of_date",
+          "disposition": "include"
+        },
+        {
+          "name": "pool_total_count",
+          "disposition": "include"
+        },
+        {
+          "name": "qualified_count",
+          "disposition": "include"
+        },
+        {
+          "name": "requested_batch_size",
+          "disposition": "include"
+        },
+        {
+          "name": "requested_match_count",
+          "disposition": "include"
+        },
+        {
+          "name": "returned_count",
+          "disposition": "include"
+        },
+        {
+          "name": "role_brain_version_id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "role_id",
+          "disposition": "pseudonymize",
+          "scope": "role"
+        },
+        {
+          "name": "run_number",
+          "disposition": "include"
+        },
+        {
+          "name": "scanned_count",
+          "disposition": "include"
+        },
+        {
+          "name": "source",
+          "disposition": "include"
+        },
+        {
+          "name": "started_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "status",
+          "disposition": "include"
+        },
+        {
+          "name": "strategy_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy"
+        },
+        {
+          "name": "strategy_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        }
+      ]
+    },
+    {
+      "name": "app.sourcing_sample_labels",
+      "output": "calibration/labels.jsonl",
+      "columns": [
+        {
+          "name": "actor_member_id",
+          "disposition": "pseudonymize",
+          "scope": "member"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "label"
+        },
+        {
+          "name": "note",
+          "disposition": "gate"
+        },
+        {
+          "name": "occurred_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "overall_would_approve",
+          "disposition": "include"
+        },
+        {
+          "name": "sample_id",
+          "disposition": "pseudonymize",
+          "scope": "sample"
+        },
+        {
+          "name": "strategy_criterion_id",
+          "disposition": "pseudonymize",
+          "scope": "criterion"
+        },
+        {
+          "name": "strategy_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        },
+        {
+          "name": "verdict",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.strategy_criteria",
+      "output": "tables/strategy_criteria.jsonl",
+      "columns": [
+        {
+          "name": "criterion_key",
+          "disposition": "gate"
+        },
+        {
+          "name": "description",
+          "disposition": "gate"
+        },
+        {
+          "name": "effect",
+          "disposition": "include"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "criterion"
+        },
+        {
+          "name": "label",
+          "disposition": "gate"
+        },
+        {
+          "name": "ordinal",
+          "disposition": "include"
+        },
+        {
+          "name": "source_role_brain_item_key",
+          "disposition": "include"
+        },
+        {
+          "name": "strategy_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        },
+        {
+          "name": "weight",
+          "disposition": "include"
+        },
+        {
+          "name": "weight_label",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.strategy_versions",
+      "output": "tables/strategy_versions.jsonl",
+      "columns": [
+        {
+          "name": "ai_run_id",
+          "disposition": "pseudonymize",
+          "scope": "ai_run"
+        },
+        {
+          "name": "company_brain_version_id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "created_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "filters_json",
+          "disposition": "audit-only"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        },
+        {
+          "name": "parent_version_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy_version"
+        },
+        {
+          "name": "role_brain_version_id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "source",
+          "disposition": "include"
+        },
+        {
+          "name": "strategy_id",
+          "disposition": "pseudonymize",
+          "scope": "strategy"
+        },
+        {
+          "name": "version_number",
+          "disposition": "include"
+        }
+      ]
+    },
+    {
+      "name": "app.submission_decision_corrections",
+      "output": "tables/client_decision_corrections.jsonl",
+      "columns": [
+        {
+          "name": "decision",
+          "disposition": "include"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "client_decision_correction"
+        },
+        {
+          "name": "occurred_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "original_decision_id",
+          "disposition": "pseudonymize",
+          "scope": "client_decision"
+        },
+        {
+          "name": "submission_id",
+          "disposition": "pseudonymize",
+          "scope": "submission"
+        }
+      ]
+    },
+    {
+      "name": "app.submission_decisions",
+      "output": "tables/client_decisions.jsonl",
+      "columns": [
+        {
+          "name": "actor_kind",
+          "disposition": "include"
+        },
+        {
+          "name": "decision",
+          "disposition": "include"
+        },
+        {
+          "name": "decision_source",
+          "disposition": "include"
+        },
+        {
+          "name": "feedback_event_id",
+          "disposition": "pseudonymize",
+          "scope": "feedback"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "client_decision"
+        },
+        {
+          "name": "occurred_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "submission_id",
+          "disposition": "pseudonymize",
+          "scope": "submission"
+        }
+      ]
+    },
+    {
+      "name": "app.submissions",
+      "output": "tables/submissions.jsonl",
+      "columns": [
+        {
+          "name": "attempt_number",
+          "disposition": "include"
+        },
+        {
+          "name": "candidacy_id",
+          "disposition": "pseudonymize",
+          "scope": "candidacy"
+        },
+        {
+          "name": "company_id",
+          "disposition": "pseudonymize",
+          "scope": "company"
+        },
+        {
+          "name": "decided_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "id",
+          "disposition": "pseudonymize",
+          "scope": "submission"
+        },
+        {
+          "name": "post_requested_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "posted_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        },
+        {
+          "name": "review_mode",
+          "disposition": "include"
+        },
+        {
+          "name": "role_brain_version_id",
+          "disposition": "pseudonymize",
+          "scope": "brain_version"
+        },
+        {
+          "name": "role_id",
+          "disposition": "pseudonymize",
+          "scope": "role"
+        },
+        {
+          "name": "status",
+          "disposition": "include"
+        },
+        {
+          "name": "withdrawn_at",
+          "disposition": "coarsen",
+          "precision": "day"
+        }
+      ]
+    },
+    {
+      "name": "app.training_dataset_releases",
+      "output": null,
+      "columns": [
+        {
+          "name": "as_of",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "code_sha",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "consent_policy_rule",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "created_at",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "created_by_member_id",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "evaluator_version",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "id",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "manifest_checksum",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "projection_version",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "pseudonym_key_id",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "redaction_version",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "row_counts_json",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "schema_revision",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "selection_json",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "source_environment",
+          "disposition": "selection-only"
+        },
+        {
+          "name": "source_project_ref",
+          "disposition": "selection-only"
+        }
+      ]
+    }
+  ]
+}

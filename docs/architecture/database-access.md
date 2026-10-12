@@ -243,6 +243,18 @@ equal the live set of tables and checks backup read policies. `pnpm local:health
 runs the check. Recovery design is in
 [operations-and-infrastructure.md](operations-and-infrastructure.md).
 
+## Training dataset classification
+
+`infrastructure/training-dataset/column-classification.json` lists every column
+`provena_dataset_reader` may read, with a disposition: `include`,
+`pseudonymize`, `coarsen`, `gate`, `audit-only`, `read-for-scrub` or
+`selection-only`. It also names each table's release file and its policy row
+filter as Postgres renders it. `read-for-scrub` and `selection-only` columns are
+granted but never written to a release. `scripts/dataset/classification.ts`
+requires the live column grants and `<table>_dataset_reader_select` policies to
+equal the file, and refuses any table-level grant to the role. `pnpm local:health`
+runs the check.
+
 ## Known gaps
 
 - No single catalog-wide pgTAP check covers RLS for every current `app` table.
