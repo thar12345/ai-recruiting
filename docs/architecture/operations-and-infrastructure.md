@@ -120,6 +120,35 @@ CI recovery smoke: `pnpm backup:recovery:smoke`
 (`scripts/backup/verify-production-backup-recovery.smoke.ts`) runs the real local
 path on synthetic data.
 
+## Training dataset export
+
+`scripts/dataset/export-training-dataset.ts` exports de-identified sourcing
+decisions from production only:
+
+1. It refuses before connecting unless `scripts/dataset/export-sign-off.ts`
+   records a legal sign-off, `APP_ENV` and both confirmations name the pinned
+   production project, and `DATASET_DATABASE_URL` is that project's
+   `provena_dataset_reader_login`.
+2. One repeatable-read read-only transaction reads the decisions made and
+   recorded by `--as-of`, then their inputs and outcomes, selecting exactly the
+   classified columns. Consent comes from
+   `private.company_training_use_allowed_at` at each decision and at the
+   snapshot, and again at each outcome's own instant.
+3. `scripts/dataset/build-release.ts` drops decisions judged on another
+   profile projection, holds sampled (Role, person) pairs out for calibration,
+   splits by Role with person-disjoint eval, and writes each table through
+   `packages/domain/src/training-dataset-redaction.ts`. Protected-attribute
+   evidence goes only to `audit/`. Every row passes a personal-data canary.
+4. A second session re-checks the schema window and the reader's grants,
+   writes `manifest.json` and calls `private.record_training_dataset_release`.
+   `evidence.json` names the ledger row. `scripts/dataset/verify-training-dataset.ts`
+   re-hashes a bundle.
+
+`--dry-run` connects to the local stack as the owner, assumes
+`provena_dataset_reader`, requires its decisions to equal those of
+`private.load_candidate_decision_lineage`, writes under `dry-run/` with a fixed
+non-secret key and records nothing.
+
 ## Observability
 
 - Logger: `packages/observability/src/index.ts` (pino). Message key `event`. Base

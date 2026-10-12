@@ -46,12 +46,17 @@ export const trainingDatasetEntityScopes = Object.freeze([
   "state_event",
   "ai_run",
   "prompt_version",
+  "brain",
   "brain_version",
   "brain_item",
   "sample",
   "label",
   "release",
   "bulk_operation",
+  "client_decision",
+  "client_decision_correction",
+  "criterion_correction",
+  "reply_label_event",
 ] as const);
 export type TrainingDatasetEntityScope =
   (typeof trainingDatasetEntityScopes)[number];

@@ -118,6 +118,9 @@ It raises `22023` for malformed input, including any source environment but
 revision other than the current head. The reader may also execute
 `app.current_backup_schema_state()` and
 `private.company_training_use_allowed_at`.
+`scripts/dataset/export-training-dataset.ts` is its only caller, through
+`provena_dataset_reader_login`, after it writes a release bundle; a dry run
+never calls it.
 
 Door rules:
 
@@ -277,4 +280,3 @@ runs the check.
   unit tests run, and running them over real migrations is a manual step.
 - No script that provisions `provena_migrator_login` was found, although the
   foundations migration allowlists it.
-- No script reads through `provena_dataset_reader_login`.
