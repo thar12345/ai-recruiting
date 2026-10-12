@@ -611,6 +611,50 @@ describe("SourcingActionFooter", () => {
     expect(screen.getAllByText(/Approved by /u)).toHaveLength(1);
   });
 
+  it("keeps the newest run in the status line when a tuning edit withdraws the approval", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...baseView,
+          approval: { approvedVersionNumber: 1, kind: "stale" },
+          latestRun: legacyLatestRun({ netNewCount: 12, returnedCount: 40 }),
+        }}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Found 12 new out of 40 returned.",
+    );
+    expect(
+      screen.getByText("Version 1 was approved; this version isn't."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Approve strategy" }),
+    ).toBeEnabled();
+  });
+
+  it("describes a blocked Approve by the caption beside it while the status line reports the run", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{
+          ...baseView,
+          approveBlockedReason: "brain_not_approved",
+          latestRun: legacyLatestRun(),
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Approve strategy" }),
+    ).toHaveAccessibleDescription(
+      "The Role Brain must be approved before the strategy can be approved.",
+    );
+  });
+
   it("keeps the approval's attribution beside Undo while the status line reports the run", () => {
     renderWithIntl(
       <SourcingActionFooter

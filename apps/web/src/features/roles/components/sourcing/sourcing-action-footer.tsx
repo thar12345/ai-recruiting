@@ -779,6 +779,7 @@ export function SourcingActionFooter({
   const approvalErrorId = useId();
   const activationErrorId = useId();
   const undoReasonId = useId();
+  const approvalNoteId = useId();
   const otherThreadRunId = useId();
   const runReasonId = useId();
   const runErrorId = useId();
@@ -916,45 +917,46 @@ export function SourcingActionFooter({
     view.currentVersionId === null ||
     actionBlockedReason !== null;
 
-  const approvalAttribution =
-    approval.kind === "approved"
-      ? approval.byName === null
+  // Where the approval stands: who approved, that an earlier version was
+  // approved, or why this one cannot be yet.
+  const approvalText = (() => {
+    if (approval.kind === "approved") {
+      return approval.byName === null
         ? t("approval.status.approvedUnattributed", {
             date: format.dateTime(new Date(approval.at), "shortDateTime"),
           })
         : t("approval.status.approved", {
             date: format.dateTime(new Date(approval.at), "shortDateTime"),
             reviewer: approval.byName,
-          })
-      : null;
-
-  // What the line says, in order: where the approval stands until it is
-  // approved; then the newest run; then the activation just made; then who
-  // approved. The attribution has a caption of its own beside Undo whenever
-  // the line is saying something else.
-  const statusLine = (() => {
+          });
+    }
     if (approval.kind === "stale") {
       return t("approval.status.stale", {
         version: approval.approvedVersionNumber,
       });
     }
-    if (approvalAttribution === null) {
-      // `unavailable` (no strategy yet) and `not_approved` both offer the same
-      // Approve control, disabled for the same reasons an edit is: the Brain,
-      // or a spec with nothing to approve.
-      const blocked = archived ? readOnlyReason : view.approveBlockedReason;
-      return blocked === null
-        ? t("approval.status.notApproved")
-        : blockedReasonText(t, blocked);
-    }
-    if (view.latestRun !== null) return runStatusText(t, view.latestRun);
-    if (activationState.status === "success") return t("activation.success");
-    return approvalAttribution;
+    // `unavailable` (no strategy yet) and `not_approved` both offer the same
+    // Approve control, disabled for the same reasons an edit is: the Brain,
+    // or a spec with nothing to approve.
+    const blocked = archived ? readOnlyReason : view.approveBlockedReason;
+    return blocked === null
+      ? t("approval.status.notApproved")
+      : blockedReasonText(t, blocked);
   })();
-  const statusShowsAttribution =
-    approval.kind === "approved" &&
+
+  // What the line says, in order: the newest run -- which a tuning edit that
+  // withdraws the approval must not hide -- then the activation just made,
+  // then the approval itself. The approval has a caption of its own beside
+  // the button whenever the line is saying something else.
+  const statusShowsApproval =
     view.latestRun === null &&
-    activationState.status !== "success";
+    !(isApproved && activationState.status === "success");
+  const statusLine =
+    view.latestRun !== null
+      ? runStatusText(t, view.latestRun)
+      : isApproved && activationState.status === "success"
+        ? t("activation.success")
+        : approvalText;
 
   // A second, separate note beside the button: the status line already
   // states the current approve-side reason when nothing is approved yet, so
@@ -969,7 +971,9 @@ export function SourcingActionFooter({
     secondaryReasonText !== null
       ? undoReasonId
       : approvalDisabled && !isApproved
-        ? statusId
+        ? statusShowsApproval
+          ? statusId
+          : approvalNoteId
         : undefined;
   const approvalVariant = isApproved
     ? ("link" as const)
@@ -1089,11 +1093,11 @@ export function SourcingActionFooter({
           )}
           {isApproved ? t("approval.undo") : approveLabel}
         </Button>
-        {isApproved && !statusShowsAttribution ? (
-          <p className="type-caption text-muted-foreground">
-            {approvalAttribution}
+        {statusShowsApproval ? null : (
+          <p className="type-caption text-muted-foreground" id={approvalNoteId}>
+            {approvalText}
           </p>
-        ) : null}
+        )}
         {secondaryReasonText === null ? null : (
           <p className="type-caption text-muted-foreground" id={undoReasonId}>
             {secondaryReasonText}
