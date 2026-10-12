@@ -280,10 +280,12 @@ describe("schema compatibility", () => {
     // Calibration card, so only the head moves and every floor stays.
     // Scoped submission-link normalization changes only the private lookup,
     // so the head advances while the existing runtime floors remain.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012204026");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012150900");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012150000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012150000");
+    // Full saved-profile and Role Brain claims add a strict input key and
+    // activate prompt v2, so the coordinated runtime floor follows this head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012204221");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012204221");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012204221");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012204221");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

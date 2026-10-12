@@ -413,6 +413,32 @@ describe("claimMessageDraft for a reply", () => {
 });
 
 describe("claimMessageDraft", () => {
+  it("reads separately pinned Role Brain context while preserving legacy claims", async () => {
+    const { port } = repository([
+      claimRow({
+        input: input({
+          roleBrainText: "Approved outbound prospecting requirement.",
+        }),
+      }),
+    ]);
+    await expect(
+      port.claimMessageDraft({ jobId: ids.job }),
+    ).resolves.toMatchObject({
+      claim: {
+        input: { roleBrainText: "Approved outbound prospecting requirement." },
+      },
+    });
+  });
+
+  it("refuses malformed Role Brain context", async () => {
+    const { port } = repository([
+      claimRow({ input: input({ roleBrainText: { text: "role" } }) }),
+    ]);
+    await expect(port.claimMessageDraft({ jobId: ids.job })).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
+
   it("maps a claim and sends only the job", async () => {
     const { execute, port } = repository([claimRow()]);
 
