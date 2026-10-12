@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -175,9 +176,12 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   });
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await candidateRow(page, "Worker Candidate 001")
-    .getByRole("button", { name: decision.approve })
-    .click();
+  await approveCandidate(
+    page,
+    candidateRow(page, "Worker Candidate 001").getByRole("button", {
+      name: decision.approve,
+    }),
+  );
   await expect(
     candidateRow(page, "Worker Candidate 001").getByText(decision.approved, {
       exact: true,

@@ -5,9 +5,11 @@ import {
   isSourcingChecklistSpec,
   sourcingChecklistAllowanceUnit,
   sourcingChecklistDefaultAllowance,
+  sourcingChecklistEvaluatorVersion,
   sourcingChecklistEvidenceSchema,
   sourcingChecklistEvidenceV4Schema,
   sourcingChecklistEvidenceV5Schema,
+  sourcingChecklistEvidenceV6Schema,
   sourcingChecklistFundingStages,
   sourcingChecklistInferredGenders,
   sourcingChecklistJudgementCriteria,
@@ -1738,5 +1740,82 @@ describe("evidence v5 and the reader union (PRO-316)", () => {
     expect(sourcingChecklistEvidenceV5Schema.safeParse(evidence).success).toBe(
       true,
     );
+  });
+});
+
+describe("evidence v6 and the evaluator version (PRO-343)", () => {
+  const v6 = (
+    evaluatorVersion: unknown = sourcingChecklistEvaluatorVersion,
+  ) => ({
+    schemaVersion: 6,
+    closeness: 1,
+    evaluatorVersion,
+    judgement: { state: "none" },
+    requirements: [
+      {
+        id: "new-kind",
+        status: "unverified",
+        closeness: null,
+        evidence: {
+          ...evidenceDetailV4Nulls,
+          companyRoundOn: null,
+        },
+        judgement: null,
+      },
+    ],
+  });
+
+  it("exports the evaluator version the database stores in evidence", () => {
+    expect(sourcingChecklistEvaluatorVersion).toBe(1);
+  });
+
+  it("accepts a v6 row with a positive integer or null evaluator version", () => {
+    for (const evaluatorVersion of [
+      sourcingChecklistEvaluatorVersion,
+      2,
+      null,
+    ]) {
+      expect(
+        sourcingChecklistEvidenceV6Schema.safeParse(v6(evaluatorVersion))
+          .success,
+      ).toBe(true);
+      expect(
+        sourcingChecklistEvidenceSchema.safeParse(v6(evaluatorVersion)).success,
+      ).toBe(true);
+    }
+  });
+
+  it("refuses a v6 row whose evaluator version is missing, zero or not an integer", () => {
+    const missing: Record<string, unknown> = { ...v6() };
+    delete missing.evaluatorVersion;
+    expect(sourcingChecklistEvidenceV6Schema.safeParse(missing).success).toBe(
+      false,
+    );
+    for (const evaluatorVersion of [0, -1, 1.5, "1"]) {
+      expect(
+        sourcingChecklistEvidenceV6Schema.safeParse(v6(evaluatorVersion))
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  it("refuses a v5 row under the v6 schema while the reader union still accepts it", () => {
+    const v5Row = {
+      schemaVersion: 5,
+      closeness: 1,
+      judgement: { state: "none" },
+      requirements: v6().requirements,
+    };
+    expect(sourcingChecklistEvidenceV6Schema.safeParse(v5Row).success).toBe(
+      false,
+    );
+    expect(sourcingChecklistEvidenceSchema.safeParse(v5Row).success).toBe(true);
+  });
+
+  it("refuses schemaVersion 7", () => {
+    expect(
+      sourcingChecklistEvidenceSchema.safeParse({ ...v6(), schemaVersion: 7 })
+        .success,
+    ).toBe(false);
   });
 });

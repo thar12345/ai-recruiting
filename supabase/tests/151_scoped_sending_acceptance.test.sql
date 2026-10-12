@@ -354,7 +354,7 @@ insert into scoped_results select 'day-retry-confirmed',private.settle_sending_d
  'confirmed','readback',pg_temp.ss(83)::text,
  (select jsonb_build_object('externalId',pg_temp.ss(83)::text,'sourceVersionId',pg_temp.ss(32),'payloadSha256',repeat('b',64),
    'authorization',jsonb_build_object('providerCampaignId',(value->>'providerCampaignId')::uuid,
-    'generation',(value->>'generation')::bigint,'totalAllowance',10,
+    'generation',(value->>'generation')::bigint,'totalAllowance',30,
     'window',(select jsonb_build_object('policyDay',value->'safety'->'scopedAuthority'->>'policyDay',
       'opensAt',value->'safety'->'scopedAuthority'->'opensAt','closesAt',value->'safety'->'scopedAuthority'->'closesAt')
       from scoped_results where name='day-candidate'))) from scoped_results where name='join'))

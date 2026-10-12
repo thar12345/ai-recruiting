@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -193,9 +194,12 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
         response.request().method() === "POST" &&
         new URL(response.url()).pathname.endsWith("/sourcing"),
     );
-    await candidateRow(page, "Match Person 1")
-      .getByRole("button", { name: decision.approve })
-      .click();
+    await approveCandidate(
+      page,
+      candidateRow(page, "Match Person 1").getByRole("button", {
+        name: decision.approve,
+      }),
+    );
     expect((await actionResponse).ok()).toBe(true);
     await expect(
       candidateRow(page, "Match Person 1").getByText(decision.approved, {

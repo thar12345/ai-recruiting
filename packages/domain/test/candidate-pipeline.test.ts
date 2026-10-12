@@ -31,13 +31,16 @@ const expectedGraph: Readonly<
   client_passed: ["client_approved"],
   cpl_approved: ["published"],
   cpl_rejected: [],
+  hired: [],
   in_sequence: ["replied"],
-  interviewing: ["offer"],
-  introduced: ["scheduled"],
-  offer: [],
+  interviewing: ["offer", "rejected_by_client"],
+  introduced: ["scheduled", "rejected_by_client"],
+  offer: ["hired", "offer_declined", "rejected_by_client"],
+  offer_declined: [],
   published: ["in_sequence", "replied"],
+  rejected_by_client: [],
   replied: ["submitted"],
-  scheduled: ["interviewing"],
+  scheduled: ["interviewing", "rejected_by_client"],
   submitted: ["client_approved", "client_passed", "introduced"],
   surfaced: ["cpl_approved", "cpl_rejected"],
 });
@@ -101,6 +104,62 @@ const legalPaths: readonly (readonly CandidatePipelineState[])[] = [
     "interviewing",
     "offer",
   ],
+  [
+    "surfaced",
+    "cpl_approved",
+    "published",
+    "replied",
+    "submitted",
+    "introduced",
+    "scheduled",
+    "interviewing",
+    "offer",
+    "hired",
+  ],
+  [
+    "surfaced",
+    "cpl_approved",
+    "published",
+    "replied",
+    "submitted",
+    "introduced",
+    "scheduled",
+    "interviewing",
+    "offer",
+    "offer_declined",
+  ],
+  [
+    "surfaced",
+    "cpl_approved",
+    "published",
+    "replied",
+    "submitted",
+    "introduced",
+    "scheduled",
+    "interviewing",
+    "offer",
+    "rejected_by_client",
+  ],
+  [
+    "surfaced",
+    "cpl_approved",
+    "published",
+    "replied",
+    "submitted",
+    "client_approved",
+    "introduced",
+    "scheduled",
+    "rejected_by_client",
+  ],
+  [
+    "surfaced",
+    "cpl_approved",
+    "published",
+    "replied",
+    "submitted",
+    "introduced",
+    "rejected_by_client",
+  ],
 ];
 
 function reasonFor(to: CandidatePipelineState): string | null {
@@ -118,7 +177,7 @@ function historyFor(
 }
 
 describe("candidate pipeline graph", () => {
-  it("exposes all thirteen states of the checked enum", () => {
+  it("exposes all sixteen states of the checked enum", () => {
     expect(candidatePipelineStates).toEqual(Object.keys(expectedGraph).sort());
   });
 
@@ -152,11 +211,16 @@ describe("candidate pipeline graph", () => {
     }
   });
 
-  it("keeps rejection and offer terminal while either client decision can be corrected", () => {
+  it("keeps rejection and the three post-introduction outcomes terminal while either client decision can be corrected", () => {
     const terminal = candidatePipelineStates.filter(
       isTerminalCandidatePipelineState,
     );
-    expect(terminal).toEqual(["cpl_rejected", "offer"]);
+    expect(terminal).toEqual([
+      "cpl_rejected",
+      "hired",
+      "offer_declined",
+      "rejected_by_client",
+    ]);
   });
 
   it("reaches every state from the initial state", () => {

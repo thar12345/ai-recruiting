@@ -10,6 +10,7 @@ import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -295,7 +296,10 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     "synthetic-sourcing-created-review-desktop",
   );
 
-  await firstRow.getByRole("button", { name: decision.approve }).click();
+  await approveCandidate(
+    page,
+    firstRow.getByRole("button", { name: decision.approve }),
+  );
   await expect(
     firstRow.getByText(decision.approved, { exact: true }),
   ).toBeVisible();

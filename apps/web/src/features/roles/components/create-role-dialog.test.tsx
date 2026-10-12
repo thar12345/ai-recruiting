@@ -143,17 +143,24 @@ describe("CreateRoleDialog", () => {
     ).toBeVisible();
     const companyDomain = within(dialog).getByLabelText("Company domain");
     expect(companyDomain).toHaveAttribute("placeholder", "example.com");
+    const trainingUse = within(dialog).getByRole("checkbox", {
+      name: "This client has opted in to training use",
+    });
+    expect(trainingUse).not.toBeChecked();
+    expect(trainingUse).toHaveAccessibleDescription(
+      /Unchecked records training use as denied/u,
+    );
     const roleTitle = within(dialog).getByLabelText("Role title *");
     const tabbableControls = Array.from(
       dialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        'button:not([disabled]), input:not([disabled]):not([type="hidden"]):not([tabindex="-1"]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
       ),
     );
     const companyNameIndex = tabbableControls.indexOf(companyName);
     expect(companyNameIndex).toBeGreaterThanOrEqual(0);
     expect(
-      tabbableControls.slice(companyNameIndex, companyNameIndex + 3),
-    ).toEqual([companyName, companyDomain, roleTitle]);
+      tabbableControls.slice(companyNameIndex, companyNameIndex + 4),
+    ).toEqual([companyName, companyDomain, trainingUse, roleTitle]);
 
     fireEvent.change(companyDomain, {
       target: { value: "https://nova.example/careers" },
@@ -179,6 +186,56 @@ describe("CreateRoleDialog", () => {
     expect((request as FormData).get("companyId")).toBe("");
     expect((request as FormData).get("newCompanyName")).toBe("Nova Systems");
     expect((request as FormData).get("newCompanyDomain")).toBe("");
+    expect((request as FormData).get("newCompanyTrainingUse")).toBe("denied");
+  });
+
+  it("posts allowed only after the opt-in is checked and resets it when the Company changes", async () => {
+    const dialog = renderDialog();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Add new company" }));
+    const formElement = within(dialog)
+      .getByLabelText("Company name *")
+      .closest("form");
+    if (formElement === null) throw new Error("Create Role form is missing");
+    const trainingUse = within(dialog).getByRole("checkbox", {
+      name: "This client has opted in to training use",
+    });
+
+    expect(new FormData(formElement).get("newCompanyTrainingUse")).toBe(
+      "denied",
+    );
+    fireEvent.click(trainingUse);
+    expect(trainingUse).toBeChecked();
+    expect(new FormData(formElement).get("newCompanyTrainingUse")).toBe(
+      "allowed",
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Choose an existing company",
+      }),
+    );
+    expect(new FormData(formElement).get("newCompanyTrainingUse")).toBe("");
+    expect(
+      within(dialog).queryByRole("checkbox", {
+        name: "This client has opted in to training use",
+      }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Add new company" }));
+    expect(
+      within(dialog).getByRole("checkbox", {
+        name: "This client has opted in to training use",
+      }),
+    ).not.toBeChecked();
+    expect(new FormData(formElement).get("newCompanyTrainingUse")).toBe(
+      "denied",
+    );
   });
 
   it("removes the create row while Company search is pending or unavailable", async () => {
@@ -244,6 +301,7 @@ describe("CreateRoleDialog", () => {
     );
     expect(request.get("newCompanyName")).toBe("");
     expect(request.get("newCompanyDomain")).toBe("");
+    expect(request.get("newCompanyTrainingUse")).toBe("");
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Open company options" }),

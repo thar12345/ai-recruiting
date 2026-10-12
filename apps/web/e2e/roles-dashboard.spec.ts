@@ -5,6 +5,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { readStoredCompanyDataUsePolicies } from "./company-data-use-policy-fixture";
 import { roleOverview, waitForLandmark } from "./landmarks";
 import {
   createRoleBrainReviewFixture,
@@ -1139,6 +1140,47 @@ test.describe("live Roles register", () => {
     });
   });
 
+  test("asks for the training opt-in with a new Company and leaves it unchecked", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/roles");
+    await page.getByRole("button", { name: roles.create.trigger }).click();
+    const dialog = page.getByRole("dialog", { name: roles.create.title });
+    const trainingUse = dialog.getByRole("checkbox", {
+      name: roles.create.company.trainingUse.label,
+    });
+
+    // An existing Company already has its policy, so the choice is not asked.
+    await expect(trainingUse).toHaveCount(0);
+    await dialog
+      .getByRole("button", { name: roles.create.company.triggerLabel })
+      .click();
+    await page.getByRole("option", { name: roles.create.company.add }).click();
+
+    await expect(trainingUse).toBeVisible();
+    await expect(trainingUse).not.toBeChecked();
+    await expect(
+      dialog.getByText(roles.create.company.trainingUse.description, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await testInfo.attach("create-role-training-opt-in-desktop", {
+      body: await dialog.screenshot(),
+      contentType: "image/png",
+    });
+    await expectNoAccessibilityViolations({
+      attachmentName: "create-role-training-opt-in-axe-results",
+      page,
+      testInfo,
+    });
+
+    await dialog
+      .getByRole("button", { name: roles.create.company.chooseExisting })
+      .click();
+    await expect(trainingUse).toHaveCount(0);
+  });
+
   test("creates a Draft with an inline Company and lists that Company afterward", async ({
     page,
   }, testInfo) => {
@@ -1173,6 +1215,18 @@ test.describe("live Roles register", () => {
     await expect(
       dialog.getByLabel(roles.create.company.newDomain.label),
     ).toHaveValue("");
+    // Training use is an explicit choice: unchecked until the Member opts in.
+    const trainingUse = dialog.getByRole("checkbox", {
+      name: roles.create.company.trainingUse.label,
+    });
+    await expect(trainingUse).not.toBeChecked();
+    await expect(
+      dialog.getByText(roles.create.company.trainingUse.description, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await trainingUse.click();
+    await expect(trainingUse).toBeChecked();
     await testInfo.attach("create-role-inline-company-fields-mobile", {
       body: await page.screenshot(),
       contentType: "image/png",
@@ -1262,6 +1316,30 @@ test.describe("live Roles register", () => {
       "href",
       /^\/companies\/[a-z0-9-]+$/u,
     );
+    // The opt-in was recorded with the Company, not afterwards.
+    expect(await readStoredCompanyDataUsePolicies(evidence.company.id)).toEqual(
+      [
+        {
+          basisCode: "onboarding_clause",
+          documentReference: null,
+          note: null,
+          recordedByMemberId: expect.stringMatching(uuidPattern),
+          trainingUse: "allowed",
+        },
+      ],
+    );
+    await page.goto(`/companies/${evidence.company.slug}`);
+    await expect(
+      page
+        .getByRole("region", {
+          exact: true,
+          name: englishMessages.Product.Company.dataUse.title,
+        })
+        .getByText(englishMessages.Product.Company.dataUse.statusNote.allowed, {
+          exact: true,
+        }),
+    ).toBeVisible();
+    await page.goto(`/roles/${roleId}`);
 
     await page.reload();
     await expect(page.getByRole("heading", { name: roleTitle })).toBeVisible();

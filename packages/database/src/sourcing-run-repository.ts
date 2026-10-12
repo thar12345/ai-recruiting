@@ -31,7 +31,7 @@ import type {
   SourcingChecklistEvidence,
 } from "@provena/application";
 
-import { upgradeChecklistEvidenceToV5 } from "./sourcing-checklist-evidence-upgrade.ts";
+import { upgradeChecklistEvidenceToV6 } from "./sourcing-checklist-evidence-upgrade.ts";
 
 /**
  * Adapts the guarded sourcing-run doors in `private` to the application
@@ -49,6 +49,17 @@ export interface SourcingProfileRedactionStore {
   readonly redactExpiredFilteredProfileSnapshots: (
     request: Readonly<{ batchSize: number; now: Date }>,
   ) => Promise<number>;
+}
+
+/**
+ * PRO-350: the worker-only calibration draw door. A maintenance-only interface
+ * like `SourcingProfileRedactionStore`: the cron sweeps completed runs that
+ * have no draw yet, and each call reports only counts.
+ */
+export interface SourcingLabelSampleStore {
+  readonly drawSourcingLabelSamples: (
+    request: Readonly<{ batchSize: number; perKind: number; now: Date }>,
+  ) => Promise<Readonly<{ runsDrawn: number; samplesDrawn: number }>>;
 }
 
 export type SourcingRunQueryExecutor = (
@@ -552,12 +563,14 @@ const checklistJudgementStates: ReadonlySet<string> = new Set([
  *
  * Accepts a historical v1 row (no growth or definition keys), a v2 row, a v3
  * row (S6: a per-requirement `judgement` and a top-level `judgement.state`)
- * a v4 row (PRO-308: eight more per-requirement detail keys) or the current
- * v5 row (PRO-316: `companyRoundOn`).
- * Every older row is upgraded to v5 at this one read boundary -- new detail
- * keys null, and for v1/v2 every requirement's `judgement` null with
- * top-level state "none" -- because `SourcingChecklistEvidence` denotes v5
- * everywhere else in this codebase, so every other reader sees v5 only.
+ * a v4 row (PRO-308: eight more per-requirement detail keys), a v5 row
+ * (PRO-316: `companyRoundOn`) or the current v6 row (PRO-343: the envelope's
+ * `evaluatorVersion`).
+ * Every older row is upgraded to v6 at this one read boundary -- new detail
+ * keys null, `evaluatorVersion` null (the evaluator was not versioned yet),
+ * and for v1/v2 every requirement's `judgement` null with top-level state
+ * "none" -- because `SourcingChecklistEvidence` denotes v6 everywhere else in
+ * this codebase, so every other reader sees v6 only.
  */
 function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
   if (
@@ -566,7 +579,8 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
       value.schemaVersion !== 2 &&
       value.schemaVersion !== 3 &&
       value.schemaVersion !== 4 &&
-      value.schemaVersion !== 5) ||
+      value.schemaVersion !== 5 &&
+      value.schemaVersion !== 6) ||
     typeof value.closeness !== "number" ||
     value.closeness < 0 ||
     value.closeness > 1 ||
@@ -591,16 +605,24 @@ function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
     ((value.schemaVersion as number) >= 3 &&
       (!isRecord(value.judgement) ||
         typeof value.judgement.state !== "string" ||
-        !checklistJudgementStates.has(value.judgement.state)))
+        !checklistJudgementStates.has(value.judgement.state))) ||
+    (value.schemaVersion === 6 &&
+      value.evaluatorVersion !== null &&
+      !(
+        typeof value.evaluatorVersion === "number" &&
+        Number.isSafeInteger(value.evaluatorVersion) &&
+        value.evaluatorVersion >= 1
+      ))
   ) {
     throw new Error("Invalid checklist evidence.");
   }
-  if (value.schemaVersion === 5) {
+  if (value.schemaVersion === 6) {
     return value as unknown as SourcingChecklistEvidence;
   }
-  return upgradeChecklistEvidenceToV5(value, {
+  return upgradeChecklistEvidenceToV6(value, {
     addJudgement: (value.schemaVersion as number) < 3,
     addV2Detail: value.schemaVersion === 1,
+    evaluatorVersion: null,
   });
 }
 
@@ -1425,6 +1447,7 @@ export function createSourcingRunRepository(
     new Error("Sourcing run database unavailable."),
 ): SourcingRunPort &
   SourcingProfileRedactionStore &
+  SourcingLabelSampleStore &
   // `recordCompanyCreditsUsed` (S3, PRO-302) is implemented by
   // `client.ts`'s `companyFacts` repository instead, never by this one --
   // see that method's own doc comment on `SourcingRunScanPort`.
@@ -1463,6 +1486,49 @@ export function createSourcingRunRepository(
           );
         }
         return parsed[0]!.redactedCount as number;
+      } catch {
+        throw createError();
+      }
+    },
+    async drawSourcingLabelSamples(
+      request: Readonly<{ batchSize: number; perKind: number; now: Date }>,
+    ) {
+      try {
+        if (
+          !Number.isInteger(request.batchSize) ||
+          request.batchSize < 1 ||
+          request.batchSize > 50 ||
+          !Number.isInteger(request.perKind) ||
+          request.perKind < 1 ||
+          request.perKind > 50 ||
+          !(request.now instanceof Date) ||
+          Number.isNaN(request.now.getTime())
+        ) {
+          throw new Error("Invalid sourcing label sample draw input.");
+        }
+        const rows = await execute`
+          select runs_drawn as "runsDrawn", samples_drawn as "samplesDrawn"
+          from private.draw_sourcing_label_samples(
+            ${request.batchSize}::pg_catalog.int4,
+            ${request.perKind}::pg_catalog.int4,
+            ${request.now}::pg_catalog.timestamptz
+          )
+        `;
+        const parsed = exactRows(rows, ["runsDrawn", "samplesDrawn"]);
+        if (
+          parsed === null ||
+          parsed.length !== 1 ||
+          !Number.isInteger(parsed[0]!.runsDrawn) ||
+          (parsed[0]!.runsDrawn as number) < 0 ||
+          !Number.isInteger(parsed[0]!.samplesDrawn) ||
+          (parsed[0]!.samplesDrawn as number) < 0
+        ) {
+          throw new Error("Invalid sourcing label sample draw result.");
+        }
+        return Object.freeze({
+          runsDrawn: parsed[0]!.runsDrawn as number,
+          samplesDrawn: parsed[0]!.samplesDrawn as number,
+        });
       } catch {
         throw createError();
       }
