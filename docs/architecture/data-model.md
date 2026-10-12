@@ -19,6 +19,7 @@ Newer vocabularies are `text` with a named check constraint.
 | `members`                                                                                  | Staff allowlist. `auth_user_id -> auth.users`.                                   | **status** active, revoked                 |
 | `external_actors`                                                                          | Slack users and similar. `provider_connection_id`.                               | none                                       |
 | `companies`                                                                                | Client companies. `slug`, `primary_domain`, `time_zone`.                         | **status** active, archived                |
+| `company_data_use_policies`                                                                | Append-only training-use policy. `company_id`, `recorded_by_member_id`.          | **training_use** allowed, denied, unknown  |
 | `roles`                                                                                    | A hiring Role. `company_id`, `assigned_member_id`, `current_job_description_id`. | **status** draft, active, paused, archived |
 | `role_requests`                                                                            | Slack-noticed role requests.                                                     | **status** noticed, converted, dismissed   |
 | `job_description_versions`, `intake_transcripts`, `transcript_lines`, `role_target_events` | Append-only Role inputs. `role_id`.                                              | `fetch_status` on JD versions              |
@@ -122,6 +123,7 @@ and `sending_inboxes` by the `private.record_sending_*` doors.
 | Submission               | `submit_from_triage`, `claim_submission_delivery`, `settle_submission_delivery`, `record_submission_decision`, `withdraw_submission`.                                                   |
 | Sending domain and inbox | `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`.                                                                                             |
 | Campaign                 | `launch_campaign`, `pause_campaign`, trigger `roles_archive_stops_campaign`.                                                                                                            |
+| Company data-use policy  | `record_company_data_use_policy`, and `create_role_draft_with_company_policy_and_job_description` for a new Company. `companies.current_data_use_policy_id` is the policy in force.     |
 | Member                   | `bootstrap_member`, `bind_authenticated_member`, `manage_member_add`, `manage_member_revoke`.                                                                                           |
 | Role                     | `activate_role_for_sourcing` writes draft to active.                                                                                                                                    |
 | Provider effect          | Claim, complete, fail, mark ambiguous, release doors over `app.idempotency_records`.                                                                                                    |
@@ -224,6 +226,8 @@ Tables that hold personal data:
   hiring-manager columns on `roles`.
 - People and channels: `external_actors`, `members`, `slack_channels`,
   `slack_channel_requests`, `sourcing_chat_turns.member_message`.
+- Staff-written free text that may name people: `company_data_use_policies.note`
+  and `company_data_use_policies.document_reference`.
 
 Protection layers:
 
