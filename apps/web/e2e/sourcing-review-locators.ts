@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { approvalTags } from "./candidate-decision";
 
 const sourcingMessages = englishMessages.Product.Role.sourcing;
 const steps = sourcingMessages.steps;
@@ -8,8 +9,14 @@ const review = sourcingMessages.review;
 const resultsView = sourcingMessages.results.view;
 const candidateStatusMessages = sourcingMessages.results.candidateStatus;
 
-/** The words a candidate's status reads once approved (PRO-370). */
-export const approvedStatus = candidateStatusMessages.approved;
+/** The words a candidate's status reads once approved through the dialog
+ * (PRO-370). `reason` is the approval tag the Member picked, the dialog's
+ * default pick unless a test chose others. */
+export function approvedStatus(
+  reason: string = approvalTags.strong_trajectory,
+): string {
+  return candidateStatusMessages.approvedWithReason.replace("{reason}", reason);
+}
 
 /** The words a candidate's status reads once rejected for `reason`. */
 export function rejectedStatus(reason: string): string {

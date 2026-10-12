@@ -5,7 +5,7 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import {
   CandidateEducation,
   CandidateExperience,
-} from "./candidate-profile-sections";
+} from "./candidate-profile-card";
 import { riverProfile } from "./results-test-fixtures";
 
 function sections(profile = riverProfile) {

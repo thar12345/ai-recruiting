@@ -6,6 +6,7 @@ import {
 } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
@@ -243,9 +244,9 @@ test.describe("the Review step's Focus view", () => {
     // Approve and next: the stored footprint is the one a card writes, the
     // list says what was decided and the next candidate takes focus.
     const approvalBefore = await readCandidateApprovalFootprint(roleId);
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page));
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
       "aria-current",
@@ -296,7 +297,7 @@ test.describe("the Review step's Focus view", () => {
 
     // The last undecided candidate: nothing is left on the page, which says
     // so and offers Outreach for the two approved.
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page));
     await expect(
       candidateDetail(page).getByRole("heading", {
         level: 3,
@@ -304,7 +305,7 @@ test.describe("the Review step's Focus view", () => {
       }),
     ).toBeFocused();
     await expect(candidateItem(page, "Candidate 3")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     const send = candidateDetail(page).getByRole("link", {
       name: "Send 2 to Outreach",
@@ -339,13 +340,13 @@ test.describe("the Review step's Focus view", () => {
     // The stored decisions survive a reload.
     await page.reload();
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     await expect(candidateItem(page, "Candidate 2")).toContainText(
       rejectedStatus(rejection.standards.too_senior),
     );
     await expect(candidateItem(page, "Candidate 3")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
   });
 
@@ -527,7 +528,7 @@ test.describe("the Review step's Focus view at phone width", () => {
 
     // Approving moves to the next candidate in the pane, not back to the list.
     await candidateItem(page, "River Bista").click();
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page));
     await expect(
       candidateDetail(page).getByRole("heading", {
         level: 3,
@@ -562,7 +563,7 @@ test.describe("the Review step's Focus view in dark mode", () => {
       // One approved candidate beside undecided ones, so both statuses the
       // list can show are on screen.
       if (size.phone) await candidateItem(page, "Candidate 1").click();
-      await approveAndNextButton(page).click();
+      await approveCandidate(page, approveAndNextButton(page));
       await expect(
         candidateDetail(page).getByRole("heading", {
           level: 3,
@@ -580,7 +581,7 @@ test.describe("the Review step's Focus view in dark mode", () => {
         await expect(reviewCandidateList(page)).toBeVisible();
       }
       await expect(candidateItem(page, "Candidate 1")).toContainText(
-        approvedStatus,
+        approvedStatus(),
       );
       await expect(candidateItem(page, "Candidate 2")).toContainText(
         undecidedEligibleStatus,

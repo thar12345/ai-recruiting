@@ -1,9 +1,13 @@
 "use client";
 
+import type { Ref } from "react";
+
 import { useTranslations } from "next-intl";
 
+import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import {
   decisionControlsShown,
+  type SourcingResultsDecisionPresentation,
   type SourcingResultsDecisionView,
   type SourcingResultsReviewRunView,
   type SourcingResultsRowView,
@@ -21,18 +25,31 @@ import { CandidateDecisionControls } from "./candidate-decision-controls";
  * `decision` is the receipt of a decision made here a moment ago, which the
  * refreshed page may not carry yet. The controls are keyed by candidate, so
  * each one starts with its own idempotency key and state.
+ *
+ * `presentation` is where the candidate sits in the Focus view and
+ * `corrections` the verdicts the Member disagreed with, both stored with the
+ * decision. The trigger refs are the seam for a keyboard shortcut that presses
+ * Approve or Reject.
  */
 export function ReviewActionBar({
+  approveTriggerRef,
+  corrections,
   decision,
   onDecided,
+  presentation,
+  rejectTriggerRef,
   review,
   roleId,
   row,
   runId,
   threadId,
 }: Readonly<{
+  approveTriggerRef?: Ref<HTMLButtonElement> | undefined;
+  corrections: readonly CriterionCorrectionDraft[];
   decision: SourcingResultsDecisionView | null;
   onDecided: (decision: SourcingResultsDecisionView) => void;
+  presentation: SourcingResultsDecisionPresentation;
+  rejectTriggerRef?: Ref<HTMLButtonElement> | undefined;
   review: SourcingResultsReviewRunView | null;
   roleId: string;
   row: SourcingResultsRowView;
@@ -51,9 +68,13 @@ export function ReviewActionBar({
     <div className="sticky bottom-0 z-10 border-t bg-card py-3 lg:static lg:border-t-0 lg:py-0">
       <CandidateDecisionControls
         approveLabel={t("review.approveAndNext")}
+        approveTriggerRef={approveTriggerRef}
+        corrections={corrections}
         key={row.resultId}
         onDecided={onDecided}
+        presentation={presentation}
         reasons={review.rejectionReasons}
+        rejectTriggerRef={rejectTriggerRef}
         roleId={roleId}
         row={decision === null ? row.review : { ...row.review, decision }}
         runId={runId}

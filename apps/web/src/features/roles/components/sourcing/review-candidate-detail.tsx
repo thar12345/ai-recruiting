@@ -9,8 +9,10 @@ import { useTranslations } from "next-intl";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { personInitials } from "@/features/roles/candidate-card-view-model";
+import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import {
   candidateStatus,
+  type SourcingResultsDecisionPresentation,
   type SourcingResultsDecisionView,
   type SourcingResultsReviewRunView,
   type SourcingResultsRowView,
@@ -21,7 +23,7 @@ import { cn } from "@/lib/utils";
 import {
   CandidateEducation,
   CandidateExperience,
-} from "./candidate-profile-sections";
+} from "./candidate-profile-card";
 import {
   CandidateStatus,
   CandidateStatusIcon,
@@ -35,6 +37,7 @@ import {
   trajectoryText,
 } from "./results-evidence";
 import { ReviewActionBar } from "./review-action-bar";
+import type { RowCriterionCorrections } from "./use-criterion-corrections";
 
 const termClassName = "type-caption text-muted-foreground";
 const valueClassName = "min-w-0 break-words";
@@ -48,12 +51,17 @@ const valueClassName = "min-w-0 break-words";
  * stack, on a phone.
  */
 export function ReviewCandidateDetail({
+  approveTriggerRef,
   asOfUtc,
+  corrections,
+  correctionDrafts,
   decision,
   headingRef,
   notOnPage,
   onBack,
   onDecided,
+  presentation,
+  rejectTriggerRef,
   requirementLabels,
   review,
   roleId,
@@ -61,12 +69,19 @@ export function ReviewCandidateDetail({
   run,
   threadId,
 }: Readonly<{
+  approveTriggerRef?: Ref<HTMLButtonElement> | undefined;
   asOfUtc: string;
+  /** The chips' view of the Member's disagreements with this candidate. */
+  corrections: RowCriterionCorrections;
+  /** The same disagreements, as Approve or Reject sends them. */
+  correctionDrafts: readonly CriterionCorrectionDraft[];
   decision: SourcingResultsDecisionView | null;
   headingRef: Ref<HTMLHeadingElement>;
   notOnPage: boolean;
   onBack: () => void;
   onDecided: (decision: SourcingResultsDecisionView) => void;
+  presentation: SourcingResultsDecisionPresentation;
+  rejectTriggerRef?: Ref<HTMLButtonElement> | undefined;
   requirementLabels: Readonly<Record<string, string>>;
   review: SourcingResultsReviewRunView | null;
   roleId: string;
@@ -187,6 +202,7 @@ export function ReviewCandidateDetail({
         <section className="space-y-2">
           <h4 className="type-section-title">{t("review.againstChecklist")}</h4>
           <ChecklistEvidenceList
+            corrections={corrections}
             requirementLabels={requirementLabels}
             row={row}
             t={t}
@@ -220,8 +236,12 @@ export function ReviewCandidateDetail({
         </>
       )}
       <ReviewActionBar
+        approveTriggerRef={approveTriggerRef}
+        corrections={correctionDrafts}
         decision={decision}
         onDecided={onDecided}
+        presentation={presentation}
+        rejectTriggerRef={rejectTriggerRef}
         review={review}
         roleId={roleId}
         row={row}

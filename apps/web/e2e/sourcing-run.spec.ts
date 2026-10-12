@@ -2,6 +2,12 @@ import { expect, type Page, type Route } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
+import {
+  approvalTags,
+  approveCandidate,
+  openApprovalDialog,
+  submitApproval,
+} from "./candidate-decision";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import { markSequenceClientReviewed } from "./outreach-fixture";
@@ -43,6 +49,7 @@ import {
 
 const sourcing = englishMessages.Product.Role.sourcing;
 const decision = sourcing.results.decision;
+const approveDialog = decision.approveDialog;
 const rejection = englishMessages.Product.rejection;
 const members = englishMessages.Product.Outreach.members;
 
@@ -772,10 +779,20 @@ test.describe("the Sourcing tab's Run", () => {
       path: before,
       contentType: "image/png",
     });
+    const approvalNote = "Referred by a trusted peer";
     await openCandidate(page, "Candidate 1");
-    await approveAndNextButton(page).click();
+    const approval = await openApprovalDialog(page, approveAndNextButton(page));
+    // Other has no meaning without its note, so the dialog will not save yet.
+    await approval
+      .getByRole("button", { name: approvalTags.other, exact: true })
+      .click();
+    await expect(
+      approval.getByRole("button", { name: approveDialog.save, exact: true }),
+    ).toBeDisabled();
+    await submitApproval(approval, { tags: [], note: approvalNote });
+    await expect(approval).toBeHidden();
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus,
+      approvedStatus(approvalTags.other),
     );
     // The decision stays on the page: the Member moves on to the next
     // candidate, the address only gains the open candidate, and no control is
@@ -787,6 +804,12 @@ test.describe("the Sourcing tab's Run", () => {
       firstDetail.getByText(/^by Synthetic Operator ·/u),
     ).toBeVisible();
     await expect(
+      firstDetail.getByText(
+        approvedStatus(`${approvalTags.other} — ${approvalNote}`),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
       firstDetail.getByRole("button", { name: decision.approve }),
     ).toHaveCount(0);
     await expect(
@@ -795,6 +818,7 @@ test.describe("the Sourcing tab's Run", () => {
     const footprintAfter = await readCandidateApprovalFootprint(fixture.roleId);
     expect(footprintAfter).toEqual({
       reviewActions: footprintBefore.reviewActions + 1,
+      approvalFeedback: footprintBefore.approvalFeedback + 1,
       ready: footprintBefore.ready + 1,
       memberships: footprintBefore.memberships,
       enrichmentOutbox: footprintBefore.enrichmentOutbox,
@@ -804,8 +828,15 @@ test.describe("the Sourcing tab's Run", () => {
     await expectReviewProgress(page, { undecided: 1, ready: 1 });
     await page.reload();
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus,
+      approvedStatus(approvalTags.other),
     );
+    // The caption is read back from the stored feedback event, not remembered.
+    await expect(
+      (await openCandidate(page, "Candidate 1")).getByText(
+        approvedStatus(`${approvalTags.other} — ${approvalNote}`),
+        { exact: true },
+      ),
+    ).toBeVisible();
     await expectReviewProgress(page, { undecided: 1, ready: 1 });
 
     // Confirm the same persisted candidate reaches the real protected Ready
@@ -842,13 +873,19 @@ test.describe("the Sourcing tab's Run", () => {
     // Approving the last undecided result leaves no control on the page.
     await page.goto(sourcingUrl);
     await openCandidate(page, "Candidate 2");
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page), {
+      tags: [
+        approvalTags.exact_skill_match,
+        approvalTags.near_miss_worth_a_look,
+      ],
+    });
     await expectReviewProgress(page, { undecided: 0, ready: 2 });
     await expect(
       candidateDetail(page).getByRole("button", { name: decision.approve }),
     ).toHaveCount(0);
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual({
       ...footprintAfter,
+      approvalFeedback: footprintAfter.approvalFeedback + 1,
       ready: footprintAfter.ready + 1,
       reviewActions: footprintAfter.reviewActions + 1,
     });
@@ -938,19 +975,24 @@ test.describe("the Sourcing tab's Run", () => {
     // exact same request; retrying it records nothing twice.
     const approvalDrop = committedActionResponseDropper();
     await page.route("**/roles/**/sourcing**", approvalDrop.handler);
-    const firstWorker = await openCandidate(page, "Worker Candidate 001");
-    await approveAndNextButton(page).click();
+    await openCandidate(page, "Worker Candidate 001");
+    const lostResponse = await openApprovalDialog(
+      page,
+      approveAndNextButton(page),
+    );
+    await submitApproval(lostResponse);
     await expect(
-      firstWorker.getByText(decision.errors.unavailable),
+      lostResponse.getByText(decision.errors.unavailable),
     ).toBeVisible();
     expect(approvalDrop.dropped()).toBe(1);
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
       ready: 1,
       reviewActions: 1,
     });
-    await firstWorker.getByRole("button", { name: decision.retry }).click();
+    await lostResponse.getByRole("button", { name: decision.retry }).click();
+    await expect(lostResponse).toBeHidden();
     await expect(candidateItem(page, "Worker Candidate 001")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     // The action's own revalidation refreshes the counts.
     await expectReviewProgress(page, { undecided: 54, ready: 1 });
@@ -960,9 +1002,9 @@ test.describe("the Sourcing tab's Run", () => {
       reviewActions: 1,
     });
     await openCandidate(page, "Worker Candidate 002");
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page));
     await expect(candidateItem(page, "Worker Candidate 002")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     await expectReviewProgress(page, { undecided: 53, ready: 2 });
 
@@ -1347,7 +1389,7 @@ test.describe("the Sourcing tab's inline review across Members", () => {
     ]);
     await page.reload();
     await openReviewStep(page);
-    const firstDetail = await openCandidate(page, "Candidate 1");
+    await openCandidate(page, "Candidate 1");
     await expect(approveAndNextButton(page)).toBeEnabled();
 
     // The first Member's page is still open on controls the second Member's
@@ -1360,20 +1402,24 @@ test.describe("the Sourcing tab's inline review across Members", () => {
     expect(other.displayName).toBe("Second Reviewer");
     const before = await readCandidateApprovalFootprint(fixture.roleId);
 
-    await approveAndNextButton(page).click();
+    const stale = await openApprovalDialog(page, approveAndNextButton(page));
+    await submitApproval(stale);
     await expect(
-      firstDetail.getByText(decision.errors.existingApproved),
+      stale.getByText(decision.errors.existingApproved),
     ).toBeVisible();
+    // The approval is settled, so the dialog will not send it again.
     await expect(
-      firstDetail.getByRole("button", { name: decision.approve }),
-    ).toHaveCount(0);
+      stale.getByRole("button", { name: approveDialog.save, exact: true }),
+    ).toBeDisabled();
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual(
       before,
     );
+    await page.keyboard.press("Escape");
+    await expect(stale).toBeHidden();
 
     await page.reload();
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     await expect(
       (await openCandidate(page, "Candidate 1")).getByText(
@@ -1536,7 +1582,7 @@ test.describe("the Sourcing tab's inline review in dark mode at phone width", ()
     // At phone width the list stands alone; choosing a candidate opens it, and
     // approving moves on to the next one.
     await candidateItem(page, "Candidate 1").click();
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page));
     const nextDetail = candidateDetail(page);
     await expect(
       nextDetail.getByRole("heading", { level: 3, name: "Candidate 2" }),
@@ -1569,7 +1615,7 @@ test.describe("the Sourcing tab's inline review in dark mode at phone width", ()
       .getByRole("button", { name: sourcing.review.back })
       .click();
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     await expect(candidateItem(page, "Candidate 2")).toContainText(
       rejectedStatus(rejection.standards.too_senior),

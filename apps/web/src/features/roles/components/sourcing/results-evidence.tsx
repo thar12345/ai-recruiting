@@ -25,10 +25,15 @@ import type {
 } from "@provena/contracts";
 
 import { cn } from "@/lib/utils";
+import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import type {
   SourcingCandidateStatusView,
+  SourcingResultsReviewRowView,
   SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
+
+import { CriterionVerdictPopover } from "./criterion-verdict-popover";
+import type { RowCriterionCorrections } from "./use-criterion-corrections";
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -58,6 +63,7 @@ const alsoInDecisionKeys = {
 
 const candidateStatusKeys = {
   approved: "results.candidateStatus.approved",
+  approvedWithReason: "results.candidateStatus.approvedWithReason",
   rejected: "results.candidateStatus.rejected",
   rejectedNoReason: "results.candidateStatus.rejectedNoReason",
   undecidedEligible: "results.candidateStatus.undecidedEligible",
@@ -187,7 +193,15 @@ export function CandidateStatus({
 }>) {
   switch (status.kind) {
     case "approved":
-      return <>{t(candidateStatusKeys.approved)}</>;
+      return (
+        <>
+          {status.reasonText === null
+            ? t(candidateStatusKeys.approved)
+            : t(candidateStatusKeys.approvedWithReason, {
+                reason: status.reasonText,
+              })}
+        </>
+      );
     case "rejected":
       return (
         <>
@@ -489,6 +503,98 @@ function requirementReading(
   return { text, caption: details.length === 0 ? null : details.join(" · ") };
 }
 
+type RowCriterion = SourcingResultsReviewRowView["criteria"][number];
+
+/** PRO-347. What a judged requirement's verdict carries beyond the judge's own
+ * word: the Member's stored correction, or the one being drafted. Null for a
+ * requirement the judge did not decide or whose criterion the facet read did
+ * not carry. */
+function criterionCorrectionOf(
+  row: SourcingResultsRowView,
+  item: ChecklistRequirementEvidence,
+  corrections: RowCriterionCorrections | undefined,
+): Readonly<{
+  criterion: RowCriterion;
+  stored: RowCriterion["correction"];
+  draft: CriterionCorrectionDraft | undefined;
+  editable: boolean;
+}> | null {
+  if (item.judgement === null) return null;
+  const criterion = row.review?.criteria.find(
+    (candidate) =>
+      candidate.role === "requirement" && candidate.requirementId === item.id,
+  );
+  if (criterion === undefined) return null;
+  return {
+    criterion,
+    stored: criterion.correction ?? null,
+    draft: corrections?.drafts.get(criterion.criterionEvaluationId),
+    editable: corrections?.editable === true && criterion.judgeVerdict !== null,
+  };
+}
+
+/** PRO-347. The words a correction reads in, beside a verdict: the stored
+ * one, or else the chosen one not yet sent, and "Disagree" while the row can
+ * still be decided. Shared by the Why chips and the Focus checklist list. */
+function CriterionCorrectionBadges({
+  corrections,
+  correction,
+  label,
+  t,
+}: Readonly<{
+  corrections: RowCriterionCorrections | undefined;
+  correction: NonNullable<ReturnType<typeof criterionCorrectionOf>>;
+  label: string;
+  t: Translate;
+}>) {
+  const { criterion, draft, editable, stored } = correction;
+  return (
+    <>
+      {stored === null ? null : (
+        <Badge variant="outline">
+          {t("results.why.correction.stored", {
+            verdict: t(whyVerdictKey[stored.humanVerdict]),
+          })}
+        </Badge>
+      )}
+      {stored !== null || draft === undefined ? null : (
+        <Badge variant="outline">
+          {t("results.why.correction.chosen", {
+            verdict: t(whyVerdictKey[draft.humanVerdict]),
+          })}
+        </Badge>
+      )}
+      {editable && criterion.judgeVerdict !== null ? (
+        <CriterionVerdictPopover
+          criterionEvaluationId={criterion.criterionEvaluationId}
+          draft={draft ?? null}
+          judgeVerdict={criterion.judgeVerdict}
+          label={label}
+          onChange={(next) =>
+            corrections?.onChange(criterion.criterionEvaluationId, next)
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** PRO-347. The note stored with a correction, in words. */
+function CriterionCorrectionNote({
+  correction,
+  t,
+}: Readonly<{
+  correction: NonNullable<ReturnType<typeof criterionCorrectionOf>>;
+  t: Translate;
+}>) {
+  const note = correction.stored?.note ?? null;
+  return note === null ? null : (
+    <p className="type-caption text-muted-foreground">
+      {t("results.why.correction.storedNote", { note })}
+    </p>
+  );
+}
+
 /** S1 (PRO-300). One chip per requirement, never colour alone: the badge
  * variant is a supplementary visual cue, but the label and status word are
  * both plain text a screen reader announces the same way a sighted Member
@@ -496,10 +602,14 @@ function requirementReading(
  * was removed or renamed since this row was searched) falls back to the raw
  * id rather than failing the whole row. */
 export function WhyChips({
+  corrections,
   requirementLabels,
   row,
   t,
 }: Readonly<{
+  /** PRO-347. Where a Member's disagreement with a verdict is held until the
+   * decision is sent; absent where the chips are read-only. */
+  corrections?: RowCriterionCorrections;
   requirementLabels: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
   t: Translate;
@@ -528,13 +638,30 @@ export function WhyChips({
           requirementLabels[item.id] ?? item.id,
           currentYear,
         );
+        const label = requirementLabels[item.id] ?? item.id;
+        const correction = criterionCorrectionOf(row, item, corrections);
         return (
           <li className="max-w-full space-y-0.5" key={item.id}>
-            <Badge variant={whyBadgeVariant[item.status]}>{reading.text}</Badge>
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge variant={whyBadgeVariant[item.status]}>
+                {reading.text}
+              </Badge>
+              {correction === null ? null : (
+                <CriterionCorrectionBadges
+                  correction={correction}
+                  corrections={corrections}
+                  label={label}
+                  t={t}
+                />
+              )}
+            </div>
             {reading.caption === null ? null : (
               <p className="type-caption text-muted-foreground">
                 {reading.caption}
               </p>
+            )}
+            {correction === null ? null : (
+              <CriterionCorrectionNote correction={correction} t={t} />
             )}
           </li>
         );
@@ -564,10 +691,13 @@ const requirementIcons = {
  * say Met, Near, Not met, Not known or Scoring.
  */
 export function ChecklistEvidenceList({
+  corrections,
   requirementLabels,
   row,
   t,
 }: Readonly<{
+  /** PRO-347. Held verdict corrections, as for the Why chips. */
+  corrections?: RowCriterionCorrections;
   requirementLabels: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
   t: Translate;
@@ -601,6 +731,8 @@ export function ChecklistEvidenceList({
           currentYear,
         );
         const { Icon, className } = requirementIcons[item.status];
+        const label = requirementLabels[item.id] ?? item.id;
+        const correction = criterionCorrectionOf(row, item, corrections);
         return (
           <li className="flex items-start gap-2" key={item.id}>
             <Icon
@@ -609,10 +741,26 @@ export function ChecklistEvidenceList({
             />
             <div className="min-w-0 break-words">
               <p>{reading.text}</p>
+              {correction === null ||
+              (correction.stored === null &&
+                correction.draft === undefined &&
+                !correction.editable) ? null : (
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  <CriterionCorrectionBadges
+                    correction={correction}
+                    corrections={corrections}
+                    label={label}
+                    t={t}
+                  />
+                </div>
+              )}
               {reading.caption === null ? null : (
                 <p className="type-caption text-muted-foreground">
                   {reading.caption}
                 </p>
+              )}
+              {correction === null ? null : (
+                <CriterionCorrectionNote correction={correction} t={t} />
               )}
             </div>
           </li>

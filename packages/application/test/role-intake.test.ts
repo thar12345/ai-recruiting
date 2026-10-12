@@ -247,6 +247,7 @@ describe("Create Draft Role application command", () => {
         kind: "new",
         name: "  Ａcme\n Labs ",
         primaryDomain: " ACME.Example ",
+        trainingUse: "allowed",
       },
     });
 
@@ -254,6 +255,7 @@ describe("Create Draft Role application command", () => {
       kind: "new",
       name: "Acme Labs",
       primaryDomain: "acme.example",
+      trainingUse: "allowed",
     } as const;
     expect(preflightDraftRolePort).toHaveBeenCalledWith(
       expect.objectContaining({ company: expected }),
@@ -271,7 +273,14 @@ describe("Create Draft Role application command", () => {
     ],
     [
       "new Company name",
-      { company: { kind: "new", name: " ", primaryDomain: null } },
+      {
+        company: {
+          kind: "new",
+          name: " ",
+          primaryDomain: null,
+          trainingUse: "denied",
+        },
+      },
       { code: "role_company_name_required", field: "company_name" },
     ],
     [
@@ -281,11 +290,27 @@ describe("Create Draft Role application command", () => {
           kind: "new",
           name: "Acme",
           primaryDomain: "https://acme.example",
+          trainingUse: "denied",
         },
       },
       {
         code: "invalid_role_company_primary_domain",
         field: "company_primary_domain",
+      },
+    ],
+    [
+      "new Company training choice",
+      {
+        company: {
+          kind: "new",
+          name: "Acme",
+          primaryDomain: null,
+          trainingUse: "unknown",
+        },
+      },
+      {
+        code: "invalid_role_company_training_use",
+        field: "company_training_use",
       },
     ],
   ] as const)(

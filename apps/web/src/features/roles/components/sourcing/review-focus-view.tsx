@@ -12,6 +12,7 @@ import {
   focusSelection,
   nextUndecidedResultId,
   sourcingCandidateHref,
+  toSourcingResultsDecisionPresentation,
   type SourcingResultsDecisionView,
   type SourcingResultsPageQuery,
   type SourcingResultsReviewRunView,
@@ -20,6 +21,7 @@ import {
 
 import { ReviewCandidateDetail } from "./review-candidate-detail";
 import { ReviewCandidateList } from "./review-candidate-list";
+import { useCriterionCorrections } from "./use-criterion-corrections";
 
 /** Tailwind's `lg`: where the list and the detail pane sit side by side. */
 const sideBySideQuery = "(min-width: 64rem)";
@@ -45,6 +47,10 @@ type PendingFocus = "detail" | "panel" | "item";
  * undecided candidate on the page. The refreshed page may not carry the
  * decision yet, so `decisions` holds the receipts. When nothing is left, the
  * pane says so and offers the next page and Outreach.
+ *
+ * The verdicts the Member disagrees with are held here, once for the page, so
+ * a disagreement survives choosing another candidate and goes with the
+ * decision when this one is approved or rejected.
  */
 export function ReviewFocusView({
   asOfUtc,
@@ -75,7 +81,8 @@ export function ReviewFocusView({
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
-  const { rows, run } = view;
+  const { pagination, rows, run } = view;
+  const { draftsOf, forRow, markDecided } = useCriterionCorrections();
   const initial = focusSelection(rows, candidateId);
   const [selectedId, setSelectedId] = useState(initial.selectedId);
   const [explicit, setExplicit] = useState(initial.explicit);
@@ -132,6 +139,7 @@ export function ReviewFocusView({
   };
 
   const decided = (resultId: string, decision: SourcingResultsDecisionView) => {
+    markDecided(resultId);
     const receipts = new Map(decisions).set(resultId, decision);
     setDecisions(receipts);
     const next = nextUndecidedResultId(
@@ -254,11 +262,18 @@ export function ReviewFocusView({
         ) : selected === null ? null : (
           <ReviewCandidateDetail
             asOfUtc={asOfUtc}
+            correctionDrafts={draftsOf(selected)}
+            corrections={forRow(selected)}
             decision={decisions.get(selected.resultId) ?? null}
             headingRef={detailHeading}
             notOnPage={notOnPage}
             onBack={back}
             onDecided={(decision) => decided(selected.resultId, decision)}
+            presentation={toSourcingResultsDecisionPresentation(
+              { ...query, view: "focus" },
+              pagination,
+              rows.indexOf(selected) + 1,
+            )}
             requirementLabels={requirementLabels}
             review={review}
             roleId={roleId}

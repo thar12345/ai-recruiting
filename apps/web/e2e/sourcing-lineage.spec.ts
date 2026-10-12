@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -197,10 +198,10 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
         new URL(response.url()).pathname.endsWith("/sourcing"),
     );
     await openCandidate(page, "Match Person 1");
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page));
     expect((await actionResponse).ok()).toBe(true);
     await expect(candidateItem(page, "Match Person 1")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
 
     // With 99 candidates still to decide, a bare visit opens Review; Find
@@ -261,7 +262,7 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
       .click();
     await expect(page).toHaveURL(/resultsReview=approved/u);
     await expect(candidateItem(page, "Match Person 1")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     const carried = await openCandidate(page, "Match Person 1");
     await expect(

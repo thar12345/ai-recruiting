@@ -7,13 +7,16 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
   rejectCandidateFromResultsAction: vi.fn(),
 }));
 
+import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import type {
+  SourcingResultsDecisionPresentation,
   SourcingResultsDecisionView,
   SourcingResultsRowView,
   SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { ReviewCandidateDetail } from "./review-candidate-detail";
+import type { RowCriterionCorrections } from "./use-criterion-corrections";
 import {
   loaded,
   reviewRow,
@@ -97,7 +100,8 @@ const checklistRow: SourcingResultsRowView = {
         status: "unverified",
       },
     ],
-    schemaVersion: 5,
+    evaluatorVersion: 1,
+    schemaVersion: 6,
   },
   displayedScore: 83.2,
   evaluationKind: "checklist",
@@ -114,8 +118,22 @@ const checklistRun: SourcingResultsRunView = {
   kind: "checklist",
 };
 
+const presentation: SourcingResultsDecisionPresentation = Object.freeze({
+  band: "all",
+  review: "all",
+  tier: "all",
+  score: "all",
+  company: null,
+  view: "focus",
+  page: 1,
+  pageSize: 25,
+  ordinalOnPage: 1,
+});
+
 function renderDetail(
   props: Readonly<{
+    corrections?: RowCriterionCorrections;
+    correctionDrafts?: readonly CriterionCorrectionDraft[];
     decision?: SourcingResultsDecisionView | null;
     notOnPage?: boolean;
     onBack?: () => void;
@@ -128,11 +146,20 @@ function renderDetail(
   const result = renderWithIntl(
     <ReviewCandidateDetail
       asOfUtc="2026-01-15"
+      correctionDrafts={props.correctionDrafts ?? []}
+      corrections={
+        props.corrections ?? {
+          drafts: new Map(),
+          editable: false,
+          onChange: vi.fn(),
+        }
+      }
       decision={props.decision ?? null}
       headingRef={headingRef}
       notOnPage={props.notOnPage ?? false}
       onBack={props.onBack ?? vi.fn()}
       onDecided={props.onDecided ?? vi.fn()}
+      presentation={presentation}
       requirementLabels={labels}
       review={reviewRun}
       roleId={roleId}

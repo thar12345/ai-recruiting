@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { expectViewedChat } from "./sourcing-chat-locators";
@@ -181,7 +182,7 @@ test("picks an unfinished run from the run picker and opens it on Review", async
   await expect(approveAndNextButton(page)).toHaveCount(1);
   await expect(reviewCandidateList(page).getByRole("listitem")).toHaveCount(3);
 
-  await approveAndNextButton(page).click();
+  await approveCandidate(page, approveAndNextButton(page));
   await expectReviewProgress(page, { undecided: 2, ready: 1 });
   await expect(sendToOutreach).toHaveAttribute(
     "href",

@@ -1,3 +1,5 @@
+import { createRef } from "react";
+
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,12 +12,15 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
   rejectCandidateFromResultsAction: mocks.reject,
 }));
 
+import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import type {
+  SourcingResultsDecisionPresentation,
   SourcingResultsDecisionView,
   SourcingResultsReviewRunView,
   SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { approveThroughDialog } from "./approve-through-dialog";
 import { ReviewActionBar } from "./review-action-bar";
 import {
   reviewRow,
@@ -35,6 +40,18 @@ const decision: SourcingResultsDecisionView = {
   reasonText: null,
 };
 
+const presentation: SourcingResultsDecisionPresentation = Object.freeze({
+  band: "match",
+  review: "undecided",
+  tier: "all",
+  score: "all",
+  company: null,
+  view: "focus",
+  page: 2,
+  pageSize: 25,
+  ordinalOnPage: 3,
+});
+
 const withReview = (
   overrides: Parameters<typeof reviewRow>[1] = {},
   rowOverrides: Partial<SourcingResultsRowView> = {},
@@ -46,16 +63,23 @@ const withReview = (
 
 function renderBar(
   props: Readonly<{
+    approveTriggerRef?: React.RefObject<HTMLButtonElement | null>;
+    corrections?: readonly CriterionCorrectionDraft[];
     decision?: SourcingResultsDecisionView | null;
     onDecided?: (decision: SourcingResultsDecisionView) => void;
+    rejectTriggerRef?: React.RefObject<HTMLButtonElement | null>;
     review?: SourcingResultsReviewRunView | null;
     row?: SourcingResultsRowView;
   }> = {},
 ) {
   return renderWithIntl(
     <ReviewActionBar
+      approveTriggerRef={props.approveTriggerRef}
+      corrections={props.corrections ?? []}
       decision={props.decision ?? null}
       onDecided={props.onDecided ?? vi.fn()}
+      presentation={presentation}
+      rejectTriggerRef={props.rejectTriggerRef}
       review={props.review === undefined ? reviewRun : props.review}
       roleId={roleId}
       row={props.row ?? withReview()}
@@ -84,9 +108,9 @@ describe("ReviewActionBar", () => {
     mocks.approve.mockResolvedValue({ decision, status: "success" });
     const decided = withReview();
     renderBar({ row: decided });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Approve and next" }));
-    });
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
     expect(mocks.approve).toHaveBeenCalledOnce();
     const posted = Object.fromEntries(
       (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
@@ -107,10 +131,59 @@ describe("ReviewActionBar", () => {
     mocks.approve.mockResolvedValue({ decision, status: "success" });
     const onDecided = vi.fn();
     renderBar({ onDecided });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Approve and next" }));
-    });
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
     expect(onDecided).toHaveBeenCalledExactlyOnceWith(decision);
+  });
+
+  it("stores where the candidate sat in the Focus view (PRO-344)", async () => {
+    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    renderBar();
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
+    expect(
+      Object.fromEntries(
+        (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+      ),
+    ).toMatchObject({
+      contextBand: "match",
+      contextReview: "undecided",
+      contextView: "focus",
+      contextPage: "2",
+      contextPageSize: "25",
+      contextOrdinalOnPage: "3",
+    });
+  });
+
+  it("sends the verdicts the Member disagreed with beside the decision (PRO-347)", async () => {
+    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    const draft: CriterionCorrectionDraft = {
+      criterionEvaluationId: "99999999-9999-4999-8999-999999999999",
+      humanVerdict: "partly",
+      note: "Adjacent work only.",
+    };
+    renderBar({ corrections: [draft] });
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
+    const posted = Object.fromEntries(
+      (mocks.approve.mock.calls[0]?.[1] as FormData).entries(),
+    );
+    expect(JSON.parse(String(posted.criterionCorrections))).toEqual([draft]);
+  });
+
+  it("hands the two triggers to a keyboard shortcut", () => {
+    const approveTriggerRef = createRef<HTMLButtonElement>();
+    const rejectTriggerRef = createRef<HTMLButtonElement>();
+    renderBar({ approveTriggerRef, rejectTriggerRef });
+    expect(approveTriggerRef.current).toBe(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
+    expect(rejectTriggerRef.current).toBe(
+      screen.getByRole("button", { name: "Reject" }),
+    );
   });
 
   it("reports a confirmed Reject to the view too", async () => {
@@ -211,16 +284,18 @@ describe("ReviewActionBar", () => {
       { resultId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" },
     );
     const { rerender } = renderBar();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Approve and next" }));
-    });
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
     expect(
       screen.getByRole("button", { name: "Retry same request" }),
     ).toBeInTheDocument();
     rerender(
       <ReviewActionBar
+        corrections={[]}
         decision={null}
         onDecided={vi.fn()}
+        presentation={presentation}
         review={reviewRun}
         roleId={roleId}
         row={second}
