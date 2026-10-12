@@ -496,3 +496,114 @@ export function candidateStatus(
     eligibility: row.eligibility,
   });
 }
+
+/** PRO-370. Whether a row still awaits a decision the commands would accept: a
+ * stored pending or skipped disposition with no decision. D4: a stored skip is
+ * undecided. */
+export function isUndecidedReviewable(
+  row: Pick<SourcingResultsRowView, "review">,
+): boolean {
+  const review = row.review;
+  return (
+    review !== null &&
+    review.reviewable &&
+    review.decision === null &&
+    (review.reviewDisposition === "pending" ||
+      review.reviewDisposition === "skipped")
+  );
+}
+
+/** PRO-370. Whether a row shows decision controls: a row with a stored decision
+ * always shows it; otherwise the controls appear only where the commands would
+ * accept them. The run's review state is null when it could not be read, and
+ * then nothing is offered. */
+export function decisionControlsShown(
+  review: SourcingResultsReviewRunView | null,
+  row: Pick<SourcingResultsRowView, "review">,
+): boolean {
+  return (
+    review !== null &&
+    row.review !== null &&
+    (row.review.decision !== null || row.review.reviewable)
+  );
+}
+
+/** PRO-370. The Focus view's selected candidate. `?candidate=` on this page
+ * wins and is explicit; otherwise the first undecided candidate, then the
+ * first row, which is only a default: it is never written to the URL and, on
+ * a phone, never opens the detail pane. `notOnPage` is a named candidate this
+ * page does not hold. */
+export function focusSelection(
+  rows: readonly Pick<SourcingResultsRowView, "resultId" | "review">[],
+  candidateId: string | null,
+): Readonly<{
+  selectedId: string | null;
+  explicit: boolean;
+  notOnPage: boolean;
+}> {
+  if (
+    candidateId !== null &&
+    rows.some((row) => row.resultId === candidateId)
+  ) {
+    return Object.freeze({
+      selectedId: candidateId,
+      explicit: true,
+      notOnPage: false,
+    });
+  }
+  const fallback =
+    rows.find((row) => isUndecidedReviewable(row)) ?? rows[0] ?? null;
+  return Object.freeze({
+    selectedId: fallback?.resultId ?? null,
+    explicit: false,
+    notOnPage: candidateId !== null,
+  });
+}
+
+/** PRO-370. The candidate "Approve and next" moves to: the next undecided row
+ * after `currentId`, wrapping to the top of the page, skipping every row
+ * decided here. When the current row is no longer on the page the search starts
+ * at the top. Null when nothing on the page is left to decide. */
+export function nextUndecidedResultId(
+  rows: readonly Pick<SourcingResultsRowView, "resultId" | "review">[],
+  currentId: string | null,
+  decidedIds: ReadonlySet<string>,
+): string | null {
+  const start = rows.findIndex((row) => row.resultId === currentId);
+  for (let step = 1; step <= rows.length; step += 1) {
+    const row = rows[(start + step + rows.length) % rows.length];
+    if (
+      row !== undefined &&
+      row.resultId !== currentId &&
+      !decidedIds.has(row.resultId) &&
+      isUndecidedReviewable(row)
+    ) {
+      return row.resultId;
+    }
+  }
+  return null;
+}
+
+/** PRO-370. The address of the page with `candidate` set (or cleared), for
+ * `history.replaceState`. It goes through `sourcingResultsHref` so the open
+ * candidate sits where the results canonicalizer keeps it, before the
+ * `results*` keys; any other order would make the canonicalizer navigate to
+ * move it. No run or chat is pinned: the URL already names them. */
+export function sourcingCandidateHref(
+  roleId: string,
+  currentSearch: string,
+  state: SourcingResultsPageQuery,
+  candidateId: string | null,
+): string {
+  const params = new URLSearchParams(currentSearch);
+  if (candidateId === null) params.delete("candidate");
+  else params.set("candidate", candidateId);
+  return sourcingResultsHref(
+    roleId,
+    params.toString(),
+    state,
+    undefined,
+    undefined,
+    { keepCandidate: true },
+  );
+}

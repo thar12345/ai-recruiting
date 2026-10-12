@@ -70,15 +70,14 @@ function checklistRequirementLabels(
 }
 
 /** The page's review facets, never throwing: a failure only withholds the
- * controls. Profiles are requested only for the card view, which reads them
- * from the same page-scoped facet. */
+ * controls. Profiles are always requested: the Focus detail pane and the Cards
+ * view both read them from the same page-scoped facet (PRO-370). */
 async function loadReviewFacets(
   database: Database,
   actor: Readonly<{ authUserId: string; id: string }>,
   roleId: string,
   runId: string,
   resultIds: readonly string[],
-  includeProfiles: boolean,
 ): Promise<
   Readonly<{
     review: SourcingResultsReviewData;
@@ -92,7 +91,7 @@ async function loadReviewFacets(
       roleId,
       runId,
       resultIds,
-      includeProfiles,
+      includeProfiles: true,
     });
     if (outcome.outcome === "loaded") {
       return Object.freeze({
@@ -230,7 +229,6 @@ export async function loadSourcingResultsData(
         roleId,
         result.run.id,
         result.rows.map((row) => row.resultId),
-        page.view === "cards",
       ),
       result.run.kind === "checklist" && workspace.ok
         ? Promise.resolve(

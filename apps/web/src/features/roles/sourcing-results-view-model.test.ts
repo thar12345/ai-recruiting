@@ -6,7 +6,12 @@ import type {
 } from "@provena/application";
 import {
   candidateStatus,
+  decisionControlsShown,
+  focusSelection,
+  isUndecidedReviewable,
+  nextUndecidedResultId,
   parseSourcingResultsPage,
+  sourcingCandidateHref,
   sourcingResultsHref,
   sourcingResultsQuerySignature,
   toSourcingResultsReviewRowView,
@@ -598,5 +603,229 @@ describe("candidateStatus (PRO-357)", () => {
         review: review("pending"),
       }),
     ).toEqual({ kind: "eligibility", eligibility: "awaiting_judgement" });
+  });
+});
+
+describe("Focus selection helpers (PRO-370)", () => {
+  const review = (
+    overrides: Partial<SourcingResultsReviewRowView> = {},
+  ): SourcingResultsReviewRowView => ({
+    resultId,
+    candidacyId: "88888888-8888-4888-8888-888888888888",
+    profileSnapshotId: "66666666-6666-4666-8666-666666666666",
+    strategyVersionId: "77777777-7777-4777-8777-777777777777",
+    candidacyLockVersion: "0",
+    reviewDisposition: "pending",
+    reviewable: true,
+    unavailableReason: null,
+    decision: null,
+    profile: null,
+    ...overrides,
+  });
+  const decision: SourcingResultsDecisionView = {
+    action: "approve",
+    actorMemberId: "55555555-5555-4555-8555-555555555555",
+    actorDisplayName: "Reviewer",
+    occurredAt: "2026-10-08T23:29:44.628Z",
+    reasonText: null,
+    note: null,
+  };
+  const undecided = (id: string) => ({
+    resultId: id,
+    review: review({ resultId: id }),
+  });
+  const approved = (id: string) => ({
+    resultId: id,
+    review: review({
+      resultId: id,
+      decision,
+      reviewDisposition: "approved",
+      reviewable: false,
+    }),
+  });
+
+  describe("isUndecidedReviewable", () => {
+    it.each([
+      ["pending", true],
+      ["skipped", true],
+      ["approved", false],
+      ["rejected", false],
+    ] as const)(
+      "reads a reviewable %s row as %s",
+      (reviewDisposition, expected) => {
+        expect(
+          isUndecidedReviewable({ review: review({ reviewDisposition }) }),
+        ).toBe(expected);
+      },
+    );
+
+    it("refuses a row that cannot be decided, one with a decision and one with no facet", () => {
+      expect(
+        isUndecidedReviewable({ review: review({ reviewable: false }) }),
+      ).toBe(false);
+      expect(isUndecidedReviewable({ review: review({ decision }) })).toBe(
+        false,
+      );
+      expect(isUndecidedReviewable({ review: null })).toBe(false);
+    });
+  });
+
+  describe("decisionControlsShown", () => {
+    const run = {
+      runId: "33333333-3333-4333-8333-333333333333",
+      runSuperseded: false,
+      roleActive: true,
+      roleBrainApproved: true,
+      undecidedCount: 1,
+      approvedCount: 0,
+      rejectedCount: 0,
+      unavailableCount: 0,
+      readyCount: 0,
+      rejectionReasons: {
+        standardCatalogVersion: 1,
+        standards: [],
+        brainVersionId: null,
+        brain: [],
+      },
+    } as const;
+
+    it("shows a decided row's decision and a reviewable row's controls", () => {
+      expect(decisionControlsShown(run, { review: review() })).toBe(true);
+      expect(
+        decisionControlsShown(run, {
+          review: review({ decision, reviewable: false }),
+        }),
+      ).toBe(true);
+    });
+
+    it("shows nothing for an unreviewable undecided row, a row with no facet or an unread run", () => {
+      expect(
+        decisionControlsShown(run, { review: review({ reviewable: false }) }),
+      ).toBe(false);
+      expect(decisionControlsShown(run, { review: null })).toBe(false);
+      expect(decisionControlsShown(null, { review: review() })).toBe(false);
+    });
+  });
+
+  describe("focusSelection", () => {
+    const rows = [approved("a"), undecided("b"), undecided("c")];
+
+    it("selects the candidate the URL names, explicitly", () => {
+      expect(focusSelection(rows, "c")).toEqual({
+        selectedId: "c",
+        explicit: true,
+        notOnPage: false,
+      });
+    });
+
+    it("defaults to the first undecided candidate without writing it down", () => {
+      expect(focusSelection(rows, null)).toEqual({
+        selectedId: "b",
+        explicit: false,
+        notOnPage: false,
+      });
+    });
+
+    it("falls back to the first row when everything is decided", () => {
+      expect(focusSelection([approved("a"), approved("b")], null)).toEqual({
+        selectedId: "a",
+        explicit: false,
+        notOnPage: false,
+      });
+    });
+
+    it("names a candidate this page does not hold and shows the default instead", () => {
+      expect(focusSelection(rows, "elsewhere")).toEqual({
+        selectedId: "b",
+        explicit: false,
+        notOnPage: true,
+      });
+    });
+
+    it("selects nothing on an empty page", () => {
+      expect(focusSelection([], null)).toEqual({
+        selectedId: null,
+        explicit: false,
+        notOnPage: false,
+      });
+    });
+  });
+
+  describe("nextUndecidedResultId", () => {
+    const rows = [
+      undecided("a"),
+      undecided("b"),
+      approved("c"),
+      undecided("d"),
+    ];
+
+    it("moves to the next undecided row, skipping a decided one", () => {
+      expect(nextUndecidedResultId(rows, "b", new Set(["b"]))).toBe("d");
+    });
+
+    it("wraps to the top of the page", () => {
+      expect(nextUndecidedResultId(rows, "d", new Set(["d"]))).toBe("a");
+    });
+
+    it("skips rows decided here that the page has not caught up with", () => {
+      expect(nextUndecidedResultId(rows, "a", new Set(["a", "b"]))).toBe("d");
+    });
+
+    it("never returns the current row and returns null when nothing is left", () => {
+      expect(
+        nextUndecidedResultId(rows, "a", new Set(["a", "b", "d"])),
+      ).toBeNull();
+      expect(
+        nextUndecidedResultId([undecided("a")], "a", new Set()),
+      ).toBeNull();
+    });
+
+    it("starts at the top when the current row left the page", () => {
+      expect(nextUndecidedResultId(rows, "gone", new Set(["gone"]))).toBe("a");
+      expect(nextUndecidedResultId(rows, null, new Set())).toBe("a");
+    });
+  });
+
+  describe("sourcingCandidateHref", () => {
+    it("writes the candidate before the results keys, where the canonicalizer keeps it", () => {
+      const search = "step=review&thread=chat-a&run=run-a&resultsBand=match";
+      const href = sourcingCandidateHref(
+        "role-1",
+        search,
+        { ...defaults, band: "match" },
+        "row-1",
+      );
+      expect(href).toBe(
+        "/roles/role-1/sourcing?step=review&thread=chat-a&run=run-a&candidate=row-1&resultsBand=match",
+      );
+      // The canonicalizer reproduces it, so a replaceState needs no navigation.
+      expect(
+        sourcingResultsHref(
+          "role-1",
+          new URL(href, "https://example.test").search.slice(1),
+          { ...defaults, band: "match" },
+          undefined,
+          undefined,
+          { keepCandidate: true },
+        ),
+      ).toBe(href);
+    });
+
+    it("replaces a candidate already named and clears it on request", () => {
+      const search = "step=review&candidate=row-1&resultsPage=2";
+      expect(
+        sourcingCandidateHref(
+          "role-1",
+          search,
+          { ...defaults, page: 2 },
+          "row-2",
+        ),
+      ).toBe(
+        "/roles/role-1/sourcing?step=review&candidate=row-2&resultsPage=2",
+      );
+      expect(
+        sourcingCandidateHref("role-1", search, { ...defaults, page: 2 }, null),
+      ).toBe("/roles/role-1/sourcing?step=review&resultsPage=2");
+    });
   });
 });
