@@ -63,7 +63,15 @@ staging observation, promotion, maintenance and rollback.
 ## Backups and recovery
 
 Production backup (`.github/workflows/backup-production.yml`) runs on a daily cron
-and on dispatch, in environment `production-backup` on `main`, under one lock:
+and on dispatch, in environment `production-backup` on `main`.
+It shares the release lane lock with deployments.
+Before installing dependencies, it resolves the successful production source
+through `scripts/infrastructure/release-batches.ts`.
+It checks out that exact source for capture, classification, publishing and recovery.
+Pending migrations on main therefore do not change the backup schema contract.
+An unknown production baseline or a source outside main ancestry fails closed.
+
+The backup sequence is:
 
 1. Create (`scripts/backup/create-production-backup.ts`). A repeatable-read
    read-only transaction exports a snapshot. `pg_dump` runs in a digest-pinned

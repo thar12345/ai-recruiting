@@ -86,8 +86,12 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/infrastructure/observe-release-health.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
     "scripts/infrastructure/release-batches-cli.ts",
-    new Set(["argv", "stderr", "exitCode"]),
+    new Set(["argv", "stdout", "stderr", "exitCode"]),
   ],
   [
     "apps/web/e2e/slack-phase1-journey-fixture.ts",

@@ -61,7 +61,10 @@ or repair a blocked batch. The state machine is
 - Production receives that SHA even if newer merges wait on main.
 - GitHub records `complete` only after the production deployment workflow succeeds.
 - A failed or ambiguous child blocks admission and opens one sanitized GitHub issue.
-- Scheduler delays extend release latency; they never satisfy missing observations.
+- One observer runner collects the full window under the release lane lock.
+- Child workflows queue the controller before hosted effects; the shared lock holds it until conclusion.
+- The schedule recovers missing callbacks; it does not time the observation window.
+- Runner queue delays can extend release latency; they never satisfy missing observations.
 
 ## Rollback
 
