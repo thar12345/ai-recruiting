@@ -26,7 +26,7 @@ set search_path = '';
 -- ---------------------------------------------------------------------------
 
 insert into app.schema_revisions(revision, minimum_runtime_revision, release_sha)
-values ('20261011000000', '20261011000000', null);
+values ('20261012150000', '20261012150000', null);
 
 -- ---------------------------------------------------------------------------
 -- 1. candidate_evaluations_kind_check: the checklist arm admits schemaVersion 6

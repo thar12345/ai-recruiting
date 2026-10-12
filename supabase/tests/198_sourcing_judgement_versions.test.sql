@@ -11,8 +11,8 @@ select plan(24);
 grant provena_worker to postgres with inherit false, set true;
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261011000000'
-    and revision.minimum_runtime_revision = '20261011000000'
+  where revision.revision = '20261012150000'
+    and revision.minimum_runtime_revision = '20261012150000'
     and revision.release_sha is null),
   'the judgement versions revision pins the runtime floor to itself');
 
