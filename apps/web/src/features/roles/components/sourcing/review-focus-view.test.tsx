@@ -496,6 +496,9 @@ describe("the Focus view's keyboard shortcuts", () => {
       expect(screen.queryByText(/Shortcuts in this view/u)).toBeNull();
       const card = screen.getAllByRole("button", { name: "Approve" })[0]!;
       card.focus();
+      // The results canonicalize the address once on load (PRO-366); only a
+      // write caused by a key would be a shortcut acting.
+      replaceState.mockClear();
       for (const name of ["a", "r", "j", "k"]) {
         await pressInAct(card, name);
         await pressInAct(document.body, name);
