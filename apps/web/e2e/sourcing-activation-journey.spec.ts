@@ -15,7 +15,7 @@ import { test } from "./authenticated-test";
 import {
   candidateRow,
   openReviewStep,
-  reviewCountsLine,
+  expectReviewProgress,
 } from "./sourcing-review-locators";
 import {
   readCandidateApprovalFootprint,
@@ -260,7 +260,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
   });
   await page.reload();
   await openReviewStep(page);
-  await expect(page.getByText(reviewCountsLine(3, 0, 0))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 3, ready: 0 });
   const firstRow = candidateRow(page, "Worker Candidate 001");
   await expect(
     firstRow.getByRole("button", { name: decision.approve }),
@@ -317,7 +317,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     enrichmentOutbox: 0,
   });
   await page.reload();
-  await expect(page.getByText(reviewCountsLine(1, 1, 1))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 1, ready: 1 });
   expect(await readRoleActivationFootprint(roleId)).toMatchObject({
     status: "active",
     runCount: 1,

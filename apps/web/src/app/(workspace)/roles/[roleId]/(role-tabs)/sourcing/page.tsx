@@ -24,8 +24,10 @@ import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { loadSourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import { requireMember } from "@/lib/auth/require-member";
 import { parseScopedId, type ScopedId } from "@/features/roles/scoped-id";
-import { loadCandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
-import { UnfinishedReviewRuns } from "@/features/roles/components/sourcing/unfinished-review-runs";
+import {
+  loadCandidateReviewRunsData,
+  type CandidateReviewRunsData,
+} from "@/features/roles/candidate-review-runs-data";
 
 /**
  * The id no chat has. A `?thread=` that is not even a UUID is read as a chat
@@ -45,10 +47,12 @@ type SourcingPageQuery = SourcingResultsPageQuery &
 
 async function SourcingResultsSection({
   page,
+  reviewRuns,
   roleId,
   threadId,
 }: {
   page: SourcingPageQuery;
+  reviewRuns: CandidateReviewRunsData;
   roleId: string;
   threadId: string | null;
 }) {
@@ -56,6 +60,7 @@ async function SourcingResultsSection({
   return (
     <SourcingResults
       data={data}
+      reviewRuns={reviewRuns}
       roleId={roleId}
       query={page}
       querySignature={page.querySignature}
@@ -69,14 +74,12 @@ async function SourcingSection({
   roleId,
   runParam,
   threadId,
-  threadParam,
 }: {
   beforeReviewRun: number | null;
   page: SourcingPageQuery;
   roleId: string;
   runParam: ScopedId;
   threadId: string | null;
-  threadParam: string | null;
 }) {
   const [workspace, sourcing, activation, reviewRuns] = await Promise.all([
     loadRoleWorkspaceData(roleId),
@@ -113,18 +116,12 @@ async function SourcingSection({
       data={sourcing}
       pinStep={page.step === null && runParam.kind === "absent"}
       reviewCount={reviewCount}
-      reviewRuns={
-        <UnfinishedReviewRuns
-          data={reviewRuns}
-          roleId={roleId}
-          threadParam={threadParam}
-        />
-      }
       resultsSection={
         step === "review" ? (
           <Suspense fallback={<SourcingResultsSkeleton />}>
             <SourcingResultsSection
               page={page}
+              reviewRuns={reviewRuns}
               roleId={roleId}
               threadId={threadId}
             />
@@ -147,7 +144,7 @@ async function SourcingSection({
  * otherwise Review opens for a `?run=` or when the viewed chat has a completed
  * run with candidates still to decide. The unfinished-runs read joins the
  * section's reads, because the default step and the "to review" count come
- * from it. The results are a second, independent read behind their own
+ * from it; the same read feeds the Review step's run picker. The results are a second, independent read behind their own
  * Suspense boundary, keyed on the URL-backed filtered page, and only the
  * Review step renders it: Set up never reads results, and a slow or failed
  * results page never blocks the cards above it.
@@ -192,9 +189,6 @@ export default async function RoleSourcingPage(
           roleId={roleId}
           runParam={parsedRun}
           threadId={threadId}
-          threadParam={
-            parsedThread.kind === "valid" ? parsedThread.value : null
-          }
         />
       </Suspense>
     </div>

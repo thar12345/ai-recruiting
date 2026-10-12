@@ -3,8 +3,13 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { reviewCountsLine } from "./sourcing-review-locators";
 import {
+  expectReviewProgress,
+  openReviewStep,
+  reviewRunPicker,
+} from "./sourcing-review-locators";
+import {
+  createSourcingChatThread,
   createSourcingFixture,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
@@ -12,9 +17,8 @@ import {
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
-const reviewRuns = sourcing.reviewRuns;
 const decision = sourcing.results.decision;
-const filters = sourcing.results.filters;
+const threads = sourcing.threads;
 const spec = Object.freeze({
   filters: Object.freeze([
     {
@@ -46,15 +50,57 @@ function legacyReviewRoute(roleId: string, query: URLSearchParams): string {
   return `/roles/${roleId}/review` + `?${query.toString()}`;
 }
 
-function candidateRows(count: number): SourcingRunResultFixtureRow[] {
+/** Another `prefix` is another set of people: a person two chats both find
+ * would read as already decided in the later one. */
+function candidateRows(
+  count: number,
+  prefix = "pro-332",
+): SourcingRunResultFixtureRow[] {
   return Array.from({ length: count }, (_, index) => ({
     currentCompanyName: "Acme",
     currentTitle: "Engineer",
     fullName: `Candidate ${index + 1}`,
     headline: "Saved provider headline",
-    linkedinUrl: `https://www.linkedin.com/in/pro-332-${index + 1}`,
+    linkedinUrl: `https://www.linkedin.com/in/${prefix}-${index + 1}`,
     providerRank: index + 1,
   }));
+}
+
+function chatTab(page: Page, title: string) {
+  return page
+    .getByRole("navigation", { name: threads.navLabel })
+    .getByRole("link", { name: title, exact: true });
+}
+
+/** A chat of its own with an approved strategy and one completed run of
+ * `rowCount` people, none decided. */
+async function chatWithCompletedRun(
+  page: Page,
+  fixture: Readonly<{ memberId: string; roleId: string }>,
+  title: string,
+  rowCount: number,
+  prefix: string,
+) {
+  const thread = await createSourcingChatThread(fixture.roleId, title);
+  await seedSourcingStrategy(
+    fixture.roleId,
+    fixture.memberId,
+    spec,
+    "Engineer",
+    "No ranking criteria yet.",
+    thread.id,
+  );
+  await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${thread.id}`);
+  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await expect(
+    page.getByRole("button", { name: sourcing.approval.undo }),
+  ).toBeVisible();
+  await requestRun(page, sourcing.run.run);
+  const run = await settleQueuedSourcingRun(
+    fixture.roleId,
+    candidateRows(rowCount, prefix),
+  );
+  return { runId: run.runId, threadId: thread.id };
 }
 
 async function completedRun(page: Page, memberId: string, rowCount: number) {
@@ -83,63 +129,93 @@ async function completedRun(page: Page, memberId: string, rowCount: number) {
   };
 }
 
-test("lists an unfinished run as undecided and opens it on Decision = Undecided", async ({
+test("picks an unfinished run from the run picker and opens it on Review", async ({
   page,
   syntheticSession,
 }, testInfo) => {
-  test.setTimeout(120_000);
-  const { roleId, runId, strategyId } = await completedRun(
+  test.setTimeout(180_000);
+  const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+  const fintech = await chatWithCompletedRun(
     page,
-    syntheticSession.ids.memberId,
+    fixture,
+    "Fintech ICs",
     3,
+    "pro-365-a",
   );
-  await page.goto(`/roles/${roleId}/sourcing`);
-  const card = page
-    .locator('[data-slot="card"]')
-    .filter({ hasText: reviewRuns.title });
-  const reviewHref = `/roles/${roleId}/sourcing?thread=${strategyId}&run=${runId}&resultsReview=undecided`;
-  await expect(card.getByText("3 undecided")).toBeVisible();
-  await expect(
-    card.getByRole("link", { name: "Review undecided · 3" }),
-  ).toHaveAttribute("href", reviewHref);
-  await expect(
-    card.getByRole("link", { name: reviewRuns.results }),
-  ).toHaveAttribute(
-    "href",
-    `/roles/${roleId}/sourcing?thread=${strategyId}&run=${runId}`,
+  const sellers = await chatWithCompletedRun(
+    page,
+    fixture,
+    "NYC sellers",
+    2,
+    "pro-365-b",
   );
-  await expect(
-    page.getByRole("link", { name: /Resume review|Review skipped/u }),
-  ).toHaveCount(0);
+  const { roleId } = fixture;
+  const sendToOutreach = page.getByRole("link", {
+    name: /^Send \d+ to Outreach$/u,
+  });
 
-  await card.getByRole("link", { name: "Review undecided · 3" }).click();
-  await expect(page).toHaveURL(reviewHref);
-  await expect(page.locator("#sourcing-results-review")).toContainText(
-    filters.decisionUndecided,
+  // The newest chat's run has people to decide, so the tab opens on Review
+  // with the run picker above the candidates.
+  await page.goto(`/roles/${roleId}/sourcing?thread=${sellers.threadId}`);
+  await openReviewStep(page);
+  await expect(chatTab(page, "NYC sellers")).toHaveAttribute(
+    "aria-current",
+    "page",
   );
-  await expect(page.getByText(reviewCountsLine(3, 0, 0))).toBeVisible();
+  await expect(reviewRunPicker(page)).toHaveText(/^Run 2 · .+ · 2 undecided$/u);
+  await expect(sendToOutreach).toHaveCount(0);
+
+  // The run on screen comes first, then the Role's other unfinished runs,
+  // each named for its chat when it is another one.
+  await reviewRunPicker(page).click();
+  const items = page.getByRole("menuitem");
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toHaveText(/^Run 2 · .+ · 2 undecided$/u);
+  await expect(items.first()).toHaveAttribute("aria-current", "true");
+  const otherChatRun = items.nth(1);
+  await expect(otherChatRun).toHaveText(
+    /^Run 1 · .+ · 3 undecided · Chat: Fintech ICs$/u,
+  );
+  const fintechHref = `/roles/${roleId}/sourcing?step=review&thread=${fintech.threadId}&run=${fintech.runId}`;
+  await expect(otherChatRun).toHaveAttribute("href", fintechHref);
+
+  // Choosing it switches both the chat and the run.
+  await otherChatRun.click();
+  await expect(page).toHaveURL(fintechHref);
+  await expect(chatTab(page, "Fintech ICs")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(chatTab(page, "NYC sellers")).not.toHaveAttribute(
+    "aria-current",
+  );
+  await expect(reviewRunPicker(page)).toHaveText(/^Run 1 · .+ · 3 undecided$/u);
   await expect(
     page.getByRole("button", { name: decision.approve }),
   ).toHaveCount(3);
 
   await page.getByRole("button", { name: decision.approve }).first().click();
-  // The decided row leaves an Undecided page with its confirmation.
-  await expect(page.getByText(reviewCountsLine(2, 1, 0))).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: decision.approve }),
-  ).toHaveCount(2);
+  await expectReviewProgress(page, { undecided: 2, ready: 1 });
+  await expect(sendToOutreach).toHaveAttribute(
+    "href",
+    `/roles/${roleId}/outreach`,
+  );
 
-  // The list reads stored truth, not the page's own counts.
+  // The picker reads stored truth, not the page's own counts: the run on
+  // screen is listed once, and the other chat's run keeps its own count.
   await page.reload();
-  await expect(card.getByText("2 undecided")).toBeVisible();
-  await expect(
-    card.getByRole("link", { name: "Review undecided · 2" }),
-  ).toBeVisible();
+  await expectReviewProgress(page, { undecided: 2, ready: 1 });
+  await reviewRunPicker(page).click();
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toHaveText(/^Run 1 · .+ · 2 undecided$/u);
+  await expect(items.nth(1)).toHaveText(
+    /^Run 2 · .+ · 2 undecided · Chat: NYC sellers$/u,
+  );
+  await page.keyboard.press("Escape");
+  await expect(items).toHaveCount(0);
 
   await page.setViewportSize({ width: 320, height: 800 });
-  await expect(
-    card.getByRole("link", { name: "Review undecided · 2" }),
-  ).toBeVisible();
+  await expect(reviewRunPicker(page)).toBeVisible();
   await expectNoAccessibilityViolations({
     attachmentName: "sourcing-unfinished-reviews-mobile-axe-results",
     page,
@@ -170,7 +246,8 @@ test("redirects an old review bookmark onto the run's results", async ({
     ),
   );
   await expect(page).toHaveURL(`/roles/${roleId}/sourcing?run=${runId}`);
-  await expect(page.getByText(reviewCountsLine(1, 0, 0))).toBeVisible();
+  await openReviewStep(page);
+  await expectReviewProgress(page, { undecided: 1, ready: 0 });
 
   await page.goto(
     legacyReviewRoute(

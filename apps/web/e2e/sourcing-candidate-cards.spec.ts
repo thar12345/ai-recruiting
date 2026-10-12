@@ -10,7 +10,7 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
   openReviewStep,
-  reviewCountsLine as countsLine,
+  expectReviewProgress,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -407,7 +407,7 @@ test.describe("the Sourcing tab's card view", () => {
     ]);
     await page.goto(cardsUrl(fixture.roleId));
     await openReviewStep(page);
-    await expect(page.getByText(countsLine(3, 0, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 3, ready: 0 });
 
     const approvalBefore = await readCandidateApprovalFootprint(fixture.roleId);
     const sourcingUrl = page.url();
@@ -431,7 +431,7 @@ test.describe("the Sourcing tab's card view", () => {
       ready: approvalBefore.ready + 1,
       reviewActions: approvalBefore.reviewActions + 1,
     });
-    await expect(page.getByText(countsLine(2, 1, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 2, ready: 1 });
 
     const second = candidateCard(page, "Candidate 2");
     const rejectionBefore = await readCandidateRejectionFootprint(
@@ -477,7 +477,7 @@ test.describe("the Sourcing tab's card view", () => {
     await expect(
       third.getByText("Missing the required customer discovery experience"),
     ).toBeVisible();
-    await expect(page.getByText(countsLine(0, 1, 2))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 0, ready: 1 });
 
     await page.reload();
     await expect(
@@ -519,7 +519,7 @@ test.describe("the Sourcing tab's card view in dark mode at phone width", () => 
     await routeFixturePhotos(page);
     await page.goto(cardsUrl(fixture.roleId));
     await openReviewStep(page);
-    await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 2, ready: 0 });
 
     await candidateCard(page, "River Bista")
       .getByRole("button", { name: decision.approve })

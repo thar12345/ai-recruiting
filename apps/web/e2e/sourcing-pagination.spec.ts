@@ -5,7 +5,7 @@ import { test } from "./authenticated-test";
 import {
   openReviewStep,
   openSetupStep,
-  reviewCountsLine,
+  expectReviewProgress,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -159,7 +159,7 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   await expect(
     page.getByText("124 of 124 candidates fully scored"),
   ).toBeVisible();
-  await expect(page.getByText(reviewCountsLine(124, 0, 0))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 124, ready: 0 });
   await expect(
     page.getByRole("link", { name: sourcing.results.pagination.previous }),
   ).toHaveCount(0);
@@ -285,7 +285,7 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   await expect(
     page.getByText(sourcing.results.filters.noMatchesTitle),
   ).toBeVisible();
-  await expect(page.getByText(reviewCountsLine(124, 0, 0))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 124, ready: 0 });
   await expect(
     page.getByRole("button", { name: sourcing.results.filters.clear }),
   ).toBeVisible();
@@ -401,7 +401,7 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
     .click();
   // The confirmed save returns the refreshed page with it, so the decided row
   // is gone and the counts have moved by the time the Member sees either.
-  await expect(page.getByText(reviewCountsLine(123, 1, 0))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 123, ready: 1 });
   await expect(page.getByText(firstName)).toHaveCount(0);
   await expect(visible).toHaveCount(25);
 

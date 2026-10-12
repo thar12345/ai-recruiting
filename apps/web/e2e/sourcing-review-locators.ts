@@ -33,14 +33,30 @@ export function openSetupStep(page: Page): Promise<void> {
   return openStep(page, steps.setup, /[?&]step=setup/u);
 }
 
-/** The Sourcing tab's whole-run counts line once review lives on the results
- * table (PRO-329). */
-export function reviewCountsLine(
-  undecided: number,
-  approved: number,
-  rejected: number,
-): string {
-  return `${undecided} undecided · ${approved} approved · ${rejected} rejected`;
+/** The Review step's run picker (PRO-365). While a completed run is on screen
+ * its trigger names the run, the date and the undecided count. */
+export function reviewRunPicker(page: Page): Locator {
+  return page.getByRole("button", { name: /^Run \d+ · / });
+}
+
+/** The whole-run review state: the picker's undecided count and, when `ready`
+ * is given, the "Send N to Outreach" link, which is absent for none. The
+ * count is asserted first because it waits for the refreshed page, which
+ * carries the ready count with it. */
+export async function expectReviewProgress(
+  page: Page,
+  progress: Readonly<{ undecided: number; ready?: number }>,
+): Promise<void> {
+  await expect(reviewRunPicker(page)).toHaveText(
+    new RegExp(` · ${progress.undecided} undecided$`, "u"),
+  );
+  if (progress.ready === undefined) return;
+  const send = page.getByRole("link", { name: /^Send \d+ to Outreach$/u });
+  if (progress.ready === 0) {
+    await expect(send).toHaveCount(0);
+  } else {
+    await expect(send).toHaveText(`Send ${progress.ready} to Outreach`);
+  }
 }
 
 /** One candidate's row in the results table. At phone width the rows stack but

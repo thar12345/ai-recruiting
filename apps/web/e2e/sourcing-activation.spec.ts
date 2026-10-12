@@ -7,7 +7,7 @@ import {
   candidateRow,
   openReviewStep,
   openSetupStep,
-  reviewCountsLine,
+  expectReviewProgress,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -95,7 +95,7 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   await expect(
     page.getByRole("button", { name: decision.approve }),
   ).toHaveCount(0);
-  await expect(page.getByText(reviewCountsLine(3, 0, 0))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 3, ready: 0 });
   await openSetupStep(page);
   await expect(
     page.getByRole("button", { name: sourcing.run.runAgain }),
@@ -196,7 +196,7 @@ test("a historical completed Draft run becomes reviewable through explicit activ
     publicationOutbox: [],
   });
   await page.reload();
-  await expect(page.getByText(reviewCountsLine(1, 1, 1))).toBeVisible();
+  await expectReviewProgress(page, { undecided: 1 });
   expect(await readRoleActivationFootprint(fixture.roleId)).toEqual({
     status: "active",
     runCount: before.runCount,

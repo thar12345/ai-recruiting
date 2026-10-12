@@ -26,6 +26,8 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 
+import type { CandidateReviewRunSummary } from "@provena/application";
+import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import {
   sourcingResultsQuerySignature,
@@ -46,10 +48,42 @@ import {
   threadId,
 } from "./results-test-fixtures";
 
-function render(dataValue: SourcingResultsData, state = query) {
+const noOtherRuns: CandidateReviewRunsData = {
+  status: "ready",
+  result: { outcome: "loaded", runs: [], hasMore: false },
+};
+
+const otherChat = "88888888-8888-4888-8888-888888888888";
+const otherRun: CandidateReviewRunSummary = {
+  runId: "44444444-4444-4444-8444-444444444444",
+  runNumber: 1,
+  completedAt: new Date("2026-09-10T12:00:00Z"),
+  storedCount: 8,
+  pendingCount: 5,
+  skippedCount: 0,
+  approvedCount: 3,
+  rejectedCount: 0,
+  unavailableCount: 0,
+  entryPass: "pending",
+  entryResultId: "55555555-5555-4555-8555-555555555555",
+  strategyId: otherChat,
+  threadTitle: "Fintech ICs",
+  threadNumber: 2,
+};
+const otherRunsLoaded: CandidateReviewRunsData = {
+  status: "ready",
+  result: { outcome: "loaded", runs: [otherRun], hasMore: false },
+};
+
+function render(
+  dataValue: SourcingResultsData,
+  state = query,
+  reviewRuns: CandidateReviewRunsData = noOtherRuns,
+) {
   return renderWithIntl(
     <SourcingResults
       data={dataValue}
+      reviewRuns={reviewRuns}
       roleId={roleId}
       query={state}
       querySignature={sourcingResultsQuerySignature(
@@ -269,6 +303,7 @@ describe("SourcingResults", () => {
     rerender(
       <SourcingResults
         data={data()}
+        reviewRuns={noOtherRuns}
         roleId={roleId}
         query={{ ...query, company: "name:Unlisted" }}
         querySignature={sourcingResultsQuerySignature(
@@ -347,9 +382,9 @@ describe("SourcingResults", () => {
       screen.getByText("124 of 124 candidates fully scored"),
     ).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Score" })).toBeInTheDocument();
-    // The counts are whole-run values, whatever the visible page holds.
+    // The count is a whole-run value, whatever the visible page holds.
     expect(
-      screen.getByText("60 undecided · 0 approved · 0 rejected"),
+      screen.getByRole("button", { name: "Run 2 · Sep 18 · 60 undecided" }),
     ).toBeInTheDocument();
   });
 
@@ -386,6 +421,7 @@ describe("SourcingResults", () => {
       rerender(
         <SourcingResults
           data={data({ run: { ...run, status: "failed" } })}
+          reviewRuns={noOtherRuns}
           roleId={roleId}
           query={query}
           querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
@@ -422,6 +458,7 @@ describe("SourcingResults", () => {
     rerender(
       <SourcingResults
         data={data({ run: { ...failed, id: idsOtherRun } })}
+        reviewRuns={noOtherRuns}
         roleId={roleId}
         query={query}
         querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
@@ -455,6 +492,7 @@ describe("SourcingResults", () => {
     rerender(
       <SourcingResults
         data={data({ run: { ...failed, evaluationJobId: newJob } })}
+        reviewRuns={noOtherRuns}
         roleId={roleId}
         query={query}
         querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
@@ -497,6 +535,7 @@ describe("SourcingResults", () => {
     rerender(
       <SourcingResults
         data={data()}
+        reviewRuns={noOtherRuns}
         roleId={roleId}
         query={state}
         querySignature={sourcingResultsQuerySignature(
@@ -565,12 +604,18 @@ describe("SourcingResults", () => {
           threadId,
           asOfUtc: "2026-01-15",
         }}
+        reviewRuns={otherRunsLoaded}
         roleId={roleId}
         query={query}
         querySignature={sourcingResultsQuerySignature(new URLSearchParams())}
       />,
     );
     expect(screen.getByText("No candidates yet")).toBeInTheDocument();
+    // The Role's other unfinished runs stay reachable from a chat with no run.
+    expect(
+      screen.getByRole("button", { name: "Choose a run" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /to Outreach/u })).toBeNull();
   });
 });
 
@@ -593,17 +638,49 @@ describe("SourcingResults inline review (PRO-329)", () => {
     mocks.reject.mockReset();
   });
 
-  it("shows the whole-run counts and the Outreach link from the review facet", () => {
+  it("shows the run picker and Send to Outreach from the review facet", () => {
     render(data({ rows: [reviewableRow] }));
     expect(
-      screen.getByText("2 undecided · 1 approved · 1 rejected"),
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: /· 2 undecided$/u }),
+    ).toHaveTextContent("Run 2 · Sep 18 · 2 undecided");
     expect(
-      screen.getByRole("link", {
-        name: "Go to Outreach · 1 Ready from this run",
-      }),
+      screen.getByRole("link", { name: "Send 1 to Outreach" }),
     ).toHaveAttribute("href", `/roles/${roleId}/outreach`);
     expect(screen.queryByRole("link", { name: /Review/u })).toBeNull();
+    expect(screen.queryByText(/approved/u)).toBeNull();
+  });
+
+  it("offers no Outreach link when no candidate of the run is ready", () => {
+    render(data({ rows: [reviewableRow] }, {}, reviewReady({ readyCount: 0 })));
+    expect(
+      screen.getByRole("button", { name: /· 2 undecided$/u }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /to Outreach/u })).toBeNull();
+  });
+
+  it("lists the other unfinished runs under the picker, each opening on Review in its chat", async () => {
+    render(data({ rows: [reviewableRow] }), query, otherRunsLoaded);
+    fireEvent.click(screen.getByRole("button", { name: /^Run 2 · / }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Run 2 · Sep 18 · 2 undecided",
+      "Run 1 · Sep 10 · 5 undecided · Chat: Fintech ICs",
+    ]);
+    expect(items[1]).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?step=review&thread=${otherChat}&run=${otherRun.runId}`,
+    );
+  });
+
+  it("reports unavailable saved runs without hiding the candidates", () => {
+    render(data({ rows: [reviewableRow] }), query, { status: "unavailable" });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Saved review runs aren't available right now",
+    );
+    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Run 2 · / }),
+    ).toBeInTheDocument();
   });
 
   it("adds a Decision column and offers Approve and Reject on a reviewable row only", () => {
@@ -758,7 +835,9 @@ describe("SourcingResults inline review (PRO-329)", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Jane Doe")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
-    expect(screen.queryByText(/undecided/u)).toBeNull();
+    // With no count to show, the picker names the run alone.
+    expect(screen.getByRole("button", { name: "Run 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /to Outreach/u })).toBeNull();
   });
 
   it("shows neither the counts nor the alert while a run is still evaluating", () => {
@@ -775,7 +854,8 @@ describe("SourcingResults inline review (PRO-329)", () => {
     expect(
       screen.queryByText("Review controls aren't available right now"),
     ).toBeNull();
-    expect(screen.queryByText(/undecided/u)).toBeNull();
+    expect(screen.getByRole("button", { name: "Run 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /to Outreach/u })).toBeNull();
   });
 });
 
@@ -903,7 +983,7 @@ describe("SourcingResults card view (PRO-331)", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("1–1 of 1 candidates")).toBeInTheDocument();
     expect(
-      screen.getByText("2 undecided · 1 approved · 1 rejected"),
+      screen.getByRole("button", { name: "Run 2 · Sep 18 · 2 undecided" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Recent experience" }),

@@ -85,7 +85,6 @@ function renderScreen(
       data={data}
       pinStep={false}
       reviewCount={2}
-      reviewRuns={<p>review runs</p>}
       resultsSection={step === "review" ? <p>results</p> : null}
       step={step}
     />,
@@ -100,7 +99,6 @@ describe("SourcingScreen", () => {
     for (const name of ["threads", "chat", "checklist", "controls"]) {
       expect(screen.getByText(name)).toBeVisible();
     }
-    expect(screen.queryByText("review runs")).toBeNull();
     expect(screen.queryByText("results")).toBeNull();
   });
 
@@ -111,12 +109,11 @@ describe("SourcingScreen", () => {
     expect(screen.queryByText("checklist")).toBeNull();
   });
 
-  it("shows the chat strip, the unfinished reviews and the results, and no setup cards, on Review", () => {
+  it("shows the chat strip and the results, and no setup cards, on Review", () => {
     renderScreen("review");
 
     expect(screen.getByText("shell:review")).toBeVisible();
     expect(screen.getByText("threads")).toBeVisible();
-    expect(screen.getByText("review runs")).toBeVisible();
     expect(screen.getByText("results")).toBeVisible();
     for (const name of ["chat", "checklist", "strategy", "controls"]) {
       expect(screen.queryByText(name)).toBeNull();

@@ -1298,10 +1298,6 @@
             "previous": "Previous",
             "next": "Next"
           },
-          "review": {
-            "counts": "{undecided, number} undecided · {approved, number} approved · {rejected, number} rejected",
-            "outreach": "Go to Outreach · {count, number} Ready from this run"
-          },
           "view": {
             "label": "View",
             "table": "Table",
@@ -1379,15 +1375,14 @@
           "profileUnavailable": "Profile details aren't available right now"
         },
         "reviewRuns": {
-          "title": "Unfinished candidate reviews",
+          "pickerLabel": "Choose a run",
           "run": "Run {run, number}",
-          "counts": "{count, number} undecided",
-          "review": "Review undecided · {count, number}",
-          "results": "View results",
+          "item": "Run {run, number} · {date} · {count, number} undecided",
+          "itemOtherChat": "Run {run, number} · {date} · {count, number} undecided · Chat: {title}",
+          "sendToOutreach": "Send {count, number} to Outreach",
           "more": "Show older runs",
           "unavailableTitle": "Saved review runs aren't available right now",
-          "unavailableDescription": "Results above remain available. Reload to try this review history again.",
-          "thread": "Chat: {title}"
+          "unavailableDescription": "The candidates below are still available. Reload to try loading other runs again."
         },
         "steps": {
           "navLabel": "Sourcing steps",

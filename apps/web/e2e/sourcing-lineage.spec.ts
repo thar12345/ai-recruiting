@@ -7,7 +7,7 @@ import {
   candidateRow,
   openReviewStep,
   openSetupStep,
-  reviewCountsLine,
+  expectReviewProgress,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -179,7 +179,7 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
     await page.reload();
     await openReviewStep(page);
 
-    await expect(page.getByText(reviewCountsLine(100, 0, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 100, ready: 0 });
 
     // Approve the very first candidate before continuing the search --
     // owner decision 1 (carry forward) means this decision must survive
@@ -241,7 +241,7 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
     // The lineage tip counts the person already decided on the parent as
     // approved, not undecided -- 159 undecided, not 160 -- and its row reads
     // the carried decision with no control to decide it twice.
-    await expect(page.getByText(reviewCountsLine(159, 1, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 159 });
     // Match Person 1 is not on the first page of 160 equal scores; the
     // Decision filter brings the carried decision to it.
     await page

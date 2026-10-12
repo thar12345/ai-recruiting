@@ -13,6 +13,8 @@ import {
 import {
   defaultSourcingStep,
   parseSourcingStep,
+  reviewRunHref,
+  reviewRunsOlderHref,
   reviewSummaryForThread,
   sourcingStepHref,
   toReviewRunPickerView,
@@ -265,6 +267,60 @@ describe("sourcingStepHref", () => {
           }),
         ).toBe(href);
       }
+    }
+  });
+});
+
+describe("reviewRunHref", () => {
+  it("opens the run on Review in the chat that ran it, step first", () => {
+    expect(reviewRunHref(roleId, chatB, runB1)).toBe(
+      `/roles/${roleId}/sourcing?step=review&thread=${chatB}&run=${runB1}`,
+    );
+  });
+});
+
+describe("reviewRunsOlderHref", () => {
+  it("writes only the step and the cursor on an empty search", () => {
+    expect(reviewRunsOlderHref(roleId, "", 3)).toBe(
+      `/roles/${roleId}/sourcing?step=review&reviewRunsBefore=3`,
+    );
+  });
+
+  it("keeps the chat, the pinned run and the results state, and drops the open candidate", () => {
+    expect(
+      reviewRunsOlderHref(
+        roleId,
+        `thread=${chatA}&run=${runA1}&resultsPage=2&candidate=${runB1}&reviewRunsBefore=9&step=setup`,
+        3,
+      ),
+    ).toBe(
+      `/roles/${roleId}/sourcing?step=review&thread=${chatA}&run=${runA1}&reviewRunsBefore=3&resultsPage=2`,
+    );
+  });
+
+  it("replaces an earlier cursor instead of repeating it", () => {
+    expect(
+      reviewRunsOlderHref(roleId, "reviewRunsBefore=9&reviewRunsBefore=8", 3),
+    ).toBe(`/roles/${roleId}/sourcing?step=review&reviewRunsBefore=3`);
+  });
+
+  it("is already canonical for the results URL builder, so no replace follows", () => {
+    const searches = [
+      `thread=${chatA}`,
+      `thread=${chatA}&run=${runA1}&resultsPage=2&resultsBand=near_miss&resultsReview=undecided&resultsView=cards`,
+      `thread=${chatA}&reviewRunsBefore=9&run=${runA1}&resultsBand=match&candidate=${runB1}`,
+    ];
+    for (const search of searches) {
+      const href = reviewRunsOlderHref(roleId, search, 3);
+      const query = href.slice(href.indexOf("?") + 1);
+      const state = parseSourcingResultsPage(
+        Object.fromEntries(new URLSearchParams(query)),
+      );
+      expect(
+        sourcingResultsHref(roleId, query, state, undefined, undefined, {
+          keepCandidate: true,
+        }),
+      ).toBe(href);
     }
   });
 });

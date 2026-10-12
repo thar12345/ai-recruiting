@@ -134,9 +134,6 @@ vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
   SourcingResultsSkeleton: () => null,
   SourcingSkeleton: () => null,
 }));
-vi.mock("@/features/roles/components/sourcing/unfinished-review-runs", () => ({
-  UnfinishedReviewRuns: () => null,
-}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireMember: mocks.requireMember,
 }));
@@ -396,12 +393,7 @@ describe("Role Sourcing route", () => {
       step: string;
       reviewCount: number;
       pinStep: boolean;
-      resultsSection: ReactElement | null;
-      reviewRuns: ReactElement<{
-        data: CandidateReviewRunsData;
-        roleId: string;
-        threadParam: string | null;
-      }>;
+      resultsSection: ReactElement<{ children: ReactElement }> | null;
     };
 
     async function screenFor(
@@ -542,13 +534,24 @@ describe("Role Sourcing route", () => {
       },
     );
 
-    it("hands the Review step the same read the default came from", async () => {
+    it("hands the results, and so the run picker, the same read the default came from", async () => {
       const runs = reviewRuns(summary({}));
       const screen = await screenFor({ thread: chatA }, { runs });
-      expect(screen.props.reviewRuns.props).toMatchObject({
-        data: runs,
+      expect(screen.props.step).toBe("review");
+      expect(screen.props).not.toHaveProperty("reviewRuns");
+      expect(screen.props.resultsSection?.props.children.props).toMatchObject({
+        reviewRuns: runs,
         roleId,
-        threadParam: chatA,
+      });
+    });
+
+    it("hands the results a failed read as it came, so the picker can say so", async () => {
+      const screen = await screenFor(
+        { step: "review" },
+        { runs: { status: "unavailable" } },
+      );
+      expect(screen.props.resultsSection?.props.children.props).toMatchObject({
+        reviewRuns: { status: "unavailable" },
       });
     });
 
@@ -574,7 +577,6 @@ describe("Role Sourcing route", () => {
         ...searchParams,
       })) as ReactElement<{
         resultsSection: ReactElement<{ children: ReactElement }>;
-        reviewRuns: ReactElement<{ threadParam: string | null }>;
       }>;
     }
 
@@ -622,13 +624,6 @@ describe("Role Sourcing route", () => {
       expect(screen.props.resultsSection.props.children.props).toMatchObject({
         threadId: unknownThreadId,
       });
-    });
-
-    it("keeps the chat on the Role-wide unfinished-reviews list", async () => {
-      const named = await sectionFor({ thread: chatId });
-      expect(named.props.reviewRuns.props.threadParam).toBe(chatId);
-      const bare = await sectionFor({ thread: "nope" });
-      expect(bare.props.reviewRuns.props.threadParam).toBeNull();
     });
   });
 });

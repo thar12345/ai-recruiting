@@ -86,9 +86,9 @@ Open `adding-a-web-action-or-page` and `writing-ui-copy-and-tokens` for these fi
 ## 8. Browser tests
 
 - `apps/web/e2e/sourcing-candidate-cards.spec.ts`: the test "approves and rejects from a card with the row's footprints and keeps focus in the card" checks stored rows and focus.
-- `apps/web/e2e/sourcing-unfinished-reviews.spec.ts`: the unfinished-run listing and the old-bookmark redirect.
+- `apps/web/e2e/sourcing-unfinished-reviews.spec.ts`: the run picker and the old-bookmark redirect.
 - `apps/web/e2e/sourcing-fixture.ts` and `apps/web/e2e/sourcing-review-locators.ts`: shared fixture and locators.
-- `scripts/ci-browser-smoke.sh`: the blocking `production` case runs only "lists an unfinished run as undecided and opens it on Decision = Undecided" under the label "Candidate review". The approve and reject test runs in the full matrix.
+- `scripts/ci-browser-smoke.sh`: the blocking `production` case runs only "picks an unfinished run from the run picker and opens it on Review" under the label "Candidate review". The approve and reject test runs in the full matrix.
 
 Open `writing-browser-tests` before adding or choosing a smoke title.
 

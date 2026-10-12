@@ -15,7 +15,7 @@ import {
   candidateRow,
   openReviewStep,
   openSetupStep,
-  reviewCountsLine as countsLine,
+  expectReviewProgress,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -469,7 +469,7 @@ test.describe("the Sourcing tab's Run", () => {
     await openReviewStep(page);
     await expect(page.getByText("Not fully scored")).toHaveCount(0);
 
-    await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 2, ready: 0 });
     await expect(
       page.getByRole("button", { name: decision.approve }).first(),
     ).toBeEnabled();
@@ -766,7 +766,7 @@ test.describe("the Sourcing tab's Run", () => {
     const footprintBefore = await readCandidateApprovalFootprint(
       fixture.roleId,
     );
-    await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 2, ready: 0 });
     const before = testInfo.outputPath("candidate-review-before.png");
     const sourcingUrl = page.url();
     await page.screenshot({ path: before, fullPage: true });
@@ -797,14 +797,14 @@ test.describe("the Sourcing tab's Run", () => {
     });
     // The page refreshes after the confirmed save, and a reload reads the same
     // stored decision from the database.
-    await expect(page.getByText(countsLine(1, 1, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 1, ready: 1 });
     await page.reload();
     await expect(
       candidateRow(page, "Candidate 1").getByText(decision.approved, {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.getByText(countsLine(1, 1, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 1, ready: 1 });
 
     // Confirm the same persisted candidate reaches the real protected Ready
     // selector. Sequence setup opens its existing gate; no Publish is clicked.
@@ -842,7 +842,7 @@ test.describe("the Sourcing tab's Run", () => {
     await candidateRow(page, "Candidate 2")
       .getByRole("button", { name: decision.approve })
       .click();
-    await expect(page.getByText(countsLine(0, 2, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 0, ready: 2 });
     await expect(
       page.getByRole("button", { name: decision.approve }),
     ).toHaveCount(0);
@@ -852,7 +852,7 @@ test.describe("the Sourcing tab's Run", () => {
       reviewActions: footprintAfter.reviewActions + 1,
     });
     await page.reload();
-    await expect(page.getByText(countsLine(0, 2, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 0, ready: 2 });
     const after = testInfo.outputPath("candidate-review-after.png");
     await page.screenshot({ path: after, fullPage: true });
     await testInfo.attach("candidate-review-after-desktop", {
@@ -930,7 +930,7 @@ test.describe("the Sourcing tab's Run", () => {
     ).toHaveAttribute("aria-disabled", "true");
     await page.getByRole("link", { name: "Sourcing", exact: true }).click();
     await openReviewStep(page);
-    await expect(page.getByText(countsLine(55, 0, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 55, ready: 0 });
     const sourcingUrl = page.url();
 
     // A response lost after the command committed leaves the row asking for the
@@ -952,7 +952,7 @@ test.describe("the Sourcing tab's Run", () => {
       firstWorker.getByText(decision.approved, { exact: true }),
     ).toBeVisible();
     // The action's own revalidation refreshes the counts.
-    await expect(page.getByText(countsLine(54, 1, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 54, ready: 1 });
     await page.unroute("**/roles/**/sourcing**", approvalDrop.handler);
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
       ready: 1,
@@ -966,7 +966,7 @@ test.describe("the Sourcing tab's Run", () => {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.getByText(countsLine(53, 2, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 53, ready: 2 });
 
     // Approval alone only creates Ready candidates; it does not publish,
     // enrich, launch, release, or contact a provider.
@@ -1015,10 +1015,10 @@ test.describe("the Sourcing tab's Run", () => {
     await page.unroute("**/roles/**/sourcing**", rejectionDrop.handler);
 
     // Nothing else was decided: the other fifty-two stay undecided, and the
-    // counts line and the Outreach hand-off say so.
-    await expect(page.getByText(countsLine(52, 2, 1))).toBeVisible();
+    // run picker and the Outreach hand-off say so.
+    await expectReviewProgress(page, { undecided: 52, ready: 2 });
     const handoff = page.getByRole("link", {
-      name: "Go to Outreach · 2 Ready from this run",
+      name: "Send 2 to Outreach",
     });
     await expect(handoff).toHaveAttribute(
       "href",
@@ -1223,10 +1223,10 @@ test.describe("the Sourcing tab's Run", () => {
     await page.reload();
     await expect(
       page.getByRole("link", {
-        name: "Go to Outreach · 1 Ready from this run",
+        name: "Send 1 to Outreach",
       }),
     ).toBeVisible();
-    await expect(page.getByText(countsLine(52, 2, 1))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 52, ready: 1 });
   });
 
   test("rejects persisted results with quick-pick and custom reasons without side effects", async ({
@@ -1318,7 +1318,7 @@ test.describe("the Sourcing tab's Run", () => {
     });
 
     await page.reload();
-    await expect(page.getByText(countsLine(0, 0, 2))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 0, ready: 0 });
     await expect(
       candidateRow(page, "Candidate 1").getByText(
         rejection.standards.too_senior,
@@ -1393,7 +1393,7 @@ test.describe("the Sourcing tab's inline review across Members", () => {
     await expect(
       candidateRow(page, "Candidate 1").getByText(/^by Second Reviewer ·/u),
     ).toBeVisible();
-    await expect(page.getByText(countsLine(1, 1, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 1 });
   });
 });
 
@@ -1542,7 +1542,7 @@ test.describe("the Sourcing tab's inline review in dark mode at phone width", ()
     ]);
     await page.reload();
     await openReviewStep(page);
-    await expect(page.getByText(countsLine(3, 0, 0))).toBeVisible();
+    await expectReviewProgress(page, { undecided: 3, ready: 0 });
 
     await candidateRow(page, "Candidate 1")
       .getByRole("button", { name: decision.approve })

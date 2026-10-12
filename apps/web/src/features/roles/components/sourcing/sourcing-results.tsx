@@ -13,6 +13,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
+import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type {
   SourcingResultsPageQuery,
@@ -32,6 +33,10 @@ import type { Translate } from "./results-evidence";
 import { ResultsFilters } from "./results-filters";
 import { ResultsPagination } from "./results-pagination";
 import { ResultsEmptyCard, ResultsTable } from "./results-table";
+import {
+  ReviewRunPicker,
+  ReviewRunsUnavailableAlert,
+} from "./review-run-picker";
 import { useSourcingRoutePoller } from "./sourcing-route-poller";
 
 /**
@@ -148,14 +153,21 @@ function ResultsViewToggle({
  * The selected run's summary and one stable, server-filtered result page,
  * independently of the strategy and Run controls above it. A failed read
  * shows its own unavailable state.
+ *
+ * PRO-365: the header row holds the run picker and, once a completed run has
+ * candidates ready for Outreach, a link there. It renders above every state
+ * below, so a Role with other unfinished runs can reach them even when this
+ * one has no results.
  */
 export function SourcingResults({
   data,
+  reviewRuns,
   roleId,
   query,
   querySignature,
 }: Readonly<{
   data: SourcingResultsData;
+  reviewRuns: CandidateReviewRunsData;
   roleId: string;
   query: SourcingResultsPageQuery;
   querySignature: string;
@@ -208,6 +220,22 @@ export function SourcingResults({
     data.status === "ready" && data.review.status === "ready"
       ? data.review.run
       : null;
+  const currentRun =
+    loadedView === null
+      ? null
+      : {
+          runId: loadedView.run.id,
+          runNumber: loadedView.run.runNumber,
+          completedAt: loadedView.run.completedAt,
+          undecidedCount:
+            loadedView.run.status === "completed" && reviewRun !== null
+              ? reviewRun.undecidedCount
+              : null,
+        };
+  const readyCount =
+    loadedView?.run.status === "completed" && reviewRun !== null
+      ? reviewRun.readyCount
+      : 0;
   const band: "match" | "near_miss" =
     effectiveQuery.band === "near_miss" ? "near_miss" : "match";
   const navigate = (next: SourcingResultsPageQuery) => {
@@ -272,6 +300,26 @@ export function SourcingResults({
           <h2>{t("results.title")}</h2>
         </CardTitle>
       </CardHeader>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 empty:hidden">
+        <ReviewRunPicker
+          currentRun={currentRun}
+          currentSearch={currentSearch}
+          currentThreadId={data.status === "ready" ? data.threadId : null}
+          reviewRuns={reviewRuns}
+          roleId={roleId}
+        />
+        {readyCount > 0 ? (
+          <Link
+            className={buttonVariants({ size: "sm", variant: "outline" })}
+            href={`/roles/${roleId}/outreach` as Route}
+          >
+            {t("reviewRuns.sendToOutreach", { count: readyCount })}
+          </Link>
+        ) : null}
+      </div>
+      {reviewRuns.status === "unavailable" ? (
+        <ReviewRunsUnavailableAlert />
+      ) : null}
       {data.status === "unavailable" ? (
         <Alert variant="destructive">
           <CircleAlertIcon aria-hidden="true" />
@@ -440,23 +488,6 @@ export function SourcingResults({
                   {t(`results.incomplete.errors.${rescoreState.code}`)}
                 </p>
               ) : null}
-            </div>
-          ) : null}
-          {reviewRun !== null && data.view.run.status === "completed" ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <p className="text-sm text-muted-foreground" role="status">
-                {t("results.review.counts", {
-                  undecided: reviewRun.undecidedCount,
-                  approved: reviewRun.approvedCount,
-                  rejected: reviewRun.rejectedCount,
-                })}
-              </p>
-              <Link
-                className={buttonVariants({ variant: "outline" })}
-                href={`/roles/${roleId}/outreach` as Route}
-              >
-                {t("results.review.outreach", { count: reviewRun.readyCount })}
-              </Link>
             </div>
           ) : null}
         </div>

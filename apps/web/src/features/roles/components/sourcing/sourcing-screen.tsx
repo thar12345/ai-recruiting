@@ -18,8 +18,8 @@ import type { SourcingStep } from "@/features/roles/sourcing-step-view-model";
  * PRO-327: a strip of the Role's chats sits above everything else and scopes
  * the chat, the strategy card, Run and the results beneath it to one chat.
  * PRO-358: beneath the strip, a step switch shows either Set up (chat,
- * strategy or checklist, and Run) or Review (the unfinished reviews and the
- * results), so the results are not on screen while a search is being set up.
+ * strategy or checklist, and Run) or Review (the results, headed by the run
+ * picker), so the results are not on screen while a search is being set up.
  *
  * This is server composition: the field catalog, the compiler and every
  * chip's data crossed the server/client boundary already in
@@ -36,7 +36,6 @@ export function SourcingScreen({
   data,
   pinStep,
   reviewCount,
-  reviewRuns,
   resultsSection,
   step,
 }: {
@@ -45,7 +44,6 @@ export function SourcingScreen({
   data: SourcingWorkspaceData;
   pinStep: boolean;
   reviewCount: number;
-  reviewRuns: ReactNode;
   resultsSection: ReactNode;
   step: SourcingStep;
 }) {
@@ -94,14 +92,7 @@ export function SourcingScreen({
         runActive={data.view.runActive}
         step={step}
       >
-        {step === "setup" ? (
-          setupPanel
-        ) : (
-          <div className="flex min-w-0 flex-col gap-4">
-            {reviewRuns}
-            {resultsSection}
-          </div>
-        )}
+        {step === "setup" ? setupPanel : resultsSection}
       </SourcingWorkspaceShell>
     </section>
   );

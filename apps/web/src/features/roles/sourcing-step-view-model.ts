@@ -69,6 +69,50 @@ export function sourcingStepHref(
   return `/roles/${roleId}/sourcing?${params.toString()}`;
 }
 
+/** A run opened on Review, in the chat that ran it. `step` leads, as in
+ * `sourcingStepHref`, and no results filter, page or open candidate carries
+ * over: they belong to the run being left. */
+export function reviewRunHref(
+  roleId: string,
+  strategyId: string,
+  runId: string,
+): string {
+  const params = new URLSearchParams({
+    step: "review",
+    thread: strategyId,
+    run: runId,
+  });
+  return `/roles/${roleId}/sourcing?${params.toString()}`;
+}
+
+/** The run picker's "Show older runs" link. It only moves the picker's own
+ * cursor, so the chat, the pinned run and the results state stay as they are
+ * and the page under the menu does not change; the open candidate is dropped
+ * with the step, which is rewritten to Review. `results*` keys are written
+ * last, the order `sourcingResultsHref` canonicalizes to, so the link costs no
+ * extra navigation. */
+export function reviewRunsOlderHref(
+  roleId: string,
+  currentSearch: string,
+  beforeRunNumber: number,
+): string {
+  const params = new URLSearchParams({ step: "review" });
+  const resultsParams: [string, string][] = [];
+  for (const [key, value] of new URLSearchParams(currentSearch)) {
+    if (key === "step" || key === "candidate" || key === "reviewRunsBefore") {
+      continue;
+    }
+    if (key !== "run" && key.startsWith("results")) {
+      resultsParams.push([key, value]);
+    } else {
+      params.append(key, value);
+    }
+  }
+  params.append("reviewRunsBefore", String(beforeRunNumber));
+  for (const [key, value] of resultsParams) params.append(key, value);
+  return `/roles/${roleId}/sourcing?${params.toString()}`;
+}
+
 /** The run the Review step opens on for a chat. A pinned run is never swapped
  * for another: when it is not among the listed unfinished runs, it has
  * nothing to decide. */
