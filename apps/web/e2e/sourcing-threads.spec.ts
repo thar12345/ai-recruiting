@@ -3,6 +3,16 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import {
+  chatMenuItem,
+  chatMenuTrigger,
+  chatSelector,
+  closeChatMenu,
+  expectMenuMarksViewed,
+  expectViewedChat,
+  openChat,
+  openChatMenu,
+} from "./sourcing-chat-locators";
 import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
 import {
   bumpSourcingThreadLock,
@@ -69,14 +79,6 @@ const noraNewcomer: SourcingRunResultFixtureRow = Object.freeze({
   providerRank: 2,
 });
 
-function strip(page: Page): Locator {
-  return page.getByRole("navigation", { name: threads.navLabel });
-}
-
-function tab(page: Page, title: string): Locator {
-  return strip(page).getByRole("link", { name: title, exact: true });
-}
-
 function threadParam(page: Page): string | null {
   return new URL(page.url()).searchParams.get("thread");
 }
@@ -116,19 +118,21 @@ async function sendMessage(page: Page, message: string): Promise<void> {
   ).toContainText(message);
 }
 
-async function openTabMenu(page: Page, title: string): Promise<void> {
-  await page
-    .getByRole("button", {
-      name: threads.menuLabel.replace("{title}", title),
-    })
-    .click();
+function optionsButton(page: Page, title: string): Locator {
+  return page.getByRole("button", {
+    name: threads.menuLabel.replace("{title}", title),
+  });
+}
+
+async function openOptionsMenu(page: Page, title: string): Promise<void> {
+  await optionsButton(page, title).click();
 }
 
 /**
- * PRO-327. A Role's chats as browser-like tabs on the Sourcing tab: New chat,
- * switching, rename, close-as-archive with restore, `?thread=` as the URL's
- * own state, one active search per Role, and the overlap badge on a person
- * another chat already found. Runs against the production lane, where no
+ * PRO-327. A Role's chats on the Sourcing tab, chosen from the chat selector
+ * (PRO-366): New chat, switching, rename, close-as-archive with restore,
+ * `?thread=` as the URL's own state, one active search per Role, and the
+ * overlap badge on a person another chat already found. Runs against the production lane, where no
  * worker is running: a queued run or turn is settled through the same
  * worker-only doors the real workers call.
  */
@@ -152,10 +156,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     );
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await expect(tab(page, "Fintech SDRs")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expectViewedChat(page, "Fintech SDRs");
     await expect(
       page.getByText("Founding Account Executive").first(),
     ).toBeVisible();
@@ -168,11 +169,8 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     const second = all[1]!;
     expect(second.title).toBeNull();
     expect(threadParam(page)).toBe(second.id);
-    await expect(tab(page, threads.untitled)).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await expect(tab(page, "Fintech SDRs")).not.toHaveAttribute("aria-current");
+    await expectViewedChat(page, threads.untitled);
+    await expectMenuMarksViewed(page, threads.untitled);
 
     // The blank chat has no strategy, no results and a Run that waits for an
     // approved strategy; the first chat's work is not shown in it.
@@ -199,45 +197,40 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await openSetupStep(page);
 
     // One click back to the first chat, with its strategy untouched.
-    await tab(page, "Fintech SDRs").click();
+    await openChat(page, "Fintech SDRs");
     await expect(page).toHaveURL(new RegExp(`thread=${first.id}`, "u"));
     await expect(
       page.getByText("Founding Account Executive").first(),
     ).toBeVisible();
-    await expect(tab(page, "Fintech SDRs")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expectViewedChat(page, "Fintech SDRs");
 
     // Back and Forward restore the chats the Member moved between.
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`thread=${second.id}`, "u"));
-    await expect(tab(page, threads.untitled)).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expectViewedChat(page, threads.untitled);
     await page.goForward();
     await expect(page).toHaveURL(new RegExp(`thread=${first.id}`, "u"));
 
     // Rename in place, and it survives a reload.
-    await openTabMenu(page, "Fintech SDRs");
+    await openOptionsMenu(page, "Fintech SDRs");
     await page.getByRole("menuitem", { name: threads.rename }).click();
     const field = page.getByRole("textbox", { name: threads.renameField });
     await expect(field).toBeFocused();
     await field.fill("Enterprise AEs");
     await field.press("Enter");
-    await expect(tab(page, "Enterprise AEs")).toBeVisible();
+    await expectViewedChat(page, "Enterprise AEs");
+    await expect(optionsButton(page, "Enterprise AEs")).toBeFocused();
     await page.reload();
-    await expect(tab(page, "Enterprise AEs")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expectViewedChat(page, "Enterprise AEs");
     expect((await readSourcingThreads(fixture.roleId))[0]?.title).toBe(
       "Enterprise AEs",
     );
 
-    // Closing the blank chat archives it and lands on the neighbour.
-    await openTabMenu(page, threads.untitled);
+    // Closing the blank chat archives it and lands on the neighbour. Only the
+    // viewed chat has an options menu, so the blank chat is opened first.
+    await openChat(page, threads.untitled);
+    await expectViewedChat(page, threads.untitled);
+    await openOptionsMenu(page, threads.untitled);
     await page.getByRole("menuitem", { name: threads.close }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText(threads.archiveDialog.description);
@@ -245,22 +238,24 @@ test.describe("a Role's chats on the Sourcing tab", () => {
       .getByRole("button", { name: threads.archiveDialog.confirm })
       .click();
     await expect(dialog).toHaveCount(0);
-    await expect(tab(page, threads.untitled)).toHaveCount(0);
-    await expect(tab(page, "Enterprise AEs")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expectViewedChat(page, "Enterprise AEs");
+    await openChatMenu(page);
+    await expect(chatMenuItem(page, threads.untitled)).toHaveCount(0);
+    await closeChatMenu(page);
     expect(
       (await readSourcingThreads(fixture.roleId))[1]?.archivedAt,
     ).not.toBeNull();
 
-    // The archived chat opens read-only from the Archived chats menu, with
-    // Restore; restoring returns it to the strip.
-    await page.getByRole("button", { name: "Archived chats (1)" }).click();
+    // The archived chat opens read-only from the Archived chats group of the
+    // chat menu, with Restore; restoring returns it to the open chats.
+    await openChatMenu(page);
     await page
+      .getByRole("group", { name: threads.archivedMenuHeading })
       .getByRole("menuitem", { name: new RegExp(threads.untitled, "u") })
       .click();
     await expect(page).toHaveURL(new RegExp(`thread=${second.id}`, "u"));
+    await expectViewedChat(page, threads.untitled);
+    await expect(chatMenuTrigger(page)).toContainText(threads.archivedBadge);
     await expect(
       page.getByText(
         threads.archivedBanner.replace("{title}", threads.untitled),
@@ -272,10 +267,10 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: threads.restore }).click();
     await expect(page).toHaveURL(new RegExp(`thread=${second.id}`, "u"));
-    await expect(tab(page, threads.untitled)).toHaveAttribute(
-      "aria-current",
-      "page",
+    await expect(chatMenuTrigger(page)).not.toContainText(
+      threads.archivedBadge,
     );
+    await expectMenuMarksViewed(page, threads.untitled);
     await expect(page.getByLabel(sourcing.chat.inputLabel)).toBeEnabled();
     expect(
       (await readSourcingThreads(fixture.roleId))[1]?.archivedAt,
@@ -291,21 +286,25 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     const blank = await createSourcingChatThread(fixture.roleId);
 
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${blank.id}`);
-    await expect(tab(page, threads.untitled)).toBeVisible();
+    await expectViewedChat(page, threads.untitled);
 
     const message = "Find founding AEs who worked at Ramp and sell to finance";
     await sendMessage(page, message);
     await page.reload();
-    // Work in flight is part of the tab's name, beside its full title.
-    const answering = strip(page).getByRole("link", {
-      name: threads.tabWorking.replace("{title}", message),
-      exact: true,
-    });
-    await expect(answering).toHaveAttribute("aria-current", "page");
+    // Work in flight is part of the chat's name, beside its full title, on
+    // the trigger and on its item in the menu.
+    const answering = threads.tabWorking.replace("{title}", message);
+    await expectViewedChat(page, answering);
+    await openChatMenu(page);
+    await expect(chatMenuItem(page, answering)).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await closeChatMenu(page);
     expect((await readSourcingThreads(fixture.roleId))[1]?.title).toBe(message);
 
     // The agent has not answered: closing is refused, and nothing is cancelled.
-    await openTabMenu(page, message);
+    await openOptionsMenu(page, message);
     await page.getByRole("menuitem", { name: threads.close }).click();
     const dialog = page.getByRole("dialog");
     await dialog
@@ -331,7 +330,10 @@ test.describe("a Role's chats on the Sourcing tab", () => {
       .getByRole("button", { name: threads.archiveDialog.confirm })
       .click();
     await expect(dialog).toHaveCount(0);
-    await expect(tab(page, message)).toHaveCount(0);
+    await expectViewedChat(page, "Fintech SDRs");
+    await openChatMenu(page);
+    await expect(chatMenuItem(page, message)).toHaveCount(0);
+    await closeChatMenu(page);
     expect(
       (await readSourcingThreads(fixture.roleId))[1]?.archivedAt,
     ).not.toBeNull();
@@ -358,7 +360,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
       page.getByText(sourcing.run.queued, { exact: true }),
     ).toBeVisible();
 
-    await openTabMenu(page, "Fintech SDRs");
+    await openOptionsMenu(page, "Fintech SDRs");
     await page.getByRole("menuitem", { name: threads.close }).click();
     await page
       .getByRole("dialog")
@@ -417,7 +419,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     ).toBeVisible();
 
     // The other chat's Run waits and says whose search it is, with a link.
-    await tab(page, "NYC sellers").click();
+    await openChat(page, "NYC sellers");
     await expect(page).toHaveURL(new RegExp(`thread=${second.id}`, "u"));
     await expect(
       page.getByRole("button", { name: sourcing.run.run }),
@@ -479,7 +481,11 @@ test.describe("a Role's chats on the Sourcing tab", () => {
       `/roles/${fixture.roleId}/sourcing?thread=00000000-0000-4000-8000-000000000042`,
     );
     await expect(page.getByText(threads.notFound)).toBeVisible();
-    await expect(strip(page).locator('[aria-current="page"]')).toHaveCount(1);
+    await openChatMenu(page);
+    await expect(
+      page.locator('[role="menuitem"][aria-current="page"]'),
+    ).toHaveCount(1);
+    await closeChatMenu(page);
     await page.getByRole("button", { name: threads.dismissNotice }).click();
     await expect(page.getByText(threads.notFound)).toHaveCount(0);
 
@@ -510,14 +516,14 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     const only = await createSourcingChatThread(fixture.roleId, "Fintech SDRs");
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await openTabMenu(page, "Fintech SDRs");
+    await openOptionsMenu(page, "Fintech SDRs");
     await page.getByRole("menuitem", { name: threads.rename }).click();
     await bumpSourcingThreadLock(only.id);
     const field = page.getByRole("textbox", { name: threads.renameField });
     await field.fill("Too late");
     await field.press("Enter");
 
-    await expect(strip(page).getByRole("alert")).toHaveText(
+    await expect(chatSelector(page).getByRole("alert")).toHaveText(
       threads.error.conflict,
     );
     expect((await readSourcingThreads(fixture.roleId))[0]?.title).toBe(
@@ -537,29 +543,36 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     );
 
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${first.id}`);
-    await tab(page, "Fintech SDRs").focus();
-    await page.keyboard.press("Tab");
-    await expect(
-      page.getByRole("button", {
-        name: threads.menuLabel.replace("{title}", "Fintech SDRs"),
-      }),
-    ).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(tab(page, "NYC sellers")).toBeFocused();
+    await expectViewedChat(page, "Fintech SDRs");
 
-    // Enter opens the focused chat.
+    // Enter opens the chat menu on its first chat; the arrow keys move
+    // through the chats and Enter opens the one focused.
+    const trigger = chatMenuTrigger(page);
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(chatMenuItem(page, "Fintech SDRs")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(chatMenuItem(page, "NYC sellers")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`thread=${second.id}`, "u"));
-    await expect(tab(page, "NYC sellers")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expectViewedChat(page, "NYC sellers");
 
-    // The tab's menu opens and runs from the keyboard; Escape cancels a rename
-    // and focus returns to the menu button.
-    const menuButton = page.getByRole("button", {
-      name: threads.menuLabel.replace("{title}", "NYC sellers"),
-    });
+    // Choosing a chat leaves focus on the trigger, which Tab then takes to the
+    // options button and New chat.
+    await expect(trigger).toBeFocused();
+    const menuButton = optionsButton(page, "NYC sellers");
+    await page.keyboard.press("Tab");
+    await expect(menuButton).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      chatSelector(page).getByRole("button", {
+        name: threads.new,
+        exact: true,
+      }),
+    ).toBeFocused();
+
+    // The options menu opens and runs from the keyboard; Escape cancels a
+    // rename and focus returns to the options button.
     await menuButton.focus();
     await page.keyboard.press("Enter");
     // Opened from the keyboard, the menu focuses its first item, Rename.
@@ -580,21 +593,54 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     expect((await readSourcingThreads(fixture.roleId))[1]?.title).toBe(
       "NYC sellers",
     );
+
+    // Close chat opens its dialog from the keyboard; Escape leaves it and
+    // focus returns to the options button.
+    const dialog = page.getByRole("dialog");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(menuButton).toBeFocused();
+
+    // Tab reaches the confirm button, and Enter closes the chat onto its
+    // neighbour.
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    const confirm = dialog.getByRole("button", {
+      name: threads.archiveDialog.confirm,
+    });
+    for (let tabs = 0; tabs < 4; tabs += 1) {
+      if (await confirm.evaluate((el) => el === document.activeElement)) break;
+      await page.keyboard.press("Tab");
+    }
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`thread=${first.id}`, "u"));
+    await expectViewedChat(page, "Fintech SDRs");
+    expect(
+      (await readSourcingThreads(fixture.roleId))[1]?.archivedAt,
+    ).not.toBeNull();
   });
 });
 
-test.describe("the chat strip at phone width", () => {
+const longTitle =
+  "Founding account executives who sold into finance teams at growth-stage fintechs";
+
+test.describe("the chat selector at phone width", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
-  test("scrolls inside its own region with a long title and no page overflow, and passes an accessibility scan", async ({
+  test("truncates a long title with no page overflow, lists every chat in its menu, and passes an accessibility scan", async ({
     page,
     syntheticSession,
   }, testInfo) => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
-    await createSourcingChatThread(
-      fixture.roleId,
-      "Founding account executives who sold into finance teams at growth-stage fintechs",
-    );
+    const long = await createSourcingChatThread(fixture.roleId, longTitle);
     for (const title of [
       "NYC sellers",
       "Series C SDRs",
@@ -604,36 +650,43 @@ test.describe("the chat strip at phone width", () => {
       await createSourcingChatThread(fixture.roleId, title);
     }
 
-    await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await expect(strip(page).getByRole("link")).toHaveCount(5);
-    await expect(
-      page.getByRole("button", { name: threads.new, exact: true }),
-    ).toBeVisible();
+    await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${long.id}`);
+    const trigger = chatMenuTrigger(page);
+    await expect(trigger).toBeVisible();
+    const newChat = chatSelector(page).getByRole("button", {
+      name: threads.new,
+      exact: true,
+    });
+    await expect(newChat).toBeVisible();
 
-    const overflow = await page.evaluate(() => ({
-      page:
+    const pageOverflows = await page.evaluate(
+      () =>
         document.documentElement.scrollWidth >
         document.documentElement.clientWidth,
-      strip: (() => {
-        const list = document.querySelector<HTMLElement>(
-          '[data-slot="sourcing-threads"] nav ul',
-        );
-        return list === null ? null : list.scrollWidth > list.clientWidth;
-      })(),
-    }));
-    expect(overflow.page).toBe(false);
-    expect(overflow.strip).toBe(true);
+    );
+    expect(pageOverflows).toBe(false);
+    const titleTruncated = await trigger
+      .locator(".truncate")
+      .evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(titleTruncated).toBe(true);
+    for (const control of [trigger, optionsButton(page, longTitle), newChat]) {
+      const box = await control.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+    }
 
+    await openChatMenu(page);
+    await expect(page.getByRole("menuitem")).toHaveCount(5);
     await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-threads-phone-axe-results",
+      attachmentName: "sourcing-chat-selector-phone-axe-results",
       page,
       testInfo,
     });
   });
 });
 
-test.describe("the chat strip in dark mode", () => {
-  test("renders the strip, a read-only archived chat and the notice without contrast violations", async ({
+test.describe("the chat selector in dark mode", () => {
+  test("renders the selector, a read-only archived chat and the notice without contrast violations", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -644,35 +697,37 @@ test.describe("the chat strip in dark mode", () => {
       "NYC sellers",
     );
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await openTabMenu(page, "NYC sellers");
+    await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${second.id}`);
+    await openOptionsMenu(page, "NYC sellers");
     await page.getByRole("menuitem", { name: threads.close }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: threads.archiveDialog.confirm })
       .click();
     // The page behind a modal is hidden from the accessibility tree, so wait
-    // for the dialog to leave before reading the strip.
+    // for the dialog to leave before reading the selector.
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(tab(page, "NYC sellers")).toHaveCount(0);
+    await expectViewedChat(page, "Fintech SDRs");
 
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${second.id}`);
     await expect(
       page.getByRole("button", { name: threads.restore }),
     ).toBeVisible();
+    await openChatMenu(page);
 
     await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-threads-dark-mode-axe-results",
+      attachmentName: "sourcing-chat-selector-dark-mode-axe-results",
       page,
       testInfo,
     });
+    await closeChatMenu(page);
 
     await page.goto(
       `/roles/${fixture.roleId}/sourcing?thread=00000000-0000-4000-8000-000000000042`,
     );
     await expect(page.getByText(threads.notFound)).toBeVisible();
     await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-threads-dark-mode-notice-axe-results",
+      attachmentName: "sourcing-chat-selector-dark-mode-notice-axe-results",
       page,
       testInfo,
     });
@@ -762,10 +817,7 @@ test.describe("a person another chat already found", () => {
         "u",
       ),
     );
-    await expect(tab(page, "Fintech SDRs")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expectViewedChat(page, "Fintech SDRs");
     await expect(
       page.getByRole("row").filter({ hasText: "Pat Overlap" }),
     ).toContainText(sourcing.results.status.eligible);

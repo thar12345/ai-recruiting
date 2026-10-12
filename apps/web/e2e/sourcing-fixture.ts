@@ -2526,7 +2526,7 @@ export type SourcingThreadFixture = Readonly<{
  * PRO-327. A second (or later) blank chat on the Role, written the way
  * `private.create_sourcing_chat_thread` leaves one: a bare `app.strategies`
  * row, numbered after the Role's highest by the `before insert` trigger, with
- * no version. The tab's own New chat button is exercised through the browser;
+ * no version. The chat selector's own New chat button is exercised through the browser;
  * this seeds the chats a spec needs to start from.
  */
 export async function createSourcingChatThread(

@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { expectViewedChat } from "./sourcing-chat-locators";
 import {
   expectReviewProgress,
   openReviewStep,
@@ -18,7 +19,6 @@ import {
 
 const sourcing = englishMessages.Product.Role.sourcing;
 const decision = sourcing.results.decision;
-const threads = sourcing.threads;
 const spec = Object.freeze({
   filters: Object.freeze([
     {
@@ -64,12 +64,6 @@ function candidateRows(
     linkedinUrl: `https://www.linkedin.com/in/${prefix}-${index + 1}`,
     providerRank: index + 1,
   }));
-}
-
-function chatTab(page: Page, title: string) {
-  return page
-    .getByRole("navigation", { name: threads.navLabel })
-    .getByRole("link", { name: title, exact: true });
 }
 
 /** A chat of its own with an approved strategy and one completed run of
@@ -158,10 +152,7 @@ test("picks an unfinished run from the run picker and opens it on Review", async
   // with the run picker above the candidates.
   await page.goto(`/roles/${roleId}/sourcing?thread=${sellers.threadId}`);
   await openReviewStep(page);
-  await expect(chatTab(page, "NYC sellers")).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expectViewedChat(page, "NYC sellers");
   await expect(reviewRunPicker(page)).toHaveText(/^Run 2 · .+ · 2 undecided$/u);
   await expect(sendToOutreach).toHaveCount(0);
 
@@ -182,13 +173,7 @@ test("picks an unfinished run from the run picker and opens it on Review", async
   // Choosing it switches both the chat and the run.
   await otherChatRun.click();
   await expect(page).toHaveURL(fintechHref);
-  await expect(chatTab(page, "Fintech ICs")).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(chatTab(page, "NYC sellers")).not.toHaveAttribute(
-    "aria-current",
-  );
+  await expectViewedChat(page, "Fintech ICs");
   await expect(reviewRunPicker(page)).toHaveText(/^Run 1 · .+ · 3 undecided$/u);
   await expect(
     page.getByRole("button", { name: decision.approve }),

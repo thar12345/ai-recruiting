@@ -13,7 +13,9 @@ const { stub } = vi.hoisted(() => ({
     },
 }));
 
-vi.mock("./sourcing-threads", () => ({ SourcingThreads: stub("threads") }));
+vi.mock("./sourcing-chat-selector", () => ({
+  SourcingChatSelector: stub("chat selector"),
+}));
 vi.mock("./sourcing-chat", () => ({ SourcingChat: stub("chat") }));
 vi.mock("./sourcing-checklist", () => ({
   SourcingChecklist: stub("checklist"),
@@ -92,11 +94,11 @@ function renderScreen(
 }
 
 describe("SourcingScreen", () => {
-  it("shows the chat strip and the setup cards, and no results, on Set up", () => {
+  it("shows the chat selector and the setup cards, and no results, on Set up", () => {
     renderScreen("setup");
 
     expect(screen.getByText("shell:setup")).toBeVisible();
-    for (const name of ["threads", "chat", "checklist", "controls"]) {
+    for (const name of ["chat selector", "chat", "checklist", "controls"]) {
       expect(screen.getByText(name)).toBeVisible();
     }
     expect(screen.queryByText("results")).toBeNull();
@@ -109,11 +111,11 @@ describe("SourcingScreen", () => {
     expect(screen.queryByText("checklist")).toBeNull();
   });
 
-  it("shows the chat strip and the results, and no setup cards, on Review", () => {
+  it("shows the chat selector and the results, and no setup cards, on Review", () => {
     renderScreen("review");
 
     expect(screen.getByText("shell:review")).toBeVisible();
-    expect(screen.getByText("threads")).toBeVisible();
+    expect(screen.getByText("chat selector")).toBeVisible();
     expect(screen.getByText("results")).toBeVisible();
     for (const name of ["chat", "checklist", "strategy", "controls"]) {
       expect(screen.queryByText(name)).toBeNull();

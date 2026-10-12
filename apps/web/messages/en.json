@@ -1406,7 +1406,7 @@
           "tuningSavedRescoring": "Version {number, number} saved · re-checking scanned people."
         },
         "threads": {
-          "navLabel": "Chats",
+          "selectorLabel": "Chat: {chat}",
           "untitled": "New chat",
           "new": "New chat",
           "newPending": "Opening…",
@@ -1418,7 +1418,6 @@
           "renameCancel": "Cancel rename",
           "close": "Close chat",
           "archivedBadge": "Archived",
-          "archivedMenu": "Archived chats ({count, number})",
           "archivedMenuHeading": "Archived chats",
           "archivedOn": "Closed {date}",
           "archivedBanner": "“{title}” is archived and read-only. Restore it to keep working in it.",
@@ -1435,7 +1434,7 @@
             "closeDialog": "Close dialog"
           },
           "error": {
-            "conflict": "Someone else changed this chat first. The strip is up to date.",
+            "conflict": "Someone else changed this chat first. The chat list is up to date.",
             "invalidRequest": "That name couldn't be saved. Use 1 to 80 characters.",
             "notFound": "This chat could no longer be found.",
             "roleLocked": "This Role is archived, so its chats can't be changed.",

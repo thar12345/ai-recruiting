@@ -48,7 +48,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 
-import { SourcingThreads } from "./sourcing-threads";
+import { SourcingChatSelector } from "./sourcing-chat-selector";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const chatA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -109,10 +109,18 @@ function view(
   });
 }
 
-function renderStrip(workspace: SourcingWorkspaceView, roleArchived = false) {
+function renderSelector(
+  workspace: SourcingWorkspaceView,
+  roleArchived = false,
+) {
   return renderWithIntl(
-    <SourcingThreads roleArchived={roleArchived} view={workspace} />,
+    <SourcingChatSelector roleArchived={roleArchived} view={workspace} />,
   );
+}
+
+async function openChatMenu(triggerName: string) {
+  fireEvent.click(screen.getByRole("button", { name: triggerName }));
+  return screen.findAllByRole("menuitem");
 }
 
 const twoChats = [
@@ -120,7 +128,7 @@ const twoChats = [
   thread(chatB, 2),
 ];
 
-describe("SourcingThreads", () => {
+describe("SourcingChatSelector", () => {
   beforeEach(() => {
     mocks.search = "";
     mocks.archive.mockReset().mockResolvedValue({ status: "idle" });
@@ -134,72 +142,86 @@ describe("SourcingThreads", () => {
     vi.useRealTimers();
   });
 
-  it("lists each open chat as a link, marks the viewed one and names an untitled chat", () => {
-    renderStrip(view(twoChats, { threadId: chatB }));
+  it("names the viewed chat on its trigger and lists each open chat as a link, marking the viewed one", async () => {
+    renderSelector(view(twoChats, { threadId: chatB }));
 
-    const nav = screen.getByRole("navigation", { name: "Chats" });
-    const links = within(nav).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual([
+    const items = await openChatMenu("Chat: New chat");
+
+    expect(items.map((item) => item.textContent)).toEqual([
       "Fintech SDRs",
       "New chat",
     ]);
-    expect(links[0]).toHaveAttribute(
+    expect(items[0]).toHaveAttribute(
       "href",
       `/roles/${roleId}/sourcing?thread=${chatA}`,
     );
-    expect(links[0]).not.toHaveAttribute("aria-current");
-    expect(links[1]).toHaveAttribute("aria-current", "page");
+    expect(items[0]).not.toHaveAttribute("aria-current");
+    expect(items[1]).toHaveAttribute("aria-current", "page");
   });
 
-  it("keeps the Role-wide review cursor across tabs and drops per-run state", () => {
+  it("keeps the Role-wide review cursor across chats and drops per-run state", async () => {
     mocks.search = `thread=${chatA}&run=r1&resultsPage=3&reviewRunsBefore=4`;
-    renderStrip(view(twoChats));
+    renderSelector(view(twoChats));
 
-    expect(screen.getByRole("link", { name: "New chat" })).toHaveAttribute(
+    const items = await openChatMenu("Chat: Fintech SDRs");
+
+    expect(items[1]).toHaveAttribute(
       "href",
       `/roles/${roleId}/sourcing?thread=${chatB}&reviewRunsBefore=4`,
     );
   });
 
-  it("gives a chat with work in flight an accessible state beside its full title", () => {
-    renderStrip(
+  it("gives a chat with work in flight an accessible state beside its full title", async () => {
+    renderSelector(
       view([
         thread(chatA, 1, { hasActiveTurn: true, title: "Fintech SDRs" }),
         thread(chatB, 2, { title: "NYC sellers" }),
       ]),
     );
 
+    const items = await openChatMenu("Chat: Fintech SDRs, answering a message");
+
+    expect(items.map((item) => item.getAttribute("aria-label"))).toEqual([
+      "Fintech SDRs, answering a message",
+      null,
+    ]);
     expect(
-      screen.getByRole("link", {
+      screen.getByRole("menuitem", {
         name: "Fintech SDRs, answering a message",
       }),
     ).toBeVisible();
-    expect(screen.getByRole("link", { name: "NYC sellers" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "NYC sellers" })).toBeVisible();
   });
 
-  it("marks the chat that owns the Role's search", () => {
-    renderStrip(
-      view(twoChats, {
-        activeRun: {
-          ownedByViewedThread: false,
-          runId: "r1",
-          runNumber: 3,
-          status: "running",
-          strategyId: chatB,
-          threadNumber: 2,
-          threadTitle: null,
-        },
-        runActive: true,
-      }),
-    );
+  it("marks the chat that owns the Role's search", async () => {
+    const owningB = {
+      activeRun: {
+        ownedByViewedThread: false,
+        runId: "r1",
+        runNumber: 3,
+        status: "running" as const,
+        strategyId: chatB,
+        threadNumber: 2,
+        threadTitle: null,
+      },
+      runActive: true,
+    };
+    const { unmount } = renderSelector(view(twoChats, owningB));
 
+    await openChatMenu("Chat: Fintech SDRs");
     expect(
-      screen.getByRole("link", { name: "New chat, search running" }),
+      screen.getByRole("menuitem", { name: "New chat, search running" }),
+    ).toBeVisible();
+    unmount();
+
+    renderSelector(view(twoChats, { ...owningB, threadId: chatB }));
+    expect(
+      screen.getByRole("button", { name: "Chat: New chat, search running" }),
     ).toBeVisible();
   });
 
   it("opens a blank chat with a fresh key and no other field", async () => {
-    renderStrip(view(twoChats));
+    renderSelector(view(twoChats));
 
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
 
@@ -211,7 +233,7 @@ describe("SourcingThreads", () => {
   });
 
   it("disables New chat with its reason at the open-chat limit", () => {
-    renderStrip(view(twoChats, { threadsBlockedReason: "limit_reached" }));
+    renderSelector(view(twoChats, { threadsBlockedReason: "limit_reached" }));
 
     const button = screen.getByRole("button", { name: "New chat" });
     expect(button).toBeDisabled();
@@ -221,8 +243,8 @@ describe("SourcingThreads", () => {
     expect(button).toHaveAttribute("aria-describedby", reason.id);
   });
 
-  it("disables New chat and every chat command on an archived Role", async () => {
-    renderStrip(view(twoChats), true);
+  it("disables New chat and every chat command on an archived Role, and still opens the chat menu", async () => {
+    renderSelector(view(twoChats), true);
 
     expect(screen.getByRole("button", { name: "New chat" })).toBeDisabled();
     fireEvent.click(
@@ -234,11 +256,15 @@ describe("SourcingThreads", () => {
     expect(
       screen.getByRole("menuitem", { name: "Close chat" }),
     ).toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(await openChatMenu("Chat: Fintech SDRs")).toHaveLength(2);
   });
 
   it("reports a refused New chat", async () => {
     mocks.create.mockResolvedValue({ code: "thread-limit", status: "error" });
-    renderStrip(view(twoChats));
+    renderSelector(view(twoChats));
 
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
 
@@ -256,13 +282,14 @@ describe("SourcingThreads", () => {
       return screen.findByRole("textbox", { name: "Chat name" });
     }
 
-    it("edits the title in place and posts the lock it read", async () => {
+    it("edits the title in place of the trigger and posts the lock it read", async () => {
       mocks.rename.mockResolvedValue({ status: "success" });
-      renderStrip(view(twoChats));
+      renderSelector(view(twoChats));
 
       const input = await startRename("Fintech SDRs");
       expect(input).toHaveValue("Fintech SDRs");
       expect(input).toHaveFocus();
+      expect(screen.queryByRole("button", { name: /^Chat:/u })).toBeNull();
       fireEvent.change(input, { target: { value: "Enterprise AEs" } });
       fireEvent.submit(input.closest("form")!);
 
@@ -277,16 +304,19 @@ describe("SourcingThreads", () => {
       await waitFor(() =>
         expect(screen.queryByRole("textbox", { name: "Chat name" })).toBeNull(),
       );
+      expect(
+        screen.getByRole("button", { name: "Options for Fintech SDRs" }),
+      ).toHaveFocus();
     });
 
     it("starts an untitled chat from an empty field", async () => {
-      renderStrip(view(twoChats));
+      renderSelector(view(twoChats, { threadId: chatB }));
       const input = await startRename("New chat");
       expect(input).toHaveValue("");
     });
 
-    it("cancels on Escape without saving", async () => {
-      renderStrip(view(twoChats));
+    it("cancels on Escape without saving and returns focus to the options button", async () => {
+      renderSelector(view(twoChats));
 
       const input = await startRename("Fintech SDRs");
       fireEvent.change(input, { target: { value: "Something else" } });
@@ -294,28 +324,40 @@ describe("SourcingThreads", () => {
 
       expect(screen.queryByRole("textbox", { name: "Chat name" })).toBeNull();
       expect(mocks.rename).not.toHaveBeenCalled();
-      expect(screen.getByRole("link", { name: "Fintech SDRs" })).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Chat: Fintech SDRs" }),
+      ).toBeVisible();
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Options for Fintech SDRs" }),
+        ).toHaveFocus(),
+      );
     });
 
-    it("cancels from its own button", async () => {
-      renderStrip(view(twoChats));
+    it("cancels from its own button and returns focus to the options button", async () => {
+      renderSelector(view(twoChats));
       await startRename("Fintech SDRs");
 
       fireEvent.click(screen.getByRole("button", { name: "Cancel rename" }));
 
       expect(screen.queryByRole("textbox", { name: "Chat name" })).toBeNull();
       expect(mocks.rename).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Options for Fintech SDRs" }),
+        ).toHaveFocus(),
+      );
     });
 
     it("keeps the field open and says why when the name or lock is refused", async () => {
       mocks.rename.mockResolvedValue({ code: "conflict", status: "error" });
-      renderStrip(view(twoChats));
+      renderSelector(view(twoChats));
 
       const input = await startRename("Fintech SDRs");
       fireEvent.submit(input.closest("form")!);
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Someone else changed this chat first. The strip is up to date.",
+        "Someone else changed this chat first. The chat list is up to date.",
       );
       expect(screen.getByRole("textbox", { name: "Chat name" })).toBeVisible();
     });
@@ -332,8 +374,8 @@ describe("SourcingThreads", () => {
       return screen.findByRole("dialog");
     }
 
-    it("confirms in a dialog that says it archives and can be restored", async () => {
-      renderStrip(view(twoChats));
+    it("confirms in a dialog that says it archives and can be restored, and Keep open returns focus to the options button", async () => {
+      renderSelector(view(twoChats));
 
       const dialog = await startClose("Fintech SDRs");
 
@@ -346,10 +388,15 @@ describe("SourcingThreads", () => {
       );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(mocks.archive).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Options for Fintech SDRs" }),
+        ).toHaveFocus(),
+      );
     });
 
-    it("closing the viewed chat lands on its neighbour", async () => {
-      renderStrip(
+    it("closing the viewed chat lands on the next chat", async () => {
+      renderSelector(
         view([...twoChats, thread(chatC, 3, { title: "NYC sellers" })], {
           threadId: chatB,
         }),
@@ -369,8 +416,8 @@ describe("SourcingThreads", () => {
       });
     });
 
-    it("closing the last tab of the viewed chat lands on the one before it", async () => {
-      renderStrip(view(twoChats, { threadId: chatB }));
+    it("closing the last chat in the list lands on the one before it", async () => {
+      renderSelector(view(twoChats, { threadId: chatB }));
 
       const dialog = await startClose("New chat");
       fireEvent.click(
@@ -383,22 +430,28 @@ describe("SourcingThreads", () => {
       ).toBe(chatA);
     });
 
-    it("closing a chat that is not the viewed one stays where the Member is", async () => {
-      renderStrip(view(twoChats, { threadId: chatA }));
+    it("offers Rename and Close chat only for the viewed chat", async () => {
+      renderSelector(view(twoChats, { threadId: chatA }));
 
-      const dialog = await startClose("New chat");
+      expect(
+        screen
+          .getAllByRole("button", { name: /^Options for/u })
+          .map((button) => button.getAttribute("aria-label")),
+      ).toEqual(["Options for Fintech SDRs"]);
+
+      const dialog = await startClose("Fintech SDRs");
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Close chat" }),
       );
 
       await waitFor(() => expect(mocks.archive).toHaveBeenCalledOnce());
-      expect(
-        (mocks.archive.mock.calls[0]![1] as FormData).get("landOnThreadId"),
-      ).toBe(chatA);
+      const form = mocks.archive.mock.calls[0]![1] as FormData;
+      expect(form.get("threadId")).toBe(chatA);
+      expect(form.get("landOnThreadId")).toBe(chatB);
     });
 
     it("closing the only chat lands on the bare tab", async () => {
-      renderStrip(view([thread(chatA, 1, { title: "Fintech SDRs" })]));
+      renderSelector(view([thread(chatA, 1, { title: "Fintech SDRs" })]));
 
       const dialog = await startClose("Fintech SDRs");
       fireEvent.click(
@@ -424,7 +477,7 @@ describe("SourcingThreads", () => {
       "keeps the dialog open and says why on %s",
       async (code, copy) => {
         mocks.archive.mockResolvedValue({ code, status: "error" });
-        renderStrip(view(twoChats));
+        renderSelector(view(twoChats));
 
         const dialog = await startClose("Fintech SDRs");
         fireEvent.click(
@@ -447,14 +500,13 @@ describe("SourcingThreads", () => {
       thread(chatD, 4, { archivedAt: "2026-10-06T12:00:00.000Z" }),
     ];
 
-    it("lists them in a menu, newest closure first, each opening the chat read-only", async () => {
-      renderStrip(view(withArchived));
+    it("lists them in a group named Archived chats, newest closure first, each opening the chat read-only", async () => {
+      renderSelector(view(withArchived));
 
-      fireEvent.click(
-        screen.getByRole("button", { name: "Archived chats (2)" }),
-      );
+      await openChatMenu("Chat: Fintech SDRs");
 
-      const items = await screen.findAllByRole("menuitem");
+      const group = screen.getByRole("group", { name: "Archived chats" });
+      const items = within(group).getAllByRole("menuitem");
       expect(items.map((item) => item.textContent)).toEqual([
         expect.stringContaining("New chat"),
         expect.stringContaining("Old idea"),
@@ -464,36 +516,44 @@ describe("SourcingThreads", () => {
         `/roles/${roleId}/sourcing?thread=${chatC}`,
       );
       expect(items[1]).toHaveTextContent("Closed");
+      expect(within(group).queryByText("Fintech SDRs")).toBeNull();
     });
 
-    it("has no menu when nothing is archived", () => {
-      renderStrip(view(twoChats));
+    it("has no archived group when nothing is archived", async () => {
+      renderSelector(view(twoChats));
+
+      await openChatMenu("Chat: Fintech SDRs");
+
       expect(
-        screen.queryByRole("button", { name: /Archived chats/u }),
+        screen.queryByRole("group", { name: "Archived chats" }),
       ).toBeNull();
     });
 
-    it("shows the viewed archived chat as the selected tab with a banner and Restore", () => {
-      renderStrip(
+    it("shows the viewed archived chat on the trigger with an Archived badge, a banner and Restore, and no options", async () => {
+      renderSelector(
         view(withArchived, { threadArchived: true, threadId: chatC }),
       );
 
-      const nav = screen.getByRole("navigation", { name: "Chats" });
-      const current = nav.querySelector('[aria-current="page"]');
-      expect(current).toHaveTextContent("Old idea");
-      expect(current).toHaveTextContent("Archived");
+      const trigger = screen.getByRole("button", { name: "Chat: Old idea" });
+      expect(trigger).toHaveTextContent("Old idea");
+      expect(trigger).toHaveTextContent("Archived");
       expect(
         screen.getByText(
           "“Old idea” is archived and read-only. Restore it to keep working in it.",
         ),
       ).toBeVisible();
       expect(
-        within(nav).queryByRole("button", { name: /Options for Old idea/u }),
+        screen.queryByRole("button", { name: /^Options for/u }),
       ).toBeNull();
+
+      const items = await openChatMenu("Chat: Old idea");
+      const current = items.filter((item) => item.hasAttribute("aria-current"));
+      expect(current).toHaveLength(1);
+      expect(current[0]).toHaveTextContent("Old idea");
     });
 
     it("restores the viewed archived chat", async () => {
-      renderStrip(
+      renderSelector(
         view(withArchived, { threadArchived: true, threadId: chatC }),
       );
 
@@ -512,7 +572,7 @@ describe("SourcingThreads", () => {
         code: "thread-limit",
         status: "error",
       });
-      const { unmount } = renderStrip(
+      const { unmount } = renderSelector(
         view(withArchived, { threadArchived: true, threadId: chatC }),
       );
       fireEvent.click(screen.getByRole("button", { name: "Restore chat" }));
@@ -521,7 +581,7 @@ describe("SourcingThreads", () => {
       );
       unmount();
 
-      renderStrip(
+      renderSelector(
         view(withArchived, { threadArchived: true, threadId: chatC }),
         true,
       );
@@ -529,10 +589,24 @@ describe("SourcingThreads", () => {
         screen.getByRole("button", { name: "Restore chat" }),
       ).toBeDisabled();
     });
+
+    it("still offers the archived chats for a Role whose chats are all archived", async () => {
+      renderSelector(
+        view([thread(chatC, 3, { archivedAt, title: "Old idea" })], {
+          threadId: null,
+        }),
+      );
+
+      await openChatMenu("Chat: New chat");
+
+      const group = screen.getByRole("group", { name: "Archived chats" });
+      expect(within(group).getByRole("menuitem")).toHaveTextContent("Old idea");
+      expect(screen.getByRole("button", { name: "New chat" })).toBeEnabled();
+    });
   });
 
   it("shows a dismissible notice when the URL named a chat that is not the Role's", () => {
-    renderStrip(view(twoChats, { threadNotFound: true }));
+    renderSelector(view(twoChats, { threadNotFound: true }));
 
     expect(
       screen.getByText(
@@ -544,20 +618,16 @@ describe("SourcingThreads", () => {
   });
 
   it("offers only New chat for a Role with no chat yet", () => {
-    renderStrip(view([], { threadId: null }));
+    renderSelector(view([], { threadId: null }));
 
-    expect(
-      within(screen.getByRole("navigation", { name: "Chats" })).queryAllByRole(
-        "link",
-      ),
-    ).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /^Chat:/u })).toBeNull();
     expect(screen.getByRole("button", { name: "New chat" })).toBeEnabled();
   });
 
   describe("refreshing a chat that is not in view", () => {
     it("polls while another chat is answering and the viewed one is idle", async () => {
       vi.useFakeTimers();
-      renderStrip(
+      renderSelector(
         view([
           thread(chatA, 1, { title: "Fintech SDRs" }),
           thread(chatB, 2, { hasActiveTurn: true }),
@@ -573,7 +643,7 @@ describe("SourcingThreads", () => {
 
     it("leaves refreshing to the viewed chat when it is busy itself", async () => {
       vi.useFakeTimers();
-      renderStrip(
+      renderSelector(
         view(
           [
             thread(chatA, 1, { hasActiveTurn: true, title: "Fintech SDRs" }),
@@ -592,7 +662,7 @@ describe("SourcingThreads", () => {
 
     it("does not poll when nothing else is answering", async () => {
       vi.useFakeTimers();
-      renderStrip(view(twoChats));
+      renderSelector(view(twoChats));
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(4_100);

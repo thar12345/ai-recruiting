@@ -4,9 +4,9 @@ import { useTranslations } from "next-intl";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import { SourcingChat } from "@/features/roles/components/sourcing/sourcing-chat";
+import { SourcingChatSelector } from "@/features/roles/components/sourcing/sourcing-chat-selector";
 import { SourcingChecklist } from "@/features/roles/components/sourcing/sourcing-checklist";
 import { SourcingControls } from "@/features/roles/components/sourcing/sourcing-controls";
-import { SourcingThreads } from "@/features/roles/components/sourcing/sourcing-threads";
 import { SourcingStrategy } from "@/features/roles/components/sourcing/sourcing-strategy";
 import { SourcingUnavailableCard } from "@/features/roles/components/sourcing/sourcing-unavailable-card";
 import { SourcingWorkspaceShell } from "@/features/roles/components/sourcing/sourcing-workspace-shell";
@@ -15,9 +15,9 @@ import type { SourcingStep } from "@/features/roles/sourcing-step-view-model";
 /**
  * The Role Sourcing tab: the stored strategy in place of the fixture-backed
  * preview. Chat, approval and running a search are live (F3, F5, F6).
- * PRO-327: a strip of the Role's chats sits above everything else and scopes
- * the chat, the strategy card, Run and the results beneath it to one chat.
- * PRO-358: beneath the strip, a step switch shows either Set up (chat,
+ * PRO-327: a chat selector sits above everything else and scopes the chat, the
+ * strategy card, Run and the results beneath it to one chat.
+ * PRO-358: beneath the selector, a step switch shows either Set up (chat,
  * strategy or checklist, and Run) or Review (the results, headed by the run
  * picker), so the results are not on screen while a search is being set up.
  *
@@ -83,7 +83,7 @@ export function SourcingScreen({
       data-slot="sourcing-workspace"
       className="flex min-w-0 flex-col gap-4"
     >
-      <SourcingThreads roleArchived={archived} view={data.view} />
+      <SourcingChatSelector roleArchived={archived} view={data.view} />
 
       <SourcingWorkspaceShell
         pinStep={pinStep}
