@@ -26,6 +26,9 @@ create function private.load_candidate_decision_lineage(
   p_limit integer,
   p_after_review_action_id uuid
 )
+-- candidacy_state, feedback_kinds and post_intro_state are text, not their enums: a
+-- function that names an enum in its signature blocks the drop-and-recreate swap
+-- of that enum that later migrations use (20261011040000, 20261012030000).
 returns table (
   review_action_id uuid,
   action app.review_action,
@@ -52,7 +55,7 @@ returns table (
   candidate_evaluation_id uuid,
   judge_ai_run_id uuid,
   judge_prompt_version_id uuid,
-  candidacy_state app.candidate_pipeline_state,
+  candidacy_state text,
   candidacy_state_event_id uuid,
   submission_id uuid,
   submission_decision_id uuid,
@@ -61,8 +64,8 @@ returns table (
   reply_label app.reply_label,
   reply_label_source text,
   reply_label_event_id uuid,
-  feedback_kinds app.feedback_kind[],
-  post_intro_state app.candidate_pipeline_state,
+  feedback_kinds text[],
+  post_intro_state text,
   post_intro_state_event_id uuid
 )
 language plpgsql
@@ -120,7 +123,7 @@ begin
     evaluation.id,
     judge.id,
     judge.prompt_version_id,
-    candidacy.current_pipeline_state,
+    candidacy.current_pipeline_state::text,
     candidacy.current_state_event_id,
     submission.id,
     decision.id,
@@ -176,18 +179,18 @@ begin
   ) as label_event on true
   cross join lateral (
     select coalesce(
-      pg_catalog.array_agg(feedback_row.kind order by feedback_row.occurred_at, feedback_row.id),
-      '{}'::app.feedback_kind[]) as kinds
+      pg_catalog.array_agg(feedback_row.kind::text order by feedback_row.occurred_at, feedback_row.id),
+      '{}'::text[]) as kinds
     from app.feedback_events as feedback_row
     where feedback_row.candidacy_id = review.candidacy_id
   ) as feedback
   left join lateral (
-    select state_event.id, state_event.to_state
+    select state_event.id, state_event.to_state::text as to_state
     from app.candidate_state_events as state_event
     where state_event.candidacy_id = review.candidacy_id
-      and state_event.to_state in (
-        'introduced'::app.candidate_pipeline_state, 'scheduled'::app.candidate_pipeline_state,
-        'interviewing'::app.candidate_pipeline_state, 'offer'::app.candidate_pipeline_state)
+      and state_event.to_state::text in (
+        'introduced', 'scheduled', 'interviewing', 'offer',
+        'hired', 'offer_declined', 'rejected_by_client')
     order by state_event.sequence_number desc
     limit 1
   ) as post_intro on true

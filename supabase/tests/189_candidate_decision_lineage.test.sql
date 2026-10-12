@@ -8,7 +8,7 @@
 -- canary below can prove none of it reaches the output.
 begin;
 
-select plan(58);
+select plan(59);
 
 create function pg_temp.tid(p_n integer) returns uuid language sql immutable as $fn$
   select ('00000000-0000-4000-8000-0000000189' || pg_catalog.lpad(p_n::text, 2, '0'))::uuid;
@@ -54,9 +54,17 @@ select is((select pg_catalog.array_agg(distinct pg_catalog.format_type(proc.proa
   cross join lateral pg_catalog.generate_subscripts(proc.proargmodes, 1) as position
   where proc.oid = 'private.load_candidate_decision_lineage(uuid,uuid,timestamptz,integer,uuid)'::pg_catalog.regprocedure
     and proc.proargmodes[position] = 't'),
-  array['app.candidate_pipeline_state', 'app.feedback_kind[]', 'app.reply_label', 'app.review_action',
-    'text', 'timestamp with time zone', 'uuid'],
-  'the lineage returns only ids, enums, timestamps and the reply label source');
+  array['app.reply_label', 'app.review_action', 'text', 'text[]', 'timestamp with time zone', 'uuid'],
+  'the lineage returns only ids, two enums, text, timestamps and the reply label source');
+select is((select pg_catalog.count(*)::integer
+  from pg_catalog.pg_proc as proc
+  cross join lateral pg_catalog.generate_subscripts(proc.proargmodes, 1) as position
+  where proc.oid = 'private.load_candidate_decision_lineage(uuid,uuid,timestamptz,integer,uuid)'::pg_catalog.regprocedure
+    and proc.proargmodes[position] = 't'
+    and proc.proallargtypes[position] in (
+      'app.feedback_kind'::pg_catalog.regtype, 'app.feedback_kind[]'::pg_catalog.regtype,
+      'app.candidate_pipeline_state'::pg_catalog.regtype, 'app.candidate_pipeline_state[]'::pg_catalog.regtype)),
+  0, 'no lineage column names an enum that later migrations drop and recreate');
 select is((select pg_catalog.count(*)::integer
   from pg_catalog.pg_proc as proc
   cross join lateral pg_catalog.generate_subscripts(proc.proargmodes, 1) as position

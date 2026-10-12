@@ -164,7 +164,10 @@ values and timestamps only, with a missing link as an explicit null:
 | Feedback and stage | `feedback_events.kind` values of the Candidacy in time order, and the latest `introduced`, `scheduled`, `interviewing` or `offer` |
 
 The door is a stable security definer function granted to `provena_worker`
-alone and takes no actor. No TypeScript adapter calls it.
+alone and takes no actor. No TypeScript adapter calls it. It returns the
+Candidacy state, the post-introduction state and the feedback kinds as `text`
+and `text[]`, not as their enums: a function that names an enum in its
+signature blocks the drop-and-recreate swap of that enum in a later migration.
 
 A sourcing run has at most one active run per Role, enforced by
 `sourcing_runs_one_active_crust_idx`. A failed run must carry a failure code,
