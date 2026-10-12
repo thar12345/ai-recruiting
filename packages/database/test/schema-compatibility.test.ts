@@ -202,10 +202,10 @@ describe("schema compatibility", () => {
     // The starting mailbox allowance is a data-only policy change. Existing
     // runtimes read the same shape, so only the checked head advances.
     //
-    // 20261011020000 is the candidate decision lineage read (PRO-345): a
+    // 20261012150200 is the candidate decision lineage read (PRO-345): a
     // worker-only report door nothing calls yet. It is purely additive, so only
     // the head moves and the floors stay at 20261010000000.
-    expect(MAX_SCHEMA_REVISION).toBe("20261011020000");
+    expect(MAX_SCHEMA_REVISION).toBe("20261012150200");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");

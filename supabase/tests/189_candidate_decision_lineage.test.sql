@@ -15,7 +15,7 @@ create function pg_temp.tid(p_n integer) returns uuid language sql immutable as 
 $fn$;
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261011020000'
+  where revision.revision = '20261012150200'
     and revision.minimum_runtime_revision = '20261010000000'
     and revision.release_sha is null),
   'the lineage revision is additive and keeps the runtime floor');

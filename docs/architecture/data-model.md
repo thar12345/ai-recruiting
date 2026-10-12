@@ -146,7 +146,7 @@ allows one approve or reject per result.
 
 `private.load_candidate_decision_lineage` is the read model that follows each
 terminal approve or reject to its outcome. Migration
-`supabase/migrations/20261011020000_candidate_decision_lineage.sql` defines it.
+`supabase/migrations/20261012150200_candidate_decision_lineage.sql` defines it.
 A call names exactly one Role or one Company and pages by keyset
 (`occurred_at`, review action id), at most 500 rows. It returns one row per
 decision and no row for a stored `skip` action. Each row is identifiers, enum
