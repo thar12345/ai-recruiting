@@ -91,10 +91,10 @@ begin
   if pg_catalog.strpos(definition, old_text) = 0 then raise exception 'unexpected_submission_request_checksum'; end if;
   definition := pg_catalog.replace(definition, old_text, new_text);
   old_text := $old$      and thread_message.direction = 'inbound'
-      and thread_message.content_availability = 'available';
+      and private.message_draft_source_is_usable(thread_message.id);
   end if;$old$;
   new_text := $new$      and thread_message.direction = 'inbound'
-      and thread_message.content_availability = 'available';
+      and private.message_draft_source_is_usable(thread_message.id);
     if prompt_record.version_number >= 2 and role_brain_version.id is not null then
       insert into app.ai_run_sources (
         ai_run_id, ordinal, source_type, source_id, content_checksum, source_label
@@ -124,9 +124,6 @@ begin
   definition := pg_catalog.replace(definition, old_text, new_text);
   old_text := $old$  return query select 'claimed'::text, job_record.id, ai_run_record.id, job_record.kind,$old$;
   new_text := $new$  if job_record.kind = 'submission_note' and prompt_record.version_number >= 2 then
-    select source.source_id into pinned_role_brain_version_id
-    from app.ai_run_sources as source
-    where source.ai_run_id = ai_run_record.id and source.source_type = 'role_brain_version';
     claim_input := claim_input || pg_catalog.jsonb_build_object('roleBrainText', (
       select private.triage_submission_context_pinned(source.source_type, source.source_id, source.content_checksum)
       from app.ai_run_sources as source
