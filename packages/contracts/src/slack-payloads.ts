@@ -474,6 +474,7 @@ export const slackUsersListResponseSchema = slackApiOkSchema.extend({
       z.object({
         deleted: z.boolean().optional(),
         id: slackId,
+        team_id: slackId.optional(),
         is_bot: z.boolean().optional(),
         profile: z
           .object({
