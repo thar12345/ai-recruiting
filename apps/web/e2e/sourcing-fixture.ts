@@ -98,12 +98,14 @@ export async function readCandidateApprovalFootprint(roleId: string) {
     async (client) => {
       const result = await client.query<{
         reviewActions: number;
+        approvalFeedback: number;
         ready: number;
         memberships: number;
         enrichmentOutbox: number;
       }>(
         `select
       (select count(*)::int from app.review_actions ra join app.sourcing_run_results rr on rr.id=ra.sourcing_run_result_id where rr.role_id=$1) "reviewActions",
+      (select count(*)::int from app.feedback_events where role_id=$1 and kind='cpl_approval') "approvalFeedback",
       (select count(*)::int from app.candidacies where role_id=$1 and current_pipeline_state='cpl_approved') ready,
       (select count(*)::int from app.campaign_memberships where role_id=$1) memberships,
       (select count(*)::int from app.outbox_events where event_type='provena/publication.enrich.requested.v1' and payload_json->>'roleId'=$1::text) "enrichmentOutbox"`,
@@ -112,6 +114,89 @@ export async function readCandidateApprovalFootprint(roleId: string) {
       const row = result.rows[0];
       if (!row) throw new Error(fixtureFailureMessage);
       return row;
+    },
+  );
+}
+
+/** The newest approval reason on the Role, with the review action and the
+ * decision context it is linked to. Null when nothing was approved. */
+export async function readNewestApprovalFeedback(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-newest-approval-feedback",
+    async (client) => {
+      const result = await client.query<{
+        reasonCode: string;
+        reasonText: string | null;
+        snapshot: unknown;
+        linked: boolean;
+        context: unknown;
+      }>(
+        `select fe.reason_code "reasonCode", fe.reason_text "reasonText",
+                fe.structured_feedback_json snapshot,
+                (ra.feedback_event_id = fe.id and ra.action = 'approve'
+                  and fe.source_id = ra.id) linked,
+                ra.decision_context_json context
+         from app.feedback_events fe
+         join app.review_actions ra on ra.id = fe.source_id
+         where fe.role_id = $1::uuid and fe.kind = 'cpl_approval'
+         order by fe.recorded_at desc, fe.id desc
+         limit 1`,
+        [roleId],
+      );
+      return result.rows[0] ?? null;
+    },
+  );
+}
+
+/** The presentation context each decision on the Role stored, oldest first.
+ * Null for a decision recorded without one. */
+export async function readCandidateDecisionContexts(
+  roleId: string,
+): Promise<readonly unknown[]> {
+  return withOwnerClient(
+    "provena-e2e-candidate-decision-contexts",
+    async (client) => {
+      const result = await client.query<{ context: unknown }>(
+        `select ra.decision_context_json as context
+         from app.review_actions ra
+         join app.sourcing_run_results rr on rr.id = ra.sourcing_run_result_id
+         where rr.role_id = $1::uuid
+         order by ra.recorded_at, ra.id`,
+        [roleId],
+      );
+      return result.rows.map((row) => row.context);
+    },
+  );
+}
+
+/** The verdict corrections each decision on the Role stored, oldest first:
+ * the judge's outcome, the Member's verdict and note, and whether the row
+ * belongs to the decision's own review action and Member. */
+export async function readCriterionVerdictCorrections(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-criterion-verdict-corrections",
+    async (client) => {
+      const result = await client.query<{
+        judgeOutcome: string;
+        humanVerdict: string;
+        note: string | null;
+        action: string;
+        requirementKey: string;
+        sameDecision: boolean;
+      }>(
+        `select corr.judge_outcome "judgeOutcome", corr.human_verdict "humanVerdict", corr.note,
+                ra.action::text action, sc.criterion_key "requirementKey",
+                (corr.actor_member_id = ra.actor_member_id
+                  and corr.occurred_at = ra.occurred_at) "sameDecision"
+         from app.criterion_verdict_corrections corr
+         join app.review_actions ra on ra.id = corr.review_action_id
+         join app.sourcing_run_results rr on rr.id = ra.sourcing_run_result_id
+         join app.strategy_criteria sc on sc.id = corr.strategy_criterion_id
+         where rr.role_id = $1::uuid
+         order by corr.recorded_at, corr.id`,
+        [roleId],
+      );
+      return result.rows;
     },
   );
 }

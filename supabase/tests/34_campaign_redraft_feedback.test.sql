@@ -139,9 +139,10 @@ select is(
     'triage_decline',
     'candidate_not_interested',
     'copy_redraft',
-    'draft_regenerate'
+    'draft_regenerate',
+    'cpl_approval'
   ],
-  'the swap kept every label in order and appended the redraft kind'
+  'the swap kept every label in order and appended the redraft kind, then PRO-346''s cpl_approval'
 );
 
 select is(

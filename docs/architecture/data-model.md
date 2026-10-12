@@ -36,28 +36,29 @@ Newer vocabularies are `text` with a named check constraint.
 
 ### Sourcing
 
-| Table                                                                          | Purpose and key foreign keys                                                                  | Status                                                 |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `strategies`                                                                   | A sourcing thread. `role_id`, `current_version_id`, `latest_approved_version_id`.             | `archived_at`, `lock_version`                          |
-| `strategy_versions`, `strategy_criteria`, `strategy_approvals`                 | Append-only spec versions and approvals. `role_brain_version_id`, `company_brain_version_id`. | version `source`                                       |
-| `sourcing_chat_turns`                                                          | One chat turn. `base_version_id`, `result_version_id`, `ai_run_id`, `job_run_id`.             | **status** pending to dead_lettered                    |
-| `sourcing_runs`                                                                | One scan. `[strategy_version_id, strategy_id]`, `job_run_id`, `parent_run_id`.                | **status** `run_status`; `stop_reason`; `lineage_kind` |
-| `sourcing_run_pages`, `sourcing_judgement_batches`, `sourcing_rescore_batches` | Fenced page and batch work. `sourcing_run_id`.                                                | page **status** claimed to ambiguous                   |
-| `sourcing_run_results`                                                         | One row per person per run. `person_id`, `candidacy_id`, `profile_snapshot_id`.               | **eligibility**, **review_disposition**, **band**      |
-| `candidate_evaluations`, `criterion_evaluations`                               | Append-only evaluation evidence. `ai_run_id`.                                                 | none                                                   |
-| `company_facts`, `company_headcount_history`, `company_funding_rounds`         | Keyed by provider company id, not a Company foreign key.                                      | `history_status`                                       |
+| Table                                                                          | Purpose and key foreign keys                                                                                                                                                                        | Status                                                 |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `strategies`                                                                   | A sourcing thread. `role_id`, `current_version_id`, `latest_approved_version_id`.                                                                                                                   | `archived_at`, `lock_version`                          |
+| `strategy_versions`, `strategy_criteria`, `strategy_approvals`                 | Append-only spec versions and approvals. `role_brain_version_id`, `company_brain_version_id`.                                                                                                       | version `source`                                       |
+| `sourcing_chat_turns`                                                          | One chat turn. `base_version_id`, `result_version_id`, `ai_run_id`, `job_run_id`.                                                                                                                   | **status** pending to dead_lettered                    |
+| `sourcing_runs`                                                                | One scan. `[strategy_version_id, strategy_id]`, `job_run_id`, `parent_run_id`.                                                                                                                      | **status** `run_status`; `stop_reason`; `lineage_kind` |
+| `sourcing_run_pages`, `sourcing_judgement_batches`, `sourcing_rescore_batches` | Fenced page and batch work. `sourcing_run_id`.                                                                                                                                                      | page **status** claimed to ambiguous                   |
+| `sourcing_run_results`                                                         | One row per person per run. `person_id`, `candidacy_id`, `profile_snapshot_id`.                                                                                                                     | **eligibility**, **review_disposition**, **band**      |
+| `candidate_evaluations`, `criterion_evaluations`                               | Append-only evaluation evidence. `ai_run_id`.                                                                                                                                                       | none                                                   |
+| `criterion_verdict_corrections`                                                | A Member's disagreement with one judged criterion, stored with the decision it was made on. `[criterion_evaluation_id, candidate_evaluation_id]`, `[review_action_id, actor_member_id]`. Immutable. | none                                                   |
+| `company_facts`, `company_headcount_history`, `company_funding_rounds`         | Keyed by provider company id, not a Company foreign key.                                                                                                                                            | `history_status`                                       |
 
 ### Candidates and contact
 
-| Table                                                                           | Purpose and key foreign keys                                            | Status                                      |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------- |
-| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots.             | none                                        |
-| `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.      | **current_pipeline_state**                  |
-| `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.             | none                                        |
-| `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`.                 | `action` approve, reject, skip              |
-| `feedback_events`                                                               | Learning signals such as rejection, client pass, regenerate complaints. | `kind`                                      |
-| `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                            | `verification_status`, work item **status** |
-| `enrichment_policy`, `enrichment_call_gate`                                     | Singletons.                                                             | none                                        |
+| Table                                                                           | Purpose and key foreign keys                                                                                            | Status                                      |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots.                                                             | none                                        |
+| `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.                                                      | **current_pipeline_state**                  |
+| `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.                                                             | none                                        |
+| `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`. `decision_context_json` holds the list the Member decided from. | `action` approve, reject, skip              |
+| `feedback_events`                                                               | Learning signals such as approval and rejection reasons, client pass, regenerate complaints.                            | `kind`                                      |
+| `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                                                                            | `verification_status`, work item **status** |
+| `enrichment_policy`, `enrichment_call_gate`                                     | Singletons.                                                                                                             | none                                        |
 
 ### Suppression and contact safety
 
@@ -144,6 +145,16 @@ Review dispositions are `pending`, `approved`, `rejected`, `skipped` and
 `not_reviewable`. The partial unique index `review_actions_one_terminal_idx`
 allows one approve or reject per result.
 
+`review_actions.decision_context_json` is null or a schema-tagged object. Its
+check `review_actions_decision_context_check` calls
+`private.review_decision_context_valid`, which dispatches on `schemaVersion` to
+one validator per version. Versions 1 and 2 are valid.
+
+`feedback_events.kind` includes `cpl_approval`, written by the approve door. The
+check `feedback_events_cpl_approval_shape_check` requires a Member actor, a
+Candidacy, a `review_action` source, a `reason_code` and a version 2 snapshot of
+one to three tags.
+
 A sourcing run has at most one active run per Role, enforced by
 `sourcing_runs_one_active_crust_idx`. A failed run must carry a failure code,
 enforced by `sourcing_runs_failure_code_status_check`.
@@ -215,7 +226,7 @@ Tables that hold personal data:
 - Contact and suppression: `contact_methods`, `company_suppression_identifiers`.
 - Message bodies: `messages`, `message_revisions`, `message_participants`,
   `message_drafts`, `triage_reply_sends`, `submission_slack_transcript_chunks`,
-  and note text on `submissions`.
+  and note text on `submissions` and `criterion_verdict_corrections`.
 - Sending ledgers: `sending_outbound_evidence_acknowledgements`,
   `sending_observations`, `send_release_batch_members`,
   `sending_address_ownership`, `scoped_sending_grant_members`.

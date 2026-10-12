@@ -199,8 +199,35 @@ describe("schema compatibility", () => {
     // 20261010000000 retires the candidate review Skip command and the queue and
     // detail reads (PRO-333). A build from before PRO-332 called them, so the
     // head and every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261010000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
+    //
+    // 20261011010000 stores the presentation context of an approval or
+    // rejection (PRO-344): a nullable column and two doors with a trailing
+    // `p_context`, the old signatures kept as wrappers. A worker never calls
+    // them and a web build from before it still works through the wrappers, so
+    // the ledger floor and the worker minimum stay. The current web build calls
+    // the new signatures, so only its minimum and the head move.
+    //
+    // 20261011040000 requires a reason on approval (PRO-346): the 16-argument
+    // approve door and a feedback kind. The 13- and 12-argument signatures stay
+    // as wrappers that record no reason, so a web build from before it keeps
+    // approving during the deploy window and the ledger floor and the worker
+    // minimum stay. They are dropped in a follow-up migration once the web
+    // floor has moved past this revision. The current web build calls the new
+    // signature, so only its minimum and the head move. A pre-PRO-346 web build
+    // cannot read the facets of a run holding an approval written after this
+    // revision, because its strict reader knows only the three rejection
+    // source kinds; that page reads as unavailable until the build is replaced.
+    //
+    // 20261011050000 stores a Member's per-criterion verdict corrections with a
+    // decision (PRO-347): a new table, a 17-argument approve and a 20-argument
+    // reject with a trailing `p_criterion_corrections`, and a 7-argument review
+    // facets overload. The 16-, 13-, 12-, 19- and 18-argument signatures and the
+    // 6-argument facets stay as wrappers, and the 6-argument rows are byte for
+    // byte the ones they were, so no deployed build misreads anything and the
+    // ledger floor and the worker minimum stay. The current web build calls the
+    // new signatures, so only its minimum and the head move.
+    expect(MAX_SCHEMA_REVISION).toBe("20261011050000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011050000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });

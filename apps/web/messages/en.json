@@ -1218,6 +1218,24 @@
               "not": "Not met",
               "notEnoughEvidence": "Not enough evidence"
             },
+            "correction": {
+              "disagree": "Disagree",
+              "disagreeFor": "Disagree with the verdict for {label}",
+              "change": "Change",
+              "changeFor": "Change your verdict for {label}",
+              "title": "Your verdict on {label}",
+              "description": "The AI judged this \"{verdict}\". Pick what the profile shows.",
+              "legend": "Your verdict",
+              "noteLabel": "Note (optional)",
+              "notePlaceholder": "What did the AI miss?",
+              "noteHint": "Sent with your Approve or Reject. {count, number} of {maximum, number} characters.",
+              "pickFirst": "Pick a verdict to add a note. Nothing is saved until you approve or reject.",
+              "clear": "Clear",
+              "done": "Done",
+              "chosen": "You: {verdict}",
+              "stored": "Reviewer: {verdict}",
+              "storedNote": "Reviewer's note: {note}"
+            },
             "growthWhileThere": "+{percent, number}%/yr while there",
             "growthToday": "+{percent, number}%/yr measured today",
             "age": "about {age, number}",
@@ -1303,13 +1321,38 @@
           },
           "decision": {
             "approve": "Approve",
-            "approving": "Approving…",
             "approved": "Approved",
             "rejected": "Rejected",
             "byMemberOn": "by {name} · {date}",
             "unknownMember": "a Member",
             "reasonWithNote": "{reason} — {note}",
             "retry": "Retry same request",
+            "approveDialog": {
+              "title": "Why are you approving this candidate?",
+              "description": "Pick the tags that match what you saw. The reasons you give teach the team what a good match looks like.",
+              "tagsTitle": "Reasons",
+              "tagsDescription": "Pick one to {maximum, number}. Space selects a tag, Enter approves.",
+              "tags": {
+                "strong_trajectory": "Strong trajectory",
+                "target_company_match": "Target company match",
+                "exact_skill_match": "Exact skill match",
+                "brain_must_have_met": "Role Brain must-have met",
+                "near_miss_worth_a_look": "Near miss worth a look",
+                "other": "Other"
+              },
+              "maximumReached": "You picked {maximum, number} tags. Unpick one to choose another.",
+              "noteLabel": "Note",
+              "notePlaceholder": "Add context for the team",
+              "noteOptional": "Optional.",
+              "noteRequiredForOther": "A note is required when you pick Other.",
+              "characterCount": "{count, number} of {maximum, number} characters",
+              "save": "Approve",
+              "cancel": "Cancel",
+              "saving": "Saving approval…",
+              "errors": {
+                "reason": "Pick between one and three tags, add a note if you picked Other, and keep the note under 2,000 characters."
+              }
+            },
             "unavailableTitle": "Review controls aren't available right now",
             "unavailableDescription": "Reload the page in a moment. The candidates are still listed below.",
             "banner": {
