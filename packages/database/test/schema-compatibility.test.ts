@@ -202,14 +202,14 @@ describe("schema compatibility", () => {
     // The starting mailbox allowance is a data-only policy change. Existing
     // runtimes read the same shape, so only the checked head advances.
     //
-    // 20261011010000 stores the presentation context of an approval or
+    // 20261012150100 stores the presentation context of an approval or
     // rejection (PRO-344): a nullable column and two doors with a trailing
     // `p_context`, the old signatures kept as wrappers. A worker never calls
     // them and a web build from before it still works through the wrappers, so
     // the ledger floor and the worker minimum stay. The current web build calls
     // the new signatures, so only its minimum and the head move.
-    expect(MAX_SCHEMA_REVISION).toBe("20261011010000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011010000");
+    expect(MAX_SCHEMA_REVISION).toBe("20261012150100");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012150100");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });
