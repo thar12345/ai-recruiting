@@ -2053,15 +2053,21 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261011020000",
   }),
   Object.freeze({
+    filename: "20261011030000_record_candidate_stage.sql",
+    name: "record_candidate_stage",
+    statements: Object.freeze(["select 294"]),
+    version: "20261011030000",
+  }),
+  Object.freeze({
     filename: "20261011040000_candidate_approval_reasons.sql",
     name: "candidate_approval_reasons",
-    statements: Object.freeze(["select 294"]),
+    statements: Object.freeze(["select 295"]),
     version: "20261011040000",
   }),
   Object.freeze({
     filename: "20261011050000_criterion_verdict_corrections.sql",
     name: "criterion_verdict_corrections",
-    statements: Object.freeze(["select 295"]),
+    statements: Object.freeze(["select 296"]),
     version: "20261011050000",
   }),
 ]);
@@ -2720,6 +2726,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261010000000", "20261010000000"],
       ["20261011010000", "20261010000000"],
       ["20261011020000", "20261010000000"],
+      ["20261011030000", "20261010000000"],
       ["20261011040000", "20261010000000"],
       ["20261011050000", "20261010000000"],
     ]) {
@@ -2752,6 +2759,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261010000000", "20261009000000"],
       ["20261011010000", "20261009000000"],
       ["20261011020000", "20261009000000"],
+      ["20261011030000", "20261009000000"],
       ["20261011040000", "20261009000000"],
       ["20261011050000", "20261009000000"],
     ]) {
@@ -3675,6 +3683,7 @@ test("retired production candidate review bridge stays closed once the head move
       "20261008010000",
       "20261009000000",
       "20261010000000",
+      MAX_SCHEMA_REVISION,
     ]) {
       revision = floor = target;
       await assert.rejects(verify());

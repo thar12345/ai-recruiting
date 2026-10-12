@@ -211,6 +211,13 @@ describe("schema compatibility", () => {
     // worker-only report door nothing calls yet. It is purely additive, so it
     // moves no floor.
     //
+    // 20261011030000 adds the post-introduction stage doors (PRO-349): a write
+    // and a read that only the web adapter calls. No existing function or
+    // table changes shape and no worker code calls either, so the stored
+    // ledger floor and the worker minimum stay at 20261010000000. The web
+    // minimum follows the head: a web build with the Candidates progress
+    // section must not run against a database without the doors.
+    //
     // 20261011040000 requires a reason on approval (PRO-346): the 16-argument
     // approve door and a feedback kind. The 13- and 12-argument signatures stay
     // as wrappers that record no reason, so a web build from before it keeps

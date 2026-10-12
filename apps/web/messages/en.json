@@ -1584,6 +1584,51 @@
         "tierScore": "{score, number} · Tier {tier, number}",
         "timeline": {
           "title": "Pipeline timeline"
+        },
+        "progress": {
+          "title": "Post-introduction progress",
+          "description": "Record what happens after a candidate is introduced to the client. Each step is saved to the candidate's history and cannot be undone here.",
+          "caption": "Introduced candidates and their latest recorded stage",
+          "columns": {
+            "candidate": "Candidate",
+            "stage": "Stage",
+            "since": "Since",
+            "action": "Next step"
+          },
+          "emptyTitle": "No introduced candidates yet",
+          "emptyDescription": "Candidates appear here once they are introduced to the client.",
+          "unavailableTitle": "Progress could not be loaded",
+          "unavailableDescription": "Reload the page to try again. Nothing was changed.",
+          "record": {
+            "scheduled": "Record scheduled",
+            "interviewing": "Record interviewing",
+            "offer": "Record offer"
+          },
+          "recordFor": "Record {stage} stage for {name}",
+          "terminal": "Offer recorded. Later outcomes are not recorded yet.",
+          "dialog": {
+            "title": "Record {stage} stage for {name}",
+            "description": "Choose when this happened. It is saved to {name}'s history.",
+            "occurredAtLabel": "When did this happen?",
+            "occurredAtDescription": "Defaults to now. It cannot be in the future.",
+            "reasonLabel": "Note (optional)",
+            "reasonPlaceholder": "Anything the team should remember",
+            "characterCount": "{count, number} of {maximum, number} characters",
+            "save": "Save",
+            "saving": "Saving",
+            "retry": "Retry same request",
+            "saved": "{stage} stage recorded for {name}"
+          },
+          "errors": {
+            "title": "Not saved",
+            "invalid": "Check the time and note, then try again.",
+            "forbidden": "You no longer have access to record this.",
+            "conflict": "This candidate changed since the page loaded. Reload to see the latest stage.",
+            "illegal": "This candidate is no longer at the stage this step expects. Reload to see the latest stage.",
+            "roleInactive": "This Role is archived, so stages can no longer be recorded.",
+            "unavailable": "We could not confirm the save. Retry sends the same request, so nothing is recorded twice.",
+            "reload": "Reload"
+          }
         }
       }
     },

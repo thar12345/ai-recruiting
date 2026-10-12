@@ -113,19 +113,19 @@ and `sending_inboxes` by the `private.record_sending_*` doors.
 
 ## State machines and their doors
 
-| Machine                  | Writer                                                                                                                                                                                  |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Candidate pipeline       | `private.transition_candidate` is the only writer. Each call appends one `candidate_state_events` row and bumps `lock_version`.                                                         |
-| Review disposition       | `private.approve_reviewed_candidate`, `private.reject_reviewed_candidate`. `not_reviewable` comes from the judgement settle doors.                                                      |
-| Sourcing run             | `request_sourcing_run`, `claim_sourcing_run`, `complete_sourcing_run`, `fail_sourcing_run`, `dead_letter_sourcing_run`, and the page and judgement doors.                               |
-| Sequence enrollment      | `settle_pending_enrollments`, `stop_enrollment`, `record_reply`, `record_hard_bounce`, `cascade_company_suppression`, `record_enrollment_stopped`, `complete_sequence_from_send_facts`. |
-| Triage thread            | `accept_reply_handoff`, `open_triage_thread`, `close_triage_thread_internal` and its callers.                                                                                           |
-| Submission               | `submit_from_triage`, `claim_submission_delivery`, `settle_submission_delivery`, `record_submission_decision`, `withdraw_submission`.                                                   |
-| Sending domain and inbox | `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`.                                                                                             |
-| Campaign                 | `launch_campaign`, `pause_campaign`, trigger `roles_archive_stops_campaign`.                                                                                                            |
-| Member                   | `bootstrap_member`, `bind_authenticated_member`, `manage_member_add`, `manage_member_revoke`.                                                                                           |
-| Role                     | `activate_role_for_sourcing` writes draft to active.                                                                                                                                    |
-| Provider effect          | Claim, complete, fail, mark ambiguous, release doors over `app.idempotency_records`.                                                                                                    |
+| Machine                  | Writer                                                                                                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Candidate pipeline       | `private.transition_candidate` is the only writer. Each call appends one `candidate_state_events` row and bumps `lock_version`. The Member door `private.record_candidate_stage` calls it for the post-introduction stages. |
+| Review disposition       | `private.approve_reviewed_candidate`, `private.reject_reviewed_candidate`. `not_reviewable` comes from the judgement settle doors.                                                                                          |
+| Sourcing run             | `request_sourcing_run`, `claim_sourcing_run`, `complete_sourcing_run`, `fail_sourcing_run`, `dead_letter_sourcing_run`, and the page and judgement doors.                                                                   |
+| Sequence enrollment      | `settle_pending_enrollments`, `stop_enrollment`, `record_reply`, `record_hard_bounce`, `cascade_company_suppression`, `record_enrollment_stopped`, `complete_sequence_from_send_facts`.                                     |
+| Triage thread            | `accept_reply_handoff`, `open_triage_thread`, `close_triage_thread_internal` and its callers.                                                                                                                               |
+| Submission               | `submit_from_triage`, `claim_submission_delivery`, `settle_submission_delivery`, `record_submission_decision`, `withdraw_submission`.                                                                                       |
+| Sending domain and inbox | `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`.                                                                                                                                 |
+| Campaign                 | `launch_campaign`, `pause_campaign`, trigger `roles_archive_stops_campaign`.                                                                                                                                                |
+| Member                   | `bootstrap_member`, `bind_authenticated_member`, `manage_member_add`, `manage_member_revoke`.                                                                                                                               |
+| Role                     | `activate_role_for_sourcing` writes draft to active.                                                                                                                                                                        |
+| Provider effect          | Claim, complete, fail, mark ambiguous, release doors over `app.idempotency_records`.                                                                                                                                        |
 
 Candidate pipeline edges, defined twice and kept equal:
 
@@ -140,6 +140,18 @@ Candidate pipeline edges, defined twice and kept equal:
 The SQL function is `private.candidate_transition_is_legal`. The TypeScript copy
 is `legalTransitions` in `packages/domain/src/candidate-pipeline.ts`. A check
 requires a reason for `cpl_rejected` and `client_passed`.
+
+`private.record_candidate_stage` writes the last three edges from the Candidates
+tab. It accepts only `scheduled`, `interviewing` and `offer`, checks the active
+Member pair, and refuses an archived Role (`role_inactive`) or a Company that is
+not active. It compares the caller's `lock_version`, replays a repeated request
+from `app.idempotency_records` under the scope `candidate_stage:<candidacy>`, and
+writes one `app.audit_events` row that holds identifiers only. The event has
+`source_type` `stage_update` and the idempotency key as `source_id`. The optional
+note goes to `candidate_state_events.reason`. `offer` has no successor.
+`private.load_role_candidate_stages` is the matching read. Neither door touches
+the weekly approval count, which reads the latest state of each approved
+candidacy.
 
 Review dispositions are `pending`, `approved`, `rejected`, `skipped` and
 `not_reviewable`. The partial unique index `review_actions_one_terminal_idx`
@@ -224,6 +236,7 @@ Provider effect states live in `packages/domain/src/provider-effect.ts`:
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `packages/domain/src/company-suppression.ts`     | Email and LinkedIn normalization and identifier matching. Gmail dots are not folded.     |
 | `packages/domain/src/candidate-pipeline.ts`      | Legal graph, reason rules, history replay checks.                                        |
+| `packages/domain/src/candidate-stage.ts`         | The recorded stage targets, the next stage for a state and the note limit.               |
 | `packages/domain/src/candidate-review-reason.ts` | Standard rejection codes and the text limit.                                             |
 | `packages/domain/src/triage/`                    | Labels, thread states, badges, grounding rules for drafts, quoted text handling.         |
 | `packages/domain/src/slack/`                     | Decision kinds, channel health vocabularies, task kinds, templates, transcript chunking. |
@@ -256,6 +269,8 @@ Tables that hold personal data:
   hiring-manager columns on `roles`.
 - People and channels: `external_actors`, `members`, `slack_channels`,
   `slack_channel_requests`, `sourcing_chat_turns.member_message`.
+- Member notes: `candidate_state_events.reason`, which holds the optional note
+  on a recorded stage.
 
 Protection layers:
 
