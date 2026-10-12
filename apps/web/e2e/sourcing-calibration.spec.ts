@@ -155,7 +155,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 
@@ -173,7 +173,9 @@ async function judgedRun(
     "Requirements: 12-24 months in current role; has worked on payments infrastructure (AI-judged); Preferences: mentors other engineers (AI-judged)",
   );
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
