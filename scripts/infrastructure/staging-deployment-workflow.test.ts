@@ -821,7 +821,7 @@ test("Slack bridge is staging-only, gate-off, pinned, and uses the bootstrap rec
     "Select staging serving deployments",
   );
   for (const source of [
-    'test "${TARGET_SCHEMA_HEAD}" = "20261010000000"',
+    'test "${TARGET_SCHEMA_HEAD}" = "20261012020000"',
     'test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261010000000"',
     'test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"',
     "pnpm db:hosted:provision -- staging --verify-slack-contract-bridge",

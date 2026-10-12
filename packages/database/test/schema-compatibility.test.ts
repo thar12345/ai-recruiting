@@ -199,7 +199,11 @@ describe("schema compatibility", () => {
     // 20261010000000 retires the candidate review Skip command and the queue and
     // detail reads (PRO-333). A build from before PRO-332 called them, so the
     // head and every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261010000000");
+    //
+    // 20261012020000 adds the protected attribute rule usage report (PRO-354):
+    // a worker-only read door nothing deployed calls, so it is purely additive
+    // and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012020000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
