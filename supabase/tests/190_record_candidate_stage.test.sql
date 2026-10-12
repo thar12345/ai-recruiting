@@ -7,7 +7,7 @@ select plan(69);
 
 select ok(exists (select 1 from app.schema_revisions as revision
   where revision.revision = '20261012150300'
-    and revision.minimum_runtime_revision = '20261010000000'
+    and revision.minimum_runtime_revision = '20261012150000'
     and revision.release_sha is null),
   'the stage doors revision keeps the previous runtime floor');
 
