@@ -232,7 +232,12 @@ describe("schema compatibility", () => {
     // same-signature redaction door that also honours the sample hold. A build
     // from before it reads and writes the same shapes, so only the head moves
     // and the web minimum stays at 20261011050000.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012010000");
+    //
+    // 20261012040000 is the calibration labels (PRO-351): a new table, a unique
+    // key on a table nothing deployed reads, and two web-only doors no deployed
+    // build calls. A web build from before it simply does not render the
+    // Calibration card, so only the head moves and every floor stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012040000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011050000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
