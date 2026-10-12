@@ -48,6 +48,7 @@ const alsoInDecisionKeys = {
 
 const candidateStatusKeys = {
   approved: "results.candidateStatus.approved",
+  approvedWithReason: "results.candidateStatus.approvedWithReason",
   rejected: "results.candidateStatus.rejected",
   rejectedNoReason: "results.candidateStatus.rejectedNoReason",
   undecidedEligible: "results.candidateStatus.undecidedEligible",
@@ -168,7 +169,15 @@ export function CandidateStatus({
 }>) {
   switch (status.kind) {
     case "approved":
-      return <>{t(candidateStatusKeys.approved)}</>;
+      return (
+        <>
+          {status.reasonText === null
+            ? t(candidateStatusKeys.approved)
+            : t(candidateStatusKeys.approvedWithReason, {
+                reason: status.reasonText,
+              })}
+        </>
+      );
     case "rejected":
       return (
         <>

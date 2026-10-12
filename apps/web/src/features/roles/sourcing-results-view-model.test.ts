@@ -616,6 +616,7 @@ describe("candidateStatus (PRO-357)", () => {
     unavailableReason: null,
     decision: stored,
     profile: null,
+    criteria: [],
   });
   const row = {
     alsoIn: null,
@@ -629,10 +630,20 @@ describe("candidateStatus (PRO-357)", () => {
         ...row,
         review: review("approved", decision("approve")),
       }),
-    ).toEqual({ kind: "approved" });
+    ).toEqual({ kind: "approved", reasonText: null });
     expect(candidateStatus({ ...row, review: review("approved") })).toEqual({
       kind: "approved",
+      reasonText: null,
     });
+  });
+
+  it("carries the reason a stored approval was given", () => {
+    expect(
+      candidateStatus({
+        ...row,
+        review: review("approved", decision("approve", "Strong fit")),
+      }),
+    ).toEqual({ kind: "approved", reasonText: "Strong fit" });
   });
 
   it("reads a stored rejection with its reason, or without one", () => {
@@ -658,7 +669,11 @@ describe("candidateStatus (PRO-357)", () => {
     const pending = { ...row, review: review("pending") };
     expect(candidateStatus(pending, decision("approve"))).toEqual({
       kind: "approved",
+      reasonText: null,
     });
+    expect(
+      candidateStatus(pending, decision("approve", "Strong fit")),
+    ).toEqual({ kind: "approved", reasonText: "Strong fit" });
     expect(candidateStatus(pending, decision("reject", "Not local"))).toEqual({
       kind: "rejected",
       reasonText: "Not local",
@@ -668,7 +683,7 @@ describe("candidateStatus (PRO-357)", () => {
         { ...row, review: review("approved", decision("approve")) },
         decision("reject", "Changed mind"),
       ),
-    ).toEqual({ kind: "approved" });
+    ).toEqual({ kind: "approved", reasonText: null });
   });
 
   it("reads an eligible row still to decide as undecided, a stored skip included", () => {
@@ -687,7 +702,7 @@ describe("candidateStatus (PRO-357)", () => {
         eligibility: "duplicate",
         review: review("approved", decision("approve")),
       }),
-    ).toEqual({ kind: "approved" });
+    ).toEqual({ kind: "approved", reasonText: null });
     expect(
       candidateStatus({ alsoIn, eligibility: "duplicate", review: null }),
     ).toEqual({ kind: "also_in", alsoIn });

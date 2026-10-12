@@ -1306,6 +1306,7 @@
           },
           "candidateStatus": {
             "approved": "Approved · in the Ready pool",
+            "approvedWithReason": "Approved · {reason} · in the Ready pool",
             "rejected": "Rejected · {reason}",
             "rejectedNoReason": "Rejected",
             "undecidedEligible": "Undecided · eligible"

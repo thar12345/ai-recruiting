@@ -532,7 +532,7 @@ export function sourcingResultsQuerySignature(
  * named when no decision, undecided-and-eligible or Also-in reading covers
  * the row. A component maps each kind to copy. */
 export type SourcingCandidateStatusView =
-  | Readonly<{ kind: "approved" }>
+  | Readonly<{ kind: "approved"; reasonText: string | null }>
   | Readonly<{ kind: "rejected"; reasonText: string | null }>
   | Readonly<{ kind: "undecided_eligible" }>
   | Readonly<{ kind: "also_in"; alsoIn: SourcingRunResultAlsoIn }>
@@ -550,7 +550,11 @@ export function candidateStatus(
 ): SourcingCandidateStatusView {
   const disposition = row.review?.reviewDisposition ?? null;
   if (decision?.action === "approve" || disposition === "approved") {
-    return Object.freeze({ kind: "approved" as const });
+    return Object.freeze({
+      kind: "approved" as const,
+      reasonText:
+        decision?.action === "approve" ? decision.reasonText : null,
+    });
   }
   if (decision?.action === "reject" || disposition === "rejected") {
     return Object.freeze({
