@@ -840,16 +840,18 @@ describe("loadSourcingRunResultsPage", () => {
     displayedScore: 60,
     matchScore: 80,
   });
-  // A stored v1 row is upgraded to the current v5 evidence shape on read:
+  // A stored v1 row is upgraded to the current v6 evidence shape on read:
   // each requirement's evidence gains the S3 (PRO-302) company-facts fields,
   // the PRO-308 age/graduation/gender/stage fields and the PRO-316 round date
-  // as explicit nulls, and
+  // as explicit nulls, the envelope gains a null PRO-343 evaluator version
+  // (the evaluator was not versioned yet), and
   // the S6 (PRO-305) judgement fields default to "none"/null rather than
   // failing to parse.
   const expectedChecklistEvidence = Object.freeze({
     ...checklistEvidence,
+    evaluatorVersion: null,
     judgement: { state: "none" },
-    schemaVersion: 5,
+    schemaVersion: 6,
     requirements: checklistEvidence.requirements.map((requirement) =>
       Object.freeze({
         ...requirement,
@@ -961,7 +963,7 @@ describe("loadSourcingRunResultsPage", () => {
     }
   });
 
-  describe("checklist evidence upgrade to v5 (PRO-308, PRO-316)", () => {
+  describe("checklist evidence upgrade to v6 (PRO-308, PRO-316, PRO-343)", () => {
     const v3Detail = {
       definitionId: "hg",
       employer: "Acme",
@@ -971,12 +973,18 @@ describe("loadSourcingRunResultsPage", () => {
       promotions: 1,
       truncated: false,
     };
-    const stored = (schemaVersion: number, detail: object, extra = {}) =>
+    const stored = (
+      schemaVersion: number,
+      detail: object,
+      extra = {},
+      envelopeExtra = {},
+    ) =>
       Object.freeze({
         ...checklistRow,
         checklistEvidence: {
           schemaVersion,
           closeness: 1,
+          ...envelopeExtra,
           requirements: [
             {
               id: "r1",
@@ -1004,8 +1012,9 @@ describe("loadSourcingRunResultsPage", () => {
     it("upgrades a v2 row, preserving its values and nulling the new keys", async () => {
       const evidence = await loadEvidence(stored(2, v3Detail));
       expect(evidence).toMatchObject({
+        evaluatorVersion: null,
         judgement: { state: "none" },
-        schemaVersion: 5,
+        schemaVersion: 6,
         requirements: [
           {
             evidence: { ...v4NullDetail, ...v5NullDetail, ...v3Detail },
@@ -1019,8 +1028,9 @@ describe("loadSourcingRunResultsPage", () => {
       const judgement = { explanation: "Led payments.", verdict: "met" };
       const evidence = await loadEvidence(stored(3, v3Detail, { judgement }));
       expect(evidence).toMatchObject({
+        evaluatorVersion: null,
         judgement: { state: "complete" },
-        schemaVersion: 5,
+        schemaVersion: 6,
         requirements: [
           {
             evidence: { ...v4NullDetail, ...v5NullDetail, ...v3Detail },
@@ -1041,11 +1051,12 @@ describe("loadSourcingRunResultsPage", () => {
             evidence: { ...detail, ...v5NullDetail },
           },
         ],
-        schemaVersion: 5,
+        evaluatorVersion: null,
+        schemaVersion: 6,
       });
     });
 
-    it("passes a v5 row through unchanged", async () => {
+    it("upgrades a v5 row, leaving the evaluator version unknown", async () => {
       const detail = {
         ...v4NullDetail,
         ...v3Detail,
@@ -1053,14 +1064,67 @@ describe("loadSourcingRunResultsPage", () => {
         estimatedAge: 31,
       };
       const sample = stored(5, detail, { judgement: null });
-      expect(await loadEvidence(sample)).toEqual(sample.checklistEvidence);
+      expect(await loadEvidence(sample)).toEqual({
+        ...sample.checklistEvidence,
+        evaluatorVersion: null,
+        schemaVersion: 6,
+      });
     });
 
-    it("refuses a v6 row", async () => {
+    it("passes a v6 row through unchanged, with or without an evaluator version", async () => {
+      const detail = {
+        ...v4NullDetail,
+        ...v3Detail,
+        companyRoundOn: "2026-03-15",
+        estimatedAge: 31,
+      };
+      for (const evaluatorVersion of [1, null]) {
+        const sample = stored(
+          6,
+          detail,
+          { judgement: null },
+          { evaluatorVersion },
+        );
+        expect(await loadEvidence(sample)).toEqual(sample.checklistEvidence);
+      }
+    });
+
+    it("refuses a v6 row whose evaluator version is missing or not a positive integer", async () => {
+      for (const envelopeExtra of [
+        {},
+        { evaluatorVersion: 0 },
+        { evaluatorVersion: 1.5 },
+        { evaluatorVersion: "1" },
+      ]) {
+        const { port } = repository(
+          envelope({
+            rowsJson: [
+              stored(
+                6,
+                { ...v4NullDetail, ...v5NullDetail, ...v3Detail },
+                {},
+                envelopeExtra,
+              ),
+            ],
+            runJson: checklistRun,
+          }),
+        );
+        await expect(
+          port.loadSourcingRunResultsPage({ ...command, band: "all" }),
+        ).rejects.toThrow(safeDatabaseError);
+      }
+    });
+
+    it("refuses a v7 row", async () => {
       const { port } = repository(
         envelope({
           rowsJson: [
-            stored(6, { ...v4NullDetail, ...v5NullDetail, ...v3Detail }),
+            stored(
+              7,
+              { ...v4NullDetail, ...v5NullDetail, ...v3Detail },
+              {},
+              { evaluatorVersion: 1 },
+            ),
           ],
           runJson: checklistRun,
         }),

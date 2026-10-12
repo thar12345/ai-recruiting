@@ -2047,9 +2047,27 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261012063651",
   }),
   Object.freeze({
+    filename: "20261012150000_sourcing_judgement_versions.sql",
+    name: "sourcing_judgement_versions",
+    statements: Object.freeze(["select 293"]),
+    version: "20261012150000",
+  }),
+  Object.freeze({
+    filename: "20261012150100_review_decision_context.sql",
+    name: "review_decision_context",
+    statements: Object.freeze(["select 294"]),
+    version: "20261012150100",
+  }),
+  Object.freeze({
+    filename: "20261012150200_candidate_decision_lineage.sql",
+    name: "candidate_decision_lineage",
+    statements: Object.freeze(["select 295"]),
+    version: "20261012150200",
+  }),
+  Object.freeze({
     filename: "20261012150300_record_candidate_stage.sql",
     name: "record_candidate_stage",
-    statements: Object.freeze(["select 293"]),
+    statements: Object.freeze(["select 296"]),
     version: "20261012150300",
   }),
 ]);
@@ -2707,7 +2725,10 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261009000000", "20261009000000"],
       ["20261010000000", "20261010000000"],
       ["20261012063651", "20261010000000"],
-      ["20261012150300", "20261010000000"],
+      ["20261012150000", "20261012150000"],
+      ["20261012150100", "20261012150000"],
+      ["20261012150200", "20261012150000"],
+      ["20261012150300", "20261012150000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2736,6 +2757,9 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261008010000", "20261008000000"],
       ["20261009000000", "20261008010000"],
       ["20261010000000", "20261009000000"],
+      ["20261012150000", "20261010000000"],
+      ["20261012150100", "20261009000000"],
+      ["20261012150200", "20261009000000"],
       ["20261012150300", "20261009000000"],
     ]) {
       revision = head!;
@@ -3582,8 +3606,8 @@ test("candidate review bridge pins exact source, retry and target contracts", ()
     ["20261009000000", "20261008010000", "20261010000000", "20261010000000"],
     ["20261010000000", "20261009000000", "20261010000000", "20261010000000"],
     ["20261007000000", "20261007000000", "20261010000000", "20261010000000"],
-    ["20261011000000", "20261011000000", "20261010000000", "20261010000000"],
-    ["20261008010000", "20261008010000", "20261011000000", "20261011000000"],
+    ["20261012150000", "20261012150000", "20261010000000", "20261010000000"],
+    ["20261008010000", "20261008010000", "20261012150000", "20261012150000"],
     ["20261008010000", "20261008010000", "20261010000000", "20261009000000"],
   ])
     assert.equal(
@@ -3667,7 +3691,7 @@ test("production candidate review bridge refuses after the checked head passes i
       ["20261008000000", "20261008000000"],
       ["20261009000000", "20261008010000"],
       ["20261010000000", "20261009000000"],
-      ["20261011000000", "20261011000000"],
+      ["20261012150000", "20261012150000"],
     ]) {
       revision = head!;
       floor = minimum!;

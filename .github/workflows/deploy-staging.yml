@@ -547,7 +547,7 @@ jobs:
             test "${SCOPED_SENDING_CONTRACT_BRIDGE}" = "false"
             test "${HISTORICAL_CONTRACT_BRIDGE}" = "false"
             test "${TARGET_SCHEMA_HEAD}" = "20261012150300"
-            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261010000000"
+            test "${TARGET_SCHEMA_MINIMUM_RUNTIME}" = "20261012150000"
             test "${SLACK_CLIENT_APPROVAL_ENABLED}" != "1"
             test "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" != "1"
             test "${EXPECTED_SENDING_RELEASE_ENABLED}" != "1"
@@ -647,7 +647,7 @@ jobs:
                 jq --exit-status --arg minimum "${target_minimum}" '
                   .status == "ready" and
                   .schemaRevision == "20261012150300" and
-                  .minimumRuntimeSchemaRevision == "20261010000000" and
+                  .minimumRuntimeSchemaRevision == "20261012150000" and
                   .runtimeMinimumSchemaRevision == $minimum and
                   .runtimeMaximumSchemaRevision == "20261012150300" and
                   .sendingReleaseEnabled == false and

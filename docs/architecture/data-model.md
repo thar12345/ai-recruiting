@@ -49,15 +49,15 @@ Newer vocabularies are `text` with a named check constraint.
 
 ### Candidates and contact
 
-| Table                                                                           | Purpose and key foreign keys                                            | Status                                      |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------- |
-| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots.             | none                                        |
-| `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.      | **current_pipeline_state**                  |
-| `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.             | none                                        |
-| `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`.                 | `action` approve, reject, skip              |
-| `feedback_events`                                                               | Learning signals such as rejection, client pass, regenerate complaints. | `kind`                                      |
-| `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                            | `verification_status`, work item **status** |
-| `enrichment_policy`, `enrichment_call_gate`                                     | Singletons.                                                             | none                                        |
+| Table                                                                           | Purpose and key foreign keys                                                                                            | Status                                      |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots.                                                             | none                                        |
+| `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.                                                      | **current_pipeline_state**                  |
+| `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.                                                             | none                                        |
+| `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`. `decision_context_json` holds the list the Member decided from. | `action` approve, reject, skip              |
+| `feedback_events`                                                               | Learning signals such as rejection, client pass, regenerate complaints.                                                 | `kind`                                      |
+| `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                                                                            | `verification_status`, work item **status** |
+| `enrichment_policy`, `enrichment_call_gate`                                     | Singletons.                                                                                                             | none                                        |
 
 ### Suppression and contact safety
 
@@ -155,6 +155,36 @@ candidacy.
 Review dispositions are `pending`, `approved`, `rejected`, `skipped` and
 `not_reviewable`. The partial unique index `review_actions_one_terminal_idx`
 allows one approve or reject per result.
+
+`review_actions.decision_context_json` is null or a schema-tagged object. Its
+check `review_actions_decision_context_check` calls
+`private.review_decision_context_valid`, which dispatches on `schemaVersion` to
+one validator per version.
+
+`private.load_candidate_decision_lineage` is the read model that follows each
+terminal approve or reject to its outcome. Migration
+`supabase/migrations/20261012150200_candidate_decision_lineage.sql` defines it.
+A call names exactly one Role or one Company and pages by keyset
+(`occurred_at`, review action id), at most 500 rows. It returns one row per
+decision and no row for a stored `skip` action. Each row is identifiers, enum
+values and timestamps only, with a missing link as an explicit null:
+
+| Hop                | Columns                                                                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Decision           | review action, `action`, `decided_at`, actor Member, the rejection feedback event, bulk operation                                 |
+| Sourcing           | result, Candidacy, Role, Company, Person, profile snapshot, run, parent and root run, strategy and its version                    |
+| Brain versions     | Role and Company Brain versions of the strategy version and of the run, and the strategy version's `ai_run_id`                    |
+| Judge              | `candidate_evaluations` row, its `ai_run_id` and the run's `prompt_version_id`; null for a result that was never judged           |
+| Candidacy          | current pipeline state and its state event                                                                                        |
+| Client decision    | latest submission attempt, its `submission_decisions` row, and its newest `submission_decision_corrections` row                   |
+| Reply              | newest reply on the Candidacy's messages, `current_label`, `current_label_source`, and the latest `reply_label_events` row        |
+| Feedback and stage | `feedback_events.kind` values of the Candidacy in time order, and the latest `introduced`, `scheduled`, `interviewing` or `offer` |
+
+The door is a stable security definer function granted to `provena_worker`
+alone and takes no actor. No TypeScript adapter calls it. It returns the
+Candidacy state, the post-introduction state and the feedback kinds as `text`
+and `text[]`, not as their enums: a function that names an enum in its
+signature blocks the drop-and-recreate swap of that enum in a later migration.
 
 A sourcing run has at most one active run per Role, enforced by
 `sourcing_runs_one_active_crust_idx`. A failed run must carry a failure code,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approveReviewedCandidate: vi.fn(),
@@ -45,6 +45,32 @@ const fields = {
   expectedReviewDisposition: "pending",
   idempotencyKey: "00000000-0000-4000-8000-000000000207",
 };
+const now = Date.parse("2026-10-11T12:00:00.000Z");
+const contextFields = {
+  contextBand: "match",
+  contextReview: "all",
+  contextTier: "all",
+  contextScore: "all",
+  contextCompany: "",
+  contextView: "table",
+  contextPage: "2",
+  contextPageSize: "25",
+  contextOrdinalOnPage: "1",
+  contextShownAt: String(now - 5_000),
+};
+const context = {
+  schemaVersion: 1,
+  band: "match",
+  review: "all",
+  tier: "all",
+  score: "all",
+  company: null,
+  view: "table",
+  page: 2,
+  pageSize: 25,
+  ordinalOnPage: 1,
+  dwellMs: 5_000,
+};
 const receipt = {
   roleId: fields.roleId,
   runId: fields.runId,
@@ -61,7 +87,11 @@ const receipt = {
 };
 function form(overrides: Readonly<Record<string, string>> = {}) {
   const submitted = new FormData();
-  for (const [key, value] of Object.entries({ ...fields, ...overrides }))
+  for (const [key, value] of Object.entries({
+    ...fields,
+    ...contextFields,
+    ...overrides,
+  }))
     submitted.set(key, value);
   return submitted;
 }
@@ -87,19 +117,24 @@ function setup() {
 }
 
 describe("approveCandidateFromResultsAction", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   beforeEach(() => {
     setup();
+    vi.spyOn(Date, "now").mockReturnValue(now);
     mocks.approveReviewedCandidate.mockResolvedValue({
       outcome: "approved",
       receipt,
     });
   });
 
-  it("sends the nine posted fields with the authenticated Member pair and a correlation id", async () => {
+  it("sends the nine posted fields and the decision context with the authenticated Member pair and a correlation id", async () => {
     await approveCandidateFromResultsAction(idle, form());
     expect(mocks.requireActiveMember).toHaveBeenCalledOnce();
     expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
       ...fields,
+      context,
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
       correlationId: expect.stringMatching(
@@ -111,6 +146,62 @@ describe("approveCandidateFromResultsAction", () => {
       { runtime: "web" },
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("forwards no raw context field to the command", async () => {
+    await approveCandidateFromResultsAction(idle, form());
+    const command = mocks.approveReviewedCandidate.mock.calls[0]?.[0];
+    for (const key of Object.keys(contextFields))
+      expect(command).not.toHaveProperty(key);
+  });
+
+  it.each([
+    ["an empty shownAt", { contextShownAt: "" }, null],
+    ["a shownAt in the future", { contextShownAt: String(now + 1) }, null],
+    [
+      "a shownAt more than a day old",
+      { contextShownAt: String(now - 86_400_001) },
+      null,
+    ],
+    [
+      "a shownAt exactly a day old",
+      { contextShownAt: String(now - 86_400_000) },
+      86_400_000,
+    ],
+    ["a shownAt that is not a number", { contextShownAt: "soon" }, null],
+    ["a shownAt that is fractional", { contextShownAt: "1.5" }, null],
+  ])("records the dwell for %s as %s", async (_label, overrides, dwellMs) => {
+    await approveCandidateFromResultsAction(idle, form(overrides));
+    expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ context: { ...context, dwellMs } }),
+    );
+  });
+
+  it("carries a company filter and the cards view through to the context", async () => {
+    await approveCandidateFromResultsAction(
+      idle,
+      form({
+        contextBand: "near_miss",
+        contextReview: "undecided",
+        contextCompany: "name:Acme Robotics",
+        contextView: "cards",
+        contextPageSize: "50",
+        contextOrdinalOnPage: "50",
+      }),
+    );
+    expect(mocks.approveReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        context: {
+          ...context,
+          band: "near_miss",
+          review: "undecided",
+          company: "name:Acme Robotics",
+          view: "cards",
+          pageSize: 50,
+          ordinalOnPage: 50,
+        },
+      }),
+    );
   });
 
   it("returns the stored decision from the receipt and revalidates the Role layout without redirecting", async () => {
@@ -154,6 +245,19 @@ describe("approveCandidateFromResultsAction", () => {
     { expectedLockVersion: "-1" },
     { expectedLockVersion: "01" },
     { expectedReviewDisposition: "approved" },
+    { contextBand: "hidden" },
+    { contextReview: "skipped" },
+    { contextTier: "4" },
+    { contextScore: "90_plus" },
+    { contextCompany: "Acme" },
+    { contextView: "list" },
+    { contextPage: "0" },
+    { contextPage: "1.5" },
+    { contextPage: "" },
+    { contextPageSize: "30" },
+    { contextOrdinalOnPage: "0" },
+    { contextOrdinalOnPage: "26" },
+    { contextOrdinalOnPage: "-1" },
   ])(
     "rejects invalid form values %# without opening a database",
     async (overrides) => {
@@ -164,23 +268,30 @@ describe("approveCandidateFromResultsAction", () => {
     },
   );
 
-  it.each(["duplicate", "missing", "actor", "pass", "afterResultId"])(
-    "rejects a %s field attack",
-    async (kind) => {
-      const submitted = form();
-      if (kind === "duplicate") submitted.append("resultId", fields.resultId);
-      if (kind === "missing") submitted.delete("profileSnapshotId");
-      if (kind === "actor") submitted.set("actorMemberId", actor.id);
-      // The review screen's navigation context is not part of this contract.
-      if (kind === "pass") submitted.set("pass", "pending");
-      if (kind === "afterResultId") submitted.set("afterResultId", "");
-      await expect(
-        approveCandidateFromResultsAction(idle, submitted),
-      ).resolves.toEqual({ status: "error", code: "invalid" });
-      expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
-      expect(mocks.createDatabase).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    "duplicate",
+    "missing",
+    "missingContext",
+    "duplicateContext",
+    "actor",
+    "pass",
+    "afterResultId",
+  ])("rejects a %s field attack", async (kind) => {
+    const submitted = form();
+    if (kind === "duplicate") submitted.append("resultId", fields.resultId);
+    if (kind === "missing") submitted.delete("profileSnapshotId");
+    if (kind === "missingContext") submitted.delete("contextBand");
+    if (kind === "duplicateContext") submitted.append("contextPage", "2");
+    if (kind === "actor") submitted.set("actorMemberId", actor.id);
+    // The review screen's navigation context is not part of this contract.
+    if (kind === "pass") submitted.set("pass", "pending");
+    if (kind === "afterResultId") submitted.set("afterResultId", "");
+    await expect(
+      approveCandidateFromResultsAction(idle, submitted),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
 
   it("accepts framework action fields without forwarding them", async () => {
     const submitted = form();
@@ -348,8 +459,12 @@ const brainItemId = "00000000-0000-4000-8000-000000000401";
 const brainVersionId = "00000000-0000-4000-8000-000000000402";
 
 describe("rejectCandidateFromResultsAction", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   beforeEach(() => {
     setup();
+    vi.spyOn(Date, "now").mockReturnValue(now);
     mocks.rejectReviewedCandidate.mockResolvedValue({
       outcome: "rejected",
       receipt: { ...receipt, feedbackEventId: brainItemId },
@@ -422,6 +537,7 @@ describe("rejectCandidateFromResultsAction", () => {
       });
       expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith({
         ...fields,
+        context,
         actorMemberId: actor.id,
         actorAuthUserId: actor.authUserId,
         correlationId: expect.any(String),
@@ -445,6 +561,29 @@ describe("rejectCandidateFromResultsAction", () => {
       expect(mocks.createDatabase).not.toHaveBeenCalled();
     },
   );
+
+  it("refuses a malformed context before the database", async () => {
+    const submitted = rejectionForm({ kind: "custom", text: "Reason" });
+    submitted.set("contextBand", "hidden");
+    await expect(
+      rejectCandidateFromResultsAction(idle, submitted),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    const missing = rejectionForm({ kind: "custom", text: "Reason" });
+    missing.delete("contextShownAt");
+    await expect(
+      rejectCandidateFromResultsAction(idle, missing),
+    ).resolves.toEqual({ status: "error", code: "invalid" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("bounds the dwell of a rejection the same way", async () => {
+    const submitted = rejectionForm({ kind: "custom", text: "Reason" });
+    submitted.set("contextShownAt", String(now - 90_000_000));
+    await rejectCandidateFromResultsAction(idle, submitted);
+    expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ context: { ...context, dwellMs: null } }),
+    );
+  });
 
   it("rejects a missing reason kind and a duplicated field", async () => {
     const missing = rejectionForm({ kind: "custom", text: "Reason" });

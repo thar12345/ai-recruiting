@@ -88,6 +88,11 @@ is granted to `provena_worker`. It returns outcomes such as `claimed`, `replayed
 `already_terminal`, `not_found`, `busy` and `company_inactive`. Worker doors check
 an exact claim token and a live lease instead of an actor.
 
+A report door is a read-only worker door with no actor and no claim. It is a
+stable function that validates its page arguments with errcode `22023`, pages by
+keyset and returns identifiers only. `private.load_candidate_decision_lineage` is
+one, described in [data-model.md](data-model.md).
+
 Door rules:
 
 - Functions are owned by `provena_migrator`, set `search_path = ''`, are revoked

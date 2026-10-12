@@ -5,6 +5,7 @@ import {
 import type { PartialCalendarDate } from "@provena/domain";
 import type { CandidateReviewRejectionReason } from "@provena/domain";
 import {
+  type CandidateDecisionContext,
   sourcingProfileMaximumDegreeLength,
   sourcingProfileMaximumDescriptionLength,
   sourcingProfileMaximumEducationLocationLength,
@@ -80,6 +81,9 @@ export type ApproveReviewedCandidateCommand = CandidateReviewActor &
     expectedReviewDisposition: "pending" | "skipped";
     idempotencyKey: string;
     correlationId: string;
+    /** PRO-344. The list position the Member decided from. Stored beside the
+     * decision and part of its idempotency request, except `dwellMs`. */
+    context: CandidateDecisionContext;
   }>;
 export type CandidateApprovalReceipt = Readonly<{
   roleId: string;
