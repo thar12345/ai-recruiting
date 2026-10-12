@@ -1,0 +1,14 @@
+---
+name: implementing-a-linear-project
+description: "Delivers every ticket of a Linear project as a validated pull request in dependency order, with a planner and an implementer agent per ticket, and never merges. Use when the user runs /implementing-a-linear-project with a project link, or asks to implement, ship or work through all the tickets in a Linear project."
+disable-model-invocation: true
+argument-hint: "[Linear project link] [planning and implementation models and effort] [overrides]"
+---
+
+Input: `$ARGUMENTS`
+
+- Base commit: !`git rev-parse origin/main`
+- Working tree: !`git status --short --branch`
+
+Follow `.agents/skills/implementing-a-linear-project/SKILL.md`. Its `references/` and `scripts/` paths are relative to
+that directory.
