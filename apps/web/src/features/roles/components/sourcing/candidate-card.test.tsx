@@ -52,6 +52,8 @@ const decision = {
   reasonText: null,
 };
 
+const focusHref = `/roles/${roleId}/sourcing?candidate=${row.resultId}`;
+
 function Harness(
   props: Readonly<{
     row?: SourcingResultsRowView;
@@ -64,6 +66,7 @@ function Harness(
   return (
     <CandidateCard
       asOfUtc="2026-01-15"
+      focusHref={focusHref}
       requirementLabels={props.requirementLabels ?? {}}
       review={props.review === undefined ? reviewRun : props.review}
       roleId={roleId}
@@ -308,7 +311,28 @@ describe("CandidateCard", () => {
           reviewDisposition: "rejected",
         }),
       },
-      ["Rejected", "Too senior", "by Synthetic Operator · Sep 21, 2026"],
+      ["Rejected · Too senior", "by Synthetic Operator · Sep 21, 2026"],
+    ],
+    [
+      "an approved row",
+      {
+        review: reviewRow(row.resultId, {
+          decision,
+          reviewable: false,
+          reviewDisposition: "approved",
+        }),
+      },
+      ["Approved · in the Ready pool", "by Synthetic Operator · Sep 21, 2026"],
+    ],
+    [
+      "an undecided row that cannot be decided",
+      {
+        review: reviewRow(row.resultId, {
+          reviewable: false,
+          unavailableReason: "role_inactive",
+        }),
+      },
+      ["Undecided · eligible"],
     ],
   ])("fills the footer for %s", (_label, overrides, texts) => {
     renderWithIntl(<Harness row={{ ...riverRow, ...overrides }} />);
@@ -319,6 +343,64 @@ describe("CandidateCard", () => {
     }
     expect(card.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(card.queryByRole("button", { name: "Reject" })).toBeNull();
+  });
+
+  it("never says Ready to publish beside an undecided or rejected candidate", () => {
+    for (const review of [
+      reviewRow(row.resultId),
+      reviewRow(row.resultId, { reviewable: false }),
+      reviewRow(row.resultId, {
+        decision: { ...decision, action: "reject" as const },
+        reviewable: false,
+        reviewDisposition: "rejected",
+      }),
+    ]) {
+      const { unmount } = renderWithIntl(
+        <Harness row={{ ...riverRow, review }} />,
+      );
+      expect(screen.queryByText(/Ready to publish/u)).toBeNull();
+      unmount();
+    }
+  });
+
+  it("shows an undecided candidate's status beside an icon and offers Approve and Reject", () => {
+    renderWithIntl(<Harness />);
+    const card = within(article());
+    expect(card.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+  });
+
+  it("draws the status of a card with no controls with a decorative icon", () => {
+    renderWithIntl(
+      <Harness
+        row={{
+          ...riverRow,
+          review: reviewRow(row.resultId, {
+            decision,
+            reviewable: false,
+            reviewDisposition: "approved",
+          }),
+        }}
+      />,
+    );
+    const footer = article().querySelector('[data-slot="card-footer"]');
+    expect(footer?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("links the name to the Focus view with that candidate selected", () => {
+    renderWithIntl(<Harness />);
+    const link = within(article()).getByRole("link", { name: "River Bista" });
+    expect(link).toHaveAttribute("href", focusHref);
+    expect(link.closest("h3")).not.toBeNull();
+    const hint = document.getElementById(
+      link.getAttribute("aria-describedby") ?? "",
+    );
+    expect(hint).toHaveTextContent("Opens this candidate in the Focus view");
+    expect(hint).toHaveClass("sr-only");
+    // The card keeps its plain name; the hint is a description, not a label.
+    expect(screen.getByRole("article", { name: "River Bista" })).toBe(
+      article(),
+    );
   });
 
   it("links a duplicate row to the existing candidacy", () => {

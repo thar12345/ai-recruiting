@@ -21,6 +21,7 @@ import type {
   SourcingResultsViewMode,
 } from "@/features/roles/sourcing-results-view-model";
 import {
+  sourcingCandidateHref,
   sourcingResultsHref,
   sourcingResultsQuerySignature,
 } from "@/features/roles/sourcing-results-view-model";
@@ -350,6 +351,18 @@ export function SourcingResults({
   // not, because the candidate belongs to the page being left.
   const toggleHref = (state: SourcingResultsPageQuery) =>
     pinnedHref(state, { keepCandidate: true });
+  const focusHref = (resultId: string) =>
+    sourcingCandidateHref(
+      roleId,
+      currentSearch,
+      {
+        ...effectiveQuery,
+        page: loadedView!.pagination.page,
+        view: "focus",
+      },
+      resultId,
+      { runId: loadedView!.run.id, threadId: threadId ?? undefined },
+    );
   const decidedCount =
     reviewRun === null ? 0 : reviewRun.approvedCount + reviewRun.rejectedCount;
   const totalCount =
@@ -500,6 +513,7 @@ export function SourcingResults({
               ) : effectiveQuery.view === "cards" ? (
                 <CandidateCardGrid
                   asOfUtc={data.asOfUtc}
+                  focusHref={focusHref}
                   query={effectiveQuery}
                   requirementLabels={data.requirementLabels}
                   review={reviewRun}

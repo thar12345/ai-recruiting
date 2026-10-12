@@ -1678,7 +1678,9 @@ describe("SourcingResults card view (PRO-331)", () => {
       expect(
         screen.getByRole("link", { name: "Send 1 to Outreach" }),
       ).toBeInTheDocument();
-      expect(screen.getByText("Jane Doe", { selector: "h3" })).toBeVisible();
+      expect(
+        screen.getByRole("heading", { level: 3, name: "Jane Doe" }),
+      ).toBeVisible();
       unmount();
     }
   });
@@ -1695,6 +1697,45 @@ describe("SourcingResults card view (PRO-331)", () => {
     expect(
       screen.getByRole("heading", { name: "Recent experience" }),
     ).toBeInTheDocument();
+  });
+
+  it("opens a candidate in Focus from the card's name, keeping the run, chat and filters", () => {
+    mocks.search = `run=${runId}&resultsReview=undecided&resultsView=cards`;
+    render(data({ rows: [cardRow] }), { ...cardQuery, review: "undecided" });
+    expect(
+      within(screen.getByRole("article", { name: "Jane Doe" })).getByRole(
+        "link",
+        { name: "Jane Doe" },
+      ),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?run=${runId}&candidate=${row.resultId}&thread=${threadId}&resultsReview=undecided`,
+    );
+  });
+
+  it("shows a decided card's decision and never Ready to publish", () => {
+    render(
+      data({
+        rows: [
+          {
+            ...cardRow,
+            review: reviewRow(row.resultId, {
+              decision: decidedDecision,
+              reviewable: false,
+              reviewDisposition: "approved",
+              unavailableReason: "already_decided",
+            }),
+          },
+        ],
+      }),
+      cardQuery,
+    );
+    const card = within(screen.getByRole("article", { name: "Jane Doe" }));
+    expect(card.getByText("Approved · in the Ready pool")).toBeInTheDocument();
+    expect(
+      card.getByText("by Synthetic Operator · Sep 21, 2026"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Ready to publish/u)).toBeNull();
   });
 
   it("approves from a card without a second refresh", async () => {

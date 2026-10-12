@@ -595,7 +595,10 @@ export function sourcingCandidateHref(
   currentSearch: string,
   state: SourcingResultsPageQuery,
   candidateId: string | null,
-  pins: Readonly<{ runId?: string; threadId?: string }> = {},
+  pins: Readonly<{
+    runId?: string | undefined;
+    threadId?: string | undefined;
+  }> = {},
 ): string {
   const params = new URLSearchParams(currentSearch);
   if (candidateId === null) params.delete("candidate");

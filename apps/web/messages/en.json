@@ -1288,7 +1288,8 @@
           "view": {
             "label": "View",
             "focus": "Focus",
-            "cards": "Cards"
+            "cards": "Cards",
+            "openInFocus": "Opens this candidate in the Focus view"
           },
           "decision": {
             "approve": "Approve",

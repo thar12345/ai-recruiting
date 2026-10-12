@@ -2,6 +2,9 @@
 
 import { useId } from "react";
 
+import Link from "next/link";
+import type { Route } from "next";
+
 import type { CandidateReviewProfile } from "@provena/application";
 import { ExternalLinkIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -15,11 +18,13 @@ import {
   CardHeader,
 } from "@/components/ui/card";
 import { personInitials } from "@/features/roles/candidate-card-view-model";
-import type {
-  SourcingResultsDecisionView,
-  SourcingResultsReviewRunView,
-  SourcingResultsRowView,
-  SourcingResultsRunView,
+import {
+  candidateStatus,
+  decisionControlsShown,
+  type SourcingResultsDecisionView,
+  type SourcingResultsReviewRunView,
+  type SourcingResultsRowView,
+  type SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 import { cn } from "@/lib/utils";
 
@@ -29,9 +34,9 @@ import {
 } from "./candidate-profile-sections";
 import { CandidateDecisionControls } from "./candidate-decision-controls";
 import {
-  AlsoInStatus,
+  CandidateStatus,
+  CandidateStatusIcon,
   checklistScoreText,
-  eligibilityText,
   matchOrScoreColumnKey,
   matchText,
   reasonText,
@@ -51,6 +56,8 @@ export type CandidateCardProps = Readonly<{
   threadId: string | null;
   /** Today's UTC day, read once on the server (PRO-331, P-1). */
   asOfUtc: string;
+  /** The Focus view with this candidate selected (PRO-370). */
+  focusHref: string;
   t: Translate;
   onDecided?: ((decision: SourcingResultsDecisionView) => void) | undefined;
 }>;
@@ -124,10 +131,12 @@ function MatchEvidence({
 /**
  * PRO-331. One candidate of the results page as a profile card: the saved,
  * run-pinned snapshot beside the row's own match evidence, with the same
- * Approve and Reject controls the table row mounts.
+ * Approve and Reject controls the Focus view mounts. The name opens the
+ * candidate in the Focus view (PRO-370).
  */
 export function CandidateCard({
   asOfUtc,
+  focusHref,
   onDecided,
   requirementLabels,
   review,
@@ -139,6 +148,7 @@ export function CandidateCard({
 }: CandidateCardProps) {
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
   const headingId = useId();
+  const focusHintId = useId();
   const profile: CandidateReviewProfile | null =
     row.review?.profile?.status === "loaded"
       ? row.review.profile.profile
@@ -146,11 +156,12 @@ export function CandidateCard({
 
   // A row with a stored decision always shows it; otherwise the controls
   // appear only where the commands would accept them. A row with no control
-  // still says why, so the footer is never empty.
-  const decisionContent =
+  // still says where it stands, so the footer is never empty.
+  const status = candidateStatus(row);
+  const footer =
     review !== null &&
     row.review !== null &&
-    (row.review.decision !== null || row.review.reviewable) ? (
+    decisionControlsShown(review, row) ? (
       <CandidateDecisionControls
         onDecided={onDecided}
         reasons={review.rejectionReasons}
@@ -159,23 +170,23 @@ export function CandidateCard({
         runId={run.id}
         threadId={threadId}
       />
-    ) : null;
-  const footer =
-    decisionContent ??
-    (row.alsoIn !== null ? (
-      <span className="text-sm">
-        <AlsoInStatus
-          alsoIn={row.alsoIn}
-          roleId={roleId}
-          t={t}
-          threadId={threadId}
-        />
-      </span>
     ) : (
-      <span className="text-sm">
-        {eligibilityText(t, row.eligibility, run.status, row.fullyScored)}
-      </span>
-    ));
+      <p className="flex items-start gap-2 text-sm">
+        <span className="mt-0.5">
+          <CandidateStatusIcon status={status} />
+        </span>
+        <span className="min-w-0 break-words">
+          <CandidateStatus
+            fullyScored={row.fullyScored}
+            roleId={roleId}
+            runStatus={run.status}
+            status={status}
+            t={t}
+            threadId={threadId}
+          />
+        </span>
+      </p>
+    );
 
   return (
     <article
@@ -196,8 +207,18 @@ export function CandidateCard({
             </Avatar>
             <div className="min-w-0 flex-1">
               <h3 className="type-card-title break-words" id={headingId}>
-                {row.fullName}
+                <Link
+                  aria-describedby={focusHintId}
+                  className="underline-offset-2 hover:underline focus-visible:underline"
+                  href={focusHref as Route}
+                  prefetch={false}
+                >
+                  {row.fullName}
+                </Link>
               </h3>
+              <span className="sr-only" id={focusHintId}>
+                {t("results.view.openInFocus")}
+              </span>
               {row.headline === null ? null : (
                 <p className="type-caption break-words text-muted-foreground">
                   {row.headline}
@@ -246,7 +267,7 @@ export function CandidateCard({
           )}
         </CardContent>
         {/* The default muted footer fill drops the dark-mode Rejected badge's
-            contrast under 4.5:1; the card surface is where the table shows it. */}
+            contrast under 4.5:1, so the footer takes the card surface. */}
         <CardFooter className="flex flex-wrap items-start gap-2 bg-card">
           {footer}
         </CardFooter>

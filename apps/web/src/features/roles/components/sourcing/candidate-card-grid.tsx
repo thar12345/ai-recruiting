@@ -11,10 +11,11 @@ import { ResultsPageEmpty } from "./results-empty";
 
 /**
  * PRO-331. The loaded page's rows as profile cards, or the same empty state
- * the table shows. Everything around it (summary, tabs, filters, pagination)
- * is the shell's, shared with the table.
+ * the Focus view shows. Everything around it (summary, tabs, filters,
+ * pagination) is the shell's, shared with the Focus view.
  */
 export function CandidateCardGrid({
+  focusHref,
   query,
   roleId,
   t,
@@ -25,6 +26,8 @@ export function CandidateCardGrid({
   asOfUtc,
   onDecided,
 }: Readonly<{
+  /** The Focus view with one candidate selected. */
+  focusHref: (resultId: string) => string;
   query: SourcingResultsPageQuery;
   roleId: string;
   t: Translate;
@@ -49,6 +52,7 @@ export function CandidateCardGrid({
         <li className="min-w-0" key={row.resultId}>
           <CandidateCard
             asOfUtc={asOfUtc}
+            focusHref={focusHref(row.resultId)}
             onDecided={onDecided}
             requirementLabels={requirementLabels}
             review={review}
