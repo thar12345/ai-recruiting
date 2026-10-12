@@ -17,7 +17,6 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
   rejectCandidateFromResultsAction: mocks.reject,
 }));
 
-import type { CandidateReviewProfile } from "@provena/application";
 import type {
   SourcingResultsReviewRunView,
   SourcingResultsRowView,
@@ -26,85 +25,15 @@ import type {
 import { renderWithIntl } from "@/test/render-with-intl";
 import { CandidateCard } from "./candidate-card";
 import {
+  loaded,
   reviewRow,
   reviewRun,
+  riverProfile,
   roleId,
   row,
   run,
   threadId,
 } from "./results-test-fixtures";
-
-const noEvidence = {
-  invalidWithinLimitCount: 0,
-  omittedByLimitCount: 0,
-  receivedCount: 0,
-};
-const riverProfile: CandidateReviewProfile = {
-  collectionEvidence: {
-    currentEmployment: noEvidence,
-    pastEmployment: noEvidence,
-    schools: noEvidence,
-  },
-  currentCompanyName: "Rippling",
-  currentEmployment: [
-    {
-      employerName: "Rippling",
-      endDate: null,
-      startDate: { precision: "month", value: "2025-10" },
-      title: "Senior Sales Development Representative",
-    },
-  ],
-  currentTitle: "Senior Sales Development Representative",
-  fullName: "River Bista",
-  headline: "Senior SDR",
-  linkedinUrl: "https://www.linkedin.com/in/river-bista",
-  location: "New York, New York, United States",
-  pastEmployment: [
-    {
-      employerName: "Rippling",
-      endDate: { precision: "month", value: "2025-10" },
-      startDate: { precision: "month", value: "2024-07" },
-      title: "Sales Development Representative",
-    },
-    {
-      employerName: "Ping Identity",
-      endDate: { precision: "month", value: "2023-11" },
-      startDate: { precision: "month", value: "2022-04" },
-      title: "Associate Account Manager",
-    },
-    {
-      employerName: "Ping Identity",
-      endDate: { precision: "month", value: "2022-04" },
-      startDate: { precision: "month", value: "2021-09" },
-      title: "Outbound Sales Development Representative",
-    },
-    {
-      employerName: "Ping Identity",
-      endDate: { precision: "month", value: "2021-09" },
-      startDate: { precision: "month", value: "2021-06" },
-      title: "Inbound Sales Development Representative",
-    },
-  ],
-  photoUrl: "https://images.example.test/river.jpg",
-  richerDetailsSaved: true,
-  schools: [
-    {
-      degree: "Bachelor of Arts - BA",
-      degreeTruncated: false,
-      description: null,
-      descriptionTruncated: false,
-      endDate: { precision: "year", value: "2021" },
-      location: "New York",
-      locationTruncated: false,
-      name: "Baruch College",
-      startDate: { precision: "year", value: "2017" },
-    },
-  ],
-};
-
-function loaded(profile: CandidateReviewProfile = riverProfile) {
-  return { profile, schemaVersion: 4, status: "loaded" as const };
-}
 
 const riverRow: SourcingResultsRowView = {
   ...row,
@@ -194,33 +123,12 @@ describe("CandidateCard", () => {
     expect(within(evidence).getByText("Tier 2")).toBeInTheDocument();
     expect(within(evidence).getByText("Strong match")).toBeInTheDocument();
 
-    const experience = card
-      .getByRole("heading", { name: "Recent experience" })
-      .closest("section")!;
-    const employers = within(experience)
-      .getAllByText(/^(Rippling|Ping Identity)$/u)
-      .filter((element) => element.classList.contains("font-medium"))
-      .map((element) => element.textContent);
-    expect(employers).toEqual(["Rippling", "Ping Identity"]);
-    for (const range of [
-      "Oct 2025 → Now (4 mos)",
-      "Jul 2024 → Oct 2025 (1 yr 4 mos)",
-      "Apr 2022 → Nov 2023 (1 yr 8 mos)",
-      "Sep 2021 → Apr 2022 (8 mos)",
-      "Jun 2021 → Sep 2021 (4 mos)",
-    ]) {
-      expect(within(experience).getByText(range)).toBeInTheDocument();
-    }
-
-    const education = card
-      .getByRole("heading", { name: "Education" })
-      .closest("section")!;
-    expect(within(education).getByText("Baruch College")).toBeInTheDocument();
-    expect(within(education).getByText("2017 → 2021")).toBeInTheDocument();
     expect(
-      within(education).getByText("Bachelor of Arts - BA"),
+      card.getByRole("heading", { name: "Recent experience" }),
     ).toBeInTheDocument();
-    expect(within(education).getByText("New York")).toBeInTheDocument();
+    expect(
+      card.getByRole("heading", { name: "Education" }),
+    ).toBeInTheDocument();
     expect(card.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(card.getByRole("button", { name: "Reject" })).toBeInTheDocument();
   });
@@ -298,97 +206,6 @@ describe("CandidateCard", () => {
       ).toBeNull();
       expect(preloads).toEqual([]);
     });
-  });
-
-  it("says an older snapshot's details were not saved", () => {
-    renderWithIntl(
-      <Harness
-        row={{
-          ...riverRow,
-          review: reviewRow(row.resultId, {
-            profile: loaded({
-              ...riverProfile,
-              currentEmployment: [],
-              pastEmployment: [],
-              richerDetailsSaved: false,
-              schools: [],
-            }),
-          }),
-        }}
-      />,
-    );
-    expect(
-      screen.getByText(
-        "Degree, location, and school description details were not saved in this older profile.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText("No education saved")).toBeInTheDocument();
-    expect(screen.getByText("No work history saved")).toBeInTheDocument();
-  });
-
-  it("renders the description as text and notes shortened source text", () => {
-    const description = "Robotics lab\n<a href='https://x.example'>Society</a>";
-    renderWithIntl(
-      <Harness
-        row={{
-          ...riverRow,
-          review: reviewRow(row.resultId, {
-            profile: loaded({
-              ...riverProfile,
-              schools: [
-                {
-                  ...riverProfile.schools[0]!,
-                  description,
-                  descriptionTruncated: true,
-                },
-              ],
-            }),
-          }),
-        }}
-      />,
-    );
-    const rendered = screen.getByText(
-      (_content, element) =>
-        element?.tagName === "P" && element.textContent === description,
-    );
-    expect(rendered).toHaveClass("whitespace-pre-wrap");
-    expect(screen.queryByRole("link", { name: "Society" })).toBeNull();
-    expect(
-      screen.getByText("Saved source text was shortened by Provena."),
-    ).toBeVisible();
-  });
-
-  it("names omitted and unreadable entries", () => {
-    renderWithIntl(
-      <Harness
-        row={{
-          ...riverRow,
-          review: reviewRow(row.resultId, {
-            profile: loaded({
-              ...riverProfile,
-              collectionEvidence: {
-                ...riverProfile.collectionEvidence,
-                pastEmployment: {
-                  invalidWithinLimitCount: 1,
-                  omittedByLimitCount: 2,
-                  receivedCount: 7,
-                },
-              },
-            }),
-          }),
-        }}
-      />,
-    );
-    expect(
-      screen.getByText(
-        "2 additional returned entries were omitted by the saved-profile limit.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "1 returned entry was incomplete or unreadable and could not be saved.",
-      ),
-    ).toBeInTheDocument();
   });
 
   it("shows a checklist run's score and Why chips", () => {

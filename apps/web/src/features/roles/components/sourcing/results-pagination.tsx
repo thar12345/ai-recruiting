@@ -37,6 +37,10 @@ export function ResultsPagination({
     { length: pagination.totalPages },
     (_, index) => index + 1,
   );
+  const pageSizeItems = ([25, 50, 100] as const).map((size) => ({
+    value: String(size),
+    label: String(size),
+  }));
   return (
     <nav
       aria-label={t("results.pagination.label")}
@@ -49,61 +53,93 @@ export function ResultsPagination({
           total: pagination.totalCount,
         })}
       </p>
-      <div className="flex flex-wrap items-center gap-2">
-        {pagination.hasPrevious && !busy ? (
-          <Link
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            href={href(pagination.page - 1) as Route}
-            prefetch={false}
-            scroll={false}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2">
+          <label className="type-label" htmlFor="sourcing-results-size">
+            {t("results.filters.pageSize")}
+          </label>
+          <Select
+            disabled={busy}
+            items={pageSizeItems}
+            value={String(query.pageSize)}
+            onValueChange={(value) =>
+              navigate({
+                ...query,
+                page: 1,
+                pageSize: Number(value) as SourcingResultsPageQuery["pageSize"],
+              })
+            }
           >
-            {t("results.pagination.previous")}
-          </Link>
-        ) : (
-          <Button disabled size="sm" type="button" variant="outline">
-            {t("results.pagination.previous")}
-          </Button>
-        )}
-        <label className="type-label" htmlFor="sourcing-results-page">
-          {t("results.pagination.pageLabel")}
-        </label>
-        <Select
-          items={pageNumbers.map((page) => ({
-            value: String(page),
-            label: String(page),
-          }))}
-          value={String(pagination.page)}
-          disabled={pagination.totalPages === 0 || busy}
-          onValueChange={(value) => navigate({ ...query, page: Number(value) })}
-        >
-          <SelectTrigger id="sourcing-results-page" size="sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {pageNumbers.map((page) => (
-              <SelectItem key={page} value={String(page)}>
-                {page}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <span className="type-caption text-muted-foreground">
-          {t("results.pagination.ofPages", { pages: pagination.totalPages })}
-        </span>
-        {pagination.hasNext && !busy ? (
-          <Link
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            href={href(pagination.page + 1) as Route}
-            prefetch={false}
-            scroll={false}
+            <SelectTrigger id="sourcing-results-size" size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              {pageSizeItems.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {pagination.hasPrevious && !busy ? (
+            <Link
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+              href={href(pagination.page - 1) as Route}
+              prefetch={false}
+              scroll={false}
+            >
+              {t("results.pagination.previous")}
+            </Link>
+          ) : (
+            <Button disabled size="sm" type="button" variant="outline">
+              {t("results.pagination.previous")}
+            </Button>
+          )}
+          <label className="type-label" htmlFor="sourcing-results-page">
+            {t("results.pagination.pageLabel")}
+          </label>
+          <Select
+            items={pageNumbers.map((page) => ({
+              value: String(page),
+              label: String(page),
+            }))}
+            value={String(pagination.page)}
+            disabled={pagination.totalPages === 0 || busy}
+            onValueChange={(value) =>
+              navigate({ ...query, page: Number(value) })
+            }
           >
-            {t("results.pagination.next")}
-          </Link>
-        ) : (
-          <Button disabled size="sm" type="button" variant="outline">
-            {t("results.pagination.next")}
-          </Button>
-        )}
+            <SelectTrigger id="sourcing-results-page" size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              {pageNumbers.map((page) => (
+                <SelectItem key={page} value={String(page)}>
+                  {page}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="type-caption text-muted-foreground">
+            {t("results.pagination.ofPages", { pages: pagination.totalPages })}
+          </span>
+          {pagination.hasNext && !busy ? (
+            <Link
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+              href={href(pagination.page + 1) as Route}
+              prefetch={false}
+              scroll={false}
+            >
+              {t("results.pagination.next")}
+            </Link>
+          ) : (
+            <Button disabled size="sm" type="button" variant="outline">
+              {t("results.pagination.next")}
+            </Button>
+          )}
+        </div>
       </div>
     </nav>
   );

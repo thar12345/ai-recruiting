@@ -6,9 +6,8 @@ import type {
 } from "@/features/roles/sourcing-results-view-model";
 
 import { CandidateCard } from "./candidate-card";
-import { hasActiveResultsFilters } from "./results-filters";
 import type { Translate } from "./results-evidence";
-import { ResultsEmptyCard } from "./results-table";
+import { ResultsPageEmpty } from "./results-empty";
 
 /**
  * PRO-331. The loaded page's rows as profile cards, or the same empty state
@@ -36,29 +35,8 @@ export function CandidateCardGrid({
   asOfUtc: string;
   onDecided?: ((decision: SourcingResultsDecisionView) => void) | undefined;
 }>) {
-  const isChecklist = view.run.kind === "checklist";
   if (view.rows.length === 0) {
-    const filtered =
-      view.pagination.totalCount === 0 &&
-      hasActiveResultsFilters(query, isChecklist);
-    return (
-      <ResultsEmptyCard
-        description={
-          filtered
-            ? t("results.filters.noMatchesDescription")
-            : isChecklist
-              ? t("results.band.emptyDescription")
-              : t("results.emptyAfterRunDescription")
-        }
-        title={
-          filtered
-            ? t("results.filters.noMatchesTitle")
-            : isChecklist
-              ? t("results.band.emptyTitle")
-              : t("results.emptyAfterRunTitle")
-        }
-      />
-    );
+    return <ResultsPageEmpty query={query} t={t} view={view} />;
   }
   return (
     <ul

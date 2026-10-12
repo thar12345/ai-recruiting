@@ -1,12 +1,3 @@
-import { UsersIcon } from "lucide-react";
-
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import {
   Table,
   TableBody,
@@ -39,24 +30,7 @@ import {
   WhyChips,
   type Translate,
 } from "./results-evidence";
-import { hasActiveResultsFilters } from "./results-filters";
-
-export function ResultsEmptyCard({
-  description,
-  title,
-}: Readonly<{ description: string; title: string }>) {
-  return (
-    <Empty className="min-h-36 border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <UsersIcon aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
-}
+import { ResultsPageEmpty } from "./results-empty";
 
 /**
  * The loaded run's rows as the responsive results table, or the empty state
@@ -94,24 +68,7 @@ export function ResultsTable({
   const isChecklist = view.run.kind === "checklist";
 
   return view.rows.length === 0 ? (
-    <ResultsEmptyCard
-      description={
-        view.pagination.totalCount === 0 &&
-        hasActiveResultsFilters(query, isChecklist)
-          ? t("results.filters.noMatchesDescription")
-          : isChecklist
-            ? t("results.band.emptyDescription")
-            : t("results.emptyAfterRunDescription")
-      }
-      title={
-        view.pagination.totalCount === 0 &&
-        hasActiveResultsFilters(query, isChecklist)
-          ? t("results.filters.noMatchesTitle")
-          : isChecklist
-            ? t("results.band.emptyTitle")
-            : t("results.emptyAfterRunTitle")
-      }
-    />
+    <ResultsPageEmpty query={query} t={t} view={view} />
   ) : (
     <Table
       className="block @2xl/results:table @2xl/results:min-w-[1080px] @2xl/results:table-auto"

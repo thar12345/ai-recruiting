@@ -32,7 +32,8 @@ import { ResultsBandTabs } from "./results-band-tabs";
 import type { Translate } from "./results-evidence";
 import { ResultsFilters } from "./results-filters";
 import { ResultsPagination } from "./results-pagination";
-import { ResultsEmptyCard, ResultsTable } from "./results-table";
+import { ResultsEmptyCard } from "./results-empty";
+import { ResultsTable } from "./results-table";
 import {
   ReviewRunPicker,
   ReviewRunsUnavailableAlert,

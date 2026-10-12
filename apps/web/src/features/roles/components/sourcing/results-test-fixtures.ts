@@ -1,3 +1,5 @@
+import type { CandidateReviewProfile } from "@provena/application";
+
 import type { SourcingResultsData } from "@/features/roles/sourcing-results-data";
 import type { SourcingResultsReviewData } from "@/features/roles/sourcing-results-data";
 import type {
@@ -169,4 +171,78 @@ export function reviewRow(
     profile: null,
     ...overrides,
   };
+}
+
+/** A saved candidate profile with every section filled. */
+export const noEvidence = {
+  invalidWithinLimitCount: 0,
+  omittedByLimitCount: 0,
+  receivedCount: 0,
+};
+export const riverProfile: CandidateReviewProfile = {
+  collectionEvidence: {
+    currentEmployment: noEvidence,
+    pastEmployment: noEvidence,
+    schools: noEvidence,
+  },
+  currentCompanyName: "Rippling",
+  currentEmployment: [
+    {
+      employerName: "Rippling",
+      endDate: null,
+      startDate: { precision: "month", value: "2025-10" },
+      title: "Senior Sales Development Representative",
+    },
+  ],
+  currentTitle: "Senior Sales Development Representative",
+  fullName: "River Bista",
+  headline: "Senior SDR",
+  linkedinUrl: "https://www.linkedin.com/in/river-bista",
+  location: "New York, New York, United States",
+  pastEmployment: [
+    {
+      employerName: "Rippling",
+      endDate: { precision: "month", value: "2025-10" },
+      startDate: { precision: "month", value: "2024-07" },
+      title: "Sales Development Representative",
+    },
+    {
+      employerName: "Ping Identity",
+      endDate: { precision: "month", value: "2023-11" },
+      startDate: { precision: "month", value: "2022-04" },
+      title: "Associate Account Manager",
+    },
+    {
+      employerName: "Ping Identity",
+      endDate: { precision: "month", value: "2022-04" },
+      startDate: { precision: "month", value: "2021-09" },
+      title: "Outbound Sales Development Representative",
+    },
+    {
+      employerName: "Ping Identity",
+      endDate: { precision: "month", value: "2021-09" },
+      startDate: { precision: "month", value: "2021-06" },
+      title: "Inbound Sales Development Representative",
+    },
+  ],
+  photoUrl: "https://images.example.test/river.jpg",
+  richerDetailsSaved: true,
+  schools: [
+    {
+      degree: "Bachelor of Arts - BA",
+      degreeTruncated: false,
+      description: null,
+      descriptionTruncated: false,
+      endDate: { precision: "year", value: "2021" },
+      location: "New York",
+      locationTruncated: false,
+      name: "Baruch College",
+      startDate: { precision: "year", value: "2017" },
+    },
+  ],
+};
+
+/** A loaded, run-pinned profile snapshot as the facet read returns it. */
+export function loaded(profile: CandidateReviewProfile = riverProfile) {
+  return { profile, schemaVersion: 4, status: "loaded" as const };
 }
