@@ -147,6 +147,9 @@ describe("SourcingChatSelector", () => {
 
     const items = await openChatMenu("Chat: New chat");
 
+    expect(screen.getByRole("region", { name: "Chats" })).toContainElement(
+      screen.getByRole("menu"),
+    );
     expect(items.map((item) => item.textContent)).toEqual([
       "Fintech SDRs",
       "New chat",

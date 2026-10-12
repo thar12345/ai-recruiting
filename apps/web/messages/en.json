@@ -1406,6 +1406,7 @@
           "tuningSavedRescoring": "Version {number, number} saved · re-checking scanned people."
         },
         "threads": {
+          "navLabel": "Chats",
           "selectorLabel": "Chat: {chat}",
           "untitled": "New chat",
           "new": "New chat",

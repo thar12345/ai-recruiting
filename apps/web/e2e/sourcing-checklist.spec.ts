@@ -1459,6 +1459,8 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
+    // The Role's heading streams in after the reload; the scan needs it.
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-setup-dark-mode-axe-results",
       page,

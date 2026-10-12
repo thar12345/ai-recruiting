@@ -180,7 +180,7 @@ test.describe("the Sourcing tab's Run", () => {
       page.getByText(sourcing.run.queued, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.run.runAgain }),
     ).toBeDisabled();
 
     await page.reload();
@@ -188,7 +188,7 @@ test.describe("the Sourcing tab's Run", () => {
       page.getByText(sourcing.run.queued, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.run.runAgain }),
     ).toBeDisabled();
   });
 

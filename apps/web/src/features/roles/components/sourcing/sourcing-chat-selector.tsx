@@ -200,6 +200,7 @@ function ChatMenu({
       <DropdownMenuContent
         align="start"
         className="w-auto max-w-[min(24rem,calc(100vw-2rem))] min-w-56"
+        landmarkLabel={t("threads.navLabel")}
       >
         {openThreads.map((thread) => {
           const selected = thread.id === view.threadId;
@@ -406,7 +407,11 @@ function ChatOptions({
         >
           <EllipsisIcon aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-auto min-w-40">
+        <DropdownMenuContent
+          align="start"
+          className="w-auto min-w-40"
+          landmarkLabel={t("threads.menuLabel", { title: label })}
+        >
           <DropdownMenuItem disabled={readOnly} onClick={onRename}>
             {t("threads.rename")}
           </DropdownMenuItem>

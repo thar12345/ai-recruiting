@@ -598,7 +598,13 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     // focus returns to the options button.
     const dialog = page.getByRole("dialog");
     await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("menuitem", { name: threads.rename }),
+    ).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(
+      page.getByRole("menuitem", { name: threads.close }),
+    ).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
     await page.keyboard.press("Escape");
@@ -608,7 +614,13 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     // Tab reaches the confirm button, and Enter closes the chat onto its
     // neighbour.
     await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("menuitem", { name: threads.rename }),
+    ).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(
+      page.getByRole("menuitem", { name: threads.close }),
+    ).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
     const confirm = dialog.getByRole("button", {
