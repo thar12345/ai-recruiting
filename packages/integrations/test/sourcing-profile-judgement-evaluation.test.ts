@@ -10,6 +10,7 @@ import {
   type SourcingRunEvaluationPort,
 } from "@provena/application";
 import {
+  sourcingJudgeProfileProjectionVersion,
   sourcingProfileJudgementJsonSchema,
   sourcingProfileJudgementOutputSchema,
   type SourcingSignalScores,
@@ -200,6 +201,7 @@ describe("sourcing profile judgement evaluation corpus", () => {
       claimToken,
       errorCode: null,
       jobId,
+      projectionVersion: sourcingJudgeProfileProjectionVersion,
       retryable: true,
       diagnostics: {
         expectedCount: testCase.profiles.length,

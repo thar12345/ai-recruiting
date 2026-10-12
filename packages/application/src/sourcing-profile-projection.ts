@@ -3,7 +3,11 @@ import type { PartialCalendarDate } from "@provena/domain";
 
 /** The identity-stripped profile shape shared by `preview_people` and the
  * profile judge. Every nested object is reconstructed so future snapshot
- * display fields cannot silently become model input. */
+ * display fields cannot silently become model input.
+ *
+ * Any change to this output must bump `sourcingJudgeProfileProjectionVersion`
+ * (`@provena/contracts`), which the judgement settle door stores with each
+ * batch; `sourcing-profile-projection.test.ts` pins the bytes. */
 export function toModelPreviewSample(
   profileJson: Record<string, unknown>,
 ): unknown {
