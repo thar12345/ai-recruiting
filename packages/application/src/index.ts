@@ -658,6 +658,19 @@ export {
   type SendingReleaseEffectOperation,
 } from "./sending-release-effect-admission.ts";
 export {
+  loadCompanyDataUsePolicies,
+  recordCompanyDataUsePolicy,
+  type CompanyDataUsePolicyActor,
+  type CompanyDataUsePolicyEntry,
+  type CompanyDataUsePolicyLoadResult,
+  type CompanyDataUsePolicyPort,
+  type CompanyDataUsePolicyRecordResult,
+  type CompanyDataUsePolicySnapshot,
+  type RecordCompanyDataUsePolicyCommand,
+  type RecordCompanyDataUsePolicyPortCommand,
+  type RecordCompanyDataUsePolicyResult,
+} from "./company-data-use-policy.ts";
+export {
   loadCompanyPage,
   type CompanyOverviewPort,
   type CompanyOverviewSnapshot,

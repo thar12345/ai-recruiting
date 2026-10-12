@@ -194,6 +194,9 @@ function databaseHandle(
     loadCompanyBrain: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    loadCompanyDataUsePolicies: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadCompanyIdentity: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -616,6 +619,7 @@ function databaseHandle(
     completeSourcingChecklistRescore: vi.fn(),
     deadLetterSourcingChecklistRescore: vi.fn(),
     updateRoleSchedulingUrl: vi.fn(),
+    recordCompanyDataUsePolicy: vi.fn(),
   } satisfies Database;
 }
 
