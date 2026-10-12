@@ -206,8 +206,16 @@ describe("schema compatibility", () => {
     // ledger floor and the worker minimum stay at 20261010000000, and only the
     // web minimum follows the head: a web build with the Candidates progress
     // section must not run against a database without the doors.
-    expect(MAX_SCHEMA_REVISION).toBe("20261011030000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011030000");
+    //
+    // 20261012030000 adds the final outcomes hired, offer_declined and
+    // rejected_by_client to the pipeline enum (PRO-349). open_candidacy and
+    // transition_candidate are recreated with the same signatures and shapes,
+    // and no worker code reads a pipeline label, so the stored ledger floor and
+    // the worker minimum stay at 20261010000000. Only the web reads a terminal
+    // row: a build from before this revision would refuse the new labels in the
+    // progress section at click time, so the web minimum follows the head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012030000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012030000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });

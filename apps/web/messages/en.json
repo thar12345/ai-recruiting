@@ -1516,7 +1516,10 @@
           "introduced": "Introduced",
           "scheduled": "Scheduled",
           "interviewing": "Interviewing",
-          "offer": "Offer"
+          "offer": "Offer",
+          "hired": "Hired",
+          "offerDeclined": "Offer declined",
+          "rejectedByClient": "Rejected by client"
         },
         "table": {
           "title": "Candidates",
@@ -1544,8 +1547,9 @@
         },
         "progress": {
           "title": "Post-introduction progress",
-          "description": "Record what happens after a candidate is introduced to the client. Each step is saved to the candidate's history and cannot be undone here.",
+          "description": "Record what happens after a candidate is introduced to the client, then the final outcome. Each step is saved to the candidate's history and cannot be undone here.",
           "caption": "Introduced candidates and their latest recorded stage",
+          "scrollRegionLabel": "Introduced candidates and their stages; scroll horizontally for all columns",
           "columns": {
             "candidate": "Candidate",
             "stage": "Stage",
@@ -1559,12 +1563,19 @@
           "record": {
             "scheduled": "Record scheduled",
             "interviewing": "Record interviewing",
-            "offer": "Record offer"
+            "offer": "Record offer",
+            "hired": "Record hired",
+            "offerDeclined": "Record offer declined",
+            "rejectedByClient": "Record rejected by client"
           },
-          "recordFor": "Record {stage} stage for {name}",
-          "terminal": "Offer recorded. Later outcomes are not recorded yet.",
+          "recordFor": "Record {stage} for {name}",
+          "outcome": {
+            "hired": "Hired. No further steps.",
+            "offerDeclined": "Offer declined. No further steps.",
+            "rejectedByClient": "Rejected by the client. No further steps."
+          },
           "dialog": {
-            "title": "Record {stage} stage for {name}",
+            "title": "Record {stage} for {name}",
             "description": "Choose when this happened. It is saved to {name}'s history.",
             "occurredAtLabel": "When did this happen?",
             "occurredAtDescription": "Defaults to now. It cannot be in the future.",
@@ -1574,7 +1585,7 @@
             "save": "Save",
             "saving": "Saving",
             "retry": "Retry same request",
-            "saved": "{stage} stage recorded for {name}"
+            "saved": "{stage} recorded for {name}"
           },
           "errors": {
             "title": "Not saved",

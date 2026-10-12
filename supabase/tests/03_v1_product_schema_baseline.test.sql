@@ -419,7 +419,7 @@ select is(
     "brain_version_source": ["ai", "human_edit", "import"],
     "campaign_member_status": ["pending_enrichment", "email_eligible", "linkedin_only", "blocked", "enrolled", "completed"],
     "campaign_status": ["draft", "ready", "launched", "paused", "archived"],
-    "candidate_pipeline_state": ["surfaced", "cpl_approved", "cpl_rejected", "published", "in_sequence", "replied", "submitted", "client_approved", "client_passed", "introduced", "scheduled", "interviewing", "offer"],
+    "candidate_pipeline_state": ["surfaced", "cpl_approved", "cpl_rejected", "published", "in_sequence", "replied", "submitted", "client_approved", "client_passed", "introduced", "scheduled", "interviewing", "offer", "hired", "offer_declined", "rejected_by_client"],
     "company_fact_source": ["crunchbase", "web_research", "member"],
     "company_status": ["active", "archived"],
     "connection_status": ["pending", "connected", "degraded", "disconnected", "revoked"],

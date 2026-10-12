@@ -56,7 +56,14 @@ describe("loadCandidateStagesData", () => {
   it("passes the Member pair and Role and returns the view", async () => {
     await expect(loadCandidateStagesData(roleId)).resolves.toMatchObject({
       status: "ready",
-      view: { rows: [{ fullName: "Ada Stage", nextState: "scheduled" }] },
+      view: {
+        rows: [
+          {
+            fullName: "Ada Stage",
+            nextStates: ["scheduled", "rejected_by_client"],
+          },
+        ],
+      },
     });
     expect(mocks.loadRoleCandidateStages).toHaveBeenCalledExactlyOnceWith({
       actorAuthUserId: actor.authUserId,

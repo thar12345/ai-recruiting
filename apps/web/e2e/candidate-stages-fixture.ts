@@ -13,8 +13,9 @@ import { createStoredRoleFixture } from "./roles-dashboard-fixture";
  * the migrator, the way `roles-dashboard-fixture.ts` writes candidate history.
  * `supabase/tests/190_record_candidate_stage.test.sql` seeds the same rows.
  *
- * The stages themselves are never written here: the spec records them through
- * the product control.
+ * The stages and outcomes themselves are never written here: the spec records
+ * them through the product control. A test that starts later in the walk asks
+ * for a resting state, and its history then runs through the earlier stages.
  */
 
 const fixtureFailureMessage =
@@ -36,6 +37,21 @@ const introducedHistory = [
   "client_approved",
   "introduced",
 ] as const;
+const postIntroductionStages = ["scheduled", "interviewing", "offer"] as const;
+
+export type CandidateStagesRestingState =
+  "introduced" | (typeof postIntroductionStages)[number];
+
+function historyThrough(restingState: CandidateStagesRestingState) {
+  const stages =
+    restingState === "introduced"
+      ? []
+      : postIntroductionStages.slice(
+          0,
+          postIntroductionStages.indexOf(restingState) + 1,
+        );
+  return [...introducedHistory, ...stages];
+}
 
 async function withOwnerClient<T>(
   applicationName: string,
@@ -57,13 +73,15 @@ async function withOwnerClient<T>(
 
 export async function createCandidateStagesFixture(
   memberId: string,
+  restingState: CandidateStagesRestingState = "introduced",
 ): Promise<CandidateStagesFixture> {
+  const history = historyThrough(restingState);
   const role = await createStoredRoleFixture(memberId);
   const suffix = randomUUID().slice(0, 8);
   const candidateName = `Ada Stage ${suffix}`;
   const personId = randomUUID();
   const candidacyId = randomUUID();
-  const eventIds = introducedHistory.map(() => randomUUID());
+  const eventIds = history.map(() => randomUUID());
 
   return withOwnerClient(
     "provena_e2e_candidate_stages_fixture",
@@ -87,11 +105,12 @@ export async function createCandidateStagesFixture(
            id, role_id, person_id, current_pipeline_state,
            current_state_event_id, surfaced_at
          )
-         values ($1::uuid, $2::uuid, $3::uuid, 'introduced', $4::uuid,
+         values ($1::uuid, $2::uuid, $3::uuid,
+           $5::app.candidate_pipeline_state, $4::uuid,
            now() - interval '3 days')`,
-          [candidacyId, role.roleId, personId, eventIds.at(-1)],
+          [candidacyId, role.roleId, personId, eventIds.at(-1), restingState],
         );
-        for (const [index, state] of introducedHistory.entries()) {
+        for (const [index, state] of history.entries()) {
           await owner.query(
             `insert into app.candidate_state_events (
              id, candidacy_id, sequence_number, role_id, company_id,
@@ -107,7 +126,7 @@ export async function createCandidateStagesFixture(
               index + 1,
               role.roleId,
               companyId,
-              index === 0 ? null : introducedHistory[index - 1],
+              index === 0 ? null : history[index - 1],
               state,
             ],
           );

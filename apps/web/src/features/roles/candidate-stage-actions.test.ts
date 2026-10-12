@@ -109,6 +109,18 @@ describe("recordCandidateStageAction", () => {
     );
   });
 
+  it.each(["hired", "offer_declined", "rejected_by_client"] as const)(
+    "passes the %s outcome through to the command",
+    async (toState) => {
+      await expect(
+        recordCandidateStageAction(idle, form({ toState })),
+      ).resolves.toMatchObject({ status: "success" });
+      expect(mocks.recordCandidateStage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ toState }),
+      );
+    },
+  );
+
   it("treats a replay as success", async () => {
     mocks.recordCandidateStage.mockResolvedValueOnce({
       outcome: "replayed",
@@ -123,7 +135,7 @@ describe("recordCandidateStageAction", () => {
   it.each([
     { roleId: "invalid" },
     { candidacyId: "invalid" },
-    { toState: "hired" },
+    { toState: "archived" },
     { toState: "introduced" },
     { expectedLockVersion: "01" },
     { occurredAt: "yesterday" },

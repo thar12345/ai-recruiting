@@ -5,7 +5,10 @@ export type CandidateStageActor = Readonly<{
   actorMemberId: string;
 }>;
 
-/** The states a candidacy can be in when the stage section lists it. */
+/**
+ * The states a candidacy can be in when the stage section lists it: the
+ * introduction, each recorded stage, and the three final outcomes.
+ */
 export type CandidateStageState = "introduced" | CandidateStageTarget;
 
 export type RecordCandidateStageCommand = CandidateStageActor &

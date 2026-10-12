@@ -14,8 +14,8 @@ import type {
 } from "@/features/roles/candidate-stage-action-state";
 
 /**
- * PRO-349. Record scheduled, interviewing or offer for an introduced
- * candidate. The command writes through `record_candidate_stage`; the screen
+ * PRO-349. Record a stage (scheduled, interviewing, offer) or a final outcome
+ * (hired, offer declined, rejected by client) for an introduced candidate. The command writes through `record_candidate_stage`; the screen
  * stays on the page and refreshes the stage list.
  */
 

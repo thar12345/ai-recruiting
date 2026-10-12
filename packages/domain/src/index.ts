@@ -96,8 +96,8 @@ export {
 export {
   candidateStageReasonMaxLength,
   candidateStageTargets,
+  candidateStageTargetsFrom,
   isCandidateStageTarget,
-  nextCandidateStage,
   validateCandidateStageReason,
   type CandidateStageReasonResult,
   type CandidateStageTarget,

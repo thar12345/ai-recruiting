@@ -4,14 +4,18 @@ import {
 } from "./candidate-pipeline.ts";
 
 /**
- * The stages a Member records after the introduction. They are the existing
- * graph edges `introduced -> scheduled -> interviewing -> offer`; `offer` has
- * no successor until the outcome vocabulary is decided.
+ * What a Member records after the introduction: the stages
+ * `introduced -> scheduled -> interviewing -> offer`, then the final outcome
+ * (`hired`, `offer_declined` or `rejected_by_client`). All are existing graph
+ * edges, and the three outcomes have no successor.
  */
 export const candidateStageTargets = Object.freeze([
   "scheduled",
   "interviewing",
   "offer",
+  "hired",
+  "offer_declined",
+  "rejected_by_client",
 ] as const);
 
 export type CandidateStageTarget = (typeof candidateStageTargets)[number];
@@ -49,11 +53,12 @@ export function validateCandidateStageReason(
 }
 
 /**
- * The one stage a candidacy in `current` can be recorded as next, or null when
- * it is not at the introduction or later, or has no successor.
+ * Every target a candidacy in `current` can be recorded as next, in graph
+ * declaration order (the next stage first, then the outcomes). Empty when it
+ * is not at the introduction or later, or is at a terminal outcome.
  */
-export function nextCandidateStage(
+export function candidateStageTargetsFrom(
   current: CandidatePipelineState,
-): CandidateStageTarget | null {
-  return candidateTransitionsFrom(current).find(isCandidateStageTarget) ?? null;
+): readonly CandidateStageTarget[] {
+  return candidateTransitionsFrom(current).filter(isCandidateStageTarget);
 }

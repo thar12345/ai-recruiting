@@ -4915,6 +4915,9 @@ enum candidate_pipeline_state {
   scheduled
   interviewing
   offer
+  hired
+  offer_declined
+  rejected_by_client
 
   @@schema("app")
 }

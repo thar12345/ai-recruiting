@@ -1,3 +1,5 @@
+import type { CandidateStageTarget } from "@provena/domain";
+
 /**
  * What recording a post-introduction stage tells the Member.
  *
@@ -18,7 +20,7 @@ export type CandidateStageSavedView = Readonly<{
   candidacyId: string;
   occurredAt: string;
   resultingLockVersion: string;
-  toState: "scheduled" | "interviewing" | "offer";
+  toState: CandidateStageTarget;
 }>;
 
 export type CandidateStageActionState =

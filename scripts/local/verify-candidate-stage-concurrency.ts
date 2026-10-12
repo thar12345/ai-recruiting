@@ -37,8 +37,14 @@ const introducedHistory = [
   "client_approved",
   "introduced",
 ] as const;
+const offerHistory = [
+  ...introducedHistory,
+  "scheduled",
+  "interviewing",
+  "offer",
+] as const;
 
-async function seedIntroducedCandidacy(owner: Client) {
+async function seedCandidacy(owner: Client, history: readonly string[]) {
   const ids = {
     auth: randomUUID(),
     candidacy: randomUUID(),
@@ -47,7 +53,7 @@ async function seedIntroducedCandidacy(owner: Client) {
     person: randomUUID(),
     role: randomUUID(),
   };
-  const eventIds = introducedHistory.map(() => randomUUID());
+  const eventIds = history.map(() => randomUUID());
   await owner.query("begin");
   await owner.query("set constraints all deferred");
   await owner.query("insert into auth.users(id) values ($1)", [ids.auth]);
@@ -74,10 +80,10 @@ async function seedIntroducedCandidacy(owner: Client) {
   await owner.query(
     `insert into app.candidacies(id,role_id,person_id,current_pipeline_state,
        current_state_event_id,surfaced_at)
-     values($1,$2,$3,'introduced',$4,now() - interval '2 days')`,
-    [ids.candidacy, ids.role, ids.person, eventIds.at(-1)],
+     values($1,$2,$3,$5::app.candidate_pipeline_state,$4,now() - interval '2 days')`,
+    [ids.candidacy, ids.role, ids.person, eventIds.at(-1), history.at(-1)],
   );
-  for (const [index, state] of introducedHistory.entries()) {
+  for (const [index, state] of history.entries()) {
     await owner.query(
       `insert into app.candidate_state_events(id,candidacy_id,sequence_number,
          role_id,company_id,from_state,to_state,actor_kind,source_type,occurred_at)
@@ -89,7 +95,7 @@ async function seedIntroducedCandidacy(owner: Client) {
         index + 1,
         ids.role,
         ids.company,
-        index === 0 ? null : introducedHistory[index - 1],
+        index === 0 ? null : history[index - 1],
         state,
       ],
     );
@@ -99,24 +105,40 @@ async function seedIntroducedCandidacy(owner: Client) {
 }
 
 const recordSql = `select outcome, lock_version::text as lock_version
-  from private.record_candidate_stage($1,$2,$3,'scheduled',0,now(),null,$4,$5)`;
+  from private.record_candidate_stage($1,$2,$3,$6,0,now(),null,$4,$5)`;
 
-async function verifyCandidateStageConcurrency(): Promise<void> {
-  const owner = client("pro349-concurrency-owner");
-  const first = client("pro349-concurrency-first");
-  const second = client("pro349-concurrency-second");
-  const clients = [owner, first, second];
+type StageRace = Readonly<{
+  firstTarget: string;
+  history: readonly string[];
+  resultingState: string;
+  secondTarget: string;
+}>;
+
+// Two Members race for the same candidacy at the same version: the stage that
+// follows the introduction, and the two final outcomes that follow an offer.
+const stageRaces: readonly StageRace[] = [
+  {
+    firstTarget: "scheduled",
+    history: introducedHistory,
+    resultingState: "scheduled",
+    secondTarget: "scheduled",
+  },
+  {
+    firstTarget: "hired",
+    history: offerHistory,
+    resultingState: "hired",
+    secondTarget: "offer_declined",
+  },
+];
+
+async function verifyStageRace(
+  owner: Client,
+  first: Client,
+  second: Client,
+  race: StageRace,
+): Promise<void> {
+  const ids = await seedCandidacy(owner, race.history);
   try {
-    await Promise.all(clients.map((target) => target.connect()));
-    await owner.query(
-      "grant provena_web to postgres with inherit false, set true",
-    );
-    const ids = await seedIntroducedCandidacy(owner);
-    await Promise.all([
-      first.query("set role provena_web"),
-      second.query("set role provena_web"),
-    ]);
-
     await first.query("begin");
     const winner = await first.query<{ outcome: string }>(recordSql, [
       ids.member,
@@ -124,6 +146,7 @@ async function verifyCandidateStageConcurrency(): Promise<void> {
       ids.candidacy,
       randomUUID(),
       randomUUID(),
+      race.firstTarget,
     ]);
     assert.equal(winner.rows[0]?.outcome, "recorded");
 
@@ -139,6 +162,7 @@ async function verifyCandidateStageConcurrency(): Promise<void> {
       ids.candidacy,
       randomUUID(),
       randomUUID(),
+      race.secondTarget,
     ]);
     await new Promise((resolve) => setTimeout(resolve, 200));
     const blocked = await owner.query<{ blocked: boolean }>(
@@ -168,10 +192,31 @@ async function verifyCandidateStageConcurrency(): Promise<void> {
     assert.deepEqual(state.rows[0], {
       events: "1",
       lock_version: "1",
-      state: "scheduled",
+      state: race.resultingState,
     });
   } finally {
     await first.query("rollback").catch(() => undefined);
+  }
+}
+
+async function verifyCandidateStageConcurrency(): Promise<void> {
+  const owner = client("pro349-concurrency-owner");
+  const first = client("pro349-concurrency-first");
+  const second = client("pro349-concurrency-second");
+  const clients = [owner, first, second];
+  try {
+    await Promise.all(clients.map((target) => target.connect()));
+    await owner.query(
+      "grant provena_web to postgres with inherit false, set true",
+    );
+    await Promise.all([
+      first.query("set role provena_web"),
+      second.query("set role provena_web"),
+    ]);
+    for (const race of stageRaces) {
+      await verifyStageRace(owner, first, second, race);
+    }
+  } finally {
     await Promise.allSettled(clients.map((target) => target.end()));
   }
 }
@@ -188,7 +233,7 @@ export async function runCandidateStageConcurrencyCli(
   try {
     await verifyCandidateStageConcurrency();
     console.log(
-      "PRO-349 candidate stage concurrency verification passed: the competing record blocked on the candidacy row, then returned state_conflict; one stage event was written.",
+      "PRO-349 candidate stage concurrency verification passed: each competing record blocked on the candidacy row, then returned state_conflict; one stage event was written per candidacy, and a hire and a declined offer cannot both be recorded.",
     );
     return 0;
   } catch (cause) {

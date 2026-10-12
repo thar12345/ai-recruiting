@@ -285,10 +285,10 @@ select is((select result.outcome from private.record_candidate_stage(
   'illegal_transition', 'a candidate still at cpl_approved cannot be scheduled');
 
 select is((select result.outcome from private.record_candidate_stage(
-  :'member_id'::uuid, :'auth_id'::uuid, :'other_id'::uuid, 'hired', 0,
+  :'member_id'::uuid, :'auth_id'::uuid, :'other_id'::uuid, 'archived', 0,
   '2026-09-01 11:00:00+00', null,
   '00000000-0000-4000-8000-0000000190b5', '00000000-0000-4000-8000-0000000190c7') as result),
-  'invalid_request', 'hired is not a stage this door records');
+  'invalid_request', 'a word outside the stage vocabulary is invalid');
 select is((select result.outcome from private.record_candidate_stage(
   :'member_id'::uuid, :'auth_id'::uuid, :'other_id'::uuid, 'cpl_approved', 0,
   '2026-09-01 11:00:00+00', null,
@@ -402,7 +402,7 @@ select is((select result.outcome || ':' || result.from_state from private.record
   :'member_id'::uuid, :'auth_id'::uuid, :'main_id'::uuid, 'offer', 3,
   '2026-09-01 13:00:00+00', null,
   '00000000-0000-4000-8000-0000000190ba', '00000000-0000-4000-8000-0000000190cd') as result),
-  'illegal_transition:offer', 'offer is terminal: it cannot be recorded again');
+  'illegal_transition:offer', 'offer cannot be recorded twice');
 select is((select result.outcome from private.record_candidate_stage(
   :'member_id'::uuid, :'auth_id'::uuid, :'main_id'::uuid, 'scheduled', 3,
   '2026-09-01 13:00:00+00', null,

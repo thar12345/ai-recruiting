@@ -28,18 +28,24 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { CandidateStagesData } from "@/features/roles/candidate-stages-data";
-import type { CandidateStageRowView } from "@/features/roles/candidate-stages-view-model";
+import {
+  candidateStageCopyKey,
+  type CandidateStageRowView,
+} from "@/features/roles/candidate-stages-view-model";
 
 import { CandidateStageControls } from "./candidate-stage-controls";
 
 const stageBadgeVariants = {
+  hired: "success",
   interviewing: "info",
   introduced: "secondary",
   offer: "success",
+  offer_declined: "secondary",
+  rejected_by_client: "destructive",
   scheduled: "info",
 } as const satisfies Record<
   CandidateStageRowView["currentState"],
-  "info" | "secondary" | "success"
+  "destructive" | "info" | "secondary" | "success"
 >;
 
 export type CandidateStagesSectionProps = Readonly<{
@@ -48,9 +54,10 @@ export type CandidateStagesSectionProps = Readonly<{
 }>;
 
 /**
- * Candidates at or past the introduction, and the one next stage a Member can
- * record for each. It reads the live candidacy state; the mock table below it
- * still shows sample data.
+ * Candidates at or past the introduction, and what a Member can record next
+ * for each: the next stage and the outcomes the pipeline allows from there. A
+ * recorded outcome is final and shows a caption instead. It reads the live
+ * candidacy state; the mock table below it still shows sample data.
  */
 export function CandidateStagesSection({
   roleId,
@@ -84,7 +91,7 @@ export function CandidateStagesSection({
             </EmptyHeader>
           </Empty>
         ) : (
-          <Table>
+          <Table scrollRegionLabel={t("scrollRegionLabel")}>
             <TableCaption className="sr-only">{t("caption")}</TableCaption>
             <TableHeader>
               <TableRow>
@@ -102,25 +109,33 @@ export function CandidateStagesSection({
                   </TableCell>
                   <TableCell>
                     <Badge variant={stageBadgeVariants[row.currentState]}>
-                      {states(row.currentState)}
+                      {states(candidateStageCopyKey[row.currentState])}
                     </Badge>
                   </TableCell>
                   <TableCell>
                     {format.dateTime(new Date(row.stateSince), "shortDateTime")}
                   </TableCell>
                   <TableCell>
-                    {row.nextState === null ? (
+                    {row.outcomeKey !== null ? (
                       <span className="type-caption text-muted-foreground">
-                        {t("terminal")}
+                        {t(`outcome.${row.outcomeKey}`)}
                       </span>
                     ) : (
-                      <CandidateStageControls
-                        roleId={roleId}
-                        candidacyId={row.candidacyId}
-                        fullName={row.fullName}
-                        expectedLockVersion={row.lockVersion}
-                        nextState={row.nextState}
-                      />
+                      <div className="flex flex-wrap items-start gap-2">
+                        {row.nextStates.map((nextState, index) => (
+                          <CandidateStageControls
+                            // The first control is the next stage; it keeps
+                            // its instance, and its saved confirmation, as the
+                            // row advances.
+                            key={index === 0 ? row.candidacyId : nextState}
+                            roleId={roleId}
+                            candidacyId={row.candidacyId}
+                            fullName={row.fullName}
+                            expectedLockVersion={row.lockVersion}
+                            nextState={nextState}
+                          />
+                        ))}
+                      </div>
                     )}
                   </TableCell>
                 </TableRow>
