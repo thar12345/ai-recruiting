@@ -34,6 +34,7 @@ import type {
   CampaignCopyDraftPort,
   CandidateReviewPort,
   SourcingReviewFacetsPort,
+  CandidateStagePort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
   CampaignSendingStatePort,
@@ -171,6 +172,7 @@ import {
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
+import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
@@ -347,6 +349,7 @@ export interface Database
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingReviewFacetsPort,
+    CandidateStagePort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
@@ -713,6 +716,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingReviewFacets = createSourcingReviewFacetsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const candidateStage = createCandidateStageRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3357,6 +3364,18 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
+    },
+    recordCandidateStage: async (
+      ...arguments_: Parameters<CandidateStagePort["recordCandidateStage"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateStage.recordCandidateStage(...arguments_);
+    },
+    loadRoleCandidateStages: async (
+      ...arguments_: Parameters<CandidateStagePort["loadRoleCandidateStages"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateStage.loadRoleCandidateStages(...arguments_);
     },
     approveReviewedCandidate: async (
       ...arguments_: Parameters<CandidateReviewPort["approveReviewedCandidate"]>

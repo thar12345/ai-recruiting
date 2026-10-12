@@ -117,7 +117,11 @@ None has a UI. They are migration-recreated in backups.
   against the weekly target and `overdue` for pending items.
 - Workspace tabs under
   `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/` are Overview,
-  Sourcing, Candidates and Outreach. Triage is a top-level feature.
+  Sourcing, Candidates and Outreach. Triage is a top-level feature. The
+  Candidates tab opens with a live post-introduction progress section
+  (`apps/web/src/features/roles/components/candidate-stages-section.tsx`). It
+  lists introduced candidates from `private.load_role_candidate_stages` and
+  records the next stage through `recordCandidateStageAction`.
 - Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
   locks tabs other than Overview unless `role_brains.current_version_id` equals
   `latest_approved_version_id`.
@@ -266,5 +270,7 @@ pipeline including a Ready pool. Reference data is in
   but not shown on `/tasks`.
 - `warmed_inbox` in the publish readiness checklist is passed as `unavailable`
   in `apps/web/src/features/roles/role-workspace-data.ts`.
-- The Candidates tab renders hard-coded sample data without a loader
-  (`apps/web/src/features/roles/components/candidates-screen.tsx`).
+- The Candidates tab table below the progress section renders hard-coded sample
+  data without a loader
+  (`apps/web/src/features/roles/components/candidates-screen.tsx`). Only the
+  progress section reads live data.

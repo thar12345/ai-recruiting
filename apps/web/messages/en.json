@@ -1222,6 +1222,24 @@
               "not": "Not met",
               "notEnoughEvidence": "Not enough evidence"
             },
+            "correction": {
+              "disagree": "Disagree",
+              "disagreeFor": "Disagree with the verdict for {label}",
+              "change": "Change",
+              "changeFor": "Change your verdict for {label}",
+              "title": "Your verdict on {label}",
+              "description": "The AI judged this \"{verdict}\". Pick what the profile shows.",
+              "legend": "Your verdict",
+              "noteLabel": "Note (optional)",
+              "notePlaceholder": "What did the AI miss?",
+              "noteHint": "Sent with your Approve or Reject. {count, number} of {maximum, number} characters.",
+              "pickFirst": "Pick a verdict to add a note. Nothing is saved until you approve or reject.",
+              "clear": "Clear",
+              "done": "Done",
+              "chosen": "You: {verdict}",
+              "stored": "Reviewer: {verdict}",
+              "storedNote": "Reviewer's note: {note}"
+            },
             "growthWhileThere": "+{percent, number}%/yr while there",
             "growthToday": "+{percent, number}%/yr measured today",
             "age": "about {age, number}",
@@ -1307,13 +1325,38 @@
           },
           "decision": {
             "approve": "Approve",
-            "approving": "Approving…",
             "approved": "Approved",
             "rejected": "Rejected",
             "byMemberOn": "by {name} · {date}",
             "unknownMember": "a Member",
             "reasonWithNote": "{reason} — {note}",
             "retry": "Retry same request",
+            "approveDialog": {
+              "title": "Why are you approving this candidate?",
+              "description": "Pick the tags that match what you saw. The reasons you give teach the team what a good match looks like.",
+              "tagsTitle": "Reasons",
+              "tagsDescription": "Pick one to {maximum, number}. Space selects a tag, Enter approves.",
+              "tags": {
+                "strong_trajectory": "Strong trajectory",
+                "target_company_match": "Target company match",
+                "exact_skill_match": "Exact skill match",
+                "brain_must_have_met": "Role Brain must-have met",
+                "near_miss_worth_a_look": "Near miss worth a look",
+                "other": "Other"
+              },
+              "maximumReached": "You picked {maximum, number} tags. Unpick one to choose another.",
+              "noteLabel": "Note",
+              "notePlaceholder": "Add context for the team",
+              "noteOptional": "Optional.",
+              "noteRequiredForOther": "A note is required when you pick Other.",
+              "characterCount": "{count, number} of {maximum, number} characters",
+              "save": "Approve",
+              "cancel": "Cancel",
+              "saving": "Saving approval…",
+              "errors": {
+                "reason": "Pick between one and three tags, add a note if you picked Other, and keep the note under 2,000 characters."
+              }
+            },
             "unavailableTitle": "Review controls aren't available right now",
             "unavailableDescription": "Reload the page in a moment. The candidates are still listed below.",
             "banner": {
@@ -1545,6 +1588,51 @@
         "tierScore": "{score, number} · Tier {tier, number}",
         "timeline": {
           "title": "Pipeline timeline"
+        },
+        "progress": {
+          "title": "Post-introduction progress",
+          "description": "Record what happens after a candidate is introduced to the client. Each step is saved to the candidate's history and cannot be undone here.",
+          "caption": "Introduced candidates and their latest recorded stage",
+          "columns": {
+            "candidate": "Candidate",
+            "stage": "Stage",
+            "since": "Since",
+            "action": "Next step"
+          },
+          "emptyTitle": "No introduced candidates yet",
+          "emptyDescription": "Candidates appear here once they are introduced to the client.",
+          "unavailableTitle": "Progress could not be loaded",
+          "unavailableDescription": "Reload the page to try again. Nothing was changed.",
+          "record": {
+            "scheduled": "Record scheduled",
+            "interviewing": "Record interviewing",
+            "offer": "Record offer"
+          },
+          "recordFor": "Record {stage} stage for {name}",
+          "terminal": "Offer recorded. Later outcomes are not recorded yet.",
+          "dialog": {
+            "title": "Record {stage} stage for {name}",
+            "description": "Choose when this happened. It is saved to {name}'s history.",
+            "occurredAtLabel": "When did this happen?",
+            "occurredAtDescription": "Defaults to now. It cannot be in the future.",
+            "reasonLabel": "Note (optional)",
+            "reasonPlaceholder": "Anything the team should remember",
+            "characterCount": "{count, number} of {maximum, number} characters",
+            "save": "Save",
+            "saving": "Saving",
+            "retry": "Retry same request",
+            "saved": "{stage} stage recorded for {name}"
+          },
+          "errors": {
+            "title": "Not saved",
+            "invalid": "Check the time and note, then try again.",
+            "forbidden": "You no longer have access to record this.",
+            "conflict": "This candidate changed since the page loaded. Reload to see the latest stage.",
+            "illegal": "This candidate is no longer at the stage this step expects. Reload to see the latest stage.",
+            "roleInactive": "This Role is archived, so stages can no longer be recorded.",
+            "unavailable": "We could not confirm the save. Retry sends the same request, so nothing is recorded twice.",
+            "reload": "Reload"
+          }
         }
       }
     },

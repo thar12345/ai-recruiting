@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   ArrowRightIcon,
   CalendarClockIcon,
@@ -451,10 +451,13 @@ function messageChannelVariant(channel: CandidateMessage["channel"]) {
 
 export type CandidatesScreenProps = {
   defaultCandidateOpen?: boolean;
+  /** The live post-introduction section, composed by the page. */
+  stagesSection?: ReactNode;
 };
 
 export function CandidatesScreen({
   defaultCandidateOpen = false,
+  stagesSection = null,
 }: CandidatesScreenProps) {
   const common = useTranslations("Product.Common");
   const t = useTranslations("Product.Role");
@@ -519,6 +522,7 @@ export function CandidatesScreen({
       aria-labelledby="candidates-table-title"
       className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 md:p-6"
     >
+      {stagesSection}
       <div className="flex flex-wrap items-center gap-2">
         <ToggleGroup
           aria-label={t("candidates.filters.label")}

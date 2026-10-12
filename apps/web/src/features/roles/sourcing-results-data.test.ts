@@ -277,6 +277,7 @@ describe("sourcing results data", () => {
         actorAuthUserId: actor.authUserId,
         actorMemberId: actor.id,
         includeProfiles: false,
+        includeCriteria: false,
         resultIds: ["result-one", "result-two"],
         roleId: "role-id",
         runId: "selected-run",
@@ -297,6 +298,27 @@ describe("sourcing results data", () => {
       expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
         database,
         expect.objectContaining({ includeProfiles: false }),
+      );
+    });
+
+    it("reads judged criteria only for a checklist run (PRO-347)", async () => {
+      await loadSourcingResultsData("role-id", null, page);
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+        database,
+        expect.objectContaining({ includeCriteria: false }),
+      );
+
+      mocks.loadSourcingRunResultsPage.mockResolvedValue({
+        ...read,
+        run: { ...read.run, kind: "checklist" as const },
+      });
+      await loadSourcingResultsData("role-id", null, {
+        ...page,
+        band: "match",
+      });
+      expect(mocks.loadSourcingRunReviewFacets).toHaveBeenLastCalledWith(
+        database,
+        expect.objectContaining({ includeCriteria: true }),
       );
     });
 

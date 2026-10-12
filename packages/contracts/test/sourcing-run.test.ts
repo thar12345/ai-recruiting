@@ -249,7 +249,7 @@ describe("checklist scan caps", () => {
   });
 });
 
-describe("scored checklist row evidence (PRO-316)", () => {
+describe("scored checklist row evidence (PRO-316, PRO-343)", () => {
   const detail = {
     ageBasis: null,
     companyHeadcount: null,
@@ -271,11 +271,16 @@ describe("scored checklist row evidence (PRO-316)", () => {
   const v4Detail = Object.fromEntries(
     Object.entries(detail).filter(([key]) => key !== "companyRoundOn"),
   );
-  const scoredRow = (schemaVersion: number, evidence: object) => ({
+  const scoredRow = (
+    schemaVersion: number,
+    evidence: object,
+    evaluatorVersion?: number,
+  ) => ({
     ...baseRow(),
     band: "match",
     checklistEvidence: {
       closeness: 1,
+      ...(evaluatorVersion === undefined ? {} : { evaluatorVersion }),
       judgement: { state: "none" },
       requirements: [
         {
@@ -301,10 +306,28 @@ describe("scored checklist row evidence (PRO-316)", () => {
     },
   });
 
-  it("accepts v5 evidence", () => {
+  it("accepts v6 evidence carrying the evaluator version", () => {
+    expect(
+      sourcingRunScoredRowSchema.safeParse(scoredRow(6, detail, 1)).success,
+    ).toBe(true);
+  });
+
+  it("refuses v6 evidence without an evaluator version", () => {
+    expect(
+      sourcingRunScoredRowSchema.safeParse(scoredRow(6, detail)).success,
+    ).toBe(false);
+  });
+
+  it("refuses v5 evidence: only the current envelope is written", () => {
     expect(
       sourcingRunScoredRowSchema.safeParse(scoredRow(5, detail)).success,
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it("refuses an unknown newer envelope", () => {
+    expect(
+      sourcingRunScoredRowSchema.safeParse(scoredRow(7, detail, 1)).success,
+    ).toBe(false);
   });
 
   it("refuses v4 evidence: only the current envelope is written", () => {

@@ -78,9 +78,10 @@ select is(
     'triage_decline',
     'candidate_not_interested',
     'copy_redraft',
-    'draft_regenerate'
+    'draft_regenerate',
+    'cpl_approval'
   ],
-  'feedback kinds cover triage decline and candidate-stated refusal'
+  'feedback kinds cover triage decline, candidate-stated refusal and an approval reason'
 );
 
 -- PRD V1-INT-26/27.
