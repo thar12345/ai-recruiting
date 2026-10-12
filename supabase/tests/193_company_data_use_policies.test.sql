@@ -8,7 +8,7 @@ select plan(62);
 
 -- 1. The revision row. Purely additive for an older build, so the floor holds.
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261012000000'
+  where revision.revision = '20261012150600'
     and revision.minimum_runtime_revision = '20261010000000'
     and revision.release_sha is null),
   'the data-use policy revision keeps the previous runtime floor');
