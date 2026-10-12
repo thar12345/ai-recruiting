@@ -164,6 +164,10 @@
             "placeholder": "example.com",
             "description": "Optional. Enter a hostname without https:// or a path.",
             "invalid": "Enter a valid hostname such as example.com."
+          },
+          "trainingUse": {
+            "label": "This client has opted in to training use",
+            "description": "Check this when the client's signed agreement allows Provena to use its hiring decisions to train models. Unchecked records training use as denied. You can change it on the company page."
           }
         },
         "roleTitle": {
@@ -1863,6 +1867,99 @@
         "unavailable": {
           "title": "Company operations unavailable",
           "description": "Sending infrastructure and suppression could not be loaded. The Company Brain and roles remain independent."
+        }
+      },
+      "dataUse": {
+        "title": "Training data use",
+        "description": "Whether {company} allows its hiring decisions to be used to train Provena's models. Only a recorded Allowed policy permits it.",
+        "loading": "Loading training data use",
+        "unavailable": {
+          "title": "Training data use is unavailable",
+          "description": "The policy could not be loaded. Reload to try again."
+        },
+        "current": "Current policy",
+        "status": {
+          "allowed": "Allowed",
+          "denied": "Denied",
+          "unknown": "Unknown"
+        },
+        "statusNote": {
+          "allowed": "Decisions on this client's roles can be included in training data.",
+          "denied": "Decisions on this client's roles are excluded from training data.",
+          "unknown": "No policy is recorded, so decisions on this client's roles are excluded from training data until a Member records one."
+        },
+        "excludedBadge": "Unknown = excluded from training",
+        "basis": {
+          "onboarding_clause": "Onboarding clause",
+          "contract_amendment": "Contract amendment",
+          "client_instruction": "Client instruction",
+          "correction": "Correction"
+        },
+        "history": {
+          "title": "Policy history",
+          "inForce": "In force",
+          "effective": "Effective {date}",
+          "recorded": "Recorded {date} by {name}",
+          "document": "Document: {reference}",
+          "note": "Note: {note}",
+          "empty": {
+            "title": "No policy recorded",
+            "description": "Recorded policies appear here and are never edited or removed."
+          }
+        },
+        "record": {
+          "trigger": "Record policy",
+          "title": "Record a training data policy",
+          "description": "This adds to the history and replaces the policy in force from its effective date. A recorded policy cannot be edited.",
+          "trainingUse": {
+            "label": "Training use",
+            "error": "Choose whether training use is allowed, denied or unknown.",
+            "options": {
+              "allowed": {
+                "label": "Allowed",
+                "description": "The client's agreement permits training use."
+              },
+              "denied": {
+                "label": "Denied",
+                "description": "The client has declined training use."
+              },
+              "unknown": {
+                "label": "Unknown",
+                "description": "Not confirmed. Treated as excluded."
+              }
+            }
+          },
+          "basis": {
+            "label": "Basis",
+            "placeholder": "Choose a basis",
+            "error": "Choose the basis for this policy."
+          },
+          "effectiveFrom": {
+            "label": "Effective from",
+            "description": "The day this policy starts to apply. It cannot be in the future.",
+            "required": "Enter the day this policy starts to apply.",
+            "invalid": "Choose today or an earlier day."
+          },
+          "document": {
+            "label": "Document reference",
+            "description": "Optional. Where the signed clause or instruction can be found.",
+            "invalid": "Keep the document reference to 500 characters or fewer."
+          },
+          "note": {
+            "label": "Note",
+            "invalid": "Keep the note to 2000 characters or fewer."
+          },
+          "submit": "Record policy",
+          "submitting": "Recording…",
+          "success": "Policy recorded.",
+          "errors": {
+            "forbidden": "You no longer have access to record a policy.",
+            "invalid": "Check the policy details and try again.",
+            "notFound": "This company could not be found.",
+            "companyInactive": "This company is archived, so its policy cannot be changed.",
+            "conflict": "The policy history changed since you opened this page. Reload to see the latest history, then try again.",
+            "unavailable": "The policy could not be recorded. Try again."
+          }
         }
       },
       "identityUnavailable": {

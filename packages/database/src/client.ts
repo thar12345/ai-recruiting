@@ -57,6 +57,7 @@ import type {
   CompanyBrainOutboxDispatchPort,
   CompanyBrainReadPort,
   CompanyBrainRecoveryPort,
+  CompanyDataUsePolicyPort,
   MemberAccessPort,
   MemberAdministrationPort,
   CompanyOverviewPort,
@@ -175,6 +176,7 @@ import { createCandidateStageRepository } from "./candidate-stage-repository.ts"
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
+import { createCompanyDataUsePolicyRepository } from "./company-data-use-policy-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
 import { createCompanyBrainGenerationRepository } from "./company-brain-generation-repository.ts";
 import { createCompanyBrainRefreshRepository } from "./company-brain-refresh-repository.ts";
@@ -356,6 +358,7 @@ export interface Database
     CompanyBrainOutboxDispatchPort,
     CompanyBrainReadPort,
     CompanyBrainRecoveryPort,
+    CompanyDataUsePolicyPort,
     MemberAccessPort,
     CompanyOverviewPort,
     CompanySuppressionPort,
@@ -657,6 +660,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const companyBrainRead = createCompanyBrainReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const companyDataUsePolicy = createCompanyDataUsePolicyRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1139,6 +1146,22 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return companyBrainRead.loadCompanyIdentity(...arguments_);
+    },
+    loadCompanyDataUsePolicies: async (
+      ...arguments_: Parameters<
+        CompanyDataUsePolicyPort["loadCompanyDataUsePolicies"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyDataUsePolicy.loadCompanyDataUsePolicies(...arguments_);
+    },
+    recordCompanyDataUsePolicy: async (
+      ...arguments_: Parameters<
+        CompanyDataUsePolicyPort["recordCompanyDataUsePolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyDataUsePolicy.recordCompanyDataUsePolicy(...arguments_);
     },
     loadCompanyRoles: async (
       ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyRoles"]>

@@ -235,6 +235,10 @@ export {
   type CompanySuppressionQueryExecutor,
 } from "./company-suppression-repository.ts";
 export {
+  createCompanyDataUsePolicyRepository,
+  type CompanyDataUsePolicyQueryExecutor,
+} from "./company-data-use-policy-repository.ts";
+export {
   createCompanyOverviewRepository,
   type CompanyOverviewActorSession,
   type CompanyOverviewQueryExecutor,
