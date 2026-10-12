@@ -16,6 +16,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import type { CandidateDecisionActionState } from "@/features/roles/candidate-decision-action-state";
+import {
+  candidateDecisionContextFieldNames,
+  candidateDecisionContextFieldsSchema,
+  toCandidateDecisionContext,
+} from "@/features/roles/candidate-decision-context";
 import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-results-view-model";
 
 /**
@@ -24,6 +29,11 @@ import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-resu
  * on the page: a confirmed save
  * returns the stored decision for the row to show, and the screen refreshes to
  * reconcile counts. Nothing here redirects.
+ *
+ * PRO-344: each submission also carries where the row sat (see
+ * `candidate-decision-context.ts`). The form is validated against the same
+ * closed vocabularies the database re-checks, and the dwell time is computed
+ * here from the client's `shownAt` against this server's clock.
  */
 
 const keys = new Set([
@@ -36,9 +46,11 @@ const keys = new Set([
   "expectedLockVersion",
   "expectedReviewDisposition",
   "idempotencyKey",
+  ...candidateDecisionContextFieldNames,
 ]);
 const schema = z
   .object({
+    ...candidateDecisionContextFieldsSchema.shape,
     roleId: z.uuid(),
     runId: z.uuid(),
     resultId: z.uuid(),
@@ -138,6 +150,8 @@ export async function approveCandidateFromResultsAction(
     Object.fromEntries(submitted.map((key) => [key, formData.get(key)])),
   );
   if (!parsed.success) return { status: "error", code: "invalid" };
+  const context = toCandidateDecisionContext(parsed.data, Date.now());
+  if (context === null) return { status: "error", code: "invalid" };
   const actor = await requireActiveMember();
   let database: Database | undefined;
   let saved: SourcingResultsDecisionView | null = null;
@@ -146,7 +160,16 @@ export async function approveCandidateFromResultsAction(
       runtime: "web",
     });
     const result = await approveReviewedCandidate(database, {
-      ...parsed.data,
+      roleId: parsed.data.roleId,
+      runId: parsed.data.runId,
+      resultId: parsed.data.resultId,
+      candidacyId: parsed.data.candidacyId,
+      profileSnapshotId: parsed.data.profileSnapshotId,
+      strategyVersionId: parsed.data.strategyVersionId,
+      expectedLockVersion: parsed.data.expectedLockVersion,
+      expectedReviewDisposition: parsed.data.expectedReviewDisposition,
+      idempotencyKey: parsed.data.idempotencyKey,
+      context,
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
       correlationId: randomUUID(),
@@ -245,6 +268,8 @@ export async function rejectCandidateFromResultsAction(
   }
   const reason = validateCandidateReviewRejectionReason(reasonInput);
   if (!reason.ok) return { status: "error", code: "reason" };
+  const context = toCandidateDecisionContext(common.data, Date.now());
+  if (context === null) return { status: "error", code: "invalid" };
 
   const actor = await requireActiveMember();
   let database: Database | undefined;
@@ -263,6 +288,7 @@ export async function rejectCandidateFromResultsAction(
       expectedLockVersion: common.data.expectedLockVersion,
       expectedReviewDisposition: common.data.expectedReviewDisposition,
       idempotencyKey: common.data.idempotencyKey,
+      context,
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
       correlationId: randomUUID(),

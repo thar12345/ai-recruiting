@@ -8,6 +8,7 @@ import {
   parseSourcingResultsPage,
   sourcingResultsHref,
   sourcingResultsQuerySignature,
+  toSourcingResultsDecisionPresentation,
   toSourcingResultsReviewRowView,
   toSourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
@@ -396,5 +397,47 @@ describe("toSourcingResultsView", () => {
     expect(
       toSourcingResultsReviewRowView({ ...facet, decision: null }).decision,
     ).toBeNull();
+  });
+});
+
+describe("toSourcingResultsDecisionPresentation", () => {
+  const pagination = {
+    page: 2,
+    pageSize: 50,
+    totalCount: 120,
+    totalPages: 3,
+    rangeStart: 51,
+    rangeEnd: 100,
+    hasPrevious: true,
+    hasNext: true,
+  } as const;
+
+  it("names the filters and view of the query, the page that was served and the row's place on it (PRO-344)", () => {
+    expect(
+      toSourcingResultsDecisionPresentation(
+        {
+          ...defaults,
+          page: 9,
+          pageSize: 25,
+          band: "near_miss",
+          review: "undecided",
+          score: "50_to_80",
+          company: "name:Acme",
+          view: "cards",
+        },
+        pagination,
+        7,
+      ),
+    ).toEqual({
+      band: "near_miss",
+      review: "undecided",
+      tier: "all",
+      score: "50_to_80",
+      company: "name:Acme",
+      view: "cards",
+      page: 2,
+      pageSize: 50,
+      ordinalOnPage: 7,
+    });
   });
 });

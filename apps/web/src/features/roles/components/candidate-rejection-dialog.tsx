@@ -36,6 +36,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { rejectCandidateFromResultsAction } from "@/features/roles/candidate-decision-actions";
 import type { CandidateDecisionActionState } from "@/features/roles/candidate-decision-action-state";
+import type { CandidateDecisionPresentationFields } from "@/features/roles/candidate-decision-context";
 import type {
   SourcingResultsDecisionView,
   SourcingResultsReviewRunView,
@@ -62,7 +63,8 @@ type Common = Readonly<{
   strategyVersionId: string;
   expectedLockVersion: string;
   expectedReviewDisposition: "pending" | "skipped";
-}>;
+}> &
+  CandidateDecisionPresentationFields;
 
 /**
  * Reject with a required reason: a review standard, a current Role Brain
@@ -74,6 +76,7 @@ export function CandidateRejectionDialog({
   reasons,
   disabled,
   onPending,
+  readShownAt,
   onRecorded,
   triggerSize = "default",
 }: {
@@ -81,6 +84,8 @@ export function CandidateRejectionDialog({
   reasons: SourcingResultsReviewRunView["rejectionReasons"];
   disabled: boolean;
   onPending: (pending: boolean) => void;
+  /** The `contextShownAt` form value, read when the reason is submitted. */
+  readShownAt: () => string;
   onRecorded: (decision: SourcingResultsDecisionView) => void;
   triggerSize?: "sm" | "default";
 }) {
@@ -128,6 +133,7 @@ export function CandidateRejectionDialog({
         : idempotencyKey;
     if (requestKey !== idempotencyKey) setIdempotencyKey(requestKey);
     data.set("idempotencyKey", requestKey);
+    data.set("contextShownAt", readShownAt());
     data.set("reasonText", note);
     return data;
   };

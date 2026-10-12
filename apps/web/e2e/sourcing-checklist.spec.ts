@@ -7,6 +7,7 @@ import { test } from "./authenticated-test";
 import {
   createSourcingFixture,
   readCandidacyExistsByFullName,
+  readCandidateDecisionContexts,
   readSourcingResultEligibilityByFullName,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
@@ -687,6 +688,91 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(
       page.getByText("Account Executive", { exact: true }),
     ).toBeVisible();
+  });
+});
+
+test.describe("the decision presentation context (PRO-344)", () => {
+  test("approves from page 2 of the Matches band and stores where the row sat, in the table and in the cards", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    // 27 Matches make a second page of two; two protected settlements and
+    // several real navigations share one fixture.
+    test.setTimeout(120_000);
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedChecklistRole(page, fixture.roleId, fixture.memberId);
+    await requestRun(page);
+    const matches = Array.from({ length: 27 }, (_, index) => ({
+      ...matchRow,
+      fullName: `Match Candidate ${String(index + 1).padStart(2, "0")}`,
+      linkedinUrl: `https://www.linkedin.com/in/pro344-match-${index + 1}`,
+      providerRank: index + 1,
+    }));
+    await settleQueuedSourcingRun(fixture.roleId, [
+      ...matches,
+      { ...nearMissRow, providerRank: 28 },
+    ]);
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+
+    await expect(page.getByRole("tab", { name: "Matches (27)" })).toBeVisible();
+    await page
+      .getByRole("link", { name: sourcing.results.pagination.next })
+      .click();
+    await expect(page).toHaveURL(/resultsPage=2/u);
+    await expect(page).toHaveURL(/resultsBand=match/u);
+    const approveButtons = page.getByRole("button", {
+      exact: true,
+      name: sourcing.results.decision.approve,
+    });
+    await expect(approveButtons).toHaveCount(2);
+
+    // The first row of page 2 is the 26th Match and sits first on its page.
+    await approveButtons.first().click();
+    await expect
+      .poll(
+        async () =>
+          (await readCandidateDecisionContexts(fixture.roleId)).length,
+      )
+      .toBe(1);
+    await expect(approveButtons).toHaveCount(1);
+
+    // The remaining row, now in the cards, sits second on the same page.
+    await page
+      .getByRole("button", { name: sourcing.results.view.cards, exact: true })
+      .click();
+    await expect(page).toHaveURL(/resultsView=cards/u);
+    await expect(approveButtons).toHaveCount(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-decision-context-cards-axe",
+      page,
+      testInfo,
+    });
+    const screenshot = testInfo.outputPath("sourcing-decision-context.png");
+    await page.screenshot({ fullPage: true, path: screenshot });
+    await testInfo.attach("sourcing-decision-context", {
+      contentType: "image/png",
+      path: screenshot,
+    });
+    await approveButtons.click();
+    await expect(approveButtons).toHaveCount(0);
+
+    const shared = {
+      schemaVersion: 1,
+      band: "match",
+      review: "all",
+      tier: "all",
+      score: "all",
+      company: null,
+      page: 2,
+      pageSize: 25,
+      dwellMs: expect.any(Number),
+    };
+    await expect
+      .poll(() => readCandidateDecisionContexts(fixture.roleId))
+      .toEqual([
+        { ...shared, view: "table", ordinalOnPage: 1 },
+        { ...shared, view: "cards", ordinalOnPage: 2 },
+      ]);
   });
 });
 

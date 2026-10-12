@@ -135,6 +135,17 @@ function Harness(
   return (
     <CandidateCard
       asOfUtc="2026-01-15"
+      presentation={{
+        band: "near_miss",
+        review: "undecided",
+        tier: "all",
+        score: "all",
+        company: "name:Ramp",
+        view: "cards",
+        page: 3,
+        pageSize: 50,
+        ordinalOnPage: 7,
+      }}
       requirementLabels={props.requirementLabels ?? {}}
       review={props.review === undefined ? reviewRun : props.review}
       roleId={roleId}
@@ -417,6 +428,7 @@ describe("CandidateCard", () => {
           ...riverRow,
           band: "match",
           checklistEvidence: {
+            evaluatorVersion: 1,
             closeness: 1,
             judgement: { state: "none" },
             requirements: [
@@ -428,7 +440,7 @@ describe("CandidateCard", () => {
                 status: "pass",
               },
             ],
-            schemaVersion: 5,
+            schemaVersion: 6,
           },
           displayedScore: 83.2,
           evaluationKind: "checklist",
@@ -600,6 +612,17 @@ describe("CandidateCard", () => {
       profileSnapshotId: riverRow.review?.profileSnapshotId,
       resultId: row.resultId,
       strategyVersionId: riverRow.review?.strategyVersionId,
+    });
+    expect(posted).toMatchObject({
+      contextBand: "near_miss",
+      contextCompany: "name:Ramp",
+      contextOrdinalOnPage: "7",
+      contextPage: "3",
+      contextPageSize: "50",
+      contextReview: "undecided",
+      contextScore: "all",
+      contextTier: "all",
+      contextView: "cards",
     });
   });
 

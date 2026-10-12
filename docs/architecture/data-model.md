@@ -49,15 +49,15 @@ Newer vocabularies are `text` with a named check constraint.
 
 ### Candidates and contact
 
-| Table                                                                           | Purpose and key foreign keys                                            | Status                                      |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------- |
-| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots.             | none                                        |
-| `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.      | **current_pipeline_state**                  |
-| `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.             | none                                        |
-| `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`.                 | `action` approve, reject, skip              |
-| `feedback_events`                                                               | Learning signals such as rejection, client pass, regenerate complaints. | `kind`                                      |
-| `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                            | `verification_status`, work item **status** |
-| `enrichment_policy`, `enrichment_call_gate`                                     | Singletons.                                                             | none                                        |
+| Table                                                                           | Purpose and key foreign keys                                                                                            | Status                                      |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots.                                                             | none                                        |
+| `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.                                                      | **current_pipeline_state**                  |
+| `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.                                                             | none                                        |
+| `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`. `decision_context_json` holds the list the Member decided from. | `action` approve, reject, skip              |
+| `feedback_events`                                                               | Learning signals such as rejection, client pass, regenerate complaints.                                                 | `kind`                                      |
+| `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                                                                            | `verification_status`, work item **status** |
+| `enrichment_policy`, `enrichment_call_gate`                                     | Singletons.                                                                                                             | none                                        |
 
 ### Suppression and contact safety
 
@@ -143,6 +143,11 @@ requires a reason for `cpl_rejected` and `client_passed`.
 Review dispositions are `pending`, `approved`, `rejected`, `skipped` and
 `not_reviewable`. The partial unique index `review_actions_one_terminal_idx`
 allows one approve or reject per result.
+
+`review_actions.decision_context_json` is null or a schema-tagged object. Its
+check `review_actions_decision_context_check` calls
+`private.review_decision_context_valid`, which dispatches on `schemaVersion` to
+one validator per version.
 
 `private.load_candidate_decision_lineage` is the read model that follows each
 terminal approve or reject to its outcome. Migration

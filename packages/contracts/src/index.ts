@@ -1,6 +1,15 @@
 // Server-side schemas and data contracts are exported from this boundary.
 export {};
 export {
+  candidateDecisionContextSchema,
+  candidateDecisionContextV1Schema,
+  candidateDecisionDwellMaximumMs,
+  candidateDecisionPageMaximum,
+  candidateDecisionViewModeSchema,
+  candidateDecisionViewModes,
+  type CandidateDecisionContext,
+} from "./candidate-decision-context.ts";
+export {
   campaignMemberEnrichmentRequestedEventName,
   campaignMemberEnrichmentRequestedSchema,
   type CampaignMemberEnrichmentRequested,
@@ -300,12 +309,14 @@ export {
   sourcingChecklistDefinitionSchema,
   sourcingChecklistDerivedPoolFieldKeys,
   sourcingChecklistDerivedSchema,
+  sourcingChecklistEvaluatorVersion,
   sourcingChecklistEvidenceJudgementStates,
   sourcingChecklistEvidenceSchema,
   sourcingChecklistEvidenceV2Schema,
   sourcingChecklistEvidenceV3Schema,
   sourcingChecklistEvidenceV4Schema,
   sourcingChecklistEvidenceV5Schema,
+  sourcingChecklistEvidenceV6Schema,
   sourcingChecklistAgeBases,
   sourcingChecklistFilterSchema,
   sourcingChecklistFundingStages,
@@ -342,6 +353,7 @@ export {
   type SourcingChecklistEvidenceV2,
   type SourcingChecklistEvidenceV3,
   type SourcingChecklistEvidenceV4,
+  type SourcingChecklistEvidenceV5,
   type SourcingChecklistFilter,
   type SourcingChecklistFundingStage,
   type SourcingChecklistGroupOperator,
@@ -488,6 +500,7 @@ export {
   type SourcingSignalTrajectoryLabel,
 } from "./sourcing-run.ts";
 export {
+  sourcingJudgeProfileProjectionVersion,
   sourcingProfileJudgementJsonSchema,
   sourcingProfileJudgementOutputSchema,
   sourcingProfileJudgementProfileSchema,

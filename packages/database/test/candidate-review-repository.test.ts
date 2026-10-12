@@ -31,6 +31,19 @@ function repository(rows: unknown) {
     port: createCandidateReviewRepository(execute, () => new Error(safeError)),
   };
 }
+const decisionContext = {
+  schemaVersion: 1 as const,
+  band: "match" as const,
+  review: "all" as const,
+  tier: "all" as const,
+  score: "all" as const,
+  company: null,
+  view: "table" as const,
+  page: 2,
+  pageSize: 25 as const,
+  ordinalOnPage: 1,
+  dwellMs: 5321,
+};
 const approvalCommand = {
   ...command,
   candidacyId: ids.candidacyId,
@@ -40,6 +53,7 @@ const approvalCommand = {
   expectedReviewDisposition: "pending" as const,
   idempotencyKey: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   correlationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  context: decisionContext,
 };
 function receipt(overrides: Record<string, unknown> = {}) {
   return {
@@ -92,6 +106,7 @@ describe("candidate approval database boundary", () => {
         approvalCommand.expectedReviewDisposition,
         approvalCommand.idempotencyKey,
         approvalCommand.correlationId,
+        JSON.stringify(decisionContext),
       ]);
     },
   );
@@ -111,12 +126,19 @@ describe("candidate approval database boundary", () => {
     { expectedLockVersion: "01" },
     { expectedLockVersion: "1.5" },
     { expectedLockVersion: "9223372036854775808" },
+    { context: null },
+    { context: [] },
+    { context: { ...decisionContext, schemaVersion: 2 } },
+    { context: undefined },
   ])(
     "refuses malformed request %# without a database call",
     async (overrides) => {
       const { port, execute } = repository([]);
       await expect(
-        port.approveReviewedCandidate({ ...approvalCommand, ...overrides }),
+        port.approveReviewedCandidate({
+          ...approvalCommand,
+          ...overrides,
+        } as typeof approvalCommand),
       ).resolves.toEqual({ outcome: "invalid_request" });
       expect(execute).not.toHaveBeenCalled();
     },
@@ -261,13 +283,14 @@ describe("candidate rejection database boundary", () => {
       expect(execute.mock.calls[0]?.[0].join("?")).toContain(
         "private.reject_reviewed_candidate(",
       );
-      expect(execute.mock.calls[0]?.slice(-6)).toEqual([
+      expect(execute.mock.calls[0]?.slice(-7)).toEqual([
         "standard",
         "too_senior",
         1,
         null,
         null,
         "Leadership scope mismatch",
+        JSON.stringify(decisionContext),
       ]);
     },
   );
@@ -300,6 +323,20 @@ describe("candidate rejection database boundary", () => {
     ).resolves.toEqual({ outcome: "invalid_request" });
     expect(execute).not.toHaveBeenCalled();
   });
+
+  it.each([{ context: null }, { context: { schemaVersion: 2 } }])(
+    "refuses a rejection without a version 1 decision context %# before SQL",
+    async (overrides) => {
+      const { port, execute } = repository([]);
+      await expect(
+        port.rejectReviewedCandidate({
+          ...rejectionCommand,
+          ...overrides,
+        } as unknown as typeof rejectionCommand),
+      ).resolves.toEqual({ outcome: "invalid_request" });
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     "invalid_request",
@@ -371,13 +408,14 @@ describe("candidate rejection database boundary", () => {
         note: null,
       },
     });
-    expect(brain.execute.mock.calls[0]?.slice(-6)).toEqual([
+    expect(brain.execute.mock.calls[0]?.slice(-7)).toEqual([
       "brain",
       null,
       null,
       brainItemId,
       brainVersionId,
       null,
+      JSON.stringify(decisionContext),
     ]);
 
     const custom = repository([
@@ -390,13 +428,14 @@ describe("candidate rejection database boundary", () => {
       ...rejectionCommand,
       reason: { kind: "custom", text: "Wrong problem space" },
     });
-    expect(custom.execute.mock.calls[0]?.slice(-6)).toEqual([
+    expect(custom.execute.mock.calls[0]?.slice(-7)).toEqual([
       "custom",
       null,
       null,
       null,
       null,
       "Wrong problem space",
+      JSON.stringify(decisionContext),
     ]);
   });
 });

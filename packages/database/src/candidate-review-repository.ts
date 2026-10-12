@@ -26,6 +26,11 @@ function valid(command: ApproveReviewedCandidateCommand) {
     id(command.resultId)
   );
 }
+/** The database validates the whole shape; this only keeps a value that is not
+ * a version 1 object from reaching the call, because the database package
+ * cannot import the contracts that define it. */
+const contextValid = (value: unknown) =>
+  rec(value) && value.schemaVersion === 1;
 function row(value: unknown) {
   if (!Array.isArray(value) || value.length !== 1 || !rec(value[0]))
     throw new Error("Invalid candidate review result.");
@@ -138,11 +143,12 @@ export function createCandidateReviewRepository(
           ].some((v) => id(v) === null) ||
           decimal(command.expectedLockVersion) === null ||
           (command.expectedReviewDisposition !== "pending" &&
-            command.expectedReviewDisposition !== "skipped")
+            command.expectedReviewDisposition !== "skipped") ||
+          !contextValid(command.context)
         )
           return Object.freeze({ outcome: "invalid_request" as const });
         const rows =
-          await execute`select outcome,receipt_json as "receiptJson" from private.approve_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid)`;
+          await execute`select outcome,receipt_json as "receiptJson" from private.approve_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${JSON.stringify(command.context)}::jsonb)`;
         const r = row(rows);
         if (r.outcome === "approved" || r.outcome === "replayed") {
           const receipt = approvalReceipt(r.receiptJson, command);
@@ -181,12 +187,13 @@ export function createCandidateReviewRepository(
           decimal(command.expectedLockVersion) === null ||
           (command.expectedReviewDisposition !== "pending" &&
             command.expectedReviewDisposition !== "skipped") ||
+          !contextValid(command.context) ||
           !validatedReason.ok
         )
           return Object.freeze({ outcome: "invalid_request" as const });
         const reason = validatedReason.value;
         const rows =
-          await execute`select outcome,receipt_json as "receiptJson" from private.reject_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${reason.kind}::text,${reason.kind === "standard" ? reason.code : null}::text,${reason.kind === "standard" ? reason.catalogVersion : null}::integer,${reason.kind === "brain" ? reason.itemId : null}::uuid,${reason.kind === "brain" ? reason.versionId : null}::uuid,${reason.kind === "custom" ? reason.text : reason.note}::text)`;
+          await execute`select outcome,receipt_json as "receiptJson" from private.reject_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${reason.kind}::text,${reason.kind === "standard" ? reason.code : null}::text,${reason.kind === "standard" ? reason.catalogVersion : null}::integer,${reason.kind === "brain" ? reason.itemId : null}::uuid,${reason.kind === "brain" ? reason.versionId : null}::uuid,${reason.kind === "custom" ? reason.text : reason.note}::text,${JSON.stringify(command.context)}::jsonb)`;
         const r = row(rows);
         if (r.outcome === "rejected" || r.outcome === "replayed") {
           const receipt = rejectionReceipt(r.receiptJson, command);

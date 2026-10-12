@@ -202,13 +202,27 @@ describe("schema compatibility", () => {
     // The starting mailbox allowance is a data-only policy change. Existing
     // runtimes read the same shape, so only the checked head advances.
     //
+    // 20261012150000 pins the judge's input projection and the checklist
+    // evaluator in the judgement lineage (PRO-343). Checklist evidence v6 adds
+    // `evaluatorVersion`, and a build from before it throws on a stored v6 row
+    // when it reads a results page, so the head and every floor raise to it.
+    // The 11-argument settle door stays as a wrapper, so the floor does not
+    // rest on the new door.
+    //
+    // 20261012150100 stores the presentation context of an approval or
+    // rejection (PRO-344): a nullable column and two doors with a trailing
+    // `p_context`, the old signatures kept as wrappers. A worker never calls
+    // them and a web build from before it still works through the wrappers, so
+    // the ledger floor and the worker minimum stay. The current web build calls
+    // the new signatures, so only its minimum and the head move.
+    //
     // 20261012150200 is the candidate decision lineage read (PRO-345): a
     // worker-only report door nothing calls yet. It is purely additive, so only
-    // the head moves and the floors stay at 20261010000000.
+    // the head moves and the floors stay at 20261012150000.
     expect(MAX_SCHEMA_REVISION).toBe("20261012150200");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012150100");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012150000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012150000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
