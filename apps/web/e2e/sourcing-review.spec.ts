@@ -33,6 +33,7 @@ import {
 
 const sourcing = englishMessages.Product.Role.sourcing;
 const review = sourcing.review;
+const shortcuts = review.shortcuts;
 const view = sourcing.results.view;
 const rejection = englishMessages.Product.rejection;
 
@@ -174,6 +175,29 @@ function viewLink(page: Page, which: "cards" | "focus"): Locator {
       name: which === "cards" ? view.cards : view.focus,
       exact: true,
     });
+}
+
+/** Counts the form submissions from now on. A shortcut submits the approve
+ * form inside the key press, so the count is final once the press returns;
+ * the stored footprint is not, because the save is asynchronous. */
+async function countSubmits(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    root.dataset.submitCount = "0";
+    document.addEventListener(
+      "submit",
+      () => {
+        root.dataset.submitCount = String(Number(root.dataset.submitCount) + 1);
+      },
+      true,
+    );
+  });
+  return () =>
+    page.evaluate(() => Number(document.documentElement.dataset.submitCount));
+}
+
+function address(page: Page): Promise<string> {
+  return page.evaluate(() => document.URL);
 }
 
 async function noHorizontalOverflow(page: Page): Promise<void> {
@@ -428,6 +452,181 @@ test.describe("the Review step's Focus view", () => {
     );
   });
 
+  test("reviews with the keyboard alone", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const roleId = await seedRun(
+      page,
+      [plain(1), plain(2), plain(3)],
+      syntheticSession.ids.memberId,
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/roles/${roleId}/sourcing`);
+    await openReviewStep(page);
+    await expectReviewProgress(page, {
+      decided: { done: 0, of: 3 },
+      ready: 0,
+      undecided: 3,
+    });
+
+    // Each key is printed inside its button, and the selected candidate is
+    // announced with the description of all four.
+    const detail = candidateDetail(page);
+    for (const [name, letter] of [
+      [review.approveAndNext, shortcuts.approve],
+      [rejection.trigger, shortcuts.reject],
+      [review.next, shortcuts.next],
+      [review.previous, shortcuts.previous],
+    ] as const) {
+      await expect(
+        detail.getByRole("button", { exact: true, name }).locator("kbd"),
+      ).toHaveText(letter);
+    }
+    await expect(page.getByText(shortcuts.description)).toBeVisible();
+    await expect(
+      candidateItem(page, "Candidate 1"),
+    ).toHaveAccessibleDescription(shortcuts.description);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-review-keyboard-hints-axe",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(page, testInfo, "sourcing-review-keyboard-hints");
+
+    // Outside the Review region the keys are the page's own.
+    const submits = await countSubmits(page);
+    const startAddress = await address(page);
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    });
+    for (const letter of ["a", "r", "j", "k"])
+      await page.keyboard.press(letter);
+    expect(await submits()).toBe(0);
+    expect(await address(page)).toBe(startAddress);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // J and K move the selection and the focus with it, one candidate in the
+    // tab order.
+    await candidateItem(page, "Candidate 1").focus();
+    await page.keyboard.press("j");
+    await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await expect(candidateItem(page, "Candidate 2")).toBeFocused();
+    await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
+      "tabindex",
+      "0",
+    );
+    await expect(candidateItem(page, "Candidate 1")).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+    await expect(
+      detail.getByRole("heading", { level: 3, name: "Candidate 2" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/[?&]candidate=/u);
+    await page.keyboard.press("k");
+    await expect(candidateItem(page, "Candidate 1")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await expect(candidateItem(page, "Candidate 1")).toBeFocused();
+    await expect(
+      detail.getByRole("heading", { level: 3, name: "Candidate 1" }),
+    ).toBeVisible();
+
+    // A shortcut never fires with a modifier held.
+    await page.keyboard.press("Shift+A");
+    expect(await submits()).toBe(0);
+
+    // A approves and moves on, writing what the Approve button writes.
+    const approvalBefore = await readCandidateApprovalFootprint(roleId);
+    await page.keyboard.press("a");
+    expect(await submits()).toBe(1);
+    await expect(candidateItem(page, "Candidate 1")).toContainText(
+      approvedStatus,
+    );
+    await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await expect(
+      detail.getByRole("heading", { level: 3, name: "Candidate 2" }),
+    ).toBeFocused();
+    expect(await readCandidateApprovalFootprint(roleId)).toEqual({
+      enrichmentOutbox: approvalBefore.enrichmentOutbox,
+      memberships: approvalBefore.memberships,
+      ready: approvalBefore.ready + 1,
+      reviewActions: approvalBefore.reviewActions + 1,
+    });
+
+    // R opens the rejection dialog, where the page's shortcuts are off: the
+    // letters are typed into the field and do nothing on its buttons.
+    const rejectionBefore = await readCandidateRejectionFootprint(roleId);
+    await page.keyboard.press("r");
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await expect(dialog).toBeVisible();
+    const addressInDialog = await address(page);
+    const note = dialog.getByRole("textbox");
+    await note.focus();
+    await note.pressSequentially("ajkr");
+    await expect(note).toHaveValue("ajkr");
+    await note.fill("");
+    const reason = dialog.getByRole("button", {
+      name: rejection.standards.too_senior,
+    });
+    await reason.focus();
+    for (const letter of ["a", "r", "j", "k"])
+      await page.keyboard.press(letter);
+    expect(await submits()).toBe(1);
+    expect(await address(page)).toBe(addressInDialog);
+    await expect(dialog).toBeVisible();
+
+    // Enter on a reason rejects, and the next candidate follows.
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(candidateItem(page, "Candidate 2")).toContainText(
+      rejectedStatus(rejection.standards.too_senior),
+    );
+    await expect(candidateItem(page, "Candidate 3")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await expect(
+      detail.getByRole("heading", { level: 3, name: "Candidate 3" }),
+    ).toBeFocused();
+    expect(await readCandidateRejectionFootprint(roleId)).toEqual({
+      ...rejectionBefore,
+      rejected: rejectionBefore.rejected + 1,
+      rejectionFeedback: rejectionBefore.rejectionFeedback + 1,
+      reviewActions: rejectionBefore.reviewActions + 1,
+    });
+
+    // The last A leaves nothing to decide on the page.
+    await page.keyboard.press("a");
+    expect(await submits()).toBe(2);
+    await expect(
+      detail.getByRole("heading", { level: 3, name: review.allDecided }),
+    ).toBeFocused();
+    await expect(candidateItem(page, "Candidate 3")).toContainText(
+      approvedStatus,
+    );
+    await expectReviewProgress(page, {
+      decided: { done: 3, of: 3 },
+      ready: 2,
+      undecided: 0,
+    });
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-review-keyboard-decided-axe",
+      page,
+      testInfo,
+    });
+  });
+
   test("shows a legacy run's Match and Tier in the detail pane", async ({
     page,
     syntheticSession,
@@ -504,6 +703,11 @@ test.describe("the Review step's Focus view at phone width", () => {
     // length of the profile above it.
     const bar = approveAndNextButton(page);
     await expect(bar).toBeVisible();
+    // The shortcut hints are for a keyboard, so a phone does not show them.
+    await expect(detail.locator("kbd")).toHaveCount(4);
+    for (const hint of await detail.locator("kbd").all()) {
+      await expect(hint).toBeHidden();
+    }
     await heading.scrollIntoViewIfNeeded();
     const box = await bar.boundingBox();
     const viewport = page.viewportSize();
@@ -585,6 +789,9 @@ test.describe("the Review step's Focus view in dark mode", () => {
       await expect(candidateItem(page, "Candidate 2")).toContainText(
         undecidedEligibleStatus,
       );
+      if (!size.phone) {
+        await expect(approveAndNextButton(page).locator("kbd")).toBeVisible();
+      }
       await noHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `sourcing-review-focus-dark-${size.name}-axe`,
