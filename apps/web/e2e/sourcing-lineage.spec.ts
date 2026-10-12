@@ -124,7 +124,9 @@ async function seedApprovedChecklistRole(
     "Requirements: 12-24 months in current role; Preferences: tenure stability (medium)",
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -136,7 +138,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 

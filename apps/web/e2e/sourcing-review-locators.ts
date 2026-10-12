@@ -48,6 +48,26 @@ export async function openAllowanceEditor(
   return dialog;
 }
 
+/** The Set up card's pinned action footer (PRO-369), where a Member approves,
+ * activates, runs, finds more and moves on to review. */
+export function actionFooter(page: Page): Locator {
+  return page.locator('[data-slot="sourcing-action-footer"]');
+}
+
+/** The footer's one status line. Scoped to the footer because other regions
+ * of the tab carry their own `role="status"` notices. */
+export function footerStatus(page: Page): Locator {
+  return actionFooter(page).getByRole("status");
+}
+
+/** The Set up footer's primary action when `count` candidates await a decision
+ * (PRO-369): a link to the Review step, not a button. */
+export function reviewCandidatesLink(page: Page, count: number): Locator {
+  return page.getByRole("link", {
+    name: new RegExp(`^Review ${count} candidates?$`, "u"),
+  });
+}
+
 /** The Review step's run picker (PRO-365). While a completed run is on screen
  * its trigger names the run, the date and the undecided count. */
 export function reviewRunPicker(page: Page): Locator {

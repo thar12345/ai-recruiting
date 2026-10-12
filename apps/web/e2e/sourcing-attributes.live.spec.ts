@@ -299,7 +299,9 @@ async function converse(
 }
 
 async function approveAndRun(page: Page): Promise<void> {
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -313,7 +315,7 @@ async function approveAndRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   const dialogTitle = page.getByText(sourcing.run.creditCapDialog.title, {
     exact: true,
   });

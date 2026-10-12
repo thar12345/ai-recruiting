@@ -292,7 +292,10 @@ test.describe("application shell", () => {
       }),
     ).toBeDisabled();
     await expect(
-      page.getByRole("button", { name: role.sourcing.run.run, exact: true }),
+      page.getByRole("button", {
+        name: role.sourcing.footer.runSearch,
+        exact: true,
+      }),
     ).toBeDisabled();
     await page
       .getByRole("tab", { name: new RegExp(role.sourcing.strategy.rankingTab) })

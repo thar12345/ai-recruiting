@@ -72,7 +72,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 

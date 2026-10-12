@@ -83,6 +83,24 @@ describe("SourcingStrategy", () => {
     );
   });
 
+  it("renders its footer slot last, after the version line and outside any form", () => {
+    renderWithIntl(
+      <SourcingStrategy
+        archived={false}
+        footer={<p data-testid="footer-slot">Footer</p>}
+        view={view}
+      />,
+    );
+    const slot = screen.getByTestId("footer-slot");
+    const card = slot.closest('[data-slot="card"]')!;
+    expect(card.lastElementChild).toBe(slot);
+    expect(slot.closest("form")).toBeNull();
+    expect(
+      screen.getByText(/Version 2/u).compareDocumentPosition(slot) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("posts the chip's own key when its remove button is pressed", async () => {
     removeSourcingStrategyFilterAction.mockResolvedValueOnce({
       status: "idle",

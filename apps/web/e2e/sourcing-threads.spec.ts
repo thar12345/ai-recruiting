@@ -97,7 +97,7 @@ async function requestRun(page: Page): Promise<void> {
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
   await page
-    .getByRole("button", { name: sourcing.run.run })
+    .getByRole("button", { name: sourcing.footer.runSearch })
     .or(page.getByRole("button", { name: sourcing.run.runAgain }))
     .click();
   expect((await actionResponse).ok()).toBe(true);
@@ -186,7 +186,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
       page.getByText(sourcing.run.notApproved, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toBeDisabled();
     await expect(page.getByText("Founding Account Executive")).toHaveCount(0);
     await openReviewStep(page);
@@ -408,7 +408,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${second.id}`);
     await approveCurrentChat(page);
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toBeEnabled();
 
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${first.id}`);
@@ -422,12 +422,12 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await openChat(page, "NYC sellers");
     await expect(page).toHaveURL(new RegExp(`thread=${second.id}`, "u"));
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toBeDisabled();
     const note = page.getByText(/A search is running in/u);
     await expect(note).toContainText("“Fintech SDRs”");
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toHaveAccessibleDescription(/A search is running in “Fintech SDRs”/u);
     // Approval in this chat is its own: Undo is not held by the other chat.
     await expect(
@@ -445,7 +445,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await settleQueuedSourcingRun(fixture.roleId, [patOverlap]);
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${second.id}`);
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toBeEnabled();
     await expect(page.getByText(/A search is running in/u)).toHaveCount(0);
   });

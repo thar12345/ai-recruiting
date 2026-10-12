@@ -89,7 +89,7 @@ async function chatWithCompletedRun(
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
-  await requestRun(page, sourcing.run.run);
+  await requestRun(page, sourcing.footer.runSearch);
   const run = await settleQueuedSourcingRun(
     fixture.roleId,
     candidateRows(rowCount, prefix),
@@ -111,7 +111,7 @@ async function completedRun(page: Page, memberId: string, rowCount: number) {
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
-  await requestRun(page, sourcing.run.run);
+  await requestRun(page, sourcing.footer.runSearch);
   const run = await settleQueuedSourcingRun(
     fixture.roleId,
     candidateRows(rowCount),

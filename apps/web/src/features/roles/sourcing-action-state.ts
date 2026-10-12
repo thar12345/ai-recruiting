@@ -129,8 +129,8 @@ export const idleSourcingChatAnswerActionState = Object.freeze({
 
 /**
  * What requesting a search tells the Member who requested it. `queued`
- * carries nothing but confirmation: the route revalidates and the Run card's
- * own poller picks up the persisted run, mirroring the chat action's `sent`.
+ * carries nothing but confirmation: the route revalidates and the workspace
+ * shell's poller picks up the persisted run, mirroring the chat action's `sent`.
  *
  * S5a (PRO-303): `continuation-unavailable` and `pool-changed` are unreachable
  * through `runSourcingSearchAction` (it never posts a `parentRunId`) but are

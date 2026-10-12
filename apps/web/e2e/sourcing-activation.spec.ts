@@ -8,6 +8,7 @@ import {
   openReviewStep,
   openSetupStep,
   expectReviewProgress,
+  reviewCandidatesLink,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -57,7 +58,9 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   );
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
   await page.getByRole("button", { name: sourcing.approval.approve }).click();
-  const runButton = page.getByRole("button", { name: sourcing.run.run });
+  const runButton = page.getByRole("button", {
+    name: sourcing.footer.runSearch,
+  });
   await expect(runButton).toBeEnabled();
   const requestRun = page.waitForResponse(
     (response) =>
@@ -126,6 +129,12 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   await expect(
     page.getByRole("button", { name: sourcing.run.runAgain }),
   ).toBeEnabled();
+  // The activated Role's next step is the review it could not start: the
+  // footer offers it, and no activation row is left.
+  await expect(reviewCandidatesLink(page, 3)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: sourcing.activation.activate }),
+  ).toHaveCount(0);
   await openReviewStep(page);
   await expect(page.getByText(decision.banner.roleInactiveTitle)).toHaveCount(
     0,
@@ -268,11 +277,14 @@ test.describe("a Role that never recorded a time zone", () => {
     await expect(
       page.getByText(role.header.status.active, { exact: true }),
     ).toBeVisible();
+    // Active, the Role has nothing left to activate: the row is gone, and the
+    // zone it saved is read from the database, not from the page.
     await expect(
-      page.getByText(
-        sourcing.activation.timeZone.replace("{timeZone}", "Asia/Tokyo"),
-      ),
-    ).toBeVisible();
+      page.getByRole("button", { name: sourcing.activation.activate }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(sourcing.activation.title, { exact: true }),
+    ).toHaveCount(0);
     expect(await readRoleTimeZone(fixture.roleId)).toBe("Asia/Tokyo");
     expect(await readRoleActivationFootprint(fixture.roleId)).toMatchObject({
       status: "active",
@@ -280,7 +292,7 @@ test.describe("a Role that never recorded a time zone", () => {
       activationAudits: 1,
     });
     await expect(
-      page.getByRole("button", { name: sourcing.run.run }),
+      page.getByRole("button", { name: sourcing.footer.runSearch }),
     ).toBeEnabled();
 
     await page.setViewportSize({ width: 320, height: 800 });

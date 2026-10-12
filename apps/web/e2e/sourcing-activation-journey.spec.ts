@@ -190,7 +190,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     page.getByText(role.header.status.draft, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: sourcing.run.run }),
+    page.getByRole("button", { name: sourcing.footer.runSearch }),
   ).toBeDisabled();
   await expect(
     page.getByText(sourcing.run.roleInactive, { exact: true }),
@@ -210,8 +210,16 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     page.getByText(role.header.status.active, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: sourcing.run.run }),
+    page.getByRole("button", { name: sourcing.footer.runSearch }),
   ).toBeEnabled();
+  // The Role is Active, so the footer's activation row is gone and Run search
+  // is the one filled action.
+  await expect(
+    page.getByRole("button", { name: sourcing.activation.activate }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(sourcing.activation.title, { exact: true }),
+  ).toHaveCount(0);
   expect(await readRoleActivationFootprint(roleId)).toEqual({
     status: "active",
     runCount: 0,
@@ -249,7 +257,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
 
   await submitAction(
     page,
-    page.getByRole("button", { name: sourcing.run.run }),
+    page.getByRole("button", { name: sourcing.footer.runSearch }),
   );
   const queued = await readNewestSourcingRunIdentity(roleId);
   const settled = await runSourcingWorkerBridge(roleId, queued.runId, 3);

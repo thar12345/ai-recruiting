@@ -52,7 +52,7 @@ export function SourcingSkeleton({
 }
 
 /** F6's results table Suspense fallback -- its own boundary so a slow
- * results read never blocks the strategy or Run cards above it. */
+ * results read never blocks the strategy or checklist card above it. */
 export function SourcingResultsSkeleton() {
   const t = useTranslations("Product.Role.sourcing");
 

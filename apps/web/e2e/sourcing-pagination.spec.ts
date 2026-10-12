@@ -102,7 +102,10 @@ async function seedApprovedRole(page: Page, roleId: string, memberId: string) {
   ).toBeVisible();
 }
 
-async function requestRun(page: Page, buttonLabel: string = sourcing.run.run) {
+async function requestRun(
+  page: Page,
+  buttonLabel: string = sourcing.footer.runSearch,
+) {
   const actionResponse = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&

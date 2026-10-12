@@ -1,11 +1,19 @@
 "use client";
 
-import { useActionState, useId, useRef, useState } from "react";
+import {
+  useActionState,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import type { Route } from "next";
+import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import {
-  CheckCircle2Icon,
+  ArrowRightIcon,
   CheckIcon,
   CircleAlertIcon,
   PlayIcon,
@@ -14,8 +22,7 @@ import {
 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -25,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -32,7 +40,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 
 import { projectSourcingChecklistScan } from "@provena/application";
 import {
@@ -58,6 +65,7 @@ import {
   type SourcingActivationActionState,
   type SourcingRunActionState,
 } from "@/features/roles/sourcing-action-state";
+import { sourcingStepHref } from "@/features/roles/sourcing-step-view-model";
 import type {
   SourcingApprovalBlockedReason,
   SourcingChatEstimateProjectionView,
@@ -71,6 +79,7 @@ import {
   RoleTimeZoneField,
   useSuggestedTimeZone,
 } from "@/features/roles/components/sourcing/role-time-zone-field";
+import { cn } from "@/lib/utils";
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -96,7 +105,7 @@ function blockedReasonText(
     case "thread_archived":
       return t("approval.blocked.threadArchived");
     case "other_thread_run_active":
-      // The Run card names the chat with a link; where only a line of text
+      // The footer names the chat with a link; where only a line of text
       // fits, it says which kind of search blocks without naming it.
       return t("run.blocked.otherThreadPlain");
     case "brain_not_approved":
@@ -110,6 +119,9 @@ function blockedReasonText(
   }
 }
 
+/** Every control is at least 44px tall on a phone, and compact again from `lg`. */
+const touchTarget = "min-h-11 lg:min-h-0";
+
 const approvalErrorKeys = {
   conflict: "conflict",
   "invalid-request": "invalidRequest",
@@ -122,11 +134,9 @@ const approvalErrorKeys = {
 } as const;
 
 /**
- * The outcome of approving or withdrawing, in its own component with two
- * literal returns -- following `ClientReviewFeedback` -- so neither branch's
- * fixed `aria-live`/`role` sits inside a conditional expression a reviewer
- * (or the copy-policy lint rule, which treats any nested conditional in a
- * JSX subtree as a place user copy could hide) would have to read twice.
+ * A refusal from approving or withdrawing. Success has no alert of its own:
+ * the footer's status line reports what the approval now is, so a second
+ * "approved" message never stacks beside it.
  */
 function ApprovalFeedback({
   id,
@@ -137,31 +147,15 @@ function ApprovalFeedback({
   state: SourcingApprovalActionState;
   t: Translate;
 }>) {
-  if (state.status === "idle") return null;
-  if (state.status === "success") {
-    return (
-      <div className="px-4 pb-4">
-        <Alert aria-live="polite" id={id} role="status" variant="success">
-          <CheckCircle2Icon aria-hidden="true" />
-          <AlertDescription>
-            {state.approved
-              ? t("approval.feedback.approved")
-              : t("approval.feedback.withdrawn")}
-          </AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
+  if (state.status !== "error") return null;
   return (
-    <div className="px-4 pb-4">
-      <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
-        <CircleAlertIcon aria-hidden="true" />
-        <AlertTitle>{t("approval.feedback.refusedTitle")}</AlertTitle>
-        <AlertDescription>
-          {t(`approval.feedback.${approvalErrorKeys[state.code]}`)}
-        </AlertDescription>
-      </Alert>
-    </div>
+    <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertTitle>{t("approval.feedback.refusedTitle")}</AlertTitle>
+      <AlertDescription>
+        {t(`approval.feedback.${approvalErrorKeys[state.code]}`)}
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -180,35 +174,23 @@ const runErrorKeys = {
 } as const;
 
 /**
- * The outcome of requesting a run, mirroring `ApprovalFeedback`. `queued`
- * confirms the request only -- the status line below, not this alert, is
- * what later reports queued, running or settled once the route revalidates.
+ * A refusal from requesting a run, mirroring `ApprovalFeedback`. A queued
+ * request has no alert: the status line reports queued, running or settled
+ * once the route revalidates.
  */
 function RunRequestFeedback({
   id,
   state,
   t,
 }: Readonly<{ id: string; state: SourcingRunActionState; t: Translate }>) {
-  if (state.status === "idle") return null;
-  if (state.status === "queued") {
-    return (
-      <div className="px-4 pb-4">
-        <Alert aria-live="polite" id={id} role="status" variant="success">
-          <CheckCircle2Icon aria-hidden="true" />
-          <AlertDescription>{t("run.queuedFeedback")}</AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
+  if (state.status !== "error") return null;
   return (
-    <div className="px-4 pb-4">
-      <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
-        <CircleAlertIcon aria-hidden="true" />
-        <AlertDescription>
-          {t(`run.error.${runErrorKeys[state.code]}`)}
-        </AlertDescription>
-      </Alert>
-    </div>
+    <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertDescription>
+        {t(`run.error.${runErrorKeys[state.code]}`)}
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -307,10 +289,7 @@ function rescoreStatusText(t: Translate, run: SourcingRunSummaryView): string {
 }
 
 /**
- * The Run card's own status line: what the newest run is doing or found,
- * independent of the request-feedback alert above. Returns `null` when there
- * has never been a run for this Role, so the caller falls back to the
- * blocked-or-ready reason instead.
+ * The footer's status line for the newest run: what it is doing or found.
  *
  * S2 (PRO-301): a paged (checklist scan) run -- `requestedMatchCount` is
  * non-null -- reports scan progress and, once settled, its stop reason and
@@ -392,23 +371,6 @@ function runStatusText(t: Translate, run: SourcingRunSummaryView): string {
   }
 }
 
-const findMoreUnavailableKeys = {
-  no_cursor: "noCursor",
-  not_approved: "notApproved",
-  not_completed: "notCompleted",
-  pool_changed_possible: "poolChangedPossible",
-  pool_exhausted: "poolExhausted",
-} as const;
-
-/** S5a (PRO-303). Why Find N more is not offered on the newest completed
- * checklist run -- `none` (available) never reaches this. */
-function findMoreUnavailableText(
-  t: Translate,
-  reason: Exclude<SourcingRunSummaryView["findMore"]["reason"], "none">,
-): string {
-  return t(`run.findMore.unavailable.${findMoreUnavailableKeys[reason]}`);
-}
-
 const activationReasonKeys = {
   ready: "ready",
   active: "active",
@@ -432,6 +394,7 @@ const activationErrorKeys = {
   unavailable: "unavailable",
 } as const;
 
+/** A refusal from activating. Success is the status line's, not an alert. */
 function ActivationFeedback({
   id,
   state,
@@ -441,24 +404,13 @@ function ActivationFeedback({
   state: SourcingActivationActionState;
   t: Translate;
 }>) {
-  if (state.status === "idle") return null;
-  if (state.status === "success") {
-    return (
-      <div className="px-4 pb-4">
-        <Alert aria-live="polite" id={id} role="status" variant="success">
-          <AlertDescription>{t("activation.success")}</AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
+  if (state.status !== "error") return null;
   return (
-    <div className="px-4 pb-4">
-      <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
-        <AlertDescription>
-          {t(`activation.error.${activationErrorKeys[state.code]}`)}
-        </AlertDescription>
-      </Alert>
-    </div>
+    <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+      <AlertDescription>
+        {t(`activation.error.${activationErrorKeys[state.code]}`)}
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -525,43 +477,33 @@ function OtherThreadRunNote({
   );
 }
 
-function SourcingActivationControl({
+/**
+ * The activation row. It is only rendered while the Role is not Active, and
+ * offers a button only when the Role itself still needs activating -- a Role
+ * that is Active under an inactive Company states the Company's reason and has
+ * nothing to press. The action state lives in the footer, so the outcome
+ * outlives this row, which unmounts once the Role is Active.
+ */
+function SourcingActivationRow({
+  activateShown,
   activation,
+  formAction,
   otherApprovedThread,
+  pending,
+  primary,
 }: Readonly<{
+  activateShown: boolean;
   activation: SourcingActivationData;
+  formAction: (formData: FormData) => void;
   otherApprovedThread: SourcingWorkspaceView["otherApprovedThread"];
+  pending: boolean;
+  primary: FooterPrimary;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const reasonId = useId();
   const otherThreadId = useId();
-  const feedbackId = useId();
   const timeZoneId = useId();
   const timeZoneDescriptionId = useId();
-  const requestKey = useRef<{ fence: string; key: string } | null>(null);
-  const [state, formAction, pending] = useActionState(
-    (previous: SourcingActivationActionState, formData: FormData) => {
-      const fence = [
-        "roleId",
-        "roleLockVersion",
-        "timeZone",
-        "companyId",
-        "roleBrainVersionId",
-        "companyBrainVersionId",
-        "strategyId",
-        "strategyVersionId",
-        "strategyLockVersion",
-      ]
-        .map((name) => formData.get(name))
-        .join("|");
-      if (requestKey.current?.fence !== fence) {
-        requestKey.current = { fence, key: crypto.randomUUID() };
-      }
-      formData.set("idempotencyKey", requestKey.current.key);
-      return activateRoleForSourcingAction(previous, formData);
-    },
-    idleSourcingActivationActionState,
-  );
   const view = activation.status === "ready" ? activation.view : null;
   const suggestedTimeZone = useSuggestedTimeZone(view?.timeZone ?? null);
   // `undefined` means the Member has not touched the field, so the stored or
@@ -579,118 +521,116 @@ function SourcingActivationControl({
     view.strategyId !== null &&
     view.strategyVersionId !== null &&
     view.strategyLockVersion !== null;
+  const activateVariant =
+    primary === "activate" ? ("default" as const) : ("outline" as const);
   const reason =
     view === null
       ? t("activation.unavailable")
       : t(`activation.reason.${activationReasonKeys[view.readiness]}`);
   return (
-    <>
-      <form action={formAction} aria-busy={pending}>
-        <input name="roleId" type="hidden" value={view?.roleId ?? ""} />
-        <input
-          name="roleLockVersion"
-          type="hidden"
-          value={view?.roleLockVersion ?? ""}
-        />
-        <input name="timeZone" type="hidden" value={timeZone ?? ""} />
-        <input name="companyId" type="hidden" value={view?.companyId ?? ""} />
-        <input
-          name="roleBrainVersionId"
-          type="hidden"
-          value={view?.roleBrainVersionId ?? ""}
-        />
-        <input
-          name="companyBrainVersionId"
-          type="hidden"
-          value={view?.companyBrainVersionId ?? ""}
-        />
-        <input name="strategyId" type="hidden" value={view?.strategyId ?? ""} />
-        <input
-          name="strategyVersionId"
-          type="hidden"
-          value={view?.strategyVersionId ?? ""}
-        />
-        <input
-          name="strategyLockVersion"
-          type="hidden"
-          value={view?.strategyLockVersion ?? ""}
-        />
-        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 className="type-card-title">{t("activation.title")}</h2>
-            <p className="type-caption text-muted-foreground" id={reasonId}>
-              {reason}
-            </p>
-            {view !== null &&
-            view.roleStatus === "draft" &&
-            view.readiness !== "ready" &&
-            otherApprovedThread !== null ? (
-              <OtherApprovedThreadNote
-                id={otherThreadId}
-                roleId={view.roleId}
-                thread={otherApprovedThread}
-              />
-            ) : null}
-            {view?.roleStatus === "active" && view.timeZone ? (
-              <p className="type-caption text-muted-foreground">
-                {t("activation.timeZone", { timeZone: view.timeZone })}
-              </p>
-            ) : null}
-          </div>
-          {view?.roleStatus === "active" ? null : (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-              {view?.roleStatus === "draft" ? (
-                <RoleTimeZoneField
-                  describedById={timeZoneDescriptionId}
-                  disabled={pending}
-                  id={timeZoneId}
-                  value={timeZone}
-                  onValueChange={setChosenTimeZone}
-                />
-              ) : null}
-              <Button
-                aria-describedby={reasonId}
-                className="sm:mt-6"
-                disabled={!canActivate || pending}
-                type="submit"
-              >
-                <PowerIcon aria-hidden="true" data-icon="inline-start" />
-                {pending ? t("activation.pending") : t("activation.activate")}
-              </Button>
-            </div>
-          )}
+    <form
+      action={formAction}
+      aria-busy={pending}
+      className="flex flex-col gap-3"
+    >
+      <input name="roleId" type="hidden" value={view?.roleId ?? ""} />
+      <input
+        name="roleLockVersion"
+        type="hidden"
+        value={view?.roleLockVersion ?? ""}
+      />
+      <input name="timeZone" type="hidden" value={timeZone ?? ""} />
+      <input name="companyId" type="hidden" value={view?.companyId ?? ""} />
+      <input
+        name="roleBrainVersionId"
+        type="hidden"
+        value={view?.roleBrainVersionId ?? ""}
+      />
+      <input
+        name="companyBrainVersionId"
+        type="hidden"
+        value={view?.companyBrainVersionId ?? ""}
+      />
+      <input name="strategyId" type="hidden" value={view?.strategyId ?? ""} />
+      <input
+        name="strategyVersionId"
+        type="hidden"
+        value={view?.strategyVersionId ?? ""}
+      />
+      <input
+        name="strategyLockVersion"
+        type="hidden"
+        value={view?.strategyLockVersion ?? ""}
+      />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <h3 className="type-label">{t("activation.title")}</h3>
+        <p className="type-caption text-muted-foreground" id={reasonId}>
+          {reason}
+        </p>
+        {view !== null &&
+        view.roleStatus === "draft" &&
+        view.readiness !== "ready" &&
+        otherApprovedThread !== null ? (
+          <OtherApprovedThreadNote
+            id={otherThreadId}
+            roleId={view.roleId}
+            thread={otherApprovedThread}
+          />
+        ) : null}
+      </div>
+      {activateShown ? (
+        <div className="flex flex-wrap items-end gap-2">
+          {view?.roleStatus === "draft" ? (
+            <RoleTimeZoneField
+              describedById={timeZoneDescriptionId}
+              disabled={pending}
+              id={timeZoneId}
+              inputClassName={touchTarget}
+              value={timeZone}
+              onValueChange={setChosenTimeZone}
+            />
+          ) : null}
+          <Button
+            aria-describedby={reasonId}
+            className={touchTarget}
+            disabled={!canActivate || pending}
+            type="submit"
+            variant={activateVariant}
+          >
+            <PowerIcon aria-hidden="true" data-icon="inline-start" />
+            {pending ? t("activation.pending") : t("activation.activate")}
+          </Button>
         </div>
-      </form>
-      <ActivationFeedback id={feedbackId} state={state} t={t} />
-      <Separator />
-    </>
+      ) : null}
+    </form>
   );
 }
 
 /**
- * The Run row's caption when no run has ever been requested: the same
- * blocked reason the button itself is disabled for, or a non-breaking space
- * so the row keeps its height when Run is simply ready to press.
+ * Why Run is disabled, in words, or null when the status line or the other
+ * chat's note already says it: another chat's search names that chat, and
+ * this chat's own search is the status line's progress.
  */
-function runReadyLineText(
+function runDisabledReasonText(
   t: Translate,
   readOnlyReason: "archived" | "thread_archived" | null,
+  roleActive: boolean,
   runBlockedReason: SourcingRunBlockedReason | null,
-): string {
-  // Another chat's search is named by its own line below, with a link.
+): string | null {
+  if (readOnlyReason !== null) return blockedReasonText(t, readOnlyReason);
+  if (!roleActive) return t("run.roleInactive");
   if (
-    readOnlyReason === null &&
-    runBlockedReason === "other_thread_run_active"
+    runBlockedReason === null ||
+    runBlockedReason === "other_thread_run_active" ||
+    runBlockedReason === "run_active"
   ) {
-    return " ";
+    return null;
   }
-  const reason: SourcingControlBlockedReason | null =
-    readOnlyReason ?? runBlockedReason;
-  return reason === null ? " " : blockedReasonText(t, reason);
+  return blockedReasonText(t, runBlockedReason);
 }
 
 /**
- * S4 (PRO-304). Re-projects the Run card's own estimate for whatever
+ * S4 (PRO-304). Re-projects the footer's own estimate for whatever
  * "Matches to find" count the CPL currently has selected, through the same
  * pure `projectSourcingChecklistScan` the estimate itself was computed with.
  * Null when there is no estimate yet, or its sample found zero matches -- a
@@ -752,34 +692,77 @@ function runEstimateText(
   return parts.join(" · ");
 }
 
+export type FooterPrimary =
+  "approve" | "activate" | "review" | "run" | "runAgain" | null;
+
 /**
- * Approve the current strategy version, or undo an existing approval -- one
- * form, one button whose label and hidden `approved` field invert depending
- * on `view.approval`. A second form below requests one bounded sourcing
- * search: it posts identifiers and the chosen batch size only, is disabled
- * for the same reasons `request_sourcing_run` itself would refuse. The
- * workspace shell polls the route while `view.runActive` is true, on either
- * step, so a queued or running search settles without a manual reload.
+ * The one filled button for a state, or none. Whatever else renders is
+ * `outline` (or Undo's `link`), so a Member always sees a single next step:
+ * a search in progress leaves none, a read-only chat leaves only Review, and
+ * otherwise the first unmet step wins -- approve, activate, review what is
+ * waiting, then run.
+ */
+export function primaryAction(
+  state: Readonly<{
+    activateShown: boolean;
+    approved: boolean;
+    hasRun: boolean;
+    ownRunActive: boolean;
+    readOnly: boolean;
+    reviewCount: number;
+  }>,
+): FooterPrimary {
+  if (state.ownRunActive) return null;
+  if (state.readOnly) return state.reviewCount > 0 ? "review" : null;
+  if (!state.approved) return "approve";
+  if (state.activateShown) return "activate";
+  if (state.reviewCount > 0) return "review";
+  return state.hasRun ? "runAgain" : "run";
+}
+
+/**
+ * The Set up step's pinned footer, rendered at the foot of the checklist or
+ * strategy card: the only place a Member approves, activates, runs, finds more
+ * or moves on to review, with one filled button for the state (see
+ * `primaryAction`).
+ *
+ * One form approves the current strategy version or undoes an existing
+ * approval -- one button whose label and hidden `approved` field invert
+ * depending on `view.approval`. A second form activates the Role, only while
+ * it is not Active. A third requests one bounded sourcing search: it posts
+ * identifiers and the chosen batch size only, and is disabled for the same
+ * reasons `request_sourcing_run` itself would refuse. A fourth, shown only
+ * when it is available, finds more matches on the newest completed run.
+ * The workspace shell polls the route while `view.runActive` is true, on
+ * either step, so a queued or running search settles without a manual reload.
+ *
+ * One `role="status"` line states what the approval, the newest run or the
+ * activation now is, so a result is announced where it changes instead of
+ * stacking a success alert per action; refusals keep their own
+ * `role="alert"`.
  *
  * S4 (PRO-304). Before submitting, Run re-projects the current estimate for
  * the selected "Matches to find" count; when that projection exceeds the
  * fixed credit cap, it opens a confirmation dialog instead of submitting
- * directly. The dialog's own form duplicates the card's hidden fields plus an
- * `acknowledgeCreditCap` flag the server itself requires whenever its own
+ * directly. The dialog's own form duplicates the footer's hidden fields plus
+ * an `acknowledgeCreditCap` flag the server itself requires whenever its own
  * re-projection agrees the cap would be exceeded -- the cap stays at 250
  * credits regardless of what the CPL confirms.
  */
-export function SourcingControls({
+export function SourcingActionFooter({
   activation,
   archived: roleArchived,
+  reviewCount,
   view,
 }: Readonly<{
   activation: SourcingActivationData;
   archived: boolean;
+  reviewCount: number;
   view: SourcingWorkspaceView;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const format = useFormatter();
+  const search = useSearchParams()?.toString() ?? "";
   // PRO-327: an archived chat is as read-only as an archived Role, with its
   // own reason.
   const readOnlyReason = roleArchived
@@ -790,19 +773,50 @@ export function SourcingControls({
   const archived = readOnlyReason !== null;
   const otherThreadRun =
     view.runBlockedReason === "other_thread_run_active" ? view.activeRun : null;
-  const otherThreadRunId = useId();
-  const feedbackId = useId();
-  const approveReasonId = useId();
+  const ownRunActive =
+    view.runActive && view.runBlockedReason !== "other_thread_run_active";
+  const statusId = useId();
+  const approvalErrorId = useId();
+  const activationErrorId = useId();
   const undoReasonId = useId();
+  const otherThreadRunId = useId();
   const runReasonId = useId();
-  const runFeedbackId = useId();
+  const runErrorId = useId();
   const batchSizeId = useId();
-  const findMoreFeedbackId = useId();
+  const findMoreErrorId = useId();
   const findMoreSelectId = useId();
-  const [state, formAction, isPending] = useActionState(
+  const [approvalState, approvalFormAction, isApprovalPending] = useActionState(
     setSourcingStrategyApprovalAction,
     idleSourcingApprovalActionState,
   );
+
+  const activationRequestKey = useRef<{ fence: string; key: string } | null>(
+    null,
+  );
+  const [activationState, activationFormAction, isActivationPending] =
+    useActionState(
+      (previous: SourcingActivationActionState, formData: FormData) => {
+        const fence = [
+          "roleId",
+          "roleLockVersion",
+          "timeZone",
+          "companyId",
+          "roleBrainVersionId",
+          "companyBrainVersionId",
+          "strategyId",
+          "strategyVersionId",
+          "strategyLockVersion",
+        ]
+          .map((name) => formData.get(name))
+          .join("|");
+        if (activationRequestKey.current?.fence !== fence) {
+          activationRequestKey.current = { fence, key: crypto.randomUUID() };
+        }
+        formData.set("idempotencyKey", activationRequestKey.current.key);
+        return activateRoleForSourcingAction(previous, formData);
+      },
+      idleSourcingActivationActionState,
+    );
 
   const [batchSize, setBatchSize] = useState<SourcingRunBatchSize>(300);
   const [requestedMatchCount, setRequestedMatchCount] =
@@ -818,10 +832,15 @@ export function SourcingControls({
   // submitting directly whenever the re-projected estimate exceeds the cap.
   const [creditCapDialogOpen, setCreditCapDialogOpen] = useState(false);
   const runButtonRef = useRef<HTMLButtonElement>(null);
+  const reviewLinkRef = useRef<HTMLAnchorElement>(null);
   const roleActive =
     activation.status === "ready" &&
     activation.view.roleStatus === "active" &&
     activation.view.readiness === "active";
+  // A Role that is Active under an inactive Company has a reason to show but
+  // nothing to press; every other Role that is not Active offers Activate.
+  const activateShown =
+    activation.status !== "ready" || activation.view.roleStatus !== "active";
   const runProjection = view.isChecklist
     ? estimateProjectionForCount(view.latestEstimate, requestedMatchCount)
     : null;
@@ -861,6 +880,28 @@ export function SourcingControls({
 
   const approval = view.approval;
   const isApproved = approval.kind === "approved";
+  const primary = primaryAction({
+    activateShown,
+    approved: isApproved,
+    hasRun: view.latestRun !== null,
+    ownRunActive,
+    readOnly: archived,
+    reviewCount,
+  });
+
+  // The Activate button leaves with the Role's activation; focus moves to the
+  // step that is now next rather than to the page.
+  const focusNextAction = useEffectEvent(() => {
+    (primary === "review"
+      ? reviewLinkRef.current
+      : runButtonRef.current
+    )?.focus();
+  });
+  useEffect(() => {
+    if (activationState.status === "success" && !activateShown) {
+      focusNextAction();
+    }
+  }, [activationState.status, activateShown]);
 
   // Approving is blocked by the Role Brain or an empty spec; undoing is
   // blocked only while a search runs, per `set_sourcing_strategy_approval`'s
@@ -870,36 +911,52 @@ export function SourcingControls({
     : isApproved
       ? view.undoBlockedReason
       : view.approveBlockedReason;
-  const disabled =
-    isPending || view.currentVersionId === null || actionBlockedReason !== null;
-  const reasonId = isApproved ? undoReasonId : approveReasonId;
+  const approvalDisabled =
+    isApprovalPending ||
+    view.currentVersionId === null ||
+    actionBlockedReason !== null;
 
-  const statusLine = (() => {
-    if (approval.kind === "approved") {
-      return approval.byName === null
+  const approvalAttribution =
+    approval.kind === "approved"
+      ? approval.byName === null
         ? t("approval.status.approvedUnattributed", {
             date: format.dateTime(new Date(approval.at), "shortDateTime"),
           })
         : t("approval.status.approved", {
             date: format.dateTime(new Date(approval.at), "shortDateTime"),
             reviewer: approval.byName,
-          });
-    }
+          })
+      : null;
+
+  // What the line says, in order: where the approval stands until it is
+  // approved; then the newest run; then the activation just made; then who
+  // approved. The attribution has a caption of its own beside Undo whenever
+  // the line is saying something else.
+  const statusLine = (() => {
     if (approval.kind === "stale") {
       return t("approval.status.stale", {
         version: approval.approvedVersionNumber,
       });
     }
-    // `unavailable` (no strategy yet) and `not_approved` both offer the same
-    // Approve control, disabled for the same reasons an edit is: the Brain,
-    // or a spec with nothing to approve.
-    const blocked = archived ? readOnlyReason : view.approveBlockedReason;
-    return blocked === null
-      ? t("approval.status.notApproved")
-      : blockedReasonText(t, blocked);
+    if (approvalAttribution === null) {
+      // `unavailable` (no strategy yet) and `not_approved` both offer the same
+      // Approve control, disabled for the same reasons an edit is: the Brain,
+      // or a spec with nothing to approve.
+      const blocked = archived ? readOnlyReason : view.approveBlockedReason;
+      return blocked === null
+        ? t("approval.status.notApproved")
+        : blockedReasonText(t, blocked);
+    }
+    if (view.latestRun !== null) return runStatusText(t, view.latestRun);
+    if (activationState.status === "success") return t("activation.success");
+    return approvalAttribution;
   })();
+  const statusShowsAttribution =
+    approval.kind === "approved" &&
+    view.latestRun === null &&
+    activationState.status !== "success";
 
-  // A second, separate note beneath the button: the status line above already
+  // A second, separate note beside the button: the status line already
   // states the current approve-side reason when nothing is approved yet, so
   // this only fires when the status line is about something else (an
   // attestation or a stale one) and the button is disabled for its own reason.
@@ -908,13 +965,96 @@ export function SourcingControls({
     actionBlockedReason !== null
       ? blockedReasonText(t, actionBlockedReason)
       : null;
+  const approvalDescribedBy =
+    secondaryReasonText !== null
+      ? undoReasonId
+      : approvalDisabled && !isApproved
+        ? statusId
+        : undefined;
+  const approvalVariant = isApproved
+    ? ("link" as const)
+    : primary === "approve"
+      ? ("default" as const)
+      : ("outline" as const);
+  const approveLabel = view.isChecklist
+    ? t("footer.approveChecklist")
+    : t("approval.approve");
+
+  const runDisabledReason = runDisabledReasonText(
+    t,
+    readOnlyReason,
+    roleActive,
+    view.runBlockedReason,
+  );
+  // Whatever says why Run and Find more wait: the other chat's search, else
+  // the stated reason, else this chat's own progress in the status line.
+  const runBlockedNoteId =
+    otherThreadRun !== null
+      ? otherThreadRunId
+      : runDisabledReason !== null
+        ? runReasonId
+        : ownRunActive
+          ? statusId
+          : undefined;
+  const runVariant =
+    primary === "run" || primary === "runAgain"
+      ? ("default" as const)
+      : ("outline" as const);
+  const runSelectLabel = view.isChecklist
+    ? t("run.matchesToFindLabel")
+    : t("run.batchSizeLabel");
+  const runLabel =
+    view.latestRun === null ? t("footer.runSearch") : t("run.runAgain");
+
+  const reviewHref = sourcingStepHref(view.roleId, search, "review") as Route;
+  const reviewPrimaryLink =
+    primary === "review" ? (
+      <Link
+        className={cn(buttonVariants(), touchTarget)}
+        href={reviewHref}
+        ref={reviewLinkRef}
+      >
+        {t("footer.reviewCandidates", { count: reviewCount })}
+        <ArrowRightIcon aria-hidden="true" data-icon="inline-end" />
+      </Link>
+    ) : null;
+  const viewCandidatesLink =
+    primary !== "review" &&
+    reviewCount === 0 &&
+    view.latestRun?.status === "completed" ? (
+      <Link
+        className={cn(buttonVariants({ variant: "link" }), touchTarget)}
+        href={reviewHref}
+      >
+        {t("footer.viewCandidates")}
+      </Link>
+    ) : null;
 
   return (
-    <Card className="gap-0 py-0">
+    <div
+      className="sticky bottom-0 z-10 flex flex-col gap-3 rounded-b-xl border-t bg-card p-4"
+      data-slot="sourcing-action-footer"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p
+          aria-live="polite"
+          className="min-w-0 type-body"
+          id={statusId}
+          role="status"
+        >
+          {statusLine}
+        </p>
+        {reviewPrimaryLink}
+        {viewCandidatesLink}
+      </div>
+
       <form
-        action={formAction}
-        aria-busy={isPending}
-        aria-describedby={feedbackId}
+        action={approvalFormAction}
+        aria-busy={isApprovalPending}
+        {...(approvalState.status === "error"
+          ? { "aria-describedby": approvalErrorId }
+          : {})}
+        className="flex flex-wrap items-center gap-2"
       >
         <input name="roleId" type="hidden" value={view.roleId} />
         <input name="threadId" type="hidden" value={view.threadId ?? ""} />
@@ -933,48 +1073,50 @@ export function SourcingControls({
           type="hidden"
           value={isApproved ? "false" : "true"}
         />
-
-        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 className="type-card-title">{t("approval.title")}</h2>
-            <p className="type-caption text-muted-foreground">{statusLine}</p>
-          </div>
-          <Button
-            {...(secondaryReasonText === null
-              ? {}
-              : { "aria-describedby": reasonId })}
-            disabled={disabled}
-            type="submit"
-          >
-            {isApproved ? (
-              <Undo2Icon aria-hidden="true" data-icon="inline-start" />
-            ) : (
-              <CheckIcon aria-hidden="true" data-icon="inline-start" />
-            )}
-            {isApproved ? t("approval.undo") : t("approval.approve")}
-          </Button>
-        </div>
+        <Button
+          {...(approvalDescribedBy === undefined
+            ? {}
+            : { "aria-describedby": approvalDescribedBy })}
+          className={touchTarget}
+          disabled={approvalDisabled}
+          type="submit"
+          variant={approvalVariant}
+        >
+          {isApproved ? (
+            <Undo2Icon aria-hidden="true" data-icon="inline-start" />
+          ) : (
+            <CheckIcon aria-hidden="true" data-icon="inline-start" />
+          )}
+          {isApproved ? t("approval.undo") : approveLabel}
+        </Button>
+        {isApproved && !statusShowsAttribution ? (
+          <p className="type-caption text-muted-foreground">
+            {approvalAttribution}
+          </p>
+        ) : null}
+        {secondaryReasonText === null ? null : (
+          <p className="type-caption text-muted-foreground" id={undoReasonId}>
+            {secondaryReasonText}
+          </p>
+        )}
       </form>
 
-      {secondaryReasonText === null ? null : (
-        <p
-          className="px-4 pb-3 type-caption text-muted-foreground"
-          id={reasonId}
-        >
-          {secondaryReasonText}
-        </p>
+      {roleActive ? null : (
+        <SourcingActivationRow
+          activateShown={activateShown}
+          activation={activation}
+          formAction={activationFormAction}
+          otherApprovedThread={view.otherApprovedThread}
+          pending={isActivationPending}
+          primary={primary}
+        />
       )}
 
-      <ApprovalFeedback id={feedbackId} state={state} t={t} />
-
-      <Separator />
-
-      <SourcingActivationControl
-        activation={activation}
-        otherApprovedThread={view.otherApprovedThread}
-      />
-
-      <form action={runFormAction} aria-busy={isRunPending}>
+      <form
+        action={runFormAction}
+        aria-busy={isRunPending}
+        className="flex flex-col gap-2"
+      >
         <input name="roleId" type="hidden" value={view.roleId} />
         <input name="threadId" type="hidden" value={view.threadId ?? ""} />
         {view.isChecklist ? (
@@ -986,214 +1128,204 @@ export function SourcingControls({
         ) : (
           <input name="batchSize" type="hidden" value={batchSize} />
         )}
-
-        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 className="type-card-title">{t("run.title")}</h2>
-            <p className="type-caption text-muted-foreground" id={runReasonId}>
-              {!roleActive
-                ? t("run.roleInactive")
-                : view.latestRun === null
-                  ? runReadyLineText(t, readOnlyReason, view.runBlockedReason)
-                  : runStatusText(t, view.latestRun)}
-            </p>
-            {otherThreadRun === null ? null : (
-              <OtherThreadRunNote
-                id={otherThreadRunId}
-                roleId={view.roleId}
-                run={otherThreadRun}
-              />
-            )}
-            {view.isChecklist && view.latestEstimate !== null ? (
-              <p className="type-caption text-muted-foreground">
-                {runEstimateText(t, view.latestEstimate, runProjection)}
-              </p>
-            ) : null}
-            {view.isChecklist &&
-            view.latestEstimate !== null &&
-            view.latestEstimate.companyFacts.needed > 0 &&
-            view.latestEstimate.companyFacts.unfetched > 0 ? (
-              <p className="type-caption text-muted-foreground">
-                {t("run.estimate.companyCoveragePartial", {
-                  fetched:
-                    view.latestEstimate.companyFacts.cached +
-                    view.latestEstimate.companyFacts.fetched,
-                  needed: view.latestEstimate.companyFacts.needed,
-                })}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={batchSizeId}>{runSelectLabel}</Label>
             {view.isChecklist ? (
-              <>
-                <label className="sr-only" htmlFor={batchSizeId}>
-                  {t("run.matchesToFindLabel")}
-                </label>
-                <Select
-                  disabled={isRunPending || view.runActive}
-                  onValueChange={(value) =>
-                    setRequestedMatchCount(
-                      Number(value) as SourcingRunRequestedMatchCount,
-                    )
-                  }
-                  value={String(requestedMatchCount)}
-                >
-                  <SelectTrigger id={batchSizeId} size="sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {sourcingRunRequestedMatchCounts.map((count) => (
-                      <SelectItem key={count} value={String(count)}>
-                        {count}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </>
-            ) : (
-              <>
-                <label className="sr-only" htmlFor={batchSizeId}>
-                  {t("run.batchSizeLabel")}
-                </label>
-                <Select
-                  disabled={isRunPending || view.runActive}
-                  onValueChange={(value) =>
-                    setBatchSize(Number(value) as SourcingRunBatchSize)
-                  }
-                  value={String(batchSize)}
-                >
-                  <SelectTrigger id={batchSizeId} size="sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {sourcingRunBatchSizes.map((size) => (
-                      <SelectItem key={size} value={String(size)}>
-                        {size}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </>
-            )}
-            <Button
-              aria-describedby={
-                otherThreadRun === null ? runReasonId : otherThreadRunId
-              }
-              disabled={
-                isRunPending ||
-                view.runActive ||
-                archived ||
-                !roleActive ||
-                view.runBlockedReason !== null
-              }
-              onClick={(event) => {
-                // S4 (PRO-304). The projection this click checks is the same
-                // one just rendered above; opening the dialog instead of
-                // submitting keeps the acknowledgement an explicit,
-                // reviewable confirmation rather than a silent retry.
-                if (runExceedsCreditCap) {
-                  event.preventDefault();
-                  setCreditCapDialogOpen(true);
+              <Select
+                disabled={isRunPending || view.runActive}
+                onValueChange={(value) =>
+                  setRequestedMatchCount(
+                    Number(value) as SourcingRunRequestedMatchCount,
+                  )
                 }
-              }}
-              ref={runButtonRef}
-              type="submit"
-            >
-              <PlayIcon aria-hidden="true" data-icon="inline-start" />
-              {view.latestRun === null ? t("run.run") : t("run.runAgain")}
-            </Button>
+                value={String(requestedMatchCount)}
+              >
+                <SelectTrigger
+                  {...(runBlockedNoteId === undefined
+                    ? {}
+                    : { "aria-describedby": runBlockedNoteId })}
+                  className={touchTarget}
+                  id={batchSizeId}
+                  size="sm"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {sourcingRunRequestedMatchCounts.map((count) => (
+                    <SelectItem key={count} value={String(count)}>
+                      {count}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Select
+                disabled={isRunPending || view.runActive}
+                onValueChange={(value) =>
+                  setBatchSize(Number(value) as SourcingRunBatchSize)
+                }
+                value={String(batchSize)}
+              >
+                <SelectTrigger
+                  {...(runBlockedNoteId === undefined
+                    ? {}
+                    : { "aria-describedby": runBlockedNoteId })}
+                  className={touchTarget}
+                  id={batchSizeId}
+                  size="sm"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {sourcingRunBatchSizes.map((size) => (
+                    <SelectItem key={size} value={String(size)}>
+                      {size}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
+          <Button
+            {...(runBlockedNoteId === undefined
+              ? {}
+              : { "aria-describedby": runBlockedNoteId })}
+            className={touchTarget}
+            disabled={
+              isRunPending ||
+              view.runActive ||
+              archived ||
+              !roleActive ||
+              view.runBlockedReason !== null
+            }
+            onClick={(event) => {
+              // S4 (PRO-304). The projection this click checks is the same
+              // one just rendered below; opening the dialog instead of
+              // submitting keeps the acknowledgement an explicit,
+              // reviewable confirmation rather than a silent retry.
+              if (runExceedsCreditCap) {
+                event.preventDefault();
+                setCreditCapDialogOpen(true);
+              }
+            }}
+            ref={runButtonRef}
+            type="submit"
+            variant={runVariant}
+          >
+            <PlayIcon aria-hidden="true" data-icon="inline-start" />
+            {runLabel}
+          </Button>
         </div>
+        {view.isChecklist && view.latestEstimate !== null ? (
+          <p className="type-caption text-muted-foreground">
+            {runEstimateText(t, view.latestEstimate, runProjection)}
+          </p>
+        ) : null}
+        {view.isChecklist &&
+        view.latestEstimate !== null &&
+        view.latestEstimate.companyFacts.needed > 0 &&
+        view.latestEstimate.companyFacts.unfetched > 0 ? (
+          <p className="type-caption text-muted-foreground">
+            {t("run.estimate.companyCoveragePartial", {
+              fetched:
+                view.latestEstimate.companyFacts.cached +
+                view.latestEstimate.companyFacts.fetched,
+              needed: view.latestEstimate.companyFacts.needed,
+            })}
+          </p>
+        ) : null}
+        {runDisabledReason === null ? null : (
+          <p className="type-caption text-muted-foreground" id={runReasonId}>
+            {runDisabledReason}
+          </p>
+        )}
+        {otherThreadRun === null ? null : (
+          <OtherThreadRunNote
+            id={otherThreadRunId}
+            roleId={view.roleId}
+            run={otherThreadRun}
+          />
+        )}
       </form>
 
-      <RunRequestFeedback id={runFeedbackId} state={runState} t={t} />
-
-      {/* S5a (PRO-303). Find N more: shown once the Role's newest checklist
-          run has completed, offering the selector and button only when its
-          own findMore hint says it is actually available and otherwise
-          naming why not (pool changed, pool exhausted, or approve first),
-          following the Run form's own selector-plus-button-plus-dialog shape
-          exactly. */}
-      {view.isChecklist &&
-      view.latestRun !== null &&
-      view.latestRun.status === "completed" &&
-      findMore !== null ? (
-        <>
-          <Separator />
-          <form action={findMoreFormAction} aria-busy={isFindMorePending}>
-            <input name="roleId" type="hidden" value={view.roleId} />
-            <input name="threadId" type="hidden" value={view.threadId ?? ""} />
-            <input
-              name="requestedMatchCount"
-              type="hidden"
-              value={findMoreMatchCount}
-            />
-            <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <h2 className="type-card-title">{t("run.findMore.title")}</h2>
-                <p className="type-caption text-muted-foreground">
-                  {canFindMore || findMore.reason === "none"
-                    ? " "
-                    : findMoreUnavailableText(t, findMore.reason)}
-                </p>
-                {otherThreadRun === null ? null : (
-                  <OtherThreadRunNote
-                    id={`${otherThreadRunId}-find-more`}
-                    roleId={view.roleId}
-                    run={otherThreadRun}
-                  />
-                )}
-              </div>
-              {canFindMore ? (
-                <div className="flex items-center gap-2">
-                  <label className="sr-only" htmlFor={findMoreSelectId}>
-                    {t("run.findMore.matchesToFindLabel")}
-                  </label>
-                  <Select
-                    disabled={isFindMorePending || view.runActive}
-                    onValueChange={(value) =>
-                      setFindMoreMatchCount(
-                        Number(value) as SourcingRunRequestedMatchCount,
-                      )
-                    }
-                    value={String(findMoreMatchCount)}
-                  >
-                    <SelectTrigger id={findMoreSelectId} size="sm">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {sourcingRunRequestedMatchCounts.map((count) => (
-                        <SelectItem key={count} value={String(count)}>
-                          {count}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    disabled={isFindMorePending || view.runActive || archived}
-                    onClick={(event) => {
-                      if (findMoreExceedsCreditCap) {
-                        event.preventDefault();
-                        setFindMoreCreditCapDialogOpen(true);
-                      }
-                    }}
-                    ref={findMoreButtonRef}
-                    type="submit"
-                  >
-                    <PlayIcon aria-hidden="true" data-icon="inline-start" />
-                    {t("run.findMore.action")}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          </form>
-          <RunRequestFeedback
-            id={findMoreFeedbackId}
-            state={findMoreState}
-            t={t}
+      {/* S5a (PRO-303). Find N more: offered once the Role's newest checklist
+          run has completed and its own findMore hint says it is actually
+          available, and absent otherwise, following the Run form's own
+          selector-plus-button-plus-dialog shape exactly. */}
+      {canFindMore ? (
+        <form action={findMoreFormAction} aria-busy={isFindMorePending}>
+          <input name="roleId" type="hidden" value={view.roleId} />
+          <input name="threadId" type="hidden" value={view.threadId ?? ""} />
+          <input
+            name="requestedMatchCount"
+            type="hidden"
+            value={findMoreMatchCount}
           />
-        </>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={findMoreSelectId}>
+                {t("run.findMore.matchesToFindLabel")}
+              </Label>
+              <Select
+                disabled={isFindMorePending || view.runActive}
+                onValueChange={(value) =>
+                  setFindMoreMatchCount(
+                    Number(value) as SourcingRunRequestedMatchCount,
+                  )
+                }
+                value={String(findMoreMatchCount)}
+              >
+                <SelectTrigger
+                  {...(runBlockedNoteId === undefined
+                    ? {}
+                    : { "aria-describedby": runBlockedNoteId })}
+                  className={touchTarget}
+                  id={findMoreSelectId}
+                  size="sm"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {sourcingRunRequestedMatchCounts.map((count) => (
+                    <SelectItem key={count} value={String(count)}>
+                      {count}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              {...(runBlockedNoteId === undefined
+                ? {}
+                : { "aria-describedby": runBlockedNoteId })}
+              className={touchTarget}
+              disabled={isFindMorePending || view.runActive || archived}
+              onClick={(event) => {
+                if (findMoreExceedsCreditCap) {
+                  event.preventDefault();
+                  setFindMoreCreditCapDialogOpen(true);
+                }
+              }}
+              ref={findMoreButtonRef}
+              type="submit"
+              variant="outline"
+            >
+              <PlayIcon aria-hidden="true" data-icon="inline-start" />
+              {t("run.findMore.action")}
+            </Button>
+          </div>
+        </form>
       ) : null}
+
+      <ApprovalFeedback id={approvalErrorId} state={approvalState} t={t} />
+      <ActivationFeedback
+        id={activationErrorId}
+        state={activationState}
+        t={t}
+      />
+      <RunRequestFeedback id={runErrorId} state={runState} t={t} />
+      <RunRequestFeedback id={findMoreErrorId} state={findMoreState} t={t} />
 
       <Dialog
         onOpenChange={setFindMoreCreditCapDialogOpen}
@@ -1326,6 +1458,6 @@ export function SourcingControls({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </div>
   );
 }

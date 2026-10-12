@@ -3,10 +3,10 @@ import { useTranslations } from "next-intl";
 
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
+import { SourcingActionFooter } from "@/features/roles/components/sourcing/sourcing-action-footer";
 import { SourcingChat } from "@/features/roles/components/sourcing/sourcing-chat";
 import { SourcingChatSelector } from "@/features/roles/components/sourcing/sourcing-chat-selector";
 import { SourcingChecklist } from "@/features/roles/components/sourcing/sourcing-checklist";
-import { SourcingControls } from "@/features/roles/components/sourcing/sourcing-controls";
 import { SourcingStrategy } from "@/features/roles/components/sourcing/sourcing-strategy";
 import { SourcingUnavailableCard } from "@/features/roles/components/sourcing/sourcing-unavailable-card";
 import { SourcingWorkspaceShell } from "@/features/roles/components/sourcing/sourcing-workspace-shell";
@@ -17,17 +17,18 @@ import type { SourcingStep } from "@/features/roles/sourcing-step-view-model";
  * preview. Chat, approval and running a search are live (F3, F5, F6).
  * PRO-327: a chat selector sits above everything else and scopes the chat, the
  * strategy card, Run and the results beneath it to one chat.
- * PRO-358: beneath the selector, a step switch shows either Set up (chat,
- * strategy or checklist, and Run) or Review (the results, headed by the run
- * picker), so the results are not on screen while a search is being set up.
+ * PRO-358: beneath the selector, a step switch shows either Set up (chat, and
+ * the strategy or checklist with its pinned action footer) or Review (the
+ * results, headed by the run picker), so the results are not on screen while a
+ * search is being set up.
  *
  * This is server composition: the field catalog, the compiler and every
  * chip's data crossed the server/client boundary already in
  * `sourcing-view-model.ts`, so only the interactive cards need to be Client
  * Components at all. `resultsSection` is its own independently-loaded,
  * Suspense-wrapped server component rather than a prop this screen reads
- * itself, so a failed results page never blocks the strategy or Run cards
- * above it from rendering. It is null on the Set up step, which never reads
+ * itself, so a failed results page never blocks the strategy or checklist
+ * card above it from rendering. It is null on the Set up step, which never reads
  * results.
  */
 export function SourcingScreen({
@@ -53,6 +54,15 @@ export function SourcingScreen({
     return <SourcingUnavailableCard />;
   }
 
+  const footer = (
+    <SourcingActionFooter
+      activation={activation}
+      archived={archived}
+      reviewCount={reviewCount}
+      view={data.view}
+    />
+  );
+
   // Keyed by chat so a draft message, an open editor or a feedback alert never
   // carries from one chat to the next.
   const setupPanel = (
@@ -63,17 +73,19 @@ export function SourcingScreen({
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <SourcingChat archived={archived} view={data.view} />
         {data.view.isChecklist ? (
-          <SourcingChecklist view={data.view} archived={archived} />
+          <SourcingChecklist
+            view={data.view}
+            archived={archived}
+            footer={footer}
+          />
         ) : (
-          <SourcingStrategy view={data.view} archived={archived} />
+          <SourcingStrategy
+            view={data.view}
+            archived={archived}
+            footer={footer}
+          />
         )}
       </div>
-
-      <SourcingControls
-        activation={activation}
-        archived={archived}
-        view={data.view}
-      />
     </div>
   );
 

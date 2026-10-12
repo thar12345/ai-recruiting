@@ -3,7 +3,11 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
+import {
+  footerStatus,
+  openReviewStep,
+  openSetupStep,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   finishSourcingScanRun,
@@ -127,7 +131,9 @@ async function seedApprovedChecklistRole(
     "Requirements: Currently an Account Executive; Preferences: tenure stability (high)",
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -146,7 +152,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 
@@ -216,7 +222,9 @@ async function seedApprovedChecklistRoleWithEstimate(
     estimate,
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -238,8 +246,13 @@ test.describe("the Sourcing tab's Run card selector", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
 
+    // The label is on screen, and names the select it labels.
+    await expect(
+      page.getByText(sourcing.run.matchesToFindLabel, { exact: true }),
+    ).toBeVisible();
     const select = page.getByRole("combobox", {
       name: sourcing.run.matchesToFindLabel,
+      exact: true,
     });
     await expect(select).toBeVisible();
     await expect(select).toContainText("50");
@@ -313,6 +326,14 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
         { exact: true },
       ),
     ).toBeVisible();
+    // Nothing more can be found, so Find more is not offered at all: no
+    // button, no select, and no caption saying why not.
+    await expect(
+      page.getByRole("button", { name: sourcing.run.findMore.action }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(sourcing.run.findMore.matchesToFindLabel),
+    ).toHaveCount(0);
     await expect(
       page.getByText("2 scanned so far passed", { exact: true }),
     ).toBeVisible();
@@ -469,9 +490,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
     await expect(
       page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
     ).toHaveCount(0);
-    await expect(
-      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
-    ).toBeVisible();
+    await expect(footerStatus(page)).toHaveText(sourcing.run.queued);
   });
 
   test("opens the credit-cap confirmation instead of submitting, and Run proceeds once confirmed", async ({
@@ -487,7 +506,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
       overCapEstimate,
     );
 
-    await page.getByRole("button", { name: sourcing.run.run }).click();
+    await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
     await expect(
       page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
     ).toBeVisible();
@@ -507,9 +526,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
       .getByRole("button", { name: sourcing.run.creditCapDialog.confirm })
       .click();
     expect((await actionResponse).ok()).toBe(true);
-    await expect(
-      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
-    ).toBeVisible();
+    await expect(footerStatus(page)).toHaveText(sourcing.run.queued);
   });
 
   test("Cancel closes the confirmation without submitting and returns focus to Run", async ({
@@ -525,7 +542,9 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
       overCapEstimate,
     );
 
-    const runButton = page.getByRole("button", { name: sourcing.run.run });
+    const runButton = page.getByRole("button", {
+      name: sourcing.footer.runSearch,
+    });
     await runButton.click();
     await expect(
       page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
@@ -539,7 +558,7 @@ test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation 
       page.getByText(sourcing.run.creditCapDialog.title, { exact: true }),
     ).toHaveCount(0);
     await expect(
-      page.getByText(sourcing.run.queuedFeedback, { exact: true }),
+      page.getByText(sourcing.run.queued, { exact: true }),
     ).toHaveCount(0);
     await expect(runButton).toBeFocused();
   });

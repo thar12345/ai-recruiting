@@ -19,7 +19,7 @@ import type {
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
-// against the whole message tree, following `sourcing-controls.tsx`.
+// against the whole message tree, following `sourcing-action-footer.tsx`.
 export type Translate = ReturnType<
   typeof useTranslations<"Product.Role.sourcing">
 >;

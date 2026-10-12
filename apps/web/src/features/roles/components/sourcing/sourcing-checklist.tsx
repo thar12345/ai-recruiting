@@ -6,6 +6,7 @@ import {
   useActionState,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { MinusIcon, PencilIcon, XIcon } from "lucide-react";
@@ -1650,9 +1651,11 @@ function DefinitionRow({
  */
 export function SourcingChecklist({
   archived: roleArchived,
+  footer = null,
   view,
 }: {
   archived: boolean;
+  footer?: ReactNode;
   view: SourcingWorkspaceView;
 }) {
   // PRO-327: an archived chat is as read-only as an archived Role.
@@ -1676,7 +1679,7 @@ export function SourcingChecklist({
   const feedback = actionFeedback(t, state);
 
   return (
-    <Card className="gap-0 py-0">
+    <Card className="gap-0 overflow-clip py-0">
       <div className="border-b px-4 py-3">
         <h2 className="type-section-title">{t("checklist.title")}</h2>
       </div>
@@ -1892,6 +1895,8 @@ export function SourcingChecklist({
                 })}
         </p>
       )}
+
+      {footer}
     </Card>
   );
 }

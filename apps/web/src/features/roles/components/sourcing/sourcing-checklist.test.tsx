@@ -166,6 +166,24 @@ describe("SourcingChecklist", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("renders its footer slot last, after the version line and outside any form", () => {
+    renderWithIntl(
+      <SourcingChecklist
+        archived={false}
+        footer={<p data-testid="footer-slot">Footer</p>}
+        view={view}
+      />,
+    );
+    const slot = screen.getByTestId("footer-slot");
+    const card = slot.closest('[data-slot="card"]')!;
+    expect(card.lastElementChild).toBe(slot);
+    expect(slot.closest("form")).toBeNull();
+    expect(
+      screen.getByText(/Version 2/u).compareDocumentPosition(slot) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("opens a row's editor from its Edit button and names the rule in the header", async () => {
     renderWithIntl(<SourcingChecklist archived={false} view={view} />);
     const dialog = await openEditor("Edit allowance: Worked at Ramp");

@@ -12,10 +12,13 @@ import {
 } from "./sourcing-worker-bridge";
 import { readSourcingScoringFootprint } from "./sourcing-scoring-fixture";
 import {
+  actionFooter,
   candidateRow,
+  footerStatus,
   openReviewStep,
   openSetupStep,
   expectReviewProgress,
+  reviewCandidatesLink,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -82,7 +85,11 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  // The label is Run search until a run exists in this chat, Run again after.
+  await page
+    .getByRole("button", { name: sourcing.footer.runSearch })
+    .or(page.getByRole("button", { name: sourcing.run.runAgain }))
+    .click();
   expect((await actionResponse).ok()).toBe(true);
 }
 
@@ -171,17 +178,18 @@ test.describe("the Sourcing tab's Run", () => {
 
     await requestRun(page);
 
-    await expect(
-      page
-        .getByRole("status")
-        .getByText(sourcing.run.queuedFeedback, { exact: true }),
-    ).toBeVisible();
+    // The footer's one status line reports the queued run; no "Search queued."
+    // alert stacks beside it, and nothing in the footer is filled while the
+    // search runs.
+    await expect(footerStatus(page)).toHaveText(sourcing.run.queued);
+    await expect(actionFooter(page).getByRole("alert")).toHaveCount(0);
     await expect(
       page.getByText(sourcing.run.queued, { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: sourcing.run.runAgain }),
     ).toBeDisabled();
+    await expect(actionFooter(page).locator(".bg-primary")).toHaveCount(0);
 
     await page.reload();
     await expect(
@@ -207,7 +215,7 @@ test.describe("the Sourcing tab's Run", () => {
 
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
 
-    // The Run card polls every two seconds while a search is active; advance
+    // The workspace shell polls every two seconds while a search is active; advance
     // past one tick and the completed count and the results table should
     // both appear with no reload.
     await page.clock.runFor(2_100);
@@ -217,8 +225,9 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(
       page.getByRole("button", { name: sourcing.run.runAgain }),
     ).toBeEnabled();
-    // The step label names what the settled run left to review, and the rows
-    // are one step away.
+    // The footer's one filled action is the review the run left, and the step
+    // label names it too; the rows are one step away.
+    await expect(reviewCandidatesLink(page, 1)).toBeVisible();
     await expect(
       page.getByRole("link", {
         name: /Review candidates · 1 to review/u,
@@ -377,7 +386,7 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(matchedRow).toContainText("avg");
 
     // The run is still evaluating: the table already shows on its F7 code
-    // scores, and the Run card on Set up names the still-running judgement
+    // scores, and the action footer on Set up names the still-running judgement
     // pass.
     await expect(matchedRow).toContainText("Scoring…");
     await expect(page.getByText("Not fully scored")).toHaveCount(0);
@@ -579,7 +588,7 @@ test.describe("the Sourcing tab's Run", () => {
     await retry.press("Enter");
     expect((await response).ok()).toBe(true);
     await expect(retry).toHaveCount(0);
-    // The Run card, on Set up, names the pass that is now running.
+    // The action footer, on Set up, names the pass that is now running.
     await openSetupStep(page);
     await expect(
       page.getByText("Scoring candidates…", { exact: true }),
@@ -1446,10 +1455,12 @@ test.describe("the Sourcing tab's Run failure states", () => {
       await requestRun(page);
       await failQueuedSourcingRun(fixture.roleId, errorCode);
       await page.reload();
-      await expect(page.getByText(expectedText, { exact: true })).toBeVisible();
+      await expect(footerStatus(page)).toHaveText(expectedText);
       await expect(
         page.getByRole("button", { name: sourcing.run.runAgain }),
       ).toBeEnabled();
+      // Nothing was left to review, so the one filled action is to run again.
+      await expect(actionFooter(page).locator(".bg-primary")).toHaveCount(1);
     }
   });
 });

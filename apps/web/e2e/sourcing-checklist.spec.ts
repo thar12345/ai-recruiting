@@ -5,6 +5,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
+  actionFooter,
   openAllowanceEditor,
   openReviewStep,
   openSetupStep,
@@ -442,7 +443,9 @@ async function seedApprovedChecklistRole(
     "Requirements: 12-24 months in current role; At least 5 years of experience; Preferences: tenure stability (high)",
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -454,7 +457,7 @@ async function requestRun(page: Page): Promise<void> {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/sourcing"),
   );
-  await page.getByRole("button", { name: sourcing.run.run }).click();
+  await page.getByRole("button", { name: sourcing.footer.runSearch }).click();
   expect((await actionResponse).ok()).toBe(true);
 }
 
@@ -787,7 +790,9 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
     ).toBeVisible();
 
     // Approve the now-current (edited) version and run the search.
-    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await page
+      .getByRole("button", { name: sourcing.footer.approveChecklist })
+      .click();
     await expect(
       page.getByRole("button", { name: sourcing.approval.undo }),
     ).toBeVisible();
@@ -825,7 +830,9 @@ test.describe("the Checklist card's Definitions section at phone width", () => {
       "Requirements: worked at a high-growth company",
     );
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await page
+      .getByRole("button", { name: sourcing.footer.approveChecklist })
+      .click();
     await expect(
       page.getByRole("button", { name: sourcing.approval.undo }),
     ).toBeVisible();
@@ -876,7 +883,9 @@ test.describe("the Checklist card's Definitions section in dark mode", () => {
       "Requirements: worked at a high-growth company",
     );
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
-    await page.getByRole("button", { name: sourcing.approval.approve }).click();
+    await page
+      .getByRole("button", { name: sourcing.footer.approveChecklist })
+      .click();
     await expect(
       page.getByRole("button", { name: sourcing.approval.undo }),
     ).toBeVisible();
@@ -972,6 +981,40 @@ test.describe("the checklist card and Match/Near-miss bands at desktop width", (
       page,
       testInfo,
     });
+  });
+});
+
+test.describe("the pinned action footer at desktop width (PRO-369)", () => {
+  // Short enough that the long checklist below runs past the fold.
+  test.use({ viewport: { width: 1280, height: 600 } });
+
+  test("stays at the foot of the viewport while the checklist card runs past it", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedAttributesRole(page, fixture);
+    const footer = actionFooter(page);
+    await expect(footer).toBeVisible();
+
+    const viewportHeight = 600;
+    const card = page.locator('[data-slot="card"]').filter({ has: footer });
+    const cardBox = await card.boundingBox();
+    expect(cardBox).not.toBeNull();
+    // Unpinned, the footer would sit below the fold at the card's own bottom.
+    expect(cardBox!.y + cardBox!.height).toBeGreaterThan(viewportHeight);
+
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(async () => {
+        const box = await footer.boundingBox();
+        return box === null ? null : box.y + box.height;
+      })
+      .toBeLessThanOrEqual(viewportHeight);
+
+    // At the end of the page it rests at the card's own foot, not over a row.
+    await page.mouse.wheel(0, 100_000);
+    await expect(footer).toBeInViewport({ ratio: 1 });
   });
 });
 
@@ -1189,7 +1232,9 @@ async function seedApprovedJudgementRole(
     "Requirements: 12-24 months in current role; has worked on payments infrastructure (AI-judged); Preferences: mentors other engineers (AI-judged)",
   );
   await page.goto(`/roles/${roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -1274,7 +1319,7 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await page.reload();
 
-    // Before evaluation: the Run card on Set up says how many survivors the AI
+    // Before evaluation: the action footer on Set up says how many survivors the AI
     // is still checking, and every survivor row on Review reads Scoring...
     // provisionally.
     await expect(
@@ -1783,7 +1828,9 @@ async function settleAttributeRun(
   page: Page,
   fixture: Readonly<{ memberId: string; roleId: string }>,
 ): Promise<void> {
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();
@@ -2003,7 +2050,9 @@ async function seedAndApprove(
     "Requirements: one",
   );
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
-  await page.getByRole("button", { name: sourcing.approval.approve }).click();
+  await page
+    .getByRole("button", { name: sourcing.footer.approveChecklist })
+    .click();
   await expect(
     page.getByRole("button", { name: sourcing.approval.undo }),
   ).toBeVisible();

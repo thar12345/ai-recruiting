@@ -446,7 +446,7 @@ export type SourcingWorkspaceView = Readonly<{
   hasActiveTurn: boolean;
   /** S4 (PRO-304). The newest estimate a turn on the current version produced
    * or reused; null until any turn on the current version has estimated. The
-   * Run card re-projects it for whatever "Matches to find" count the CPL
+   * action footer re-projects it for whatever "Matches to find" count the CPL
    * actually chooses through `projectSourcingChecklistScan`. */
   latestEstimate: SourcingChatEstimateView | null;
   /** Null until a `crust_search` run has ever been requested for this Role. */

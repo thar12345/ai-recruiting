@@ -6,10 +6,20 @@ import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { soleThreadView } from "@/test/sourcing-thread-view";
 
-const { stub } = vi.hoisted(() => ({
+const { cardStub, stub } = vi.hoisted(() => ({
   stub: (name: string) =>
     function Stub() {
       return <p>{name}</p>;
+    },
+  // A card that renders the footer it is handed, as the real cards do.
+  cardStub: (name: string) =>
+    function CardStub({ footer }: { footer?: ReactNode }) {
+      return (
+        <div>
+          <p>{name}</p>
+          {footer}
+        </div>
+      );
     },
 }));
 
@@ -18,10 +28,22 @@ vi.mock("./sourcing-chat-selector", () => ({
 }));
 vi.mock("./sourcing-chat", () => ({ SourcingChat: stub("chat") }));
 vi.mock("./sourcing-checklist", () => ({
-  SourcingChecklist: stub("checklist"),
+  SourcingChecklist: cardStub("checklist"),
 }));
-vi.mock("./sourcing-strategy", () => ({ SourcingStrategy: stub("strategy") }));
-vi.mock("./sourcing-controls", () => ({ SourcingControls: stub("controls") }));
+vi.mock("./sourcing-strategy", () => ({
+  SourcingStrategy: cardStub("strategy"),
+}));
+vi.mock("./sourcing-action-footer", () => ({
+  SourcingActionFooter: function Footer({
+    archived,
+    reviewCount,
+  }: {
+    archived: boolean;
+    reviewCount: number;
+  }) {
+    return <p>{`footer:${reviewCount}:${archived ? "archived" : "open"}`}</p>;
+  },
+}));
 vi.mock("./sourcing-unavailable-card", () => ({
   SourcingUnavailableCard: stub("unavailable"),
 }));
@@ -98,10 +120,22 @@ describe("SourcingScreen", () => {
     renderScreen("setup");
 
     expect(screen.getByText("shell:setup")).toBeVisible();
-    for (const name of ["chat selector", "chat", "checklist", "controls"]) {
+    for (const name of [
+      "chat selector",
+      "chat",
+      "checklist",
+      "footer:2:open",
+    ]) {
       expect(screen.getByText(name)).toBeVisible();
     }
     expect(screen.queryByText("results")).toBeNull();
+  });
+
+  it("hands the footer to the checklist card, with the review count", () => {
+    renderScreen("setup");
+
+    const checklist = screen.getByText("checklist").parentElement!;
+    expect(checklist).toContainElement(screen.getByText("footer:2:open"));
   });
 
   it("shows the strategy card in place of the checklist for a legacy strategy", () => {
@@ -109,6 +143,9 @@ describe("SourcingScreen", () => {
 
     expect(screen.getByText("strategy")).toBeVisible();
     expect(screen.queryByText("checklist")).toBeNull();
+    expect(screen.getByText("strategy").parentElement).toContainElement(
+      screen.getByText("footer:2:open"),
+    );
   });
 
   it("shows the chat selector and the results, and no setup cards, on Review", () => {
@@ -117,7 +154,7 @@ describe("SourcingScreen", () => {
     expect(screen.getByText("shell:review")).toBeVisible();
     expect(screen.getByText("chat selector")).toBeVisible();
     expect(screen.getByText("results")).toBeVisible();
-    for (const name of ["chat", "checklist", "strategy", "controls"]) {
+    for (const name of ["chat", "checklist", "strategy", "footer:2:open"]) {
       expect(screen.queryByText(name)).toBeNull();
     }
   });
