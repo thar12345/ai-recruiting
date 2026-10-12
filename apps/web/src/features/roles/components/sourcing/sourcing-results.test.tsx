@@ -1636,7 +1636,8 @@ describe("SourcingResults verdict corrections (PRO-347)", () => {
     matchCount: 1,
   });
   const evidence = {
-    schemaVersion: 5 as const,
+    evaluatorVersion: 1,
+    schemaVersion: 6 as const,
     closeness: 1,
     judgement: { state: "complete" as const },
     requirements: [

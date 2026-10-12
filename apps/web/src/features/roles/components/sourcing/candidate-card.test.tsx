@@ -653,6 +653,7 @@ describe("CandidateCard", () => {
           ...riverRow,
           band: "match",
           checklistEvidence: {
+            evaluatorVersion: 1,
             closeness: 1,
             judgement: { state: "complete" },
             requirements: [
@@ -664,7 +665,7 @@ describe("CandidateCard", () => {
                 status: "pass",
               },
             ],
-            schemaVersion: 5,
+            schemaVersion: 6,
           },
           evaluationKind: "checklist",
           review: reviewRow(row.resultId, {
