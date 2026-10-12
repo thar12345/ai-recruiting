@@ -354,6 +354,24 @@ describe("SourcingActionFooter", () => {
     );
   });
 
+  it("names the checklist, not the strategy, as what Run waits for", () => {
+    renderWithIntl(
+      <SourcingActionFooter
+        reviewCount={0}
+        activation={activeActivation}
+        archived={false}
+        view={{ ...baseView, isChecklist: true }}
+      />,
+    );
+    expect(
+      screen.getByText("Approve the checklist before running a search."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Approve the strategy before running a search."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run search" })).toBeDisabled();
+  });
+
   it("posts approved=true and the current operands when Approve is clicked", async () => {
     setSourcingStrategyApprovalAction.mockResolvedValueOnce({
       status: "idle",

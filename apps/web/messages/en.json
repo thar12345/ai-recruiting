@@ -1051,6 +1051,7 @@
         "run": {
           "runAgain": "Run again",
           "notApproved": "Approve the strategy before running a search.",
+          "notApprovedChecklist": "Approve the checklist before running a search.",
           "roleInactive": "This Role must be Active before running a search.",
           "batchSizeLabel": "Candidates to fetch",
           "queued": "Queued…",

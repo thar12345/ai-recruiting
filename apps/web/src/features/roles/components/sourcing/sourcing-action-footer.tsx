@@ -98,6 +98,7 @@ type SourcingControlBlockedReason =
 function blockedReasonText(
   t: Translate,
   reason: SourcingControlBlockedReason,
+  isChecklist: boolean,
 ): string {
   switch (reason) {
     case "archived":
@@ -113,7 +114,7 @@ function blockedReasonText(
     case "empty_strategy":
       return t("approval.blocked.emptyStrategy");
     case "not_approved":
-      return t("run.notApproved");
+      return isChecklist ? t("run.notApprovedChecklist") : t("run.notApproved");
     case "run_active":
       return t("approval.blocked.runActive");
   }
@@ -616,8 +617,11 @@ function runDisabledReasonText(
   readOnlyReason: "archived" | "thread_archived" | null,
   roleActive: boolean,
   runBlockedReason: SourcingRunBlockedReason | null,
+  isChecklist: boolean,
 ): string | null {
-  if (readOnlyReason !== null) return blockedReasonText(t, readOnlyReason);
+  if (readOnlyReason !== null) {
+    return blockedReasonText(t, readOnlyReason, isChecklist);
+  }
   if (!roleActive) return t("run.roleInactive");
   if (
     runBlockedReason === null ||
@@ -626,7 +630,7 @@ function runDisabledReasonText(
   ) {
     return null;
   }
-  return blockedReasonText(t, runBlockedReason);
+  return blockedReasonText(t, runBlockedReason, isChecklist);
 }
 
 /**
@@ -941,7 +945,7 @@ export function SourcingActionFooter({
     const blocked = archived ? readOnlyReason : view.approveBlockedReason;
     return blocked === null
       ? t("approval.status.notApproved")
-      : blockedReasonText(t, blocked);
+      : blockedReasonText(t, blocked, view.isChecklist);
   })();
 
   // What the line says, in order: the newest run -- which a tuning edit that
@@ -965,7 +969,7 @@ export function SourcingActionFooter({
   const secondaryReasonText =
     (approval.kind === "approved" || approval.kind === "stale") &&
     actionBlockedReason !== null
-      ? blockedReasonText(t, actionBlockedReason)
+      ? blockedReasonText(t, actionBlockedReason, view.isChecklist)
       : null;
   const approvalDescribedBy =
     secondaryReasonText !== null
@@ -989,6 +993,7 @@ export function SourcingActionFooter({
     readOnlyReason,
     roleActive,
     view.runBlockedReason,
+    view.isChecklist,
   );
   // Whatever says why Run and Find more wait: the other chat's search, else
   // the stated reason, else this chat's own progress in the status line.
