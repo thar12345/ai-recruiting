@@ -199,6 +199,8 @@ describe("schema compatibility", () => {
     // 20261010000000 retires the candidate review Skip command and the queue and
     // detail reads (PRO-333). A build from before PRO-332 called them, so the
     // head and every floor raise to it.
+    // The starting mailbox allowance is a data-only policy change. Existing
+    // runtimes read the same shape, so only the checked head advances.
     //
     // 20261011030000 adds the post-introduction stage doors (PRO-349): a write
     // and a read that only the web adapter calls. No existing function or
