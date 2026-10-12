@@ -10,13 +10,14 @@ Group roles are `NOLOGIN`, `NOINHERIT` and `NOBYPASSRLS`, with no passwords.
 `supabase/migrations/20260827114317_create_database_foundations.sql` creates
 them.
 
-| Group role                 | Purpose                                                                                                                                                                                                          |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                     |
-| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                         |
-| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                               |
-| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                   |
-| `provena_release_operator` | Non-login. May execute only the sending-release authority functions. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`. |
+| Group role                 | Purpose                                                                                                                                                                                                                                  |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                                             |
+| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                                                 |
+| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                       |
+| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                           |
+| `provena_release_operator` | Non-login. May execute only the sending-release authority functions. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`.                         |
+| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012190000_training_dataset_reader.sql`. |
 
 Each runtime connects through its own login role that inherits one group:
 `provena_web_login`, `provena_worker_login`, their `_blue` and `_green` slot
@@ -95,6 +96,16 @@ described in [data-model.md](data-model.md), and
 `private.load_protected_attribute_rule_usage`, described in
 [sourcing.md](sourcing.md), are report doors.
 
+The training dataset reader has one write door,
+`private.record_training_dataset_release`. It appends one
+`app.training_dataset_releases` row per manifest checksum and one audit event.
+It raises `22023` for malformed input, including any source environment but
+`production`. Its outcomes are `recorded`, `replayed`, `conflict`,
+`actor_forbidden` and `schema_mismatch`, the last when the release names a
+revision other than the current head. The reader may also execute
+`app.current_backup_schema_state()` and
+`private.company_training_use_allowed_at`.
+
 Door rules:
 
 - Functions are owned by `provena_migrator`, set `search_path = ''`, are revoked
@@ -110,6 +121,14 @@ Door rules:
   `provena_backup`. Later migrations repeat this per new table.
 - Runtime roles have no policies. RLS is defence in depth: a stray table grant
   would still return no rows.
+- `provena_dataset_reader` holds no table-level privilege. Each table it reads
+  has a column grant and one `<table>_dataset_reader_select` policy, so
+  `select *` fails wherever a column is unclassified. The policies on
+  `review_actions`, `ai_runs`, `ai_run_sources` and `ai_prompt_versions` filter
+  rows to Approve and Reject decisions and to the sourcing profile judge, so the
+  role never reads a Skip or sourcing chat output. The rest use `true`.
+  `supabase/tests/199_training_dataset_reader.test.sql` pins the exact column
+  set and the filters.
 - `storage.objects` policies for `authenticated` key on `auth.uid()` and call
   `private.authorize_intake_transcript_object`. Buckets are listed in
   [operations-and-infrastructure.md](operations-and-infrastructure.md).
@@ -233,3 +252,5 @@ runs the check. Recovery design is in
   unit tests run, and running them over real migrations is a manual step.
 - No script that provisions `provena_migrator_login` was found, although the
   foundations migration allowlists it.
+- No script provisions a login for `provena_dataset_reader`, and no script reads
+  through it.

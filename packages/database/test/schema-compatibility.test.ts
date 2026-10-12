@@ -278,7 +278,12 @@ describe("schema compatibility", () => {
     // key on a table nothing deployed reads, and two web-only doors no deployed
     // build calls. A web build from before it simply does not render the
     // Calibration card, so only the head moves and every floor stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012151000");
+    //
+    // 20261012190000 is the training dataset reader (PRO-359): a new NOLOGIN
+    // role, column grants and policies no runtime holds, a new table and a door
+    // only an operator script calls. Neither runtime reads or writes anything
+    // introduced here, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012190000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012150900");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012150000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012150000");
