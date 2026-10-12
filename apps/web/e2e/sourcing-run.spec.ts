@@ -21,10 +21,11 @@ import {
   actionFooter,
   candidateRow,
   footerStatus,
+  expectReviewProgress,
   openReviewStep,
   openSetupStep,
-  expectReviewProgress,
   reviewCandidatesLink,
+  sourcingWorkspace,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -200,7 +201,9 @@ test.describe("the Sourcing tab's Run", () => {
 
     await page.reload();
     await expect(
-      page.getByText(sourcing.run.queued, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(sourcing.run.queued, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: sourcing.run.runAgain }),
@@ -241,17 +244,24 @@ test.describe("the Sourcing tab's Run", () => {
       }),
     ).toBeVisible();
     await openReviewStep(page);
-    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Candidate 1", { exact: true }),
+    ).toBeVisible();
     await expect(
       page.getByRole("link", { name: "LinkedIn profile for Candidate 1" }),
     ).toBeVisible();
 
     // A reload keeps the step in the URL, and the run summary is on Set up.
     await page.reload();
-    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Candidate 1", { exact: true }),
+    ).toBeVisible();
     await openSetupStep(page);
     await expect(
-      page.getByText("Found 1 new out of 1 returned.", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "Found 1 new out of 1 returned.",
+        { exact: true },
+      ),
     ).toBeVisible();
   });
 
@@ -399,7 +409,9 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(page.getByText("Not fully scored")).toHaveCount(0);
     await openSetupStep(page);
     await expect(
-      page.getByText("Scoring candidates…", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Scoring candidates…", {
+        exact: true,
+      }),
     ).toBeVisible();
     await openReviewStep(page);
 
@@ -414,7 +426,9 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(rows.last()).toContainText("No Match Nadia");
     await openSetupStep(page);
     await expect(
-      page.getByText("Scoring candidates…", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Scoring candidates…", {
+        exact: true,
+      }),
     ).toHaveCount(0);
     await openReviewStep(page);
     await expect(matchedRow).toContainText("Tier 1");
@@ -483,7 +497,9 @@ test.describe("the Sourcing tab's Run", () => {
     expect(footprint.rows.every((row) => row.evaluationId !== null)).toBe(true);
     await page.reload();
     await openReviewStep(page);
-    await expect(page.getByText("Not fully scored")).toHaveCount(0);
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Not fully scored"),
+    ).toHaveCount(0);
 
     await expectReviewProgress(page, { undecided: 2, ready: 0 });
     await expect(
@@ -598,7 +614,9 @@ test.describe("the Sourcing tab's Run", () => {
     // The action footer, on Set up, names the pass that is now running.
     await openSetupStep(page);
     await expect(
-      page.getByText("Scoring candidates…", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Scoring candidates…", {
+        exact: true,
+      }),
     ).toBeVisible();
     const scoringScreenshot = testInfo.outputPath(
       "synthetic-sourcing-scoring-repair-pending.png",
@@ -723,7 +741,9 @@ test.describe("the Sourcing tab's Run", () => {
     await page.reload();
     await openReviewStep(page);
 
-    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Candidate 1", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByText("Candidate 25", { exact: true })).toBeVisible();
     await expect(
       page.getByText("Candidate 26", { exact: true }),
@@ -754,7 +774,11 @@ test.describe("the Sourcing tab's Run", () => {
     ).not.toBeVisible();
 
     await page.reload();
-    await expect(page.getByText("Candidate 51", { exact: true })).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Candidate 51", {
+        exact: true,
+      }),
+    ).toBeVisible();
     await expect(
       page.getByText("Candidate 100", { exact: true }),
     ).toBeVisible();
@@ -1533,7 +1557,9 @@ test.describe("the Sourcing tab's Run card at phone width", () => {
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
     await page.reload();
     await openReviewStep(page);
-    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Candidate 1", { exact: true }),
+    ).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
       () =>
@@ -1581,7 +1607,9 @@ test.describe("the Sourcing tab's Run card at desktop width", () => {
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
     await page.reload();
     await openReviewStep(page);
-    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Candidate 1", { exact: true }),
+    ).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-run-desktop-axe-results",

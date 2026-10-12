@@ -3,7 +3,7 @@ import type { CompanyFactsView } from "@provena/application";
 
 import englishMessages from "../messages/en.json";
 import { approveCandidate } from "./candidate-decision";
-import { candidateRow } from "./sourcing-review-locators";
+import { candidateRow, sourcingWorkspace } from "./sourcing-review-locators";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -574,7 +574,10 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
 
     await page.reload();
     await expect(
-      page.getByText("12-24 months in current role", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "12-24 months in current role",
+        { exact: true },
+      ),
     ).toHaveCount(0);
     await expect(
       page.getByText(/^At least 5 years of experience/),
@@ -659,7 +662,9 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
 
     await expect(
-      page.getByText("Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Account Executive", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
@@ -712,7 +717,9 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(page.getByText(ceilingText, { exact: true })).toHaveCount(0);
 
     await page.reload();
-    await expect(page.getByText(ceilingText, { exact: true })).toHaveCount(0);
+    await expect(
+      (await sourcingWorkspace(page)).getByText(ceilingText, { exact: true }),
+    ).toHaveCount(0);
     await expect(
       page.getByText("Account Executive", { exact: true }),
     ).toBeVisible();
@@ -875,9 +882,12 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
     // The edited value survives a reload, read back from the stored version.
     await page.reload();
     await expect(
-      page.getByText("headcount growth >= 30%/yr, measured while there", {
-        exact: true,
-      }),
+      (await sourcingWorkspace(page)).getByText(
+        "headcount growth >= 30%/yr, measured while there",
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
 
     // Approve the now-current (edited) version and run the search.
@@ -896,7 +906,9 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
 
     await page.reload();
     await openReviewStep(page);
-    await expect(page.getByText("Gray Growth", { exact: true })).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Gray Growth", { exact: true }),
+    ).toBeVisible();
     await expect(
       page.getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
@@ -947,7 +959,7 @@ test.describe("the Checklist card's Definitions section at phone width", () => {
 
     await openReviewStep(page);
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
       ),
     ).toBeVisible();
@@ -1000,7 +1012,7 @@ test.describe("the Checklist card's Definitions section in dark mode", () => {
 
     await openReviewStep(page);
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
       ),
     ).toBeVisible();
@@ -1065,7 +1077,11 @@ test.describe("the checklist card and Match/Near-miss bands at desktop width", (
     });
 
     await openReviewStep(page);
-    await expect(page.getByText("Morgan Match", { exact: true })).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Morgan Match", {
+        exact: true,
+      }),
+    ).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-checklist-desktop-axe-results",
@@ -1132,7 +1148,9 @@ test.describe("the checklist card in dark mode", () => {
 
     await openReviewStep(page);
     await expect(
-      page.getByText("12-24 months in current role · Met"),
+      (await sourcingWorkspace(page)).getByText(
+        "12-24 months in current role · Met",
+      ),
     ).toBeVisible();
 
     await expectNoAccessibilityViolations({
@@ -1202,7 +1220,10 @@ test.describe("origin and safe-narrowing pool chips in dark mode (S4, PRO-304)",
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
 
     await expect(
-      page.getByText(sourcing.checklist.origin.chosen, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.checklist.origin.chosen,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       page.getByText(sourcing.checklist.origin.safeNarrowing, { exact: true }),
@@ -1414,7 +1435,7 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     // is still checking, and every survivor row on Review reads Scoring...
     // provisionally.
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Scoring candidates… 4 still being checked by AI. Match counts are provisional and can drop.",
       ),
     ).toBeVisible();
@@ -1566,7 +1587,10 @@ test.describe("disagreeing with a judged verdict (PRO-347)", () => {
     await settleSourcingRunEvaluation(roleId, { verdicts: judgedVerdicts });
     await page.goto(`/roles/${roleId}/sourcing`);
     await expect(
-      page.getByText(`${paymentsLabel} · ${verdicts.met}`, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        `${paymentsLabel} · ${verdicts.met}`,
+        { exact: true },
+      ),
     ).toBeVisible();
   }
 
@@ -1759,7 +1783,9 @@ test.describe("AI-judged results at phone width (S6, PRO-305)", () => {
     await page.reload();
 
     await expect(
-      page.getByText(sourcing.checklist.aiJudged, { exact: true }).first(),
+      (await sourcingWorkspace(page))
+        .getByText(sourcing.checklist.aiJudged, { exact: true })
+        .first(),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
@@ -1770,7 +1796,9 @@ test.describe("AI-judged results at phone width (S6, PRO-305)", () => {
 
     await openReviewStep(page);
     await expect(
-      page.getByText(`${paymentsLabel} · Met`, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(`${paymentsLabel} · Met`, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
@@ -1791,7 +1819,9 @@ test.describe("AI-judged results at phone width (S6, PRO-305)", () => {
 
     await openReviewStep(page);
     await expect(
-      page.getByText(sourcing.results.why.pending, { exact: true }).first(),
+      (await sourcingWorkspace(page))
+        .getByText(sourcing.results.why.pending, { exact: true })
+        .first(),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
@@ -1814,7 +1844,9 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
 
     await openReviewStep(page);
     await expect(
-      page.getByText(sourcing.results.why.pending, { exact: true }).first(),
+      (await sourcingWorkspace(page))
+        .getByText(sourcing.results.why.pending, { exact: true })
+        .first(),
     ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-scoring-dark-mode-axe-results",
@@ -1827,7 +1859,9 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
     });
     await page.reload();
     await expect(
-      page.getByText(`${paymentsLabel} · Met`, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(`${paymentsLabel} · Met`, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-judged-dark-mode-axe-results",
@@ -2449,7 +2483,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
 
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Series C or Series D stage · 50–300 people · measured while there",
         { exact: true },
       ),
@@ -2573,7 +2607,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     expect(settled.nearMissCount).toBe(1);
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 2 people: 1 still match, 1 near-misses · 0 credits",
         { exact: true },
       ),
@@ -2611,7 +2645,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     expect(settled.nearMissCount).toBe(1);
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 1 people: 0 still match, 1 near-misses · 0 credits",
         { exact: true },
       ),
@@ -2677,7 +2711,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     expect(settled.nearMissCount).toBe(1);
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 2 people: 1 still match, 1 near-misses · 0 credits",
         { exact: true },
       ),
@@ -2827,7 +2861,9 @@ test.describe("people and company attribute requirements in dark mode (T6, PRO-3
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
 
-    await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("about 24 · from degree dates"),
+    ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-attributes-captions-dark-mode-axe-results",
       page,
@@ -2836,7 +2872,9 @@ test.describe("people and company attribute requirements in dark mode (T6, PRO-3
 
     await openSetupStep(page);
     await expect(
-      page.getByText("Inferred from first name", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Inferred from first name", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await expectNoAccessibilityViolations({
@@ -3050,7 +3088,10 @@ test.describe("funding milestone definitions (M3, PRO-318)", () => {
 
     await page.reload();
     await expect(
-      page.getByText("raised Series C in the last 12 months", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "raised Series C in the last 12 months",
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       page.getByText(raisedWithinNote, { exact: true }),
@@ -3221,7 +3262,10 @@ test.describe("funding milestone definitions in dark mode (M3, PRO-318)", () => 
     await page.reload();
 
     await expect(
-      page.getByText("raised Series C in the last 12 months", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "raised Series C in the last 12 months",
+        { exact: true },
+      ),
     ).toBeVisible();
     await page
       .getByRole("button", {
@@ -3474,7 +3518,10 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
 
     await openSetupStep(page);
     await expect(
-      page.getByText("went public in the last 18 months", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "went public in the last 18 months",
+        { exact: true },
+      ),
     ).toBeVisible();
     await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
@@ -3525,7 +3572,7 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
     expect(windowed.hiddenCount).toBe(1);
     await page.reload();
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 2 people: 1 still match, 0 near-misses · 0 credits",
         { exact: true },
       ),
@@ -3599,7 +3646,9 @@ test.describe("funding milestone round chips in dark mode (M3, PRO-318)", () => 
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
 
-    await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(/^Raised Series C · /u).first(),
+    ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-milestone-chips-dark-axe-results-matches",
       page,
