@@ -2,6 +2,12 @@ import { expect, type Page, type Route } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
+import {
+  approvalTags,
+  approveCandidate,
+  openApprovalDialog,
+  submitApproval,
+} from "./candidate-decision";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import { markSequenceClientReviewed } from "./outreach-fixture";
@@ -34,6 +40,7 @@ import {
 
 const sourcing = englishMessages.Product.Role.sourcing;
 const decision = sourcing.results.decision;
+const approveDialog = decision.approveDialog;
 const rejection = englishMessages.Product.rejection;
 const members = englishMessages.Product.Outreach.members;
 
@@ -775,9 +782,25 @@ test.describe("the Sourcing tab's Run", () => {
       contentType: "image/png",
     });
     const firstRow = candidateRow(page, "Candidate 1");
-    await firstRow.getByRole("button", { name: decision.approve }).click();
+    const approvalNote = "Referred by a trusted peer";
+    const approval = await openApprovalDialog(
+      page,
+      firstRow.getByRole("button", { name: decision.approve }),
+    );
+    // Other has no meaning without its note, so the dialog will not save yet.
+    await approval
+      .getByRole("button", { name: approvalTags.other, exact: true })
+      .click();
+    await expect(
+      approval.getByRole("button", { name: approveDialog.save, exact: true }),
+    ).toBeDisabled();
+    await submitApproval(approval, { tags: [], note: approvalNote });
+    await expect(approval).toBeHidden();
     await expect(
       firstRow.getByText(decision.approved, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      firstRow.getByText(`${approvalTags.other} — ${approvalNote}`),
     ).toBeVisible();
     await expect(firstRow.getByText(/^by Synthetic Operator ·/u)).toBeVisible();
     // The decision stays on the page: no navigation, no controls left on the row.
@@ -791,6 +814,7 @@ test.describe("the Sourcing tab's Run", () => {
     const footprintAfter = await readCandidateApprovalFootprint(fixture.roleId);
     expect(footprintAfter).toEqual({
       reviewActions: footprintBefore.reviewActions + 1,
+      approvalFeedback: footprintBefore.approvalFeedback + 1,
       ready: footprintBefore.ready + 1,
       memberships: footprintBefore.memberships,
       enrichmentOutbox: footprintBefore.enrichmentOutbox,
@@ -803,6 +827,12 @@ test.describe("the Sourcing tab's Run", () => {
       candidateRow(page, "Candidate 1").getByText(decision.approved, {
         exact: true,
       }),
+    ).toBeVisible();
+    // The caption is read back from the stored feedback event, not remembered.
+    await expect(
+      candidateRow(page, "Candidate 1").getByText(
+        `${approvalTags.other} — ${approvalNote}`,
+      ),
     ).toBeVisible();
     await expect(page.getByText(countsLine(1, 1, 0))).toBeVisible();
 
@@ -839,15 +869,25 @@ test.describe("the Sourcing tab's Run", () => {
 
     // Approving the last undecided result leaves no control on the page.
     await page.goto(sourcingUrl);
-    await candidateRow(page, "Candidate 2")
-      .getByRole("button", { name: decision.approve })
-      .click();
+    await approveCandidate(
+      page,
+      candidateRow(page, "Candidate 2").getByRole("button", {
+        name: decision.approve,
+      }),
+      {
+        tags: [
+          approvalTags.exact_skill_match,
+          approvalTags.near_miss_worth_a_look,
+        ],
+      },
+    );
     await expect(page.getByText(countsLine(0, 2, 0))).toBeVisible();
     await expect(
       page.getByRole("button", { name: decision.approve }),
     ).toHaveCount(0);
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual({
       ...footprintAfter,
+      approvalFeedback: footprintAfter.approvalFeedback + 1,
       ready: footprintAfter.ready + 1,
       reviewActions: footprintAfter.reviewActions + 1,
     });
@@ -938,16 +978,21 @@ test.describe("the Sourcing tab's Run", () => {
     const approvalDrop = committedActionResponseDropper();
     await page.route("**/roles/**/sourcing**", approvalDrop.handler);
     const firstWorker = candidateRow(page, "Worker Candidate 001");
-    await firstWorker.getByRole("button", { name: decision.approve }).click();
+    const lostResponse = await openApprovalDialog(
+      page,
+      firstWorker.getByRole("button", { name: decision.approve }),
+    );
+    await submitApproval(lostResponse);
     await expect(
-      firstWorker.getByText(decision.errors.unavailable),
+      lostResponse.getByText(decision.errors.unavailable),
     ).toBeVisible();
     expect(approvalDrop.dropped()).toBe(1);
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toMatchObject({
       ready: 1,
       reviewActions: 1,
     });
-    await firstWorker.getByRole("button", { name: decision.retry }).click();
+    await lostResponse.getByRole("button", { name: decision.retry }).click();
+    await expect(lostResponse).toBeHidden();
     await expect(
       firstWorker.getByText(decision.approved, { exact: true }),
     ).toBeVisible();
@@ -958,9 +1003,12 @@ test.describe("the Sourcing tab's Run", () => {
       ready: 1,
       reviewActions: 1,
     });
-    await candidateRow(page, "Worker Candidate 002")
-      .getByRole("button", { name: decision.approve })
-      .click();
+    await approveCandidate(
+      page,
+      candidateRow(page, "Worker Candidate 002").getByRole("button", {
+        name: decision.approve,
+      }),
+    );
     await expect(
       candidateRow(page, "Worker Candidate 002").getByText(decision.approved, {
         exact: true,
@@ -1373,16 +1421,23 @@ test.describe("the Sourcing tab's inline review across Members", () => {
     expect(other.displayName).toBe("Second Reviewer");
     const before = await readCandidateApprovalFootprint(fixture.roleId);
 
-    await firstRow.getByRole("button", { name: decision.approve }).click();
-    await expect(
-      firstRow.getByText(decision.errors.existingApproved),
-    ).toBeVisible();
-    await expect(
+    const stale = await openApprovalDialog(
+      page,
       firstRow.getByRole("button", { name: decision.approve }),
-    ).toHaveCount(0);
+    );
+    await submitApproval(stale);
+    await expect(
+      stale.getByText(decision.errors.existingApproved),
+    ).toBeVisible();
+    // The approval is settled, so the dialog will not send it again.
+    await expect(
+      stale.getByRole("button", { name: approveDialog.save, exact: true }),
+    ).toBeDisabled();
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual(
       before,
     );
+    await page.keyboard.press("Escape");
+    await expect(stale).toBeHidden();
 
     await page.reload();
     await expect(
@@ -1544,9 +1599,12 @@ test.describe("the Sourcing tab's inline review in dark mode at phone width", ()
     await openReviewStep(page);
     await expect(page.getByText(countsLine(3, 0, 0))).toBeVisible();
 
-    await candidateRow(page, "Candidate 1")
-      .getByRole("button", { name: decision.approve })
-      .click();
+    await approveCandidate(
+      page,
+      candidateRow(page, "Candidate 1").getByRole("button", {
+        name: decision.approve,
+      }),
+    );
     await expect(
       candidateRow(page, "Candidate 1").getByText(decision.approved, {
         exact: true,

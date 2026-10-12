@@ -17,6 +17,9 @@ import type {
   SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 
+import { CriterionVerdictPopover } from "./criterion-verdict-popover";
+import type { RowCriterionCorrections } from "./use-criterion-corrections";
+
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
 // against the whole message tree, following `sourcing-controls.tsx`.
@@ -45,6 +48,7 @@ const alsoInDecisionKeys = {
 
 const candidateStatusKeys = {
   approved: "results.candidateStatus.approved",
+  approvedWithReason: "results.candidateStatus.approvedWithReason",
   rejected: "results.candidateStatus.rejected",
   rejectedNoReason: "results.candidateStatus.rejectedNoReason",
   undecidedEligible: "results.candidateStatus.undecidedEligible",
@@ -165,7 +169,15 @@ export function CandidateStatus({
 }>) {
   switch (status.kind) {
     case "approved":
-      return <>{t(candidateStatusKeys.approved)}</>;
+      return (
+        <>
+          {status.reasonText === null
+            ? t(candidateStatusKeys.approved)
+            : t(candidateStatusKeys.approvedWithReason, {
+                reason: status.reasonText,
+              })}
+        </>
+      );
     case "rejected":
       return (
         <>
@@ -418,10 +430,14 @@ export function whyDetails(
  * was removed or renamed since this row was searched) falls back to the raw
  * id rather than failing the whole row. */
 export function WhyChips({
+  corrections,
   requirementLabels,
   row,
   t,
 }: Readonly<{
+  /** PRO-347. Where a Member's disagreement with a verdict is held until the
+   * decision is sent; absent where the chips are read-only. */
+  corrections?: RowCriterionCorrections;
   requirementLabels: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
   t: Translate;
@@ -449,14 +465,70 @@ export function WhyChips({
         // on a not-fully-scored row and "Scoring…" otherwise.
         if (item.judgement !== null) {
           const verdict = t(whyVerdictKey[item.judgement.verdict]);
+          // PRO-347: the judged criterion this chip answers, when the facet
+          // read carried it. Its stored correction, or the one the Member is
+          // drafting, reads beside the chip in words.
+          const criterion = row.review?.criteria.find(
+            (candidate) =>
+              candidate.role === "requirement" &&
+              candidate.requirementId === item.id,
+          );
+          const stored = criterion?.correction ?? null;
+          const draft =
+            criterion === undefined
+              ? undefined
+              : corrections?.drafts.get(criterion.criterionEvaluationId);
+          const editable =
+            corrections?.editable === true &&
+            criterion !== undefined &&
+            criterion.judgeVerdict !== null;
           return (
             <li className="max-w-full space-y-0.5" key={item.id}>
-              <Badge variant={whyBadgeVariant[item.status]}>
-                {t("results.why.chip", { label, status: verdict })}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-1">
+                <Badge variant={whyBadgeVariant[item.status]}>
+                  {t("results.why.chip", { label, status: verdict })}
+                </Badge>
+                {stored === null ? null : (
+                  <Badge variant="outline">
+                    {t("results.why.correction.stored", {
+                      verdict: t(whyVerdictKey[stored.humanVerdict]),
+                    })}
+                  </Badge>
+                )}
+                {stored !== null || draft === undefined ? null : (
+                  <Badge variant="outline">
+                    {t("results.why.correction.chosen", {
+                      verdict: t(whyVerdictKey[draft.humanVerdict]),
+                    })}
+                  </Badge>
+                )}
+                {editable &&
+                criterion !== undefined &&
+                criterion.judgeVerdict !== null ? (
+                  <CriterionVerdictPopover
+                    criterionEvaluationId={criterion.criterionEvaluationId}
+                    draft={draft ?? null}
+                    judgeVerdict={criterion.judgeVerdict}
+                    label={label}
+                    onChange={(next) =>
+                      corrections?.onChange(
+                        criterion.criterionEvaluationId,
+                        next,
+                      )
+                    }
+                  />
+                ) : null}
+              </div>
               <p className="type-caption text-muted-foreground">
                 {item.judgement.explanation}
               </p>
+              {stored === null || stored.note === null ? null : (
+                <p className="type-caption text-muted-foreground">
+                  {t("results.why.correction.storedNote", {
+                    note: stored.note,
+                  })}
+                </p>
+              )}
             </li>
           );
         }

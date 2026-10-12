@@ -21,6 +21,7 @@ import {
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Combobox,
   ComboboxContent,
@@ -41,6 +42,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -68,6 +70,9 @@ const maximumEmailLength = 320;
 const maximumJobDescriptionLength = 250_000;
 const maximumUrlLength = 2_048;
 const maximumCompanyDomainLength = 253;
+// What the opt-in checkbox posts; the database accepts only these two.
+const allowedTrainingUse = "allowed";
+const deniedTrainingUse = "denied";
 
 type CompanyPickerItem =
   | Readonly<{ company: RoleCompanyOption; kind: "existing" }>
@@ -192,6 +197,8 @@ function CreateRoleForm({
     "pasted_text" | "url"
   >("pasted_text");
   const [values, setValues] = useState<DraftValues>(initialValues);
+  // Unchecked records the client as denied: training use needs an explicit yes.
+  const [trainingUseAllowed, setTrainingUseAllowed] = useState(false);
   const [touched, setTouched] = useState<ReadonlySet<RoleIntakeField>>(
     () => new Set(),
   );
@@ -460,6 +467,8 @@ function CreateRoleForm({
   const newCompanyNameErrorId = `${fieldPrefix}-new-company-name-error`;
   const newCompanyDomainDescriptionId = `${fieldPrefix}-new-company-domain-description`;
   const newCompanyDomainErrorId = `${fieldPrefix}-new-company-domain-error`;
+  const trainingUseId = `${fieldPrefix}-new-company-training-use`;
+  const trainingUseDescriptionId = `${fieldPrefix}-new-company-training-use-description`;
   const newCompanyDomainDescribedBy =
     newCompanyDomainError === undefined
       ? newCompanyDomainDescriptionId
@@ -496,8 +505,16 @@ function CreateRoleForm({
         <>
           <input type="hidden" name="newCompanyName" value="" readOnly />
           <input type="hidden" name="newCompanyDomain" value="" readOnly />
+          <input type="hidden" name="newCompanyTrainingUse" value="" readOnly />
         </>
-      ) : null}
+      ) : (
+        <input
+          type="hidden"
+          name="newCompanyTrainingUse"
+          value={trainingUseAllowed ? allowedTrainingUse : deniedTrainingUse}
+          readOnly
+        />
+      )}
       <input
         type="hidden"
         name="idempotencyKey"
@@ -579,6 +596,7 @@ function CreateRoleForm({
                 if (item.kind === "new") {
                   const requestedName = companyQuery.trim();
                   setCompanyKind("new");
+                  setTrainingUseAllowed(false);
                   setSelectedCompany(null);
                   setValues((current) => ({
                     ...current,
@@ -666,6 +684,7 @@ function CreateRoleForm({
                   onDirty();
                   dismissServerError("newCompanyName");
                   setCompanyKind("existing");
+                  setTrainingUseAllowed(false);
                   setCompanyQuery("");
                   setCompanyOptions(companies);
                   setCompanySearchStatus("idle");
@@ -739,6 +758,27 @@ function CreateRoleForm({
               <FieldError id={newCompanyDomainErrorId}>
                 {newCompanyDomainError}
               </FieldError>
+            </Field>
+
+            <Field orientation="horizontal" className="sm:col-span-2">
+              <Checkbox
+                id={trainingUseId}
+                aria-describedby={trainingUseDescriptionId}
+                checked={trainingUseAllowed}
+                disabled={pending}
+                onCheckedChange={(checked) => {
+                  onDirty();
+                  setTrainingUseAllowed(checked === true);
+                }}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor={trainingUseId}>
+                  {t("company.trainingUse.label")}
+                </FieldLabel>
+                <FieldDescription id={trainingUseDescriptionId}>
+                  {t("company.trainingUse.description")}
+                </FieldDescription>
+              </FieldContent>
             </Field>
           </>
         ) : null}

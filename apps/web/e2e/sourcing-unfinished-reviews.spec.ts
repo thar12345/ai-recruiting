@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
+import { approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { reviewCountsLine } from "./sourcing-review-locators";
@@ -122,7 +123,10 @@ test("lists an unfinished run as undecided and opens it on Decision = Undecided"
     page.getByRole("button", { name: decision.approve }),
   ).toHaveCount(3);
 
-  await page.getByRole("button", { name: decision.approve }).first().click();
+  await approveCandidate(
+    page,
+    page.getByRole("button", { name: decision.approve }).first(),
+  );
   // The decided row leaves an Undecided page with its confirmation.
   await expect(page.getByText(reviewCountsLine(2, 1, 0))).toBeVisible();
   await expect(

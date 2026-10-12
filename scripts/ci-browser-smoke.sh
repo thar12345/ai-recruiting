@@ -21,11 +21,16 @@ case "${1:-}" in
   production)
     run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop' 'Auth and keyboard access'
     run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'persists pasted and uploaded transcript versions through the private intake boundary' 'Persisted Role'
+    run_selected playwright.config.ts e2e/sourcing-checklist.spec.ts 'approves from page 2 of the Matches band and stores where the row sat' 'Decision context'
+    run_selected playwright.config.ts e2e/sourcing-activation-journey.spec.ts 'a created Draft crosses Brain, strategy, activation, search, and saved candidate review' 'Decision dialog table'
+    run_selected playwright.config.ts e2e/sourcing-candidate-cards.spec.ts 'approves and rejects from a card with the row' 'Decision dialog cards'
     run_selected playwright.config.ts e2e/sourcing-unfinished-reviews.spec.ts 'lists an unfinished run as undecided and opens it on Decision = Undecided' 'Candidate review'
+    run_selected playwright.config.ts e2e/sourcing-calibration.spec.ts 'labels a sampled profile from the Calibration card and stores independent labels' 'Calibration labels'
     run_selected playwright.config.ts e2e/company-suppression.spec.ts 'adds a person from the modal and keeps the list searchable' 'Suppression'
     run_selected playwright.config.ts e2e/sourcing-approval.spec.ts 'approves the current version and survives reload, and Run becomes available' 'Sourcing approval'
     run_selected playwright.config.ts e2e/sourcing-threads.spec.ts 'opens a second chat, keeps the two apart, then closes and restores it' 'Sourcing chats'
     run_selected playwright.config.ts e2e/outreach-publish.spec.ts 'publishes the chosen candidate, shows the stored batch and survives a reload' 'Publish eligibility'
+    run_selected playwright.config.ts e2e/candidate-stages.spec.ts 'records the stages and a final outcome from the Candidates tab and survives a reload' 'Candidate stages'
     ;;
   gates)
     run_selected playwright.sending-release.config.ts e2e/campaign-release-admission.spec.ts 'admits an exact-1 browser launch only into PostgreSQL and the outbox' 'Provider-free launch admission'

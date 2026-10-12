@@ -6,6 +6,11 @@ import {
 } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import {
+  approvalTags,
+  openApprovalDialog,
+  submitApproval,
+} from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -16,6 +21,7 @@ import {
   createSourcingFixture,
   readCandidateApprovalFootprint,
   readCandidateRejectionFootprint,
+  readNewestApprovalFeedback,
   seedSourcingStrategy,
   settleQueuedSourcingRun,
   type SourcingRunResultFixtureRow,
@@ -23,6 +29,7 @@ import {
 
 const sourcing = englishMessages.Product.Role.sourcing;
 const decision = sourcing.results.decision;
+const approveDialog = decision.approveDialog;
 const rejection = englishMessages.Product.rejection;
 const view = sourcing.results.view;
 const card = sourcing.candidateCard;
@@ -412,9 +419,51 @@ test.describe("the Sourcing tab's card view", () => {
     const approvalBefore = await readCandidateApprovalFootprint(fixture.roleId);
     const sourcingUrl = page.url();
     const first = candidateCard(page, "Candidate 1");
-    await first.getByRole("button", { name: decision.approve }).click();
+    const approvalDialog = await openApprovalDialog(
+      page,
+      first.getByRole("button", { name: decision.approve }),
+    );
+    const strongTrajectory = approvalDialog.getByRole("button", {
+      name: approvalTags.strong_trajectory,
+      exact: true,
+    });
+    const approveSave = approvalDialog.getByRole("button", {
+      name: approveDialog.save,
+      exact: true,
+    });
+    // The dialog opens on its tags with nothing chosen, and cannot be saved.
+    await expect(strongTrajectory).toBeFocused();
+    await expect(
+      approvalDialog.getByRole("button", { pressed: true }),
+    ).toHaveCount(0);
+    await expect(approveSave).toBeDisabled();
+    await page.keyboard.press("Enter");
+    await expect(approvalDialog).toBeVisible();
+    expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual(
+      approvalBefore,
+    );
+    // Space picks the focused tag, the arrow keys move along the group, and
+    // Enter approves.
+    await page.keyboard.press("Space");
+    await expect(strongTrajectory).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Space");
+    await expect(
+      approvalDialog.getByRole("button", {
+        name: approvalTags.target_company_match,
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(approveSave).toBeEnabled();
+    await page.keyboard.press("Enter");
+    await expect(approvalDialog).toBeHidden();
     await expect(
       first.getByText(decision.approved, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      first.getByText(
+        `${approvalTags.strong_trajectory}, ${approvalTags.target_company_match}`,
+      ),
     ).toBeVisible();
     await expect(first.getByText(/^by Synthetic Operator ·/u)).toBeVisible();
     await expect(page).toHaveURL(sourcingUrl);
@@ -426,14 +475,56 @@ test.describe("the Sourcing tab's card view", () => {
     ).toHaveCount(0);
     await expect(first.getByRole("status")).toBeFocused();
     expect(await readCandidateApprovalFootprint(fixture.roleId)).toEqual({
+      approvalFeedback: approvalBefore.approvalFeedback + 1,
       enrichmentOutbox: approvalBefore.enrichmentOutbox,
       memberships: approvalBefore.memberships,
       ready: approvalBefore.ready + 1,
       reviewActions: approvalBefore.reviewActions + 1,
     });
+    // The reason is stored with the approval, and the label-quality guard
+    // records which tag came first and how long the dialog was open.
+    expect(await readNewestApprovalFeedback(fixture.roleId)).toMatchObject({
+      reasonCode: "strong_trajectory",
+      reasonText: null,
+      linked: true,
+      snapshot: {
+        schemaVersion: 2,
+        sourceKind: "approval",
+        sourceCatalogVersion: 2,
+        tags: ["strong_trajectory", "target_company_match"],
+        sourceText: `${approvalTags.strong_trajectory}, ${approvalTags.target_company_match}`,
+        note: null,
+      },
+      context: {
+        schemaVersion: 2,
+        view: "cards",
+        firstReasonCode: "strong_trajectory",
+        dialogOpenMs: expect.any(Number),
+      },
+    });
     await expect(page.getByText(countsLine(2, 1, 0))).toBeVisible();
 
     const second = candidateCard(page, "Candidate 2");
+    // Escape cancels the approval dialog and records nothing.
+    const cancelledApproval = await openApprovalDialog(
+      page,
+      second.getByRole("button", { name: decision.approve }),
+    );
+    await cancelledApproval
+      .getByRole("button", {
+        name: approvalTags.exact_skill_match,
+        exact: true,
+      })
+      .click();
+    await page.keyboard.press("Escape");
+    await expect(cancelledApproval).toHaveCount(0);
+    await expect(
+      second.getByRole("button", { name: decision.approve }),
+    ).toBeFocused();
+    expect(
+      (await readCandidateApprovalFootprint(fixture.roleId)).reviewActions,
+    ).toBe(approvalBefore.reviewActions + 1);
+
     const rejectionBefore = await readCandidateRejectionFootprint(
       fixture.roleId,
     );
@@ -521,13 +612,42 @@ test.describe("the Sourcing tab's card view in dark mode at phone width", () => 
     await openReviewStep(page);
     await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
 
-    await candidateCard(page, "River Bista")
-      .getByRole("button", { name: decision.approve })
+    const approval = await openApprovalDialog(
+      page,
+      candidateCard(page, "River Bista").getByRole("button", {
+        name: decision.approve,
+      }),
+    );
+    await approval
+      .getByRole("button", { name: approvalTags.other, exact: true })
       .click();
+    await expect(
+      approval.getByText(approveDialog.noteRequiredForOther),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-candidate-cards-approve-dialog-dark-320-axe",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(
+      page,
+      testInfo,
+      "sourcing-candidate-cards-approve-dialog-dark-320",
+    );
+    await submitApproval(approval, {
+      tags: [approvalTags.exact_skill_match],
+      note: "Shipped the same platform",
+    });
+    await expect(approval).toBeHidden();
     await expect(
       candidateCard(page, "River Bista").getByText(decision.approved, {
         exact: true,
       }),
+    ).toBeVisible();
+    await expect(
+      candidateCard(page, "River Bista").getByText(
+        `${approvalTags.other}, ${approvalTags.exact_skill_match} — Shipped the same platform`,
+      ),
     ).toBeVisible();
 
     const other = candidateCard(page, "Candidate 2");

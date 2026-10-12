@@ -26,6 +26,8 @@ import { requireMember } from "@/lib/auth/require-member";
 import { parseScopedId, type ScopedId } from "@/features/roles/scoped-id";
 import { loadCandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import { UnfinishedReviewRuns } from "@/features/roles/components/sourcing/unfinished-review-runs";
+import { CalibrationCard } from "@/features/roles/components/sourcing/calibration-card";
+import { loadSourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
 
 /**
  * The id no chat has. A `?thread=` that is not even a UUID is read as a chat
@@ -42,6 +44,17 @@ type SourcingPageQuery = SourcingResultsPageQuery &
     candidateId: string | null;
     querySignature: string;
   }>;
+
+async function CalibrationSection({
+  roleId,
+  runId,
+}: {
+  roleId: string;
+  runId: string | null;
+}) {
+  const data = await loadSourcingCalibrationData(roleId, runId);
+  return <CalibrationCard data={data} roleId={roleId} />;
+}
 
 async function SourcingResultsSection({
   page,
@@ -131,6 +144,13 @@ async function SourcingSection({
           </Suspense>
         ) : null
       }
+      calibrationSection={
+        step === "review" ? (
+          <Suspense fallback={null}>
+            <CalibrationSection roleId={roleId} runId={page.runId} />
+          </Suspense>
+        ) : null
+      }
       step={step}
     />
   );
@@ -150,7 +170,8 @@ async function SourcingSection({
  * from it. The results are a second, independent read behind their own
  * Suspense boundary, keyed on the URL-backed filtered page, and only the
  * Review step renders it: Set up never reads results, and a slow or failed
- * results page never blocks the cards above it.
+ * results page never blocks the cards above it. PRO-351: the Calibration card
+ * is a third independent read, rendered under the results on Review only.
  */
 export default async function RoleSourcingPage(
   props: PageProps<"/roles/[roleId]/sourcing">,

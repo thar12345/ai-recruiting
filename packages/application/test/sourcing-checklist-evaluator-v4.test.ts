@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  sourcingChecklistEvidenceV5Schema,
+  sourcingChecklistEvidenceV6Schema,
   sourcingSearchSpecSchema,
   type SourcingChecklistSpec,
 } from "@provena/contracts";
@@ -161,16 +161,16 @@ describe("new predicate kinds read as unverified (PRO-308)", () => {
   it.each([
     { kind: "years_since_graduation", min: null, max: 8 },
     { kind: "inferred_gender", value: "female" },
-  ])("$kind alone is unverified with all-null v5 evidence", (rule) => {
+  ])("$kind alone is unverified with all-null v6 evidence", (rule) => {
     const result = only([passingEmployer, rule]);
     const evidence = result.checklistEvidence;
-    expect(evidence.schemaVersion).toBe(5);
+    expect(evidence.schemaVersion).toBe(6);
     const entry = evidence.requirements[1]!;
     expect(entry.status).toBe("unverified");
     expect(entry.closeness).toBeNull();
     expect(entry.evidence).toEqual(allNullDetail);
     expect(result.band).toBe("near_miss");
-    expect(sourcingChecklistEvidenceV5Schema.safeParse(evidence).success).toBe(
+    expect(sourcingChecklistEvidenceV6Schema.safeParse(evidence).success).toBe(
       true,
     );
   });
@@ -308,7 +308,7 @@ describe("company stage, size and minimum stint (PRO-311)", () => {
       },
     );
     expect(
-      sourcingChecklistEvidenceV5Schema.safeParse(result!.checklistEvidence)
+      sourcingChecklistEvidenceV6Schema.safeParse(result!.checklistEvidence)
         .success,
     ).toBe(true);
   });
@@ -357,7 +357,7 @@ describe("raised within (PRO-317)", () => {
     expect(entry.evidence.stageMeasured).toBeNull();
     expect(entry.evidence.companyHeadcount).toBeNull();
     expect(
-      sourcingChecklistEvidenceV5Schema.safeParse(result.checklistEvidence)
+      sourcingChecklistEvidenceV6Schema.safeParse(result.checklistEvidence)
         .success,
     ).toBe(true);
   });
@@ -552,6 +552,6 @@ describe("a spec with every new predicate parses, compiles and evaluates unverif
     expect(
       result!.checklistEvidence.requirements.map((entry) => entry.status),
     ).toEqual(["near", "unverified", "unverified", "unverified"]);
-    expect(result!.checklistEvidence.schemaVersion).toBe(5);
+    expect(result!.checklistEvidence.schemaVersion).toBe(6);
   });
 });

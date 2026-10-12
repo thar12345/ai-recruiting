@@ -128,7 +128,13 @@ values
   ('client_approved', 'introduced'),
   ('introduced', 'scheduled'),
   ('scheduled', 'interviewing'),
-  ('interviewing', 'offer');
+  ('interviewing', 'offer'),
+  ('offer', 'hired'),
+  ('offer', 'offer_declined'),
+  ('offer', 'rejected_by_client'),
+  ('interviewing', 'rejected_by_client'),
+  ('scheduled', 'rejected_by_client'),
+  ('introduced', 'rejected_by_client');
 
 select
   pg_catalog.count(*)::integer as contracted_edge_count
@@ -396,8 +402,8 @@ reset role;
 
 select is(
   :contracted_edge_count,
-  16,
-  'the pipeline contract is exactly sixteen edges'
+  22,
+  'the pipeline contract is exactly twenty-two edges'
 );
 
 select is(

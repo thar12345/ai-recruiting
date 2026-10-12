@@ -98,12 +98,14 @@ export async function readCandidateApprovalFootprint(roleId: string) {
     async (client) => {
       const result = await client.query<{
         reviewActions: number;
+        approvalFeedback: number;
         ready: number;
         memberships: number;
         enrichmentOutbox: number;
       }>(
         `select
       (select count(*)::int from app.review_actions ra join app.sourcing_run_results rr on rr.id=ra.sourcing_run_result_id where rr.role_id=$1) "reviewActions",
+      (select count(*)::int from app.feedback_events where role_id=$1 and kind='cpl_approval') "approvalFeedback",
       (select count(*)::int from app.candidacies where role_id=$1 and current_pipeline_state='cpl_approved') ready,
       (select count(*)::int from app.campaign_memberships where role_id=$1) memberships,
       (select count(*)::int from app.outbox_events where event_type='provena/publication.enrich.requested.v1' and payload_json->>'roleId'=$1::text) "enrichmentOutbox"`,
@@ -112,6 +114,89 @@ export async function readCandidateApprovalFootprint(roleId: string) {
       const row = result.rows[0];
       if (!row) throw new Error(fixtureFailureMessage);
       return row;
+    },
+  );
+}
+
+/** The newest approval reason on the Role, with the review action and the
+ * decision context it is linked to. Null when nothing was approved. */
+export async function readNewestApprovalFeedback(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-newest-approval-feedback",
+    async (client) => {
+      const result = await client.query<{
+        reasonCode: string;
+        reasonText: string | null;
+        snapshot: unknown;
+        linked: boolean;
+        context: unknown;
+      }>(
+        `select fe.reason_code "reasonCode", fe.reason_text "reasonText",
+                fe.structured_feedback_json snapshot,
+                (ra.feedback_event_id = fe.id and ra.action = 'approve'
+                  and fe.source_id = ra.id) linked,
+                ra.decision_context_json context
+         from app.feedback_events fe
+         join app.review_actions ra on ra.id = fe.source_id
+         where fe.role_id = $1::uuid and fe.kind = 'cpl_approval'
+         order by fe.recorded_at desc, fe.id desc
+         limit 1`,
+        [roleId],
+      );
+      return result.rows[0] ?? null;
+    },
+  );
+}
+
+/** The presentation context each decision on the Role stored, oldest first.
+ * Null for a decision recorded without one. */
+export async function readCandidateDecisionContexts(
+  roleId: string,
+): Promise<readonly unknown[]> {
+  return withOwnerClient(
+    "provena-e2e-candidate-decision-contexts",
+    async (client) => {
+      const result = await client.query<{ context: unknown }>(
+        `select ra.decision_context_json as context
+         from app.review_actions ra
+         join app.sourcing_run_results rr on rr.id = ra.sourcing_run_result_id
+         where rr.role_id = $1::uuid
+         order by ra.recorded_at, ra.id`,
+        [roleId],
+      );
+      return result.rows.map((row) => row.context);
+    },
+  );
+}
+
+/** The verdict corrections each decision on the Role stored, oldest first:
+ * the judge's outcome, the Member's verdict and note, and whether the row
+ * belongs to the decision's own review action and Member. */
+export async function readCriterionVerdictCorrections(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-criterion-verdict-corrections",
+    async (client) => {
+      const result = await client.query<{
+        judgeOutcome: string;
+        humanVerdict: string;
+        note: string | null;
+        action: string;
+        requirementKey: string;
+        sameDecision: boolean;
+      }>(
+        `select corr.judge_outcome "judgeOutcome", corr.human_verdict "humanVerdict", corr.note,
+                ra.action::text action, sc.criterion_key "requirementKey",
+                (corr.actor_member_id = ra.actor_member_id
+                  and corr.occurred_at = ra.occurred_at) "sameDecision"
+         from app.criterion_verdict_corrections corr
+         join app.review_actions ra on ra.id = corr.review_action_id
+         join app.sourcing_run_results rr on rr.id = ra.sourcing_run_result_id
+         join app.strategy_criteria sc on sc.id = corr.strategy_criterion_id
+         where rr.role_id = $1::uuid
+         order by corr.recorded_at, corr.id`,
+        [roleId],
+      );
+      return result.rows;
     },
   );
 }
@@ -2691,5 +2776,219 @@ export async function readCandidacyFootprintByFullName(
         state: candidacies.rows[0]?.state ?? null,
       });
     },
+  );
+}
+
+/**
+ * PRO-351. Takes the calibration draw for every completed run that has not
+ * had one, through the real worker door and login, as the hourly cron would.
+ * The door takes at most 50 runs a call, so it repeats until none is left.
+ * Returns the samples drawn. A run is never drawn twice, so a repeat call
+ * changes nothing.
+ */
+export async function drawSourcingLabelSamples(): Promise<number> {
+  return withWorkerClient(
+    "provena_e2e_sourcing_label_sample_draw",
+    async (worker) => {
+      let samples = 0;
+      for (let call = 0; call < 20; call += 1) {
+        const result = await worker.query<{
+          runsDrawn: number;
+          samplesDrawn: number;
+        }>(
+          `select runs_drawn as "runsDrawn", samples_drawn as "samplesDrawn"
+           from private.draw_sourcing_label_samples(50, 5, pg_catalog.now())`,
+        );
+        const row = result.rows[0];
+        if (row === undefined) {
+          fail(new Error("Label sample draw returned no row"));
+        }
+        samples += row.samplesDrawn;
+        if (row.runsDrawn === 0) return samples;
+      }
+      return fail(new Error("Label sample draw did not settle"));
+    },
+  );
+}
+
+/**
+ * PRO-351. One row per sample of the Role: who was sampled, the labels stored
+ * for them, and whether the sample's retention follows the 30 day rule once
+ * labelled. Names only, so nothing here prints a profile.
+ */
+export async function readSourcingSampleLabels(roleId: string) {
+  return withOwnerClient(
+    "provena_e2e_sourcing_sample_label_lookup",
+    async (owner) => {
+      const result = await owner.query<{
+        fullName: string;
+        criterionRows: number;
+        overallRows: number;
+        wouldApprove: boolean | null;
+        note: string | null;
+        labelled: boolean;
+        retainsThirtyDays: boolean | null;
+      }>(
+        `select person.full_name as "fullName",
+           (count(label.id) filter (where label.strategy_criterion_id is not null))::int
+             as "criterionRows",
+           (count(label.id) filter (where label.strategy_criterion_id is null))::int
+             as "overallRows",
+           bool_or(label.overall_would_approve)
+             filter (where label.strategy_criterion_id is null) as "wouldApprove",
+           max(label.note) as note,
+           sample.labelled_at is not null as labelled,
+           (sample.retain_until = sample.labelled_at + interval '30 days')
+             as "retainsThirtyDays"
+         from app.sourcing_label_samples as sample
+         join app.people as person on person.id = sample.person_id
+         left join app.sourcing_sample_labels as label on label.sample_id = sample.id
+         where sample.role_id = $1::uuid
+         group by sample.id, person.full_name, sample.labelled_at, sample.retain_until
+         order by person.full_name`,
+        [roleId],
+      );
+      return result.rows;
+    },
+  );
+}
+
+/**
+ * PRO-351. What the review pipeline holds for the Role: Candidacies, their
+ * state events, review actions and every result's eligibility and disposition.
+ * A label must leave all of it as it found it.
+ */
+export async function readSourcingPipelineFootprint(roleId: string) {
+  return withOwnerClient(
+    "provena_e2e_sourcing_pipeline_footprint",
+    async (owner) => {
+      const result = await owner.query<{
+        candidacies: number;
+        stateEvents: number;
+        reviewActions: number;
+        results: string;
+      }>(
+        `select
+           (select count(*)::int from app.candidacies where role_id = $1::uuid)
+             as candidacies,
+           (select count(*)::int from app.candidate_state_events where role_id = $1::uuid)
+             as "stateEvents",
+           (select count(*)::int
+              from app.review_actions as action
+              join app.sourcing_run_results as result_row
+                on result_row.id = action.sourcing_run_result_id
+             where result_row.role_id = $1::uuid) as "reviewActions",
+           (select coalesce(string_agg(
+                     result_row.id::text || ':' || result_row.eligibility || ':'
+                       || result_row.review_disposition, ',' order by result_row.id), '')
+              from app.sourcing_run_results as result_row
+             where result_row.role_id = $1::uuid) as results`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (row === undefined) fail(new Error("Pipeline footprint missing"));
+      return row;
+    },
+  );
+}
+
+/** PRO-351. The names of the people sampled for the Role, A to Z. */
+export async function readSourcingSampleNames(
+  roleId: string,
+): Promise<readonly string[]> {
+  return withOwnerClient("provena_e2e_sourcing_sample_names", async (owner) => {
+    const result = await owner.query<{ fullName: string }>(
+      `select person.full_name as "fullName"
+       from app.sourcing_label_samples as sample
+       join app.people as person on person.id = sample.person_id
+       where sample.role_id = $1::uuid
+       order by person.full_name`,
+      [roleId],
+    );
+    return result.rows.map((row) => row.fullName);
+  });
+}
+
+/** Runs `operation` in one transaction as the migrator, the login that owns
+ * the tables: the fixture owner holds no privilege on them itself. */
+async function asMigrator<T>(
+  owner: Client,
+  operation: () => Promise<T>,
+): Promise<T> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    const value = await operation();
+    await owner.query("commit");
+    return value;
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * PRO-351. Redacts the saved profile of the Role's sampled people the way
+ * `redact_expired_filtered_profile_snapshots` does once nothing holds them, so
+ * the Calibration card is proven against a profile that is gone. `fullName`
+ * narrows it to one person.
+ */
+export async function redactSourcingSampleProfiles(
+  roleId: string,
+  fullName: string | null = null,
+): Promise<number> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_sample_redaction",
+    async (owner) =>
+      asMigrator(owner, async () => {
+        const result = await owner.query(
+          `update app.person_profile_snapshots as snapshot
+           set profile_json = '{"redacted":true}'::jsonb,
+               profile_redacted_at = pg_catalog.now()
+           where snapshot.profile_redacted_at is null
+             and snapshot.id in (
+               select sample.profile_snapshot_id
+               from app.sourcing_label_samples as sample
+               join app.people as person on person.id = sample.person_id
+               where sample.role_id = $1::uuid
+                 and ($2::text is null or person.full_name = $2::text))`,
+          [roleId, fullName],
+        );
+        return result.rowCount ?? 0;
+      }),
+  );
+}
+
+/**
+ * PRO-351. An active Company suppression for one sampled person, as an
+ * operator's Do Not Contact entry would be.
+ */
+export async function suppressSourcingSamplePerson(
+  roleId: string,
+  memberId: string,
+  fullName: string,
+): Promise<void> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_sample_suppression",
+    async (owner) =>
+      asMigrator(owner, async () => {
+        const inserted = await owner.query(
+          `insert into app.company_suppressions (
+             company_id, person_id, reason, source_type,
+             created_by_actor_kind, created_by_member_id
+           )
+           select role_row.company_id, sample.person_id, 'client_dnc',
+             'client_list', 'member'::app.actor_kind, $2::uuid
+           from app.sourcing_label_samples as sample
+           join app.roles as role_row on role_row.id = sample.role_id
+           join app.people as person on person.id = sample.person_id
+           where sample.role_id = $1::uuid and person.full_name = $3::text
+           limit 1`,
+          [roleId, memberId, fullName],
+        );
+        if (inserted.rowCount !== 1) {
+          fail(new Error("Suppression not written"));
+        }
+      }),
   );
 }
