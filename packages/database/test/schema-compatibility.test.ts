@@ -278,7 +278,9 @@ describe("schema compatibility", () => {
     // key on a table nothing deployed reads, and two web-only doors no deployed
     // build calls. A web build from before it simply does not render the
     // Calibration card, so only the head moves and every floor stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012151000");
+    // Scoped submission-link normalization changes only the private lookup,
+    // so the head advances while the existing runtime floors remain.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012204026");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012150900");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012150000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012150000");
