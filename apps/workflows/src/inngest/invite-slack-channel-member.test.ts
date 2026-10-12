@@ -186,10 +186,14 @@ describe("invite Slack channel member", () => {
       outcome: "invited",
     });
     expect(slack.calls).toEqual([
-      {
-        input: { channelId: channelExternalId, userIds: pendingUserIds },
-        method: "inviteSharedByUserIds",
-      },
+      ...pendingUserIds.map((userId) => ({
+        input: { userId },
+        method: "getUserInfo",
+      })),
+      ...pendingUserIds.map((userId) => ({
+        input: { channelId: channelExternalId, userIds: [userId] },
+        method: "inviteMembers",
+      })),
     ]);
     expect(database.memberSettlements).toEqual([
       {
@@ -202,6 +206,106 @@ describe("invite Slack channel member", () => {
     ]);
     expect(database.resent).toEqual([]);
     assertNoPersonalData("invite logs", logged);
+  });
+
+  it.each(["T0CLIENT", null])(
+    "refuses a user from workspace %s before inviting anyone",
+    async (teamId) => {
+      const slack = createFakeSlackPort();
+      const getUserInfo = vi.fn().mockResolvedValue({
+        ok: true,
+        value: { teamId, isStranger: false, displayName: null, realName: null },
+      });
+      const result = await run(inviter({ ...slack, getUserInfo }), userEvent);
+      expect(result.result).toMatchObject({
+        outcome: "failed",
+        failureCode: "user_workspace_mismatch",
+      });
+      expect(slack.calls).toEqual([]);
+      expect(database.memberSettlements).toEqual([
+        expect.objectContaining({
+          outcome: "failed",
+          failureCode: "user_workspace_mismatch",
+        }),
+      ]);
+    },
+  );
+
+  it("continues adding teammates when one is already a channel member", async () => {
+    const slack = createFakeSlackPort();
+    const inviteMembers = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: "already_in_channel" })
+      .mockResolvedValueOnce({ ok: true, value: {} });
+    const result = await run(inviter({ ...slack, inviteMembers }), userEvent);
+    expect(result.result).toMatchObject({
+      outcome: "invited",
+      invitedCount: 2,
+    });
+    expect(inviteMembers.mock.calls.map(([input]) => input)).toEqual(
+      pendingUserIds.map((userId) => ({
+        channelId: channelExternalId,
+        userIds: [userId],
+      })),
+    );
+    expect(slack.calls.every((call) => call.method === "getUserInfo")).toBe(
+      true,
+    );
+  });
+
+  it("recovers a partial addition without treating existing membership as a failure", async () => {
+    const slack = createFakeSlackPort();
+    const inviteMembers = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, value: {} })
+      .mockResolvedValueOnce(fakeSlackFailures.ratelimited)
+      .mockResolvedValueOnce({ ok: false, error: "already_in_channel" })
+      .mockResolvedValueOnce({ ok: true, value: {} });
+    const fn = inviter({ ...slack, inviteMembers });
+    const first = await run(fn, userEvent);
+    expect(first.error).toMatchObject({ name: "RetryAfterError" });
+    expect(database.memberSettlements).toEqual([]);
+    const second = await run(fn, userEvent, 1);
+    expect(second.result).toMatchObject({
+      outcome: "invited",
+      invitedCount: 2,
+    });
+    expect(inviteMembers.mock.calls.map(([input]) => input.userIds)).toEqual([
+      [pendingUserIds[0]],
+      [pendingUserIds[1]],
+      [pendingUserIds[0]],
+      [pendingUserIds[1]],
+    ]);
+    expect(database.memberSettlements).toHaveLength(1);
+  });
+
+  it("records a permission refusal without reporting the teammate added", async () => {
+    const slack = createFakeSlackPort();
+    const inviteMembers = vi
+      .fn()
+      .mockResolvedValue({ ok: false, error: "no_permission" });
+    const result = await run(inviter({ ...slack, inviteMembers }), userEvent);
+    expect(result.result).toMatchObject({
+      outcome: "failed",
+      failureCode: "no_permission",
+    });
+    expect(database.memberSettlements).toEqual([
+      expect.objectContaining({
+        outcome: "failed",
+        failureCode: "no_permission",
+      }),
+    ]);
+    expect(inviteMembers).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a workspace lookup failure without inviting anyone", async () => {
+    const slack = createFakeSlackPort({
+      getUserInfo: fakeSlackFailures.ratelimited,
+    });
+    const result = await run(inviter(slack), userEvent);
+    expect(result.error).toMatchObject({ name: "RetryAfterError" });
+    expect(slack.calls.map((call) => call.method)).toEqual(["getUserInfo"]);
+    expect(database.memberSettlements).toEqual([]);
   });
 
   it("settles exactly the ids the effect carried, leaving one added between attempts pending", async () => {
@@ -253,7 +357,7 @@ describe("invite Slack channel member", () => {
       outcome: "invited",
       replayed: true,
     });
-    expect(slack.calls).toHaveLength(1);
+    expect(slack.calls).toHaveLength(4);
     expect(database.memberSettlements).toEqual([
       expect.objectContaining({
         externalUserIds: pendingUserIds,
@@ -289,7 +393,7 @@ describe("invite Slack channel member", () => {
       failureCode: "fingerprint_conflict",
       outcome: "failed",
     });
-    expect(slack.calls).toHaveLength(1);
+    expect(slack.calls).toHaveLength(4);
     expect(database.alerts.openDedupeKeys).toEqual([
       `provider_effect:slack_channel_invite_users:${outboxEventId}`,
     ]);
@@ -309,7 +413,7 @@ describe("invite Slack channel member", () => {
 
   it("settles a user invite Slack refuses for good as failed with that code", async () => {
     const slack = createFakeSlackPort({
-      inviteSharedByUserIds: fakeSlackFailures.userNotFound,
+      inviteMembers: fakeSlackFailures.userNotFound,
     });
 
     const result = await run(inviter(slack), userEvent);
@@ -394,7 +498,7 @@ describe("invite Slack channel member", () => {
 
   it("settles the pending users provider_unavailable once the retries are spent", async () => {
     const slack = createFakeSlackPort({
-      inviteSharedByUserIds: fakeSlackFailures.ratelimited,
+      inviteMembers: fakeSlackFailures.ratelimited,
     });
 
     const result = await run(
