@@ -199,8 +199,17 @@ describe("schema compatibility", () => {
     // 20261010000000 retires the candidate review Skip command and the queue and
     // detail reads (PRO-333). A build from before PRO-332 called them, so the
     // head and every floor raise to it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261010000000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
+    //
+    // 20261012000000 records each Company's data-use policy (PRO-348). It is
+    // additive for a build from before it: nothing it reads changes shape, and
+    // a Company that build creates simply has no policy row, which reads as
+    // unknown and excluded. So the ledger floor and the worker floor stay at
+    // 20261010000000. The web adapter now calls three doors that exist only
+    // here (creation with its opt-in, record, load), so a web build from this
+    // revision raises its own floor: against an unmigrated database it fails
+    // readiness instead of failing at a Member's click.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012000000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012000000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });

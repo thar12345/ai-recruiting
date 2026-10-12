@@ -27,6 +27,7 @@ values
   ('company_brain_sources'),
   ('company_brain_versions'),
   ('company_brains'),
+  ('company_data_use_policies'),
   ('company_facts'),
   ('company_funding_rounds'),
   ('company_headcount_history'),
@@ -1652,6 +1653,7 @@ values
   ('company_brain_items'),
   ('company_brain_sources'),
   ('company_brain_versions'),
+  ('company_data_use_policies'),
   ('criterion_evaluations'),
   ('export_rows'),
   ('exports'),
@@ -1809,7 +1811,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 48 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 49 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;
