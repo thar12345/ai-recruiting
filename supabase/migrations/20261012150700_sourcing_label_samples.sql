@@ -443,7 +443,7 @@ $check$;
 -- calls, and a same-signature replacement of the redaction door. The floor
 -- stays where the previous head row put it.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261012010000', '20261010000000', null);
+values ('20261012150700', '20261010000000', null);
 
 reset search_path;
 reset role;

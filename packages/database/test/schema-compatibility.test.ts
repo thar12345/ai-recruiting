@@ -202,12 +202,12 @@ describe("schema compatibility", () => {
     // The starting mailbox allowance is a data-only policy change. Existing
     // runtimes read the same shape, so only the checked head advances.
     //
-    // 20261012010000 is the calibration label samples (PRO-350): a new table, a
+    // 20261012150700 is the calibration label samples (PRO-350): a new table, a
     // nullable run column, a worker door nothing deployed calls yet, and a
     // same-signature redaction door that also honours the sample hold. A build
     // from before it reads and writes the same shapes, so only the head moves
     // and every floor stays at 20261010000000.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012010000");
+    expect(MAX_SCHEMA_REVISION).toBe("20261012150700");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
