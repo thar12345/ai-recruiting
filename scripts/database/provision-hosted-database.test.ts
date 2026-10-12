@@ -2041,9 +2041,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261010000000",
   }),
   Object.freeze({
+    filename: "20261012063651_start_mailbox_sending_at_daily_cap.sql",
+    name: "start_mailbox_sending_at_daily_cap",
+    statements: Object.freeze(["select 292"]),
+    version: "20261012063651",
+  }),
+  Object.freeze({
     filename: "20261011000000_sourcing_judgement_versions.sql",
     name: "sourcing_judgement_versions",
-    statements: Object.freeze(["select 292"]),
+    statements: Object.freeze(["select 293"]),
     version: "20261011000000",
   }),
 ]);
@@ -2700,6 +2706,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261008010000", "20261008010000"],
       ["20261009000000", "20261009000000"],
       ["20261010000000", "20261010000000"],
+      ["20261012063651", "20261010000000"],
       ["20261011000000", "20261011000000"],
     ]) {
       revision = head!;
@@ -3590,7 +3597,7 @@ test("candidate review bridge pins exact source, retry and target contracts", ()
     );
 });
 
-test("retired production candidate review bridge stays closed once the head moves past its pinned target", async () => {
+test("production candidate review bridge refuses after the checked head passes its reviewed target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261008010000";
   let floor = revision;
