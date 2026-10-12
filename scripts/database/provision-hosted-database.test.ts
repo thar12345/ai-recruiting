@@ -2040,6 +2040,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 291"]),
     version: "20261010000000",
   }),
+  Object.freeze({
+    filename: "20261012010000_sourcing_label_samples.sql",
+    name: "sourcing_label_samples",
+    statements: Object.freeze(["select 292"]),
+    version: "20261012010000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2694,6 +2700,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261008010000", "20261008010000"],
       ["20261009000000", "20261009000000"],
       ["20261010000000", "20261010000000"],
+      ["20261012010000", "20261010000000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2722,6 +2729,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261008010000", "20261008000000"],
       ["20261009000000", "20261008010000"],
       ["20261010000000", "20261009000000"],
+      ["20261012010000", "20261009000000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3582,7 +3590,7 @@ test("candidate review bridge pins exact source, retry and target contracts", ()
     );
 });
 
-test("production candidate review bridge requires its project, populated ledger and exclusive mode", async () => {
+test("retired production candidate review bridge stays closed once the head moves past its pinned target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261008010000";
   let floor = revision;
@@ -3636,13 +3644,16 @@ test("production candidate review bridge requires its project, populated ledger 
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
     );
+    // The bridge was pinned to the October 10 release it was reviewed for.
+    // Once the checked head moves past that release, every boundary it once
+    // admitted, including the target itself, is refused.
     for (const target of [
       "20261008010000",
       "20261009000000",
       "20261010000000",
     ]) {
       revision = floor = target;
-      await verify();
+      await assert.rejects(verify());
     }
     for (const [head, minimum] of [
       ["20261008000000", "20261008000000"],

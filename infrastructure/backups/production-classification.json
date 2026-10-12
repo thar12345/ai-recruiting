@@ -594,6 +594,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_label_samples",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_rescore_batches",
       "disposition": "exported"
     },
