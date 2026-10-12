@@ -25,6 +25,7 @@ const emptyEvidence = Object.freeze({
 
 const codeEvidence: SourcingChecklistEvidence = Object.freeze({
   closeness: 1,
+  evaluatorVersion: 7,
   judgement: { state: "none" as const },
   requirements: [
     {
@@ -42,7 +43,7 @@ const codeEvidence: SourcingChecklistEvidence = Object.freeze({
       status: "pending_judgement" as const,
     },
   ],
-  schemaVersion: 5 as const,
+  schemaVersion: 6 as const,
 });
 
 const signalScores = Object.freeze({
@@ -84,6 +85,10 @@ describe("resolveSourcingChecklistJudgement", () => {
       signalScores,
     });
     expect(resolved.band).toBe("match");
+    expect(resolved.checklistEvidence.schemaVersion).toBe(6);
+    expect(resolved.checklistEvidence.evaluatorVersion).toBe(
+      codeEvidence.evaluatorVersion,
+    );
     expect(resolved.requirementAssessments).toEqual([
       {
         explanation: "Requirement sentence.",

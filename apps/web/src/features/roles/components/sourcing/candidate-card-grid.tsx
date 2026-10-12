@@ -1,8 +1,9 @@
-import type {
-  SourcingResultsDecisionView,
-  SourcingResultsPageQuery,
-  SourcingResultsReviewRunView,
-  SourcingResultsView,
+import {
+  toSourcingResultsDecisionPresentation,
+  type SourcingResultsDecisionView,
+  type SourcingResultsPageQuery,
+  type SourcingResultsReviewRunView,
+  type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
 import { CandidateCard } from "./candidate-card";
@@ -67,11 +68,16 @@ export function CandidateCardGrid({
       })}
       className="grid list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3"
     >
-      {view.rows.map((row) => (
+      {view.rows.map((row, index) => (
         <li className="min-w-0" key={row.resultId}>
           <CandidateCard
             asOfUtc={asOfUtc}
             onDecided={onDecided}
+            presentation={toSourcingResultsDecisionPresentation(
+              query,
+              view.pagination,
+              index + 1,
+            )}
             requirementLabels={requirementLabels}
             review={review}
             roleId={roleId}

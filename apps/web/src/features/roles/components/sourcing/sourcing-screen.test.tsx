@@ -82,6 +82,7 @@ function renderScreen(
     <SourcingScreen
       activation={{ status: "unavailable" }}
       archived={false}
+      calibrationSection={step === "review" ? <p>calibration</p> : null}
       data={data}
       pinStep={false}
       reviewCount={2}
@@ -100,6 +101,7 @@ describe("SourcingScreen", () => {
       expect(screen.getByText(name)).toBeVisible();
     }
     expect(screen.queryByText("results")).toBeNull();
+    expect(screen.queryByText("calibration")).toBeNull();
   });
 
   it("shows the strategy card in place of the checklist for a legacy strategy", () => {
@@ -120,11 +122,23 @@ describe("SourcingScreen", () => {
     }
   });
 
+  it("shows the Calibration card under the results on Review", () => {
+    renderScreen("review");
+
+    const results = screen.getByText("results");
+    const calibration = screen.getByText("calibration");
+    expect(
+      results.compareDocumentPosition(calibration) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("shows only the unavailable card when the strategy cannot be read", () => {
     renderScreen("review", { status: "unavailable" });
 
     expect(screen.getByText("unavailable")).toBeVisible();
     expect(screen.queryByText(/^shell:/u)).toBeNull();
     expect(screen.queryByText("results")).toBeNull();
+    expect(screen.queryByText("calibration")).toBeNull();
   });
 });

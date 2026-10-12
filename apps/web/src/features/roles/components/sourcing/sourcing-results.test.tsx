@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -34,6 +34,7 @@ import {
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { approveThroughDialog } from "./approve-through-dialog";
 import { SourcingResults } from "./sourcing-results";
 import {
   data,
@@ -741,9 +742,7 @@ describe("SourcingResults inline review (PRO-329)", () => {
       decision: decidedDecision,
     });
     render(data({ rows: [reviewableRow] }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    });
+    await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
     expect(screen.getByText("Approved")).toBeInTheDocument();
     // The action revalidates the Role's layout and its response carries the
     // fresh page, so a second round trip would only repeat it.
@@ -1009,9 +1008,7 @@ describe("SourcingResults card view (PRO-331)", () => {
       decision: decidedDecision,
     });
     render(data({ rows: [cardRow] }), cardQuery);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    });
+    await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
     expect(screen.getByText("Approved")).toBeInTheDocument();
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
@@ -1071,7 +1068,8 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     tier: 1,
     band: "match" as const,
     checklistEvidence: {
-      schemaVersion: 5 as const,
+      evaluatorVersion: 1,
+      schemaVersion: 6 as const,
       closeness: 1,
       judgement: { state: "none" as const },
       requirements: [
@@ -1546,7 +1544,8 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
       } | null,
       status: "near" | "pass" | "pending_judgement" | "unverified",
     ) => ({
-      schemaVersion: 5 as const,
+      evaluatorVersion: 1,
+      schemaVersion: 6 as const,
       closeness: 1,
       judgement: { state },
       requirements: [
@@ -1734,5 +1733,296 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
       screen.getByRole("columnheader", { name: "Tier" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Why" })).toBeNull();
+  });
+});
+
+describe("SourcingResults verdict corrections (PRO-347)", () => {
+  const criterionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
+  const preferenceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
+  const labels = Object.freeze({
+    "payments-infra": "Has worked on payments infrastructure",
+  });
+  const judgedRun = Object.freeze({
+    ...run,
+    judgementCriteriaCount: 1,
+    kind: "checklist" as const,
+    matchCount: 1,
+  });
+  const evidence = {
+    evaluatorVersion: 1,
+    schemaVersion: 6 as const,
+    closeness: 1,
+    judgement: { state: "complete" as const },
+    requirements: [
+      {
+        id: "payments-infra",
+        status: "pass" as const,
+        closeness: 1,
+        evidence: {
+          definitionId: null,
+          employer: null,
+          growthMeasured: null,
+          growthPctPerYear: null,
+          ageBasis: null,
+          companyHeadcount: null,
+          companyRoundOn: null,
+          companyStage: null,
+          estimatedAge: null,
+          graduationYear: null,
+          inferredGender: null,
+          stageMeasured: null,
+          years: null,
+          months: null,
+          promotions: null,
+          truncated: null,
+        },
+        judgement: {
+          explanation: "Built the card-issuing ledger at Ramp.",
+          verdict: "met" as const,
+        },
+      },
+    ],
+  };
+  const criteria = [
+    {
+      criterionEvaluationId: criterionId,
+      requirementId: "payments-infra",
+      role: "requirement" as const,
+      judgeVerdict: "met" as const,
+      correction: null,
+    },
+    {
+      criterionEvaluationId: preferenceId,
+      requirementId: null,
+      role: "preference" as const,
+      judgeVerdict: "met" as const,
+      correction: null,
+    },
+  ];
+  const judgedRow = (
+    overrides: Partial<NonNullable<SourcingResultsRowView["review"]>> = {},
+  ) => ({
+    ...row,
+    band: "match" as const,
+    checklistEvidence: evidence,
+    evaluationKind: "checklist" as const,
+    review: reviewRow(row.resultId, { criteria, ...overrides }),
+  });
+  const decision = {
+    action: "approve" as const,
+    actorDisplayName: "Synthetic Operator",
+    actorMemberId: "77777777-7777-4777-8777-777777777777",
+    note: null,
+    occurredAt: "2026-09-21T12:00:00.000Z",
+    reasonText: "Strong trajectory",
+  };
+  const disagree = () =>
+    screen.getByRole("button", {
+      name: "Disagree with the verdict for Has worked on payments infrastructure",
+    });
+
+  beforeEach(() => {
+    mocks.search = "";
+    mocks.push.mockClear();
+    mocks.refresh.mockClear();
+    mocks.approve.mockReset();
+    mocks.reject.mockReset();
+  });
+
+  async function openPopover() {
+    await act(async () => {
+      fireEvent.click(disagree());
+    });
+    return screen.findByRole("dialog");
+  }
+
+  it("offers Disagree beside a judged requirement chip, named for the requirement", () => {
+    render(data({ rows: [judgedRow()], run: judgedRun }, labels));
+    expect(
+      screen.getByText("Has worked on payments infrastructure · Met"),
+    ).toBeInTheDocument();
+    expect(disagree()).toHaveTextContent("Disagree");
+    expect(disagree()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it.each([
+    [
+      "a decided row",
+      { reviewable: false, unavailableReason: "already_decided" as const },
+    ],
+    [
+      "a row that cannot be reviewed",
+      { reviewable: false, unavailableReason: "suppressed" as const },
+    ],
+    ["a row whose facet carried no criteria", { criteria: [] }],
+  ])("offers no Disagree on %s", (_label, overrides) => {
+    render(data({ rows: [judgedRow(overrides)], run: judgedRun }, labels));
+    expect(screen.queryByRole("button", { name: /^Disagree/u })).toBeNull();
+  });
+
+  it("opens a labelled form of the three other verdicts and holds a pick as a word beside the chip", async () => {
+    render(data({ rows: [judgedRow()], run: judgedRun }, labels));
+    const popover = await openPopover();
+    expect(
+      screen.getByText("Your verdict on Has worked on payments infrastructure"),
+    ).toBeInTheDocument();
+    expect(popover).toHaveTextContent('The AI judged this "Met"');
+    const group = screen.getByRole("group", { name: "Your verdict" });
+    expect(
+      Array.from(
+        group.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+      ).map((radio) => radio.labels?.[0]?.textContent),
+    ).toEqual(["Partly met", "Not met", "Not enough evidence"]);
+    expect(
+      screen.getByRole("textbox", { name: "Note (optional)" }),
+    ).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Partly met" }));
+    });
+    expect(screen.getByRole("radio", { name: "Partly met" })).toBeChecked();
+    expect(screen.getByText("You: Partly met")).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Note (optional)" }),
+    ).toBeEnabled();
+    expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
+  it("keeps the pick when the popover closes and names the button Change", async () => {
+    render(data({ rows: [judgedRow()], run: judgedRun }, labels));
+    await openPopover();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Not met" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("You: Not met")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Change your verdict for Has worked on payments infrastructure",
+      }),
+    ).toHaveTextContent("Change");
+  });
+
+  it("clears a pick", async () => {
+    render(data({ rows: [judgedRow()], run: judgedRun }, labels));
+    await openPopover();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Not met" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    });
+    expect(screen.queryByText("You: Not met")).toBeNull();
+    expect(disagree()).toHaveTextContent("Disagree");
+  });
+
+  it("sends the pick and its trimmed note with Approve", async () => {
+    mocks.approve.mockResolvedValue({ status: "success", decision });
+    render(data({ rows: [judgedRow()], run: judgedRun }, labels));
+    await openPopover();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Partly met" }));
+    });
+    await act(async () => {
+      fireEvent.change(
+        screen.getByRole("textbox", { name: "Note (optional)" }),
+        { target: { value: "  Only adjacent work.  " } },
+      );
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    });
+    await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
+    const submitted = mocks.approve.mock.calls[0]?.[1] as FormData;
+    expect(JSON.parse(String(submitted.get("criterionCorrections")))).toEqual([
+      {
+        criterionEvaluationId: criterionId,
+        humanVerdict: "partly",
+        note: "Only adjacent work.",
+      },
+    ]);
+    // Decided here: the chip stops offering a change at once.
+    expect(
+      screen.queryByRole("button", { name: /^Change your verdict/u }),
+    ).toBeNull();
+    expect(screen.getByText("You: Partly met")).toBeInTheDocument();
+  });
+
+  it("sends the pick with Reject too, after Escape closed the form", async () => {
+    mocks.reject.mockResolvedValue({
+      status: "success",
+      decision: { ...decision, action: "reject", reasonText: "Too senior" },
+    });
+    render(data({ rows: [judgedRow()], run: judgedRun }, labels));
+    await openPopover();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("radio", { name: "Not enough evidence" }),
+      );
+    });
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      );
+    });
+    const submitted = mocks.reject.mock.calls[0]?.[1] as FormData;
+    expect(JSON.parse(String(submitted.get("criterionCorrections")))).toEqual([
+      {
+        criterionEvaluationId: criterionId,
+        humanVerdict: "not_enough_evidence",
+        note: null,
+      },
+    ]);
+  });
+
+  it("sends an empty list when the Member agreed with every verdict", async () => {
+    mocks.approve.mockResolvedValue({ status: "error", code: "unavailable" });
+    render(data({ rows: [judgedRow()], run: judgedRun }, labels));
+    await approveThroughDialog(screen.getByRole("button", { name: "Approve" }));
+    const submitted = mocks.approve.mock.calls[0]?.[1] as FormData;
+    expect(submitted.get("criterionCorrections")).toBe("[]");
+  });
+
+  it("shows a stored correction and its note on a decided row, in words", () => {
+    render(
+      data(
+        {
+          rows: [
+            judgedRow({
+              criteria: [
+                {
+                  ...criteria[0]!,
+                  correction: {
+                    humanVerdict: "partly",
+                    note: "Only adjacent work.",
+                  },
+                },
+                criteria[1]!,
+              ],
+              decision,
+              reviewable: false,
+              reviewDisposition: "approved",
+              unavailableReason: "already_decided",
+            }),
+          ],
+          run: judgedRun,
+        },
+        labels,
+      ),
+    );
+    expect(screen.getByText("Reviewer: Partly met")).toBeInTheDocument();
+    expect(
+      screen.getByText("Reviewer's note: Only adjacent work."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Disagree/u })).toBeNull();
   });
 });
