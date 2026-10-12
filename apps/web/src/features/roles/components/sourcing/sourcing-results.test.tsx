@@ -1,5 +1,13 @@
 import { act, fireEvent, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
@@ -35,6 +43,7 @@ import {
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { SourcingResults } from "./sourcing-results";
+import { StepNavigationPendingContext } from "./sourcing-step-navigation";
 import {
   data,
   idsOtherRun,
@@ -94,12 +103,19 @@ function render(
 }
 
 describe("SourcingResults", () => {
+  let replaceState: MockInstance<History["replaceState"]>;
   beforeEach(() => {
+    replaceState = vi
+      .spyOn(history, "replaceState")
+      .mockImplementation(() => {});
     mocks.search = "";
     mocks.push.mockClear();
     mocks.replace.mockClear();
     mocks.refresh.mockClear();
     mocks.requestSourcingRunRescoreAction.mockReset();
+  });
+  afterEach(() => {
+    replaceState.mockRestore();
   });
   it("renders exact persisted score near the Tier threshold and the separate columns", () => {
     render(data());
@@ -508,7 +524,7 @@ describe("SourcingResults", () => {
     }
   });
 
-  it("replaces a clamped page but ignores stale URL state", () => {
+  it("writes a clamped page into the URL without a navigation, but ignores stale URL state", () => {
     mocks.search = `run=${runId}&resultsPage=99&reviewRunsBefore=3`;
     const state = { ...query, page: 99 };
     const { rerender } = render(
@@ -526,11 +542,14 @@ describe("SourcingResults", () => {
       }),
       state,
     );
-    expect(mocks.replace).toHaveBeenCalledWith(
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
       `/roles/${roleId}/sourcing?run=${runId}&reviewRunsBefore=3&resultsPage=5`,
-      { scroll: false },
     );
-    mocks.replace.mockClear();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    replaceState.mockClear();
     mocks.search = `run=${runId}&resultsPage=4&reviewRunsBefore=3`;
     rerender(
       <SourcingResults
@@ -543,17 +562,60 @@ describe("SourcingResults", () => {
         )}
       />,
     );
-    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(replaceState).not.toHaveBeenCalled();
   });
 
-  it("replaces a removed run pin with the loaded run", () => {
+  it("writes the canonical URL once, and not again after the live URL catches up", () => {
+    const pinned = "22222222-2222-4222-8222-222222222222";
+    mocks.search = `run=${pinned}`;
+    const { rerender } = render(data());
+    expect(replaceState).toHaveBeenCalledOnce();
+
+    mocks.search = `run=${runId}`;
+    rerender(
+      <SourcingResults
+        data={data()}
+        reviewRuns={noOtherRuns}
+        roleId={roleId}
+        query={query}
+        querySignature={sourcingResultsQuerySignature(
+          new URLSearchParams(`run=${pinned}`),
+        )}
+      />,
+    );
+    expect(replaceState).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the URL alone while a move to the other step is on its way", () => {
+    mocks.search = "run=22222222-2222-4222-8222-222222222222";
+    renderWithIntl(
+      <StepNavigationPendingContext value={{ current: true }}>
+        <SourcingResults
+          data={data()}
+          reviewRuns={noOtherRuns}
+          roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(
+            new URLSearchParams(mocks.search),
+          )}
+        />
+      </StepNavigationPendingContext>,
+    );
+
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it("writes the loaded run over a removed run pin without a navigation", () => {
     mocks.search =
       "run=22222222-2222-4222-8222-222222222222&reviewRunsBefore=3";
     render(data());
-    expect(mocks.replace).toHaveBeenCalledWith(
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
       `/roles/${roleId}/sourcing?run=${runId}&reviewRunsBefore=3`,
-      { scroll: false },
     );
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it("keeps the open candidate and the step when it replaces a clamped page (PRO-357)", () => {
@@ -574,19 +636,25 @@ describe("SourcingResults", () => {
       }),
       { ...query, page: 99 },
     );
-    expect(mocks.replace).toHaveBeenCalledWith(
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
       `/roles/${roleId}/sourcing?step=review&candidate=${candidate}&run=${runId}&resultsPage=5`,
-      { scroll: false },
     );
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it("drops the open candidate when it replaces a removed run pin (PRO-357)", () => {
     mocks.search = `step=review&candidate=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&run=22222222-2222-4222-8222-222222222222`;
     render(data());
-    expect(mocks.replace).toHaveBeenCalledWith(
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
       `/roles/${roleId}/sourcing?step=review&run=${runId}`,
-      { scroll: false },
     );
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it("shows unavailable and no-run states", () => {

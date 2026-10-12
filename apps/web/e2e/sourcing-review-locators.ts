@@ -17,21 +17,8 @@ function stepLink(page: Page, label: string): Locator {
  * link is matched by its label alone. */
 async function openStep(page: Page, label: string, url: RegExp): Promise<void> {
   const link = stepLink(page, label);
-  // Just after a load the results canonicalize their URL with a replace, which
-  // can land after the click and put the old step back. A click that did not
-  // take is made once more; a slow navigation is not restarted before the
-  // first wait ends.
-  for (const lastAttempt of [false, true]) {
-    if ((await link.getAttribute("aria-current")) !== "page") {
-      await link.click();
-    }
-    try {
-      await expect(link).toHaveAttribute("aria-current", "page");
-      break;
-    } catch (error) {
-      if (lastAttempt) throw error;
-    }
-  }
+  if ((await link.getAttribute("aria-current")) !== "page") await link.click();
+  await expect(link).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(url);
 }
 

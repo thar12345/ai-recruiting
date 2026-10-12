@@ -1,4 +1,5 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { useEffect, type RefObject } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import englishMessages from "../../../../../messages/en.json";
@@ -11,6 +12,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 
+import { useStepNavigationPending } from "./sourcing-step-navigation";
 import { SourcingWorkspaceShell } from "./sourcing-workspace-shell";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
@@ -18,6 +20,15 @@ const chatId = "22222222-2222-4222-8222-222222222222";
 const runId = "33333333-3333-4333-8333-333333333333";
 const candidateId = "44444444-4444-4444-8444-444444444444";
 const steps = englishMessages.Product.Role.sourcing.steps;
+
+let stepNavigationPending: RefObject<boolean> | null = null;
+function PendingProbe() {
+  const pending = useStepNavigationPending();
+  useEffect(() => {
+    stepNavigationPending = pending;
+  }, [pending]);
+  return null;
+}
 
 function renderShell(
   overrides: Partial<Parameters<typeof SourcingWorkspaceShell>[0]> = {},
@@ -32,6 +43,7 @@ function renderShell(
       {...overrides}
     >
       <p>Active panel</p>
+      <PendingProbe />
     </SourcingWorkspaceShell>,
   );
 }
@@ -144,9 +156,67 @@ describe("SourcingWorkspaceShell", () => {
     });
   });
 
+  describe("a move to the other step", () => {
+    // jsdom cannot follow a link; the step links are not under test here.
+    const keepPage = (event: Event) => event.preventDefault();
+    beforeEach(() => document.addEventListener("click", keepPage));
+    afterEach(() => document.removeEventListener("click", keepPage));
+
+    it("is pending after a plain click on the other step, until the URL changes", () => {
+      renderShell({ step: "review" });
+      expect(stepNavigationPending?.current).toBe(false);
+
+      fireEvent.click(setupLink());
+      expect(stepNavigationPending?.current).toBe(true);
+    });
+
+    it("is not pending after a click on the current step or a modified click", () => {
+      renderShell({ step: "review" });
+
+      fireEvent.click(reviewLink());
+      fireEvent.click(setupLink(), { ctrlKey: true });
+      fireEvent.click(setupLink(), { metaKey: true });
+      fireEvent.click(setupLink(), { shiftKey: true });
+      fireEvent.click(setupLink(), { altKey: true });
+      fireEvent.click(setupLink(), { button: 1 });
+
+      expect(stepNavigationPending?.current).toBe(false);
+    });
+
+    it("is cleared when the URL changes", () => {
+      const { rerender } = renderShell({ step: "review" });
+      fireEvent.click(setupLink());
+      expect(stepNavigationPending?.current).toBe(true);
+
+      mocks.search = "step=setup";
+      rerender(
+        <SourcingWorkspaceShell
+          pinStep={false}
+          reviewCount={0}
+          roleId={roleId}
+          runActive={false}
+          step="setup"
+        >
+          <PendingProbe />
+        </SourcingWorkspaceShell>,
+      );
+
+      expect(stepNavigationPending?.current).toBe(false);
+    });
+  });
+
   describe("pinning the server's default step", () => {
+    // The pin reads the address bar, which `useSearchParams` only catches up
+    // with after a write, so each case sets both.
+    function setAddress(search: string) {
+      mocks.search = search;
+      history.replaceState(null, "", search === "" ? "/" : `/?${search}`);
+    }
+
+    afterEach(() => setAddress(""));
+
     it("writes the step first into the address bar without a request", () => {
-      mocks.search = `thread=${chatId}&candidate=${candidateId}`;
+      setAddress(`thread=${chatId}&candidate=${candidateId}`);
       const replaceState = vi.spyOn(history, "replaceState");
       renderShell({ pinStep: true, step: "review" });
 
@@ -171,11 +241,24 @@ describe("SourcingWorkspaceShell", () => {
     });
 
     it("leaves the address bar alone when the URL already names a step", () => {
-      mocks.search = "step=setup";
+      setAddress("step=setup");
       const replaceState = vi.spyOn(history, "replaceState");
       renderShell({ pinStep: true, step: "setup" });
 
       expect(replaceState).not.toHaveBeenCalled();
+    });
+
+    it("adds the step to the URL the results canonicalized in the same pass", () => {
+      mocks.search = `thread=${chatId}`;
+      history.replaceState(null, "", `/?thread=${chatId}&resultsBand=match`);
+      const replaceState = vi.spyOn(history, "replaceState");
+      renderShell({ pinStep: true, step: "review" });
+
+      expect(replaceState).toHaveBeenCalledWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?step=review&thread=${chatId}&resultsBand=match`,
+      );
     });
 
     it("leaves the address bar alone when the URL named a step or a run", () => {

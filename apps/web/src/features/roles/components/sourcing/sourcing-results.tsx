@@ -38,6 +38,7 @@ import {
   ReviewRunsUnavailableAlert,
 } from "./review-run-picker";
 import { useSourcingRoutePoller } from "./sourcing-route-poller";
+import { useStepNavigationPending } from "./sourcing-step-navigation";
 
 /**
  * PRO-329 (D10). Why no row of this run can be decided, once for the page
@@ -174,6 +175,7 @@ export function SourcingResults({
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const router = useRouter();
+  const stepNavigationPending = useStepNavigationPending();
   const [navigationPending, startNavigation] = useTransition();
   const liveSearchParams = useSearchParams();
   const currentSearch = liveSearchParams?.toString() ?? "";
@@ -256,6 +258,9 @@ export function SourcingResults({
 
   useEffect(() => {
     if (loadedView === null || liveSignature !== querySignature) return;
+    // A move to the other step is already on its way, and the URL written
+    // here would be applied after it.
+    if (stepNavigationPending?.current === true) return;
     const pinnedRunId = new URLSearchParams(currentSearch).get("run");
     const canonical = sourcingResultsHref(
       roleId,
@@ -276,8 +281,12 @@ export function SourcingResults({
       },
     );
     const current = `/roles/${roleId}/sourcing${currentSearch ? `?${currentSearch}` : ""}`;
-    if (canonical !== current)
-      router.replace(canonical as Route, { scroll: false });
+    // The canonical URL only names what the server already rendered (the
+    // resolved band, the clamped page, the loaded run), so it is written
+    // without a navigation. A router replace would fetch the page again and
+    // could land after a click and put the old URL back. The write changes
+    // the live signature, which ends this effect until the next real read.
+    if (canonical !== current) history.replaceState(null, "", canonical);
   }, [
     currentSearch,
     effectiveQuery,
@@ -285,7 +294,7 @@ export function SourcingResults({
     loadedView,
     querySignature,
     roleId,
-    router,
+    stepNavigationPending,
   ]);
 
   useSourcingRoutePoller(

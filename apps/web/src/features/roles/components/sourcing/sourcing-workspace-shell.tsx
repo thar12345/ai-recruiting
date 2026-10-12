@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { useSearchParams } from "next/navigation";
@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { useSourcingRoutePoller } from "./sourcing-route-poller";
+import { StepNavigationPendingContext } from "./sourcing-step-navigation";
 
 const maximumRunPollTicks = 90;
 const currentPageAriaValue = "page" as const;
@@ -53,9 +54,19 @@ export function SourcingWorkspaceShell({
 
   useSourcingRoutePoller(runActive, maximumRunPollTicks);
 
+  // Set by a plain click on the other step's link, cleared once the URL or the
+  // step changes. See `StepNavigationPendingContext`.
+  const stepNavigationPending = useRef(false);
+  useEffect(() => {
+    stepNavigationPending.current = false;
+  }, [search, step]);
+
   useEffect(() => {
     if (!pinStep) return;
-    const current = new URLSearchParams(search);
+    // The address bar, not `search`: the results write their canonical URL
+    // into it in this same effect pass, before `search` has synced, and the
+    // step must be added to that URL rather than to the one rendered.
+    const current = new URLSearchParams(location.search);
     if (current.has("step")) return;
     // `step` leads, as in `sourcingStepHref`, so the results canonicalizer
     // finds the URL already canonical and does not navigate.
@@ -83,40 +94,51 @@ export function SourcingWorkspaceShell({
   ];
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <nav aria-label={t("steps.navLabel")}>
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          {steps.map((item, index) => {
-            const isSelected = step === item.id;
-            return (
-              <Link
-                key={item.id}
-                href={sourcingStepHref(roleId, search, item.id) as Route}
-                aria-current={isSelected ? currentPageAriaValue : undefined}
-                className={cn(
-                  buttonVariants({ variant: "ghost" }),
-                  "rounded-none border-x-0 border-t-0 border-b-2 border-transparent",
-                  { "border-primary": isSelected },
-                )}
-              >
-                <span
+    <StepNavigationPendingContext value={stepNavigationPending}>
+      <div className="flex min-w-0 flex-col gap-4">
+        <nav aria-label={t("steps.navLabel")}>
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
+            {steps.map((item, index) => {
+              const isSelected = step === item.id;
+              return (
+                <Link
+                  key={item.id}
+                  href={sourcingStepHref(roleId, search, item.id) as Route}
+                  aria-current={isSelected ? currentPageAriaValue : undefined}
+                  onClick={(event) => {
+                    const plain =
+                      event.button === 0 &&
+                      !(event.metaKey || event.ctrlKey || event.shiftKey) &&
+                      !event.altKey;
+                    if (plain && !isSelected) {
+                      stepNavigationPending.current = true;
+                    }
+                  }}
                   className={cn(
-                    "flex size-5 items-center justify-center rounded-full type-caption",
-                    {
-                      "bg-primary text-primary-foreground": isSelected,
-                      "bg-muted text-muted-foreground": !isSelected,
-                    },
+                    buttonVariants({ variant: "ghost" }),
+                    "rounded-none border-x-0 border-t-0 border-b-2 border-transparent",
+                    { "border-primary": isSelected },
                   )}
                 >
-                  {t("steps.number", { number: index + 1 })}
-                </span>
-                {item.label}
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
-      {children}
-    </div>
+                  <span
+                    className={cn(
+                      "flex size-5 items-center justify-center rounded-full type-caption",
+                      {
+                        "bg-primary text-primary-foreground": isSelected,
+                        "bg-muted text-muted-foreground": !isSelected,
+                      },
+                    )}
+                  >
+                    {t("steps.number", { number: index + 1 })}
+                  </span>
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+        {children}
+      </div>
+    </StepNavigationPendingContext>
   );
 }
