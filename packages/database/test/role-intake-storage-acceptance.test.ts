@@ -99,21 +99,21 @@ function makeHarness() {
     }
     if (
       sql.includes(
-        "private.create_role_draft_with_company_and_job_description(",
+        "private.create_role_draft_with_company_policy_and_job_description(",
       )
     ) {
       calls.push("create");
-      const kind = values[9];
+      const kind = values[10];
       if (kind !== "pasted_text" && kind !== "url") {
         throw new Error("Unexpected JD kind.");
       }
       stored = Object.freeze({
-        contentChecksum: values[12] === null ? null : requireString(values[12]),
-        extractedText: values[11] === null ? null : requireString(values[11]),
-        idempotencyKey: requireString(values[15]),
+        contentChecksum: values[13] === null ? null : requireString(values[13]),
+        extractedText: values[12] === null ? null : requireString(values[12]),
+        idempotencyKey: requireString(values[16]),
         kind,
-        pastedText: kind === "pasted_text" ? requireString(values[10]) : null,
-        sourceUrl: kind === "url" ? requireString(values[10]) : null,
+        pastedText: kind === "pasted_text" ? requireString(values[11]) : null,
+        sourceUrl: kind === "url" ? requireString(values[11]) : null,
       });
       return [createdResult];
     }

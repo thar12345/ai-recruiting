@@ -51,7 +51,7 @@ select ok(not exists(select 1 from pg_catalog.pg_proc p cross join lateral pg_ca
 select ok(prosecdef and provolatile='s' and proconfig=array['search_path=""'],
   'helper is stable with security definer and empty search path')
 from pg_catalog.pg_proc where oid='private.triage_submission_linkedin_url(uuid)'::regprocedure;
-select ok(exists(select 1 from app.schema_revisions where revision='20261012080737'
-  and minimum_runtime_revision='20261010000000'),'compatible command keeps the existing runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261012204026'
+  and minimum_runtime_revision='20261012150000'),'compatible command keeps the existing runtime floor');
 select * from finish();
 rollback;

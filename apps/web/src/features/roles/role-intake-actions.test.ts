@@ -67,6 +67,7 @@ function form(overrides: Readonly<Record<string, string>> = {}): FormData {
     jobDescriptionValue: "Build the first sales team.",
     newCompanyDomain: "",
     newCompanyName: "",
+    newCompanyTrainingUse: "",
     roleTitle: "Founding Account Executive",
     schedulingUrl: "https://cal.com/ari/interview",
     weeklyApprovalTarget: "3",
@@ -222,6 +223,7 @@ describe("createRoleDraftAction", () => {
           companyKind: "new",
           newCompanyDomain: "example.com",
           newCompanyName: "Example Company",
+          newCompanyTrainingUse: "allowed",
         }),
       ),
     ).rejects.toThrow(`redirect:/roles/${roleId}`);
@@ -234,9 +236,94 @@ describe("createRoleDraftAction", () => {
           kind: "new",
           name: "Example Company",
           primaryDomain: "example.com",
+          trainingUse: "allowed",
         },
       }),
     );
+  });
+
+  it("passes an unchecked opt-in as denied", async () => {
+    mocks.createDraftRole.mockResolvedValue({
+      ok: true,
+      outcome: "created",
+      role: {
+        companyId,
+        jobDescriptionVersionId: null,
+        roleBrainId: "66666666-6666-4666-8666-666666666666",
+        roleId,
+      },
+    });
+
+    await expect(
+      createRoleDraftAction(
+        idleRoleIntakeActionState,
+        form({
+          companyId: "",
+          companyKind: "new",
+          newCompanyName: "Example Company",
+          newCompanyTrainingUse: "denied",
+        }),
+      ),
+    ).rejects.toThrow(`redirect:/roles/${roleId}`);
+
+    expect(mocks.createDraftRole).toHaveBeenCalledWith(
+      database,
+      mocks.publicJobDescriptionResolver,
+      expect.objectContaining({
+        company: expect.objectContaining({ trainingUse: "denied" }),
+      }),
+    );
+  });
+
+  it.each(["", "unknown", "ALLOWED", "yes"])(
+    "refuses a new Company whose training choice is %j before any database use",
+    async (newCompanyTrainingUse) => {
+      await expect(
+        createRoleDraftAction(
+          idleRoleIntakeActionState,
+          form({
+            companyId: "",
+            companyKind: "new",
+            newCompanyName: "Example Company",
+            newCompanyTrainingUse,
+          }),
+        ),
+      ).resolves.toEqual({
+        code: "invalid-input",
+        field: null,
+        status: "error",
+      });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+      expect(mocks.createDraftRole).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a training choice posted for an existing Company", async () => {
+    await expect(
+      createRoleDraftAction(
+        idleRoleIntakeActionState,
+        form({ newCompanyTrainingUse: "allowed" }),
+      ),
+    ).resolves.toMatchObject({ code: "invalid-input", status: "error" });
+    expect(mocks.createDraftRole).not.toHaveBeenCalled();
+  });
+
+  it("refuses a form that omits or repeats the training choice", async () => {
+    const missing = form();
+    missing.delete("newCompanyTrainingUse");
+    const repeated = form({
+      companyId: "",
+      companyKind: "new",
+      newCompanyName: "Example Company",
+      newCompanyTrainingUse: "allowed",
+    });
+    repeated.append("newCompanyTrainingUse", "denied");
+    for (const data of [missing, repeated]) {
+      await expect(
+        createRoleDraftAction(idleRoleIntakeActionState, data),
+      ).resolves.toMatchObject({ code: "invalid-input", status: "error" });
+    }
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
   it("rejects mixed existing and new Company transport values", async () => {
@@ -368,6 +455,7 @@ describe("createRoleDraftAction", () => {
           companyId: "",
           companyKind: "new",
           newCompanyName: "Archived Company",
+          newCompanyTrainingUse: "denied",
         }),
       ),
     ).resolves.toEqual({
@@ -380,6 +468,7 @@ describe("createRoleDraftAction", () => {
   it.each([
     ["company_name", "newCompanyName"],
     ["company_primary_domain", "newCompanyDomain"],
+    ["company_training_use", "newCompanyTrainingUse"],
     ["scheduling_url", "schedulingUrl"],
   ] as const)(
     "maps field-specific domain validation for %s",

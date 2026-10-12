@@ -6,9 +6,19 @@ export {
 } from "./candidate-review-repository.ts";
 
 export {
+  createCandidateStageRepository,
+  type CandidateStageQueryExecutor,
+} from "./candidate-stage-repository.ts";
+
+export {
   createSourcingReviewFacetsRepository,
   type SourcingReviewFacetsQueryExecutor,
 } from "./sourcing-review-facets-repository.ts";
+
+export {
+  createSourcingLabelCalibrationRepository,
+  type SourcingLabelCalibrationQueryExecutor,
+} from "./sourcing-label-calibration-repository.ts";
 
 export {
   createCampaignSendingStateRepository,
@@ -101,7 +111,10 @@ export {
   type SendingOutboundEvidenceMaintenanceStore,
   type SendingOutboundEvidenceQueryExecutor,
 } from "./sending-outbound-evidence-repository.ts";
-export { type SourcingProfileRedactionStore } from "./sourcing-run-repository.ts";
+export {
+  type SourcingLabelSampleStore,
+  type SourcingProfileRedactionStore,
+} from "./sourcing-run-repository.ts";
 export {
   createSendingProvisionalSendRepository,
   SendingProvisionalSendRepositoryError,
@@ -229,6 +242,10 @@ export {
   type CompanySuppressionActorSession,
   type CompanySuppressionQueryExecutor,
 } from "./company-suppression-repository.ts";
+export {
+  createCompanyDataUsePolicyRepository,
+  type CompanyDataUsePolicyQueryExecutor,
+} from "./company-data-use-policy-repository.ts";
 export {
   createCompanyOverviewRepository,
   type CompanyOverviewActorSession,

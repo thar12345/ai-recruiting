@@ -98,6 +98,9 @@ jobs:
       - name: Verify Candidate Review approval concurrency
         run: pnpm test:candidate-review-concurrency --confirm-disposable-local
 
+      - name: Verify candidate stage recording concurrency
+        run: pnpm test:candidate-stage-concurrency
+
       - name: Reset after disposable Candidate Review concurrency
         run: pnpm local:setup
 

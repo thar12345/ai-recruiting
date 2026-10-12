@@ -201,12 +201,89 @@ describe("schema compatibility", () => {
     // head and every floor raise to it.
     // The starting mailbox allowance is a data-only policy change. Existing
     // runtimes read the same shape, so only the checked head advances.
-    // Submission link normalization changes only execution scope. The Member
-    // command keeps its signature, outcomes and URL validation, so floors stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012080737");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
+    //
+    // 20261012150000 pins the judge's input projection and the checklist
+    // evaluator in the judgement lineage (PRO-343). Checklist evidence v6 adds
+    // `evaluatorVersion`, and a build from before it throws on a stored v6 row
+    // when it reads a results page, so the head and every floor raise to it.
+    // The 11-argument settle door stays as a wrapper, so the floor does not
+    // rest on the new door.
+    //
+    // 20261012150100 stores the presentation context of an approval or
+    // rejection (PRO-344): a nullable column and two doors with a trailing
+    // `p_context`, the old signatures kept as wrappers. A worker never calls
+    // them and a web build from before it still works through the wrappers, so
+    // the ledger floor and the worker minimum stay. The current web build calls
+    // the new signatures, so only its minimum and the head move.
+    //
+    // 20261012150200 is the candidate decision lineage read (PRO-345): a
+    // worker-only report door nothing calls yet. It is purely additive, so only
+    // the head moves and the floors stay at 20261012150000.
+    //
+    // 20261012150300 adds the post-introduction stage doors (PRO-349): a write
+    // and a read that only the web adapter calls. No existing function or
+    // table changes shape and no worker code calls either, so the stored
+    // ledger floor and the worker minimum stay at 20261012150000, and only the
+    // web minimum follows the head: a web build with the Candidates progress
+    // section must not run against a database without the doors.
+    //
+    // 20261012150400 requires a reason on approval (PRO-346): the 16-argument
+    // approve door and a feedback kind. The 13- and 12-argument signatures stay
+    // as wrappers that record no reason, so a web build from before it keeps
+    // approving during the deploy window and the ledger floor and the worker
+    // minimum stay. They are dropped in a follow-up migration once the web
+    // floor has moved past this revision. The current web build calls the new
+    // signature, so only its minimum and the head move. A pre-PRO-346 web build
+    // cannot read the facets of a run holding an approval written after this
+    // revision, because its strict reader knows only the three rejection
+    // source kinds; that page reads as unavailable until the build is replaced.
+    //
+    // 20261012150500 stores a Member's per-criterion verdict corrections with a
+    // decision (PRO-347): a new table, a 17-argument approve and a 20-argument
+    // reject with a trailing `p_criterion_corrections`, and a 7-argument review
+    // facets overload. The 16-, 13-, 12-, 19- and 18-argument signatures and the
+    // 6-argument facets stay as wrappers, and the 6-argument rows are byte for
+    // byte the ones they were, so no deployed build misreads anything and the
+    // ledger floor and the worker minimum stay. The current web build calls the
+    // new signatures, so only its minimum and the head move.
+    //
+    // 20261012150600 records each Company's data-use policy (PRO-348). It is
+    // additive for a build from before it: nothing it reads changes shape, and
+    // a Company that build creates simply has no policy row, which reads as
+    // unknown and excluded. So the ledger floor and the worker floor stay at
+    // 20261012150000. The web adapter now calls three doors that exist only
+    // here (creation with its opt-in, record, load), so a web build from this
+    // revision raises its own floor: against an unmigrated database it fails
+    // readiness instead of failing at a Member's click.
+    //
+    // 20261012150700 is the calibration label samples (PRO-350): a new table, a
+    // nullable run column, a worker door nothing deployed calls yet, and a
+    // same-signature redaction door that also honours the sample hold. A build
+    // from before it reads and writes the same shapes, so only the head moves
+    // and every floor stays at 20261012150000.
+    //
+    // 20261012150800 adds the protected attribute rule usage report (PRO-354):
+    // a worker-only read door nothing deployed calls, so it is purely additive
+    // and only the head moves.
+    //
+    // 20261012150900 adds the final outcomes hired, offer_declined and
+    // rejected_by_client to the pipeline enum (PRO-349). open_candidacy and
+    // transition_candidate are recreated with the same signatures and shapes,
+    // and no worker code reads a pipeline label, so the stored ledger floor and
+    // the worker minimum stay at 20261012150000. Only the web reads a terminal
+    // row: a build from before this revision would refuse the new labels in the
+    // progress section at click time, so the web minimum follows the head.
+    //
+    // 20261012151000 is the calibration labels (PRO-351): a new table, a unique
+    // key on a table nothing deployed reads, and two web-only doors no deployed
+    // build calls. A web build from before it simply does not render the
+    // Calibration card, so only the head moves and every floor stays.
+    // Scoped submission-link normalization changes only the private lookup,
+    // so the head advances while the existing runtime floors remain.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012204026");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012150900");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012150000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012150000");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
