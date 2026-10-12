@@ -238,6 +238,13 @@ export function SourcingResults({
       pinnedRunId !== null && pinnedRunId !== loadedView.run.id
         ? loadedView.run.id
         : undefined,
+      undefined,
+      // Canonicalizing keeps the open candidate; replacing a removed run pin
+      // moves to another run, whose rows it does not name.
+      {
+        keepCandidate:
+          pinnedRunId === null || pinnedRunId === loadedView.run.id,
+      },
     );
     const current = `/roles/${roleId}/sourcing${currentSearch ? `?${currentSearch}` : ""}`;
     if (canonical !== current)

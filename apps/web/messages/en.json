@@ -1282,6 +1282,12 @@
             "recentContact": "Recently contacted",
             "error": "Could not be evaluated"
           },
+          "candidateStatus": {
+            "approved": "Approved · in the Ready pool",
+            "rejected": "Rejected · {reason}",
+            "rejectedNoReason": "Rejected",
+            "undecidedEligible": "Undecided · eligible"
+          },
           "linkedinLink": "LinkedIn profile for {name}",
           "noCurrentRole": "Not available",
           "pagination": {

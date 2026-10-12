@@ -2,11 +2,15 @@ import { screen } from "@testing-library/react";
 import { useTranslations } from "next-intl";
 import { describe, expect, it } from "vitest";
 
-import type { SourcingResultsRowView } from "@/features/roles/sourcing-results-view-model";
+import type {
+  SourcingCandidateStatusView,
+  SourcingResultsRowView,
+} from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { row, roleId, threadId } from "./results-test-fixtures";
 import {
   AlsoInStatus,
+  CandidateStatus,
   eligibilityText,
   reasonText,
   tenureText,
@@ -63,6 +67,63 @@ describe("AlsoInStatus", () => {
     renderWithIntl(<AlsoIn decision={decision} />);
     expect(screen.getByTestId("also-in")).toHaveTextContent(
       `Also in Run 3 · ${word}`,
+    );
+  });
+});
+
+function Status({
+  runStatus = "completed",
+  status,
+}: Readonly<{
+  runStatus?: string;
+  status: SourcingCandidateStatusView;
+}>) {
+  const t = useTranslations("Product.Role.sourcing");
+  return (
+    <p data-testid="status">
+      <CandidateStatus
+        fullyScored
+        roleId={roleId}
+        runStatus={runStatus}
+        status={status}
+        t={t}
+        threadId={threadId}
+      />
+    </p>
+  );
+}
+
+describe("CandidateStatus (PRO-357)", () => {
+  it.each([
+    [{ kind: "approved" }, "Approved · in the Ready pool"],
+    [{ kind: "rejected", reasonText: "Too senior" }, "Rejected · Too senior"],
+    [{ kind: "rejected", reasonText: null }, "Rejected"],
+    [{ kind: "undecided_eligible" }, "Undecided · eligible"],
+    [{ kind: "eligibility", eligibility: "suppressed" }, "Suppressed"],
+    [{ kind: "eligibility", eligibility: "duplicate" }, "Already a candidacy"],
+  ] as const)("reads %j as %s", (status, words) => {
+    renderWithIntl(<Status status={status} />);
+    expect(screen.getByTestId("status")).toHaveTextContent(words);
+  });
+
+  it("hands an Also-in row to the Also-in reading", () => {
+    renderWithIntl(
+      <Status status={{ kind: "also_in", alsoIn: alsoIn("approved") }} />,
+    );
+    expect(screen.getByTestId("status")).toHaveTextContent(
+      "Also in Run 3 · Approved",
+    );
+  });
+
+  it("reads an eligible row in a run still scoring as scoring", () => {
+    renderWithIntl(
+      <Status
+        runStatus="evaluating"
+        status={{ kind: "eligibility", eligibility: "eligible" }}
+      />,
+    );
+    expect(screen.getByTestId("status")).toHaveTextContent(
+      "Scored — run incomplete",
     );
   });
 });

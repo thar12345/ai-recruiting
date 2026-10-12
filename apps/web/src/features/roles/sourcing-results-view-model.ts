@@ -386,18 +386,24 @@ export function parseSourcingResultsPage(
 }
 
 /** One URL constructor preserves independent query state, removes old cursors,
- * and pins the exact loaded run on every deliberate results interaction. */
+ * and pins the exact loaded run on every deliberate results interaction.
+ * PRO-357: `candidate` names an open row of the page being left, so a page,
+ * filter or band change drops it. A caller that only canonicalizes the URL it
+ * is already on passes `keepCandidate`. `step` is never a results key, so it
+ * always survives. */
 export function sourcingResultsHref(
   roleId: string,
   currentSearch: string,
   state: SourcingResultsPageQuery,
   pinRunId?: string,
   pinThreadId?: string,
+  options?: Readonly<{ keepCandidate?: boolean }>,
 ): string {
   const params = new URLSearchParams(currentSearch);
   for (const key of sourcingResultsQueryKeys) {
     if (key !== "run") params.delete(key);
   }
+  if (options?.keepCandidate !== true) params.delete("candidate");
   if (pinRunId !== undefined) params.set("run", pinRunId);
   // PRO-327: a pinned run belongs to one chat, so the chat is pinned with it;
   // `thread` is otherwise left exactly as the URL has it.
@@ -425,7 +431,8 @@ export function sourcingResultsHref(
 /** Only these keys determine which server result belongs to the live URL.
  * Independent review-list pagination may change without invalidating this
  * read. PRO-327: the chat is one of them, because the same run query reads a
- * different chat's results. */
+ * different chat's results. PRO-357: `step` and `candidate` are not, because
+ * neither changes the server read. */
 const sourcingResultsSignatureKeys = [
   ...sourcingResultsQueryKeys,
   "thread",
@@ -441,4 +448,51 @@ export function sourcingResultsQuerySignature(
     return value === undefined ? [] : Array.isArray(value) ? value : [value];
   });
   return JSON.stringify(values);
+}
+
+/** PRO-357. The one status a candidate shows beside their decision.
+ * `eligibility` is run-time eligibility, not review state, so it is only
+ * named when no decision, undecided-and-eligible or Also-in reading covers
+ * the row. A component maps each kind to copy. */
+export type SourcingCandidateStatusView =
+  | Readonly<{ kind: "approved" }>
+  | Readonly<{ kind: "rejected"; reasonText: string | null }>
+  | Readonly<{ kind: "undecided_eligible" }>
+  | Readonly<{ kind: "also_in"; alsoIn: SourcingRunResultAlsoIn }>
+  | Readonly<{
+      kind: "eligibility";
+      eligibility: SourcingRunResultEligibility;
+    }>;
+
+/** A stored decision beats Also-in, as the cards read today. `decision`
+ * defaults to the stored one; a caller holding a fresher Server Action receipt
+ * passes it instead. */
+export function candidateStatus(
+  row: Pick<SourcingResultsRowView, "alsoIn" | "eligibility" | "review">,
+  decision: SourcingResultsDecisionView | null = row.review?.decision ?? null,
+): SourcingCandidateStatusView {
+  const disposition = row.review?.reviewDisposition ?? null;
+  if (decision?.action === "approve" || disposition === "approved") {
+    return Object.freeze({ kind: "approved" as const });
+  }
+  if (decision?.action === "reject" || disposition === "rejected") {
+    return Object.freeze({
+      kind: "rejected" as const,
+      reasonText: decision?.reasonText ?? null,
+    });
+  }
+  // D4: a stored skip is undecided.
+  if (
+    (disposition === "pending" || disposition === "skipped") &&
+    row.eligibility === "eligible"
+  ) {
+    return Object.freeze({ kind: "undecided_eligible" as const });
+  }
+  if (row.alsoIn !== null) {
+    return Object.freeze({ kind: "also_in" as const, alsoIn: row.alsoIn });
+  }
+  return Object.freeze({
+    kind: "eligibility" as const,
+    eligibility: row.eligibility,
+  });
 }

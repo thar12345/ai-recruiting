@@ -14,6 +14,10 @@ import {
   sourcingResultsQuerySignature,
   type SourcingResultsPageQuery,
 } from "@/features/roles/sourcing-results-view-model";
+import {
+  parseSourcingStep,
+  type SourcingStep,
+} from "@/features/roles/sourcing-step-view-model";
 import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { loadSourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import { requireMember } from "@/lib/auth/require-member";
@@ -56,6 +60,8 @@ async function SourcingResultsSection({
     Readonly<{
       runId: string | null;
       runInvalid: boolean;
+      step: SourcingStep | null;
+      candidateId: string | null;
       querySignature: string;
     }>;
   roleId: string;
@@ -123,6 +129,7 @@ export default async function RoleSourcingPage(
   const pagination = parseSourcingResultsPage(searchParams);
   const parsedRun = parseScopedId(searchParams.run);
   const parsedThread = parseScopedId(searchParams.thread);
+  const parsedCandidate = parseScopedId(searchParams.candidate);
   const threadId =
     parsedThread.kind === "valid"
       ? parsedThread.value
@@ -138,6 +145,9 @@ export default async function RoleSourcingPage(
     ...pagination,
     runId: parsedRun.kind === "valid" ? parsedRun.value : null,
     runInvalid: parsedRun.kind === "invalid",
+    step: parseSourcingStep(searchParams.step),
+    candidateId:
+      parsedCandidate.kind === "valid" ? parsedCandidate.value : null,
     querySignature: sourcingResultsQuerySignature(searchParams),
   });
 

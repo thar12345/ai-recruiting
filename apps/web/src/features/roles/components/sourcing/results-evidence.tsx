@@ -12,7 +12,10 @@ import type {
   SourcingProfileJudgementVerdict,
 } from "@provena/contracts";
 
-import type { SourcingResultsRowView } from "@/features/roles/sourcing-results-view-model";
+import type {
+  SourcingCandidateStatusView,
+  SourcingResultsRowView,
+} from "@/features/roles/sourcing-results-view-model";
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -38,6 +41,13 @@ const alsoInDecisionKeys = {
   pending: "results.alsoIn.decision.pending",
   rejected: "results.alsoIn.decision.rejected",
   skipped: "results.alsoIn.decision.skipped",
+} as const;
+
+const candidateStatusKeys = {
+  approved: "results.candidateStatus.approved",
+  rejected: "results.candidateStatus.rejected",
+  rejectedNoReason: "results.candidateStatus.rejectedNoReason",
+  undecidedEligible: "results.candidateStatus.undecidedEligible",
 } as const;
 
 const tierUnscoredKeys = {
@@ -130,6 +140,56 @@ export function AlsoInStatus({
           })}
     </>
   );
+}
+
+/**
+ * PRO-357. The one status line for a candidate, from `candidateStatus`: the
+ * decision when there is one, "Undecided · eligible" for an eligible row still
+ * to decide, and only otherwise the Also-in or eligibility reading. Run-time
+ * eligibility is never shown alone next to a decision.
+ */
+export function CandidateStatus({
+  fullyScored,
+  roleId,
+  runStatus,
+  status,
+  t,
+  threadId,
+}: Readonly<{
+  fullyScored: boolean;
+  roleId: string;
+  runStatus: string;
+  status: SourcingCandidateStatusView;
+  t: Translate;
+  threadId: string | null;
+}>) {
+  switch (status.kind) {
+    case "approved":
+      return <>{t(candidateStatusKeys.approved)}</>;
+    case "rejected":
+      return (
+        <>
+          {status.reasonText === null
+            ? t(candidateStatusKeys.rejectedNoReason)
+            : t(candidateStatusKeys.rejected, { reason: status.reasonText })}
+        </>
+      );
+    case "undecided_eligible":
+      return <>{t(candidateStatusKeys.undecidedEligible)}</>;
+    case "also_in":
+      return (
+        <AlsoInStatus
+          alsoIn={status.alsoIn}
+          roleId={roleId}
+          t={t}
+          threadId={threadId}
+        />
+      );
+    case "eligibility":
+      return (
+        <>{eligibilityText(t, status.eligibility, runStatus, fullyScored)}</>
+      );
+  }
 }
 
 export function matchText(t: Translate, row: SourcingResultsRowView): string {

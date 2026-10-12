@@ -517,6 +517,39 @@ describe("SourcingResults", () => {
     );
   });
 
+  it("keeps the open candidate and the step when it replaces a clamped page (PRO-357)", () => {
+    const candidate = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    mocks.search = `step=review&candidate=${candidate}&run=${runId}&resultsPage=99`;
+    render(
+      data({
+        pagination: {
+          page: 5,
+          pageSize: 25,
+          totalCount: 124,
+          totalPages: 5,
+          rangeStart: 101,
+          rangeEnd: 124,
+          hasPrevious: true,
+          hasNext: false,
+        },
+      }),
+      { ...query, page: 99 },
+    );
+    expect(mocks.replace).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?step=review&candidate=${candidate}&run=${runId}&resultsPage=5`,
+      { scroll: false },
+    );
+  });
+
+  it("drops the open candidate when it replaces a removed run pin (PRO-357)", () => {
+    mocks.search = `step=review&candidate=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&run=22222222-2222-4222-8222-222222222222`;
+    render(data());
+    expect(mocks.replace).toHaveBeenCalledWith(
+      `/roles/${roleId}/sourcing?step=review&run=${runId}`,
+      { scroll: false },
+    );
+  });
+
   it("shows unavailable and no-run states", () => {
     const { rerender } = render({ status: "unavailable" });
     expect(

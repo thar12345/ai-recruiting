@@ -278,6 +278,71 @@ describe("Role Sourcing route", () => {
     });
   });
 
+  describe("the step and the open candidate (PRO-357)", () => {
+    const candidate = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+    async function resultsPageFor(
+      searchParams: Readonly<Record<string, string | string[] | undefined>>,
+    ) {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+      const screen = (await renderSection(searchParams)) as ReactElement<{
+        resultsSection: ReactElement<{ children: ReactElement }>;
+      }>;
+      return screen.props.resultsSection.props.children.props as {
+        page: {
+          step: string | null;
+          candidateId: string | null;
+          querySignature: string;
+        };
+      };
+    }
+
+    it("reads neither when the URL names none", async () => {
+      expect((await resultsPageFor({})).page).toMatchObject({
+        step: null,
+        candidateId: null,
+      });
+    });
+
+    it.each(["setup", "review"])("reads step=%s", async (step) => {
+      expect((await resultsPageFor({ step })).page.step).toBe(step);
+    });
+
+    it.each(["Review", "", "results", ["review"]])(
+      "reads step=%j as no choice",
+      async (step) => {
+        expect((await resultsPageFor({ step })).page.step).toBeNull();
+      },
+    );
+
+    it("reads a candidate id lowercased", async () => {
+      expect(
+        (await resultsPageFor({ candidate: candidate.toUpperCase() })).page
+          .candidateId,
+      ).toBe(candidate);
+    });
+
+    it.each(["not-a-candidate", "", [candidate]])(
+      "reads candidate=%j as none",
+      async (value) => {
+        expect(
+          (await resultsPageFor({ candidate: value })).page.candidateId,
+        ).toBeNull();
+      },
+    );
+
+    it("does not change the results signature", async () => {
+      const plain = await resultsPageFor({ run: candidate });
+      const withBoth = await resultsPageFor({
+        run: candidate,
+        step: "review",
+        candidate,
+      });
+      expect(withBoth.page.querySignature).toBe(plain.page.querySignature);
+    });
+  });
+
   describe("the chat the URL names (PRO-327)", () => {
     const chatId = "30000000-0000-4000-8000-000000000001";
     const unknownThreadId = "00000000-0000-0000-0000-000000000000";
