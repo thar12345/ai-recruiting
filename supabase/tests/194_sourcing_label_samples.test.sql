@@ -16,8 +16,8 @@ select ok(
   exists (
     select 1
     from app.schema_revisions as revision
-    where revision.revision = '20261012010000'
-      and revision.minimum_runtime_revision = '20261010000000'
+    where revision.revision = '20261012150700'
+      and revision.minimum_runtime_revision = '20261012150000'
       and revision.release_sha is null
   ),
   'the label samples revision is additive over the retired review skip floor'

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Implementing a Linear project"
+  short_description: "Delivers every ticket of a Linear project as a validated pull request in dependency order, with a planner and an im..."
+policy:
+  allow_implicit_invocation: false

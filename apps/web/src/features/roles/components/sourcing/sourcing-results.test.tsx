@@ -955,7 +955,8 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
     tier: 1,
     band: "match" as const,
     checklistEvidence: {
-      schemaVersion: 5 as const,
+      evaluatorVersion: 1,
+      schemaVersion: 6 as const,
       closeness: 1,
       judgement: { state: "none" as const },
       requirements: [
@@ -1430,7 +1431,8 @@ describe("SourcingResults checklist runs (S1, PRO-300)", () => {
       } | null,
       status: "near" | "pass" | "pending_judgement" | "unverified",
     ) => ({
-      schemaVersion: 5 as const,
+      evaluatorVersion: 1,
+      schemaVersion: 6 as const,
       closeness: 1,
       judgement: { state },
       requirements: [
@@ -1634,7 +1636,8 @@ describe("SourcingResults verdict corrections (PRO-347)", () => {
     matchCount: 1,
   });
   const evidence = {
-    schemaVersion: 5 as const,
+    evaluatorVersion: 1,
+    schemaVersion: 6 as const,
     closeness: 1,
     judgement: { state: "complete" as const },
     requirements: [

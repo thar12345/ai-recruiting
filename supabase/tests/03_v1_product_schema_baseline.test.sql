@@ -27,6 +27,7 @@ values
   ('company_brain_sources'),
   ('company_brain_versions'),
   ('company_brains'),
+  ('company_data_use_policies'),
   ('company_facts'),
   ('company_funding_rounds'),
   ('company_headcount_history'),
@@ -422,7 +423,7 @@ select is(
     "brain_version_source": ["ai", "human_edit", "import"],
     "campaign_member_status": ["pending_enrichment", "email_eligible", "linkedin_only", "blocked", "enrolled", "completed"],
     "campaign_status": ["draft", "ready", "launched", "paused", "archived"],
-    "candidate_pipeline_state": ["surfaced", "cpl_approved", "cpl_rejected", "published", "in_sequence", "replied", "submitted", "client_approved", "client_passed", "introduced", "scheduled", "interviewing", "offer"],
+    "candidate_pipeline_state": ["surfaced", "cpl_approved", "cpl_rejected", "published", "in_sequence", "replied", "submitted", "client_approved", "client_passed", "introduced", "scheduled", "interviewing", "offer", "hired", "offer_declined", "rejected_by_client"],
     "company_fact_source": ["crunchbase", "web_research", "member"],
     "company_status": ["active", "archived"],
     "connection_status": ["pending", "connected", "degraded", "disconnected", "revoked"],
@@ -1655,6 +1656,7 @@ values
   ('company_brain_items'),
   ('company_brain_sources'),
   ('company_brain_versions'),
+  ('company_data_use_policies'),
   ('criterion_evaluations'),
   ('criterion_verdict_corrections'),
   ('export_rows'),
@@ -1814,7 +1816,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 50 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 51 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

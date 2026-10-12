@@ -11,7 +11,7 @@
 -- code_checklist_evidence_json on `sourcing_run_results` (20260930000000), and
 -- PRO-326's five thread columns on `strategies` and `strategy_id` on
 -- `sourcing_runs` (20261008000000), and PRO-350's label_samples_drawn_at on
--- `sourcing_runs` (20261012010000).
+-- `sourcing_runs` (20261012150700).
 begin;
 
 select no_plan();

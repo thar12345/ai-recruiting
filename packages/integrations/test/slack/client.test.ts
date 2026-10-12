@@ -530,13 +530,14 @@ describe("createSlackInteractive", () => {
     expect(sentRequest(fetchApi).url).toBe("https://slack.com/api/views.open");
   });
 
-  it("lists a client team's people, named and filtered, through the same users.list call the client makes", async () => {
+  it("lists the installation workspace's people, named and filtered, through the same users.list call the client makes", async () => {
     const fetchApi = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
         ok: true,
         members: [
           {
             id: "U0CLIENT1",
+            team_id: "T0CLIENT1",
             real_name: "Tom Becker",
             profile: { display_name: "tom", title: "Co-founder" },
           },
@@ -560,12 +561,14 @@ describe("createSlackInteractive", () => {
         users: [
           {
             userId: "U0CLIENT1",
+            teamId: "T0CLIENT1",
             realName: "Tom Becker",
             displayName: "tom",
             title: "Co-founder",
           },
           {
             userId: "U0CLIENT2",
+            teamId: null,
             realName: null,
             displayName: "ada",
             title: null,

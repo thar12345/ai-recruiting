@@ -164,6 +164,10 @@
             "placeholder": "example.com",
             "description": "Optional. Enter a hostname without https:// or a path.",
             "invalid": "Enter a valid hostname such as example.com."
+          },
+          "trainingUse": {
+            "label": "This client has opted in to training use",
+            "description": "Check this when the client's signed agreement allows Provena to use its hiring decisions to train models. Unchecked records training use as denied. You can change it on the company page."
           }
         },
         "roleTitle": {
@@ -1618,7 +1622,10 @@
           "introduced": "Introduced",
           "scheduled": "Scheduled",
           "interviewing": "Interviewing",
-          "offer": "Offer"
+          "offer": "Offer",
+          "hired": "Hired",
+          "offerDeclined": "Offer declined",
+          "rejectedByClient": "Rejected by client"
         },
         "table": {
           "title": "Candidates",
@@ -1643,6 +1650,59 @@
         "tierScore": "{score, number} · Tier {tier, number}",
         "timeline": {
           "title": "Pipeline timeline"
+        },
+        "progress": {
+          "title": "Post-introduction progress",
+          "description": "Record what happens after a candidate is introduced to the client, then the final outcome. Each step is saved to the candidate's history and cannot be undone here.",
+          "caption": "Introduced candidates and their latest recorded stage",
+          "scrollRegionLabel": "Introduced candidates and their stages; scroll horizontally for all columns",
+          "columns": {
+            "candidate": "Candidate",
+            "stage": "Stage",
+            "since": "Since",
+            "action": "Next step"
+          },
+          "emptyTitle": "No introduced candidates yet",
+          "emptyDescription": "Candidates appear here once they are introduced to the client.",
+          "unavailableTitle": "Progress could not be loaded",
+          "unavailableDescription": "Reload the page to try again. Nothing was changed.",
+          "record": {
+            "scheduled": "Record scheduled",
+            "interviewing": "Record interviewing",
+            "offer": "Record offer",
+            "hired": "Record hired",
+            "offerDeclined": "Record offer declined",
+            "rejectedByClient": "Record rejected by client"
+          },
+          "recordFor": "Record {stage} for {name}",
+          "outcome": {
+            "hired": "Hired. No further steps.",
+            "offerDeclined": "Offer declined. No further steps.",
+            "rejectedByClient": "Rejected by the client. No further steps."
+          },
+          "dialog": {
+            "title": "Record {stage} for {name}",
+            "description": "Choose when this happened. It is saved to {name}'s history.",
+            "occurredAtLabel": "When did this happen?",
+            "occurredAtDescription": "Defaults to now. It cannot be in the future.",
+            "reasonLabel": "Note (optional)",
+            "reasonPlaceholder": "Anything the team should remember",
+            "characterCount": "{count, number} of {maximum, number} characters",
+            "save": "Save",
+            "saving": "Saving",
+            "retry": "Retry same request",
+            "saved": "{stage} recorded for {name}"
+          },
+          "errors": {
+            "title": "Not saved",
+            "invalid": "Check the time and note, then try again.",
+            "forbidden": "You no longer have access to record this.",
+            "conflict": "This candidate changed since the page loaded. Reload to see the latest stage.",
+            "illegal": "This candidate is no longer at the stage this step expects. Reload to see the latest stage.",
+            "roleInactive": "This Role is archived, so stages can no longer be recorded.",
+            "unavailable": "We could not confirm the save. Retry sends the same request, so nothing is recorded twice.",
+            "reload": "Reload"
+          }
         }
       }
     },
@@ -1879,6 +1939,99 @@
           "description": "Sending infrastructure and suppression could not be loaded. The Company Brain and roles remain independent."
         }
       },
+      "dataUse": {
+        "title": "Training data use",
+        "description": "Whether {company} allows its hiring decisions to be used to train Provena's models. Only a recorded Allowed policy permits it.",
+        "loading": "Loading training data use",
+        "unavailable": {
+          "title": "Training data use is unavailable",
+          "description": "The policy could not be loaded. Reload to try again."
+        },
+        "current": "Current policy",
+        "status": {
+          "allowed": "Allowed",
+          "denied": "Denied",
+          "unknown": "Unknown"
+        },
+        "statusNote": {
+          "allowed": "Decisions on this client's roles can be included in training data.",
+          "denied": "Decisions on this client's roles are excluded from training data.",
+          "unknown": "No policy is recorded, so decisions on this client's roles are excluded from training data until a Member records one."
+        },
+        "excludedBadge": "Unknown = excluded from training",
+        "basis": {
+          "onboarding_clause": "Onboarding clause",
+          "contract_amendment": "Contract amendment",
+          "client_instruction": "Client instruction",
+          "correction": "Correction"
+        },
+        "history": {
+          "title": "Policy history",
+          "inForce": "In force",
+          "effective": "Effective {date}",
+          "recorded": "Recorded {date} by {name}",
+          "document": "Document: {reference}",
+          "note": "Note: {note}",
+          "empty": {
+            "title": "No policy recorded",
+            "description": "Recorded policies appear here and are never edited or removed."
+          }
+        },
+        "record": {
+          "trigger": "Record policy",
+          "title": "Record a training data policy",
+          "description": "This adds to the history and replaces the policy in force from its effective date. A recorded policy cannot be edited.",
+          "trainingUse": {
+            "label": "Training use",
+            "error": "Choose whether training use is allowed, denied or unknown.",
+            "options": {
+              "allowed": {
+                "label": "Allowed",
+                "description": "The client's agreement permits training use."
+              },
+              "denied": {
+                "label": "Denied",
+                "description": "The client has declined training use."
+              },
+              "unknown": {
+                "label": "Unknown",
+                "description": "Not confirmed. Treated as excluded."
+              }
+            }
+          },
+          "basis": {
+            "label": "Basis",
+            "placeholder": "Choose a basis",
+            "error": "Choose the basis for this policy."
+          },
+          "effectiveFrom": {
+            "label": "Effective from",
+            "description": "The day this policy starts to apply. It cannot be in the future.",
+            "required": "Enter the day this policy starts to apply.",
+            "invalid": "Choose today or an earlier day."
+          },
+          "document": {
+            "label": "Document reference",
+            "description": "Optional. Where the signed clause or instruction can be found.",
+            "invalid": "Keep the document reference to 500 characters or fewer."
+          },
+          "note": {
+            "label": "Note",
+            "invalid": "Keep the note to 2000 characters or fewer."
+          },
+          "submit": "Record policy",
+          "submitting": "Recording…",
+          "success": "Policy recorded.",
+          "errors": {
+            "forbidden": "You no longer have access to record a policy.",
+            "invalid": "Check the policy details and try again.",
+            "notFound": "This company could not be found.",
+            "companyInactive": "This company is archived, so its policy cannot be changed.",
+            "conflict": "The policy history changed since you opened this page. Reload to see the latest history, then try again.",
+            "unavailable": "The policy could not be recorded. Try again."
+          }
+        }
+      },
       "identityUnavailable": {
         "title": "Company unavailable",
         "description": "This persisted Company could not be loaded. Reload to try again."
@@ -2074,17 +2227,17 @@
           "unavailable": "The request could not be recorded. Try again."
         },
         "addPerson": {
-          "title": "Add a person from {company}",
-          "description": "Search {company}'s Slack directory. Provena invites the person you choose to the channel.",
-          "nobodyJoined": "Nobody from {company} has joined the channel yet, so there is no directory to search.",
-          "search": "Search {company}'s people",
+          "title": "Add a Provena teammate",
+          "description": "Search people in Provena's Slack workspace and add a teammate to {company}'s channel.",
+          "nobodyJoined": "A person from {company} must join the channel before you can add a Provena teammate here.",
+          "search": "Search Provena's people",
           "searchAction": "Search",
           "searching": "Searching…",
-          "results": "People",
+          "results": "Provena teammates",
           "empty": "No one matches.",
           "prompt": "Search by name or title.",
-          "unavailable": "{company}'s people could not be loaded from Slack. Try again.",
-          "notConnected": "The channel is not connected, so its people cannot be listed.",
+          "unavailable": "Provena's people could not be loaded from Slack. Try again.",
+          "notConnected": "The channel is not connected. Connect it before adding a Provena teammate.",
           "noTitle": "No title",
           "choose": "Choose a person to add.",
           "submit": "Add to channel"

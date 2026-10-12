@@ -84,7 +84,7 @@ describe("Role intake database repository", () => {
     const [query, ...values] = execute.mock.calls[0] ?? [];
     const sql = query?.join("?");
     expect(sql).toContain(
-      "private.create_role_draft_with_company_and_job_description(",
+      "private.create_role_draft_with_company_policy_and_job_description(",
     );
     expect(sql).toContain("?::pg_catalog.int2");
     expect(sql).not.toContain("insert into");
@@ -93,6 +93,7 @@ describe("Role intake database repository", () => {
       actorAuthUserId,
       "existing",
       companyId,
+      null,
       null,
       null,
       baseCommand.title,
@@ -130,6 +131,7 @@ describe("Role intake database repository", () => {
       companyId,
       null,
       null,
+      null,
       baseCommand.title,
       baseCommand.hiringManagerName,
       baseCommand.hiringManagerEmail,
@@ -164,6 +166,7 @@ describe("Role intake database repository", () => {
       actorAuthUserId,
       "existing",
       companyId,
+      null,
       null,
       null,
       baseCommand.title,
@@ -275,20 +278,37 @@ describe("Role intake database repository", () => {
         kind: "new" as const,
         name: "Acme Labs",
         primaryDomain: "acme.example",
+        trainingUse: "allowed" as const,
       }),
     });
     execute.mockResolvedValue([createdRow]);
 
     await repository().createDraftRole(command);
 
-    expect(execute.mock.calls[0]?.slice(1, 7)).toEqual([
+    expect(execute.mock.calls[0]?.slice(1, 8)).toEqual([
       actorMemberId,
       actorAuthUserId,
       "new",
       null,
       "Acme Labs",
       "acme.example",
+      "allowed",
     ]);
+  });
+
+  it("refuses a new Company without an explicit training choice before querying", async () => {
+    await expect(
+      repository().createDraftRole({
+        ...pastedCommand,
+        company: {
+          kind: "new",
+          name: "Acme Labs",
+          primaryDomain: null,
+          trainingUse: "unknown",
+        } as never,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -332,7 +352,12 @@ describe("Role intake database repository", () => {
     { ...pastedCommand, actorMemberId: "NOT-A-UUID" },
     {
       ...pastedCommand,
-      company: { kind: "new", name: "  Not canonical  ", primaryDomain: null },
+      company: {
+        kind: "new",
+        name: "  Not canonical  ",
+        primaryDomain: null,
+        trainingUse: "denied",
+      },
     },
     { ...pastedCommand, title: "  Not canonical  " },
     { ...pastedCommand, hiringManagerEmail: "MANAGER@example.com" },

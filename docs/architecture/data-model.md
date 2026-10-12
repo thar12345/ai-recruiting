@@ -19,6 +19,7 @@ Newer vocabularies are `text` with a named check constraint.
 | `members`                                                                                  | Staff allowlist. `auth_user_id -> auth.users`.                                   | **status** active, revoked                 |
 | `external_actors`                                                                          | Slack users and similar. `provider_connection_id`.                               | none                                       |
 | `companies`                                                                                | Client companies. `slug`, `primary_domain`, `time_zone`.                         | **status** active, archived                |
+| `company_data_use_policies`                                                                | Append-only training-use policy. `company_id`, `recorded_by_member_id`.          | **training_use** allowed, denied, unknown  |
 | `roles`                                                                                    | A hiring Role. `company_id`, `assigned_member_id`, `current_job_description_id`. | **status** draft, active, paused, archived |
 | `role_requests`                                                                            | Slack-noticed role requests.                                                     | **status** noticed, converted, dismissed   |
 | `job_description_versions`, `intake_transcripts`, `transcript_lines`, `role_target_events` | Append-only Role inputs. `role_id`.                                              | `fetch_status` on JD versions              |
@@ -115,19 +116,20 @@ and `sending_inboxes` by the `private.record_sending_*` doors.
 
 ## State machines and their doors
 
-| Machine                  | Writer                                                                                                                                                                                  |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Candidate pipeline       | `private.transition_candidate` is the only writer. Each call appends one `candidate_state_events` row and bumps `lock_version`.                                                         |
-| Review disposition       | `private.approve_reviewed_candidate`, `private.reject_reviewed_candidate`. `not_reviewable` comes from the judgement settle doors.                                                      |
-| Sourcing run             | `request_sourcing_run`, `claim_sourcing_run`, `complete_sourcing_run`, `fail_sourcing_run`, `dead_letter_sourcing_run`, and the page and judgement doors.                               |
-| Sequence enrollment      | `settle_pending_enrollments`, `stop_enrollment`, `record_reply`, `record_hard_bounce`, `cascade_company_suppression`, `record_enrollment_stopped`, `complete_sequence_from_send_facts`. |
-| Triage thread            | `accept_reply_handoff`, `open_triage_thread`, `close_triage_thread_internal` and its callers.                                                                                           |
-| Submission               | `submit_from_triage`, `claim_submission_delivery`, `settle_submission_delivery`, `record_submission_decision`, `withdraw_submission`.                                                   |
-| Sending domain and inbox | `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`.                                                                                             |
-| Campaign                 | `launch_campaign`, `pause_campaign`, trigger `roles_archive_stops_campaign`.                                                                                                            |
-| Member                   | `bootstrap_member`, `bind_authenticated_member`, `manage_member_add`, `manage_member_revoke`.                                                                                           |
-| Role                     | `activate_role_for_sourcing` writes draft to active.                                                                                                                                    |
-| Provider effect          | Claim, complete, fail, mark ambiguous, release doors over `app.idempotency_records`.                                                                                                    |
+| Machine                  | Writer                                                                                                                                                                                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Candidate pipeline       | `private.transition_candidate` is the only writer. Each call appends one `candidate_state_events` row and bumps `lock_version`. The Member door `private.record_candidate_stage` calls it for the post-introduction stages and final outcomes. |
+| Review disposition       | `private.approve_reviewed_candidate`, `private.reject_reviewed_candidate`. `not_reviewable` comes from the judgement settle doors.                                                                                                             |
+| Sourcing run             | `request_sourcing_run`, `claim_sourcing_run`, `complete_sourcing_run`, `fail_sourcing_run`, `dead_letter_sourcing_run`, and the page and judgement doors.                                                                                      |
+| Sequence enrollment      | `settle_pending_enrollments`, `stop_enrollment`, `record_reply`, `record_hard_bounce`, `cascade_company_suppression`, `record_enrollment_stopped`, `complete_sequence_from_send_facts`.                                                        |
+| Triage thread            | `accept_reply_handoff`, `open_triage_thread`, `close_triage_thread_internal` and its callers.                                                                                                                                                  |
+| Submission               | `submit_from_triage`, `claim_submission_delivery`, `settle_submission_delivery`, `record_submission_decision`, `withdraw_submission`.                                                                                                          |
+| Sending domain and inbox | `record_sending_domain_ordered`, `record_sending_inbox_observation`, `retire_role_sending`.                                                                                                                                                    |
+| Campaign                 | `launch_campaign`, `pause_campaign`, trigger `roles_archive_stops_campaign`.                                                                                                                                                                   |
+| Company data-use policy  | `record_company_data_use_policy`, and `create_role_draft_with_company_policy_and_job_description` for a new Company. `companies.current_data_use_policy_id` is the policy in force.                                                            |
+| Member                   | `bootstrap_member`, `bind_authenticated_member`, `manage_member_add`, `manage_member_revoke`.                                                                                                                                                  |
+| Role                     | `activate_role_for_sourcing` writes draft to active.                                                                                                                                                                                           |
+| Provider effect          | Claim, complete, fail, mark ambiguous, release doors over `app.idempotency_records`.                                                                                                                                                           |
 
 Candidate pipeline edges, defined twice and kept equal:
 
@@ -137,11 +139,33 @@ Candidate pipeline edges, defined twice and kept equal:
 - `submitted` to `client_approved`, `client_passed` or `introduced`.
 - `client_passed` and `client_approved` move to each other. `client_approved`
   moves to `introduced`.
-- `introduced` to `scheduled`, `interviewing`, `offer`.
+- `introduced` to `scheduled` or `rejected_by_client`. `scheduled` to
+  `interviewing` or `rejected_by_client`. `interviewing` to `offer` or
+  `rejected_by_client`. `offer` to `hired`, `offer_declined` or
+  `rejected_by_client`.
+- `cpl_rejected`, `hired`, `offer_declined` and `rejected_by_client` are
+  terminal.
 
 The SQL function is `private.candidate_transition_is_legal`. The TypeScript copy
 is `legalTransitions` in `packages/domain/src/candidate-pipeline.ts`. A check
 requires a reason for `cpl_rejected` and `client_passed`.
+
+`private.record_candidate_stage` writes the edges after `introduced` from the
+Candidates tab. It accepts only `scheduled`, `interviewing`, `offer`, `hired`,
+`offer_declined` and `rejected_by_client`, checks the active
+Member pair, and refuses an archived Role (`role_inactive`) or a Company that is
+not active. It compares the caller's `lock_version`, replays a repeated request
+from `app.idempotency_records` under the scope `candidate_stage:<candidacy>`, and
+writes one `app.audit_events` row that holds identifiers only. The event has
+`source_type` `stage_update` and the idempotency key as `source_id`. The optional
+note goes to `candidate_state_events.reason` and is optional for every target,
+including the three outcomes. `rejected_by_client` is reachable from
+`introduced` as well, because a Role with client review switched off reaches
+`introduced` without an earlier client decision. `private.load_role_candidate_stages`
+is the matching read and keeps listing a candidacy at an outcome. Neither door
+touches the weekly approval count, which reads the latest state of each approved
+candidacy and keeps counting one that has been hired, has declined an offer or
+has been rejected by the client; only a correction to `client_passed` removes it.
 
 Review dispositions are `pending`, `approved`, `rejected`, `skipped` and
 `not_reviewable`. The partial unique index `review_actions_one_terminal_idx`
@@ -156,6 +180,31 @@ one validator per version. Versions 1 and 2 are valid.
 check `feedback_events_cpl_approval_shape_check` requires a Member actor, a
 Candidacy, a `review_action` source, a `reason_code` and a version 2 snapshot of
 one to three tags.
+
+`private.load_candidate_decision_lineage` is the read model that follows each
+terminal approve or reject to its outcome. Migration
+`supabase/migrations/20261012150200_candidate_decision_lineage.sql` defines it.
+A call names exactly one Role or one Company and pages by keyset
+(`occurred_at`, review action id), at most 500 rows. It returns one row per
+decision and no row for a stored `skip` action. Each row is identifiers, enum
+values and timestamps only, with a missing link as an explicit null:
+
+| Hop                | Columns                                                                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Decision           | review action, `action`, `decided_at`, actor Member, the rejection feedback event, bulk operation                                 |
+| Sourcing           | result, Candidacy, Role, Company, Person, profile snapshot, run, parent and root run, strategy and its version                    |
+| Brain versions     | Role and Company Brain versions of the strategy version and of the run, and the strategy version's `ai_run_id`                    |
+| Judge              | `candidate_evaluations` row, its `ai_run_id` and the run's `prompt_version_id`; null for a result that was never judged           |
+| Candidacy          | current pipeline state and its state event                                                                                        |
+| Client decision    | latest submission attempt, its `submission_decisions` row, and its newest `submission_decision_corrections` row                   |
+| Reply              | newest reply on the Candidacy's messages, `current_label`, `current_label_source`, and the latest `reply_label_events` row        |
+| Feedback and stage | `feedback_events.kind` values of the Candidacy in time order, and the latest `introduced`, `scheduled`, `interviewing` or `offer` |
+
+The door is a stable security definer function granted to `provena_worker`
+alone and takes no actor. No TypeScript adapter calls it. It returns the
+Candidacy state, the post-introduction state and the feedback kinds as `text`
+and `text[]`, not as their enums: a function that names an enum in its
+signature blocks the drop-and-recreate swap of that enum in a later migration.
 
 A sourcing run has at most one active run per Role, enforced by
 `sourcing_runs_one_active_crust_idx`. A failed run must carry a failure code,
@@ -205,6 +254,7 @@ Provider effect states live in `packages/domain/src/provider-effect.ts`:
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `packages/domain/src/company-suppression.ts`     | Email and LinkedIn normalization and identifier matching. Gmail dots are not folded.     |
 | `packages/domain/src/candidate-pipeline.ts`      | Legal graph, reason rules, history replay checks.                                        |
+| `packages/domain/src/candidate-stage.ts`         | The recorded stage targets, the next stage for a state and the note limit.               |
 | `packages/domain/src/candidate-review-reason.ts` | Standard rejection codes and the text limit.                                             |
 | `packages/domain/src/triage/`                    | Labels, thread states, badges, grounding rules for drafts, quoted text handling.         |
 | `packages/domain/src/slack/`                     | Decision kinds, channel health vocabularies, task kinds, templates, transcript chunking. |
@@ -238,6 +288,10 @@ Tables that hold personal data:
   hiring-manager columns on `roles`.
 - People and channels: `external_actors`, `members`, `slack_channels`,
   `slack_channel_requests`, `sourcing_chat_turns.member_message`.
+- Member notes: `candidate_state_events.reason`, which holds the optional note
+  on a recorded stage.
+- Staff-written free text that may name people: `company_data_use_policies.note`
+  and `company_data_use_policies.document_reference`.
 
 Protection layers:
 

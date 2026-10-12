@@ -34,6 +34,7 @@ import type {
   CampaignCopyDraftPort,
   CandidateReviewPort,
   SourcingReviewFacetsPort,
+  CandidateStagePort,
   SourcingLabelCalibrationPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
@@ -57,6 +58,7 @@ import type {
   CompanyBrainOutboxDispatchPort,
   CompanyBrainReadPort,
   CompanyBrainRecoveryPort,
+  CompanyDataUsePolicyPort,
   MemberAccessPort,
   MemberAdministrationPort,
   CompanyOverviewPort,
@@ -172,10 +174,12 @@ import {
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
+import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
 import { createSourcingLabelCalibrationRepository } from "./sourcing-label-calibration-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
+import { createCompanyDataUsePolicyRepository } from "./company-data-use-policy-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
 import { createCompanyBrainGenerationRepository } from "./company-brain-generation-repository.ts";
 import { createCompanyBrainRefreshRepository } from "./company-brain-refresh-repository.ts";
@@ -348,6 +352,7 @@ export interface Database
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingReviewFacetsPort,
+    CandidateStagePort,
     SourcingLabelCalibrationPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
@@ -357,6 +362,7 @@ export interface Database
     CompanyBrainOutboxDispatchPort,
     CompanyBrainReadPort,
     CompanyBrainRecoveryPort,
+    CompanyDataUsePolicyPort,
     MemberAccessPort,
     CompanyOverviewPort,
     CompanySuppressionPort,
@@ -662,6 +668,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const companyDataUsePolicy = createCompanyDataUsePolicyRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const companyBrainEdit = createCompanyBrainEditRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -711,6 +721,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingReviewFacets = createSourcingReviewFacetsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const candidateStage = createCandidateStageRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1141,6 +1155,22 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return companyBrainRead.loadCompanyIdentity(...arguments_);
+    },
+    loadCompanyDataUsePolicies: async (
+      ...arguments_: Parameters<
+        CompanyDataUsePolicyPort["loadCompanyDataUsePolicies"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyDataUsePolicy.loadCompanyDataUsePolicies(...arguments_);
+    },
+    recordCompanyDataUsePolicy: async (
+      ...arguments_: Parameters<
+        CompanyDataUsePolicyPort["recordCompanyDataUsePolicy"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyDataUsePolicy.recordCompanyDataUsePolicy(...arguments_);
     },
     loadCompanyRoles: async (
       ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyRoles"]>
@@ -3353,6 +3383,18 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
+    },
+    recordCandidateStage: async (
+      ...arguments_: Parameters<CandidateStagePort["recordCandidateStage"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateStage.recordCandidateStage(...arguments_);
+    },
+    loadRoleCandidateStages: async (
+      ...arguments_: Parameters<CandidateStagePort["loadRoleCandidateStages"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateStage.loadRoleCandidateStages(...arguments_);
     },
     loadSourcingLabelQueue: async (
       ...arguments_: Parameters<
