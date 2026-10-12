@@ -5,12 +5,16 @@ import type { Client } from "pg";
 
 import {
   assertContentFree,
+  criterionStatus,
+  evaluateCriteria,
   joinDecisions,
   parseArguments,
   periodKey,
   readDecisionFacts,
   readLabelSamples,
   readLineageFacts,
+  readSuccessCounts,
+  renderCriteria,
   renderReport,
   runTrainingDataCoverageCli,
   summarizeCoverage,
@@ -18,7 +22,9 @@ import {
   type DecisionFact,
   type JoinedDecision,
   type LineageFact,
+  type ReportMeta,
   type SampleFact,
+  type SuccessCounts,
 } from "./training-data-coverage.js";
 
 const now = new Date("2026-10-14T12:00:00.000Z");
@@ -53,6 +59,7 @@ function decision(
     hasApprovalTags: false,
     hasContext: false,
     hasCorrections: false,
+    hasStructuredReason: false,
     reviewActionId: id,
     ...overrides,
   };
@@ -63,12 +70,44 @@ function lineage(
   overrides: Partial<LineageFact> = {},
 ): LineageFact {
   return {
+    hasBrainVersions: true,
     hasClientDecision: false,
+    hasJudgePromptVersion: false,
     hasReplyLabel: false,
+    hasSnapshot: true,
+    hasStrategyVersion: true,
     introduced: false,
     judged: false,
     postIntroStage: false,
     reviewActionId: id,
+    ...overrides,
+  };
+}
+
+function zeroCounts(overrides: Partial<SuccessCounts> = {}): SuccessCounts {
+  return {
+    companies: { active: 0, allowed: 0, denied: 0, missing: 0, unknown: 0 },
+    introduced: { due: 0, insideWindow: 0, recorded: 0 },
+    labelling: { due: 0, inTime: 0 },
+    runs: { completed: 0, meeting: 0, short: 0, undrawn: 0 },
+    submitted: {
+      submitted: 0,
+      withBoth: 0,
+      withDecision: 0,
+      withReplyLabel: 0,
+    },
+    ...overrides,
+  };
+}
+
+function meta(overrides: Partial<ReportMeta> = {}): ReportMeta {
+  return {
+    asOf: now,
+    criteria: evaluateCriteria([], [], zeroCounts()),
+    period: "week",
+    since: new Date("2026-10-05T00:00:00.000Z"),
+    totalDecisions: 0,
+    unlinked: 0,
     ...overrides,
   };
 }
@@ -429,12 +468,7 @@ test("prints counts and percentages only, never an identifier, address or text",
   ];
   const { joined } = joinDecisions(decisions, [lineage(uuid)]);
   const rows = summarizeCoverage(decisions, joined, [], weekOptions, now);
-  const output = renderReport(rows, {
-    period: "week",
-    since: weekOptions.since,
-    totalDecisions: 1,
-    unlinked: 0,
-  }).join("\n");
+  const output = renderReport(rows, meta({ totalDecisions: 1 })).join("\n");
   assert.doesNotMatch(output, /[0-9a-f]{8}-[0-9a-f]{4}-/iu);
   assert.doesNotMatch(output, /@/u);
   assert.doesNotMatch(output, /Jane|salary/u);
@@ -447,20 +481,16 @@ test("prints counts and percentages only, never an identifier, address or text",
 });
 
 test("explains an empty stack and warns about unlinked decisions", () => {
-  const empty = renderReport(summarizeCoverage([], [], [], weekOptions, now), {
-    period: "week",
-    since: weekOptions.since,
-    totalDecisions: 0,
-    unlinked: 0,
-  }).join("\n");
+  const empty = renderReport(
+    summarizeCoverage([], [], [], weekOptions, now),
+    meta({ totalDecisions: 0 }),
+  ).join("\n");
   assert.match(empty, /No terminal decisions since 2026-10-05/u);
   assert.match(empty, /n\/a/u);
-  const warned = renderReport([], {
-    period: "week",
-    since: weekOptions.since,
-    totalDecisions: 3,
-    unlinked: 2,
-  }).join("\n");
+  const warned = renderReport(
+    [],
+    meta({ totalDecisions: 3, unlinked: 2 }),
+  ).join("\n");
   assert.match(warned, /Warning: 2 decisions had no lineage row/u);
 });
 
@@ -515,4 +545,307 @@ test("returns the usage exit code before touching the database", async () => {
   });
   assert.equal(code, 2);
   assert.equal(created, false);
+});
+
+// ---------------------------------------------------------------------------
+// Success criteria
+// ---------------------------------------------------------------------------
+
+function byId(criteria: ReturnType<typeof evaluateCriteria>, id: string) {
+  const found = criteria.find((entry) => entry.id === id);
+  assert.ok(found, `criterion ${id}`);
+  return found;
+}
+
+test("marks a share met at its target, not met below it, and not measurable with no rows", () => {
+  assert.equal(criterionStatus({ denominator: 4, numerator: 4 }, 100), "met");
+  assert.equal(
+    criterionStatus({ denominator: 4, numerator: 3 }, 100),
+    "not met",
+  );
+  // 98 of 100 is not 99%, and 1 of 10 is exactly 10%.
+  assert.equal(
+    criterionStatus({ denominator: 100, numerator: 98 }, 99),
+    "not met",
+  );
+  assert.equal(criterionStatus({ denominator: 10, numerator: 1 }, 10), "met");
+  assert.equal(
+    criterionStatus({ denominator: 0, numerator: 0 }, 100),
+    "not measurable",
+  );
+  assert.equal(criterionStatus(null, 80), "not measurable");
+});
+
+test("criterion 1 needs the context and a chain that resolves, with the judge link only for judged rows", () => {
+  const decisions = [
+    decision("a", "2026-10-06T10:00:00.000Z", { hasContext: true }),
+    decision("b", "2026-10-06T11:00:00.000Z", { hasContext: true }),
+    decision("c", "2026-10-06T12:00:00.000Z", { hasContext: true }),
+    decision("d", "2026-10-06T13:00:00.000Z", { hasContext: false }),
+    decision("e", "2026-10-06T14:00:00.000Z", { hasContext: true }),
+  ];
+  const { joined } = joinDecisions(decisions, [
+    lineage("a"),
+    lineage("b", { hasJudgePromptVersion: true, judged: true }),
+    lineage("c", { hasJudgePromptVersion: false, judged: true }),
+    lineage("d"),
+    // "e" has no lineage row: it cannot be shown to resolve.
+  ]);
+  const first = byId(evaluateCriteria(decisions, joined, zeroCounts()), "1");
+  assert.deepEqual(first.measured, { denominator: 5, numerator: 2 });
+  assert.equal(first.status, "not met");
+  assert.deepEqual(
+    first.lines.map((entry) => [
+      entry.label,
+      entry.numerator,
+      entry.denominator,
+    ]),
+    [
+      ["decision context stored", 4, 5],
+      ["snapshot, strategy version and Brain versions resolve", 4, 5],
+      ["judge run has a prompt version (judged decisions only)", 1, 2],
+      ["context and complete chain together", 2, 5],
+    ],
+  );
+  const broken = joinDecisions(
+    [decision("a", "2026-10-06T10:00:00.000Z", { hasContext: true })],
+    [lineage("a", { hasBrainVersions: false })],
+  );
+  assert.equal(
+    byId(evaluateCriteria(broken.joined, broken.joined, zeroCounts()), "1")
+      .status,
+    "not met",
+  );
+});
+
+test("criterion 2 reports approvals and rejections apart and together, and corrections over judged rows only", () => {
+  const decisions = [
+    decision("a", "2026-10-06T10:00:00.000Z", {
+      action: "approve",
+      hasStructuredReason: true,
+    }),
+    decision("b", "2026-10-06T11:00:00.000Z", { action: "approve" }),
+    decision("c", "2026-10-06T12:00:00.000Z", { hasStructuredReason: true }),
+    decision("d", "2026-10-06T13:00:00.000Z", {
+      hasCorrections: true,
+      hasStructuredReason: true,
+    }),
+    decision("e", "2026-10-06T14:00:00.000Z", {
+      hasCorrections: true,
+      hasStructuredReason: true,
+    }),
+  ];
+  const { joined } = joinDecisions(decisions, [
+    lineage("a", { judged: true }),
+    lineage("b", { judged: true }),
+    lineage("c"),
+    lineage("d", { judged: true }),
+    lineage("e"),
+  ]);
+  const criteria = evaluateCriteria(decisions, joined, zeroCounts());
+  const reasons = byId(criteria, "2a");
+  assert.deepEqual(
+    reasons.lines.map((entry) => [entry.numerator, entry.denominator]),
+    [
+      [1, 2],
+      [3, 3],
+      [4, 5],
+    ],
+  );
+  assert.equal(reasons.status, "not met");
+  const corrections = byId(criteria, "2b");
+  // d is the only correction on a judged row; e is not judged, so it is out.
+  assert.deepEqual(corrections.measured, { denominator: 3, numerator: 1 });
+  assert.equal(corrections.status, "met");
+  assert.deepEqual(corrections.lines[1], {
+    denominator: null,
+    label: "decisions with no judge run (excluded)",
+    numerator: 2,
+  });
+});
+
+test("criteria 3 to 6 come from the counted rows and print their targets", () => {
+  const criteria = evaluateCriteria(
+    [],
+    [],
+    zeroCounts({
+      companies: { active: 4, allowed: 2, denied: 1, missing: 1, unknown: 0 },
+      introduced: { due: 10, insideWindow: 3, recorded: 8 },
+      labelling: { due: 6, inTime: 2 },
+      runs: { completed: 5, meeting: 3, short: 1, undrawn: 1 },
+      submitted: {
+        submitted: 200,
+        withBoth: 197,
+        withDecision: 199,
+        withReplyLabel: 198,
+      },
+    }),
+  );
+  assert.deepEqual(
+    criteria.map((entry) => [entry.id, entry.target, entry.status]),
+    [
+      ["1", "100%", "not measurable"],
+      ["2a", "100%", "not measurable"],
+      ["2b", ">=10%", "not measurable"],
+      ["3", "100%", "not met"],
+      ["4a", ">=99%", "not met"],
+      ["4b", ">=80%", "met"],
+      ["5a", "100%", "not met"],
+      ["5b", ">=50%", "not met"],
+      ["6", "0 hits, reproducible checksum", "not measurable"],
+    ],
+  );
+  assert.deepEqual(byId(criteria, "3").measured, {
+    denominator: 4,
+    numerator: 3,
+  });
+  assert.deepEqual(byId(criteria, "5a").measured, {
+    denominator: 4,
+    numerator: 3,
+  });
+  assert.match(byId(criteria, "6").note ?? "", /Export not built/u);
+  const output = renderCriteria(criteria, now, weekOptions.since).join("\n");
+  assert.match(output, /\[not met\] 3\. Active companies/u);
+  assert.match(output, /target >=80%; measured 8 \/ 10 \(80%\)/u);
+  assert.match(output, /still inside their 60-day window \(excluded\): 3/u);
+  assert.match(output, /\[not measurable\] 6\./u);
+  assert.doesNotThrow(() => assertContentFree(output.split("\n")));
+});
+
+test("reads each criterion's counts with the definitions in its SQL", async () => {
+  const since = new Date("2026-10-05T00:00:00.000Z");
+  const asOf = new Date("2026-10-14T12:00:00.000Z");
+  const client = fakeClient((sql) => {
+    if (sql.includes("from app.companies")) {
+      return {
+        rows: [
+          {
+            active: "4",
+            allowed: "2",
+            denied: "1",
+            missing: "1",
+            unknown: "0",
+          },
+        ],
+      };
+    }
+    if (sql.includes("submission_decisions")) {
+      return {
+        rows: [
+          {
+            submitted: "9",
+            with_both: "7",
+            with_decision: "8",
+            with_label: "7",
+          },
+        ],
+      };
+    }
+    if (sql.includes("with introduced")) {
+      return { rows: [{ due: "5", inside_window: "2", recorded: "4" }] };
+    }
+    if (sql.includes("app.sourcing_runs")) {
+      return {
+        rows: [{ completed: "4", meeting: "2", short: "1", undrawn: "1" }],
+      };
+    }
+    return { rows: [{ due: "6", in_time: "3" }] };
+  });
+  const counts = await readSuccessCounts(client, since, asOf);
+  assert.deepEqual(counts, {
+    companies: { active: 4, allowed: 2, denied: 1, missing: 1, unknown: 0 },
+    introduced: { due: 5, insideWindow: 2, recorded: 4 },
+    labelling: { due: 6, inTime: 3 },
+    runs: { completed: 4, meeting: 2, short: 1, undrawn: 1 },
+    submitted: {
+      submitted: 9,
+      withBoth: 7,
+      withDecision: 8,
+      withReplyLabel: 7,
+    },
+  });
+  const sql = (needle: string) =>
+    client.calls.find((call) => call.sql.includes(needle))!;
+  assert.match(sql("from app.companies").sql, /status = 'active'/u);
+  assert.match(sql("from app.companies").sql, /archived_at is null/u);
+  assert.match(sql("from app.companies").sql, /current_data_use_policy_id/u);
+  assert.match(
+    sql("submission_decisions").sql,
+    /to_state::text = 'submitted'/u,
+  );
+  assert.match(sql("submission_decisions").sql, /current_label/u);
+  const introduced = sql("with introduced");
+  assert.match(introduced.sql, /to_state::text = any \(\$3::text\[\]\)/u);
+  assert.deepEqual(introduced.parameters[2], [
+    "scheduled",
+    "interviewing",
+    "offer",
+    "hired",
+    "offer_declined",
+    "rejected_by_client",
+  ]);
+  assert.equal(introduced.parameters[3], 60);
+  const runs = sql("app.sourcing_runs");
+  assert.match(runs.sql, /sample_kind = 'hidden_random'/u);
+  assert.match(runs.sql, /retain_until > \$2::timestamptz/u);
+  assert.match(runs.sql, /label_samples_drawn_at/u);
+  assert.equal(runs.parameters[2], 5);
+  const labelling = sql("as in_time");
+  assert.match(labelling.sql, /labelled_at <= sample\.drawn_at/u);
+  assert.equal(labelling.parameters[2], 14);
+});
+
+test("reads the structured reasons and the judge link in the decision and lineage queries", async () => {
+  const since = new Date("2026-10-05T00:00:00.000Z");
+  const decisionClient = fakeClient(() => ({
+    rows: [
+      {
+        action: "reject",
+        consent_allowed: false,
+        decided_at: new Date("2026-10-06T10:00:00.000Z"),
+        has_approval_tags: false,
+        has_context: true,
+        has_corrections: false,
+        has_structured_reason: true,
+        review_action_id: "d1",
+      },
+    ],
+  }));
+  const facts = await readDecisionFacts(decisionClient, since);
+  assert.equal(facts[0]!.hasStructuredReason, true);
+  assert.match(decisionClient.calls[0]!.sql, /kind = 'cpl_rejection'/u);
+  assert.match(
+    decisionClient.calls[0]!.sql,
+    /btrim\(coalesce\(rejection\.reason_code/u,
+  );
+  const lineageClient = fakeClient((sql) =>
+    sql.includes("from app.companies")
+      ? { rows: [{ id: "company-1" }] }
+      : {
+          rows: [
+            {
+              has_brain_versions: true,
+              has_client_decision: false,
+              has_judge_prompt_version: false,
+              has_reply_label: false,
+              has_snapshot: true,
+              has_strategy_version: true,
+              introduced: false,
+              judged: true,
+              post_intro_stage: false,
+              review_action_id: "d1",
+            },
+          ],
+        },
+  );
+  const lineageFacts = await readLineageFacts(lineageClient, since);
+  assert.equal(lineageFacts[0]!.judged, true);
+  const doorSql = lineageClient.calls[1]!.sql;
+  assert.match(doorSql, /judge_ai_run_id is not null as judged/u);
+  assert.match(doorSql, /strategy_role_brain_version_id is not null/u);
+  assert.match(doorSql, /strategy_company_brain_version_id is not null/u);
+  assert.match(
+    doorSql,
+    /post_intro_state in \(\s*'scheduled', 'interviewing', 'offer'/u,
+  );
 });
