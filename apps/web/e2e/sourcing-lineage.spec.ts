@@ -4,8 +4,11 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
-  candidateRow,
+  approveAndNextButton,
+  approvedStatus,
+  candidateItem,
   openAllowanceEditor,
+  openCandidate,
   openReviewStep,
   openSetupStep,
   expectReviewProgress,
@@ -193,15 +196,12 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
         response.request().method() === "POST" &&
         new URL(response.url()).pathname.endsWith("/sourcing"),
     );
-    await candidateRow(page, "Match Person 1")
-      .getByRole("button", { name: decision.approve })
-      .click();
+    await openCandidate(page, "Match Person 1");
+    await approveAndNextButton(page).click();
     expect((await actionResponse).ok()).toBe(true);
-    await expect(
-      candidateRow(page, "Match Person 1").getByText(decision.approved, {
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Match Person 1")).toContainText(
+      approvedStatus,
+    );
 
     // With 99 candidates still to decide, a bare visit opens Review; Find
     // more is on Set up.
@@ -260,10 +260,10 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
       })
       .click();
     await expect(page).toHaveURL(/resultsReview=approved/u);
-    const carried = candidateRow(page, "Match Person 1");
-    await expect(
-      carried.getByText(decision.approved, { exact: true }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Match Person 1")).toContainText(
+      approvedStatus,
+    );
+    const carried = await openCandidate(page, "Match Person 1");
     await expect(
       carried.getByRole("button", { name: decision.approve }),
     ).toHaveCount(0);

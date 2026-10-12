@@ -3,9 +3,13 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
 import {
+  approveAndNextButton,
+  candidateItem,
+  openCandidate,
   openReviewStep,
   openSetupStep,
   expectReviewProgress,
+  reviewCandidateList,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -148,10 +152,7 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
   await openReviewStep(page);
 
-  const table = page.getByRole("table", {
-    name: /Candidates from this completed search/u,
-  });
-  const visible = table.locator("tbody tr");
+  const visible = reviewCandidateList(page).getByRole("listitem");
   await expect(visible).toHaveCount(25);
   await expect(visible.first()).toContainText(
     rows[scored[0]!.providerRank - 1]!.fullName,
@@ -398,12 +399,11 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   ).toHaveAttribute("href", /resultsReview=undecided/u);
 
   const firstName = rows[scored[0]!.providerRank - 1]!.fullName;
-  const firstRow = page.getByRole("row", { name: firstName });
-  await firstRow
-    .getByRole("button", { name: sourcing.results.decision.approve })
-    .click();
+  await openCandidate(page, firstName);
+  await approveAndNextButton(page).click();
   // The confirmed save returns the refreshed page with it, so the decided row
-  // is gone and the counts have moved by the time the Member sees either.
+  // is gone and the counts have moved by the time the Member sees either; the
+  // pane has already moved on to another candidate.
   await expectReviewProgress(page, { undecided: 123, ready: 1 });
   await expect(page.getByText(firstName)).toHaveCount(0);
   await expect(visible).toHaveCount(25);
@@ -415,5 +415,5 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   await expect(
     page.getByRole("status").filter({ hasText: "1–25 of 124 candidates" }),
   ).toBeVisible();
-  await expect(page.getByRole("row", { name: firstName })).toBeVisible();
+  await expect(candidateItem(page, firstName)).toBeVisible();
 });

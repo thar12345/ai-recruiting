@@ -393,9 +393,10 @@ async function readCaptions(page: Page): Promise<{
   };
   let notKnown = 0;
   // Each band is loaded by address, not by clicking its tab: a click swaps the
-  // rows in a transition, and reading straight after it finds the table empty
+  // rows in a transition, and reading straight after it finds the page empty
   // or still showing the other band. The address also names the Review step,
-  // which is the only step that renders the rows.
+  // which is the only step that renders the rows, and the Cards view, which
+  // shows every candidate's evidence at once where Focus shows one.
   const bands = [
     { band: "match", tabName: /^Matches \(/u },
     { band: "near_miss", tabName: /^Near misses \(/u },
@@ -405,16 +406,17 @@ async function readCaptions(page: Page): Promise<{
     address.searchParams.set("step", "review");
     address.searchParams.set("resultsBand", band);
     address.searchParams.set("resultsPageSize", "100");
+    address.searchParams.set("resultsView", "cards");
     await page.goto(address.toString());
     const tab = page.getByRole("tab", { name: tabName }).first();
     await tab.waitFor({ state: "visible", timeout: 30_000 });
     const listed = /\((\d+)\)/u.exec(await tab.innerText());
     if (listed === null || Number.parseInt(listed[1]!, 10) === 0) continue;
-    // The header row plus at least one person.
+    // At least one person.
     await expect
-      .poll(async () => page.getByRole("row").count(), { timeout: 30_000 })
-      .toBeGreaterThan(1);
-    const text = (await page.getByRole("row").allInnerTexts()).join("\n");
+      .poll(async () => page.getByRole("article").count(), { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    const text = (await page.getByRole("article").allInnerTexts()).join("\n");
     age.push(
       ...[
         ...text.matchAll(

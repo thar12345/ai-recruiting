@@ -13,7 +13,13 @@ import {
   openChat,
   openChatMenu,
 } from "./sourcing-chat-locators";
-import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
+import {
+  candidateItem,
+  openCandidate,
+  openReviewStep,
+  openSetupStep,
+  undecidedEligibleStatus,
+} from "./sourcing-review-locators";
 import {
   bumpSourcingThreadLock,
   createSourcingChatThread,
@@ -505,7 +511,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await page.goto(
       `/roles/${fixture.roleId}/sourcing?thread=${first.id}&run=${run.runId}`,
     );
-    await expect(page.getByText("Pat Overlap", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Pat Overlap")).toBeVisible();
   });
 
   test("shows a stale rename as a conflict that leaves the winner in place", async ({
@@ -798,16 +804,21 @@ test.describe("a person another chat already found", () => {
     await page.reload();
     await openReviewStep(page);
 
-    const patRow = page.getByRole("row").filter({ hasText: "Pat Overlap" });
-    await expect(patRow).toContainText("Also in “Fintech SDRs” · Approved");
-    await expect(patRow.getByRole("button")).toHaveCount(0);
-    const link = patRow.getByRole("link", { name: "“Fintech SDRs”" });
+    // The list row reads the words; the link is in the pane, because the row
+    // is itself the button.
+    await expect(candidateItem(page, "Pat Overlap")).toContainText(
+      "Also in “Fintech SDRs” · Approved",
+    );
+    const patPane = await openCandidate(page, "Pat Overlap");
+    await expect(patPane.getByRole("button")).toHaveCount(0);
+    const link = patPane.getByRole("link", { name: "“Fintech SDRs”" });
     await expect(link).toHaveAttribute(
       "href",
       `/roles/${fixture.roleId}/sourcing?thread=${first.id}&run=${firstRun.runId}`,
     );
-    const noraRow = page.getByRole("row").filter({ hasText: "Nora Newcomer" });
-    await expect(noraRow).toContainText(sourcing.results.status.eligible);
+    await expect(candidateItem(page, "Nora Newcomer")).toContainText(
+      undecidedEligibleStatus,
+    );
 
     // The decision stayed the Candidacy's: one Candidacy, still approved,
     // and the second chat added a row but no second Candidacy.
@@ -830,9 +841,11 @@ test.describe("a person another chat already found", () => {
       ),
     );
     await expectViewedChat(page, "Fintech SDRs");
-    await expect(
-      page.getByRole("row").filter({ hasText: "Pat Overlap" }),
-    ).toContainText(sourcing.results.status.eligible);
+    // The fixture moved the Candidacy directly, so this run's own review row
+    // is still undecided.
+    await expect(candidateItem(page, "Pat Overlap")).toContainText(
+      undecidedEligibleStatus,
+    );
 
     // A later root run of the same chat reads the earlier run by number.
     await openSetupStep(page);
@@ -840,9 +853,9 @@ test.describe("a person another chat already found", () => {
     await settleQueuedSourcingRun(fixture.roleId, [patOverlap]);
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${first.id}`);
     await openReviewStep(page);
-    await expect(
-      page.getByRole("row").filter({ hasText: "Pat Overlap" }),
-    ).toContainText("Also in Run 1 · Approved");
+    await expect(candidateItem(page, "Pat Overlap")).toContainText(
+      "Also in Run 1 · Approved",
+    );
     expect(
       (await readCandidacyFootprintByFullName(fixture.roleId, "Pat Overlap"))
         .candidacies,

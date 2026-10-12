@@ -4,6 +4,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
+  candidateItem,
   footerStatus,
   openReviewStep,
   openSetupStep,
@@ -420,19 +421,12 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await expect(
       page.getByText(sourcing.results.unavailableTitle, { exact: true }),
     ).toHaveCount(0);
-    const repeated = page.getByRole("row", { name: /Match Person 1/u });
+    const repeated = candidateItem(page, "Match Person 1");
     await expect(repeated).toBeVisible();
-    await expect(
-      // A later run of the same chat re-finding a person reads the run that
-      // found them first, with the Candidacy's decision (PRO-327).
-      repeated.getByRole("cell", {
-        name: "Also in Run 1 · Pending",
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("row", { name: /Match Person 2/u }),
-    ).toBeVisible();
+    // A later run of the same chat re-finding a person reads the run that
+    // found them first, with the Candidacy's decision (PRO-327).
+    await expect(repeated).toContainText("Also in Run 1 · Pending");
+    await expect(candidateItem(page, "Match Person 2")).toBeVisible();
   });
 });
 

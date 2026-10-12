@@ -13,9 +13,13 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
-  candidateRow,
-  openReviewStep,
+  approveAndNextButton,
+  approvedStatus,
+  candidateItem,
   expectReviewProgress,
+  openCandidate,
+  openReviewStep,
+  rejectedStatus,
 } from "./sourcing-review-locators";
 import {
   readCandidateApprovalFootprint,
@@ -29,7 +33,6 @@ import { runSourcingWorkerBridge } from "./sourcing-worker-bridge";
 const roles = englishMessages.Product.Roles;
 const role = englishMessages.Product.Role;
 const sourcing = role.sourcing;
-const decision = sourcing.results.decision;
 const rejection = englishMessages.Product.rejection;
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -269,10 +272,6 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
   await page.reload();
   await openReviewStep(page);
   await expectReviewProgress(page, { undecided: 3, ready: 0 });
-  const firstRow = candidateRow(page, "Worker Candidate 001");
-  await expect(
-    firstRow.getByRole("button", { name: decision.approve }),
-  ).toBeEnabled();
   await expectNoAccessibilityViolations({
     attachmentName: "created-role-review-narrow-axe",
     page,
@@ -283,6 +282,14 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     testInfo,
     "synthetic-sourcing-created-review-320",
   );
+  // At phone width the list stands alone until a candidate is chosen.
+  await openCandidate(page, "Worker Candidate 001");
+  await expect(approveAndNextButton(page)).toBeEnabled();
+  await expectNoAccessibilityViolations({
+    attachmentName: "created-role-review-detail-narrow-axe",
+    page,
+    testInfo,
+  });
   await page.setViewportSize({ width: 1280, height: 800 });
   await expectNoAccessibilityViolations({
     attachmentName: "created-role-review-desktop-axe",
@@ -295,19 +302,20 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     "synthetic-sourcing-created-review-desktop",
   );
 
-  await firstRow.getByRole("button", { name: decision.approve }).click();
-  await expect(
-    firstRow.getByText(decision.approved, { exact: true }),
-  ).toBeVisible();
-  const secondRow = candidateRow(page, "Worker Candidate 002");
-  await secondRow.getByRole("button", { name: rejection.trigger }).click();
+  await approveAndNextButton(page).click();
+  await expect(candidateItem(page, "Worker Candidate 001")).toContainText(
+    approvedStatus,
+  );
+  // Approving moves on to the next candidate.
+  const secondDetail = await openCandidate(page, "Worker Candidate 002");
+  await secondDetail.getByRole("button", { name: rejection.trigger }).click();
   await page
     .getByRole("dialog", { name: rejection.title })
     .getByRole("button", { name: rejection.standards.too_senior })
     .click();
-  await expect(
-    secondRow.getByText(decision.rejected, { exact: true }),
-  ).toBeVisible();
+  await expect(candidateItem(page, "Worker Candidate 002")).toContainText(
+    rejectedStatus(rejection.standards.too_senior),
+  );
   // The third candidate stays undecided: there is no Skip to defer it with.
   expect(await readReviewPublicationFootprint(roleId)).toMatchObject({
     batches: 0,

@@ -2,7 +2,26 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 
-const steps = englishMessages.Product.Role.sourcing.steps;
+const sourcingMessages = englishMessages.Product.Role.sourcing;
+const steps = sourcingMessages.steps;
+const review = sourcingMessages.review;
+const resultsView = sourcingMessages.results.view;
+const candidateStatusMessages = sourcingMessages.results.candidateStatus;
+
+/** The words a candidate's status reads once approved (PRO-370). */
+export const approvedStatus = candidateStatusMessages.approved;
+
+/** The words a candidate's status reads once rejected for `reason`. */
+export function rejectedStatus(reason: string): string {
+  return candidateStatusMessages.rejected.replace("{reason}", reason);
+}
+
+/** A rejection with no saved reason reads as this alone. */
+export const rejectedNoReasonStatus = candidateStatusMessages.rejectedNoReason;
+
+/** An eligible candidate still to decide. */
+export const undecidedEligibleStatus =
+  candidateStatusMessages.undecidedEligible;
 
 function stepLink(page: Page, label: string): Locator {
   return page
@@ -80,24 +99,110 @@ export function reviewRunPicker(page: Page): Locator {
  * carries the ready count with it. */
 export async function expectReviewProgress(
   page: Page,
-  progress: Readonly<{ undecided: number; ready?: number }>,
+  progress: Readonly<{
+    undecided: number;
+    ready?: number;
+    /** The "X of Y decided" line of the run (PRO-370). */
+    decided?: Readonly<{ done: number; of: number }>;
+  }>,
 ): Promise<void> {
   await expect(reviewRunPicker(page)).toHaveText(
     new RegExp(` · ${progress.undecided} undecided$`, "u"),
   );
+  if (progress.decided !== undefined) {
+    await expect(
+      page.getByRole("status").filter({
+        hasText: review.progress
+          .replace("{decided, number}", String(progress.decided.done))
+          .replace("{total, number}", String(progress.decided.of)),
+      }),
+    ).toBeVisible();
+  }
   if (progress.ready === undefined) return;
+  // The Focus view's all-decided panel repeats the header's link.
   const send = page.getByRole("link", { name: /^Send \d+ to Outreach$/u });
   if (progress.ready === 0) {
     await expect(send).toHaveCount(0);
   } else {
-    await expect(send).toHaveText(`Send ${progress.ready} to Outreach`);
+    await expect(send.first()).toHaveText(`Send ${progress.ready} to Outreach`);
   }
 }
 
-/** One candidate's row in the results table. At phone width the rows stack but
- * keep their role, so the same locator reaches the same controls. A name
- * followed by a digit is another candidate ("Candidate 1" is not "Candidate
- * 10"). */
-export function candidateRow(page: Page, name: string): Locator {
-  return page.getByRole("row", { name: new RegExp(`${name}(?!\\d)`, "u") });
+/** A candidate's name as an accessible-name prefix. A name followed by a
+ * digit is another candidate ("Candidate 1" is not "Candidate 10"). */
+function namePrefix(name: string): RegExp {
+  return new RegExp(`^${name}(?!\\d)`, "u");
+}
+
+/** The Focus view's list of the page's candidates (PRO-370). */
+export function reviewCandidateList(page: Page): Locator {
+  return page.getByRole("region", { name: review.listLabel });
+}
+
+/** One candidate's item in the Focus list: a button whose name starts with the
+ * candidate's name and carries their status and score. `aria-current="true"`
+ * marks the selection. At phone width the list hides once a candidate is
+ * chosen. */
+export function candidateItem(page: Page, name: string): Locator {
+  return reviewCandidateList(page).getByRole("button", {
+    name: namePrefix(name),
+  });
+}
+
+/** The Focus view's pane for the selected candidate. */
+export function candidateDetail(page: Page): Locator {
+  return page.getByRole("region", { name: review.detailLabel });
+}
+
+/** The selected candidate's Approve and next button (PRO-370). It exists only
+ * while the commands would accept a decision on that candidate. */
+export function approveAndNextButton(page: Page): Locator {
+  return candidateDetail(page).getByRole("button", {
+    name: review.approveAndNext,
+    exact: true,
+  });
+}
+
+/** Chooses `name` in the Focus list, waits until the detail pane shows them
+ * and returns the pane. Idempotent: a candidate whose pane is already open is
+ * not clicked again. At phone width the default selection has no pane open
+ * until it is chosen, so it is clicked; once a choice is made the list is
+ * hidden, so only the candidate already open can be opened there. */
+export async function openCandidate(
+  page: Page,
+  name: string,
+): Promise<Locator> {
+  const item = candidateItem(page, name);
+  const detail = candidateDetail(page);
+  const heading = detail.getByRole("heading", {
+    level: 3,
+    name: namePrefix(name),
+  });
+  if (
+    (await item.getAttribute("aria-current")) !== "true" ||
+    !(await heading.isVisible())
+  ) {
+    await item.click();
+  }
+  await expect(item).toHaveAttribute("aria-current", "true");
+  await expect(heading).toBeVisible();
+  return detail;
+}
+
+/** Switches the Review step to Focus or Cards through the header's toggle and
+ * waits until the address names it. Idempotent. */
+export async function switchReviewView(
+  page: Page,
+  view: "cards" | "focus",
+): Promise<void> {
+  const link = page
+    .getByRole("group", { name: resultsView.label, exact: true })
+    .getByRole("link", {
+      name: view === "cards" ? resultsView.cards : resultsView.focus,
+      exact: true,
+    });
+  if ((await link.getAttribute("aria-current")) !== "page") await link.click();
+  await expect(link).toHaveAttribute("aria-current", "page");
+  if (view === "cards") await expect(page).toHaveURL(/[?&]resultsView=cards/u);
+  else await expect(page).not.toHaveURL(/[?&]resultsView=/u);
 }

@@ -4,10 +4,14 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
-  candidateRow,
+  approveAndNextButton,
+  approvedStatus,
+  candidateItem,
+  openCandidate,
   openReviewStep,
   openSetupStep,
   expectReviewProgress,
+  rejectedStatus,
   reviewCandidatesLink,
 } from "./sourcing-review-locators";
 import {
@@ -139,11 +143,8 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   await expect(page.getByText(decision.banner.roleInactiveTitle)).toHaveCount(
     0,
   );
-  await expect(
-    candidateRow(page, "Worker Candidate 001").getByRole("button", {
-      name: decision.approve,
-    }),
-  ).toBeEnabled();
+  await openCandidate(page, "Worker Candidate 001");
+  await expect(approveAndNextButton(page)).toBeEnabled();
   await expectNoAccessibilityViolations({
     attachmentName: "historical-sourcing-activation-desktop-axe",
     page,
@@ -175,23 +176,20 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   });
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await candidateRow(page, "Worker Candidate 001")
-    .getByRole("button", { name: decision.approve })
-    .click();
-  await expect(
-    candidateRow(page, "Worker Candidate 001").getByText(decision.approved, {
-      exact: true,
-    }),
-  ).toBeVisible();
-  const secondRow = candidateRow(page, "Worker Candidate 002");
-  await secondRow.getByRole("button", { name: rejection.trigger }).click();
+  await approveAndNextButton(page).click();
+  await expect(candidateItem(page, "Worker Candidate 001")).toContainText(
+    approvedStatus,
+  );
+  // Approving moves on to the next candidate.
+  const secondDetail = await openCandidate(page, "Worker Candidate 002");
+  await secondDetail.getByRole("button", { name: rejection.trigger }).click();
   const dialog = page.getByRole("dialog", { name: rejection.title });
   await dialog
     .getByRole("button", { name: rejection.standards.too_senior })
     .click();
-  await expect(
-    secondRow.getByText(decision.rejected, { exact: true }),
-  ).toBeVisible();
+  await expect(candidateItem(page, "Worker Candidate 002")).toContainText(
+    rejectedStatus(rejection.standards.too_senior),
+  );
   // The third candidate is left undecided: there is no Skip to defer it with.
   const footprint = await readReviewPublicationFootprint(fixture.roleId);
   expect(footprint.reviewResults).toEqual([

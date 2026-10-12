@@ -5,6 +5,7 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
 import {
+  candidateDetail,
   openAllowanceEditor,
   openReviewStep,
 } from "./sourcing-review-locators";
@@ -624,8 +625,15 @@ test.describe("the Sourcing tab's stored strategy", () => {
     await expectIdleForSixtySeconds(page, fixture.roleId);
 
     await openReviewStep(page);
-    const matchedRow = page.getByRole("row", { name: /Notion Match Priya/ });
-    await expect(matchedRow).toContainText("Tier 1");
+    // The best-scored candidate is selected by default, so the pane is read
+    // without a click that would add a request to an idle page.
+    await expect(
+      candidateDetail(page).getByRole("heading", {
+        level: 3,
+        name: /^Notion Match Priya/u,
+      }),
+    ).toBeVisible();
+    await expect(candidateDetail(page)).toContainText("Tier 1");
     await expectIdleForSixtySeconds(page, fixture.roleId);
   });
   test("issues no background requests while idle with a settled checklist scan, a rescore and a judged run on the page", async ({

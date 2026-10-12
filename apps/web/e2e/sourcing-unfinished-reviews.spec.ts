@@ -5,8 +5,10 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { expectViewedChat } from "./sourcing-chat-locators";
 import {
+  approveAndNextButton,
   expectReviewProgress,
   openReviewStep,
+  reviewCandidateList,
   reviewRunPicker,
 } from "./sourcing-review-locators";
 import {
@@ -18,7 +20,6 @@ import {
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
-const decision = sourcing.results.decision;
 const spec = Object.freeze({
   filters: Object.freeze([
     {
@@ -175,11 +176,12 @@ test("picks an unfinished run from the run picker and opens it on Review", async
   await expect(page).toHaveURL(fintechHref);
   await expectViewedChat(page, "Fintech ICs");
   await expect(reviewRunPicker(page)).toHaveText(/^Run 1 · .+ · 3 undecided$/u);
-  await expect(
-    page.getByRole("button", { name: decision.approve }),
-  ).toHaveCount(3);
+  // Focus decides one candidate at a time: one Approve and next, on the
+  // candidate selected by default, with the other two listed.
+  await expect(approveAndNextButton(page)).toHaveCount(1);
+  await expect(reviewCandidateList(page).getByRole("listitem")).toHaveCount(3);
 
-  await page.getByRole("button", { name: decision.approve }).first().click();
+  await approveAndNextButton(page).click();
   await expectReviewProgress(page, { undecided: 2, ready: 1 });
   await expect(sendToOutreach).toHaveAttribute(
     "href",

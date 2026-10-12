@@ -6,7 +6,9 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
   actionFooter,
+  candidateItem,
   openAllowanceEditor,
+  openCandidate,
   openReviewStep,
   openSetupStep,
 } from "./sourcing-review-locators";
@@ -599,7 +601,7 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(
       page.getByRole("tab", { name: "Near misses (1)" }),
     ).toBeVisible();
-    await expect(page.getByText("Morgan Match", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Morgan Match")).toBeVisible();
     await expect(page.getByText("Nia Nearmiss")).toHaveCount(0);
     await expect(page.getByText("Harper Hidden")).toHaveCount(0);
 
@@ -614,7 +616,7 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     // Switch tabs: the Near-miss person appears with its own Why evidence,
     // and the Matches person is gone from this tab.
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    await expect(page.getByText("Nia Nearmiss", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Nia Nearmiss")).toBeVisible();
     await expect(page.getByText("Morgan Match")).toHaveCount(0);
     await expect(
       page.getByText("12-24 months in current role · Near"),
@@ -805,7 +807,7 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
 
     await page.reload();
     await openReviewStep(page);
-    await expect(page.getByText("Gray Growth", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Gray Growth")).toBeVisible();
     await expect(
       page.getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
@@ -855,6 +857,8 @@ test.describe("the Checklist card's Definitions section at phone width", () => {
     });
 
     await openReviewStep(page);
+    // At phone width the list stands alone until a candidate is chosen.
+    await openCandidate(page, "Gray Growth");
     await expect(
       page.getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
@@ -952,6 +956,15 @@ test.describe("the checklist card and Match/Near-miss bands at phone width", () 
       page,
       testInfo,
     });
+
+    // The candidate chosen from the list opens in a pane of its own.
+    await openCandidate(page, "Morgan Match");
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-checklist-phone-detail-axe-results",
+      page,
+      testInfo,
+    });
   });
 });
 
@@ -974,7 +987,7 @@ test.describe("the checklist card and Match/Near-miss bands at desktop width", (
     });
 
     await openReviewStep(page);
-    await expect(page.getByText("Morgan Match", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Morgan Match")).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-checklist-desktop-axe-results",
@@ -1329,9 +1342,7 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     ).toBeVisible();
     await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (4)" })).toBeVisible();
-    await expect(
-      page.getByText("Riley Rejected", { exact: true }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Riley Rejected")).toBeVisible();
     await expect(
       page.getByText(sourcing.results.why.pending, { exact: true }).first(),
     ).toBeVisible();
@@ -1371,9 +1382,7 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     await expect(
       page.getByRole("tab", { name: "Near misses (2)" }),
     ).toBeVisible();
-    await expect(
-      page.getByText("Morgan Judged", { exact: true }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Morgan Judged")).toBeVisible();
     await expect(page.getByText("Riley Rejected")).toHaveCount(0);
     await expect(page.getByText("Harper Codehidden")).toHaveCount(0);
     await expect(
@@ -1388,17 +1397,19 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     ).toHaveCount(0);
 
     await page.getByRole("tab", { name: "Near misses (2)" }).click();
-    await expect(page.getByText("Pat Partly", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Pat Partly")).toBeVisible();
+    await expect(candidateItem(page, "Nora Noevidence")).toBeVisible();
     await expect(
-      page.getByText("Nora Noevidence", { exact: true }),
+      (await openCandidate(page, "Pat Partly")).getByText(
+        `${paymentsLabel} · Partly met`,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
-      page.getByText(`${paymentsLabel} · Partly met`, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(`${paymentsLabel} · Not enough evidence`, {
-        exact: true,
-      }),
+      (await openCandidate(page, "Nora Noevidence")).getByText(
+        `${paymentsLabel} · Not enough evidence`,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-judgement-judged-axe-results",
@@ -1441,9 +1452,7 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     // the person the judge would have hidden -- flagged as not fully scored,
     // and no Retry scoring control is offered for a checklist run.
     await expect(page.getByRole("tab", { name: "Matches (4)" })).toBeVisible();
-    await expect(
-      page.getByText("Riley Rejected", { exact: true }),
-    ).toBeVisible();
+    await expect(candidateItem(page, "Riley Rejected")).toBeVisible();
     await expect(
       page.getByText(`${paymentsLabel} · Not judged`, { exact: true }).first(),
     ).toBeVisible();
@@ -1486,6 +1495,7 @@ test.describe("AI-judged results at phone width (S6, PRO-305)", () => {
     });
 
     await openReviewStep(page);
+    await openCandidate(page, "Morgan Judged");
     await expect(
       page.getByText(`${paymentsLabel} · Met`, { exact: true }),
     ).toBeVisible();
@@ -2309,7 +2319,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await openReviewStep(page);
 
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    await expect(page.getByText("Una Undated", { exact: true })).toBeVisible();
+    await expect(candidateItem(page, "Una Undated")).toBeVisible();
     await expect(page.getByText("Under 25 · Not known")).toBeVisible();
     await expect(page.getByText("Under 25 · Unverified")).toHaveCount(0);
     await testInfo.attach("not-known-chip-ready", { body: "ok" });
@@ -2344,7 +2354,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await settleAttributeRun(page, fixture);
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
-    const first = page.getByRole("row").filter({ hasText: "Ava Attribute" });
+    const first = await openCandidate(page, "Ava Attribute");
     await expect(first).toContainText("Under 25 · Met");
     await expect(first).toContainText("about 24 · from degree dates");
     await expect(first).toContainText(`Graduated ${String(thisYear - 2)}`);
@@ -2353,11 +2363,11 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
       "Series C while there · 120 people while there",
     );
 
-    const student = page.getByRole("row").filter({ hasText: "Sarah Student" });
+    const student = await openCandidate(page, "Sarah Student");
     await expect(student).toContainText(`Graduates ${String(thisYear + 2)}`);
 
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    const near = page.getByRole("row").filter({ hasText: "Nora Nearmiss" });
+    const near = await openCandidate(page, "Nora Nearmiss");
     await expect(near).toContainText("Under 25 · Near");
     await expect(near).toContainText("about 26 · from first job");
     await expect(near).toContainText("Series C today · 120 people today");
@@ -2402,7 +2412,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
 
     await openReviewStep(page);
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    const older = page.getByRole("row").filter({ hasText: "Olivia Older" });
+    const older = await openCandidate(page, "Olivia Older");
     await expect(older).toContainText("Under 25 · Near");
     await expect(older).toContainText("about 27 · from degree dates");
   });
@@ -2423,11 +2433,11 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await openReviewStep(page);
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
-    const today = page.getByRole("row").filter({ hasText: "Tess Today" });
+    const today = await openCandidate(page, "Tess Today");
     await expect(today).toContainText("Series C today · 120 people today");
 
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
-    const past = page.getByRole("row").filter({ hasText: "Paula Past" });
+    const past = await openCandidate(page, "Paula Past");
     await expect(past).toContainText(
       "Worked at a Series C company · Not known",
     );
@@ -2457,7 +2467,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await openReviewStep(page);
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
-    const mixed = page.getByRole("row").filter({ hasText: "Mia Mixed" });
+    const mixed = await openCandidate(page, "Mia Mixed");
     await expect(mixed).toContainText("Worked at a Series C company · Met");
     await expect(mixed).toContainText("Series C while there");
     await expect(mixed).not.toContainText("people");
@@ -2475,6 +2485,7 @@ test.describe("people and company attribute requirements at phone width (T6, PRO
     await seedAttributesRole(page, fixture);
     await settleAttributeRun(page, fixture);
 
+    await openCandidate(page, "Ava Attribute");
     await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
@@ -3156,19 +3167,19 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
       page.getByText(/1 matches · 2 near misses · 1 hidden/u),
     ).toBeVisible();
 
-    const pia = page.getByRole("row").filter({ hasText: "Pia Pass" });
+    const pia = await openCandidate(page, "Pia Pass");
     await expect(pia).toContainText(`${milestoneLabel} · Met`);
     await expect(pia).toContainText(
       `Raised Series C · ${monthYearOf(daysBeforeAsOf(raisedRecentlyDays))}`,
     );
 
     await page.getByRole("tab", { name: "Near misses (2)" }).click();
-    const nia = page.getByRole("row").filter({ hasText: "Nia Near" });
+    const nia = await openCandidate(page, "Nia Near");
     await expect(nia).toContainText(`${milestoneLabel} · Near`);
     await expect(nia).toContainText(
       `Raised Series C · ${monthYearOf(daysBeforeAsOf(raisedInBandDays))}`,
     );
-    const una = page.getByRole("row").filter({ hasText: "Una Unknown" });
+    const una = await openCandidate(page, "Una Unknown");
     await expect(una).toContainText(`${milestoneLabel} · Not known`);
     // Capital R: the requirement label itself says "raised" in lower case.
     await expect(una).not.toContainText("Raised ");
@@ -3195,7 +3206,7 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
     ).toBeVisible();
     await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
-    const ian = page.getByRole("row").filter({ hasText: "Ian Ipo" });
+    const ian = await openCandidate(page, "Ian Ipo");
     await expect(ian).toContainText(
       `Went public · ${monthYearOf(daysBeforeAsOf(wentPublicDays))}`,
     );
@@ -3211,9 +3222,9 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
     for (const name of ["Pia Pass", "Olga Old"]) {
-      await expect(
-        page.getByRole("row").filter({ hasText: name }),
-      ).toContainText("Series C today");
+      await expect(await openCandidate(page, name)).toContainText(
+        "Series C today",
+      );
     }
 
     const editButton = page.getByRole("button", {
@@ -3248,9 +3259,9 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
       ),
     ).toBeVisible();
     await openReviewStep(page);
-    await expect(
-      page.getByRole("row").filter({ hasText: "Pia Pass" }),
-    ).toContainText("Raised Series C ·");
+    await expect(await openCandidate(page, "Pia Pass")).toContainText(
+      "Raised Series C ·",
+    );
 
     await openSetupStep(page);
     await editButton.click();
@@ -3270,7 +3281,7 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
     await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
     for (const name of ["Pia Pass", "Olga Old"]) {
-      const row = page.getByRole("row").filter({ hasText: name });
+      const row = await openCandidate(page, name);
       await expect(row).toContainText("Series C today");
       await expect(row).not.toContainText("Raised");
     }
@@ -3287,8 +3298,10 @@ test.describe("funding milestone round chips at phone width (M3, PRO-318)", () =
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await settleMilestoneRun(page, fixture, milestoneSpec, milestoneRows);
 
+    await openCandidate(page, "Pia Pass");
     await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
     await page.getByRole("tab", { name: "Near misses (2)" }).click();
+    await openCandidate(page, "Nia Near");
     await expect(page.getByText(/^Raised Series C · /u).first()).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
