@@ -36,16 +36,17 @@ Newer vocabularies are `text` with a named check constraint.
 
 ### Sourcing
 
-| Table                                                                          | Purpose and key foreign keys                                                                  | Status                                                 |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `strategies`                                                                   | A sourcing thread. `role_id`, `current_version_id`, `latest_approved_version_id`.             | `archived_at`, `lock_version`                          |
-| `strategy_versions`, `strategy_criteria`, `strategy_approvals`                 | Append-only spec versions and approvals. `role_brain_version_id`, `company_brain_version_id`. | version `source`                                       |
-| `sourcing_chat_turns`                                                          | One chat turn. `base_version_id`, `result_version_id`, `ai_run_id`, `job_run_id`.             | **status** pending to dead_lettered                    |
-| `sourcing_runs`                                                                | One scan. `[strategy_version_id, strategy_id]`, `job_run_id`, `parent_run_id`.                | **status** `run_status`; `stop_reason`; `lineage_kind` |
-| `sourcing_run_pages`, `sourcing_judgement_batches`, `sourcing_rescore_batches` | Fenced page and batch work. `sourcing_run_id`.                                                | page **status** claimed to ambiguous                   |
-| `sourcing_run_results`                                                         | One row per person per run. `person_id`, `candidacy_id`, `profile_snapshot_id`.               | **eligibility**, **review_disposition**, **band**      |
-| `candidate_evaluations`, `criterion_evaluations`                               | Append-only evaluation evidence. `ai_run_id`.                                                 | none                                                   |
-| `company_facts`, `company_headcount_history`, `company_funding_rounds`         | Keyed by provider company id, not a Company foreign key.                                      | `history_status`                                       |
+| Table                                                                          | Purpose and key foreign keys                                                                       | Status                                                 |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `strategies`                                                                   | A sourcing thread. `role_id`, `current_version_id`, `latest_approved_version_id`.                  | `archived_at`, `lock_version`                          |
+| `strategy_versions`, `strategy_criteria`, `strategy_approvals`                 | Append-only spec versions and approvals. `role_brain_version_id`, `company_brain_version_id`.      | version `source`                                       |
+| `sourcing_chat_turns`                                                          | One chat turn. `base_version_id`, `result_version_id`, `ai_run_id`, `job_run_id`.                  | **status** pending to dead_lettered                    |
+| `sourcing_runs`                                                                | One scan. `[strategy_version_id, strategy_id]`, `job_run_id`, `parent_run_id`.                     | **status** `run_status`; `stop_reason`; `lineage_kind` |
+| `sourcing_run_pages`, `sourcing_judgement_batches`, `sourcing_rescore_batches` | Fenced page and batch work. `sourcing_run_id`.                                                     | page **status** claimed to ambiguous                   |
+| `sourcing_run_results`                                                         | One row per person per run. `person_id`, `candidacy_id`, `profile_snapshot_id`.                    | **eligibility**, **review_disposition**, **band**      |
+| `sourcing_label_samples`                                                       | One calibration sample per result. `sourcing_run_result_id` provenance key, `profile_snapshot_id`. | `sample_kind`, `retain_until`, `labelled_at`           |
+| `candidate_evaluations`, `criterion_evaluations`                               | Append-only evaluation evidence. `ai_run_id`.                                                      | none                                                   |
+| `company_facts`, `company_headcount_history`, `company_funding_rounds`         | Keyed by provider company id, not a Company foreign key.                                           | `history_status`                                       |
 
 ### Candidates and contact
 

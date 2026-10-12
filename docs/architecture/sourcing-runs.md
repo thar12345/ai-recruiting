@@ -22,7 +22,8 @@ under a Role row lock across threads.
 | `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
 | `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. One per Role.       | Judgement batches. Short-circuits on auth, credits, refusal or configuration failures.                                                       |
 | `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                    |
-| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, after a retention window.                                                    |
+| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.  |
+| `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                             |
 
 ### Scan page mechanics
 
@@ -143,6 +144,37 @@ Tables `app.company_facts` (key `provider_company_id`),
 - Approval moves the Candidacy `surfaced` to `cpl_approved`. A `cpl_approved`
   Candidacy is in the Ready pool. The publish gate in
   [outreach-and-sending.md](outreach-and-sending.md) moves it to `published`.
+
+## Calibration samples and retention
+
+Recruiters only label candidates that passed the code filters, so hidden rows
+would never reach a label. `draw-sourcing-label-samples-v1` takes an explicit
+random sample from every completed run, and redaction honours it.
+
+- The cron calls the worker-only door `private.draw_sourcing_label_samples` on
+  completed runs whose `sourcing_runs.label_samples_drawn_at` is null. The door
+  locks a bounded batch with `for update skip locked`, inserts the samples,
+  stamps the marker in one statement, and creates no Candidacy and no
+  `sourcing_run_results` write. A replay finds the marker set and writes nothing.
+  A run without samples is stamped too.
+- `app.sourcing_label_samples` holds one row per sampled result, keyed
+  `(sourcing_run_id, sourcing_run_result_id)`. A composite foreign key to
+  `sourcing_run_results` carries role, person, profile snapshot and strategy
+  version, so each sample names the exact pinned decision.
+- Kinds, up to five per run each: `hidden_random` (band `hidden`),
+  `near_miss_random` (eligible `near_miss`) and `match_undecided` (eligible
+  `match` still `pending` or `skipped`). A row whose snapshot is already
+  redacted is not sampled.
+- Order is `md5(run id || ':' || result id)` then result id, so one run and one
+  set of rows give one sample. `draw_seed` records the run id.
+- `retain_until` is `least(drawn_at + 180 days, labelled_at + 30 days)`. The draw
+  sets `drawn_at + 180 days`. The labelling door sets `labelled_at` on an
+  unlabelled row and writes nothing else. The trigger
+  `private.protect_sourcing_label_sample` refuses deletes, other column changes
+  and a second label, and recomputes `retain_until`, which can only shrink.
+- `private.redact_expired_filtered_profile_snapshots` skips a snapshot while any
+  sample for it has `retain_until` after the clock it was given. Redaction
+  resumes after that instant. Labels (verdicts, no profile text) are kept.
 
 ## Cost and caps
 
