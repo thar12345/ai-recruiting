@@ -655,18 +655,30 @@ test.describe("the Sourcing tab's chat", () => {
     );
 
     await page.clock.runFor(2_100);
-    await expect(
-      page.getByText('Read "senior" as the Senior seniority level.', {
-        exact: true,
-      }),
-    ).toBeVisible();
+    const assumptionText = page.getByText(
+      'Read "senior" as the Senior seniority level.',
+      { exact: true },
+    );
+    const toggle = page.getByRole("button", {
+      name: "1 assumption",
+      exact: true,
+    });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(assumptionText).toBeHidden();
+
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(assumptionText).toBeVisible();
 
     await page.reload();
-    await expect(
-      page.getByText('Read "senior" as the Senior seniority level.', {
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(assumptionText).toBeHidden();
+
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(assumptionText).toBeVisible();
   });
 
   test("a question-only turn leaves the existing chips untouched", async ({
@@ -951,7 +963,7 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
       "Current title includes Founding Account Executive",
       "No ranking criteria yet.",
       "I added a title filter for founding account executives.",
-      [],
+      ['Read "founding" as an early-hire signal.'],
       {
         matchCount: 1_240,
         matchCountRelation: null,
@@ -975,6 +987,21 @@ test.describe("the Sourcing tab's chat at desktop width", () => {
     ).toBeVisible();
     await expect(
       page.getByText("Fake Preview Person", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.chat.contextCaption, { exact: true }),
+    ).toBeVisible();
+    // The scan covers the assumptions list too, so open its disclosure first.
+    const assumptionsToggle = page.getByRole("button", {
+      name: "1 assumption",
+      exact: true,
+    });
+    await assumptionsToggle.click();
+    await expect(assumptionsToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      page.getByText('Read "founding" as an early-hire signal.', {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await expectNoAccessibilityViolations({

@@ -612,9 +612,7 @@
       "sourcing": {
         "chat": {
           "title": "Sourcing agent",
-          "contextLabel": "Context",
-          "roleBrain": "Role Brain",
-          "companyBrain": "Company Brain",
+          "contextCaption": "Uses the Role Brain and Company Brain",
           "inputLabel": "Message the sourcing agent",
           "inputPlaceholder": "Describe who you want, e.g. founding AEs who worked at Ramp, based in NYC",
           "inputHint": "Enter to send · Shift+Enter for a new line",
@@ -624,6 +622,7 @@
           "agentLabel": "Sourcing agent",
           "emptyState": "Describe who you want, and the agent will set up a search strategy.",
           "assumptionsLabel": "Assumptions",
+          "assumptionsToggle": "{count, plural, one {# assumption} other {# assumptions}}",
           "thinking": {
             "queued": "Waiting to start…",
             "draftingFilters": "Drafting filters…",

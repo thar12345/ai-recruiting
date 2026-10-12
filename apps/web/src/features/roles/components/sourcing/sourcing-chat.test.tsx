@@ -74,6 +74,29 @@ function baseView(
   });
 }
 
+function assumptionsTurn(
+  id: string,
+  assumptions: readonly string[],
+): SourcingWorkspaceView["turns"][number] {
+  return {
+    agentReply: "I added a title filter.",
+    assumptions,
+    createdAt: "2026-09-18T00:00:00.000Z",
+    answers: null,
+    estimate: null,
+    questions: null,
+    errorCode: null,
+    id,
+    isActive: false,
+    memberMessage: "Find founding AEs",
+    preview: null,
+    webSources: [],
+    progressDetail: null,
+    progressLabel: "drafting_filters",
+    status: "succeeded",
+  };
+}
+
 describe("SourcingChat", () => {
   beforeEach(() => {
     sendSourcingMessageAction.mockClear();
@@ -336,43 +359,97 @@ describe("SourcingChat", () => {
     expect(screen.getByText("I added a title filter.")).toBeInTheDocument();
   });
 
-  it("lists the agent's stated assumptions beside a succeeded reply", () => {
+  it("folds the stated assumptions behind an 'N assumptions' toggle", async () => {
     renderWithIntl(
       <SourcingChat
         archived={false}
         view={baseView({
           turns: [
-            {
-              agentReply: "I added a title filter.",
-              assumptions: [
-                'Read "senior" as the Senior seniority level.',
-                "Treated Ramp as a judgement criterion, not a filter.",
-              ],
-              createdAt: "2026-09-18T00:00:00.000Z",
-              answers: null,
-              estimate: null,
-              questions: null,
-              errorCode: null,
-              id: "turn-1",
-              isActive: false,
-              memberMessage: "Find founding AEs",
-              preview: null,
-              webSources: [],
-              progressDetail: null,
-              progressLabel: "drafting_filters",
-              status: "succeeded",
-            },
+            assumptionsTurn("turn-1", [
+              'Read "senior" as the Senior seniority level.',
+              "Treated Ramp as a judgement criterion, not a filter.",
+            ]),
           ],
         })}
       />,
     );
+    const toggle = screen.getByRole("button", { name: "2 assumptions" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("list", { name: "Assumptions" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Read "senior" as the Senior seniority level.'),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     const list = screen.getByRole("list", { name: "Assumptions" });
-    expect(list).toBeInTheDocument();
+    expect(toggle.getAttribute("aria-controls")).toBe(
+      list.parentElement?.id ?? null,
+    );
     expect(
       screen.getByText('Read "senior" as the Senior seniority level.'),
-    ).toBeInTheDocument();
+    ).toBeVisible();
     expect(
       screen.getByText("Treated Ramp as a judgement criterion, not a filter."),
+    ).toBeVisible();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("list", { name: "Assumptions" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("names a single assumption in the singular", () => {
+    renderWithIntl(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [assumptionsTurn("turn-1", ["Treated Ramp as a criterion."])],
+        })}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "1 assumption" }),
+    ).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps the assumptions open when the same turn re-renders after a refresh", () => {
+    const view = baseView({
+      turns: [assumptionsTurn("turn-1", ["Treated Ramp as a criterion."])],
+    });
+    const { rerender } = renderWithIntl(
+      <SourcingChat archived={false} view={view} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "1 assumption" }));
+    rerender(
+      <SourcingChat
+        archived={false}
+        view={baseView({
+          turns: [assumptionsTurn("turn-1", ["Treated Ramp as a criterion."])],
+        })}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "1 assumption" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Treated Ramp as a criterion.")).toBeVisible();
+  });
+
+  it("states what the chat uses in one caption instead of context chips", () => {
+    renderWithIntl(<SourcingChat archived={false} view={baseView()} />);
+    expect(
+      screen.getByText("Uses the Role Brain and Company Brain"),
+    ).toBeVisible();
+    expect(screen.queryByText("Context")).toBeNull();
+    expect(screen.queryByText("Role Brain")).toBeNull();
+    expect(screen.queryByText("Company Brain")).toBeNull();
+    expect(
+      screen.getByRole("log", { name: "Sourcing chat" }),
     ).toBeInTheDocument();
   });
 
@@ -406,6 +483,7 @@ describe("SourcingChat", () => {
     expect(
       screen.queryByRole("list", { name: "Assumptions" }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /assumption/u })).toBeNull();
   });
 
   it.each([
