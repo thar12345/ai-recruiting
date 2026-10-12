@@ -100,6 +100,21 @@ Tables `app.company_facts` (key `provider_company_id`),
   (`packages/contracts/src/sourcing-profile-judgement.ts`). Profiles are
   referenced by opaque refs and stripped of identity. A requirement verdict needs
   evidence, otherwise it is `not_enough_evidence`.
+- Versions pinned in the lineage. `sourcingJudgeProfileProjectionVersion`
+  (`packages/contracts/src/sourcing-profile-judgement.ts`) versions the
+  identity-stripped profile the judge sees (`toModelPreviewSample`). The worker
+  passes it to `settle_sourcing_judgement_batch`, which stores it as
+  `projectionVersion` in the settled `ai_runs.output_json`; it is not part of
+  the settlement hash. The 11-argument settle signature stays as a wrapper that
+  records version 1. `sourcingChecklistEvaluatorVersion`
+  (`packages/contracts/src/sourcing-checklist.ts`) versions
+  `evaluateSourcingChecklist`. Evidence v6 carries it as `evaluatorVersion` in
+  `sourcing_run_results.code_checklist_evidence_json` and
+  `candidate_evaluations.checklist_evidence_json`, and the evaluation constraint
+  requires a positive value on a stored v6 row. Older rows read back with a
+  null `evaluatorVersion`. A change to either output must bump its constant,
+  and `sourcing-profile-projection.test.ts` pins the projection bytes.
+  `criterion_evaluations.evidence_json` stays `{"schemaVersion":1}`.
 - Blend: `sourcing-judgement-blend.ts` combines preference judgements with
   signals using weighted tiers.
 - Durable state: `app.sourcing_judgement_batches` (bounded size and attempts,
@@ -172,7 +187,7 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   12- and 13-argument approve and the 18-argument reject remain as wrappers for
   web builds from before the context or the reason. The approve wrappers record no
   reason and leave `feedback_event_id` null. They are removed once the web floor
-  moves past `20261011040000`.
+  moves past `20261012150400`.
 - A Member can disagree with the judge about a checklist requirement's verdict
   chip before deciding. Each disagreement is `{criterionEvaluationId,
 humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
@@ -230,6 +245,39 @@ random sample from every completed run, and redaction honours it.
 - `private.redact_expired_filtered_profile_snapshots` skips a snapshot while any
   sample for it has `retain_until` after the clock it was given. Redaction
   resumes after that instant. Labels (verdicts, no profile text) are kept.
+
+### Labelling a sample
+
+The Calibration card on the Sourcing tab lists up to five samples of a Role and
+stores a Member's labels. Labels teach the judge and never reach the pipeline:
+a label creates no Candidacy and no state event, writes no review action and
+changes no result's eligibility or disposition.
+
+- `private.load_sourcing_label_queue` is the web-only read. It applies the
+  review gates (active Member pair, Role exists with an active Company, Role
+  active, Role Brain approved) and returns a counts row plus one row per
+  sample. A sample is listed only while its profile snapshot is not redacted and
+  no active Company suppression matches its person, so suppression and
+  redaction fail closed and count as withheld or expired in the counts row. A
+  Role that is not active or whose Role Brain is not approved lists no sample.
+- A sample row carries the saved profile and the judgement criteria of its
+  strategy version. It never carries the band, the sample kind, the rank, the
+  checklist evidence or a judge verdict, and the browser never receives them.
+  The order interleaves the sample kinds and breaks ties by a hash of the id.
+- `private.label_sourcing_sample` is the web-only write. It re-checks the gates
+  and the sample's Role and strategy version, refuses a suppressed person or a
+  redacted profile, and replays by idempotency key per sample and Member.
+- `app.sourcing_sample_labels` is immutable and holds one row per judgement
+  criterion (`strategy_criterion_id`, a verdict in the judge's vocabulary) plus
+  one overall row (`strategy_criterion_id` null, `overall_would_approve`, an
+  optional `note`) for each Member. The key `(sample_id, strategy_criterion_id,
+actor_member_id)` treats null as a value, so a Member labels a sample once and
+  several Members label it independently. The submitted criteria must be exactly
+  those of the version the sample was judged under.
+- The door sets `labelled_at` on the first label of any Member and writes
+  nothing else on the sample. `retain_until` follows from the trigger, so the
+  30 day rule counts from the first label. The door writes one
+  `sourcing.sample_labelled` audit event without the note.
 
 ## Cost and caps
 

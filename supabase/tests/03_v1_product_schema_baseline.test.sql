@@ -163,6 +163,7 @@ values
   ('sourcing_run_pages'),
   ('sourcing_run_results'),
   ('sourcing_runs'),
+  ('sourcing_sample_labels'),
   ('strategies'),
   ('strategy_approvals'),
   ('strategy_criteria'),
@@ -422,7 +423,7 @@ select is(
     "brain_version_source": ["ai", "human_edit", "import"],
     "campaign_member_status": ["pending_enrichment", "email_eligible", "linkedin_only", "blocked", "enrolled", "completed"],
     "campaign_status": ["draft", "ready", "launched", "paused", "archived"],
-    "candidate_pipeline_state": ["surfaced", "cpl_approved", "cpl_rejected", "published", "in_sequence", "replied", "submitted", "client_approved", "client_passed", "introduced", "scheduled", "interviewing", "offer"],
+    "candidate_pipeline_state": ["surfaced", "cpl_approved", "cpl_rejected", "published", "in_sequence", "replied", "submitted", "client_approved", "client_passed", "introduced", "scheduled", "interviewing", "offer", "hired", "offer_declined", "rejected_by_client"],
     "company_fact_source": ["crunchbase", "web_research", "member"],
     "company_status": ["active", "archived"],
     "connection_status": ["pending", "connected", "degraded", "disconnected", "revoked"],
@@ -1680,6 +1681,7 @@ values
   ('strategy_feedback_review_inputs'),
   ('strategy_versions'),
   ('slack_thread_events'),
+  ('sourcing_sample_labels'),
   ('submission_decisions'),
   ('submission_decision_corrections'),
   ('submission_slack_transcript_chunks'),
@@ -1814,7 +1816,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 50 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 51 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

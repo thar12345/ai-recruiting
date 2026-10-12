@@ -478,6 +478,8 @@ function databaseHandle(
     loadSourcingRunReviewFacets: vi.fn(),
     recordCandidateStage: vi.fn(),
     loadRoleCandidateStages: vi.fn(),
+    loadSourcingLabelQueue: vi.fn(),
+    labelSourcingSample: vi.fn(),
     loadUnfinishedCandidateReviewRuns: vi.fn(),
     approveReviewedCandidate: vi.fn(),
     rejectReviewedCandidate: vi.fn(),

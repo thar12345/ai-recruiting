@@ -4,37 +4,64 @@ import { candidatePipelineStates } from "../src/candidate-pipeline.js";
 import {
   candidateStageReasonMaxLength,
   candidateStageTargets,
+  candidateStageTargetsFrom,
   isCandidateStageTarget,
-  nextCandidateStage,
   validateCandidateStageReason,
 } from "../src/candidate-stage.js";
 
 describe("candidate stage targets", () => {
-  it("are exactly the three recorded stages", () => {
+  it("are exactly the three stages and the three final outcomes", () => {
     expect(candidateStageTargets).toEqual([
       "scheduled",
       "interviewing",
       "offer",
+      "hired",
+      "offer_declined",
+      "rejected_by_client",
     ]);
     expect(isCandidateStageTarget("interviewing")).toBe(true);
-    expect(isCandidateStageTarget("hired")).toBe(false);
+    expect(isCandidateStageTarget("hired")).toBe(true);
+    expect(isCandidateStageTarget("offer_declined")).toBe(true);
+    expect(isCandidateStageTarget("rejected_by_client")).toBe(true);
     expect(isCandidateStageTarget("introduced")).toBe(false);
+    expect(isCandidateStageTarget("archived")).toBe(false);
   });
 
-  it("advance along the legal graph and stop at offer", () => {
-    expect(nextCandidateStage("introduced")).toBe("scheduled");
-    expect(nextCandidateStage("scheduled")).toBe("interviewing");
-    expect(nextCandidateStage("interviewing")).toBe("offer");
-    expect(nextCandidateStage("offer")).toBeNull();
+  it("list the next stage first and then the outcomes the graph allows", () => {
+    expect(candidateStageTargetsFrom("introduced")).toEqual([
+      "scheduled",
+      "rejected_by_client",
+    ]);
+    expect(candidateStageTargetsFrom("scheduled")).toEqual([
+      "interviewing",
+      "rejected_by_client",
+    ]);
+    expect(candidateStageTargetsFrom("interviewing")).toEqual([
+      "offer",
+      "rejected_by_client",
+    ]);
+    expect(candidateStageTargetsFrom("offer")).toEqual([
+      "hired",
+      "offer_declined",
+      "rejected_by_client",
+    ]);
   });
 
   it.each(
     candidatePipelineStates.filter(
-      (state) => !["introduced", "scheduled", "interviewing"].includes(state),
+      (state) =>
+        !["introduced", "scheduled", "interviewing", "offer"].includes(state),
     ),
-  )("offers no stage from %s", (state) => {
-    expect(nextCandidateStage(state)).toBeNull();
+  )("offers no target from %s", (state) => {
+    expect(candidateStageTargetsFrom(state)).toEqual([]);
   });
+
+  it.each(["hired", "offer_declined", "rejected_by_client"] as const)(
+    "leaves %s with no successor",
+    (state) => {
+      expect(candidateStageTargetsFrom(state)).toEqual([]);
+    },
+  );
 });
 
 describe("candidate stage note", () => {

@@ -28,7 +28,7 @@ create function private.load_candidate_decision_lineage(
 )
 -- candidacy_state, feedback_kinds and post_intro_state are text, not their enums: a
 -- function that names an enum in its signature blocks the drop-and-recreate swap
--- of that enum that later migrations use (20261011040000, 20261012030000).
+-- of that enum that later migrations use (20261012150400, 20261012150900).
 returns table (
   review_action_id uuid,
   action app.review_action,
@@ -253,7 +253,7 @@ end
 $check$;
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261011020000', '20261010000000', null);
+values ('20261012150200', '20261012150000', null);
 
 reset search_path;
 reset role;

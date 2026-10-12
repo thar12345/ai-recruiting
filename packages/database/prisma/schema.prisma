@@ -1695,6 +1695,7 @@ model members {
   slack_channels                                                          slack_channels[]
   sourcing_chat_turns                                                     sourcing_chat_turns[]
   sourcing_runs                                                           sourcing_runs[]
+  sourcing_sample_labels                                                  sourcing_sample_labels[]
   strategies_strategies_archived_by_member_idTomembers                    strategies[]                                @relation("strategies_archived_by_member_idTomembers")
   strategies_strategies_created_by_member_idTomembers                     strategies[]                                @relation("strategies_created_by_member_idTomembers")
   strategy_approvals                                                      strategy_approvals[]
@@ -3217,7 +3218,9 @@ model sourcing_label_samples {
   sourcing_runs                                                                                                                                      sourcing_runs            @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction, map: "sourcing_label_samples_run_fkey")
   sourcing_run_results_sourcing_label_samples_sourcing_run_id_person_idTosourcing_run_results                                                        sourcing_run_results     @relation("sourcing_label_samples_sourcing_run_id_person_idTosourcing_run_results", fields: [sourcing_run_id, person_id], references: [sourcing_run_id, person_id], onUpdate: NoAction, map: "sourcing_label_samples_run_person_fkey")
   person_profile_snapshots                                                                                                                           person_profile_snapshots @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sourcing_label_samples_snapshot_fkey")
+  sourcing_sample_labels                                                                                                                             sourcing_sample_labels[]
 
+  @@unique([id, strategy_version_id], map: "sourcing_label_samples_id_version_key")
   @@unique([sourcing_run_id, sourcing_run_result_id], map: "sourcing_label_samples_run_result_key")
   @@index([profile_snapshot_id, retain_until], map: "sourcing_label_samples_snapshot_retention_idx")
   @@schema("app")
@@ -3300,6 +3303,27 @@ model sourcing_runs {
   @@schema("app")
 }
 
+model sourcing_sample_labels {
+  id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sample_id              String                 @db.Uuid
+  strategy_version_id    String                 @db.Uuid
+  strategy_criterion_id  String?                @db.Uuid
+  verdict                String?
+  overall_would_approve  Boolean?
+  note                   String?
+  actor_member_id        String                 @db.Uuid
+  occurred_at            DateTime               @db.Timestamptz(6)
+  recorded_at            DateTime               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members                members                @relation(fields: [actor_member_id], references: [id], onUpdate: NoAction, map: "sourcing_sample_labels_actor_fkey")
+  strategy_criteria      strategy_criteria?     @relation(fields: [strategy_criterion_id, strategy_version_id], references: [id, strategy_version_id], onUpdate: NoAction, map: "sourcing_sample_labels_criterion_fkey")
+  sourcing_label_samples sourcing_label_samples @relation(fields: [sample_id, strategy_version_id], references: [id, strategy_version_id], onUpdate: NoAction, map: "sourcing_sample_labels_sample_fkey")
+
+  @@unique([sample_id, strategy_criterion_id, actor_member_id], map: "sourcing_sample_labels_sample_criterion_actor_key")
+  @@index([sample_id, actor_member_id], map: "sourcing_sample_labels_sample_actor_idx")
+  @@index([strategy_version_id, strategy_criterion_id], map: "sourcing_sample_labels_version_criterion_idx")
+  @@schema("app")
+}
+
 model strategies {
   id                                                                            String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   role_id                                                                       String                @db.Uuid
@@ -3349,6 +3373,7 @@ model strategy_criteria {
   source_role_brain_item_key    String?
   criterion_evaluations         criterion_evaluations[]
   criterion_verdict_corrections criterion_verdict_corrections[]
+  sourcing_sample_labels        sourcing_sample_labels[]
   strategy_versions             strategy_versions               @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction, map: "strategy_criteria_version_id_fkey")
 
   @@unique([id, strategy_version_id], map: "strategy_criteria_id_strategy_key")
@@ -5001,6 +5026,9 @@ enum candidate_pipeline_state {
   scheduled
   interviewing
   offer
+  hired
+  offer_declined
+  rejected_by_client
 
   @@schema("app")
 }

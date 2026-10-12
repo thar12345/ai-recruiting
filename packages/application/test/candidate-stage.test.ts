@@ -75,6 +75,18 @@ describe("recordCandidateStage", () => {
     });
   });
 
+  it("passes a final outcome through the port like any other target", async () => {
+    const outcomeCommand: RecordCandidateStageCommand = {
+      ...record,
+      toState: "rejected_by_client",
+    };
+    const { port, recordMock } = portWith();
+
+    await recordCandidateStage(port, outcomeCommand);
+
+    expect(recordMock).toHaveBeenCalledExactlyOnceWith(outcomeCommand);
+  });
+
   it("lets a port failure reach the caller", async () => {
     const { port } = portWith({
       recordCandidateStage: vi

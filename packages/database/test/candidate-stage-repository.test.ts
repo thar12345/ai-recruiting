@@ -95,6 +95,22 @@ describe("recordCandidateStage", () => {
     ]);
   });
 
+  it.each(["hired", "offer_declined", "rejected_by_client"] as const)(
+    "reads the receipt of the %s outcome",
+    async (toState) => {
+      const { port } = repository([
+        { ...recordedRow, fromState: "offer", toState },
+      ]);
+
+      await expect(
+        port.recordCandidateStage({ ...record, toState }),
+      ).resolves.toMatchObject({
+        outcome: "recorded",
+        receipt: { fromState: "offer", toState },
+      });
+    },
+  );
+
   it("reads a replay when the door says it replayed", async () => {
     const { port } = repository([
       { ...recordedRow, outcome: "replayed", wasReplayed: true },
@@ -146,7 +162,7 @@ describe("recordCandidateStage", () => {
     ["a bad actor id", { actorMemberId: "nope" }],
     ["a bad candidacy id", { candidacyId: "nope" }],
     ["a bad key", { idempotencyKey: "nope" }],
-    ["a non-recorded target", { toState: "hired" as never }],
+    ["a non-recorded target", { toState: "archived" as never }],
     ["a padded version", { expectedLockVersion: "01" }],
     ["a version beyond bigint", { expectedLockVersion: "9223372036854775808" }],
     ["an invalid time", { occurredAt: new Date("nope") }],
@@ -168,7 +184,7 @@ describe("recordCandidateStage", () => {
     ["a replay flag that disagrees", [{ ...recordedRow, wasReplayed: true }]],
     ["another candidacy", [{ ...recordedRow, candidacyId: ids.roleId }]],
     ["another target", [{ ...recordedRow, toState: "offer" }]],
-    ["an unknown from state", [{ ...recordedRow, fromState: "hired" }]],
+    ["an unknown from state", [{ ...recordedRow, fromState: "archived" }]],
     ["a malformed version", [{ ...recordedRow, lockVersion: "x" }]],
     ["a malformed time", [{ ...recordedRow, occurredAt: "nope" }]],
   ])("fails closed on %s", async (_name, rows) => {
@@ -221,6 +237,20 @@ describe("loadRoleCandidateStages", () => {
     ]);
   });
 
+  it.each(["hired", "offer_declined", "rejected_by_client"] as const)(
+    "reads a candidacy at the final outcome %s",
+    async (currentState) => {
+      const { port } = repository([
+        { outcome: "loaded", rowJson: { ...stageJson, currentState } },
+      ]);
+
+      await expect(port.loadRoleCandidateStages(load)).resolves.toMatchObject({
+        candidacies: [expect.objectContaining({ currentState })],
+        outcome: "loaded",
+      });
+    },
+  );
+
   it("reads the single empty row as no candidacies", async () => {
     const { port } = repository([{ outcome: "loaded", rowJson: null }]);
 
@@ -268,7 +298,12 @@ describe("loadRoleCandidateStages", () => {
     ],
     [
       "a state that is not a stage",
-      [{ outcome: "loaded", rowJson: { ...stageJson, currentState: "hired" } }],
+      [
+        {
+          outcome: "loaded",
+          rowJson: { ...stageJson, currentState: "client_approved" },
+        },
+      ],
     ],
     [
       "an empty name",

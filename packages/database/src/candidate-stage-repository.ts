@@ -47,6 +47,9 @@ const stageStates: ReadonlySet<string> = new Set([
   "scheduled",
   "interviewing",
   "offer",
+  "hired",
+  "offer_declined",
+  "rejected_by_client",
 ]);
 
 const recordRowKeys = [

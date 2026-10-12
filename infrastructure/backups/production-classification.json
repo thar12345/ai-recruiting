@@ -622,6 +622,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_sample_labels",
+      "disposition": "exported"
+    },
+    {
       "name": "app.strategies",
       "disposition": "exported"
     },

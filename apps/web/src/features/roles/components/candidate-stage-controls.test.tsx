@@ -13,6 +13,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ refresh: mocks.refresh }),
 }));
 
+import type { CandidateStageTarget } from "@provena/domain";
+
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { CandidateStageControls } from "./candidate-stage-controls";
@@ -31,22 +33,20 @@ const success = {
 const dialogCopy = englishMessages.Product.Role.candidates.progress.dialog;
 const errorCopy = englishMessages.Product.Role.candidates.progress.errors;
 
-function render() {
+function render(nextState: CandidateStageTarget = "scheduled") {
   return renderWithIntl(
     <CandidateStageControls
       candidacyId={candidacyId}
       expectedLockVersion="4"
       fullName="Ada Stage"
-      nextState="scheduled"
+      nextState={nextState}
       roleId={roleId}
     />,
   );
 }
 
-function trigger() {
-  return screen.getByRole("button", {
-    name: "Record Scheduled stage for Ada Stage",
-  });
+function trigger(name = "Record Scheduled for Ada Stage") {
+  return screen.getByRole("button", { name });
 }
 
 async function openDialog() {
@@ -89,13 +89,58 @@ describe("CandidateStageControls", () => {
     expect(trigger()).toBeEnabled();
   });
 
+  it.each([
+    ["hired", "Record Hired for Ada Stage", "Record hired"],
+    [
+      "offer_declined",
+      "Record Offer declined for Ada Stage",
+      "Record offer declined",
+    ],
+    [
+      "rejected_by_client",
+      "Record Rejected by client for Ada Stage",
+      "Record rejected by client",
+    ],
+  ] as const)(
+    "names the %s outcome and the candidate on its button",
+    (nextState, label, text) => {
+      render(nextState);
+
+      expect(trigger(label)).toHaveTextContent(text);
+    },
+  );
+
+  it("posts a final outcome to the same door and states it was recorded", async () => {
+    mocks.record.mockResolvedValue({
+      status: "success",
+      saved: { ...success.saved, toState: "rejected_by_client" },
+    });
+    render("rejected_by_client");
+    await act(async () => {
+      fireEvent.click(trigger("Record Rejected by client for Ada Stage"));
+    });
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", {
+        name: "Record Rejected by client for Ada Stage",
+      }),
+    ).toBeVisible();
+    setTime(dialog, "2020-01-02T03:04");
+    await save(dialog);
+
+    expect(posted(0)).toMatchObject({ toState: "rejected_by_client" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Rejected by client recorded for Ada Stage",
+    );
+  });
+
   it("opens with the time defaulted to now and an empty note", async () => {
     render();
     const dialog = await openDialog();
 
     expect(
       within(dialog).getByRole("heading", {
-        name: "Record Scheduled stage for Ada Stage",
+        name: "Record Scheduled for Ada Stage",
       }),
     ).toBeVisible();
     expect(
@@ -143,7 +188,7 @@ describe("CandidateStageControls", () => {
     expect(data.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/u);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Scheduled stage recorded for Ada Stage",
+      "Scheduled recorded for Ada Stage",
     );
   });
 

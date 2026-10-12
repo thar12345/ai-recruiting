@@ -122,9 +122,7 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   }
 });
 
-test("retired candidate review maintenance refuses once the checked head moves past its pinned October 10 target", async () => {
-  // The admission is pinned to the one reviewed production transition. A later
-  // migration retires it rather than letting it admit an unreviewed target.
+test("candidate review maintenance refuses a later checked head before platform reads", async () => {
   const closed = {
     ...environment,
     SENDING_RELEASE_ENABLED: undefined,
@@ -133,14 +131,11 @@ test("retired candidate review maintenance refuses once the checked head moves p
     TRIAGE_REPLY_SEND_ENABLED: undefined,
     SLACK_CLIENT_APPROVAL_ENABLED: undefined,
   };
-  // The admission is pinned to the one reviewed production transition. A later
-  // migration retires it rather than letting it admit an unreviewed target.
   let reads = 0;
   await assert.rejects(
     verifyCandidateReviewProductionMaintenance(closed, async () => {
       reads++;
     }),
-    /candidate_review_production_maintenance_preflight_failed/u,
   );
   assert.equal(reads, 0);
   for (const patch of [

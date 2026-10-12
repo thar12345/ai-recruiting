@@ -16,6 +16,11 @@ export {
 } from "./sourcing-review-facets-repository.ts";
 
 export {
+  createSourcingLabelCalibrationRepository,
+  type SourcingLabelCalibrationQueryExecutor,
+} from "./sourcing-label-calibration-repository.ts";
+
+export {
   createCampaignSendingStateRepository,
   type CampaignSendingStateQueryExecutor,
 } from "./campaign-sending-state-repository.ts";

@@ -121,7 +121,9 @@ None has a UI. They are migration-recreated in backups.
   Candidates tab opens with a live post-introduction progress section
   (`apps/web/src/features/roles/components/candidate-stages-section.tsx`). It
   lists introduced candidates from `private.load_role_candidate_stages` and
-  records the next stage through `recordCandidateStageAction`.
+  records the next stage or the final outcome (hired, offer declined, rejected
+  by client) through `recordCandidateStageAction`. A candidate at an outcome
+  shows a caption and no action.
 - Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
   locks tabs other than Overview unless `role_brains.current_version_id` equals
   `latest_approved_version_id`.

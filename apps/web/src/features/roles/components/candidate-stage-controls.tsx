@@ -39,6 +39,7 @@ import {
   idleCandidateStageActionState,
   type CandidateStageActionState,
 } from "@/features/roles/candidate-stage-action-state";
+import { candidateStageCopyKey } from "@/features/roles/candidate-stages-view-model";
 
 async function safelyRecordStage(
   state: CandidateStageActionState,
@@ -69,8 +70,8 @@ export type CandidateStageControlsProps = Readonly<{
 }>;
 
 /**
- * Record the next stage for one introduced candidate. A confirmed save closes
- * the dialog and states what was recorded; a refusal stays in the dialog, and
+ * Record one stage or outcome for an introduced candidate. A confirmed save
+ * closes the dialog and states what was recorded; a refusal stays in the dialog, and
  * an unconfirmed one is retried under the same key so it can never be
  * recorded twice.
  */
@@ -164,13 +165,13 @@ export function CandidateStageControls({
               size="sm"
               disabled={pending}
               aria-label={t("recordFor", {
-                stage: states(nextState),
+                stage: states(candidateStageCopyKey[nextState]),
                 name: fullName,
               })}
             />
           }
         >
-          {t(`record.${nextState}`)}
+          {t(`record.${candidateStageCopyKey[nextState]}`)}
         </DialogTrigger>
         <DialogContent
           closeDisabled={pending || uncertain}
@@ -179,7 +180,7 @@ export function CandidateStageControls({
           <DialogHeader>
             <DialogTitle>
               {dialog("title", {
-                stage: states(nextState),
+                stage: states(candidateStageCopyKey[nextState]),
                 name: fullName,
               })}
             </DialogTitle>
@@ -189,38 +190,44 @@ export function CandidateStageControls({
           </DialogHeader>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor={`candidate-stage-time-${candidacyId}`}>
+              <FieldLabel
+                htmlFor={`candidate-stage-time-${candidacyId}-${nextState}`}
+              >
                 {dialog("occurredAtLabel")}
               </FieldLabel>
               <Input
-                id={`candidate-stage-time-${candidacyId}`}
+                id={`candidate-stage-time-${candidacyId}-${nextState}`}
                 type="datetime-local"
                 value={occurredAt}
                 max={latestAllowed === "" ? undefined : latestAllowed}
                 disabled={pending || uncertain}
                 aria-invalid={occurredAt !== "" && !occurredAtValid}
-                aria-describedby={`candidate-stage-time-hint-${candidacyId}`}
+                aria-describedby={`candidate-stage-time-hint-${candidacyId}-${nextState}`}
                 onChange={(event) => setOccurredAt(event.target.value)}
               />
-              <FieldDescription id={`candidate-stage-time-hint-${candidacyId}`}>
+              <FieldDescription
+                id={`candidate-stage-time-hint-${candidacyId}-${nextState}`}
+              >
                 {dialog("occurredAtDescription")}
               </FieldDescription>
             </Field>
             <Field data-invalid={!noteValid}>
-              <FieldLabel htmlFor={`candidate-stage-note-${candidacyId}`}>
+              <FieldLabel
+                htmlFor={`candidate-stage-note-${candidacyId}-${nextState}`}
+              >
                 {dialog("reasonLabel")}
               </FieldLabel>
               <Textarea
-                id={`candidate-stage-note-${candidacyId}`}
+                id={`candidate-stage-note-${candidacyId}-${nextState}`}
                 value={note}
                 disabled={pending || uncertain}
                 aria-invalid={!noteValid}
-                aria-describedby={`candidate-stage-note-count-${candidacyId}`}
+                aria-describedby={`candidate-stage-note-count-${candidacyId}-${nextState}`}
                 placeholder={dialog("reasonPlaceholder")}
                 onChange={(event) => setNote(event.target.value)}
               />
               <FieldDescription
-                id={`candidate-stage-note-count-${candidacyId}`}
+                id={`candidate-stage-note-count-${candidacyId}-${nextState}`}
               >
                 {dialog("characterCount", {
                   count: noteCount,
@@ -277,7 +284,7 @@ export function CandidateStageControls({
       <p role="status" className="type-caption text-muted-foreground">
         {state.status === "success"
           ? dialog("saved", {
-              stage: states(state.saved.toState),
+              stage: states(candidateStageCopyKey[state.saved.toState]),
               name: fullName,
             })
           : null}
