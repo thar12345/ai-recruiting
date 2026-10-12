@@ -15,13 +15,15 @@ import {
   type SourcingResultsPageQuery,
 } from "@/features/roles/sourcing-results-view-model";
 import {
+  defaultSourcingStep,
   parseSourcingStep,
+  reviewSummaryForThread,
   type SourcingStep,
 } from "@/features/roles/sourcing-step-view-model";
 import { loadSourcingWorkspaceData } from "@/features/roles/sourcing-data";
 import { loadSourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import { requireMember } from "@/lib/auth/require-member";
-import { parseScopedId } from "@/features/roles/scoped-id";
+import { parseScopedId, type ScopedId } from "@/features/roles/scoped-id";
 import { loadCandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import { UnfinishedReviewRuns } from "@/features/roles/components/sourcing/unfinished-review-runs";
 
@@ -32,38 +34,21 @@ import { UnfinishedReviewRuns } from "@/features/roles/components/sourcing/unfin
  */
 const unknownThreadId = "00000000-0000-0000-0000-000000000000";
 
-async function UnfinishedReviewRunsSection({
-  beforeRunNumber,
-  roleId,
-  threadParam,
-}: {
-  beforeRunNumber: number | null;
-  roleId: string;
-  threadParam: string | null;
-}) {
-  const data = await loadCandidateReviewRunsData(roleId, beforeRunNumber);
-  return (
-    <UnfinishedReviewRuns
-      data={data}
-      roleId={roleId}
-      threadParam={threadParam}
-    />
-  );
-}
+type SourcingPageQuery = SourcingResultsPageQuery &
+  Readonly<{
+    runId: string | null;
+    runInvalid: boolean;
+    step: SourcingStep | null;
+    candidateId: string | null;
+    querySignature: string;
+  }>;
 
 async function SourcingResultsSection({
   page,
   roleId,
   threadId,
 }: {
-  page: SourcingResultsPageQuery &
-    Readonly<{
-      runId: string | null;
-      runInvalid: boolean;
-      step: SourcingStep | null;
-      candidateId: string | null;
-      querySignature: string;
-    }>;
+  page: SourcingPageQuery;
   roleId: string;
   threadId: string | null;
 }) {
@@ -79,18 +64,25 @@ async function SourcingResultsSection({
 }
 
 async function SourcingSection({
-  resultsSection,
+  beforeReviewRun,
+  page,
   roleId,
+  runParam,
   threadId,
+  threadParam,
 }: {
-  resultsSection: React.ReactNode;
+  beforeReviewRun: number | null;
+  page: SourcingPageQuery;
   roleId: string;
+  runParam: ScopedId;
   threadId: string | null;
+  threadParam: string | null;
 }) {
-  const [workspace, sourcing, activation] = await Promise.all([
+  const [workspace, sourcing, activation, reviewRuns] = await Promise.all([
     loadRoleWorkspaceData(roleId),
     loadSourcingWorkspaceData(roleId, threadId),
     loadSourcingActivationData(roleId, threadId),
+    loadCandidateReviewRunsData(roleId, beforeReviewRun),
   ]);
 
   if (workspace.status === "not_found" || sourcing.status === "not_found") {
@@ -100,12 +92,46 @@ async function SourcingSection({
     throw new Error("Role workspace data is unavailable.");
   }
 
+  // The chat that is actually shown, which is the Role's default chat when the
+  // URL names none, so the default step and the count follow what is on screen.
+  const viewedThreadId =
+    sourcing.status === "ready" ? sourcing.view.threadId : null;
+  const step = defaultSourcingStep({
+    stepParam: page.step,
+    runParam,
+    threadId: viewedThreadId,
+    reviewRuns,
+  });
+  const reviewCount =
+    reviewSummaryForThread(reviewRuns, viewedThreadId, page.runId)
+      ?.undecidedCount ?? 0;
+
   return (
     <SourcingScreen
       archived={workspace.view.status === "archived"}
       activation={activation}
       data={sourcing}
-      resultsSection={resultsSection}
+      pinStep={page.step === null && runParam.kind === "absent"}
+      reviewCount={reviewCount}
+      reviewRuns={
+        <UnfinishedReviewRuns
+          data={reviewRuns}
+          roleId={roleId}
+          threadParam={threadParam}
+        />
+      }
+      resultsSection={
+        step === "review" ? (
+          <Suspense fallback={<SourcingResultsSkeleton />}>
+            <SourcingResultsSection
+              page={page}
+              roleId={roleId}
+              threadId={threadId}
+            />
+          </Suspense>
+        ) : null
+      }
+      step={step}
     />
   );
 }
@@ -113,12 +139,18 @@ async function SourcingSection({
 /**
  * The Role Sourcing tab reads a Role's stored strategy for the chat `?thread=`
  * names (the open chat with the most recent activity when it names none) and
- * scopes the cards and results beneath the chat strip to it. It is wrapped in its own
- * Suspense boundary so the tab shows a skeleton while its read is in flight
- * rather than blocking the route. The results table below it is a second,
- * independent read behind its own Suspense boundary, keyed on the
- * URL-backed filtered page: a slow or failed
- * results page never blocks the strategy or Run cards above it.
+ * scopes the cards and results beneath the chat strip to it. It is wrapped in
+ * its own Suspense boundary so the tab shows a skeleton while its read is in
+ * flight rather than blocking the route.
+ *
+ * PRO-358: the tab has two steps, `?step=setup|review`. An explicit step wins;
+ * otherwise Review opens for a `?run=` or when the viewed chat has a completed
+ * run with candidates still to decide. The unfinished-runs read joins the
+ * section's reads, because the default step and the "to review" count come
+ * from it. The results are a second, independent read behind their own
+ * Suspense boundary, keyed on the URL-backed filtered page, and only the
+ * Review step renders it: Set up never reads results, and a slow or failed
+ * results page never blocks the cards above it.
  */
 export default async function RoleSourcingPage(
   props: PageProps<"/roles/[roleId]/sourcing">,
@@ -153,25 +185,13 @@ export default async function RoleSourcingPage(
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <Suspense fallback={<SourcingSkeleton />}>
+      <Suspense fallback={<SourcingSkeleton step={page.step} />}>
         <SourcingSection
-          resultsSection={
-            <Suspense fallback={<SourcingResultsSkeleton />}>
-              <SourcingResultsSection
-                page={page}
-                roleId={roleId}
-                threadId={threadId}
-              />
-            </Suspense>
-          }
+          beforeReviewRun={beforeReviewRun}
+          page={page}
           roleId={roleId}
+          runParam={parsedRun}
           threadId={threadId}
-        />
-      </Suspense>
-      <Suspense fallback={null}>
-        <UnfinishedReviewRunsSection
-          beforeRunNumber={beforeReviewRun}
-          roleId={roleId}
           threadParam={
             parsedThread.kind === "valid" ? parsedThread.value : null
           }

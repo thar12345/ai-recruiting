@@ -3,7 +3,12 @@ import { expect } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { candidateRow, reviewCountsLine } from "./sourcing-review-locators";
+import {
+  candidateRow,
+  openReviewStep,
+  openSetupStep,
+  reviewCountsLine,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   makeZonelessDraftRole,
@@ -84,15 +89,17 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   await expect(
     page.getByText(role.header.status.draft, { exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: sourcing.run.runAgain }),
-  ).toBeDisabled();
   // One banner says why nothing can be decided yet; no row offers a control.
+  await openReviewStep(page);
   await expect(page.getByText(decision.banner.roleInactiveTitle)).toBeVisible();
   await expect(
     page.getByRole("button", { name: decision.approve }),
   ).toHaveCount(0);
   await expect(page.getByText(reviewCountsLine(3, 0, 0))).toBeVisible();
+  await openSetupStep(page);
+  await expect(
+    page.getByRole("button", { name: sourcing.run.runAgain }),
+  ).toBeDisabled();
   const activate = page.getByRole("button", {
     name: sourcing.activation.activate,
   });
@@ -119,6 +126,7 @@ test("a historical completed Draft run becomes reviewable through explicit activ
   await expect(
     page.getByRole("button", { name: sourcing.run.runAgain }),
   ).toBeEnabled();
+  await openReviewStep(page);
   await expect(page.getByText(decision.banner.roleInactiveTitle)).toHaveCount(
     0,
   );

@@ -1389,6 +1389,13 @@
           "unavailableDescription": "Results above remain available. Reload to try this review history again.",
           "thread": "Chat: {title}"
         },
+        "steps": {
+          "navLabel": "Sourcing steps",
+          "setup": "Set up search",
+          "review": "Review candidates",
+          "reviewWithCount": "Review candidates · {count, number} to review",
+          "number": "{number, number}"
+        },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
         "actionFeedback": {

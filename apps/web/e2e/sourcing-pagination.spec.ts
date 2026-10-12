@@ -2,7 +2,11 @@ import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
-import { reviewCountsLine } from "./sourcing-review-locators";
+import {
+  openReviewStep,
+  openSetupStep,
+  reviewCountsLine,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   scoreSourcingFixtureRows,
@@ -139,6 +143,7 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
   await requestRun(page);
   const settled = await settleQueuedSourcingRun(fixture.roleId, rows);
   await page.goto(`/roles/${fixture.roleId}/sourcing`);
+  await openReviewStep(page);
 
   const table = page.getByRole("table", {
     name: /Candidates from this completed search/u,
@@ -344,6 +349,7 @@ test("124 persisted candidates page, filter, restore URL state and retain whole-
 
   // A newly completed search must not steal an explicitly pinned old run.
   await page.goto(`/roles/${fixture.roleId}/sourcing?run=${settled.runId}`);
+  await openSetupStep(page);
   await requestRun(page, sourcing.run.runAgain);
   const successor = await settleQueuedSourcingRun(fixture.roleId, [
     {

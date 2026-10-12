@@ -39,8 +39,6 @@ const activateRoleForSourcingAction = vi.fn<
   ) => Promise<SourcingActivationActionState>
 >(async () => ({ status: "idle" }));
 
-const refresh = vi.fn();
-
 vi.mock("@/features/roles/sourcing-actions", () => ({
   activateRoleForSourcingAction: (
     previous: SourcingActivationActionState,
@@ -58,10 +56,6 @@ vi.mock("@/features/roles/sourcing-actions", () => ({
     previous: SourcingApprovalActionState,
     formData: FormData,
   ) => setSourcingStrategyApprovalAction(previous, formData),
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh }),
 }));
 
 import { SourcingControls } from "./sourcing-controls";

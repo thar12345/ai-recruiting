@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { CandidateReviewRunSummary } from "@provena/application";
+import type { CandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import type { RoleWorkspaceDataState } from "@/features/roles/role-workspace-data";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
 
@@ -65,6 +67,11 @@ const readySourcing = {
   },
 } satisfies SourcingWorkspaceData;
 
+const noRuns = {
+  status: "ready",
+  result: { outcome: "loaded", runs: [], hasMore: false },
+} satisfies CandidateReviewRunsData;
+
 const mocks = vi.hoisted(() => ({
   loadSourcingActivationData: vi.fn<
     (
@@ -74,14 +81,12 @@ const mocks = vi.hoisted(() => ({
       status: "unavailable";
     }>
   >(async () => ({ status: "unavailable" })),
-  loadCandidateReviewRunsData: vi.fn(async () => ({
-    status: "ready" as const,
-    result: {
-      outcome: "loaded" as const,
-      runs: [],
-      hasMore: false,
-    },
-  })),
+  loadCandidateReviewRunsData: vi.fn<
+    (
+      roleId: string,
+      beforeRunNumber: number | null,
+    ) => Promise<CandidateReviewRunsData>
+  >(async () => noRuns),
   loadRoleWorkspaceData: vi.fn<() => Promise<RoleWorkspaceDataState>>(),
   loadSourcingResultsData: vi.fn(async () => ({
     status: "ready" as const,
@@ -222,7 +227,7 @@ describe("Role Sourcing route", () => {
   it("passes an independent, Suspense-wrapped results section into the screen", async () => {
     mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
     mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
-    const screen = (await renderSection()) as ReactElement<{
+    const screen = (await renderSection({ step: "review" })) as ReactElement<{
       resultsSection: ReactElement<{ children: ReactElement }>;
     }>;
     const resultsSuspense = screen.props.resultsSection;
@@ -238,6 +243,7 @@ describe("Role Sourcing route", () => {
     mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
     mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
     const screen = (await renderSection({
+      step: "review",
       resultsPage: "3",
       resultsPageSize: "50",
       resultsCompany: "name:Ramp",
@@ -263,6 +269,7 @@ describe("Role Sourcing route", () => {
     mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
     mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
     const screen = (await renderSection({
+      step: "review",
       resultsAfter: "40",
       resultsBefore: "10",
       resultsPage: "0",
@@ -286,7 +293,10 @@ describe("Role Sourcing route", () => {
     ) {
       mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
       mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
-      const screen = (await renderSection(searchParams)) as ReactElement<{
+      const screen = (await renderSection({
+        run: candidate,
+        ...searchParams,
+      })) as ReactElement<{
         resultsSection: ReactElement<{ children: ReactElement }>;
       }>;
       return screen.props.resultsSection.props.children.props as {
@@ -305,8 +315,10 @@ describe("Role Sourcing route", () => {
       });
     });
 
-    it.each(["setup", "review"])("reads step=%s", async (step) => {
-      expect((await resultsPageFor({ step })).page.step).toBe(step);
+    it("reads step=review", async () => {
+      expect((await resultsPageFor({ step: "review" })).page.step).toBe(
+        "review",
+      );
     });
 
     it.each(["Review", "", "results", ["review"]])(
@@ -343,6 +355,211 @@ describe("Role Sourcing route", () => {
     });
   });
 
+  describe("the step the server picks (PRO-358)", () => {
+    const chatA = "30000000-0000-4000-8000-00000000000a";
+    const chatB = "30000000-0000-4000-8000-00000000000b";
+    const runA = "40000000-0000-4000-8000-00000000000a";
+    const completedAt = new Date("2026-10-11T12:00:00Z");
+
+    function summary(
+      overrides: Partial<CandidateReviewRunSummary>,
+    ): CandidateReviewRunSummary {
+      return {
+        runId: runA,
+        runNumber: 4,
+        completedAt,
+        storedCount: 10,
+        pendingCount: 3,
+        skippedCount: 0,
+        approvedCount: 7,
+        rejectedCount: 0,
+        unavailableCount: 0,
+        entryPass: "pending",
+        entryResultId: "50000000-0000-4000-8000-000000000001",
+        strategyId: chatA,
+        threadTitle: null,
+        threadNumber: 1,
+        ...overrides,
+      };
+    }
+
+    function reviewRuns(
+      ...runs: CandidateReviewRunSummary[]
+    ): CandidateReviewRunsData {
+      return {
+        status: "ready",
+        result: { outcome: "loaded", runs, hasMore: false },
+      };
+    }
+
+    type ScreenProps = {
+      step: string;
+      reviewCount: number;
+      pinStep: boolean;
+      resultsSection: ReactElement | null;
+      reviewRuns: ReactElement<{
+        data: CandidateReviewRunsData;
+        roleId: string;
+        threadParam: string | null;
+      }>;
+    };
+
+    async function screenFor(
+      searchParams: Readonly<Record<string, string | string[] | undefined>>,
+      options: Readonly<{
+        runs?: CandidateReviewRunsData;
+        viewedThreadId?: string | null;
+      }> = {},
+    ) {
+      mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+      mocks.loadSourcingWorkspaceData.mockResolvedValueOnce({
+        ...readySourcing,
+        view: {
+          ...readySourcing.view,
+          threadId:
+            options.viewedThreadId === undefined
+              ? chatA
+              : options.viewedThreadId,
+        },
+      });
+      mocks.loadCandidateReviewRunsData.mockResolvedValueOnce(
+        options.runs ?? noRuns,
+      );
+      return (await renderSection(searchParams)) as ReactElement<ScreenProps>;
+    }
+
+    it("opens Set up for a chat with nothing to review", async () => {
+      const screen = await screenFor({});
+      expect(screen.props).toMatchObject({
+        step: "setup",
+        reviewCount: 0,
+        resultsSection: null,
+      });
+    });
+
+    it("opens Review, with the count, for the viewed chat's undecided run", async () => {
+      const screen = await screenFor(
+        {},
+        { runs: reviewRuns(summary({ pendingCount: 3, skippedCount: 2 })) },
+      );
+      expect(screen.props.step).toBe("review");
+      expect(screen.props.reviewCount).toBe(5);
+      expect(isValidElement(screen.props.resultsSection)).toBe(true);
+    });
+
+    it("follows the chat on screen, not only the one the URL names", async () => {
+      const runs = reviewRuns(summary({ strategyId: chatA }));
+      expect(
+        (await screenFor({}, { runs, viewedThreadId: chatA })).props.step,
+      ).toBe("review");
+      expect(
+        (await screenFor({}, { runs, viewedThreadId: chatB })).props.step,
+      ).toBe("setup");
+      expect(
+        (await screenFor({}, { runs, viewedThreadId: null })).props.step,
+      ).toBe("setup");
+    });
+
+    it("keeps Set up when the viewed chat's runs are all decided", async () => {
+      const screen = await screenFor(
+        {},
+        {
+          runs: reviewRuns(
+            summary({ pendingCount: 0, skippedCount: 0, approvedCount: 10 }),
+          ),
+        },
+      );
+      expect(screen.props).toMatchObject({ step: "setup", reviewCount: 0 });
+    });
+
+    it("keeps Set up when the review runs are unavailable", async () => {
+      const screen = await screenFor({}, { runs: { status: "unavailable" } });
+      expect(screen.props).toMatchObject({ step: "setup", reviewCount: 0 });
+    });
+
+    it("lets an explicit step win over the default", async () => {
+      const runs = reviewRuns(summary({}));
+      const setup = await screenFor({ step: "setup" }, { runs });
+      expect(setup.props).toMatchObject({
+        step: "setup",
+        reviewCount: 3,
+        resultsSection: null,
+      });
+      const review = await screenFor({ step: "review" }, { runs: noRuns });
+      expect(review.props.step).toBe("review");
+      expect(isValidElement(review.props.resultsSection)).toBe(true);
+    });
+
+    it("opens Review for a run, even a malformed one", async () => {
+      expect((await screenFor({ run: runA })).props.step).toBe("review");
+      expect((await screenFor({ run: "not-a-run" })).props.step).toBe("review");
+    });
+
+    it("counts the pinned run, and a pinned run that is not listed has nothing to review", async () => {
+      const other = "40000000-0000-4000-8000-00000000000b";
+      const runs = reviewRuns(
+        summary({ runId: runA, pendingCount: 3 }),
+        summary({ runId: other, runNumber: 5, pendingCount: 9 }),
+      );
+      expect(
+        (await screenFor({ run: other }, { runs })).props.reviewCount,
+      ).toBe(9);
+      expect(
+        (
+          await screenFor(
+            { run: "40000000-0000-4000-8000-0000000000ff" },
+            { runs },
+          )
+        ).props.reviewCount,
+      ).toBe(0);
+    });
+
+    it("pins the default only when the URL names neither a step nor a run", async () => {
+      expect((await screenFor({})).props.pinStep).toBe(true);
+      expect((await screenFor({ thread: chatA })).props.pinStep).toBe(true);
+      expect((await screenFor({ step: "setup" })).props.pinStep).toBe(false);
+      expect((await screenFor({ step: "bogus" })).props.pinStep).toBe(true);
+      expect((await screenFor({ run: runA })).props.pinStep).toBe(false);
+      expect((await screenFor({ run: "not-a-run" })).props.pinStep).toBe(false);
+    });
+
+    it("reads the unfinished runs once, with the cursor, in the section's reads", async () => {
+      mocks.loadCandidateReviewRunsData.mockClear();
+      await screenFor({ reviewRunsBefore: "3" });
+      expect(mocks.loadCandidateReviewRunsData).toHaveBeenCalledOnce();
+      expect(mocks.loadCandidateReviewRunsData).toHaveBeenCalledWith(roleId, 3);
+    });
+
+    it.each(["0", "03", "abc", "-1", "12345678901", ["3"]])(
+      "reads reviewRunsBefore=%j as no cursor",
+      async (value) => {
+        mocks.loadCandidateReviewRunsData.mockClear();
+        await screenFor({ reviewRunsBefore: value });
+        expect(mocks.loadCandidateReviewRunsData).toHaveBeenCalledWith(
+          roleId,
+          null,
+        );
+      },
+    );
+
+    it("hands the Review step the same read the default came from", async () => {
+      const runs = reviewRuns(summary({}));
+      const screen = await screenFor({ thread: chatA }, { runs });
+      expect(screen.props.reviewRuns.props).toMatchObject({
+        data: runs,
+        roleId,
+        threadParam: chatA,
+      });
+    });
+
+    it("never reads results on Set up", async () => {
+      mocks.loadSourcingResultsData.mockClear();
+      const screen = await screenFor({ step: "setup" });
+      expect(screen.props.resultsSection).toBeNull();
+      expect(mocks.loadSourcingResultsData).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the chat the URL names (PRO-327)", () => {
     const chatId = "30000000-0000-4000-8000-000000000001";
     const unknownThreadId = "00000000-0000-0000-0000-000000000000";
@@ -352,8 +569,12 @@ describe("Role Sourcing route", () => {
     ) {
       mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
       mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
-      return (await renderSection(searchParams)) as ReactElement<{
+      return (await renderSection({
+        step: "review",
+        ...searchParams,
+      })) as ReactElement<{
         resultsSection: ReactElement<{ children: ReactElement }>;
+        reviewRuns: ReactElement<{ threadParam: string | null }>;
       }>;
     }
 
@@ -404,18 +625,10 @@ describe("Role Sourcing route", () => {
     });
 
     it("keeps the chat on the Role-wide unfinished-reviews list", async () => {
-      const page = await renderPage({ thread: chatId });
-      const review = Children.toArray(page.props.children)[1] as ReactElement<{
-        children: ReactElement<{ threadParam: string | null }>;
-      }>;
-      expect(review.props.children.props.threadParam).toBe(chatId);
-      const bare = await renderPage({ thread: "nope" });
-      const bareReview = Children.toArray(
-        bare.props.children,
-      )[1] as ReactElement<{
-        children: ReactElement<{ threadParam: string | null }>;
-      }>;
-      expect(bareReview.props.children.props.threadParam).toBeNull();
+      const named = await sectionFor({ thread: chatId });
+      expect(named.props.reviewRuns.props.threadParam).toBe(chatId);
+      const bare = await sectionFor({ thread: "nope" });
+      expect(bare.props.reviewRuns.props.threadParam).toBeNull();
     });
   });
 });

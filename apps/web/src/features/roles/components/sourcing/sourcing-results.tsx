@@ -32,6 +32,7 @@ import type { Translate } from "./results-evidence";
 import { ResultsFilters } from "./results-filters";
 import { ResultsPagination } from "./results-pagination";
 import { ResultsEmptyCard, ResultsTable } from "./results-table";
+import { useSourcingRoutePoller } from "./sourcing-route-poller";
 
 /**
  * PRO-329 (D10). Why no row of this run can be decided, once for the page
@@ -259,16 +260,10 @@ export function SourcingResults({
     router,
   ]);
 
-  useEffect(() => {
-    if (loadedRun?.status !== "evaluating" && !queuedRepairAwaitingRead) return;
-    let ticks = 0;
-    const timer = setInterval(() => {
-      ticks += 1;
-      if (ticks > 90) return;
-      if (document.visibilityState === "visible") router.refresh();
-    }, 2_000);
-    return () => clearInterval(timer);
-  }, [loadedRun?.status, queuedRepairAwaitingRead, router]);
+  useSourcingRoutePoller(
+    loadedRun?.status === "evaluating" || queuedRepairAwaitingRead,
+    90,
+  );
 
   return (
     <Card className="min-w-0">

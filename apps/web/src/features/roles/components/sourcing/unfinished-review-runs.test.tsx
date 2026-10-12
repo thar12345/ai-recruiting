@@ -96,7 +96,10 @@ describe("unfinished candidate review runs", () => {
     );
     expect(
       screen.getByRole("link", { name: "Show older runs" }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?reviewRunsBefore=3`);
+    ).toHaveAttribute(
+      "href",
+      `/roles/${roleId}/sourcing?step=review&reviewRunsBefore=3`,
+    );
   });
 
   it("keeps the chat the page is showing when paging older runs", () => {
@@ -119,7 +122,7 @@ describe("unfinished candidate review runs", () => {
       screen.getByRole("link", { name: "Show older runs" }),
     ).toHaveAttribute(
       "href",
-      `/roles/${roleId}/sourcing?thread=${chatId}&reviewRunsBefore=3`,
+      `/roles/${roleId}/sourcing?step=review&thread=${chatId}&reviewRunsBefore=3`,
     );
   });
 

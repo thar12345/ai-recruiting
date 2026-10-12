@@ -388,13 +388,15 @@ async function readCaptions(page: Page): Promise<{
   let notKnown = 0;
   // Each band is loaded by address, not by clicking its tab: a click swaps the
   // rows in a transition, and reading straight after it finds the table empty
-  // or still showing the other band.
+  // or still showing the other band. The address also names the Review step,
+  // which is the only step that renders the rows.
   const bands = [
     { band: "match", tabName: /^Matches \(/u },
     { band: "near_miss", tabName: /^Near misses \(/u },
   ] as const;
   for (const { band, tabName } of bands) {
     const address = new URL(page.url());
+    address.searchParams.set("step", "review");
     address.searchParams.set("resultsBand", band);
     address.searchParams.set("resultsPageSize", "100");
     await page.goto(address.toString());

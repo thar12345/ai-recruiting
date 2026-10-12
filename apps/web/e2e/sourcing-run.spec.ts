@@ -13,6 +13,8 @@ import {
 import { readSourcingScoringFootprint } from "./sourcing-scoring-fixture";
 import {
   candidateRow,
+  openReviewStep,
+  openSetupStep,
   reviewCountsLine as countsLine,
 } from "./sourcing-review-locators";
 import {
@@ -212,19 +214,55 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(
       page.getByText("Found 1 new out of 1 returned.", { exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sourcing.run.runAgain }),
+    ).toBeEnabled();
+    // The step label names what the settled run left to review, and the rows
+    // are one step away.
+    await expect(
+      page.getByRole("link", {
+        name: /Review candidates · 1 to review/u,
+      }),
+    ).toBeVisible();
+    await openReviewStep(page);
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("link", { name: "LinkedIn profile for Candidate 1" }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: sourcing.run.runAgain }),
-    ).toBeEnabled();
 
+    // A reload keeps the step in the URL, and the run summary is on Set up.
     await page.reload();
+    await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+    await openSetupStep(page);
     await expect(
       page.getByText("Found 1 new out of 1 returned.", { exact: true }),
     ).toBeVisible();
+  });
+
+  test("polls a queued run's rows in on the Review step too", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
+    await seedApprovedRole(page, fixture.roleId, fixture.memberId);
+
+    await page.clock.install();
+    await requestRun(page);
+    await expect(
+      page.getByText(sourcing.run.queued, { exact: true }),
+    ).toBeVisible();
+    await openReviewStep(page);
+
+    await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
+
+    // The shell polls while a search is active, whichever step is open.
+    await page.clock.runFor(2_100);
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("link", {
+        name: /Review candidates · 1 to review/u,
+      }),
+    ).toBeVisible();
   });
 
   test("a complete no-criteria evaluation is Not ranked, not missing scoring", async ({
@@ -236,6 +274,7 @@ test.describe("the Sourcing tab's Run", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
     await page.reload();
+    await openReviewStep(page);
     // The Match and Tier cells carry a narrow-width sr-only column label, so
     // match the cell's accessible name rather than its raw text content.
     await expect(
@@ -319,6 +358,7 @@ test.describe("the Sourcing tab's Run", () => {
       },
     ]);
     await page.reload();
+    await openReviewStep(page);
 
     // The Notion match (provider rank 2) outscores the no-match row
     // (provider rank 1) against the "company_set: Notion" criterion, so it
@@ -337,12 +377,15 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(matchedRow).toContainText("avg");
 
     // The run is still evaluating: the table already shows on its F7 code
-    // scores, and the card names the still-running judgement pass.
+    // scores, and the Run card on Set up names the still-running judgement
+    // pass.
+    await expect(matchedRow).toContainText("Scoring…");
+    await expect(page.getByText("Not fully scored")).toHaveCount(0);
+    await openSetupStep(page);
     await expect(
       page.getByText("Scoring candidates…", { exact: true }),
     ).toBeVisible();
-    await expect(matchedRow).toContainText("Scoring…");
-    await expect(page.getByText("Not fully scored")).toHaveCount(0);
+    await openReviewStep(page);
 
     // F13: settle the judgement pass (the fake judge reads the batch's
     // first ref "not" and every other "met" -- Nadia is p1, Priya is p2,
@@ -353,9 +396,11 @@ test.describe("the Sourcing tab's Run", () => {
 
     await expect(rows.first()).toContainText("Notion Match Priya");
     await expect(rows.last()).toContainText("No Match Nadia");
+    await openSetupStep(page);
     await expect(
       page.getByText("Scoring candidates…", { exact: true }),
     ).toHaveCount(0);
+    await openReviewStep(page);
     await expect(matchedRow).toContainText("Tier 1");
     await expect(matchedRow).toContainText("Synthetic reason for p2.");
     const unmatchedRow = page.getByRole("row", { name: /No Match Nadia/ });
@@ -421,6 +466,7 @@ test.describe("the Sourcing tab's Run", () => {
     expect(footprint.rows).toHaveLength(2);
     expect(footprint.rows.every((row) => row.evaluationId !== null)).toBe(true);
     await page.reload();
+    await openReviewStep(page);
     await expect(page.getByText("Not fully scored")).toHaveCount(0);
 
     await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
@@ -478,6 +524,7 @@ test.describe("the Sourcing tab's Run", () => {
     expect(publicationBefore.publicationOutbox).toEqual([]);
 
     await page.reload();
+    await openReviewStep(page);
     await expect(
       page.getByRole("alert").getByText("Scoring incomplete", { exact: true }),
     ).toBeVisible();
@@ -532,6 +579,8 @@ test.describe("the Sourcing tab's Run", () => {
     await retry.press("Enter");
     expect((await response).ok()).toBe(true);
     await expect(retry).toHaveCount(0);
+    // The Run card, on Set up, names the pass that is now running.
+    await openSetupStep(page);
     await expect(
       page.getByText("Scoring candidates…", { exact: true }),
     ).toBeVisible();
@@ -589,6 +638,7 @@ test.describe("the Sourcing tab's Run", () => {
       publicationBefore,
     );
     await page.reload();
+    await openReviewStep(page);
     await expect(
       page.getByRole("button", { name: decision.approve }).first(),
     ).toBeEnabled();
@@ -655,6 +705,7 @@ test.describe("the Sourcing tab's Run", () => {
     );
     await settleQueuedSourcingRun(fixture.roleId, rows);
     await page.reload();
+    await openReviewStep(page);
 
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
     await expect(page.getByText("Candidate 25", { exact: true })).toBeVisible();
@@ -711,6 +762,7 @@ test.describe("the Sourcing tab's Run", () => {
       fixtureRow(2),
     ]);
     await page.reload();
+    await openReviewStep(page);
     const footprintBefore = await readCandidateApprovalFootprint(
       fixture.roleId,
     );
@@ -877,6 +929,7 @@ test.describe("the Sourcing tab's Run", () => {
       membersCard.getByRole("button", { name: members.publish.open }),
     ).toHaveAttribute("aria-disabled", "true");
     await page.getByRole("link", { name: "Sourcing", exact: true }).click();
+    await openReviewStep(page);
     await expect(page.getByText(countsLine(55, 0, 0))).toBeVisible();
     const sourcingUrl = page.url();
 
@@ -1188,6 +1241,7 @@ test.describe("the Sourcing tab's Run", () => {
       fixtureRow(2),
     ]);
     await page.reload();
+    await openReviewStep(page);
     const before = await readCandidateRejectionFootprint(fixture.roleId);
     const firstRow = candidateRow(page, "Candidate 1");
 
@@ -1303,6 +1357,7 @@ test.describe("the Sourcing tab's inline review across Members", () => {
       fixtureRow(2),
     ]);
     await page.reload();
+    await openReviewStep(page);
     const firstRow = candidateRow(page, "Candidate 1");
     await expect(
       firstRow.getByRole("button", { name: decision.approve }),
@@ -1411,6 +1466,7 @@ test.describe("the Sourcing tab's Run card at phone width", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
     await page.reload();
+    await openReviewStep(page);
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
@@ -1422,6 +1478,24 @@ test.describe("the Sourcing tab's Run card at phone width", () => {
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-run-phone-axe-results",
+      page,
+      testInfo,
+    });
+
+    // The step switch wraps rather than scrolling the page, on both steps.
+    await openSetupStep(page);
+    await expect(
+      page.getByRole("button", { name: sourcing.run.runAgain }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      ),
+    ).toBe(false);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-run-phone-setup-axe-results",
       page,
       testInfo,
     });
@@ -1440,6 +1514,7 @@ test.describe("the Sourcing tab's Run card at desktop width", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
     await page.reload();
+    await openReviewStep(page);
     await expect(page.getByText("Candidate 1", { exact: true })).toBeVisible();
 
     await expectNoAccessibilityViolations({
@@ -1466,6 +1541,7 @@ test.describe("the Sourcing tab's inline review in dark mode at phone width", ()
       fixtureRow(3),
     ]);
     await page.reload();
+    await openReviewStep(page);
     await expect(page.getByText(countsLine(3, 0, 0))).toBeVisible();
 
     await candidateRow(page, "Candidate 1")

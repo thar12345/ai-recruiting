@@ -36,7 +36,8 @@ export function UnfinishedReviewRuns({
   if (data.result.outcome !== "loaded") return null;
   if (data.result.runs.length === 0) return null;
   const last = data.result.runs.at(-1)!;
-  const olderRunsParams = new URLSearchParams();
+  // `step` leads, as in `sourcingStepHref`, so the older runs open on Review.
+  const olderRunsParams = new URLSearchParams({ step: "review" });
   if (threadParam !== null) olderRunsParams.set("thread", threadParam);
   olderRunsParams.set("reviewRunsBefore", String(last.runNumber));
   const olderRunsHref =

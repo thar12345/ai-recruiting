@@ -193,8 +193,10 @@ test("redirects an old review bookmark onto the run's results", async ({
   await page.goto(
     legacyReviewRoute(roleId, new URLSearchParams({ run: "not-a-run" })),
   );
-  await expect(page).toHaveURL(`/roles/${roleId}/sourcing`);
+  // No run names the results here, so the tab opens on the step its data
+  // picks, Review for a run with candidates left, and pins it in the URL.
+  await expect(page).toHaveURL(`/roles/${roleId}/sourcing?step=review`);
 
   await page.goto(`/roles/${roleId}/review`);
-  await expect(page).toHaveURL(`/roles/${roleId}/sourcing`);
+  await expect(page).toHaveURL(`/roles/${roleId}/sourcing?step=review`);
 });

@@ -233,7 +233,13 @@ test.describe("live Roles register", () => {
     });
 
     await page.goto(`/roles/${fixture.activeRoleId}/review`);
-    await expect(page).toHaveURL(`/roles/${fixture.activeRoleId}/sourcing`);
+    // The Sourcing tab may pin its step into the address bar once it loads.
+    await expect(page).toHaveURL(
+      new RegExp(
+        `/roles/${fixture.activeRoleId}/sourcing(?:\\?step=(?:setup|review))?$`,
+        "u",
+      ),
+    );
     // D19: a bookmark into the old review screen lands on its run.
     const bookmarkedRun = randomUUID();
     const legacyReviewRoute = `/roles/${fixture.activeRoleId}/review`;

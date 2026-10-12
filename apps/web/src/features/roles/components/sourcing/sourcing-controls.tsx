@@ -1,9 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { useActionState, useId, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
@@ -72,9 +71,6 @@ import {
   RoleTimeZoneField,
   useSuggestedTimeZone,
 } from "@/features/roles/components/sourcing/role-time-zone-field";
-
-const pollIntervalMilliseconds = 2_000;
-const maximumPollTicks = 90;
 
 // `useTranslations` is generic over the namespace it is called with; without
 // pinning that namespace here, `ReturnType<typeof useTranslations>` resolves
@@ -761,9 +757,9 @@ function runEstimateText(
  * form, one button whose label and hidden `approved` field invert depending
  * on `view.approval`. A second form below requests one bounded sourcing
  * search: it posts identifiers and the chosen batch size only, is disabled
- * for the same reasons `request_sourcing_run` itself would refuse, and polls
- * the route while `view.runActive` is true so a queued or running search
- * settles without a manual reload.
+ * for the same reasons `request_sourcing_run` itself would refuse. The
+ * workspace shell polls the route while `view.runActive` is true, on either
+ * step, so a queued or running search settles without a manual reload.
  *
  * S4 (PRO-304). Before submitting, Run re-projects the current estimate for
  * the selected "Matches to find" count; when that projection exceeds the
@@ -784,7 +780,6 @@ export function SourcingControls({
 }>) {
   const t = useTranslations("Product.Role.sourcing");
   const format = useFormatter();
-  const router = useRouter();
   // PRO-327: an archived chat is as read-only as an archived Role, with its
   // own reason.
   const readOnlyReason = roleArchived
@@ -863,28 +858,6 @@ export function SourcingControls({
     view.latestRun.status === "completed" &&
     findMore !== null &&
     findMore.available;
-
-  // The request action refreshes the route once it queues the run, but the
-  // worker settles it later. Keep polling while it is active and the tab is
-  // visible, mirroring `sourcing-chat.tsx`'s turn poller; a bounded tick
-  // count stops a forgotten tab from polling forever.
-  useEffect(() => {
-    if (!view.runActive) return;
-
-    let ticks = 0;
-    const refreshIfVisible = () => {
-      ticks += 1;
-      if (ticks > maximumPollTicks) return;
-      if (document.visibilityState === "visible") router.refresh();
-    };
-    const timer = setInterval(refreshIfVisible, pollIntervalMilliseconds);
-    document.addEventListener("visibilitychange", refreshIfVisible);
-
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
-    };
-  }, [view.runActive, router]);
 
   const approval = view.approval;
   const isApproved = approval.kind === "approved";

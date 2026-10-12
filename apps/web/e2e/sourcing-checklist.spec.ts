@@ -4,6 +4,7 @@ import type { CompanyFactsView } from "@provena/application";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   readCandidacyExistsByFullName,
@@ -568,6 +569,7 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     ]);
 
     await page.reload();
+    await openReviewStep(page);
 
     // Default tab is Matches; the Near-miss and Hidden people are absent.
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
@@ -778,6 +780,7 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
     );
 
     await page.reload();
+    await openReviewStep(page);
     await expect(page.getByText("Gray Growth", { exact: true })).toBeVisible();
     await expect(
       page.getByText(
@@ -818,19 +821,20 @@ test.describe("the Checklist card's Definitions section at phone width", () => {
     await expect(
       page.getByRole("heading", { name: sourcing.checklist.definitions.title }),
     ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-definitions-phone-setup-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
     await expect(
       page.getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
       ),
     ).toBeVisible();
-
-    const hasHorizontalOverflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth >
-        document.documentElement.clientWidth,
-    );
-    expect(hasHorizontalOverflow).toBe(false);
-
+    await expectNoHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-definitions-phone-axe-results",
       page,
@@ -869,14 +873,20 @@ test.describe("the Checklist card's Definitions section in dark mode", () => {
     await expect(
       page.getByRole("heading", { name: sourcing.checklist.definitions.title }),
     ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-definitions-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
     await expect(
       page.getByText(
         "Worked at a high-growth company · Met · +41.4%/yr while there",
       ),
     ).toBeVisible();
-
     await expectNoAccessibilityViolations({
-      attachmentName: "sourcing-definitions-dark-mode-axe-results",
+      attachmentName: "sourcing-definitions-why-chip-dark-mode-axe-results",
       page,
       testInfo,
     });
@@ -899,15 +909,16 @@ test.describe("the checklist card and Match/Near-miss bands at phone width", () 
     await expect(
       page.getByRole("heading", { name: sourcing.checklist.title }),
     ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-checklist-phone-setup-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
-
-    const hasHorizontalOverflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth >
-        document.documentElement.clientWidth,
-    );
-    expect(hasHorizontalOverflow).toBe(false);
-
+    await expectNoHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-checklist-phone-axe-results",
       page,
@@ -928,7 +939,13 @@ test.describe("the checklist card and Match/Near-miss bands at desktop width", (
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [matchRow, nearMissRow]);
     await page.reload();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-checklist-desktop-setup-axe-results",
+      page,
+      testInfo,
+    });
 
+    await openReviewStep(page);
     await expect(page.getByText("Morgan Match", { exact: true })).toBeVisible();
 
     await expectNoAccessibilityViolations({
@@ -954,6 +971,13 @@ test.describe("the checklist card in dark mode", () => {
     await expect(
       page.getByRole("heading", { name: sourcing.checklist.title }),
     ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-checklist-dark-mode-setup-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
     await expect(
       page.getByText("12-24 months in current role · Met"),
     ).toBeVisible();
@@ -1231,13 +1255,15 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await page.reload();
 
-    // Before evaluation: the Run card says how many survivors the AI is
-    // still checking, and every survivor row reads Scoring... provisionally.
+    // Before evaluation: the Run card on Set up says how many survivors the AI
+    // is still checking, and every survivor row on Review reads Scoring...
+    // provisionally.
     await expect(
       page.getByText(
         "Scoring candidates… 4 still being checked by AI. Match counts are provisional and can drop.",
       ),
     ).toBeVisible();
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (4)" })).toBeVisible();
     await expect(
       page.getByText("Riley Rejected", { exact: true }),
@@ -1345,6 +1371,7 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await settleSourcingRunEvaluation(fixture.roleId, { judgement: "failed" });
     await page.reload();
+    await openReviewStep(page);
 
     // Every survivor is admitted on its provisional code band -- including
     // the person the judge would have hidden -- flagged as not fully scored,
@@ -1385,10 +1412,18 @@ test.describe("AI-judged results at phone width (S6, PRO-305)", () => {
     await page.reload();
 
     await expect(
-      page.getByText(`${paymentsLabel} · Met`, { exact: true }),
-    ).toBeVisible();
-    await expect(
       page.getByText(sourcing.checklist.aiJudged, { exact: true }).first(),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-phone-setup-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
+    await expect(
+      page.getByText(`${paymentsLabel} · Met`, { exact: true }),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
@@ -1405,7 +1440,9 @@ test.describe("AI-judged results at phone width (S6, PRO-305)", () => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await page.reload();
+    await expectNoHorizontalOverflow(page);
 
+    await openReviewStep(page);
     await expect(
       page.getByText(sourcing.results.why.pending, { exact: true }).first(),
     ).toBeVisible();
@@ -1422,6 +1459,13 @@ test.describe("AI-judged results in dark mode (S6, PRO-305)", () => {
     await runAndStageJudgementRole(page, fixture.roleId, fixture.memberId);
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-judgement-setup-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openReviewStep(page);
     await expect(
       page.getByText(sourcing.results.why.pending, { exact: true }).first(),
     ).toBeVisible();
@@ -1731,6 +1775,7 @@ async function settleAttributeRun(
     attributeCompanyFacts(),
   );
   await page.reload();
+  await openReviewStep(page);
 }
 
 /** Seeds, approves and runs the real evaluator over `rows` for a spec of one
@@ -2139,8 +2184,11 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, yearsRescoreRows);
     await page.reload();
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
 
+    // Tuning is on Set up.
+    await openSetupStep(page);
     const row = page
       .getByRole("listitem")
       .filter({ hasText: "At least 5 years of experience" });
@@ -2178,6 +2226,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [ageUnknownRow]);
     await page.reload();
+    await openReviewStep(page);
 
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
     await expect(page.getByText("Una Undated", { exact: true })).toBeVisible();
@@ -2185,6 +2234,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await expect(page.getByText("Under 25 · Unverified")).toHaveCount(0);
     await testInfo.attach("not-known-chip-ready", { body: "ok" });
 
+    await openSetupStep(page);
     const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
     await row.getByRole("button", { name: "Increase" }).click();
     await saveAllowance(page, "Under 25");
@@ -2242,10 +2292,12 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, ageRescoreRows);
     await page.reload();
+    await openReviewStep(page);
 
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
     await expect(page.getByText(/Near misses \(1\)/u)).toHaveCount(0);
 
+    await openSetupStep(page);
     const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
     // 2 -> 4 years of tolerance above the ceiling.
     await row.getByRole("button", { name: "Increase" }).click();
@@ -2268,6 +2320,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
       ),
     ).toBeVisible();
 
+    await openReviewStep(page);
     await page.getByRole("tab", { name: "Near misses (1)" }).click();
     const older = page.getByRole("row").filter({ hasText: "Olivia Older" });
     await expect(older).toContainText("Under 25 · Near");
@@ -2287,6 +2340,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
       stageSizeCompanyFacts(),
     );
     await page.reload();
+    await openReviewStep(page);
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
     const today = page.getByRole("row").filter({ hasText: "Tess Today" });
@@ -2320,6 +2374,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
       stageSizeCompanyFacts(),
     );
     await page.reload();
+    await openReviewStep(page);
 
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
     const mixed = page.getByRole("row").filter({ hasText: "Mia Mixed" });
@@ -2341,6 +2396,9 @@ test.describe("people and company attribute requirements at phone width (T6, PRO
     await settleAttributeRun(page, fixture);
 
     await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await openSetupStep(page);
     await page
       .getByRole("button", { name: "Edit definition: Series C company" })
       .click();
@@ -2386,6 +2444,13 @@ test.describe("people and company attribute requirements in dark mode (T6, PRO-3
     await page.reload();
 
     await expect(page.getByText("about 24 · from degree dates")).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-captions-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openSetupStep(page);
     await expect(
       page.getByText("Inferred from first name", { exact: true }),
     ).toBeVisible();
@@ -2689,27 +2754,24 @@ test.describe("funding milestone definitions (M3, PRO-318)", () => {
     });
     const body = card.locator(":scope > div.overflow-y-auto");
 
-    // The card clips whatever does not fit; nothing may be left over.
+    // The card grows with its open form instead of clipping it: nothing is
+    // left over in the card or in its body, so there is no region to scroll.
     expect(
       await card.evaluate(
         (element) => element.scrollHeight - element.clientHeight,
       ),
     ).toBeLessThanOrEqual(1);
-    // The card body is the one scroll region, and the open form needs it.
     expect(
       await body.evaluate(
         (element) => element.scrollHeight - element.clientHeight,
       ),
-    ).toBeGreaterThan(0);
+    ).toBeLessThanOrEqual(1);
 
-    // The Save button sits above the Preferences section, so the bottom of the
-    // region is past it: scroll the region until Save is in the middle.
+    // The Save button is fully inside the card and its body as they stand,
+    // with no scrolling to reach it.
     const save = card.getByRole("button", {
       exact: true,
       name: sourcing.checklist.definitions.save,
-    });
-    await save.evaluate((element) => {
-      element.scrollIntoView({ block: "center" });
     });
     await expect(save).toBeVisible();
     const cardBox = await card.boundingBox();
@@ -2966,7 +3028,7 @@ const milestoneLabel =
   "Works at a company that raised Series C in the past year";
 
 /** Seeds, approves, requests and settles a run of the real evaluator over the
- * milestone fixture rows, then reloads. */
+ * milestone fixture rows, then reloads and opens Review. */
 async function settleMilestoneRun(
   page: Page,
   fixture: Readonly<{ memberId: string; roleId: string }>,
@@ -2977,6 +3039,7 @@ async function settleMilestoneRun(
   await requestRun(page);
   await settleQueuedSourcingRun(fixture.roleId, rows, milestoneCompanyFacts());
   await page.reload();
+  await openReviewStep(page);
 }
 
 test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
@@ -3028,9 +3091,11 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
     const fixture = await createSourcingFixture(syntheticSession.ids.memberId);
     await settleMilestoneRun(page, fixture, ipoMilestoneSpec, [ipoRow]);
 
+    await openSetupStep(page);
     await expect(
       page.getByText("went public in the last 18 months", { exact: true }),
     ).toBeVisible();
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (1)" })).toBeVisible();
     const ian = page.getByRole("row").filter({ hasText: "Ian Ipo" });
     await expect(ian).toContainText(
@@ -3062,6 +3127,7 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
       name: sourcing.checklist.definitions.save,
     });
 
+    await openSetupStep(page);
     await editButton.click();
     await windowField.fill("12");
     await save.click();
@@ -3083,10 +3149,12 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
         { exact: true },
       ),
     ).toBeVisible();
+    await openReviewStep(page);
     await expect(
       page.getByRole("row").filter({ hasText: "Pia Pass" }),
     ).toContainText("Raised Series C ·");
 
+    await openSetupStep(page);
     await editButton.click();
     await windowField.fill("");
     await save.click();
@@ -3101,6 +3169,7 @@ test.describe("funding milestone bands and round chips (M3, PRO-318)", () => {
     );
     expect(cleared.matchCount).toBe(2);
     await page.reload();
+    await openReviewStep(page);
     await expect(page.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
     for (const name of ["Pia Pass", "Olga Old"]) {
       const row = page.getByRole("row").filter({ hasText: name });

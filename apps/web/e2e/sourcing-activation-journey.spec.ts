@@ -12,7 +12,11 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { candidateRow, reviewCountsLine } from "./sourcing-review-locators";
+import {
+  candidateRow,
+  openReviewStep,
+  reviewCountsLine,
+} from "./sourcing-review-locators";
 import {
   readCandidateApprovalFootprint,
   readNewestSourcingRunIdentity,
@@ -159,7 +163,8 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
   );
   await expect(brain.getByText("Approved (v1)")).toBeVisible();
   await page.getByRole("link", { name: role.header.tabs.sourcing }).click();
-  await expect(page).toHaveURL(`/roles/${roleId}/sourcing`);
+  // A Role with nothing to review opens on Set up, and the URL names it.
+  await expect(page).toHaveURL(`/roles/${roleId}/sourcing?step=setup`);
   await expect(
     page.getByText(role.header.status.draft, { exact: true }),
   ).toBeVisible();
@@ -254,6 +259,7 @@ test("a created Draft crosses Brain, strategy, activation, search, and saved can
     forbiddenNetworkAttempts: 0,
   });
   await page.reload();
+  await openReviewStep(page);
   await expect(page.getByText(reviewCountsLine(3, 0, 0))).toBeVisible();
   const firstRow = candidateRow(page, "Worker Candidate 001");
   await expect(

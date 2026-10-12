@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  useActionState,
-  useEffect,
-  useOptimistic,
-  useState,
-  useTransition,
-} from "react";
-import { useRouter } from "next/navigation";
+import { useActionState, useOptimistic, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import {
   AlertCircleIcon,
@@ -49,8 +42,8 @@ import type {
 import { cn } from "@/lib/utils";
 
 import { currentRoleText } from "./sourcing-current-role-text";
+import { useSourcingRoutePoller } from "./sourcing-route-poller";
 
-const pollIntervalMilliseconds = 2_000;
 // Three bounded 120-second attempts plus retry scheduling fit in eight minutes.
 const maximumPollTicks = 240;
 // A bare JSX string literal is refused by `react/jsx-no-literals`
@@ -619,7 +612,6 @@ export function SourcingChat({
   // own reason (Restore, not "this Role is archived").
   const archived = roleArchived || view.threadArchived;
   const t = useTranslations("Product.Role.sourcing");
-  const router = useRouter();
   const [message, setMessage] = useState("");
   // The Member's own message is painted on the current frame through
   // `useOptimistic`: a plain `useState` setter called in the same event as
@@ -654,27 +646,8 @@ export function SourcingChat({
     pendingMessage === null;
 
   // The request action refreshes the route when it queues the work, but the
-  // workflow answers it later. Keep polling while a turn is in flight and the
-  // tab is visible, following `sequence-card.tsx`; a bounded tick count stops
-  // a forgotten tab from polling forever.
-  useEffect(() => {
-    if (!view.hasActiveTurn) return;
-
-    let ticks = 0;
-    const refreshIfVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      ticks += 1;
-      if (ticks > maximumPollTicks) return;
-      router.refresh();
-    };
-    const timer = setInterval(refreshIfVisible, pollIntervalMilliseconds);
-    document.addEventListener("visibilitychange", refreshIfVisible);
-
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
-    };
-  }, [view.hasActiveTurn, router]);
+  // workflow answers it later; keep polling while a turn is in flight.
+  useSourcingRoutePoller(view.hasActiveTurn, maximumPollTicks);
 
   const resend = (previousMessage: string) => {
     const formData = new FormData();

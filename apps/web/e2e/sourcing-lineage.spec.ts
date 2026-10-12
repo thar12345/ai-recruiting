@@ -3,7 +3,12 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { candidateRow, reviewCountsLine } from "./sourcing-review-locators";
+import {
+  candidateRow,
+  openReviewStep,
+  openSetupStep,
+  reviewCountsLine,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   finishSourcingScanRun,
@@ -172,6 +177,7 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
     const parentFinish = await finishSourcingScanRun(fixture.roleId, 2);
     expect(parentFinish.stopReason).toBe("target_reached");
     await page.reload();
+    await openReviewStep(page);
 
     await expect(page.getByText(reviewCountsLine(100, 0, 0))).toBeVisible();
 
@@ -194,7 +200,10 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
       }),
     ).toBeVisible();
 
+    // With 99 candidates still to decide, a bare visit opens Review; Find
+    // more is on Set up.
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await openSetupStep(page);
     await expect(
       page.getByRole("button", { name: sourcing.run.findMore.action }),
     ).toBeVisible();
@@ -216,15 +225,17 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
     expect(childFinish.stopReason).toBe("pool_exhausted");
     await page.reload();
 
-    // Combined results: 100 carried + 60 newly scanned = 160, all Match.
-    await expect(
-      page.getByRole("tab", { name: "Matches (160)" }),
-    ).toBeVisible();
     await expect(
       page.getByText(
         "Found 60 more people scanned · 160 matches and 0 near-misses in all · stopped: the provider's pool was exhausted",
         { exact: true },
       ),
+    ).toBeVisible();
+
+    // Combined results: 100 carried + 60 newly scanned = 160, all Match.
+    await openReviewStep(page);
+    await expect(
+      page.getByRole("tab", { name: "Matches (160)" }),
     ).toBeVisible();
 
     // The lineage tip counts the person already decided on the parent as

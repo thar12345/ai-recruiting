@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
 import {
   bumpSourcingThreadLock,
   createSourcingChatThread,
@@ -184,15 +185,18 @@ test.describe("a Role's chats on the Sourcing tab", () => {
       }),
     ).toBeVisible();
     await expect(
-      page.getByText(sourcing.results.emptyTitle, { exact: true }),
-    ).toBeVisible();
-    await expect(
       page.getByText(sourcing.run.notApproved, { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: sourcing.run.run }),
     ).toBeDisabled();
     await expect(page.getByText("Founding Account Executive")).toHaveCount(0);
+    await openReviewStep(page);
+    await expect(
+      page.getByText(sourcing.results.emptyTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Founding Account Executive")).toHaveCount(0);
+    await openSetupStep(page);
 
     // One click back to the first chat, with its strategy untouched.
     await tab(page, "Fintech SDRs").click();
@@ -725,6 +729,7 @@ test.describe("a person another chat already found", () => {
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [patOverlap, noraNewcomer]);
     await page.reload();
+    await openReviewStep(page);
 
     const patRow = page.getByRole("row").filter({ hasText: "Pat Overlap" });
     await expect(patRow).toContainText("Also in “Fintech SDRs” · Approved");
@@ -766,9 +771,11 @@ test.describe("a person another chat already found", () => {
     ).toContainText(sourcing.results.status.eligible);
 
     // A later root run of the same chat reads the earlier run by number.
+    await openSetupStep(page);
     await requestRun(page);
     await settleQueuedSourcingRun(fixture.roleId, [patOverlap]);
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${first.id}`);
+    await openReviewStep(page);
     await expect(
       page.getByRole("row").filter({ hasText: "Pat Overlap" }),
     ).toContainText("Also in Run 1 · Approved");

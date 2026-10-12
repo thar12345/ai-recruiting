@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { useActionState, useId, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   ArchiveRestoreIcon,
@@ -55,7 +55,8 @@ import type {
 } from "@/features/roles/sourcing-view-model";
 import { cn } from "@/lib/utils";
 
-const pollIntervalMilliseconds = 2_000;
+import { useSourcingRoutePoller } from "./sourcing-route-poller";
+
 const maximumPollTicks = 90;
 
 type Translate = ReturnType<typeof useTranslations<"Product.Role.sourcing">>;
@@ -525,7 +526,6 @@ export function SourcingThreads({
   view,
 }: Readonly<{ roleArchived: boolean; view: SourcingWorkspaceView }>) {
   const t = useTranslations("Product.Role.sourcing");
-  const router = useRouter();
   const searchParams = useSearchParams();
   const search = searchParams?.toString() ?? "";
   const [dismissedNoticeFor, setDismissedNoticeFor] = useState<string | null>(
@@ -561,23 +561,7 @@ export function SourcingThreads({
     (thread) => thread.hasActiveTurn && thread.id !== view.threadId,
   );
   const viewedChatBusy = view.hasActiveTurn || view.runActive;
-  useEffect(() => {
-    if (!otherChatBusy || viewedChatBusy) return;
-
-    let ticks = 0;
-    const refreshIfVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      ticks += 1;
-      if (ticks > maximumPollTicks) return;
-      router.refresh();
-    };
-    const timer = setInterval(refreshIfVisible, pollIntervalMilliseconds);
-    document.addEventListener("visibilitychange", refreshIfVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
-    };
-  }, [otherChatBusy, viewedChatBusy, router]);
+  useSourcingRoutePoller(otherChatBusy && !viewedChatBusy, maximumPollTicks);
 
   const noticeVisible =
     view.threadNotFound && dismissedNoticeFor !== view.threadId;

@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   finishSourcingScanRun,
@@ -371,6 +372,7 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await settleSourcingScanPage(fixture.roleId, 1, [matchRow(1)], 1_500);
     await finishSourcingScanRun(fixture.roleId, 2);
     await page.reload();
+    await openSetupStep(page);
 
     const actionResponse = page.waitForResponse(
       (response) =>
@@ -392,6 +394,7 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     }).toPass({ intervals: [1_000] });
     await finishSourcingScanRun(fixture.roleId, 2);
     await page.reload();
+    await openReviewStep(page);
 
     await expect(
       page.getByText(sourcing.results.unavailableTitle, { exact: true }),

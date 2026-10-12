@@ -1,9 +1,10 @@
-import { expect } from "@playwright/test";
+import { expect, type Page, type Request } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
+import { openReviewStep } from "./sourcing-review-locators";
 import {
   appendConcurrentStrategyVersion,
   createSourcingFixture,
@@ -17,6 +18,56 @@ import {
 } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
+
+/** Lets sixty seconds of the page's own time pass and expects nothing to have
+ * asked the server for anything. A production Link can prefetch this same
+ * pathname at any moment, which is not the poll this forbids, so the shared
+ * oracle classifies each RSC request instead of counting every one of them;
+ * the broader fetch/XHR count additionally catches any surviving poller this
+ * oracle would not recognise as a refresh (a Server Action POST, for
+ * instance). The listener is attached for the window only, so a step switch
+ * made between two windows is not counted. */
+async function expectIdleForSixtySeconds(
+  page: Page,
+  roleId: string,
+): Promise<void> {
+  let refreshes = 0;
+  const backgroundRequests: string[] = [];
+  const onRequest = (request: Request) => {
+    const described = describeOutreachRscRequest(
+      {
+        headers: request.headers(),
+        method: request.method(),
+        url: request.url(),
+      },
+      `/roles/${roleId}/sourcing`,
+    );
+    if (described?.kind === "refresh") {
+      refreshes += 1;
+    }
+    const headers = request.headers();
+    const isLinkPrefetch =
+      headers["next-router-prefetch"] !== undefined ||
+      headers["next-router-segment-prefetch"] !== undefined;
+    const resourceType = request.resourceType();
+    if (
+      (resourceType === "fetch" || resourceType === "xhr") &&
+      !isLinkPrefetch
+    ) {
+      backgroundRequests.push(
+        `${request.method()} ${new URL(request.url()).pathname}`,
+      );
+    }
+  };
+  page.on("request", onRequest);
+  try {
+    await page.clock.runFor(60_000);
+  } finally {
+    page.off("request", onRequest);
+  }
+  expect(refreshes).toBe(0);
+  expect(backgroundRequests).toEqual([]);
+}
 
 const twoTitlesSpec = Object.freeze({
   filters: Object.freeze([
@@ -533,12 +584,16 @@ test.describe("the Sourcing tab's stored strategy", () => {
     await settleQueuedSourcingRun(fixture.roleId, judgedRows);
     await settleSourcingRunEvaluation(fixture.roleId);
 
+    // A bare visit would open Review, because the run has candidates left to
+    // decide, so Set up is asked for by name. The idle window is measured on
+    // each step in turn.
     await page.clock.install();
-    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page.goto(`/roles/${fixture.roleId}/sourcing?step=setup`);
 
     // Every one of F14's four preconditions is already on the page before
     // the idle window starts: two settled turns, one carrying a kept preview
-    // and consulted sources, and a completed, judged run.
+    // and consulted sources, and a completed, judged run. The turns and the
+    // preview are on Set up; the run's rows are on Review.
     await expect(
       page.getByText(
         "I set up a search for founding account executives who worked at Notion.",
@@ -560,49 +615,15 @@ test.describe("the Sourcing tab's stored strategy", () => {
         { exact: true },
       ),
     ).toBeVisible();
-    const matchedRow = page.getByRole("row", { name: /Notion Match Priya/ });
-    await expect(matchedRow).toContainText("Tier 1");
     await expect(
       page.getByText(sourcing.run.scoring, { exact: true }),
     ).toHaveCount(0);
+    await expectIdleForSixtySeconds(page, fixture.roleId);
 
-    // A production Link can prefetch this same pathname at any moment, which
-    // is not the poll this test forbids, so the shared oracle classifies each
-    // RSC request instead of counting every one of them; the broader
-    // fetch/XHR count below additionally catches any surviving poller this
-    // oracle would not recognise as a refresh (a Server Action POST, for
-    // instance).
-    let refreshes = 0;
-    const backgroundRequests: string[] = [];
-    page.on("request", (request) => {
-      const described = describeOutreachRscRequest(
-        {
-          headers: request.headers(),
-          method: request.method(),
-          url: request.url(),
-        },
-        `/roles/${fixture.roleId}/sourcing`,
-      );
-      if (described?.kind === "refresh") {
-        refreshes += 1;
-      }
-      const resourceType = request.resourceType();
-      const headers = request.headers();
-      const isLinkPrefetch =
-        headers["next-router-prefetch"] !== undefined ||
-        headers["next-router-segment-prefetch"] !== undefined;
-      if (
-        (resourceType === "fetch" || resourceType === "xhr") &&
-        !isLinkPrefetch
-      ) {
-        backgroundRequests.push(
-          `${request.method()} ${new URL(request.url()).pathname}`,
-        );
-      }
-    });
-    await page.clock.runFor(60_000);
-    expect(refreshes).toBe(0);
-    expect(backgroundRequests).toEqual([]);
+    await openReviewStep(page);
+    const matchedRow = page.getByRole("row", { name: /Notion Match Priya/ });
+    await expect(matchedRow).toContainText("Tier 1");
+    await expectIdleForSixtySeconds(page, fixture.roleId);
   });
   test("issues no background requests while idle with a settled checklist scan, a rescore and a judged run on the page", async ({
     page,
@@ -673,45 +694,14 @@ test.describe("the Sourcing tab's stored strategy", () => {
     await expect(
       page.getByText("Judged Match Maya", { exact: true }),
     ).toBeVisible();
-    // Let the initial checklist URL canonicalization finish before measuring
-    // idle requests; the default Matches tab is reflected in the URL once.
-    await expect(page).toHaveURL(/resultsBand=match/u);
+    // Let the initial checklist URL canonicalization and the step pin finish
+    // before measuring idle requests; the default Matches tab is reflected in
+    // the URL once, behind the step the server chose.
+    await expect(page).toHaveURL(/step=review.*resultsBand=match/u);
     await expect(
       page.getByText(sourcing.run.scoring, { exact: true }),
     ).toHaveCount(0);
 
-    // The same two oracles as the case above: the shared RSC classifier and a
-    // count of every non-prefetch fetch/XHR the page would otherwise poll with.
-    let refreshes = 0;
-    const backgroundRequests: string[] = [];
-    page.on("request", (request) => {
-      const described = describeOutreachRscRequest(
-        {
-          headers: request.headers(),
-          method: request.method(),
-          url: request.url(),
-        },
-        `/roles/${fixture.roleId}/sourcing`,
-      );
-      if (described?.kind === "refresh") {
-        refreshes += 1;
-      }
-      const headers = request.headers();
-      const isLinkPrefetch =
-        headers["next-router-prefetch"] !== undefined ||
-        headers["next-router-segment-prefetch"] !== undefined;
-      const resourceType = request.resourceType();
-      if (
-        (resourceType === "fetch" || resourceType === "xhr") &&
-        !isLinkPrefetch
-      ) {
-        backgroundRequests.push(
-          `${request.method()} ${new URL(request.url()).pathname}`,
-        );
-      }
-    });
-    await page.clock.runFor(60_000);
-    expect(refreshes).toBe(0);
-    expect(backgroundRequests).toEqual([]);
+    await expectIdleForSixtySeconds(page, fixture.roleId);
   });
 });

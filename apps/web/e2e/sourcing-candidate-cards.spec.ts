@@ -8,7 +8,10 @@ import {
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { reviewCountsLine as countsLine } from "./sourcing-review-locators";
+import {
+  openReviewStep,
+  reviewCountsLine as countsLine,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   readCandidateApprovalFootprint,
@@ -253,6 +256,7 @@ test.describe("the Sourcing tab's card view", () => {
     await routeFixturePhotos(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(cardsUrl(fixture.roleId));
+    await openReviewStep(page);
 
     await expect(
       page.getByRole("button", { name: view.cards, exact: true }),
@@ -402,6 +406,7 @@ test.describe("the Sourcing tab's card view", () => {
       plain(3),
     ]);
     await page.goto(cardsUrl(fixture.roleId));
+    await openReviewStep(page);
     await expect(page.getByText(countsLine(3, 0, 0))).toBeVisible();
 
     const approvalBefore = await readCandidateApprovalFootprint(fixture.roleId);
@@ -513,6 +518,7 @@ test.describe("the Sourcing tab's card view in dark mode at phone width", () => 
     await settleQueuedSourcingRun(fixture.roleId, [river, plain(2)]);
     await routeFixturePhotos(page);
     await page.goto(cardsUrl(fixture.roleId));
+    await openReviewStep(page);
     await expect(page.getByText(countsLine(2, 0, 0))).toBeVisible();
 
     await candidateCard(page, "River Bista")
