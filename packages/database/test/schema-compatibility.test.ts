@@ -278,8 +278,15 @@ describe("schema compatibility", () => {
     // key on a table nothing deployed reads, and two web-only doors no deployed
     // build calls. A web build from before it simply does not render the
     // Calibration card, so only the head moves and every floor stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012151000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012150900");
+    //
+    // 20261012231252 widens the stored decision context's view list with
+    // "focus" (PRO-370): a replaced validator with the same signature that
+    // accepts strictly more. A build from before it never sends "focus", so the
+    // stored ledger floor and the worker minimum stay. A web build that sends
+    // it against a database without this revision would fail at the Member's
+    // decision, so the web minimum follows the head and readiness fails first.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012231252");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012231252");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012150000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012150000");
   });
