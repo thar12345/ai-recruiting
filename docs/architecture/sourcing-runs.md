@@ -135,8 +135,63 @@ Tables `app.company_facts` (key `provider_company_id`),
 - Approve and reject are in `packages/application/src/candidate-review.ts` and
   `packages/database/src/candidate-review-repository.ts`. Commands carry fence
   operands: run, result, Candidacy, snapshot, strategy version, expected lock
-  version, expected disposition, idempotency key and correlation id. Reject needs
-  a reason and writes a feedback event.
+  version, expected disposition, idempotency key and correlation id. Both need a
+  reason and write a feedback event: `cpl_rejection` for a reject, `cpl_approval`
+  for an approve. The doors link it from `review_actions.feedback_event_id`.
+- An approval reason is one to three tags and an optional note, which the tag
+  `other` makes mandatory. The tags come from the approval catalogue in
+  `packages/domain/src/candidate-review-reason.ts`, version 2, and are stored in
+  pick order. The feedback event's `structured_feedback_json` is
+  `{schemaVersion: 2, sourceKind: "approval", sourceCatalogVersion, tags,
+sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
+  the note. The catalogue is written in the domain package and as SQL literals in
+  `private.approve_reviewed_candidate_unchecked`, `private.reject_reviewed_candidate`
+  and `private.load_sourcing_run_review_facets`;
+  `scripts/database/candidate-review-reason-catalogue.test.ts` fails when they
+  differ. The approve door refuses a missing reason with `reason_required`, an
+  unknown, repeated or more than three tags with `reason_invalid` and a note over
+  2,000 characters with `reason_too_long`. The rejection standards keep catalogue
+  version 1 on the reject door and the facets door.
+- The results table and cards open one decision dialog for each of approve and
+  reject (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
+  The approve dialog preselects nothing, keeps Approve disabled until a tag is
+  picked, and confirms with Enter. The facets door projects the saved reason for
+  either action, so the decision caption reads an approval like a rejection.
+- Each command also carries a decision context. The web action builds it from
+  form fields in `apps/web/src/features/roles/candidate-decision-context.ts`:
+  the filters and view of the page, the page and page size the server served,
+  the row's 1-based place on that page, and a dwell time the server computes from
+  the client's clock and bounds to one day. The schema is in
+  `packages/contracts/src/candidate-decision-context.ts`. The doors store it in
+  `review_actions.decision_context_json` and refuse a malformed one with
+  `invalid_request`. Version 2 adds `firstReasonCode`, the reason the Member
+  picked first even if they unpicked it, and `dialogOpenMs`, how long the
+  decision dialog was open, so a later reader can tell a considered label from a
+  quick one. The idempotency request hash includes the context except `dwellMs`
+  and `dialogOpenMs`, and includes the approval reason, so a retry replays. The
+  12- and 13-argument approve and the 18-argument reject remain as wrappers for
+  web builds from before the context or the reason. The approve wrappers record no
+  reason and leave `feedback_event_id` null. They are removed once the web floor
+  moves past `20261011040000`.
+- A Member can disagree with the judge about a checklist requirement's verdict
+  chip before deciding. Each disagreement is `{criterionEvaluationId,
+humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
+  `not_enough_evidence`); the web action takes the list as one JSON form field,
+  `criterionCorrections`, validated by
+  `packages/contracts/src/criterion-verdict-correction.ts`. The approve door's
+  17-argument and the reject door's 20-argument signature take it as
+  `p_criterion_corrections` and write one `app.criterion_verdict_corrections` row
+  per entry, in the decision's transaction, so a refused decision stores none.
+  Every entry must name a criterion of the evaluation stored for the fenced
+  result and strategy version, or the door answers `evidence_conflict`, and must
+  differ from the judge's verdict, or `invalid_request`: only a disagreement is
+  stored, with the judge's outcome copied beside it. Rows are immutable and
+  reference the criterion row, the review action and its Member by composite
+  keys. The idempotency request includes the corrections as sent, with none and
+  an empty list the same request. `private.load_sourcing_run_review_facets` with
+  `p_include_criteria` returns each row's judged criteria and the correction
+  stored with its decision, which the chips show as words. The 16-, 13- and
+  12-argument approve and the 19- and 18-argument reject store none.
 - Refusals: `actor_forbidden`, `run_not_finished`, `run_superseded`,
   `evidence_conflict`, `state_conflict`, `suppressed`, `idempotency_conflict`,
   `already_decided`, `role_inactive`, `role_brain_not_approved`, `ineligible`,

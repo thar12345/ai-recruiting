@@ -126,6 +126,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.criterion_verdict_corrections",
+      "disposition": "exported"
+    },
+    {
       "name": "app.crust_token_rate_gate",
       "disposition": "exported"
     },

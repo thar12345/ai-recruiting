@@ -39,6 +39,7 @@ values
   ('contact_safety_subjects'),
   ('conversations'),
   ('criterion_evaluations'),
+  ('criterion_verdict_corrections'),
   ('crust_token_rate_gate'),
   ('enrichment_attempts'),
   ('enrichment_call_gate'),
@@ -426,7 +427,7 @@ select is(
     "connection_status": ["pending", "connected", "degraded", "disconnected", "revoked"],
     "contact_verification": ["unverified", "verified", "invalid", "risky"],
     "domain_status": ["requested", "provisioning", "warming", "ready", "failed", "retired"],
-    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested", "copy_redraft", "draft_regenerate"],
+    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested", "copy_redraft", "draft_regenerate", "cpl_approval"],
     "inbox_warmup_status": ["not_started", "warming", "ready", "paused", "failed", "retired"],
     "member_status": ["active", "revoked"],
     "message_channel": ["email", "linkedin", "slack"],
@@ -1654,6 +1655,7 @@ values
   ('company_brain_sources'),
   ('company_brain_versions'),
   ('criterion_evaluations'),
+  ('criterion_verdict_corrections'),
   ('export_rows'),
   ('exports'),
   ('feedback_events'),
@@ -1810,7 +1812,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 48 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 49 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

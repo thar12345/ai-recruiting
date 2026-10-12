@@ -122,7 +122,9 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   }
 });
 
-test("candidate review maintenance refuses once the checked head moves past its pinned October 10 target", async () => {
+test("retired candidate review maintenance refuses once the checked head moves past its pinned October 10 target", async () => {
+  // The admission is pinned to the one reviewed production transition. A later
+  // migration retires it rather than letting it admit an unreviewed target.
   const closed = {
     ...environment,
     SENDING_RELEASE_ENABLED: undefined,

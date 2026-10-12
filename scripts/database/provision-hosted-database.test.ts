@@ -2041,9 +2041,27 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261010000000",
   }),
   Object.freeze({
+    filename: "20261011010000_review_decision_context.sql",
+    name: "review_decision_context",
+    statements: Object.freeze(["select 292"]),
+    version: "20261011010000",
+  }),
+  Object.freeze({
+    filename: "20261011040000_candidate_approval_reasons.sql",
+    name: "candidate_approval_reasons",
+    statements: Object.freeze(["select 293"]),
+    version: "20261011040000",
+  }),
+  Object.freeze({
+    filename: "20261011050000_criterion_verdict_corrections.sql",
+    name: "criterion_verdict_corrections",
+    statements: Object.freeze(["select 294"]),
+    version: "20261011050000",
+  }),
+  Object.freeze({
     filename: "20261012010000_sourcing_label_samples.sql",
     name: "sourcing_label_samples",
-    statements: Object.freeze(["select 292"]),
+    statements: Object.freeze(["select 295"]),
     version: "20261012010000",
   }),
 ]);
@@ -2700,6 +2718,9 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261008010000", "20261008010000"],
       ["20261009000000", "20261009000000"],
       ["20261010000000", "20261010000000"],
+      ["20261011010000", "20261010000000"],
+      ["20261011040000", "20261010000000"],
+      ["20261011050000", "20261010000000"],
       ["20261012010000", "20261010000000"],
     ]) {
       revision = head!;
@@ -2729,6 +2750,9 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261008010000", "20261008000000"],
       ["20261009000000", "20261008010000"],
       ["20261010000000", "20261009000000"],
+      ["20261011010000", "20261009000000"],
+      ["20261011040000", "20261009000000"],
+      ["20261011050000", "20261009000000"],
       ["20261012010000", "20261009000000"],
     ]) {
       revision = head!;

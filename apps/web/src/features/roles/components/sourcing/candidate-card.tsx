@@ -22,6 +22,7 @@ import {
 } from "@/features/roles/candidate-card-view-model";
 import { formatCandidateReviewDate } from "@/features/roles/candidate-profile-view-model";
 import type {
+  SourcingResultsDecisionPresentation,
   SourcingResultsDecisionView,
   SourcingResultsReviewRunView,
   SourcingResultsRowView,
@@ -30,6 +31,10 @@ import type {
 import { cn } from "@/lib/utils";
 
 import { CandidateDecisionControls } from "./candidate-decision-controls";
+import {
+  useCriterionCorrections,
+  type RowCriterionCorrections,
+} from "./use-criterion-corrections";
 import {
   AlsoInStatus,
   checklistScoreText,
@@ -48,6 +53,8 @@ export type CandidateCardProps = Readonly<{
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
   review: SourcingResultsReviewRunView | null;
+  /** PRO-344. Where this card sits in the page, stored with a decision. */
+  presentation: SourcingResultsDecisionPresentation;
   requirementLabels: Readonly<Record<string, string>>;
   roleId: string;
   threadId: string | null;
@@ -65,12 +72,14 @@ const termClassName = "type-caption text-muted-foreground";
 const valueClassName = "min-w-0 break-words";
 
 function MatchEvidence({
+  corrections,
   requirementLabels,
   row,
   run,
   t,
   tc,
 }: Readonly<{
+  corrections: RowCriterionCorrections;
   requirementLabels: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
@@ -95,7 +104,12 @@ function MatchEvidence({
             </dd>
             <dt className={termClassName}>{t("results.columns.why")}</dt>
             <dd className="min-w-0">
-              <WhyChips requirementLabels={requirementLabels} row={row} t={t} />
+              <WhyChips
+                corrections={corrections}
+                requirementLabels={requirementLabels}
+                row={row}
+                t={t}
+              />
             </dd>
           </>
         ) : (
@@ -330,6 +344,7 @@ function Education({
 export function CandidateCard({
   asOfUtc,
   onDecided,
+  presentation,
   requirementLabels,
   review,
   roleId,
@@ -341,6 +356,7 @@ export function CandidateCard({
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
   const locale = useLocale();
   const headingId = useId();
+  const criterionCorrections = useCriterionCorrections();
   const profile: CandidateReviewProfile | null =
     row.review?.profile?.status === "loaded"
       ? row.review.profile.profile
@@ -354,7 +370,12 @@ export function CandidateCard({
     row.review !== null &&
     (row.review.decision !== null || row.review.reviewable) ? (
       <CandidateDecisionControls
-        onDecided={onDecided}
+        corrections={criterionCorrections.draftsOf(row)}
+        onDecided={(decision) => {
+          criterionCorrections.markDecided(row.resultId);
+          onDecided?.(decision);
+        }}
+        presentation={presentation}
         reasons={review.rejectionReasons}
         roleId={roleId}
         row={row.review}
@@ -430,6 +451,7 @@ export function CandidateCard({
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-4">
           <MatchEvidence
+            corrections={criterionCorrections.forRow(row)}
             requirementLabels={requirementLabels}
             row={row}
             run={run}
