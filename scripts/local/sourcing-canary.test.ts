@@ -112,6 +112,7 @@ it("the offline judgement port retains valid partial rows and retries only missi
     inputTokenCount: 10,
     jobId,
     outputTokenCount: 5,
+    projectionVersion: 1,
     retryable: true,
     rows: [
       {
@@ -202,6 +203,7 @@ it("the offline judgement port fences stale claims and caps paid attempts at thr
       inputTokenCount: 0,
       jobId,
       outputTokenCount: 0,
+      projectionVersion: 1,
       retryable: true,
       rows: [],
     };
@@ -231,7 +233,8 @@ it("the offline judgement port fences stale claims and caps paid attempts at thr
 it("the offline judgement port claims a checklist run with the prompt row's own effort and each row's staged code evidence", async () => {
   const jobId = "00000000-0000-4000-8000-000000000103";
   const evidence = {
-    schemaVersion: 5 as const,
+    evaluatorVersion: 1,
+    schemaVersion: 6 as const,
     closeness: 1,
     judgement: { state: "none" as const },
     requirements: [],

@@ -321,6 +321,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "cwd", "execPath"]),
   ],
   [
+    "scripts/local/verify-candidate-stage-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-sending-observation-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],

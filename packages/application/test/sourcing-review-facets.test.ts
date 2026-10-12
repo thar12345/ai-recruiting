@@ -10,6 +10,7 @@ const command: SourcingReviewFacetsCommand = Object.freeze({
   actorAuthUserId: "00000000-0000-4000-8000-000000000001",
   actorMemberId: "00000000-0000-4000-8000-000000000002",
   includeProfiles: false,
+  includeCriteria: false,
   resultIds: Object.freeze(["00000000-0000-4000-8000-000000000005"]),
   roleId: "00000000-0000-4000-8000-000000000003",
   runId: "00000000-0000-4000-8000-000000000004",

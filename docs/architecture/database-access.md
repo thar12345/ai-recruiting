@@ -90,8 +90,10 @@ an exact claim token and a live lease instead of an actor.
 
 A report door is a read-only worker door with no actor and no claim. It is a
 stable function that validates its page arguments with errcode `22023`, pages by
-keyset and returns identifiers only. `private.load_protected_attribute_rule_usage`
-is one, described in [sourcing.md](sourcing.md).
+keyset and returns identifiers only. `private.load_candidate_decision_lineage`,
+described in [data-model.md](data-model.md), and
+`private.load_protected_attribute_rule_usage`, described in
+[sourcing.md](sourcing.md), are report doors.
 
 Door rules:
 
