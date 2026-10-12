@@ -201,12 +201,12 @@ describe("schema compatibility", () => {
     // head and every floor raise to it.
     // The starting mailbox allowance is a data-only policy change. Existing
     // runtimes read the same shape, so only the checked head advances.
-    // Submission link normalization changes only execution scope. The Member
-    // command keeps its signature, outcomes and URL validation, so floors stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012080737");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
+    // Submission-note v2 adds a strict claim input key. Both runtimes ship
+    // together with the new active prompt, so the head and floors advance.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012082709");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012082709");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012082709");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012082709");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",
