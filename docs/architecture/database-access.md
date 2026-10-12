@@ -17,7 +17,7 @@ them.
 | `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                       |
 | `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                           |
 | `provena_release_operator` | Non-login. May execute only the sending-release authority functions. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`.                         |
-| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012190000_training_dataset_reader.sql`. |
+| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012220000_training_dataset_reader.sql`. |
 
 Each runtime connects through its own login role that inherits one group:
 `provena_web_login`, `provena_worker_login`, their `_blue` and `_green` slot
@@ -127,7 +127,7 @@ Door rules:
   `review_actions`, `ai_runs`, `ai_run_sources` and `ai_prompt_versions` filter
   rows to Approve and Reject decisions and to the sourcing profile judge, so the
   role never reads a Skip or sourcing chat output. The rest use `true`.
-  `supabase/tests/199_training_dataset_reader.test.sql` pins the exact column
+  `supabase/tests/201_training_dataset_reader.test.sql` pins the exact column
   set and the filters.
 - `storage.objects` policies for `authenticated` key on `auth.uid()` and call
   `private.authorize_intake_transcript_object`. Buckets are listed in

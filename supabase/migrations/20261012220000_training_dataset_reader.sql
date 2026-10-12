@@ -559,7 +559,7 @@ $check$;
 -- runtime reads or writes anything introduced here, so the floor stays where
 -- the previous head row put it.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261012190000', '20261012150000', null);
+values ('20261012220000', '20261012204221', null);
 
 reset search_path;
 reset role;

@@ -2113,10 +2113,22 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261012151000",
   }),
   Object.freeze({
-    filename: "20261012190000_training_dataset_reader.sql",
-    name: "training_dataset_reader",
+    filename: "20261012204026_scope_triage_submission_link_normalization.sql",
+    name: "scope_triage_submission_link_normalization",
     statements: Object.freeze(["select 304"]),
-    version: "20261012190000",
+    version: "20261012204026",
+  }),
+  Object.freeze({
+    filename: "20261012204221_ground_client_notes_in_full_profile_and_role.sql",
+    name: "ground_client_notes_in_full_profile_and_role",
+    statements: Object.freeze(["select 305"]),
+    version: "20261012204221",
+  }),
+  Object.freeze({
+    filename: "20261012220000_training_dataset_reader.sql",
+    name: "training_dataset_reader",
+    statements: Object.freeze(["select 306"]),
+    version: "20261012220000",
   }),
 ]);
 
@@ -2784,7 +2796,9 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261012150800", "20261012150000"],
       ["20261012150900", "20261012150000"],
       ["20261012151000", "20261012150000"],
-      ["20261012190000", "20261012150000"],
+      ["20261012204026", "20261012150000"],
+      ["20261012204221", "20261012204221"],
+      ["20261012220000", "20261012204221"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2824,7 +2838,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261012150800", "20261009000000"],
       ["20261012150900", "20261009000000"],
       ["20261012151000", "20261009000000"],
-      ["20261012190000", "20261009000000"],
+      ["20261012220000", "20261009000000"],
     ]) {
       revision = head!;
       floor = minimum!;

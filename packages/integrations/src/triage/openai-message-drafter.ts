@@ -102,6 +102,7 @@ function kindInput(input: MessageDraftInput) {
       draftKind: input.draftKind,
       profileSnapshotText: input.profileSnapshotText,
       regeneration: regenerationInput(input.regeneration),
+      roleBrainText: input.roleBrainText ?? null,
       roleTitle: input.roleTitle,
     };
   }
