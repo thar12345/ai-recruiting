@@ -241,8 +241,8 @@ export function SourcingStrategy({
   );
 
   return (
-    <Card className="min-h-0 gap-0 py-0">
-      <Tabs defaultValue="filters" className="min-h-0 flex-1 gap-0">
+    <Card className="gap-0 py-0">
+      <Tabs defaultValue="filters" className="flex-1 gap-0">
         <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
           <TabsList aria-label={t("strategy.tabsLabel")}>
             <TabsTrigger value="filters" className="px-3">
@@ -268,7 +268,7 @@ export function SourcingStrategy({
           </div>
         )}
 
-        <TabsContent value="filters" className="min-h-0 overflow-y-auto p-4">
+        <TabsContent value="filters" className="p-4">
           <p className="pb-4 type-caption text-muted-foreground">
             {t("strategy.filtersDescription")}
           </p>
@@ -352,7 +352,7 @@ export function SourcingStrategy({
           </div>
         </TabsContent>
 
-        <TabsContent value="ranking" className="min-h-0 overflow-y-auto p-4">
+        <TabsContent value="ranking" className="p-4">
           <p className="pb-4 type-caption text-muted-foreground">
             {t("strategy.rankingDescription")}
           </p>

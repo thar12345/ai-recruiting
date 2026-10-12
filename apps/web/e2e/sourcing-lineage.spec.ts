@@ -5,6 +5,7 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
   candidateRow,
+  openAllowanceEditor,
   openReviewStep,
   openSetupStep,
   expectReviewProgress,
@@ -288,16 +289,13 @@ test.describe("A checklist tuning edit re-checks scanned people at zero cost (S5
       }),
     ).toBeVisible();
 
-    const requirementRow = page
-      .getByRole("listitem")
-      .filter({ hasText: "12-24 months in current role" });
-    await requirementRow
-      .getByRole("button", { name: "Increase" })
-      .first()
-      .click();
-    const saveButton = requirementRow.getByRole("button", {
-      name: "Save allowance: 12-24 months in current role",
+    const label = "12-24 months in current role";
+    const editor = await openAllowanceEditor(page, label);
+    const saveButton = editor.getByRole("button", {
+      name: `Save allowance: ${label}`,
     });
+    await expect(saveButton).toBeDisabled();
+    await editor.getByRole("button", { name: "Increase" }).first().click();
     await expect(saveButton).toBeEnabled();
 
     const saveResponse = page.waitForResponse(
@@ -307,6 +305,10 @@ test.describe("A checklist tuning edit re-checks scanned people at zero cost (S5
     );
     await saveButton.click();
     expect((await saveResponse).ok()).toBe(true);
+    await expect(editor).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: `Edit allowance: ${label}` }),
+    ).toBeFocused();
     await expect(
       page.getByText("Version 2 saved · re-checking scanned people.", {
         exact: true,
@@ -343,14 +345,12 @@ test.describe("The Sourcing tab's lineage controls at phone width", () => {
     await finishSourcingScanRun(fixture.roleId, 2);
     await page.reload();
 
-    const requirementRow = page
-      .getByRole("listitem")
-      .filter({ hasText: "12-24 months in current role" });
-    await requirementRow
-      .getByRole("button", { name: "Increase" })
-      .first()
-      .click();
-    await requirementRow
+    const editor = await openAllowanceEditor(
+      page,
+      "12-24 months in current role",
+    );
+    await editor.getByRole("button", { name: "Increase" }).first().click();
+    await editor
       .getByRole("button", {
         name: "Save allowance: 12-24 months in current role",
       })

@@ -4,7 +4,10 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
-import { openReviewStep } from "./sourcing-review-locators";
+import {
+  openAllowanceEditor,
+  openReviewStep,
+} from "./sourcing-review-locators";
 import {
   appendConcurrentStrategyVersion,
   createSourcingFixture,
@@ -664,19 +667,17 @@ test.describe("the Sourcing tab's stored strategy", () => {
     // A tuning edit through the real allowance stepper requests a rescore of
     // that judged run; the rescore's own survivors are judged again.
     await page.reload();
-    const requirementRow = page
-      .getByRole("listitem")
-      .filter({ hasText: "12-24 months in current role" });
-    await requirementRow
-      .getByRole("button", { name: "Increase" })
-      .first()
-      .click();
+    const editor = await openAllowanceEditor(
+      page,
+      "12-24 months in current role",
+    );
+    await editor.getByRole("button", { name: "Increase" }).first().click();
     const saved = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
         new URL(response.url()).pathname.endsWith("/sourcing"),
     );
-    await requirementRow
+    await editor
       .getByRole("button", {
         name: "Save allowance: 12-24 months in current role",
       })

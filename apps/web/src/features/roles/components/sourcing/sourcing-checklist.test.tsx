@@ -135,6 +135,13 @@ const view: SourcingWorkspaceView = Object.freeze({
   }),
 });
 
+/** Opens a row's Edit popover and returns queries scoped to it: the popover
+ * portals out of the row, so a row-scoped query never sees its fields. */
+async function openEditor(name: string | RegExp) {
+  fireEvent.click(screen.getByRole("button", { name }));
+  return within(await screen.findByRole("dialog"));
+}
+
 describe("SourcingChecklist", () => {
   it("renders the three always-visible sections from server-computed data", () => {
     renderWithIntl(<SourcingChecklist archived={false} view={view} />);
@@ -142,15 +149,42 @@ describe("SourcingChecklist", () => {
     expect(screen.getByText("Account Executive")).toBeInTheDocument();
     expect(screen.getByText("Requirements")).toBeInTheDocument();
     expect(screen.getByText("Worked at Ramp")).toBeInTheDocument();
-    expect(screen.getByText("worked at Ramp")).toBeInTheDocument();
+    // The rule sentence only repeats the label, so the row does not print it.
+    expect(screen.queryByText("worked at Ramp")).toBeNull();
     expect(
       screen.getByText("12-24 months in current role"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("12–24 months in the current role (-3/+12 mo)"),
+      screen.getByText("12–24 months in the current role"),
     ).toBeInTheDocument();
+    expect(screen.getByText("-3/+12 mo")).toBeInTheDocument();
     expect(screen.getByText("Preferences")).toBeInTheDocument();
     expect(screen.getByText("Promoted into current role")).toBeInTheDocument();
+    // Editors stay closed until a row's Edit button opens them.
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByLabelText("Min (mo)")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens a row's editor from its Edit button and names the rule in the header", async () => {
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    const dialog = await openEditor("Edit allowance: Worked at Ramp");
+    expect(screen.getByRole("dialog", { name: "Allowance" })).toBeVisible();
+    expect(dialog.getByText("worked at Ramp")).toBeInTheDocument();
+    expect(dialog.getByLabelText("Min (mo)")).toBeInTheDocument();
+    expect(dialog.getByLabelText("Max (mo)")).toBeInTheDocument();
+  });
+
+  it("omits the rule caption when it only repeats the label", () => {
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    const row = screen.getByText("Worked at Ramp").closest("li") as HTMLElement;
+    expect(within(row).queryByText("worked at Ramp")).toBeNull();
+  });
+
+  it("hides Definitions when there are none", () => {
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    expect(screen.queryByRole("heading", { name: "Definitions" })).toBeNull();
+    expect(screen.queryByText("No definitions yet.")).toBeNull();
   });
 
   describe("judgement criteria (S6, PRO-305)", () => {
@@ -209,7 +243,7 @@ describe("SourcingChecklist", () => {
       // No allowance editor at all for a judgement requirement.
       expect(scoped.queryByLabelText("Min (mo)")).toBeNull();
       expect(
-        scoped.queryByRole("button", { name: /Save allowance/u }),
+        scoped.queryByRole("button", { name: /Edit allowance/u }),
       ).toBeNull();
       // Removal still works through the shared chip form.
       expect(
@@ -219,25 +253,29 @@ describe("SourcingChecklist", () => {
       ).toHaveAttribute("value", "requirement|payments-infra");
     });
 
-    it("keeps the allowance stepper on a code requirement beside a judgement one", () => {
+    it("keeps the allowance editor on a code requirement beside a judgement one", () => {
       renderWithIntl(<SourcingChecklist archived={false} view={judgedView} />);
       const codeRow = screen
         .getByText("12-24 months in current role")
         .closest("li") as HTMLElement;
       expect(
-        within(codeRow).getByRole("button", { name: /Save allowance/u }),
+        within(codeRow).getByRole("button", {
+          name: "Edit allowance: 12-24 months in current role",
+        }),
       ).toBeInTheDocument();
       expect(within(codeRow).queryByText("AI-judged")).toBeNull();
     });
 
-    it("labels a judgement preference AI-judged and keeps its weight control", () => {
+    it("labels a judgement preference AI-judged and keeps its weight control", async () => {
       renderWithIntl(<SourcingChecklist archived={false} view={judgedView} />);
       const row = screen.getByText("mentors other engineers").closest("li");
       expect(row).not.toBeNull();
       const scoped = within(row as HTMLElement);
       expect(scoped.getByText("AI-judged")).toBeInTheDocument();
+      expect(scoped.getByText("Low")).toBeInTheDocument();
+      const dialog = await openEditor("Edit weight: mentors other engineers");
       expect(
-        scoped.getByRole("button", {
+        dialog.getByRole("button", {
           name: "Save weight: mentors other engineers",
         }),
       ).toBeInTheDocument();
@@ -317,9 +355,8 @@ describe("SourcingChecklist", () => {
 
     it("renders a years allowance and a plain description for each new kind", () => {
       renderWithIntl(<SourcingChecklist archived={false} view={stubView} />);
-      expect(
-        screen.getByText(/years of experience.*±2 yr/u),
-      ).toBeInTheDocument();
+      expect(screen.getByText("5–10 years of experience")).toBeInTheDocument();
+      expect(screen.getByText("±2 yr")).toBeInTheDocument();
       expect(
         screen.getByText("25–35 years old (estimated)"),
       ).toBeInTheDocument();
@@ -335,7 +372,7 @@ describe("SourcingChecklist", () => {
       renderWithIntl(<SourcingChecklist archived={false} view={stubView} />);
       const row = screen.getByText("A woman").closest("li") as HTMLElement;
       expect(
-        within(row).queryByRole("button", { name: /Save allowance/u }),
+        within(row).queryByRole("button", { name: /Edit allowance/u }),
       ).toBeNull();
     });
   });
@@ -519,17 +556,17 @@ describe("SourcingChecklist", () => {
           label: "Under 25",
         }),
       );
-      const row = rowOf("Under 25");
-      expect(within(row).queryByText("Min (yr)")).toBeNull();
-      expect(within(row).getByText("Max (yr)")).toBeInTheDocument();
-      expect(within(row).getByRole("textbox")).toHaveAttribute(
+      const dialog = await openEditor("Edit allowance: Under 25");
+      expect(dialog.queryByText("Min (yr)")).toBeNull();
+      expect(dialog.getByText("Max (yr)")).toBeInTheDocument();
+      expect(dialog.getByRole("textbox")).toHaveAttribute(
         "aria-describedby",
         "age-estimate-note",
       );
 
-      fireEvent.click(within(row).getByRole("button", { name: "Increase" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Increase" }));
       fireEvent.click(
-        within(row).getByRole("button", { name: "Save allowance: Under 25" }),
+        dialog.getByRole("button", { name: "Save allowance: Under 25" }),
       );
       await waitFor(() =>
         expect(saveSourcingChecklistTuningAction).toHaveBeenCalledOnce(),
@@ -537,9 +574,16 @@ describe("SourcingChecklist", () => {
       const [, formData] = saveSourcingChecklistTuningAction.mock.calls[0]!;
       expect(formData.get("allowanceMax")).toBe("3");
       expect(formData.get("allowanceMin")).toBe("");
+      // A saved result closes the popover and hands focus back to Edit.
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Edit allowance: Under 25" }),
+        ).toHaveFocus(),
+      );
     });
 
-    it("shows both year sides on a two-sided age rule and no month labels on years of experience", () => {
+    it("shows both year sides on a two-sided age rule and no month labels on years of experience", async () => {
       renderRequirements(
         requirement({
           allowanceMaxMonths: 2,
@@ -563,16 +607,18 @@ describe("SourcingChecklist", () => {
           }),
         }),
       );
-      const age = rowOf("Between 21 and 25");
-      expect(within(age).getByText("Min (yr)")).toBeInTheDocument();
-      expect(within(age).getByText("Max (yr)")).toBeInTheDocument();
-      const yoe = rowOf("Five years in");
-      expect(within(yoe).getByText("Min (yr)")).toBeInTheDocument();
-      expect(within(yoe).queryByText("Max (yr)")).toBeNull();
-      expect(within(yoe).queryByText(/\(mo\)/u)).toBeNull();
+      const age = await openEditor("Edit allowance: Between 21 and 25");
+      expect(age.getByText("Min (yr)")).toBeInTheDocument();
+      expect(age.getByText("Max (yr)")).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const yoe = await openEditor("Edit allowance: Five years in");
+      expect(yoe.getByText("Min (yr)")).toBeInTheDocument();
+      expect(yoe.queryByText("Max (yr)")).toBeNull();
+      expect(yoe.queryByText(/\(mo\)/u)).toBeNull();
     });
 
-    it("hides the unset side of a one-bound months rule but keeps a stored value visible", () => {
+    it("hides the unset side of a one-bound months rule but keeps a stored value visible", async () => {
       renderRequirements(
         requirement({
           allowanceMaxMonths: null,
@@ -599,20 +645,23 @@ describe("SourcingChecklist", () => {
           }),
         }),
       );
-      const plain = rowOf("A year in the role");
-      expect(within(plain).getByText("Min (mo)")).toBeInTheDocument();
-      expect(within(plain).queryByText("Max (mo)")).toBeNull();
-      const stored = rowOf("A year with a stored ceiling");
-      expect(within(stored).getByText("Max (mo)")).toBeInTheDocument();
+      const plain = await openEditor("Edit allowance: A year in the role");
+      expect(plain.getByText("Min (mo)")).toBeInTheDocument();
+      expect(plain.queryByText("Max (mo)")).toBeNull();
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const stored = await openEditor(
+        "Edit allowance: A year with a stored ceiling",
+      );
+      expect(stored.getByText("Max (mo)")).toBeInTheDocument();
     });
 
-    it("stops the years stepper at ten", () => {
+    it("stops the years stepper at ten", async () => {
       renderRequirements(
         requirement({ allowanceMaxMonths: 10, id: "age", label: "Under 25" }),
       );
-      expect(
-        within(rowOf("Under 25")).getByRole("button", { name: "Increase" }),
-      ).toBeDisabled();
+      const dialog = await openEditor("Edit allowance: Under 25");
+      expect(dialog.getByRole("button", { name: "Increase" })).toBeDisabled();
     });
   });
 
@@ -865,6 +914,11 @@ describe("SourcingChecklist", () => {
     expect(
       screen.queryByRole("button", { name: "Remove Account Executive" }),
     ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^Edit (allowance|weight)/u }),
+    ).toBeNull();
+    // The weight stays readable as a badge without its editor.
+    expect(screen.getByText("Medium")).toBeInTheDocument();
     expect(
       screen.getByText(
         "This Role is archived, so its strategy cannot be edited.",
@@ -1520,14 +1574,15 @@ describe("SourcingChecklist", () => {
     });
     renderWithIntl(<SourcingChecklist archived={false} view={view} />);
     const row = screen.getByText("12-24 months in current role").closest("li")!;
-    const saveButton = within(row).getByRole("button", {
+    const dialog = await openEditor(
+      "Edit allowance: 12-24 months in current role",
+    );
+    const saveButton = dialog.getByRole("button", {
       name: "Save allowance: 12-24 months in current role",
     });
     expect(saveButton).toBeDisabled();
 
-    fireEvent.click(
-      within(row).getAllByRole("button", { name: "Increase" })[0]!,
-    );
+    fireEvent.click(dialog.getAllByRole("button", { name: "Increase" })[0]!);
     expect(saveButton).toBeEnabled();
     fireEvent.click(saveButton);
 
@@ -1543,11 +1598,60 @@ describe("SourcingChecklist", () => {
     expect(formData.get("currentVersionId")).toBe(versionId);
     expect(formData.get("lockVersion")).toBe("1");
 
+    // The popover closes on success; its message moves to the row.
     expect(
       await within(row).findByText(
         "Version 3 saved · re-checking scanned people.",
       ),
     ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: "Edit allowance: 12-24 months in current role",
+        }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("keeps the editor open and shows the refusal when a save fails", async () => {
+    saveSourcingChecklistTuningAction.mockResolvedValueOnce({
+      code: "run-active",
+      status: "error",
+    });
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    const dialog = await openEditor(
+      "Edit allowance: 12-24 months in current role",
+    );
+    fireEvent.click(dialog.getAllByRole("button", { name: "Increase" })[0]!);
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: "Save allowance: 12-24 months in current role",
+      }),
+    );
+    expect(await dialog.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("closes the editor without saving on Escape or Cancel and reopens from the saved values", async () => {
+    renderWithIntl(<SourcingChecklist archived={false} view={view} />);
+    const name = "Edit allowance: 12-24 months in current role";
+    const dialog = await openEditor(name);
+    const [minimum] = dialog.getAllByRole("textbox");
+    fireEvent.click(dialog.getAllByRole("button", { name: "Increase" })[0]!);
+    expect(minimum).toHaveValue("4");
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name })).toHaveFocus(),
+    );
+
+    const reopened = await openEditor(name);
+    expect(reopened.getAllByRole("textbox")[0]).toHaveValue("3");
+    fireEvent.click(reopened.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(saveSourcingChecklistTuningAction).not.toHaveBeenCalled();
   });
 
   // A definition-referencing requirement's allowance is "points" (growth
@@ -1585,13 +1689,13 @@ describe("SourcingChecklist", () => {
         }}
       />,
     );
-    const row = screen
-      .getByText("Worked at a high-growth company")
-      .closest("li")!;
-    expect(within(row).queryByText("Max (mo)")).not.toBeInTheDocument();
-    fireEvent.click(within(row).getByRole("button", { name: "Increase" }));
+    const dialog = await openEditor(
+      "Edit allowance: Worked at a high-growth company",
+    );
+    expect(dialog.queryByText("Max (mo)")).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Increase" }));
     fireEvent.click(
-      within(row).getByRole("button", {
+      dialog.getByRole("button", {
         name: "Save allowance: Worked at a high-growth company",
       }),
     );
@@ -1613,13 +1717,13 @@ describe("SourcingChecklist", () => {
       versionNumber: 3,
     });
     renderWithIntl(<SourcingChecklist archived={false} view={view} />);
-    const row = screen.getByText("Promoted into current role").closest("li")!;
-    const saveButton = within(row).getByRole("button", {
+    const dialog = await openEditor("Edit weight: Promoted into current role");
+    const saveButton = dialog.getByRole("button", {
       name: "Save weight: Promoted into current role",
     });
     expect(saveButton).toBeDisabled();
 
-    const trigger = within(row).getByRole("combobox");
+    const trigger = dialog.getByRole("combobox");
     await act(async () => {
       trigger.focus();
       fireEvent.keyDown(trigger, { key: "ArrowDown" });
@@ -1641,5 +1745,20 @@ describe("SourcingChecklist", () => {
       "signal|promoted_into_current_role",
     );
     expect(formData.get("weight")).toBe("high");
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: "Edit weight: Promoted into current role",
+        }),
+      ).toHaveFocus(),
+    );
+    expect(
+      screen
+        .getByText("Promoted into current role")
+        .closest("li")!
+        .querySelector("[role='alert']"),
+    ).not.toBeNull();
   });
 });

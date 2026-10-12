@@ -4,7 +4,11 @@ import type { CompanyFactsView } from "@provena/application";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
+import {
+  openAllowanceEditor,
+  openReviewStep,
+  openSetupStep,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   readCandidacyExistsByFullName,
@@ -507,6 +511,22 @@ test.describe("the Sourcing tab's checklist card and Match/Near-miss bands", () 
     await expect(
       page.getByRole("tab", { name: sourcing.strategy.filtersTab }),
     ).toHaveCount(0);
+    // A version with no definitions has no Definitions section.
+    await expect(
+      page.getByRole("heading", { name: sourcing.checklist.definitions.title }),
+    ).toHaveCount(0);
+    // One line per requirement: the label is not printed again with its
+    // allowance, and the steppers wait behind each row's Edit button.
+    await expect(page.getByText(/years of experience \(/u)).toHaveCount(0);
+    const requirements = page.getByRole("region", {
+      name: sourcing.checklist.sections.requirements,
+    });
+    await expect(requirements.getByRole("textbox")).toHaveCount(0);
+    await expect(
+      requirements.getByRole("button", {
+        name: `Edit allowance: ${checklistSpec.requirements[0]!.label}`,
+      }),
+    ).toBeVisible();
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-checklist-card-axe-results",
@@ -734,10 +754,9 @@ test.describe("the Checklist card's company-fact Definitions section (S3, PRO-30
       sourcing.checklist.definitions.fields.minGrowth,
     );
     await growthInput.fill("30");
-    // S5a/S5b (PRO-303) also gave this same requirement's own allowance
-    // stepper a "Save allowance: …" button on this page -- `exact` keeps
-    // this locator on the Definitions section's own plain "Save" button
-    // rather than substring-matching both.
+    // `exact` keeps this locator on the Definitions section's own plain
+    // "Save" button rather than substring-matching an allowance popover's
+    // "Save allowance: …" button when one is open.
     await page
       .getByRole("button", {
         exact: true,
@@ -1222,15 +1241,15 @@ test.describe("AI-judged requirements and preferences (S6, PRO-305)", () => {
       requirementRow.getByText(sourcing.checklist.judgementSurvivorsNote),
     ).toBeVisible();
     await expect(
-      requirementRow.getByRole("button", { name: /Save allowance/u }),
+      requirementRow.getByRole("button", { name: /Edit allowance/u }),
     ).toHaveCount(0);
 
-    // The code requirement beside it keeps its allowance stepper.
+    // The code requirement beside it keeps its allowance editor.
     await expect(
       page
         .getByRole("listitem")
         .filter({ hasText: "12-24 months in current role" })
-        .getByRole("button", { name: /Save allowance/u }),
+        .getByRole("button", { name: /Edit allowance/u }),
     ).toBeVisible();
 
     const preferenceRow = page
@@ -2012,12 +2031,19 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await expect(age.getByText("Estimated", { exact: true })).toBeVisible();
     await expect(age).toContainText("at most 25 years old (estimated)");
     await expect(age).toContainText("Age is estimated from education dates");
-    await expect(age.getByText("Max (yr)", { exact: true })).toBeVisible();
-    await expect(age.getByText("Min (yr)", { exact: true })).toHaveCount(0);
-    await expect(age.getByRole("textbox")).toHaveAttribute(
+    const allowanceEditor = await openAllowanceEditor(page, "Under 25");
+    await expect(
+      allowanceEditor.getByText("Max (yr)", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      allowanceEditor.getByText("Min (yr)", { exact: true }),
+    ).toHaveCount(0);
+    await expect(allowanceEditor.getByRole("textbox")).toHaveAttribute(
       "aria-describedby",
       "age-under-25-estimate-note",
     );
+    await page.keyboard.press("Escape");
+    await expect(allowanceEditor).toBeHidden();
 
     const graduation = page
       .getByRole("listitem")
@@ -2037,7 +2063,7 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     );
     await expect(gender.getByRole("textbox")).toHaveCount(0);
     await expect(
-      gender.getByRole("button", { name: /Save allowance/u }),
+      gender.getByRole("button", { name: /Edit allowance/u }),
     ).toHaveCount(0);
 
     const stage = page
@@ -2189,16 +2215,21 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
 
     // Tuning is on Set up.
     await openSetupStep(page);
-    const row = page
-      .getByRole("listitem")
-      .filter({ hasText: "At least 5 years of experience" });
-    await expect(row.getByText("Min (yr)", { exact: true })).toBeVisible();
-    await expect(row.getByText("Max (yr)", { exact: true })).toHaveCount(0);
+    const label = "At least 5 years of experience";
+    const editor = await openAllowanceEditor(page, label);
+    await expect(editor.getByText("Min (yr)", { exact: true })).toBeVisible();
+    await expect(editor.getByText("Max (yr)", { exact: true })).toHaveCount(0);
     // 1 -> 5 years of tolerance below the floor.
     for (let step = 0; step < 4; step += 1) {
-      await row.getByRole("button", { name: "Increase" }).click();
+      await editor.getByRole("button", { name: "Increase" }).click();
     }
-    await saveAllowance(page, "At least 5 years of experience");
+    await saveAllowance(page, label);
+    // The popover closes, hands focus back to Edit, and the row carries the
+    // message.
+    await expect(editor).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: `Edit allowance: ${label}` }),
+    ).toBeFocused();
     await expect(
       page.getByText("Version 2 saved · re-checking scanned people.", {
         exact: true,
@@ -2235,8 +2266,8 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await testInfo.attach("not-known-chip-ready", { body: "ok" });
 
     await openSetupStep(page);
-    const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
-    await row.getByRole("button", { name: "Increase" }).click();
+    const editor = await openAllowanceEditor(page, "Under 25");
+    await editor.getByRole("button", { name: "Increase" }).click();
     await saveAllowance(page, "Under 25");
     await expect(
       page.getByText("Version 2 saved · re-checking scanned people.", {
@@ -2298,10 +2329,10 @@ test.describe("people and company attribute requirements (T6, PRO-313)", () => {
     await expect(page.getByText(/Near misses \(1\)/u)).toHaveCount(0);
 
     await openSetupStep(page);
-    const row = page.getByRole("listitem").filter({ hasText: "Estimated" });
+    const editor = await openAllowanceEditor(page, "Under 25");
     // 2 -> 4 years of tolerance above the ceiling.
-    await row.getByRole("button", { name: "Increase" }).click();
-    await row.getByRole("button", { name: "Increase" }).click();
+    await editor.getByRole("button", { name: "Increase" }).click();
+    await editor.getByRole("button", { name: "Increase" }).click();
     await saveAllowance(page, "Under 25");
     await expect(
       page.getByText("Version 2 saved · re-checking scanned people.", {
@@ -2399,6 +2430,27 @@ test.describe("people and company attribute requirements at phone width (T6, PRO
     await expectNoHorizontalOverflow(page);
 
     await openSetupStep(page);
+    // The allowance popover fits the phone: both steppers and the buttons
+    // stay inside the viewport.
+    const allowanceEditor = await openAllowanceEditor(page, "Under 25");
+    const popover = await allowanceEditor.boundingBox();
+    expect(popover).not.toBeNull();
+    expect(popover!.x).toBeGreaterThanOrEqual(0);
+    expect(popover!.x + popover!.width).toBeLessThanOrEqual(375);
+    await expect(
+      allowanceEditor.getByRole("button", {
+        name: sourcing.checklist.editorClose,
+      }),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-popover-phone-axe-results",
+      page,
+      testInfo,
+    });
+    await page.keyboard.press("Escape");
+    await expect(allowanceEditor).toBeHidden();
+
     await page
       .getByRole("button", { name: "Edit definition: Series C company" })
       .click();
@@ -2457,6 +2509,13 @@ test.describe("people and company attribute requirements in dark mode (T6, PRO-3
 
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-attributes-dark-mode-axe-results",
+      page,
+      testInfo,
+    });
+
+    await openAllowanceEditor(page, "Under 25");
+    await expectNoAccessibilityViolations({
+      attachmentName: "sourcing-attributes-popover-dark-mode-axe-results",
       page,
       testInfo,
     });
@@ -2752,40 +2811,30 @@ test.describe("funding milestone definitions (M3, PRO-318)", () => {
         name: sourcing.checklist.title,
       }),
     });
-    const body = card.locator(":scope > div.overflow-y-auto");
 
     // The card grows with its open form instead of clipping it: nothing is
-    // left over in the card or in its body, so there is no region to scroll.
+    // left over in the card, so there is no region to scroll.
     expect(
       await card.evaluate(
         (element) => element.scrollHeight - element.clientHeight,
       ),
     ).toBeLessThanOrEqual(1);
-    expect(
-      await body.evaluate(
-        (element) => element.scrollHeight - element.clientHeight,
-      ),
-    ).toBeLessThanOrEqual(1);
 
-    // The Save button is fully inside the card and its body as they stand,
-    // with no scrolling to reach it.
+    // The Save button is fully inside the card as it stands, with no
+    // scrolling to reach it.
     const save = card.getByRole("button", {
       exact: true,
       name: sourcing.checklist.definitions.save,
     });
     await expect(save).toBeVisible();
     const cardBox = await card.boundingBox();
-    const bodyBox = await body.boundingBox();
     const saveBox = await save.boundingBox();
     expect(cardBox).not.toBeNull();
-    expect(bodyBox).not.toBeNull();
     expect(saveBox).not.toBeNull();
-    for (const outer of [cardBox!, bodyBox!]) {
-      expect(saveBox!.y).toBeGreaterThanOrEqual(outer.y - 1);
-      expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(
-        outer.y + outer.height + 1,
-      );
-    }
+    expect(saveBox!.y).toBeGreaterThanOrEqual(cardBox!.y - 1);
+    expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(
+      cardBox!.y + cardBox!.height + 1,
+    );
   });
 });
 

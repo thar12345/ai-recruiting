@@ -194,8 +194,12 @@ async function cardLines(page: Page): Promise<readonly string[]> {
     .map((match) => match[0]);
 }
 
+/** Case-insensitive: a requirement's rule sentence is printed under its label
+ * only when it differs, so the same words can appear as the label itself,
+ * capitalised. */
 async function expectCardText(page: Page, pattern: RegExp): Promise<void> {
-  await expect(page.getByText(pattern).first()).toBeVisible();
+  const anyCase = new RegExp(pattern.source, `${pattern.flags}i`);
+  await expect(page.getByText(anyCase).first()).toBeVisible();
 }
 
 async function sendMessage(page: Page, message: string): Promise<void> {

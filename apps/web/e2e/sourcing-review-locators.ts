@@ -33,6 +33,21 @@ export function openSetupStep(page: Page): Promise<void> {
   return openStep(page, steps.setup, /[?&]step=setup/u);
 }
 
+/** Opens the Edit popover of the checklist requirement `label` (PRO-368) and
+ * returns the dialog. The popover is portalled out of the row, so its fields
+ * are reached through the returned locator, not through the row. */
+export async function openAllowanceEditor(
+  page: Page,
+  label: string,
+): Promise<Locator> {
+  await page.getByRole("button", { name: `Edit allowance: ${label}` }).click();
+  const dialog = page.getByRole("dialog", {
+    name: englishMessages.Product.Role.sourcing.checklist.allowanceEditor.title,
+  });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
 /** The Review step's run picker (PRO-365). While a completed run is on screen
  * its trigger names the run, the date and the undecided count. */
 export function reviewRunPicker(page: Page): Locator {

@@ -878,7 +878,6 @@
             "titleHeldAny": "has held the title {values}",
             "school": "attended {values}",
             "judgement": "judged from the profile: {text}",
-            "withAllowance": "{rule} ({allowance})",
             "withMinMonths": "{rule} for at least {months, plural, one {# month} other {# months}}",
             "withMinYears": "{rule} for at least {years, plural, one {# year} other {# years}}"
           },
@@ -891,10 +890,12 @@
             "genderNote": "Gender is inferred from the first name. Ambiguous or unfamiliar names read as Not known, and coverage is uneven outside the US."
           },
           "requirementPassedCount": "{passedCount, number} scanned so far passed",
+          "editAllowance": "Edit allowance: {label}",
+          "editWeight": "Edit weight: {label}",
+          "editorClose": "Cancel",
           "definitions": {
             "title": "Definitions",
             "description": "Editable company-fact definitions an \"employer meets a definition\" requirement can reference.",
-            "empty": "No definitions yet.",
             "usedBy": "Used by {count, plural, =0 {no requirements} one {# requirement} other {# requirements}}",
             "edit": "Edit definition: {name}",
             "cancel": "Cancel",
@@ -958,6 +959,7 @@
             }
           },
           "allowanceEditor": {
+            "title": "Allowance",
             "minLabel": "Min (mo)",
             "maxLabel": "Max (mo)",
             "minLabelYears": "Min (yr)",
@@ -968,6 +970,7 @@
             "saveLabel": "Save allowance: {label}"
           },
           "weightEditor": {
+            "title": "Weight",
             "label": "Weight",
             "save": "Save",
             "saving": "Saving…",
