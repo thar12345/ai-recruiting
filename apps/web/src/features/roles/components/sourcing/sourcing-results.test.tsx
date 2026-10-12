@@ -1542,6 +1542,9 @@ describe("SourcingResults card view (PRO-331)", () => {
   });
 
   it("reads a legacy resultsView=table as Focus and replaces the address once", () => {
+    const replaceState = vi
+      .spyOn(history, "replaceState")
+      .mockImplementation(() => {});
     mocks.search = `run=${runId}&resultsView=table`;
     // The server parses the old value as Focus; the live URL still names it.
     render(
@@ -1558,10 +1561,14 @@ describe("SourcingResults card view (PRO-331)", () => {
     expect(
       screen.getByRole("region", { name: "Candidates on this page" }),
     ).toBeInTheDocument();
-    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(
+    // PRO-366: the canonical URL is written without a navigation.
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+      null,
+      "",
       `/roles/${roleId}/sourcing?run=${runId}`,
-      { scroll: false },
     );
+    expect(mocks.replace).not.toHaveBeenCalled();
+    replaceState.mockRestore();
   });
 
   it("links each view keeping run, chat, page and filters", () => {
