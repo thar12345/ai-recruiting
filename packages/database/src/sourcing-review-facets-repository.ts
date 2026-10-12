@@ -1,12 +1,16 @@
 import {
   decodeCandidateReviewProfile,
+  criterionVerdictCorrectionVerdicts,
+  sourcingReviewCriterionOutcomes,
   sourcingReviewDispositions,
   sourcingReviewFacetsMaximumResultIds,
   sourcingReviewUnavailableReasons,
 } from "@provena/application";
 import type {
+  SourcingReviewCriterionOutcome,
   SourcingReviewDisposition,
   SourcingReviewFacetsCommand,
+  SourcingReviewFacetsCriterion,
   SourcingReviewFacetsDecision,
   SourcingReviewFacetsOutcome,
   SourcingReviewFacetsPort,
@@ -45,6 +49,12 @@ const unavailableReasons: ReadonlySet<string> = new Set(
 const standardCodes: ReadonlySet<string> = new Set(
   candidateReviewStandardReasonCodes,
 );
+const criterionOutcomes: ReadonlySet<unknown> = new Set(
+  sourcingReviewCriterionOutcomes,
+);
+const correctionVerdicts: ReadonlySet<unknown> = new Set(
+  criterionVerdictCorrectionVerdicts,
+);
 
 const queryKeys = ["outcome", "rowJson", "runJson"] as const;
 const runFacetKeys = [
@@ -70,11 +80,23 @@ const rowFacetKeys = [
   "strategyVersionId",
   "unavailableReason",
 ] as const;
-const rowFacetKeysWithProfile = [
-  ...rowFacetKeys,
-  "profile",
-  "profileSchemaVersion",
+const profileFacetKeys = ["profile", "profileSchemaVersion"] as const;
+const criteriaFacetKeys = ["criteria"] as const;
+const criterionKeys = [
+  "correction",
+  "criterionEvaluationId",
+  "judgeOutcome",
+  "requirementId",
+  "role",
+  "strategyCriterionId",
 ] as const;
+const correctionKeys = [
+  "actorMemberId",
+  "humanVerdict",
+  "note",
+  "occurredAt",
+] as const;
+const criteriaMaximum = 12;
 const reasonKeys = [
   "brain",
   "brainVersionId",
@@ -238,7 +260,8 @@ function readDecision(value: unknown): SourcingReviewFacetsDecision | null {
     if (
       stored.sourceKind !== "standard" &&
       stored.sourceKind !== "brain" &&
-      stored.sourceKind !== "custom"
+      stored.sourceKind !== "custom" &&
+      stored.sourceKind !== "approval"
     ) {
       throw new Error("Invalid review facets feedback source.");
     }
@@ -255,6 +278,69 @@ function readDecision(value: unknown): SourcingReviewFacetsDecision | null {
     feedback,
     occurredAt: readJsonTimestamp(value.occurredAt),
   });
+}
+
+function readCriteria(
+  value: unknown,
+): readonly SourcingReviewFacetsCriterion[] {
+  if (!Array.isArray(value) || value.length > criteriaMaximum) {
+    throw new Error("Invalid review facets criteria.");
+  }
+  const seen = new Set<string>();
+  return Object.freeze(
+    value.map((item): SourcingReviewFacetsCriterion => {
+      if (!isRecord(item) || !hasExactKeys(item, criterionKeys)) {
+        throw new Error("Invalid review facets criterion.");
+      }
+      const criterionEvaluationId = readUuid(item.criterionEvaluationId);
+      if (seen.has(criterionEvaluationId.toLowerCase())) {
+        throw new Error("Repeated review facets criterion.");
+      }
+      seen.add(criterionEvaluationId.toLowerCase());
+      if (item.role !== "requirement" && item.role !== "preference") {
+        throw new Error("Invalid review facets criterion role.");
+      }
+      if (
+        !criterionOutcomes.has(item.judgeOutcome) ||
+        typeof item.judgeOutcome !== "string"
+      ) {
+        throw new Error("Invalid review facets criterion outcome.");
+      }
+      const requirementId = readNullableString(item.requirementId);
+      if ((item.role === "requirement") !== (requirementId !== null)) {
+        throw new Error("Review facets criterion role disagrees with its id.");
+      }
+      let correction: SourcingReviewFacetsCriterion["correction"] = null;
+      if (item.correction !== null) {
+        const stored = item.correction;
+        if (!isRecord(stored) || !hasExactKeys(stored, correctionKeys)) {
+          throw new Error("Invalid review facets correction.");
+        }
+        if (
+          !correctionVerdicts.has(stored.humanVerdict) ||
+          typeof stored.humanVerdict !== "string"
+        ) {
+          throw new Error("Invalid review facets correction verdict.");
+        }
+        correction = Object.freeze({
+          actorMemberId: readUuid(stored.actorMemberId),
+          humanVerdict: stored.humanVerdict as NonNullable<
+            SourcingReviewFacetsCriterion["correction"]
+          >["humanVerdict"],
+          note: readNullableString(stored.note),
+          occurredAt: readJsonTimestamp(stored.occurredAt),
+        });
+      }
+      return Object.freeze({
+        correction,
+        criterionEvaluationId,
+        judgeOutcome: item.judgeOutcome as SourcingReviewCriterionOutcome,
+        requirementId,
+        role: item.role,
+        strategyCriterionId: readUuid(item.strategyCriterionId),
+      });
+    }),
+  );
 }
 
 function readProfile(
@@ -280,13 +366,15 @@ function readProfile(
 function readRow(
   value: unknown,
   includeProfiles: boolean,
+  includeCriteria: boolean,
 ): SourcingReviewFacetsRow {
   if (
     !isRecord(value) ||
-    !hasExactKeys(
-      value,
-      includeProfiles ? rowFacetKeysWithProfile : rowFacetKeys,
-    )
+    !hasExactKeys(value, [
+      ...rowFacetKeys,
+      ...(includeProfiles ? profileFacetKeys : []),
+      ...(includeCriteria ? criteriaFacetKeys : []),
+    ])
   ) {
     throw new Error("Invalid review facets row.");
   }
@@ -315,6 +403,7 @@ function readRow(
   return Object.freeze({
     candidacyId: readNullableUuid(value.candidacyId),
     candidacyLockVersion: lockVersion,
+    criteria: includeCriteria ? readCriteria(value.criteria) : null,
     decision: readDecision(value.decision),
     profile: includeProfiles ? readProfile(value) : null,
     profileSnapshotId: readUuid(value.profileSnapshotId),
@@ -329,6 +418,7 @@ function readRow(
 function isWellFormed(command: SourcingReviewFacetsCommand): boolean {
   return (
     typeof command.includeProfiles === "boolean" &&
+    typeof command.includeCriteria === "boolean" &&
     canonicalUuidPattern.test(command.actorMemberId) &&
     canonicalUuidPattern.test(command.actorAuthUserId) &&
     canonicalUuidPattern.test(command.roleId) &&
@@ -358,7 +448,8 @@ export function createSourcingReviewFacetsRepository(
         const rows =
           await execute`select outcome, run_json as "runJson", row_json as "rowJson"
           from private.load_sourcing_run_review_facets(${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
-            ${command.roleId}::uuid, ${command.runId}::uuid, ${command.resultIds}::uuid[], ${command.includeProfiles}::boolean)`;
+            ${command.roleId}::uuid, ${command.runId}::uuid, ${command.resultIds}::uuid[], ${command.includeProfiles}::boolean,
+            ${command.includeCriteria}::boolean)`;
         if (!Array.isArray(rows) || rows.length === 0) {
           throw new Error("Empty review facets result.");
         }
@@ -396,7 +487,11 @@ export function createSourcingReviewFacetsRepository(
           if (record.outcome !== "loaded" || record.runJson !== null) {
             throw new Error("Invalid review facets row envelope.");
           }
-          return readRow(record.rowJson, command.includeProfiles);
+          return readRow(
+            record.rowJson,
+            command.includeProfiles,
+            command.includeCriteria,
+          );
         });
         return Object.freeze({
           outcome: "loaded" as const,

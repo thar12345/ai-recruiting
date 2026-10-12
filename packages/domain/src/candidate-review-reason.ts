@@ -9,8 +9,57 @@ export const candidateReviewStandardReasonCodes = Object.freeze([
 export type CandidateReviewStandardReasonCode =
   (typeof candidateReviewStandardReasonCodes)[number];
 
+/** The English the rejection door snapshots as `sourceText` for each standard
+ * code; see `candidateReviewApprovalReasonLabels` for the approval side. */
+export const candidateReviewStandardReasonLabels = Object.freeze({
+  too_senior: "Too senior",
+  too_junior: "Too junior",
+  wrong_industry: "Wrong industry",
+  tenure_too_long: "Tenure too long",
+  already_done_exact_role: "Already done this exact role",
+} as const satisfies Record<CandidateReviewStandardReasonCode, string>);
+
+export const candidateReviewApprovalReasonCodes = Object.freeze([
+  "strong_trajectory",
+  "target_company_match",
+  "exact_skill_match",
+  "brain_must_have_met",
+  "near_miss_worth_a_look",
+  "other",
+] as const);
+
+export type CandidateReviewApprovalReasonCode =
+  (typeof candidateReviewApprovalReasonCodes)[number];
+
+/** The English the approval door snapshots as `sourceText` for each code.
+ * `private.approve_reviewed_candidate_unchecked` holds the same literals; the
+ * catalogue test in `test/` fails when either side drifts. */
+export const candidateReviewApprovalReasonLabels = Object.freeze({
+  strong_trajectory: "Strong trajectory",
+  target_company_match: "Target company match",
+  exact_skill_match: "Exact skill match",
+  brain_must_have_met: "Role Brain must-have met",
+  near_miss_worth_a_look: "Near miss worth a look",
+  other: "Other",
+} as const satisfies Record<CandidateReviewApprovalReasonCode, string>);
+
+export const candidateReviewApprovalMaximumCodes = 3;
+
+/** Codes whose meaning is only in the note, so the note is mandatory. */
+export const candidateReviewApprovalNoteRequiredCodes = Object.freeze([
+  "other",
+] as const satisfies readonly CandidateReviewApprovalReasonCode[]);
+
 export const candidateReviewReasonTextMaxLength = 2_000;
-export const candidateReviewReasonCatalogVersion = 1 as const;
+
+/** Version 2 of the reason catalogue adds the approval codes above and keeps
+ * the rejection standards. An approval records this version. */
+export const candidateReviewReasonCatalogVersion = 2 as const;
+
+/** The version the rejection door and the review facets still speak for the
+ * standard rejection codes. Their list did not change in catalogue version 2,
+ * and a web build from before it validates exactly this number. */
+export const candidateReviewRejectionStandardsVersion = 1 as const;
 
 export type CandidateReviewRejectionReasonInput =
   | Readonly<{
@@ -34,7 +83,7 @@ export type CandidateReviewRejectionReason =
   | Readonly<{
       kind: "standard";
       code: CandidateReviewStandardReasonCode;
-      catalogVersion: typeof candidateReviewReasonCatalogVersion;
+      catalogVersion: typeof candidateReviewRejectionStandardsVersion;
       note: string | null;
     }>
   | Readonly<{
@@ -46,6 +95,35 @@ export type CandidateReviewRejectionReason =
   | Readonly<{
       kind: "custom";
       text: string;
+    }>;
+
+export type CandidateReviewApprovalReasonInput = Readonly<{
+  /** In the order the Member picked them. */
+  codes: readonly string[];
+  catalogVersion: number;
+  note: string | null;
+}>;
+
+export type CandidateReviewApprovalReason = Readonly<{
+  codes: readonly [
+    CandidateReviewApprovalReasonCode,
+    ...CandidateReviewApprovalReasonCode[],
+  ];
+  catalogVersion: typeof candidateReviewReasonCatalogVersion;
+  note: string | null;
+}>;
+
+export type CandidateReviewApprovalReasonResult =
+  | Readonly<{ ok: true; value: CandidateReviewApprovalReason }>
+  | Readonly<{
+      ok: false;
+      code:
+        | "reason_required"
+        | "unknown_code"
+        | "duplicate_code"
+        | "too_many_codes"
+        | "note_required"
+        | "text_too_long";
     }>;
 
 export type CandidateReviewRejectionReasonResult =
@@ -101,7 +179,7 @@ export function validateCandidateReviewRejectionReason(
     if (
       typeof input.code !== "string" ||
       typeof input.catalogVersion !== "number" ||
-      input.catalogVersion !== candidateReviewReasonCatalogVersion ||
+      input.catalogVersion !== candidateReviewRejectionStandardsVersion ||
       !new Set<string>(candidateReviewStandardReasonCodes).has(input.code)
     )
       return Object.freeze({ ok: false, code: "unknown_standard" });
@@ -110,7 +188,7 @@ export function validateCandidateReviewRejectionReason(
       value: Object.freeze({
         kind: "standard",
         code: input.code as CandidateReviewStandardReasonCode,
-        catalogVersion: candidateReviewReasonCatalogVersion,
+        catalogVersion: candidateReviewRejectionStandardsVersion,
         note,
       }),
     });
@@ -129,6 +207,65 @@ export function validateCandidateReviewRejectionReason(
       kind: "brain",
       itemId: input.itemId,
       versionId: input.versionId,
+      note,
+    }),
+  });
+}
+
+/**
+ * An approval needs at least one tag from the current catalogue, at most
+ * `candidateReviewApprovalMaximumCodes`, each once; "Other" needs a note. The
+ * order is the Member's pick order and the first code is the one stored as the
+ * feedback event's `reason_code`. The same rules, in the same order, are in
+ * `private.approve_reviewed_candidate_unchecked`.
+ */
+export function validateCandidateReviewApprovalReason(
+  input: CandidateReviewApprovalReasonInput,
+): CandidateReviewApprovalReasonResult {
+  if (input.note !== null && typeof input.note !== "string")
+    return Object.freeze({ ok: false, code: "reason_required" });
+  const note = normalizeText(input.note);
+  if (
+    note !== null &&
+    Array.from(note).length > candidateReviewReasonTextMaxLength
+  )
+    return Object.freeze({ ok: false, code: "text_too_long" });
+  if (!Array.isArray(input.codes) || input.codes.length === 0)
+    return Object.freeze({ ok: false, code: "reason_required" });
+  if (
+    typeof input.catalogVersion !== "number" ||
+    input.catalogVersion !== candidateReviewReasonCatalogVersion
+  )
+    return Object.freeze({ ok: false, code: "unknown_code" });
+  const known = new Set<string>(candidateReviewApprovalReasonCodes);
+  const picked = input.codes.filter(
+    (code): code is CandidateReviewApprovalReasonCode => known.has(code),
+  );
+  const [first, ...rest] = picked;
+  if (first === undefined || picked.length !== input.codes.length)
+    return Object.freeze({ ok: false, code: "unknown_code" });
+  if (new Set(input.codes).size !== input.codes.length)
+    return Object.freeze({ ok: false, code: "duplicate_code" });
+  if (input.codes.length > candidateReviewApprovalMaximumCodes)
+    return Object.freeze({ ok: false, code: "too_many_codes" });
+  const codes: CandidateReviewApprovalReason["codes"] = Object.freeze([
+    first,
+    ...rest,
+  ]);
+  if (
+    note === null &&
+    codes.some((code) =>
+      (candidateReviewApprovalNoteRequiredCodes as readonly string[]).includes(
+        code,
+      ),
+    )
+  )
+    return Object.freeze({ ok: false, code: "note_required" });
+  return Object.freeze({
+    ok: true,
+    value: Object.freeze({
+      codes,
+      catalogVersion: candidateReviewReasonCatalogVersion,
       note,
     }),
   });

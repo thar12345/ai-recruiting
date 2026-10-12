@@ -55,6 +55,7 @@ describe("Role Company selection normalization", () => {
         kind: "new",
         name: "  Ａcme\n  Labs  ",
         primaryDomain: " ACME.Example ",
+        trainingUse: "allowed",
       }),
     ).toEqual({
       ok: true,
@@ -62,6 +63,7 @@ describe("Role Company selection normalization", () => {
         kind: "new",
         name: "Acme Labs",
         primaryDomain: "acme.example",
+        trainingUse: "allowed",
       },
     });
     expect(
@@ -69,14 +71,49 @@ describe("Role Company selection normalization", () => {
         kind: "new",
         name: "Acme",
         primaryDomain: " ",
+        trainingUse: "denied",
       }),
     ).toMatchObject({
       ok: true,
-      value: { primaryDomain: null },
+      value: { primaryDomain: null, trainingUse: "denied" },
     });
     expect(isValidRoleCompanyName("Acme")).toBe(true);
     expect(isValidOptionalRoleCompanyPrimaryDomain("")).toBe(true);
     expect(isValidOptionalRoleCompanyPrimaryDomain("acme.example")).toBe(true);
+  });
+
+  it.each([undefined, null, "", "unknown", "ALLOWED", true])(
+    "requires an explicit allowed or denied training choice for a new Company, not %s",
+    (trainingUse) => {
+      expect(
+        normalizeRoleCompanySelection({
+          kind: "new",
+          name: "Acme",
+          primaryDomain: null,
+          trainingUse,
+        }),
+      ).toEqual({
+        error: {
+          code: "invalid_role_company_training_use",
+          field: "company_training_use",
+          kind: "validation",
+        },
+        ok: false,
+      });
+    },
+  );
+
+  it("rejects a new Company selection without the training choice key", () => {
+    expect(
+      normalizeRoleCompanySelection({
+        kind: "new",
+        name: "Acme",
+        primaryDomain: null,
+      }),
+    ).toMatchObject({
+      error: { code: "invalid_role_company_selection" },
+      ok: false,
+    });
   });
 
   it("distinguishes a missing Company name from malformed input", () => {
@@ -85,6 +122,7 @@ describe("Role Company selection normalization", () => {
         kind: "new",
         name: " \n ",
         primaryDomain: null,
+        trainingUse: "denied",
       }),
     ).toEqual({
       error: {
@@ -99,6 +137,7 @@ describe("Role Company selection normalization", () => {
         kind: "new",
         name: "x".repeat(201),
         primaryDomain: null,
+        trainingUse: "denied",
       }),
     ).toMatchObject({
       error: { code: "invalid_role_company_name", field: "company_name" },
@@ -123,6 +162,7 @@ describe("Role Company selection normalization", () => {
       kind: "new",
       name: "Acme",
       primaryDomain,
+      trainingUse: "denied",
     });
     expect(result).toMatchObject({
       error: {

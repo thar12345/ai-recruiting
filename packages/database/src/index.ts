@@ -6,6 +6,11 @@ export {
 } from "./candidate-review-repository.ts";
 
 export {
+  createCandidateStageRepository,
+  type CandidateStageQueryExecutor,
+} from "./candidate-stage-repository.ts";
+
+export {
   createSourcingReviewFacetsRepository,
   type SourcingReviewFacetsQueryExecutor,
 } from "./sourcing-review-facets-repository.ts";
@@ -232,6 +237,10 @@ export {
   type CompanySuppressionActorSession,
   type CompanySuppressionQueryExecutor,
 } from "./company-suppression-repository.ts";
+export {
+  createCompanyDataUsePolicyRepository,
+  type CompanyDataUsePolicyQueryExecutor,
+} from "./company-data-use-policy-repository.ts";
 export {
   createCompanyOverviewRepository,
   type CompanyOverviewActorSession,

@@ -239,6 +239,9 @@ function databaseHandle(
     loadCompanyBrain: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    loadCompanyDataUsePolicies: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadCompanyIdentity: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -473,6 +476,8 @@ function databaseHandle(
     reassignEnrollment: vi.fn(),
     resumeMailboxSends: vi.fn(),
     loadSourcingRunReviewFacets: vi.fn(),
+    recordCandidateStage: vi.fn(),
+    loadRoleCandidateStages: vi.fn(),
     loadUnfinishedCandidateReviewRuns: vi.fn(),
     approveReviewedCandidate: vi.fn(),
     rejectReviewedCandidate: vi.fn(),
@@ -643,6 +648,7 @@ function databaseHandle(
     completeSourcingChecklistRescore: vi.fn(),
     deadLetterSourcingChecklistRescore: vi.fn(),
     updateRoleSchedulingUrl: vi.fn(),
+    recordCompanyDataUsePolicy: vi.fn(),
   } satisfies Database;
 }
 

@@ -78,6 +78,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.company_data_use_policies",
+      "disposition": "exported"
+    },
+    {
       "name": "app.company_facts",
       "disposition": "exported"
     },
@@ -123,6 +127,10 @@
     },
     {
       "name": "app.criterion_evaluations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.criterion_verdict_corrections",
       "disposition": "exported"
     },
     {
