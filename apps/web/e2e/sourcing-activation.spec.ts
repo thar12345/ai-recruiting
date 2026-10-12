@@ -10,7 +10,6 @@ import {
   expectReviewProgress,
   openReviewStep,
   openSetupStep,
-  expectReviewProgress,
   reviewCandidatesLink,
   sourcingWorkspace,
 } from "./sourcing-review-locators";
