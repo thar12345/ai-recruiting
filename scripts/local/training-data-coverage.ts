@@ -303,9 +303,7 @@ export async function readLineageFacts(
                 lineage.reply_label is not null as has_reply_label,
                 lineage.post_intro_state is not null as introduced,
                 coalesce(lineage.post_intro_state in (
-                  'scheduled'::app.candidate_pipeline_state,
-                  'interviewing'::app.candidate_pipeline_state,
-                  'offer'::app.candidate_pipeline_state
+                  'scheduled', 'interviewing', 'offer'
                 ), false) as post_intro_stage
          from private.load_candidate_decision_lineage(
            null::uuid, $1::uuid, $2::timestamptz, ${lineagePageSize}, $3::uuid
