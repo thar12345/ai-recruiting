@@ -95,10 +95,7 @@ function Status({
 
 describe("CandidateStatus (PRO-357)", () => {
   it.each([
-    [
-      { kind: "approved", reasonText: null },
-      "Approved · in the Ready pool",
-    ],
+    [{ kind: "approved", reasonText: null }, "Approved · in the Ready pool"],
     [
       { kind: "approved", reasonText: "Strong fit" },
       "Approved · Strong fit · in the Ready pool",

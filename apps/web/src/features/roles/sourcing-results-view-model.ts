@@ -552,8 +552,7 @@ export function candidateStatus(
   if (decision?.action === "approve" || disposition === "approved") {
     return Object.freeze({
       kind: "approved" as const,
-      reasonText:
-        decision?.action === "approve" ? decision.reasonText : null,
+      reasonText: decision?.action === "approve" ? decision.reasonText : null,
     });
   }
   if (decision?.action === "reject" || disposition === "rejected") {

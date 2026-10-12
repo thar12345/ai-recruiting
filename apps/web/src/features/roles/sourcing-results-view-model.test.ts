@@ -671,9 +671,9 @@ describe("candidateStatus (PRO-357)", () => {
       kind: "approved",
       reasonText: null,
     });
-    expect(
-      candidateStatus(pending, decision("approve", "Strong fit")),
-    ).toEqual({ kind: "approved", reasonText: "Strong fit" });
+    expect(candidateStatus(pending, decision("approve", "Strong fit"))).toEqual(
+      { kind: "approved", reasonText: "Strong fit" },
+    );
     expect(candidateStatus(pending, decision("reject", "Not local"))).toEqual({
       kind: "rejected",
       reasonText: "Not local",
