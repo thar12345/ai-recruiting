@@ -10,8 +10,8 @@ begin;
 select plan(97);
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261011010000'
-    and revision.minimum_runtime_revision = '20261010000000'
+  where revision.revision = '20261012150100'
+    and revision.minimum_runtime_revision = '20261012150000'
     and revision.release_sha is null),
   'the decision context revision keeps the runtime floor of its predecessor');
 select has_column('app','review_actions','decision_context_json','review actions have a decision context column');

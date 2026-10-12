@@ -2041,16 +2041,40 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261010000000",
   }),
   Object.freeze({
-    filename: "20261011010000_review_decision_context.sql",
-    name: "review_decision_context",
+    filename: "20261012063651_start_mailbox_sending_at_daily_cap.sql",
+    name: "start_mailbox_sending_at_daily_cap",
     statements: Object.freeze(["select 292"]),
-    version: "20261011010000",
+    version: "20261012063651",
   }),
   Object.freeze({
-    filename: "20261011040000_candidate_approval_reasons.sql",
-    name: "candidate_approval_reasons",
+    filename: "20261012150000_sourcing_judgement_versions.sql",
+    name: "sourcing_judgement_versions",
     statements: Object.freeze(["select 293"]),
-    version: "20261011040000",
+    version: "20261012150000",
+  }),
+  Object.freeze({
+    filename: "20261012150100_review_decision_context.sql",
+    name: "review_decision_context",
+    statements: Object.freeze(["select 294"]),
+    version: "20261012150100",
+  }),
+  Object.freeze({
+    filename: "20261012150200_candidate_decision_lineage.sql",
+    name: "candidate_decision_lineage",
+    statements: Object.freeze(["select 295"]),
+    version: "20261012150200",
+  }),
+  Object.freeze({
+    filename: "20261012150300_record_candidate_stage.sql",
+    name: "record_candidate_stage",
+    statements: Object.freeze(["select 296"]),
+    version: "20261012150300",
+  }),
+  Object.freeze({
+    filename: "20261012150400_candidate_approval_reasons.sql",
+    name: "candidate_approval_reasons",
+    statements: Object.freeze(["select 297"]),
+    version: "20261012150400",
   }),
 ]);
 
@@ -2706,8 +2730,12 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261008010000", "20261008010000"],
       ["20261009000000", "20261009000000"],
       ["20261010000000", "20261010000000"],
-      ["20261011010000", "20261010000000"],
-      ["20261011040000", "20261010000000"],
+      ["20261012063651", "20261010000000"],
+      ["20261012150000", "20261012150000"],
+      ["20261012150100", "20261012150000"],
+      ["20261012150200", "20261012150000"],
+      ["20261012150300", "20261012150000"],
+      ["20261012150400", "20261012150000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2736,8 +2764,11 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261008010000", "20261008000000"],
       ["20261009000000", "20261008010000"],
       ["20261010000000", "20261009000000"],
-      ["20261011010000", "20261009000000"],
-      ["20261011040000", "20261009000000"],
+      ["20261012150000", "20261010000000"],
+      ["20261012150100", "20261009000000"],
+      ["20261012150200", "20261009000000"],
+      ["20261012150300", "20261009000000"],
+      ["20261012150400", "20261009000000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3583,8 +3614,8 @@ test("candidate review bridge pins exact source, retry and target contracts", ()
     ["20261009000000", "20261008010000", "20261010000000", "20261010000000"],
     ["20261010000000", "20261009000000", "20261010000000", "20261010000000"],
     ["20261007000000", "20261007000000", "20261010000000", "20261010000000"],
-    ["20261011000000", "20261011000000", "20261010000000", "20261010000000"],
-    ["20261008010000", "20261008010000", "20261011000000", "20261011000000"],
+    ["20261012150000", "20261012150000", "20261010000000", "20261010000000"],
+    ["20261008010000", "20261008010000", "20261012150000", "20261012150000"],
     ["20261008010000", "20261008010000", "20261010000000", "20261009000000"],
   ])
     assert.equal(
@@ -3598,7 +3629,7 @@ test("candidate review bridge pins exact source, retry and target contracts", ()
     );
 });
 
-test("retired production candidate review bridge stays closed once the head moves past its pinned target", async () => {
+test("production candidate review bridge refuses after the checked head passes its reviewed target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261008010000";
   let floor = revision;
@@ -3659,6 +3690,7 @@ test("retired production candidate review bridge stays closed once the head move
       "20261008010000",
       "20261009000000",
       "20261010000000",
+      MAX_SCHEMA_REVISION,
     ]) {
       revision = floor = target;
       await assert.rejects(verify());
@@ -3667,7 +3699,7 @@ test("retired production candidate review bridge stays closed once the head move
       ["20261008000000", "20261008000000"],
       ["20261009000000", "20261008010000"],
       ["20261010000000", "20261009000000"],
-      ["20261011000000", "20261011000000"],
+      ["20261012150000", "20261012150000"],
     ]) {
       revision = head!;
       floor = minimum!;

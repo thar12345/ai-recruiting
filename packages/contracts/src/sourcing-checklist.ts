@@ -1213,7 +1213,7 @@ export type SourcingChecklistEvidenceV1 = z.infer<
 >;
 
 /** The S3 evidence envelope. Nothing in this codebase writes v2 evidence any
- * more (see `sourcingChecklistEvidenceV5Schema` below); kept only so the
+ * more (see `sourcingChecklistEvidenceV6Schema` below); kept only so the
  * reader union can still accept a historical row. */
 export const sourcingChecklistEvidenceV2Schema = z
   .object({
@@ -1270,9 +1270,10 @@ export type SourcingChecklistEvidenceV4 = z.infer<
   typeof sourcingChecklistEvidenceV4Schema
 >;
 
-/** The current (PRO-316) evidence envelope. `sourcingRunScoredRowSchema`
- * writes this shape only; use this schema (not the reader union below)
- * wherever fresh evidence is produced or validated. */
+/** The PRO-316 evidence envelope. Historical: nothing in this codebase writes
+ * v5 evidence any more, but rows staged or stored before PRO-343 still carry
+ * it, so the reader union accepts it and the database repositories upgrade
+ * it. */
 export const sourcingChecklistEvidenceV5Schema = z
   .object({
     schemaVersion: z.literal(5),
@@ -1286,18 +1287,52 @@ export const sourcingChecklistEvidenceV5Schema = z
   })
   .strict()
   .superRefine(checklistEvidenceByteLimitCheck);
-export type SourcingChecklistEvidence = z.infer<
+export type SourcingChecklistEvidenceV5 = z.infer<
   typeof sourcingChecklistEvidenceV5Schema
 >;
 
 /**
- * Reader union: accepts a historical v1 to v4 row, or a current v5 row,
- * discriminated by `schemaVersion`. Nothing in this codebase writes v1 to v4
- * evidence any more (see `sourcingChecklistEvidenceV5Schema` above);
+ * Version of the code checklist evaluator (`evaluateSourcingChecklist` in
+ * `@provena/application`) that produced a piece of evidence. Written as
+ * `evaluatorVersion` into every fresh evidence envelope, so a stored decision
+ * can be tied to the exact evaluator logic that scored it. Any change to the
+ * evaluator that can change its output for the same inputs must bump this
+ * constant.
+ */
+export const sourcingChecklistEvaluatorVersion = 1 as const;
+
+/** The current (PRO-343) evidence envelope. `sourcingRunScoredRowSchema`
+ * writes this shape only; use this schema (not the reader union below)
+ * wherever fresh evidence is produced or validated. `evaluatorVersion` is null
+ * only for a v1 to v5 row upgraded at the database read boundary, which was
+ * written before the evaluator was versioned; every fresh write sets
+ * `sourcingChecklistEvaluatorVersion`. */
+export const sourcingChecklistEvidenceV6Schema = z
+  .object({
+    schemaVersion: z.literal(6),
+    closeness: z.number().min(0).max(1),
+    evaluatorVersion: z.number().int().positive().nullable(),
+    judgement: z
+      .object({ state: z.enum(sourcingChecklistEvidenceJudgementStates) })
+      .strict(),
+    requirements: z
+      .array(sourcingChecklistRequirementEvidenceV5Schema)
+      .max(maximumChecklistRequirements),
+  })
+  .strict()
+  .superRefine(checklistEvidenceByteLimitCheck);
+export type SourcingChecklistEvidence = z.infer<
+  typeof sourcingChecklistEvidenceV6Schema
+>;
+
+/**
+ * Reader union: accepts a historical v1 to v5 row, or a current v6 row,
+ * discriminated by `schemaVersion`. Nothing in this codebase writes v1 to v5
+ * evidence any more (see `sourcingChecklistEvidenceV6Schema` above);
  * `packages/database` is the one caller that may read an old row, and it
- * upgrades it to the v5 shape (new fields null, `judgement.state` "none" for
- * v1/v2) at that single boundary so every other reader sees
- * `SourcingChecklistEvidence` (v5) only.
+ * upgrades it to the v6 shape (new fields null, `judgement.state` "none" for
+ * v1/v2, `evaluatorVersion` null) at that single boundary so every other
+ * reader sees `SourcingChecklistEvidence` (v6) only.
  */
 export const sourcingChecklistEvidenceSchema = z.discriminatedUnion(
   "schemaVersion",
@@ -1307,6 +1342,7 @@ export const sourcingChecklistEvidenceSchema = z.discriminatedUnion(
     sourcingChecklistEvidenceV3Schema,
     sourcingChecklistEvidenceV4Schema,
     sourcingChecklistEvidenceV5Schema,
+    sourcingChecklistEvidenceV6Schema,
   ],
 );
 export type SourcingChecklistEvidenceEither = z.infer<

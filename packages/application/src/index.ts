@@ -1870,6 +1870,19 @@ export {
   type LoadUnfinishedCandidateReviewRunsOutcome,
 } from "./candidate-review.ts";
 export {
+  loadRoleCandidateStages,
+  recordCandidateStage,
+  type CandidateStageActor,
+  type CandidateStagePort,
+  type CandidateStageReceipt,
+  type CandidateStageState,
+  type LoadRoleCandidateStagesCommand,
+  type LoadRoleCandidateStagesOutcome,
+  type RecordCandidateStageCommand,
+  type RecordCandidateStageOutcome,
+  type RoleCandidateStage,
+} from "./candidate-stage.ts";
+export {
   loadSourcingRunReviewFacets,
   sourcingReviewDispositions,
   sourcingReviewFacetsMaximumResultIds,

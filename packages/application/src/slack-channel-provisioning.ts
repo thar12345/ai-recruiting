@@ -783,13 +783,34 @@ export async function inviteSlackChannelMember(
     perform: () =>
       performSlackCall(
         run,
+        async () => {
+          for (const userId of userIds) {
+            const user = await ports.slack.getUserInfo({ userId });
+            if (!user.ok) return user;
+            if (user.value.teamId !== channel.installationTeamId) {
+              return Object.freeze({
+                ok: false as const,
+                error: "user_workspace_mismatch",
+              });
+            }
+          }
+          // Single-user calls make partial retries safe: an existing member
+          // must not prevent the remaining teammates from being added.
+          for (const userId of userIds) {
+            const result = await ports.slack.inviteMembers({
+              channelId: channel.externalId,
+              userIds: [userId],
+            });
+            if (!result.ok && result.error !== "already_in_channel")
+              return result;
+          }
+          return Object.freeze({ ok: true as const, value: {} });
+        },
         () =>
-          ports.slack.inviteSharedByUserIds({
-            channelId: channel.externalId,
-            userIds,
+          Object.freeze({
+            externalId: channel.externalId,
+            outcome: "accepted",
           }),
-        (value) =>
-          Object.freeze({ externalId: value.inviteId, outcome: "accepted" }),
       ),
     reconcile: () => reconcileInviteAbsent(command.now),
     resourceType: inviteResourceType,

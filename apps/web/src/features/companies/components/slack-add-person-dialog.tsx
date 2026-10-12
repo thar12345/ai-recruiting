@@ -43,8 +43,8 @@ export type SlackAddPersonDialogProps = Readonly<{
   companySlug: string;
   defaultOpen?: boolean;
   /**
-   * False until a client-side team is on the channel: there is no directory
-   * to search, so the control is offered disabled with that reason.
+   * False until the client channel is connected; adding teammates stays
+   * disabled while that connection is pending.
    */
   directorySearchable: boolean;
   /** Called once the invitation is recorded; a refusal stays in the dialog. */
@@ -147,7 +147,7 @@ export function SlackAddPersonDialog({
           aria-describedby={`${fieldId}-nobody`}
         >
           <UserPlusIcon data-icon="inline-start" aria-hidden="true" />
-          {t("title", { company: companyName })}
+          {t("title")}
         </Button>
         <span
           id={`${fieldId}-nobody`}
@@ -163,11 +163,11 @@ export function SlackAddPersonDialog({
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger render={<Button size="sm" variant="outline" />}>
         <UserPlusIcon data-icon="inline-start" aria-hidden="true" />
-        {t("title", { company: companyName })}
+        {t("title")}
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg" closeLabel={common("close")}>
         <DialogHeader>
-          <DialogTitle>{t("title", { company: companyName })}</DialogTitle>
+          <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>
             {t("description", { company: companyName })}
           </DialogDescription>
@@ -179,9 +179,7 @@ export function SlackAddPersonDialog({
           onSubmit={runSearch}
         >
           <Field>
-            <FieldLabel htmlFor={`${fieldId}-query`}>
-              {t("search", { company: companyName })}
-            </FieldLabel>
+            <FieldLabel htmlFor={`${fieldId}-query`}>{t("search")}</FieldLabel>
             <div className="flex gap-2">
               <Input
                 id={`${fieldId}-query`}
@@ -240,7 +238,7 @@ export function SlackAddPersonDialog({
                       ? t("notConnected")
                       : results.status === "not_configured"
                         ? errors("not-configured")
-                        : t("unavailable", { company: companyName })}
+                        : t("unavailable")}
             </p>
             {people.length === 0 ? null : (
               <ul className="flex max-h-64 min-w-0 flex-col divide-y divide-border overflow-y-auto rounded-lg border">

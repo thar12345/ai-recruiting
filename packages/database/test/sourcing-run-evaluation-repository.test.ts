@@ -51,6 +51,7 @@ const settlement: SettleSourcingJudgementBatchCommand = {
   inputTokenCount: 900,
   jobId: ids.job,
   outputTokenCount: 120,
+  projectionVersion: 1,
   retryable: true,
   rows: [
     {
@@ -131,8 +132,9 @@ describe("sourcing evaluation repository", () => {
   // band/score.
   it("maps a claimed checklist batch with role, requirementId and staged row evidence", async () => {
     const codeEvidence = {
-      schemaVersion: 5,
+      schemaVersion: 6,
       closeness: 1,
+      evaluatorVersion: 1,
       judgement: { state: "none" },
       requirements: [
         {
@@ -224,7 +226,7 @@ describe("sourcing evaluation repository", () => {
     );
   });
 
-  describe("staged code evidence across the PRO-308 and PRO-316 version bumps", () => {
+  describe("staged code evidence across the PRO-308, PRO-316 and PRO-343 version bumps", () => {
     const v3Detail = {
       definitionId: null,
       employer: "Acme",
@@ -234,9 +236,14 @@ describe("sourcing evaluation repository", () => {
       promotions: 0,
       truncated: false,
     };
-    const stagedEvidence = (schemaVersion: number, detail: object) => ({
+    const stagedEvidence = (
+      schemaVersion: number,
+      detail: object,
+      evaluatorVersion?: number,
+    ) => ({
       schemaVersion,
       closeness: 1,
+      ...(evaluatorVersion === undefined ? {} : { evaluatorVersion }),
       judgement: { state: "none" },
       requirements: [
         {
@@ -274,13 +281,14 @@ describe("sourcing evaluation repository", () => {
         },
       ]).port.beginSourcingJudgementBatch({ batchIndex: 0, jobId: ids.job });
 
-    it("upgrades a staged v3 row to v5 with the new keys null", async () => {
+    it("upgrades a staged v3 row to v6 with the new keys null and evaluator version 1", async () => {
       const result = await claim(stagedEvidence(3, v3Detail));
       expect(result).toMatchObject({
         rows: [
           {
             codeChecklistEvidence: {
-              schemaVersion: 5,
+              evaluatorVersion: 1,
+              schemaVersion: 6,
               requirements: [
                 {
                   evidence: {
@@ -315,33 +323,49 @@ describe("sourcing evaluation repository", () => {
       years: null,
     };
 
-    it("upgrades a staged v4 row to v5, keeping its values", async () => {
+    it("upgrades a staged v4 row to v6, keeping its values", async () => {
       const result = await claim(stagedEvidence(4, v4Detail));
       expect(result).toMatchObject({
         rows: [
           {
-            codeChecklistEvidence: stagedEvidence(5, {
-              ...v4Detail,
-              companyRoundOn: null,
-            }),
+            codeChecklistEvidence: stagedEvidence(
+              6,
+              { ...v4Detail, companyRoundOn: null },
+              1,
+            ),
           },
         ],
       });
     });
 
-    it("passes a staged v5 row through", async () => {
-      const evidence = stagedEvidence(5, {
-        ...v4Detail,
-        companyRoundOn: "2026-03-15",
+    it("upgrades a staged v5 row to v6 as evaluator version 1", async () => {
+      const detail = { ...v4Detail, companyRoundOn: "2026-03-15" };
+      const result = await claim(stagedEvidence(5, detail));
+      expect(result).toMatchObject({
+        rows: [{ codeChecklistEvidence: stagedEvidence(6, detail, 1) }],
       });
+    });
+
+    it("passes a staged v6 row through with its own evaluator version", async () => {
+      const evidence = stagedEvidence(
+        6,
+        { ...v4Detail, companyRoundOn: null },
+        2,
+      );
       const result = await claim(evidence);
       expect(result).toMatchObject({
         rows: [{ codeChecklistEvidence: evidence }],
       });
     });
 
-    it("refuses a staged v6 row", async () => {
-      await expect(claim(stagedEvidence(6, v4Detail))).rejects.toThrow();
+    it("refuses a staged v6 row without a positive integer evaluator version", async () => {
+      const detail = { ...v4Detail, companyRoundOn: null };
+      await expect(claim(stagedEvidence(6, detail))).rejects.toThrow();
+      await expect(claim(stagedEvidence(6, detail, 0))).rejects.toThrow();
+    });
+
+    it("refuses a staged v7 row", async () => {
+      await expect(claim(stagedEvidence(7, v4Detail, 1))).rejects.toThrow();
     });
   });
 
@@ -367,7 +391,18 @@ describe("sourcing evaluation repository", () => {
       900,
       120,
       0,
+      1,
     ]);
+  });
+
+  it("does not settle a batch without a positive integer projection version", async () => {
+    for (const projectionVersion of [0, -1, 1.5, Number.NaN]) {
+      const { port, execute } = repository([]);
+      await expect(
+        port.settleSourcingJudgementBatch({ ...settlement, projectionVersion }),
+      ).resolves.toEqual({ outcome: "stale", scoredCount: null });
+      expect(execute).not.toHaveBeenCalled();
+    }
   });
 
   // S6 (PRO-305): a checklist settlement's row carries band/checklistEvidenceJson
@@ -383,8 +418,9 @@ describe("sourcing evaluation repository", () => {
           assessments: [],
           band: "match",
           checklistEvidenceJson: {
-            schemaVersion: 5,
+            schemaVersion: 6,
             closeness: 1,
+            evaluatorVersion: 1,
             judgement: { state: "complete" },
             requirements: [
               {

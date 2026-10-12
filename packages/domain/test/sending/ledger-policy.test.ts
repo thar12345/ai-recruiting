@@ -21,6 +21,25 @@ const stored = {
 };
 
 describe("stored Sending policy preparation", () => {
+  it.each([
+    [null, 30],
+    [12, 12],
+  ])(
+    "starts at the full cap while respecting provider cap %s",
+    (providerReportedCap, expected) => {
+      const result = available(
+        deriveSendingDayAllowance({
+          policy: { ...policy, rampStart: 30 },
+          policyDay: "2026-09-07",
+          firstPossibleSendDay: "2026-09-07",
+          history: [],
+          providerReportedCap,
+        }),
+      );
+      expect(result.totalAllowance).toBe(expected);
+      expect(result.rampDay).toBe(1);
+    },
+  );
   it.each([0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1])(
     "refuses invalid canonical ramp index %s",
     (rampDay) => {
