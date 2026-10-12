@@ -158,6 +158,7 @@ values
   ('slack_thread_events'),
   ('sourcing_chat_turns'),
   ('sourcing_judgement_batches'),
+  ('sourcing_label_samples'),
   ('sourcing_rescore_batches'),
   ('sourcing_run_pages'),
   ('sourcing_run_results'),
@@ -1813,7 +1814,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 49 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 50 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

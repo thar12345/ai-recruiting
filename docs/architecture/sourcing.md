@@ -157,8 +157,10 @@ Repositories are `packages/database/src/sourcing-*-repository.ts` and
 - The agent has no special write rights. Its output passes the same schema as
   human edits, plus grounding and compilation. Derived filters are always
   recomputed by code.
-- Snapshots referenced only by hidden rows are redacted after a retention
-  window by `redact-filtered-profile-snapshots-v1`.
+- Snapshots referenced only by hidden rows are redacted 30 days after the newest
+  reference by `redact-filtered-profile-snapshots-v1`, unless a calibration
+  sample from `draw-sourcing-label-samples-v1` retains them until its
+  `retain_until`. See [sourcing-runs.md](sourcing-runs.md).
 
 ## Known gaps
 

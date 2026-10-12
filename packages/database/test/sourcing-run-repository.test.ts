@@ -1423,3 +1423,76 @@ describe("completeSourcingChecklistRescore", () => {
     ).toMatchObject({ outcome: "evaluating", runId: ids.run });
   });
 });
+
+describe("drawSourcingLabelSamples", () => {
+  const now = new Date("2026-10-12T10:41:00.000Z");
+
+  it("calls the worker-only draw door and maps its counts", async () => {
+    const { execute, port } = repository([{ runsDrawn: 3, samplesDrawn: 21 }]);
+    expect(
+      await port.drawSourcingLabelSamples({ batchSize: 25, now, perKind: 5 }),
+    ).toEqual({ runsDrawn: 3, samplesDrawn: 21 });
+    const [strings, ...values] = execute.mock.calls[0]!;
+    const sql = String(strings.join("?"));
+    expect(sql).toContain("private.draw_sourcing_label_samples");
+    expect(sql).toContain("?::pg_catalog.int4");
+    expect(sql).toContain("?::pg_catalog.timestamptz");
+    expect(values).toEqual([25, 5, now]);
+  });
+
+  it.each([
+    { batchSize: 0, perKind: 5 },
+    { batchSize: 51, perKind: 5 },
+    { batchSize: 25, perKind: 0 },
+    { batchSize: 25, perKind: 51 },
+    { batchSize: 1.5, perKind: 5 },
+  ])("refuses invalid sizes %j without a query", async (sizes) => {
+    const { execute, port } = repository([{ runsDrawn: 0, samplesDrawn: 0 }]);
+    await expect(
+      port.drawSourcingLabelSamples({ ...sizes, now }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses an invalid clock without a query", async () => {
+    const { execute, port } = repository([{ runsDrawn: 0, samplesDrawn: 0 }]);
+    await expect(
+      port.drawSourcingLabelSamples({
+        batchSize: 25,
+        now: new Date("not a date"),
+        perKind: 5,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { rows: [] },
+    { rows: [{ runsDrawn: 1 }] },
+    { rows: [{ runsDrawn: -1, samplesDrawn: 0 }] },
+    { rows: [{ runsDrawn: 1, samplesDrawn: 1.5 }] },
+    { rows: [{ extra: true, runsDrawn: 1, samplesDrawn: 2 }] },
+    {
+      rows: [
+        { runsDrawn: 1, samplesDrawn: 2 },
+        { runsDrawn: 1, samplesDrawn: 2 },
+      ],
+    },
+  ])("maps a malformed result %j to the safe error", async ({ rows }) => {
+    const { port } = repository(rows);
+    await expect(
+      port.drawSourcingLabelSamples({ batchSize: 25, now, perKind: 5 }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("maps a failing query to the safe error", async () => {
+    const execute = vi.fn().mockRejectedValue(new Error("connection reset"));
+    const port = createSourcingRunRepository(
+      execute as unknown as SourcingRunQueryExecutor,
+      () => new Error(safeDatabaseError),
+    );
+    await expect(
+      port.drawSourcingLabelSamples({ batchSize: 25, now, perKind: 5 }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});

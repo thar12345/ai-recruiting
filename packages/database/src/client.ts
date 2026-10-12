@@ -168,6 +168,7 @@ import { createRoleSourcingActivationRepository } from "./role-sourcing-activati
 import { createSourcingChatTurnRepository } from "./sourcing-chat-turn-repository.ts";
 import {
   createSourcingRunRepository,
+  type SourcingLabelSampleStore,
   type SourcingProfileRedactionStore,
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
@@ -408,6 +409,7 @@ export interface Database
     RoleSubmissionsReadPort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
+    SourcingLabelSampleStore,
     SourcingProfileRedactionStore,
     SlackInboxStore,
     SendingHistoryCursorStore,
@@ -1739,6 +1741,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.redactExpiredFilteredProfileSnapshots(...arguments_);
+    },
+    drawSourcingLabelSamples: async (
+      ...arguments_: Parameters<
+        SourcingLabelSampleStore["drawSourcingLabelSamples"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.drawSourcingLabelSamples(...arguments_);
     },
     findSendingEnrollment: async (
       ...arguments_: Parameters<SendingWebhookStore["findSendingEnrollment"]>

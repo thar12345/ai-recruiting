@@ -246,7 +246,13 @@ describe("schema compatibility", () => {
     // here (creation with its opt-in, record, load), so a web build from this
     // revision raises its own floor: against an unmigrated database it fails
     // readiness instead of failing at a Member's click.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012000000");
+    //
+    // 20261012010000 is the calibration label samples (PRO-350): a new table, a
+    // nullable run column, a worker door nothing deployed calls yet, and a
+    // same-signature redaction door that also honours the sample hold. A build
+    // from before it reads and writes the same shapes, so only the head moves
+    // and no floor moves with it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012010000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012000000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");

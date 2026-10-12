@@ -33,6 +33,7 @@ Schedules are in each function definition.
 | `evaluate-sourcing-run-v1` F           | `sourcing-run.evaluation.requested.v1` | AI judgement of survivors in batches.               |
 | `rescore-sourcing-run-v1` F            | `sourcing-run.rescore.requested.v1`    | Re-evaluate a parent run from stored data.          |
 | `redact-filtered-profile-snapshots-v1` | cron                                   | Redact profile JSON referenced only by hidden rows. |
+| `draw-sourcing-label-samples-v1`       | cron                                   | Draw a random calibration sample per completed run. |
 
 ## Enrichment and sending
 

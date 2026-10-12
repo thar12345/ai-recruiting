@@ -51,6 +51,17 @@ export interface SourcingProfileRedactionStore {
   ) => Promise<number>;
 }
 
+/**
+ * PRO-350: the worker-only calibration draw door. A maintenance-only interface
+ * like `SourcingProfileRedactionStore`: the cron sweeps completed runs that
+ * have no draw yet, and each call reports only counts.
+ */
+export interface SourcingLabelSampleStore {
+  readonly drawSourcingLabelSamples: (
+    request: Readonly<{ batchSize: number; perKind: number; now: Date }>,
+  ) => Promise<Readonly<{ runsDrawn: number; samplesDrawn: number }>>;
+}
+
 export type SourcingRunQueryExecutor = (
   query: TemplateStringsArray,
   ...values: readonly unknown[]
@@ -1425,6 +1436,7 @@ export function createSourcingRunRepository(
     new Error("Sourcing run database unavailable."),
 ): SourcingRunPort &
   SourcingProfileRedactionStore &
+  SourcingLabelSampleStore &
   // `recordCompanyCreditsUsed` (S3, PRO-302) is implemented by
   // `client.ts`'s `companyFacts` repository instead, never by this one --
   // see that method's own doc comment on `SourcingRunScanPort`.
@@ -1463,6 +1475,49 @@ export function createSourcingRunRepository(
           );
         }
         return parsed[0]!.redactedCount as number;
+      } catch {
+        throw createError();
+      }
+    },
+    async drawSourcingLabelSamples(
+      request: Readonly<{ batchSize: number; perKind: number; now: Date }>,
+    ) {
+      try {
+        if (
+          !Number.isInteger(request.batchSize) ||
+          request.batchSize < 1 ||
+          request.batchSize > 50 ||
+          !Number.isInteger(request.perKind) ||
+          request.perKind < 1 ||
+          request.perKind > 50 ||
+          !(request.now instanceof Date) ||
+          Number.isNaN(request.now.getTime())
+        ) {
+          throw new Error("Invalid sourcing label sample draw input.");
+        }
+        const rows = await execute`
+          select runs_drawn as "runsDrawn", samples_drawn as "samplesDrawn"
+          from private.draw_sourcing_label_samples(
+            ${request.batchSize}::pg_catalog.int4,
+            ${request.perKind}::pg_catalog.int4,
+            ${request.now}::pg_catalog.timestamptz
+          )
+        `;
+        const parsed = exactRows(rows, ["runsDrawn", "samplesDrawn"]);
+        if (
+          parsed === null ||
+          parsed.length !== 1 ||
+          !Number.isInteger(parsed[0]!.runsDrawn) ||
+          (parsed[0]!.runsDrawn as number) < 0 ||
+          !Number.isInteger(parsed[0]!.samplesDrawn) ||
+          (parsed[0]!.samplesDrawn as number) < 0
+        ) {
+          throw new Error("Invalid sourcing label sample draw result.");
+        }
+        return Object.freeze({
+          runsDrawn: parsed[0]!.runsDrawn as number,
+          samplesDrawn: parsed[0]!.samplesDrawn as number,
+        });
       } catch {
         throw createError();
       }

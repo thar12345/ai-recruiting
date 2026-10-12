@@ -106,7 +106,10 @@ export {
   type SendingOutboundEvidenceMaintenanceStore,
   type SendingOutboundEvidenceQueryExecutor,
 } from "./sending-outbound-evidence-repository.ts";
-export { type SourcingProfileRedactionStore } from "./sourcing-run-repository.ts";
+export {
+  type SourcingLabelSampleStore,
+  type SourcingProfileRedactionStore,
+} from "./sourcing-run-repository.ts";
 export {
   createSendingProvisionalSendRepository,
   SendingProvisionalSendRepositoryError,
