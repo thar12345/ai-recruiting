@@ -391,8 +391,8 @@ export async function searchSlackDirectoryAction(
     return loaded.outcome === "loaded" ? loaded.snapshot.channel : null;
   });
   if (channel === null) return Object.freeze({ status: "unavailable" });
-  const [teamId] = channel.remoteTeamIds;
-  if (channel.status !== "connected" || teamId === undefined) {
+  const teamId = channel.installationTeamId;
+  if (channel.status !== "connected" || teamId === null) {
     return Object.freeze({ status: "not_connected" });
   }
 

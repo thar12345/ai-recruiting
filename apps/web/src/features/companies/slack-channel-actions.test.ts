@@ -88,6 +88,7 @@ function loadedChannel(overrides: Record<string, unknown> = {}) {
     snapshot: {
       channel: {
         id: channelId,
+        installationTeamId: "T0PROVENA",
         remoteTeamIds: ["T0CLIENT1"],
         status: "connected",
         ...overrides,
@@ -427,7 +428,7 @@ describe("the Slack directory search", () => {
     });
   });
 
-  it("re-reads the channel under the Member's own authorization and searches its first client team", async () => {
+  it("re-reads the channel under the Member's own authorization and searches the Provena installation workspace", async () => {
     mocks.load.mockResolvedValue(loadedChannel());
     mocks.listTeamUsers.mockResolvedValue({
       ok: true,
@@ -436,10 +437,16 @@ describe("the Slack directory search", () => {
         users: [
           {
             displayName: "Tom Becker",
+            teamId: "T0PROVENA",
             title: "Co-founder",
             userId: "U0CLIENT1",
           },
-          { displayName: "Ada Lin", title: "Engineer", userId: "U0CLIENT2" },
+          {
+            displayName: "Ada Lin",
+            teamId: "T0PROVENA",
+            title: "Engineer",
+            userId: "U0CLIENT2",
+          },
         ],
       },
     });
@@ -459,7 +466,7 @@ describe("the Slack directory search", () => {
     expect(mocks.createInteractive.mock.calls[0]?.[0].botToken).toBe(
       "xoxb-synthetic",
     );
-    expect(mocks.listTeamUsers).toHaveBeenCalledWith({ teamId: "T0CLIENT1" });
+    expect(mocks.listTeamUsers).toHaveBeenCalledWith({ teamId: "T0PROVENA" });
   });
 
   it("says when the channel is not connected and never asks Slack", async () => {
@@ -484,7 +491,7 @@ describe("the Slack directory search", () => {
 
   it("reports a Slack refusal as unavailable", async () => {
     mocks.load.mockResolvedValue(
-      loadedChannel({ remoteTeamIds: ["T0CLIENT9"] }),
+      loadedChannel({ installationTeamId: "T0OTHER" }),
     );
     mocks.listTeamUsers.mockResolvedValue({ error: "invalid_auth", ok: false });
     await expect(

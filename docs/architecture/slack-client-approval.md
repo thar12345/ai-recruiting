@@ -19,9 +19,10 @@ outbox are in [background-jobs.md](background-jobs.md).
 - Web API methods used are in
   `packages/integrations/src/slack/execution/client.ts`. The interactive client
   `packages/integrations/src/slack/interactive/index.ts` adds modal open and
-  ephemeral replies. The web "Add a person" search uses a user list cached in
-  process for a short time, as non-durable provider data
-  (`apps/web/src/features/companies/slack-directory.ts`).
+  ephemeral replies. The web "Add a Provena teammate" search lists the
+  installation workspace's users and filters by their workspace id. The list is
+  cached briefly as non-durable provider data in
+  `apps/web/src/features/companies/slack-directory.ts`.
 - Call telemetry is content-free: method, ok, error, elapsed time.
 
 ## Gate and provisioning
@@ -52,9 +53,13 @@ answers 503 `gate_closed`, web actions refuse, workflows get `unavailableSlackPo
    is stored in `webhook_inbox`, `process-slack-inbox-v1` claims it and calls
    `private.record_slack_invite_event`. The channel moves `pending` to `connected`
    and records the client team ids.
-5. **Members.** `requestSlackChannelMemberAction` invites client users by Slack id
-   through `provena/slack-channel.invite.requested.v1`. `resendSlackInvitationAction`
-   has a minimum interval.
+5. **Members.** `requestSlackChannelMemberAction` requests Provena teammates by
+   Slack id through `provena/slack-channel.invite.requested.v1`. The worker checks
+   each user's workspace against the channel's installation and calls
+   `conversations.invite` separately for each teammate. An already-present member
+   counts as success so partial retries can finish the remaining additions.
+   `resendSlackInvitationAction` has a minimum interval and uses Slack Connect's
+   email invitation for the client.
 
 ## Ingress
 

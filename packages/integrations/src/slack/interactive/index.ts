@@ -13,7 +13,7 @@ import {
 /**
  * The only Slack execution the web deployable performs: opening a window on
  * the short-lived `trigger_id` a button press carries, answering a person
- * privately in the channel, and listing a connected client team's people for
+ * privately in the channel, and listing the Provena workspace's people for
  * the Company page's Add-a-person search. Everything else Slack-facing is a
  * worker's, so a decision is stored before any message changes.
  */
