@@ -1891,6 +1891,25 @@ export {
   type SourcingReviewUnavailableReason,
 } from "./sourcing-review-facets.ts";
 export {
+  isSourcingSampleLabelWellFormed,
+  labelSourcingSample,
+  labelSourcingSampleRefusals,
+  loadSourcingLabelQueue,
+  sourcingLabelQueueMaximumLimit,
+  type LabelSourcingSampleCommand,
+  type LabelSourcingSampleOutcome,
+  type LabelSourcingSampleRefusal,
+  type SourcingLabelCalibrationPort,
+  type SourcingLabelQueueCommand,
+  type SourcingLabelQueueCriterion,
+  type SourcingLabelQueueOutcome,
+  type SourcingLabelQueueProfile,
+  type SourcingLabelQueueSample,
+  type SourcingLabelQueueSummary,
+  type SourcingSampleLabelInput,
+  type SourcingSampleLabelReceipt,
+} from "./sourcing-label-calibration.ts";
+export {
   loadSourcingRunResultsPage,
   requestSourcingRun,
   requestSourcingRunRescore,

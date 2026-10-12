@@ -34,6 +34,7 @@ import type {
   CampaignCopyDraftPort,
   CandidateReviewPort,
   SourcingReviewFacetsPort,
+  SourcingLabelCalibrationPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
   CampaignSendingStatePort,
@@ -171,6 +172,7 @@ import {
 } from "./sourcing-run-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
+import { createSourcingLabelCalibrationRepository } from "./sourcing-label-calibration-repository.ts";
 import { createSourcingRunEvaluationRepository } from "./sourcing-run-evaluation-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
@@ -346,6 +348,7 @@ export interface Database
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
     SourcingReviewFacetsPort,
+    SourcingLabelCalibrationPort,
     SourcingRunEvaluationPort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
@@ -708,6 +711,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sourcingReviewFacets = createSourcingReviewFacetsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingLabelCalibration = createSourcingLabelCalibrationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3346,6 +3353,22 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return sourcingReviewFacets.loadSourcingRunReviewFacets(...arguments_);
+    },
+    loadSourcingLabelQueue: async (
+      ...arguments_: Parameters<
+        SourcingLabelCalibrationPort["loadSourcingLabelQueue"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingLabelCalibration.loadSourcingLabelQueue(...arguments_);
+    },
+    labelSourcingSample: async (
+      ...arguments_: Parameters<
+        SourcingLabelCalibrationPort["labelSourcingSample"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingLabelCalibration.labelSourcingSample(...arguments_);
     },
     approveReviewedCandidate: async (
       ...arguments_: Parameters<CandidateReviewPort["approveReviewedCandidate"]>

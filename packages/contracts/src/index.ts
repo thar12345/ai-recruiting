@@ -19,6 +19,15 @@ export {
   type CriterionVerdictCorrection,
 } from "./criterion-verdict-correction.ts";
 export {
+  sourcingSampleCriterionVerdictSchema,
+  sourcingSampleCriterionVerdictsMaximum,
+  sourcingSampleCriterionVerdictsSchema,
+  sourcingSampleLabelNoteMaxLength,
+  sourcingSampleLabelSchema,
+  type SourcingSampleCriterionVerdict,
+  type SourcingSampleLabel,
+} from "./sourcing-sample-label.ts";
+export {
   campaignMemberEnrichmentRequestedEventName,
   campaignMemberEnrichmentRequestedSchema,
   type CampaignMemberEnrichmentRequested,
