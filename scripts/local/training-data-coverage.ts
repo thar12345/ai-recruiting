@@ -82,10 +82,11 @@ export interface DecisionFact {
 }
 
 export interface LineageFact {
-  readonly hasBrainVersions: boolean;
   readonly hasClientDecision: boolean;
+  readonly hasCompanyBrainVersion: boolean;
   readonly hasJudgePromptVersion: boolean;
   readonly hasReplyLabel: boolean;
+  readonly hasRoleBrainVersion: boolean;
   readonly hasSnapshot: boolean;
   readonly hasStrategyVersion: boolean;
   readonly introduced: boolean;
@@ -293,10 +294,11 @@ export async function readDecisionFacts(
 }
 
 interface LineageRow {
-  has_brain_versions: boolean;
   has_client_decision: boolean;
+  has_company_brain_version: boolean;
   has_judge_prompt_version: boolean;
   has_reply_label: boolean;
+  has_role_brain_version: boolean;
   has_snapshot: boolean;
   has_strategy_version: boolean;
   introduced: boolean;
@@ -328,9 +330,10 @@ export async function readLineageFacts(
                 lineage.profile_snapshot_id is not null as has_snapshot,
                 lineage.strategy_version_id is not null
                   as has_strategy_version,
-                (lineage.strategy_role_brain_version_id is not null
-                  and lineage.strategy_company_brain_version_id is not null)
-                  as has_brain_versions,
+                lineage.strategy_role_brain_version_id is not null
+                  as has_role_brain_version,
+                lineage.strategy_company_brain_version_id is not null
+                  as has_company_brain_version,
                 lineage.submission_decision_id is not null as has_client_decision,
                 lineage.reply_label is not null as has_reply_label,
                 lineage.post_intro_state is not null as introduced,
@@ -345,10 +348,11 @@ export async function readLineageFacts(
       for (const row of page.rows) {
         facts.push(
           Object.freeze({
-            hasBrainVersions: row.has_brain_versions,
             hasClientDecision: row.has_client_decision,
+            hasCompanyBrainVersion: row.has_company_brain_version,
             hasJudgePromptVersion: row.has_judge_prompt_version,
             hasReplyLabel: row.has_reply_label,
+            hasRoleBrainVersion: row.has_role_brain_version,
             hasSnapshot: row.has_snapshot,
             hasStrategyVersion: row.has_strategy_version,
             introduced: row.introduced,
@@ -927,15 +931,11 @@ export function evaluateCriteria(
   const total = decisions.length;
   const withContext = count(decisions, (d) => d.hasContext);
   const stored = (d: DecisionFact) => lineageOf.get(d.reviewActionId);
-  const chainLinks = count(decisions, (d) => {
-    const lineage = stored(d);
-    return (
-      lineage !== undefined &&
-      lineage.hasSnapshot &&
-      lineage.hasStrategyVersion &&
-      lineage.hasBrainVersions
-    );
-  });
+  const withLineage = (predicate: (fact: LineageFact) => boolean) =>
+    count(decisions, (d) => {
+      const lineage = stored(d);
+      return lineage !== undefined && predicate(lineage);
+    });
   const judgedDecisions = joined.filter((entry) => entry.lineage.judged);
   const judgePrompts = count(
     judgedDecisions,
@@ -948,7 +948,8 @@ export function evaluateCriteria(
       lineage !== undefined &&
       lineage.hasSnapshot &&
       lineage.hasStrategyVersion &&
-      lineage.hasBrainVersions &&
+      lineage.hasRoleBrainVersion &&
+      lineage.hasCompanyBrainVersion &&
       (!lineage.judged || lineage.hasJudgePromptVersion)
     );
   });
@@ -969,8 +970,18 @@ export function evaluateCriteria(
       [
         line("decision context stored", withContext, total),
         line(
-          "snapshot, strategy version and Brain versions resolve",
-          chainLinks,
+          "profile snapshot and strategy version resolve",
+          withLineage((fact) => fact.hasSnapshot && fact.hasStrategyVersion),
+          total,
+        ),
+        line(
+          "Role Brain version of the strategy version",
+          withLineage((fact) => fact.hasRoleBrainVersion),
+          total,
+        ),
+        line(
+          "Company Brain version of the strategy version",
+          withLineage((fact) => fact.hasCompanyBrainVersion),
           total,
         ),
         line(
@@ -980,6 +991,7 @@ export function evaluateCriteria(
         ),
         line("context and complete chain together", complete, total),
       ],
+      "A Company with no Company Brain version has no link to resolve there, so its decisions count as unresolved.",
     ),
     criterion(
       "2a",

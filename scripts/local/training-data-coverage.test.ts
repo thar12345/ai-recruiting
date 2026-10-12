@@ -70,10 +70,11 @@ function lineage(
   overrides: Partial<LineageFact> = {},
 ): LineageFact {
   return {
-    hasBrainVersions: true,
     hasClientDecision: false,
+    hasCompanyBrainVersion: true,
     hasJudgePromptVersion: false,
     hasReplyLabel: false,
+    hasRoleBrainVersion: true,
     hasSnapshot: true,
     hasStrategyVersion: true,
     introduced: false,
@@ -602,14 +603,16 @@ test("criterion 1 needs the context and a chain that resolves, with the judge li
     ]),
     [
       ["decision context stored", 4, 5],
-      ["snapshot, strategy version and Brain versions resolve", 4, 5],
+      ["profile snapshot and strategy version resolve", 4, 5],
+      ["Role Brain version of the strategy version", 4, 5],
+      ["Company Brain version of the strategy version", 4, 5],
       ["judge run has a prompt version (judged decisions only)", 1, 2],
       ["context and complete chain together", 2, 5],
     ],
   );
   const broken = joinDecisions(
     [decision("a", "2026-10-06T10:00:00.000Z", { hasContext: true })],
-    [lineage("a", { hasBrainVersions: false })],
+    [lineage("a", { hasCompanyBrainVersion: false })],
   );
   assert.equal(
     byId(evaluateCriteria(broken.joined, broken.joined, zeroCounts()), "1")
@@ -824,10 +827,11 @@ test("reads the structured reasons and the judge link in the decision and lineag
       : {
           rows: [
             {
-              has_brain_versions: true,
               has_client_decision: false,
+              has_company_brain_version: true,
               has_judge_prompt_version: false,
               has_reply_label: false,
+              has_role_brain_version: true,
               has_snapshot: true,
               has_strategy_version: true,
               introduced: false,
