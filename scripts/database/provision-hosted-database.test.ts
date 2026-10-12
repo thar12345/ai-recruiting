@@ -2047,16 +2047,82 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261012063651",
   }),
   Object.freeze({
-    filename: "20261012080737_scope_triage_submission_link_normalization.sql",
-    name: "scope_triage_submission_link_normalization",
+    filename: "20261012150000_sourcing_judgement_versions.sql",
+    name: "sourcing_judgement_versions",
     statements: Object.freeze(["select 293"]),
-    version: "20261012080737",
+    version: "20261012150000",
   }),
   Object.freeze({
-    filename: "20261012082709_ground_client_notes_in_full_profile_and_role.sql",
-    name: "ground_client_notes_in_full_profile_and_role",
+    filename: "20261012150100_review_decision_context.sql",
+    name: "review_decision_context",
     statements: Object.freeze(["select 294"]),
-    version: "20261012082709",
+    version: "20261012150100",
+  }),
+  Object.freeze({
+    filename: "20261012150200_candidate_decision_lineage.sql",
+    name: "candidate_decision_lineage",
+    statements: Object.freeze(["select 295"]),
+    version: "20261012150200",
+  }),
+  Object.freeze({
+    filename: "20261012150300_record_candidate_stage.sql",
+    name: "record_candidate_stage",
+    statements: Object.freeze(["select 296"]),
+    version: "20261012150300",
+  }),
+  Object.freeze({
+    filename: "20261012150400_candidate_approval_reasons.sql",
+    name: "candidate_approval_reasons",
+    statements: Object.freeze(["select 297"]),
+    version: "20261012150400",
+  }),
+  Object.freeze({
+    filename: "20261012150500_criterion_verdict_corrections.sql",
+    name: "criterion_verdict_corrections",
+    statements: Object.freeze(["select 298"]),
+    version: "20261012150500",
+  }),
+  Object.freeze({
+    filename: "20261012150600_company_data_use_policies.sql",
+    name: "company_data_use_policies",
+    statements: Object.freeze(["select 299"]),
+    version: "20261012150600",
+  }),
+  Object.freeze({
+    filename: "20261012150700_sourcing_label_samples.sql",
+    name: "sourcing_label_samples",
+    statements: Object.freeze(["select 300"]),
+    version: "20261012150700",
+  }),
+  Object.freeze({
+    filename: "20261012150800_protected_attribute_rule_usage.sql",
+    name: "protected_attribute_rule_usage",
+    statements: Object.freeze(["select 301"]),
+    version: "20261012150800",
+  }),
+  Object.freeze({
+    filename: "20261012150900_record_terminal_candidate_outcomes.sql",
+    name: "record_terminal_candidate_outcomes",
+    statements: Object.freeze(["select 302"]),
+    version: "20261012150900",
+  }),
+  Object.freeze({
+    filename: "20261012151000_sourcing_sample_labels.sql",
+    name: "sourcing_sample_labels",
+    statements: Object.freeze(["select 303"]),
+    version: "20261012151000",
+  }),
+  Object.freeze({
+    filename: "20261012204026_scope_triage_submission_link_normalization.sql",
+    name: "scope_triage_submission_link_normalization",
+    statements: Object.freeze(["select 304"]),
+    version: "20261012204026",
+  }),
+  Object.freeze({
+    filename: "20261012204221_ground_client_notes_in_full_profile_and_role.sql",
+    name: "ground_client_notes_in_full_profile_and_role",
+    statements: Object.freeze(["select 305"]),
+    version: "20261012204221",
   }),
 ]);
 
@@ -2713,8 +2779,19 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261009000000", "20261009000000"],
       ["20261010000000", "20261010000000"],
       ["20261012063651", "20261010000000"],
-      ["20261012080737", "20261010000000"],
-      ["20261012082709", "20261012082709"],
+      ["20261012150000", "20261012150000"],
+      ["20261012150100", "20261012150000"],
+      ["20261012150200", "20261012150000"],
+      ["20261012150300", "20261012150000"],
+      ["20261012150400", "20261012150000"],
+      ["20261012150500", "20261012150000"],
+      ["20261012150600", "20261012150000"],
+      ["20261012150700", "20261012150000"],
+      ["20261012150800", "20261012150000"],
+      ["20261012150900", "20261012150000"],
+      ["20261012151000", "20261012150000"],
+      ["20261012204026", "20261012150000"],
+      ["20261012204221", "20261012204221"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2743,6 +2820,17 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261008010000", "20261008000000"],
       ["20261009000000", "20261008010000"],
       ["20261010000000", "20261009000000"],
+      ["20261012150000", "20261010000000"],
+      ["20261012150100", "20261009000000"],
+      ["20261012150200", "20261009000000"],
+      ["20261012150300", "20261009000000"],
+      ["20261012150400", "20261009000000"],
+      ["20261012150500", "20261009000000"],
+      ["20261012150600", "20261009000000"],
+      ["20261012150700", "20261009000000"],
+      ["20261012150800", "20261009000000"],
+      ["20261012150900", "20261009000000"],
+      ["20261012151000", "20261009000000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3588,8 +3676,8 @@ test("candidate review bridge pins exact source, retry and target contracts", ()
     ["20261009000000", "20261008010000", "20261010000000", "20261010000000"],
     ["20261010000000", "20261009000000", "20261010000000", "20261010000000"],
     ["20261007000000", "20261007000000", "20261010000000", "20261010000000"],
-    ["20261011000000", "20261011000000", "20261010000000", "20261010000000"],
-    ["20261008010000", "20261008010000", "20261011000000", "20261011000000"],
+    ["20261012150000", "20261012150000", "20261010000000", "20261010000000"],
+    ["20261008010000", "20261008010000", "20261012150000", "20261012150000"],
     ["20261008010000", "20261008010000", "20261010000000", "20261009000000"],
   ])
     assert.equal(
@@ -3657,10 +3745,14 @@ test("production candidate review bridge refuses after the checked head passes i
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
     );
+    // The bridge was pinned to the October 10 release it was reviewed for.
+    // Once the checked head moves past that release, every boundary it once
+    // admitted, including the target itself, is refused.
     for (const target of [
       "20261008010000",
       "20261009000000",
       "20261010000000",
+      MAX_SCHEMA_REVISION,
     ]) {
       revision = floor = target;
       await assert.rejects(verify());
@@ -3669,7 +3761,7 @@ test("production candidate review bridge refuses after the checked head passes i
       ["20261008000000", "20261008000000"],
       ["20261009000000", "20261008010000"],
       ["20261010000000", "20261009000000"],
-      ["20261011000000", "20261011000000"],
+      ["20261012150000", "20261012150000"],
     ]) {
       revision = head!;
       floor = minimum!;

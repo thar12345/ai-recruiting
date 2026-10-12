@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 59;
+export const workflowRuntimeFunctionCount = 60;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -97,6 +97,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["dispatch-outbox-v1", 2],
     ["draft-campaign-copy-v1", 1],
     ["draft-campaign-copy-v1-failure", 1],
+    ["draw-sourcing-label-samples-v1", 1],
     ["enqueue-due-company-brain-refreshes-v1", 1],
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],

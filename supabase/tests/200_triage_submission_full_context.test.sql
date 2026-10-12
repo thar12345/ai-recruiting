@@ -38,8 +38,8 @@ select ok(not pg_catalog.has_function_privilege(runtime,helper,'EXECUTE'),
 from pg_catalog.unnest(array['provena_web','provena_worker','provena_backup','anon','authenticated'])runtime
 cross join pg_catalog.unnest(array['private.triage_submission_profile_text(uuid)',
   'private.triage_submission_role_brain_text(uuid)','private.triage_submission_context_pinned(text,uuid,text)'])helper;
-select ok(exists(select 1 from app.schema_revisions where revision='20261012082709'
-  and minimum_runtime_revision='20261012082709'),'strict v2 claim keys raise the runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261012204221'
+  and minimum_runtime_revision='20261012204221'),'strict v2 claim keys raise the runtime floor');
 select is((select version_number from app.ai_prompt_versions where capability='triage_submission_note'
   and activated_at is not null and retired_at is null),2,'new requests use prompt v2');
 select is((select output_schema_json from app.ai_prompt_versions where capability='triage_submission_note' and version_number=2),

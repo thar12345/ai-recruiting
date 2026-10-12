@@ -27,6 +27,7 @@ values
   ('company_brain_sources'),
   ('company_brain_versions'),
   ('company_brains'),
+  ('company_data_use_policies'),
   ('company_facts'),
   ('company_funding_rounds'),
   ('company_headcount_history'),
@@ -39,6 +40,7 @@ values
   ('contact_safety_subjects'),
   ('conversations'),
   ('criterion_evaluations'),
+  ('criterion_verdict_corrections'),
   ('crust_token_rate_gate'),
   ('enrichment_attempts'),
   ('enrichment_call_gate'),
@@ -156,10 +158,12 @@ values
   ('slack_thread_events'),
   ('sourcing_chat_turns'),
   ('sourcing_judgement_batches'),
+  ('sourcing_label_samples'),
   ('sourcing_rescore_batches'),
   ('sourcing_run_pages'),
   ('sourcing_run_results'),
   ('sourcing_runs'),
+  ('sourcing_sample_labels'),
   ('strategies'),
   ('strategy_approvals'),
   ('strategy_criteria'),
@@ -419,13 +423,13 @@ select is(
     "brain_version_source": ["ai", "human_edit", "import"],
     "campaign_member_status": ["pending_enrichment", "email_eligible", "linkedin_only", "blocked", "enrolled", "completed"],
     "campaign_status": ["draft", "ready", "launched", "paused", "archived"],
-    "candidate_pipeline_state": ["surfaced", "cpl_approved", "cpl_rejected", "published", "in_sequence", "replied", "submitted", "client_approved", "client_passed", "introduced", "scheduled", "interviewing", "offer"],
+    "candidate_pipeline_state": ["surfaced", "cpl_approved", "cpl_rejected", "published", "in_sequence", "replied", "submitted", "client_approved", "client_passed", "introduced", "scheduled", "interviewing", "offer", "hired", "offer_declined", "rejected_by_client"],
     "company_fact_source": ["crunchbase", "web_research", "member"],
     "company_status": ["active", "archived"],
     "connection_status": ["pending", "connected", "degraded", "disconnected", "revoked"],
     "contact_verification": ["unverified", "verified", "invalid", "risky"],
     "domain_status": ["requested", "provisioning", "warming", "ready", "failed", "retired"],
-    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested", "copy_redraft", "draft_regenerate"],
+    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested", "copy_redraft", "draft_regenerate", "cpl_approval"],
     "inbox_warmup_status": ["not_started", "warming", "ready", "paused", "failed", "retired"],
     "member_status": ["active", "revoked"],
     "message_channel": ["email", "linkedin", "slack"],
@@ -1652,7 +1656,9 @@ values
   ('company_brain_items'),
   ('company_brain_sources'),
   ('company_brain_versions'),
+  ('company_data_use_policies'),
   ('criterion_evaluations'),
+  ('criterion_verdict_corrections'),
   ('export_rows'),
   ('exports'),
   ('feedback_events'),
@@ -1675,6 +1681,7 @@ values
   ('strategy_feedback_review_inputs'),
   ('strategy_versions'),
   ('slack_thread_events'),
+  ('sourcing_sample_labels'),
   ('submission_decisions'),
   ('submission_decision_corrections'),
   ('submission_slack_transcript_chunks'),
@@ -1809,7 +1816,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 48 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 51 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

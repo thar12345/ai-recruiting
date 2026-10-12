@@ -52,7 +52,7 @@ $scope_submission_link$;
 
 -- The command signature, outcomes, validation and permissions are unchanged.
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values ('20261012080737','20261010000000',null);
+values ('20261012204026','20261012150000',null);
 reset search_path;
 reset role;
 commit;

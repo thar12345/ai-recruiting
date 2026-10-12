@@ -17,11 +17,14 @@ export type CandidatePipelineState =
   | "client_passed"
   | "cpl_approved"
   | "cpl_rejected"
+  | "hired"
   | "in_sequence"
   | "interviewing"
   | "introduced"
   | "offer"
+  | "offer_declined"
   | "published"
+  | "rejected_by_client"
   | "replied"
   | "scheduled"
   | "submitted"
@@ -115,19 +118,34 @@ export const initialCandidatePipelineState = "surfaced" as const;
  * - `submitted -> introduced` carries roles with client review switched off
  *   (V1-CLI-11), where the Submission is recorded as bypassed and no client
  *   decision is ever taken.
+ *
+ * After the introduction the client's answer is the outcome. `hired`,
+ * `offer_declined` and `rejected_by_client` are terminal, like `cpl_rejected`:
+ * a hire, a declined offer and a client rejection are each final, so a mistaken
+ * one is a new modelled edge, not a walk backwards. `rejected_by_client` is
+ * reachable from `introduced` as well, because a Role with client review
+ * switched off reaches `introduced` without any earlier client decision and the
+ * introduction is then the client's first look.
  */
 const legalTransitions = Object.freeze({
   client_approved: Object.freeze(["client_passed", "introduced"] as const),
   client_passed: Object.freeze(["client_approved"] as const),
   cpl_approved: Object.freeze(["published"] as const),
   cpl_rejected: Object.freeze([] as const),
+  hired: Object.freeze([] as const),
   in_sequence: Object.freeze(["replied"] as const),
-  interviewing: Object.freeze(["offer"] as const),
-  introduced: Object.freeze(["scheduled"] as const),
-  offer: Object.freeze([] as const),
+  interviewing: Object.freeze(["offer", "rejected_by_client"] as const),
+  introduced: Object.freeze(["scheduled", "rejected_by_client"] as const),
+  offer: Object.freeze([
+    "hired",
+    "offer_declined",
+    "rejected_by_client",
+  ] as const),
+  offer_declined: Object.freeze([] as const),
   published: Object.freeze(["in_sequence", "replied"] as const),
+  rejected_by_client: Object.freeze([] as const),
   replied: Object.freeze(["submitted"] as const),
-  scheduled: Object.freeze(["interviewing"] as const),
+  scheduled: Object.freeze(["interviewing", "rejected_by_client"] as const),
   submitted: Object.freeze([
     "client_approved",
     "client_passed",
