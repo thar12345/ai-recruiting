@@ -6,10 +6,11 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
   candidateRow,
+  expectReviewProgress,
   openAllowanceEditor,
   openReviewStep,
   openSetupStep,
-  expectReviewProgress,
+  sourcingWorkspace,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -231,7 +232,7 @@ test.describe("Find N more continues a checklist scan's stored cursor (S5a, PRO-
     await page.reload();
 
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Found 60 more people scanned · 160 matches and 0 near-misses in all · stopped: the provider's pool was exhausted",
         { exact: true },
       ),
@@ -288,9 +289,12 @@ test.describe("A checklist tuning edit re-checks scanned people at zero cost (S5
     await page.reload();
 
     await expect(
-      page.getByText("Scanned 5 · 5 matches, 0 near misses", {
-        exact: false,
-      }),
+      (await sourcingWorkspace(page)).getByText(
+        "Scanned 5 · 5 matches, 0 near misses",
+        {
+          exact: false,
+        },
+      ),
     ).toBeVisible();
 
     const label = "12-24 months in current role";
@@ -325,7 +329,7 @@ test.describe("A checklist tuning edit re-checks scanned people at zero cost (S5
     await page.reload();
 
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Re-checked 5 people: 5 still match, 0 near-misses · 0 credits",
         { exact: true },
       ),
@@ -364,7 +368,9 @@ test.describe("The Sourcing tab's lineage controls at phone width", () => {
     await settleSourcingRescore(fixture.roleId);
     await page.reload();
 
-    await expect(page.getByText(/^Re-checked 3 people/u)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(/^Re-checked 3 people/u),
+    ).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
       () =>

@@ -3,7 +3,11 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
+import {
+  openReviewStep,
+  openSetupStep,
+  sourcingWorkspace,
+} from "./sourcing-review-locators";
 import {
   createSourcingFixture,
   finishSourcingScanRun,
@@ -297,7 +301,10 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await page.reload();
 
     await expect(
-      page.getByText("Scanning… scanned 2 · 2 matches", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "Scanning… scanned 2 · 2 matches",
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       page.getByText("2 scanned so far passed", { exact: true }),
@@ -308,7 +315,7 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await page.reload();
 
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Scanned 2 · 2 matches, 0 near misses · credits unknown · stopped: the provider's pool was exhausted",
         { exact: true },
       ),
@@ -329,7 +336,10 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await page.reload();
 
     await expect(
-      page.getByText("Currently an Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "Currently an Account Executive",
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(page.getByText(/scanned so far passed/u)).toHaveCount(0);
   });
@@ -351,7 +361,7 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await page.reload();
 
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "Scanned 25 · 25 matches, 0 near misses · 15.0 credits · stopped: reached the requested match count",
         { exact: true },
       ),
@@ -397,7 +407,10 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
     await openReviewStep(page);
 
     await expect(
-      page.getByText(sourcing.results.unavailableTitle, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.results.unavailableTitle,
+        { exact: true },
+      ),
     ).toHaveCount(0);
     const repeated = page.getByRole("row", { name: /Match Person 1/u });
     await expect(repeated).toBeVisible();
@@ -560,7 +573,9 @@ test.describe("the Sourcing tab's scan progress at phone width", () => {
     await finishSourcingScanRun(fixture.roleId, 2);
     await page.reload();
 
-    await expect(page.getByText(/^Scanned 1 · 1 matches/u)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(/^Scanned 1 · 1 matches/u),
+    ).toBeVisible();
 
     const hasHorizontalOverflow = await page.evaluate(
       () =>
@@ -591,7 +606,9 @@ test.describe("the Sourcing tab's scan progress in dark mode", () => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.reload();
 
-    await expect(page.getByText(/^Scanned 1 · 1 matches/u)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(/^Scanned 1 · 1 matches/u),
+    ).toBeVisible();
     await expect(
       page.getByText("1 scanned so far passed", { exact: true }),
     ).toBeVisible();

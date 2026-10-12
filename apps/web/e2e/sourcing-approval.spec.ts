@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { sourcingWorkspace } from "./sourcing-review-locators";
 import {
   appendConcurrentStrategyVersion,
   createSourcingFixture,
@@ -71,7 +72,10 @@ test.describe("approving a Role's sourcing strategy", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText(sourcing.approval.status.notApproved, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        sourcing.approval.status.notApproved,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       page.getByText(sourcing.run.notApproved, { exact: true }),
@@ -181,7 +185,9 @@ test.describe("approving a Role's sourcing strategy", () => {
     // installed only after that reload, since it does not survive navigation.
     await page.reload();
     await expect(
-      page.getByText(sourcing.chat.thinking.queued, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(sourcing.chat.thinking.queued, {
+        exact: true,
+      }),
     ).toBeVisible();
     await page.clock.install();
 
@@ -224,7 +230,9 @@ test.describe("approving a Role's sourcing strategy", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText("Founding Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Founding Account Executive", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     // Another tab's edit lands first, while this one still holds the stale

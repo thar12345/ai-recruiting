@@ -13,7 +13,11 @@ import {
   openChat,
   openChatMenu,
 } from "./sourcing-chat-locators";
-import { openReviewStep, openSetupStep } from "./sourcing-review-locators";
+import {
+  openReviewStep,
+  openSetupStep,
+  sourcingWorkspace,
+} from "./sourcing-review-locators";
 import {
   bumpSourcingThreadLock,
   createSourcingChatThread,
@@ -191,7 +195,9 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await expect(page.getByText("Founding Account Executive")).toHaveCount(0);
     await openReviewStep(page);
     await expect(
-      page.getByText(sourcing.results.emptyTitle, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(sourcing.results.emptyTitle, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByText("Founding Account Executive")).toHaveCount(0);
     await openSetupStep(page);
@@ -480,7 +486,9 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await page.goto(
       `/roles/${fixture.roleId}/sourcing?thread=00000000-0000-4000-8000-000000000042`,
     );
-    await expect(page.getByText(threads.notFound)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(threads.notFound),
+    ).toBeVisible();
     await openChatMenu(page);
     await expect(
       page.locator('[role="menuitem"][aria-current="page"]'),
@@ -490,14 +498,18 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await expect(page.getByText(threads.notFound)).toHaveCount(0);
 
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=not-a-chat`);
-    await expect(page.getByText(threads.notFound)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(threads.notFound),
+    ).toBeVisible();
 
     // A run pinned for one chat does not appear under another.
     await page.goto(
       `/roles/${fixture.roleId}/sourcing?thread=${second.id}&run=${run.runId}`,
     );
     await expect(
-      page.getByText(sourcing.results.emptyTitle, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(sourcing.results.emptyTitle, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByText("Pat Overlap", { exact: true })).toHaveCount(0);
 
@@ -505,7 +517,9 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await page.goto(
       `/roles/${fixture.roleId}/sourcing?thread=${first.id}&run=${run.runId}`,
     );
-    await expect(page.getByText("Pat Overlap", { exact: true })).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Pat Overlap", { exact: true }),
+    ).toBeVisible();
   });
 
   test("shows a stale rename as a conflict that leaves the winner in place", async ({
@@ -737,7 +751,9 @@ test.describe("the chat selector in dark mode", () => {
     await page.goto(
       `/roles/${fixture.roleId}/sourcing?thread=00000000-0000-4000-8000-000000000042`,
     );
-    await expect(page.getByText(threads.notFound)).toBeVisible();
+    await expect(
+      (await sourcingWorkspace(page)).getByText(threads.notFound),
+    ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-chat-selector-dark-mode-notice-axe-results",
       page,

@@ -7,6 +7,7 @@ import { describeOutreachRscRequest } from "./outreach-request";
 import {
   openAllowanceEditor,
   openReviewStep,
+  sourcingWorkspace,
 } from "./sourcing-review-locators";
 import {
   appendConcurrentStrategyVersion,
@@ -291,7 +292,9 @@ test.describe("the Sourcing tab's stored strategy", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText("Founding Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Founding Account Executive", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByText("Account Executive", { exact: true }),
@@ -371,7 +374,9 @@ test.describe("the Sourcing tab's stored strategy", () => {
 
     await page.reload();
     await expect(
-      page.getByText("Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Account Executive", {
+        exact: true,
+      }),
     ).toHaveCount(0);
     await expect(
       page.getByText("Founding Account Executive", { exact: true }),
@@ -394,7 +399,9 @@ test.describe("the Sourcing tab's stored strategy", () => {
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText("Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Account Executive", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     // Another tab's save lands first, while this one still holds the stale
@@ -443,7 +450,9 @@ test.describe("the Sourcing tab's stored strategy", () => {
     await page.clock.install();
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
     await expect(
-      page.getByText("Founding Account Executive", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Founding Account Executive", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     // A production Link can prefetch this same pathname at any moment, which is
@@ -598,7 +607,7 @@ test.describe("the Sourcing tab's stored strategy", () => {
     // and consulted sources, and a completed, judged run. The turns and the
     // preview are on Set up; the run's rows are on Review.
     await expect(
-      page.getByText(
+      (await sourcingWorkspace(page)).getByText(
         "I set up a search for founding account executives who worked at Notion.",
         { exact: true },
       ),

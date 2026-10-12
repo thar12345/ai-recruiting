@@ -1,8 +1,20 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { waitForLandmark } from "./landmarks";
 
-const steps = englishMessages.Product.Role.sourcing.steps;
+const sourcing = englishMessages.Product.Role.sourcing;
+const steps = sourcing.steps;
+
+/** The Sourcing tab's own region, once it is in the live document. Scope every
+ * page-wide text assertion that follows a load or a step switch through it:
+ * the streaming container that can still hold a second copy of the markup is
+ * outside this landmark (see `waitForLandmark`). */
+export function sourcingWorkspace(page: Page): Promise<Locator> {
+  return waitForLandmark(
+    page.getByRole("region", { exact: true, name: sourcing.chat.title }),
+  );
+}
 
 function stepLink(page: Page, label: string): Locator {
   return page
