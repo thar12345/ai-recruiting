@@ -1,0 +1,1210 @@
+import { partialDateDayBounds } from "./partial-date-months.ts";
+import type { PartialCalendarDate } from "./partial-date-months.ts";
+import { findPersonalDataMatches } from "./personal-data.ts";
+import type { PersonalDataKind } from "./personal-data.ts";
+
+/**
+ * De-identification rules for the training dataset export (PRO-353 design
+ * §8-§9 as amended by the legal decisions of 2026-10-12): HMAC pseudonyms,
+ * coarsened dates, title normalisation with k-anonymity, a two-gate free-text
+ * scrub, and the protected-attribute audit partition.
+ *
+ * Every function is pure and synchronous. The HMAC is injected rather than
+ * computed here: this package may not load `node:crypto`, and WebCrypto is
+ * asynchronous, while the export pseudonymises row by row. The key therefore
+ * never enters this module.
+ *
+ * Any change that can alter an output for the same input must bump
+ * `trainingDatasetRedactionVersion`, which each release records; the pinned
+ * fixture in `test/fixtures/training-dataset-redaction/` fails otherwise.
+ */
+export const trainingDatasetRedactionVersion = 1 as const;
+
+/**
+ * The entity an identifier refers to. A foreign key is pseudonymised under
+ * its target's scope, so joins inside a release work while the same uuid
+ * under two scopes yields unrelated pseudonyms.
+ */
+export const trainingDatasetEntityScopes = Object.freeze([
+  "person",
+  "snapshot",
+  "member",
+  "company",
+  "role",
+  "candidacy",
+  "result",
+  "run",
+  "strategy",
+  "strategy_version",
+  "criterion",
+  "evaluation",
+  "criterion_evaluation",
+  "review_action",
+  "feedback",
+  "submission",
+  "message",
+  "state_event",
+  "ai_run",
+  "prompt_version",
+  "brain_version",
+  "brain_item",
+  "sample",
+  "label",
+  "release",
+  "bulk_operation",
+] as const);
+export type TrainingDatasetEntityScope =
+  (typeof trainingDatasetEntityScopes)[number];
+
+/** Lowercase hex HMAC-SHA256 of `message` under the release's pseudonym key. */
+export type HmacSha256Hex = (message: string) => string;
+
+export type TrainingDatasetPseudonymizer = (
+  scope: TrainingDatasetEntityScope,
+  id: string,
+) => string;
+
+export type TrainingDatasetSplit = "train" | "eval";
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const sha256HexPattern = /^[0-9a-f]{64}$/u;
+const pseudonymPattern = /^[0-9a-f]{32}$/u;
+const pseudonymLength = 32;
+const pseudonymKeyIdLength = 16;
+
+function requireDigest(hmac: HmacSha256Hex, message: string): string {
+  const digest = hmac(message);
+  if (!sha256HexPattern.test(digest)) {
+    throw new TypeError("invalid_hmac_digest");
+  }
+  return digest;
+}
+
+function requireUuid(id: string): string {
+  if (!uuidPattern.test(id)) {
+    throw new TypeError("invalid_pseudonym_source");
+  }
+  return id.toLowerCase();
+}
+
+function isEntityScope(value: string): value is TrainingDatasetEntityScope {
+  return (trainingDatasetEntityScopes as readonly string[]).includes(value);
+}
+
+/**
+ * `hex(HMAC(key, scope || ':' || uuid))[0:32]`. Memoised per pseudonymizer,
+ * because the export pseudonymises the same foreign keys many times.
+ */
+export function createTrainingDatasetPseudonymizer(
+  hmac: HmacSha256Hex,
+): TrainingDatasetPseudonymizer {
+  const memo = new Map<string, string>();
+  return (scope, id) => {
+    if (!isEntityScope(scope)) {
+      throw new TypeError("invalid_pseudonym_scope");
+    }
+    const message = `${scope}:${requireUuid(id)}`;
+    const known = memo.get(message);
+    if (known !== undefined) return known;
+    const pseudonym = requireDigest(hmac, message).slice(0, pseudonymLength);
+    memo.set(message, pseudonym);
+    return pseudonym;
+  };
+}
+
+/** `sha256(key)[0:16]`: names the key a release used without revealing it. */
+export function trainingDatasetPseudonymKeyId(keySha256Hex: string): string {
+  if (!sha256HexPattern.test(keySha256Hex)) {
+    throw new TypeError("invalid_key_digest");
+  }
+  return keySha256Hex.slice(0, pseudonymKeyIdLength);
+}
+
+/**
+ * A Role's split: `HMAC(key, 'split:' || role_id) mod 100 < trainPercent`.
+ * Assigned per Role so every row of a Role lands in one split.
+ */
+export function trainingDatasetSplitForRole(
+  hmac: HmacSha256Hex,
+  roleId: string,
+  trainPercent = 80,
+): TrainingDatasetSplit {
+  if (
+    !Number.isInteger(trainPercent) ||
+    trainPercent < 0 ||
+    trainPercent > 100
+  ) {
+    throw new RangeError("invalid_train_percent");
+  }
+  const digest = requireDigest(hmac, `split:${requireUuid(roleId)}`);
+  // The whole digest mod 100, one hex digit at a time; the workflows build
+  // targets below ES2020, so a BigInt literal is not available.
+  const bucket = [...digest].reduce(
+    (remainder, digit) => (remainder * 16 + Number.parseInt(digit, 16)) % 100,
+    0,
+  );
+  return bucket < trainPercent ? "train" : "eval";
+}
+
+// ---------------------------------------------------------------------------
+// Dates
+// ---------------------------------------------------------------------------
+
+const isoInstantPattern =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u;
+const isoDayPattern = /^\d{4}-\d{2}-\d{2}$/u;
+const isoMonthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/u;
+
+function isValidIsoDay(value: string): boolean {
+  return (
+    isoDayPattern.test(value) &&
+    partialDateDayBounds({ precision: "day", value }) !== null
+  );
+}
+
+function utcIsoString(value: Date | string): string {
+  const instant =
+    typeof value === "string"
+      ? isoInstantPattern.test(value)
+        ? new Date(value)
+        : null
+      : value;
+  if (instant === null || Number.isNaN(instant.getTime())) {
+    throw new TypeError("invalid_instant");
+  }
+  const iso = instant.toISOString();
+  if (!/^[1-9]\d{3}-/u.test(iso)) {
+    throw new TypeError("invalid_instant");
+  }
+  return iso;
+}
+
+/**
+ * The UTC calendar day (`YYYY-MM-DD`) of a decision or outcome instant. A day
+ * is returned unchanged, so coarsening is idempotent.
+ */
+export function coarsenInstantToDay(
+  value: Date | string | null,
+): string | null {
+  if (value === null) return null;
+  if (typeof value === "string" && isValidIsoDay(value)) return value;
+  return utcIsoString(value).slice(0, 10);
+}
+
+/** The UTC month (`YYYY-MM`) of an instant or a day; a month is unchanged. */
+export function coarsenInstantToMonth(
+  value: Date | string | null,
+): string | null {
+  if (value === null) return null;
+  if (typeof value === "string") {
+    if (isoMonthPattern.test(value)) return value;
+    if (isValidIsoDay(value)) return value.slice(0, 7);
+  }
+  return utcIsoString(value).slice(0, 7);
+}
+
+/**
+ * Employment and education dates to month precision (legal decision Q2). A
+ * year stays a year, since coarsening never invents precision; a malformed
+ * date becomes null.
+ */
+export function coarsenPartialDateToMonth(
+  date: PartialCalendarDate | null,
+): PartialCalendarDate | null {
+  if (date === null || partialDateDayBounds(date) === null) return null;
+  return Object.freeze({
+    precision: date.precision === "day" ? "month" : date.precision,
+    value: date.precision === "day" ? date.value.slice(0, 7) : date.value,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Free-text scrub
+// ---------------------------------------------------------------------------
+
+const tokenSeparatorPattern = /[^\p{L}\p{N}]+/u;
+const combiningMarkPattern = /\p{M}/gu;
+const minimumTermLength = 3;
+const companyLegalSuffixes = new Set([
+  "ag",
+  "bv",
+  "co",
+  "company",
+  "corp",
+  "corporation",
+  "gmbh",
+  "inc",
+  "limited",
+  "llc",
+  "ltd",
+  "plc",
+  "sa",
+]);
+
+/** Case- and accent-insensitive word tokens, so "José" matches "jose". */
+function foldTokens(text: string): string[] {
+  return text
+    .normalize("NFD")
+    .replace(combiningMarkPattern, "")
+    .toLowerCase()
+    .split(tokenSeparatorPattern)
+    .filter((token) => token !== "");
+}
+
+export type TrainingDatasetScrubSubject = Readonly<{
+  companyDomain?: string | null;
+  companyName?: string | null;
+  firstName?: string | null;
+  fullName?: string | null;
+  lastName?: string | null;
+}>;
+
+function companyPhrases(tokens: readonly string[]): string[] {
+  const kept = [...tokens];
+  while (kept.length > 1 && companyLegalSuffixes.has(kept.at(-1) ?? "")) {
+    kept.pop();
+  }
+  return [kept.join(" "), kept.join("")];
+}
+
+function domainLabelTokens(domain: string): string[] {
+  const host = domain
+    .trim()
+    .toLowerCase()
+    .replace(/^www\./u, "");
+  return foldTokens(host.split(".")[0] ?? "");
+}
+
+/**
+ * The terms `scrubTrainingDatasetFreeText` refuses: each token (three or more
+ * characters) of the data subject's first, last and full name, and the client
+ * company's name and primary-domain label as whole phrases, trailing legal
+ * suffixes removed. The Role title is deliberately absent (legal decision Q5).
+ * A term is one token or a space-separated phrase of folded tokens.
+ */
+export function trainingDatasetScrubTerms(
+  subject: TrainingDatasetScrubSubject,
+): readonly string[] {
+  const terms = new Set<string>();
+  for (const name of [subject.firstName, subject.lastName, subject.fullName]) {
+    for (const token of foldTokens(name ?? "")) {
+      if (token.length >= minimumTermLength) terms.add(token);
+    }
+  }
+  for (const phrase of [
+    ...companyPhrases(foldTokens(subject.companyName ?? "")),
+    ...companyPhrases(domainLabelTokens(subject.companyDomain ?? "")),
+  ]) {
+    if (phrase.replaceAll(" ", "").length >= minimumTermLength) {
+      terms.add(phrase);
+    }
+  }
+  return Object.freeze([...terms].sort());
+}
+
+function containsPhrase(
+  tokens: readonly string[],
+  phrase: readonly string[],
+): boolean {
+  if (phrase.length === 0) return false;
+  for (let start = 0; start + phrase.length <= tokens.length; start += 1) {
+    if (phrase.every((token, offset) => tokens[start + offset] === token)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type TrainingDatasetScrubReason = "personal_data" | "name_token";
+
+export type TrainingDatasetScrubResult = Readonly<{
+  reason: TrainingDatasetScrubReason | null;
+  value: string | null;
+}>;
+
+/**
+ * Two gates (design §8.4): no personal-data shape (credential, email, URL,
+ * phone) and no scrub term as a whole word or phrase. A failing text becomes
+ * null rather than being edited, so nothing partially redacted is exported.
+ */
+export function scrubTrainingDatasetFreeText(
+  text: string | null,
+  terms: readonly string[],
+): TrainingDatasetScrubResult {
+  if (text === null) return Object.freeze({ reason: null, value: null });
+  if (findPersonalDataMatches(text).length > 0) {
+    return Object.freeze({ reason: "personal_data", value: null });
+  }
+  const tokens = foldTokens(text);
+  for (const term of terms) {
+    if (containsPhrase(tokens, foldTokens(term))) {
+      return Object.freeze({ reason: "name_token", value: null });
+    }
+  }
+  return Object.freeze({ reason: null, value: text });
+}
+
+// ---------------------------------------------------------------------------
+// Titles and k-anonymity
+// ---------------------------------------------------------------------------
+
+const bracketedPattern = /\([^()]*\)|\[[^[\]]*\]/gu;
+const controlPattern = /\p{Cc}/gu;
+
+/**
+ * NFC, lowercase, the first non-empty `|` segment, bracketed asides removed,
+ * whitespace collapsed. Idempotent; an empty result is null.
+ */
+export function normalizeTrainingDatasetTitle(
+  value: string | null,
+): string | null {
+  if (value === null) return null;
+  const lowered = value
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(controlPattern, " ");
+  const segment = lowered.split("|").find((part) => part.trim() !== "") ?? "";
+  let stripped = segment;
+  for (let previous = ""; previous !== stripped;) {
+    previous = stripped;
+    stripped = stripped.replace(bracketedPattern, " ");
+  }
+  const normalized = stripped
+    .replace(/[()[\]]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return normalized === "" ? null : normalized;
+}
+
+export const trainingDatasetSeniorityClasses = Object.freeze([
+  "executive",
+  "head",
+  "director",
+  "manager",
+  "lead",
+  "senior",
+  "mid",
+  "junior",
+  "intern",
+  "other",
+] as const);
+export type TrainingDatasetSeniorityClass =
+  (typeof trainingDatasetSeniorityClasses)[number];
+
+/** First matching row wins, so "associate director" is a director. */
+const seniorityRules: readonly (readonly [
+  TrainingDatasetSeniorityClass,
+  ReadonlySet<string>,
+])[] = Object.freeze([
+  ["intern", new Set(["apprentice", "intern", "internship", "trainee"])],
+  [
+    "executive",
+    new Set([
+      "ceo",
+      "cfo",
+      "chief",
+      "cio",
+      "ciso",
+      "cmo",
+      "cofounder",
+      "coo",
+      "cpo",
+      "cro",
+      "cto",
+      "evp",
+      "founder",
+      "owner",
+      "partner",
+      "president",
+      "svp",
+      "vp",
+    ]),
+  ],
+  ["head", new Set(["head"])],
+  ["director", new Set(["director"])],
+  ["manager", new Set(["manager", "mgr"])],
+  ["lead", new Set(["lead", "principal", "staff"])],
+  ["senior", new Set(["senior", "sr"])],
+  ["junior", new Set(["associate", "entry", "graduate", "jr", "junior"])],
+  ["mid", new Set(["ii", "iii", "intermediate", "mid"])],
+] as const);
+
+const generalizedTitlePrefix = "seniority:";
+
+/** The closed seniority class a rare title is generalised to. */
+export function trainingDatasetSeniorityClass(
+  title: string,
+): TrainingDatasetSeniorityClass {
+  const generalized = trainingDatasetSeniorityClasses.find(
+    (seniority) => title === `${generalizedTitlePrefix}${seniority}`,
+  );
+  if (generalized !== undefined) return generalized;
+  const tokens = new Set(foldTokens(title));
+  for (const [seniority, markers] of seniorityRules) {
+    for (const marker of markers) {
+      if (tokens.has(marker)) return seniority;
+    }
+  }
+  return "other";
+}
+
+// ---------------------------------------------------------------------------
+// Profile overlay (design §8.3, legal decisions Q2, Q3)
+// ---------------------------------------------------------------------------
+
+export type TrainingDatasetEmployment = Readonly<{
+  companyId: number | null;
+  employerName: string | null;
+  endDate: PartialCalendarDate | null;
+  startDate: PartialCalendarDate | null;
+  title: string | null;
+}>;
+
+export type TrainingDatasetSchool = Readonly<{
+  endDate: PartialCalendarDate | null;
+  name: string | null;
+  startDate: PartialCalendarDate | null;
+}>;
+
+export type TrainingDatasetProfile = Readonly<{
+  countryCode: string | null;
+  currentCompanyName: string | null;
+  currentEmployment: readonly TrainingDatasetEmployment[];
+  currentTitle: string | null;
+  pastEmployment: readonly TrainingDatasetEmployment[];
+  schools: readonly TrainingDatasetSchool[];
+}>;
+
+export type TrainingDatasetProfileOverlay = Readonly<{
+  profile: TrainingDatasetProfile;
+  /** Employer, school and title values nulled by the free-text scrub. */
+  scrubbedFieldCount: number;
+}>;
+
+const countryCodePattern = /^[A-Z]{2}$/u;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function partialDate(value: unknown): PartialCalendarDate | null {
+  if (!isRecord(value) || typeof value.value !== "string") return null;
+  if (
+    value.precision !== "day" &&
+    value.precision !== "month" &&
+    value.precision !== "year"
+  ) {
+    return null;
+  }
+  return coarsenPartialDateToMonth({
+    precision: value.precision,
+    value: value.value,
+  });
+}
+
+/**
+ * Applies the export overlay to a `toModelPreviewSample` projection: drops
+ * `headline` and `location`, adds the snapshot's `countryCode`, coarsens every
+ * employment and education date to month, normalises titles, and keeps
+ * employer names, provider company ids and school names (Q3). Each kept string
+ * still passes the free-text scrub, so a self-named employer or a title
+ * carrying the subject's name becomes null.
+ */
+export function overlayTrainingDatasetProfile(
+  projection: unknown,
+  countryCode: string | null,
+  terms: readonly string[],
+): TrainingDatasetProfileOverlay {
+  const source = isRecord(projection) ? projection : {};
+  let scrubbedFieldCount = 0;
+  const scrub = (value: string | null): string | null => {
+    const result = scrubTrainingDatasetFreeText(value, terms);
+    if (result.reason !== null) scrubbedFieldCount += 1;
+    return result.value;
+  };
+  const employment = (value: unknown): TrainingDatasetEmployment[] =>
+    (Array.isArray(value) ? value : []).filter(isRecord).map((entry) =>
+      Object.freeze({
+        companyId:
+          typeof entry.companyId === "number" &&
+          Number.isSafeInteger(entry.companyId) &&
+          entry.companyId > 0
+            ? entry.companyId
+            : null,
+        employerName: scrub(stringOrNull(entry.employerName)),
+        endDate: partialDate(entry.endDate),
+        startDate: partialDate(entry.startDate),
+        title: scrub(normalizeTrainingDatasetTitle(stringOrNull(entry.title))),
+      }),
+    );
+  const schools = (Array.isArray(source.schools) ? source.schools : [])
+    .filter(isRecord)
+    .map((entry) =>
+      Object.freeze({
+        endDate: partialDate(entry.endDate),
+        name: scrub(stringOrNull(entry.name)),
+        startDate: partialDate(entry.startDate),
+      }),
+    );
+  const profile: TrainingDatasetProfile = Object.freeze({
+    countryCode:
+      countryCode !== null && countryCodePattern.test(countryCode)
+        ? countryCode
+        : null,
+    currentCompanyName: scrub(stringOrNull(source.currentCompanyName)),
+    currentEmployment: Object.freeze(employment(source.currentEmployment)),
+    currentTitle: scrub(
+      normalizeTrainingDatasetTitle(stringOrNull(source.currentTitle)),
+    ),
+    pastEmployment: Object.freeze(employment(source.pastEmployment)),
+    schools: Object.freeze(schools),
+  });
+  return Object.freeze({ profile, scrubbedFieldCount });
+}
+
+export type TrainingDatasetTitleSubject = Readonly<{
+  profile: TrainingDatasetProfile;
+  /** The person's pseudonym, so several snapshots of one person count once. */
+  subject: string;
+}>;
+
+export type TrainingDatasetTitleGeneralization = Readonly<{
+  /** The input profiles, in input order, with rare titles replaced. */
+  profiles: readonly TrainingDatasetProfile[];
+  /** Past-employment titles below k, dropped (design §12). */
+  pastTitlesSuppressed: number;
+  /** Current titles below k, replaced by `seniority:<class>`. */
+  titlesGeneralized: number;
+}>;
+
+function tupleKey(employer: string | null, title: string): string {
+  return `${foldTokens(employer ?? "").join(" ")}\u0000${title}`;
+}
+
+/**
+ * k-anonymity on `(employer, title)` over the whole exported population
+ * (design §12): a tuple held by fewer than `k` distinct people has its current
+ * title generalised to a seniority class and its past-employment title
+ * dropped. Employer names stay (legal decision Q3).
+ */
+export function generalizeRareTrainingDatasetTitles(
+  subjects: readonly TrainingDatasetTitleSubject[],
+  k = 5,
+): TrainingDatasetTitleGeneralization {
+  if (!Number.isInteger(k) || k < 1) {
+    throw new RangeError("invalid_k");
+  }
+  const holders = new Map<string, Set<string>>();
+  const count = (
+    subject: string,
+    employer: string | null,
+    title: string | null,
+  ) => {
+    if (title === null) return;
+    const key = tupleKey(employer, title);
+    const people = holders.get(key) ?? new Set<string>();
+    people.add(subject);
+    holders.set(key, people);
+  };
+  for (const { profile, subject } of subjects) {
+    count(subject, profile.currentCompanyName, profile.currentTitle);
+    for (const stint of [
+      ...profile.currentEmployment,
+      ...profile.pastEmployment,
+    ]) {
+      count(subject, stint.employerName, stint.title);
+    }
+  }
+  const isRare = (employer: string | null, title: string): boolean =>
+    (holders.get(tupleKey(employer, title))?.size ?? 0) < k;
+
+  let titlesGeneralized = 0;
+  let pastTitlesSuppressed = 0;
+  const generalize = (employer: string | null, title: string | null) => {
+    if (title === null || !isRare(employer, title)) return title;
+    const generalized = `${generalizedTitlePrefix}${trainingDatasetSeniorityClass(title)}`;
+    if (generalized !== title) titlesGeneralized += 1;
+    return generalized;
+  };
+  const profiles = subjects.map(({ profile }) =>
+    Object.freeze({
+      ...profile,
+      currentEmployment: Object.freeze(
+        profile.currentEmployment.map((stint) =>
+          Object.freeze({
+            ...stint,
+            title: generalize(stint.employerName, stint.title),
+          }),
+        ),
+      ),
+      currentTitle: generalize(
+        profile.currentCompanyName,
+        profile.currentTitle,
+      ),
+      pastEmployment: Object.freeze(
+        profile.pastEmployment.map((stint) => {
+          if (
+            stint.title === null ||
+            !isRare(stint.employerName, stint.title)
+          ) {
+            return stint;
+          }
+          pastTitlesSuppressed += 1;
+          return Object.freeze({ ...stint, title: null });
+        }),
+      ),
+    }),
+  );
+  return Object.freeze({
+    pastTitlesSuppressed,
+    profiles: Object.freeze(profiles),
+    titlesGeneralized,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Protected-attribute audit partition (design §9, legal decision Q4)
+// ---------------------------------------------------------------------------
+
+/** Rule kinds whose rules and evidence never become features. */
+export const trainingDatasetProtectedRuleKinds = Object.freeze([
+  "inferred_gender",
+  "estimated_age",
+  "years_since_graduation",
+] as const);
+
+/** Evidence detail keys that are audit-only on every requirement. */
+export const trainingDatasetProtectedEvidenceKeys = Object.freeze([
+  "inferredGender",
+  "estimatedAge",
+  "ageBasis",
+  "graduationYear",
+] as const);
+
+function mapRecord(
+  record: Record<string, unknown>,
+  project: (key: string, value: unknown) => unknown,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(record).map(([key, value]) => [key, project(key, value)]),
+  );
+}
+
+function cloneJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cloneJson);
+  if (isRecord(value)) {
+    return mapRecord(value, (_key, member) => cloneJson(member));
+  }
+  return value;
+}
+
+/**
+ * Leaf predicate kinds of a checklist rule, descending `group` rules. A local
+ * twin of `forEachSourcingChecklistPredicate` (`@provena/contracts`, which this
+ * package may not import) and of the SQL
+ * `private.strategy_version_checklist_rule_kinds`, over untrusted JSON.
+ */
+function checklistRuleLeafKinds(rule: unknown, kinds: Set<string>): void {
+  if (!isRecord(rule) || typeof rule.kind !== "string") return;
+  if (rule.kind !== "group") {
+    kinds.add(rule.kind);
+    return;
+  }
+  if (Array.isArray(rule.rules)) {
+    for (const child of rule.rules) checklistRuleLeafKinds(child, kinds);
+  }
+}
+
+function isProtectedKind(kind: string): boolean {
+  return (trainingDatasetProtectedRuleKinds as readonly string[]).includes(
+    kind,
+  );
+}
+
+/**
+ * The feature-side id of the n-th protected requirement. A requirement id is
+ * an authored slug ("female-only", "under-35"), so a protected requirement's
+ * own id would leak the rule into features.
+ */
+function protectedRequirementAlias(index: number): string {
+  return `protected-${String(index + 1)}`;
+}
+
+export type TrainingDatasetProtectedRule = Readonly<{
+  alias: string;
+  allowance: unknown;
+  label: string | null;
+  requirementId: string;
+  rule: unknown;
+  ruleKinds: readonly string[];
+}>;
+
+export type TrainingDatasetStrategyFiltersPartition = Readonly<{
+  audit: Readonly<{
+    derivedFilters: readonly unknown[];
+    /** Pass to `partitionTrainingDatasetEvidence` for this strategy version. */
+    requirementIds: readonly string[];
+    rules: readonly TrainingDatasetProtectedRule[];
+  }>;
+  features: unknown;
+  /** Free-text values (labels, judgement text, notes, names) nulled or removed. */
+  freeTextDropped: number;
+}>;
+
+/**
+ * Splits a `strategy_versions.filters_json` into feature and audit parts. A
+ * requirement whose rule uses a protected kind anywhere in its tree keeps only
+ * an alias id and its origin in features; its label, rule and allowance go to
+ * audit, as do derived pool filters computed from it. Every remaining free
+ * text (requirement labels, judgement texts, ranking texts, notes, definition
+ * names) passes the free-text scrub. A legacy spec has no requirements and
+ * only its ranking texts are scrubbed.
+ */
+export function partitionTrainingDatasetStrategyFilters(
+  filtersJson: unknown,
+  terms: readonly string[],
+): TrainingDatasetStrategyFiltersPartition {
+  if (filtersJson === null) {
+    return Object.freeze({
+      audit: Object.freeze({
+        derivedFilters: Object.freeze([]),
+        requirementIds: Object.freeze([]),
+        rules: Object.freeze([]),
+      }),
+      features: null,
+      freeTextDropped: 0,
+    });
+  }
+  if (!isRecord(filtersJson)) {
+    throw new TypeError("unrecognized_strategy_filters");
+  }
+  let freeTextDropped = 0;
+  const scrubText = (value: string | null): string | null => {
+    const result = scrubTrainingDatasetFreeText(value, terms);
+    if (result.reason !== null) freeTextDropped += 1;
+    return result.value;
+  };
+  const scrub = (value: unknown): unknown =>
+    typeof value === "string" ? scrubText(value) : cloneJson(value);
+  const scrubFields = (value: unknown, fields: readonly string[]): unknown =>
+    isRecord(value)
+      ? mapRecord(value, (key, member) =>
+          fields.includes(key) ? scrub(member) : cloneJson(member),
+        )
+      : cloneJson(value);
+
+  const requirementIds: string[] = [];
+  const rules: TrainingDatasetProtectedRule[] = [];
+  const requirements = Array.isArray(filtersJson.requirements)
+    ? filtersJson.requirements.map((requirement): unknown => {
+        if (!isRecord(requirement)) return cloneJson(requirement);
+        const kinds = new Set<string>();
+        checklistRuleLeafKinds(requirement.rule, kinds);
+        if (![...kinds].some(isProtectedKind)) {
+          return mapRecord(requirement, (key, value) =>
+            key === "label"
+              ? scrub(value)
+              : key === "rule" && isRecord(value) && value.kind === "judgement"
+                ? scrubFields(value, ["text"])
+                : cloneJson(value),
+          );
+        }
+        if (typeof requirement.id !== "string") {
+          throw new TypeError("unrecognized_strategy_filters");
+        }
+        const alias = protectedRequirementAlias(requirementIds.length);
+        requirementIds.push(requirement.id);
+        rules.push(
+          Object.freeze({
+            alias,
+            allowance: cloneJson(requirement.allowance ?? null),
+            label: scrubText(stringOrNull(requirement.label)),
+            requirementId: requirement.id,
+            rule: cloneJson(requirement.rule),
+            ruleKinds: Object.freeze([...kinds].sort()),
+          }),
+        );
+        return mapRecord(requirement, (key, value) =>
+          key === "id"
+            ? alias
+            : key === "label" || key === "rule" || key === "allowance"
+              ? null
+              : cloneJson(value),
+        );
+      })
+    : undefined;
+
+  const protectedIds = new Set(requirementIds);
+  const derivedFilters: unknown[] = [];
+  const filters = Array.isArray(filtersJson.filters)
+    ? filtersJson.filters.filter((filter) => {
+        const sources =
+          isRecord(filter) &&
+          isRecord(filter.derived) &&
+          Array.isArray(filter.derived.fromRequirementIds)
+            ? filter.derived.fromRequirementIds
+            : [];
+        if (
+          sources.some((id) => typeof id === "string" && protectedIds.has(id))
+        ) {
+          derivedFilters.push(cloneJson(filter));
+          return false;
+        }
+        return true;
+      })
+    : undefined;
+
+  const features = mapRecord(filtersJson, (key, value) => {
+    if (key === "requirements" && requirements !== undefined) {
+      return requirements;
+    }
+    if (key === "filters" && filters !== undefined) {
+      return filters.map(cloneJson);
+    }
+    if (key === "ranking" && Array.isArray(value)) {
+      return value.map((criterion) => scrubFields(criterion, ["text"]));
+    }
+    if (key === "definitions" && Array.isArray(value)) {
+      return value.map((definition) => scrubFields(definition, ["name"]));
+    }
+    if (key === "notes" && isRecord(value)) {
+      return mapRecord(value, (_field, member) =>
+        Array.isArray(member)
+          ? member.map(scrub).filter((note) => note !== null)
+          : scrub(member),
+      );
+    }
+    return cloneJson(value);
+  });
+
+  return Object.freeze({
+    audit: Object.freeze({
+      derivedFilters: Object.freeze(derivedFilters),
+      requirementIds: Object.freeze(requirementIds),
+      rules: Object.freeze(rules),
+    }),
+    features,
+    freeTextDropped,
+  });
+}
+
+export type TrainingDatasetProtectedEvidence = Readonly<{
+  ageBasis: unknown;
+  closeness: unknown;
+  estimatedAge: unknown;
+  graduationYear: unknown;
+  inferredGender: unknown;
+  requirementId: string;
+  status: unknown;
+}>;
+
+export type TrainingDatasetEvidencePartition = Readonly<{
+  audit: readonly TrainingDatasetProtectedEvidence[];
+  features: unknown;
+  /** Judge explanations nulled by the free-text scrub. */
+  freeTextDropped: number;
+}>;
+
+/**
+ * Splits checklist evidence (any of envelope versions 1 to 6) into feature
+ * and audit parts. The protected detail keys are nulled on every requirement;
+ * a protected requirement (from `partitionTrainingDatasetStrategyFilters`'s
+ * `audit.requirementIds`, in that order) also loses its status, closeness and
+ * whole detail and takes the same alias id. Every requirement that is
+ * protected or carries a protected value gets an audit row. Judge
+ * explanations pass the free-text scrub.
+ */
+export function partitionTrainingDatasetEvidence(
+  evidenceJson: unknown,
+  protectedRequirementIds: readonly string[],
+  terms: readonly string[],
+): TrainingDatasetEvidencePartition {
+  if (evidenceJson === null) {
+    return Object.freeze({
+      audit: Object.freeze([]),
+      features: null,
+      freeTextDropped: 0,
+    });
+  }
+  if (
+    !isRecord(evidenceJson) ||
+    typeof evidenceJson.schemaVersion !== "number" ||
+    !Number.isInteger(evidenceJson.schemaVersion) ||
+    evidenceJson.schemaVersion < 1 ||
+    evidenceJson.schemaVersion > 6 ||
+    !Array.isArray(evidenceJson.requirements)
+  ) {
+    throw new TypeError("unrecognized_checklist_evidence");
+  }
+  let freeTextDropped = 0;
+  const audit: TrainingDatasetProtectedEvidence[] = [];
+  const requirements = evidenceJson.requirements.map((entry): unknown => {
+    if (!isRecord(entry) || typeof entry.id !== "string") {
+      throw new TypeError("unrecognized_checklist_evidence");
+    }
+    const detail = isRecord(entry.evidence) ? entry.evidence : {};
+    const protectedIndex = protectedRequirementIds.indexOf(entry.id);
+    const isProtected = protectedIndex >= 0;
+    const protectedValues = Object.fromEntries(
+      trainingDatasetProtectedEvidenceKeys.map((key) => [
+        key,
+        detail[key] ?? null,
+      ]),
+    );
+    if (
+      isProtected ||
+      Object.values(protectedValues).some((value) => value !== null)
+    ) {
+      audit.push(
+        Object.freeze({
+          ageBasis: protectedValues.ageBasis,
+          closeness: entry.closeness ?? null,
+          estimatedAge: protectedValues.estimatedAge,
+          graduationYear: protectedValues.graduationYear,
+          inferredGender: protectedValues.inferredGender,
+          requirementId: entry.id,
+          status: entry.status ?? null,
+        }),
+      );
+    }
+    const featureDetail = mapRecord(detail, (key, value) =>
+      isProtected ||
+      (trainingDatasetProtectedEvidenceKeys as readonly string[]).includes(key)
+        ? null
+        : cloneJson(value),
+    );
+    return mapRecord(entry, (key, value) => {
+      if (key === "evidence") return featureDetail;
+      if (isProtected && key === "id") {
+        return protectedRequirementAlias(protectedIndex);
+      }
+      if (isProtected && (key === "status" || key === "closeness")) {
+        return null;
+      }
+      if (key === "judgement" && isRecord(value)) {
+        return mapRecord(value, (field, member) => {
+          if (field !== "explanation") return cloneJson(member);
+          const explanation = scrubTrainingDatasetFreeText(
+            stringOrNull(member),
+            terms,
+          );
+          if (explanation.reason !== null) freeTextDropped += 1;
+          return explanation.value;
+        });
+      }
+      return cloneJson(value);
+    });
+  });
+  const features = mapRecord(evidenceJson, (key, value) =>
+    key === "requirements" ? requirements : cloneJson(value),
+  );
+  return Object.freeze({
+    audit: Object.freeze(audit),
+    features,
+    freeTextDropped,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Closed-key projections
+// ---------------------------------------------------------------------------
+
+const decisionContextKeysV1 = Object.freeze([
+  "schemaVersion",
+  "band",
+  "review",
+  "tier",
+  "score",
+  "company",
+  "view",
+  "page",
+  "pageSize",
+  "ordinalOnPage",
+  "dwellMs",
+] as const);
+const decisionContextKeysV2 = Object.freeze([
+  ...decisionContextKeysV1,
+  "firstReasonCode",
+  "dialogOpenMs",
+] as const);
+
+function isScalar(value: unknown): value is string | number | null {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+
+/**
+ * `review_actions.decision_context_json` reduced to its closed v1 (11 keys) or
+ * v2 (13 keys) shape. Anything else, including a known key holding a
+ * non-scalar, is null: the database check makes that unreachable, so it fails
+ * closed rather than guessing. `company` is a candidate-employer filter token
+ * and is kept with employer names (Q3).
+ */
+export function filterTrainingDatasetDecisionContext(
+  json: unknown,
+): Readonly<Record<string, string | number | null>> | null {
+  if (!isRecord(json)) return null;
+  const keys =
+    json.schemaVersion === 1
+      ? decisionContextKeysV1
+      : json.schemaVersion === 2
+        ? decisionContextKeysV2
+        : null;
+  if (keys === null) return null;
+  const context: Record<string, string | number | null> = {};
+  for (const key of keys) {
+    const value = json[key];
+    if (!(key in json) || !isScalar(value)) return null;
+    context[key] = value;
+  }
+  return Object.freeze(context);
+}
+
+const feedbackCodePattern = /^[a-z][a-z0-9_]{0,63}$/u;
+
+function feedbackCode(value: unknown): string | null {
+  return typeof value === "string" && feedbackCodePattern.test(value)
+    ? value
+    : null;
+}
+
+function feedbackCodes(value: unknown): readonly string[] | null {
+  if (!Array.isArray(value)) return null;
+  return Object.freeze(
+    value.map(feedbackCode).filter((code): code is string => code !== null),
+  );
+}
+
+function positiveInteger(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value
+    : null;
+}
+
+/**
+ * `feedback_events.structured_feedback_json` reduced to codes and ids:
+ * `schemaVersion, sourceKind, sourceCode, sourceCatalogVersion, sourceItemId,
+ * sourceVersionId, tags, reasonCodes`, each present only when the source
+ * carries it. Brain item and version ids are pseudonymised; `sourceText`,
+ * `note`, `sourceStableKey`, `reasonLabels` and any other key are dropped, and
+ * a value that is not a code is nulled.
+ */
+export function filterTrainingDatasetStructuredFeedback(
+  json: unknown,
+  pseudonymize: TrainingDatasetPseudonymizer,
+): Readonly<Record<string, unknown>> | null {
+  if (!isRecord(json)) return null;
+  const projected: Record<string, unknown> = {};
+  const pseudonymOrNull = (
+    scope: TrainingDatasetEntityScope,
+    value: unknown,
+  ): string | null =>
+    typeof value === "string" && uuidPattern.test(value)
+      ? pseudonymize(scope, value)
+      : null;
+  const projections: readonly (readonly [
+    string,
+    (value: unknown) => unknown,
+  ])[] = [
+    ["schemaVersion", positiveInteger],
+    ["sourceKind", feedbackCode],
+    ["sourceCode", feedbackCode],
+    ["sourceCatalogVersion", positiveInteger],
+    ["sourceItemId", (value) => pseudonymOrNull("brain_item", value)],
+    ["sourceVersionId", (value) => pseudonymOrNull("brain_version", value)],
+    ["tags", feedbackCodes],
+    ["reasonCodes", feedbackCodes],
+  ];
+  for (const [key, project] of projections) {
+    if (key in json) projected[key] = project(json[key]);
+  }
+  return Object.freeze(projected);
+}
+
+export type TrainingDatasetJudgeOutput = Readonly<{
+  projectionVersion: number | null;
+  settlementHash: string | null;
+}>;
+
+/** Judge `ai_runs.output_json` without its diagnostics. */
+export function projectTrainingDatasetJudgeOutput(
+  outputJson: unknown,
+): TrainingDatasetJudgeOutput {
+  const source = isRecord(outputJson) ? outputJson : {};
+  return Object.freeze({
+    projectionVersion: positiveInteger(source.projectionVersion),
+    settlementHash:
+      typeof source.settlementHash === "string" &&
+      sha256HexPattern.test(source.settlementHash)
+        ? source.settlementHash
+        : null,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Output canary
+// ---------------------------------------------------------------------------
+
+export type TrainingDatasetPersonalDataFinding = Readonly<{
+  kind: PersonalDataKind;
+  /** Dotted path to the offending key or value. Never the value itself. */
+  path: string;
+}>;
+
+/**
+ * Value shapes the export itself writes whose digit runs read as phone
+ * numbers to `findPersonalDataMatches`: pseudonyms, checksums, days, months.
+ * Only an exact match is exempt.
+ */
+function isExportedIdentifierShape(value: string): boolean {
+  return (
+    pseudonymPattern.test(value) ||
+    sha256HexPattern.test(value) ||
+    isValidIsoDay(value) ||
+    isoMonthPattern.test(value)
+  );
+}
+
+/**
+ * Every personal-data shape in an exported JSON value's keys and string
+ * leaves. The release must produce none; a finding names the path only.
+ */
+export function findTrainingDatasetPersonalData(
+  value: unknown,
+): readonly TrainingDatasetPersonalDataFinding[] {
+  const findings: TrainingDatasetPersonalDataFinding[] = [];
+  const scan = (text: string, path: string) => {
+    if (isExportedIdentifierShape(text)) return;
+    for (const match of findPersonalDataMatches(text)) {
+      findings.push(Object.freeze({ kind: match.kind, path }));
+    }
+  };
+  const visit = (member: unknown, path: string) => {
+    if (typeof member === "string") {
+      scan(member, path);
+    } else if (Array.isArray(member)) {
+      member.forEach((element, index) =>
+        visit(
+          element,
+          path === "" ? String(index) : `${path}.${String(index)}`,
+        ),
+      );
+    } else if (isRecord(member)) {
+      for (const [key, element] of Object.entries(member)) {
+        const memberPath = path === "" ? key : `${path}.${key}`;
+        scan(key, memberPath);
+        visit(element, memberPath);
+      }
+    }
+  };
+  visit(value, "");
+  return Object.freeze(findings);
+}
