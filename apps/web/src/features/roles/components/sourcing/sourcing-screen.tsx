@@ -16,7 +16,8 @@ import type { SourcingStep } from "@/features/roles/sourcing-step-view-model";
  * The Role Sourcing tab: the stored strategy in place of the fixture-backed
  * preview. Chat, approval and running a search are live (F3, F5, F6).
  * PRO-327: a chat selector sits above everything else and scopes the chat, the
- * strategy card, Run and the results beneath it to one chat.
+ * checklist or strategy with its footer, and the results beneath it to one
+ * chat.
  * PRO-358: beneath the selector, a step switch shows either Set up (chat, and
  * the strategy or checklist with its pinned action footer) or Review (the
  * results, headed by the run picker), so the results are not on screen while a
@@ -27,8 +28,8 @@ import type { SourcingStep } from "@/features/roles/sourcing-step-view-model";
  * `sourcing-view-model.ts`, so only the interactive cards need to be Client
  * Components at all. `resultsSection` is its own independently-loaded,
  * Suspense-wrapped server component rather than a prop this screen reads
- * itself, so a failed results page never blocks the strategy or checklist
- * card above it from rendering. It is null on the Set up step, which never reads
+ * itself, so a failed results page never blocks the chat selector and step
+ * switch from rendering. It is null on the Set up step, which never reads
  * results.
  */
 export function SourcingScreen({

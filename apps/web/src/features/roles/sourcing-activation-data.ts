@@ -43,7 +43,7 @@ export async function loadSourcingActivationData(
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
     };
-    // PRO-327: readiness is the viewed chat's, the one the strategy card above
+    // PRO-327: readiness is the viewed chat's, the one the Set up step
     // shows. A Role with no chat has no strategy.
     const { result: workspace } = await readSourcingWorkspaceForThread(
       database,

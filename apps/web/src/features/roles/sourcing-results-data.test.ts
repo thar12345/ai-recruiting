@@ -391,7 +391,7 @@ describe("sourcing results data", () => {
       expect(result.view.rows[1]?.review).toBeNull();
     });
 
-    it("leaves the table readable when the facet read throws", async () => {
+    it("leaves the results readable when the facet read throws", async () => {
       mocks.loadSourcingRunResultsPage.mockResolvedValue({
         ...read,
         rows: [row],
@@ -410,7 +410,7 @@ describe("sourcing results data", () => {
       expect(result.view.rows[0]?.review).toBeNull();
     });
 
-    it("leaves the table readable when the facet read refuses", async () => {
+    it("leaves the results readable when the facet read refuses", async () => {
       mocks.loadSourcingRunResultsPage.mockResolvedValue({
         ...read,
         rows: [row],

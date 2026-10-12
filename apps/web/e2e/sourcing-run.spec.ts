@@ -222,8 +222,8 @@ test.describe("the Sourcing tab's Run", () => {
     await settleQueuedSourcingRun(fixture.roleId, [fixtureRow(1)]);
 
     // The workspace shell polls every two seconds while a search is active; advance
-    // past one tick and the completed count and the results table should
-    // both appear with no reload.
+    // past one tick and the completed count and the results should both
+    // appear with no reload.
     await page.clock.runFor(2_100);
     await expect(
       page.getByText("Found 1 new out of 1 returned.", { exact: true }),
@@ -1443,7 +1443,7 @@ test.describe("the Sourcing tab's Run failure states", () => {
   });
 });
 
-test.describe("the Sourcing tab's Run card at phone width", () => {
+test.describe("the Sourcing tab's action footer at phone width", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("renders results without horizontal overflow and passes an accessibility scan", async ({
@@ -1491,7 +1491,7 @@ test.describe("the Sourcing tab's Run card at phone width", () => {
   });
 });
 
-test.describe("the Sourcing tab's Run card at desktop width", () => {
+test.describe("the Sourcing tab's action footer at desktop width", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   test("passes an accessibility scan with results loaded", async ({

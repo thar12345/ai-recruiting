@@ -137,7 +137,7 @@ async function SourcingSection({
 /**
  * The Role Sourcing tab reads a Role's stored strategy for the chat `?thread=`
  * names (the open chat with the most recent activity when it names none) and
- * scopes the cards and results beneath the chat selector to it. It is wrapped in
+ * scopes the workspace beneath the chat selector to it. It is wrapped in
  * its own Suspense boundary so the tab shows a skeleton while its read is in
  * flight rather than blocking the route.
  *
@@ -148,7 +148,7 @@ async function SourcingSection({
  * from it; the same read feeds the Review step's run picker. The results are a second, independent read behind their own
  * Suspense boundary, keyed on the URL-backed filtered page, and only the
  * Review step renders it: Set up never reads results, and a slow or failed
- * results page never blocks the cards above it.
+ * results page never blocks the chat selector and step switch.
  */
 export default async function RoleSourcingPage(
   props: PageProps<"/roles/[roleId]/sourcing">,

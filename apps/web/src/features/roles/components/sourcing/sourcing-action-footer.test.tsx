@@ -578,7 +578,7 @@ describe("SourcingActionFooter", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve strategy" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
-      "Someone else changed this strategy. The card below is up to date.",
+      "Someone else changed this strategy. It now shows their change.",
     );
   });
 

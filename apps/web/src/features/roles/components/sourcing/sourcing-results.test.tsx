@@ -1395,12 +1395,12 @@ describe("SourcingResults Focus view (PRO-370)", () => {
       screen.getByRole("navigation", { name: "Candidate result pages" }),
     );
     expect(
-      footer.getByRole("combobox", { name: "Rows per page" }),
+      footer.getByRole("combobox", { name: "Candidates per page" }),
     ).toHaveTextContent("25");
     expect(
       within(
         screen.getByRole("group", { name: "Filter candidates" }),
-      ).queryByRole("combobox", { name: "Rows per page" }),
+      ).queryByRole("combobox", { name: "Candidates per page" }),
     ).toBeNull();
   });
 
@@ -1512,9 +1512,7 @@ describe("SourcingResults card view (PRO-331)", () => {
     const cards = group.getByRole("link", { name: "Cards" });
     expect(focus).toHaveAttribute("aria-current", "page");
     expect(cards).not.toHaveAttribute("aria-current");
-    expect(
-      group.queryByRole("button", { name: /Table|Focus|Cards/u }),
-    ).toBeNull();
+    expect(group.queryByRole("button", { name: /Focus|Cards/u })).toBeNull();
     // Each link carries an icon beside its name, so neither rests on colour.
     expect(focus.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(cards.querySelector("svg")).toHaveAttribute("aria-hidden", "true");

@@ -24,7 +24,7 @@ import { requireActiveMember } from "@/lib/auth/require-member";
 import { sourcingReadReporter } from "@/lib/sourcing-read-diagnostics";
 
 /** PRO-329. The run's review state, read beside the results page. A failed or
- * refused read is `unavailable`: the table still renders and offers no
+ * refused read is `unavailable`: the results still render and offer no
  * decision controls. */
 export type SourcingResultsReviewData =
   | Readonly<{ status: "ready"; run: SourcingResultsReviewRunView }>
@@ -103,7 +103,7 @@ async function loadReviewFacets(
       });
     }
   } catch {
-    // The table still renders; the decision controls are withheld.
+    // The results still render; the decision controls are withheld.
   }
   return Object.freeze({
     review: Object.freeze({ status: "unavailable" as const }),
@@ -138,8 +138,9 @@ export async function loadSourcingResultsData(
       runtime: "web",
       readDiagnostics: await sourcingReadReporter(),
     });
-    // PRO-327: the chat the URL names, resolved exactly as the strategy card
-    // above resolves it. A Role with no chat has no results to show.
+    // PRO-327: the chat the URL names, resolved exactly as
+    // loadSourcingWorkspaceData resolves it. A Role with no chat has no
+    // results to show.
     const { result: workspace } = await readSourcingWorkspaceForThread(
       database,
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },

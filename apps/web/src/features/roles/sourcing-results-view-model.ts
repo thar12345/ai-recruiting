@@ -19,7 +19,6 @@ import type {
   SourcingSignalScores,
 } from "@provena/application";
 
-export const sourcingResultsPageSize: SourcingResultsPageSize = 25;
 export const sourcingResultsQueryKeys = [
   "run",
   "resultsPage",

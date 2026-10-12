@@ -231,7 +231,7 @@ async function seedApprovedChecklistRoleWithEstimate(
   ).toBeVisible();
 }
 
-test.describe("the Sourcing tab's Run card selector", () => {
+test.describe("the Sourcing tab's action footer selector", () => {
   test("shows Matches to find for a checklist version, defaulting to 50", async ({
     page,
     syntheticSession,
@@ -430,8 +430,8 @@ test.describe("the Sourcing tab's scan progress and stop reasons", () => {
   });
 });
 
-test.describe("the Sourcing tab's Run card estimate and credit-cap confirmation (S4, PRO-304)", () => {
-  test("shows the Run card's estimate line, re-projected for the selected count", async ({
+test.describe("the Sourcing tab's action footer estimate and credit-cap confirmation (S4, PRO-304)", () => {
+  test("shows the action footer's estimate line, re-projected for the selected count", async ({
     page,
     syntheticSession,
   }) => {
@@ -591,7 +591,7 @@ test.describe("the Sourcing tab's scan progress at phone width", () => {
 });
 
 test.describe("the Sourcing tab's scan progress in dark mode", () => {
-  test("renders the Run card and pass counts without contrast violations", async ({
+  test("renders the action footer and pass counts without contrast violations", async ({
     page,
     syntheticSession,
   }, testInfo) => {

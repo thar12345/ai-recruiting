@@ -995,7 +995,7 @@
           },
           "feedback": {
             "refusedTitle": "That didn't go through",
-            "conflict": "Someone else changed this strategy. The card below is up to date.",
+            "conflict": "Someone else changed this strategy. It now shows their change.",
             "notFound": "This Role could no longer be found.",
             "roleLocked": "This Role is archived, so its strategy cannot be approved.",
             "roleBrainNotApproved": "The Role Brain must be approved before the strategy can be approved.",
@@ -1078,7 +1078,7 @@
             "unknown": "The search could not finish."
           },
           "error": {
-            "conflict": "Someone else changed this strategy. The card below is up to date.",
+            "conflict": "Someone else changed this strategy. It now shows their change.",
             "creditCapAcknowledgementRequired": "Confirm the credit cap warning before running.",
             "invalidRequest": "That request could not be understood.",
             "notFound": "This Role could no longer be found.",
@@ -1140,7 +1140,7 @@
             "company": "Company",
             "tier": "Tier",
             "score": "Score",
-            "pageSize": "Rows per page",
+            "pageSize": "Candidates per page",
             "all": "All",
             "companyNotRecorded": "Company not recorded",
             "unknownSelectedCompany": "Selected company (not in this run)",

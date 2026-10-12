@@ -79,7 +79,7 @@ Run it only against the disposable local stack, as `AGENTS.md` ("Validation cont
 - `apps/web/src/features/roles/components/sourcing/candidate-decision-controls.tsx`: the approve button, the decision badge and the error alert, driven by `useActionState`. Its test is `candidate-decision-controls.test.tsx` in the same folder.
 - `apps/web/src/features/roles/components/candidate-rejection-dialog.tsx`: the reason dialog that calls the reject action.
 - `apps/web/messages/en.json`: all visible and accessibility copy, under `Product.Role.sourcing.results.decision` and `Product.rejection`.
-- `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`: a thin page. It requires a member, parses the query, and wraps the unfinished-runs and results sections in Suspense.
+- `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`: a thin page. It requires a member, parses the query, and wraps the workspace section, which also reads unfinished review runs for the step default and run picker, and the Review step's results in their own Suspense boundaries.
 
 Open `adding-a-web-action-or-page` and `writing-ui-copy-and-tokens` for these files.
 
