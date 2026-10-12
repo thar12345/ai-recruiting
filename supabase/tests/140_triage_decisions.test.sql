@@ -176,8 +176,8 @@ select is(
   (select pg_catalog.array_agg(label.enumlabel::text order by label.enumsortorder)
    from pg_catalog.pg_enum as label where label.enumtypid = 'app.feedback_kind'::regtype),
   array['cpl_rejection', 'client_pass', 'strategy_edit', 'reply_label_correction', 'manual_note',
-    'triage_decline', 'candidate_not_interested', 'copy_redraft', 'draft_regenerate'],
-  'feedback_kind keeps its eight labels in order and appends draft_regenerate');
+    'triage_decline', 'candidate_not_interested', 'copy_redraft', 'draft_regenerate', 'cpl_approval'],
+  'feedback_kind keeps its eight labels in order and appends draft_regenerate, then PRO-346''s cpl_approval');
 
 select ok(
   (select pg_catalog.bool_and(
@@ -200,9 +200,9 @@ select is(
        where attribute.attrelid = constraint_row.conrelid and attribute.attname = 'kind'
          and attribute.attnum = any(constraint_row.conkey))),
   array['feedback_events_candidate_reason_source_check', 'feedback_events_copy_redraft_pointer_check',
-    'feedback_events_draft_regenerate_pointer_check', 'feedback_events_reason_check',
+    'feedback_events_cpl_approval_shape_check', 'feedback_events_draft_regenerate_pointer_check', 'feedback_events_reason_check',
     'feedback_events_triage_decline_member_check'],
-  'every kind-dependent check on feedback_events was restored, plus the two new ones');
+  'every kind-dependent check on feedback_events was restored, plus the two new ones and PRO-346''s approval shape check');
 
 -- The Strategy and Sourcing removal dropped the strategy_edit schema check and
 -- both strategy_edit partial unique indexes, so the swap captures three

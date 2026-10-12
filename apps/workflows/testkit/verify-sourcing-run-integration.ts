@@ -3054,6 +3054,7 @@ async function exerciseCompanyFacts(
   const firstResult = await owner.query<{
     band: string | null;
     checklist_evidence_json: {
+      evaluatorVersion: number;
       requirements: readonly {
         evidence: {
           definitionId: string | null;
@@ -3075,7 +3076,8 @@ async function exerciseCompanyFacts(
     firstResult.rows[0]?.checklist_evidence_json.requirements[0];
   if (
     firstResult.rows[0]?.band !== "match" ||
-    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 5 ||
+    firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 6 ||
+    firstResult.rows[0]?.checklist_evidence_json.evaluatorVersion !== 1 ||
     firstRequirement?.status !== "pass" ||
     firstRequirement.evidence.definitionId !== "high-growth" ||
     firstRequirement.evidence.growthMeasured !== "while_there" ||

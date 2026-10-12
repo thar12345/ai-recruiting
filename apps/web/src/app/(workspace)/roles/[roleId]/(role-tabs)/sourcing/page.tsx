@@ -24,6 +24,8 @@ import { requireMember } from "@/lib/auth/require-member";
 import { parseScopedId } from "@/features/roles/scoped-id";
 import { loadCandidateReviewRunsData } from "@/features/roles/candidate-review-runs-data";
 import { UnfinishedReviewRuns } from "@/features/roles/components/sourcing/unfinished-review-runs";
+import { CalibrationCard } from "@/features/roles/components/sourcing/calibration-card";
+import { loadSourcingCalibrationData } from "@/features/roles/sourcing-calibration-data";
 
 /**
  * The id no chat has. A `?thread=` that is not even a UUID is read as a chat
@@ -49,6 +51,17 @@ async function UnfinishedReviewRunsSection({
       threadParam={threadParam}
     />
   );
+}
+
+async function CalibrationSection({
+  roleId,
+  runId,
+}: {
+  roleId: string;
+  runId: string | null;
+}) {
+  const data = await loadSourcingCalibrationData(roleId, runId);
+  return <CalibrationCard data={data} roleId={roleId} />;
 }
 
 async function SourcingResultsSection({
@@ -79,10 +92,12 @@ async function SourcingResultsSection({
 }
 
 async function SourcingSection({
+  calibrationSection,
   resultsSection,
   roleId,
   threadId,
 }: {
+  calibrationSection: React.ReactNode;
   resultsSection: React.ReactNode;
   roleId: string;
   threadId: string | null;
@@ -104,6 +119,7 @@ async function SourcingSection({
     <SourcingScreen
       archived={workspace.view.status === "archived"}
       activation={activation}
+      calibrationSection={calibrationSection}
       data={sourcing}
       resultsSection={resultsSection}
     />
@@ -155,6 +171,11 @@ export default async function RoleSourcingPage(
     <div className="flex min-w-0 flex-col gap-4">
       <Suspense fallback={<SourcingSkeleton />}>
         <SourcingSection
+          calibrationSection={
+            <Suspense fallback={null}>
+              <CalibrationSection roleId={roleId} runId={page.runId} />
+            </Suspense>
+          }
           resultsSection={
             <Suspense fallback={<SourcingResultsSkeleton />}>
               <SourcingResultsSection

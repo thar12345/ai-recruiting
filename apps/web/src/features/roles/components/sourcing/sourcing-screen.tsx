@@ -27,11 +27,14 @@ import { SourcingUnavailableCard } from "@/features/roles/components/sourcing/so
 export function SourcingScreen({
   activation,
   archived,
+  calibrationSection,
   data,
   resultsSection,
 }: {
   activation: SourcingActivationData;
   archived: boolean;
+  /** PRO-351. The Calibration card, loaded and failing on its own. */
+  calibrationSection: ReactNode;
   data: SourcingWorkspaceData;
   resultsSection: ReactNode;
 }) {
@@ -72,6 +75,8 @@ export function SourcingScreen({
 
         {resultsSection}
       </div>
+
+      {calibrationSection}
     </section>
   );
 }

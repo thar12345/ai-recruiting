@@ -3,14 +3,27 @@ import {
   partialDateDayBounds,
 } from "@provena/domain";
 import type { PartialCalendarDate } from "@provena/domain";
-import type { CandidateReviewRejectionReason } from "@provena/domain";
+import type {
+  CandidateReviewApprovalReason,
+  CandidateReviewRejectionReason,
+} from "@provena/domain";
 import {
+  type CandidateDecisionContext,
+  type CriterionVerdictCorrection,
+  sourcingProfileJudgementVerdicts,
   sourcingProfileMaximumDegreeLength,
   sourcingProfileMaximumDescriptionLength,
   sourcingProfileMaximumEducationLocationLength,
   sourcingProfileMaximumEmploymentEntries,
   sourcingProfileMaximumSchoolEntries,
 } from "@provena/contracts";
+
+/** PRO-347. The verdicts a Member can correct a criterion to: the judge's own
+ * vocabulary, re-exported so the database adapter can check a request without
+ * importing the contracts. */
+export const criterionVerdictCorrectionVerdicts =
+  sourcingProfileJudgementVerdicts;
+export type CandidateReviewCriterionCorrection = CriterionVerdictCorrection;
 
 export type CandidateReviewActor = Readonly<{
   actorMemberId: string;
@@ -68,7 +81,7 @@ export interface CandidateReviewPort {
   ): Promise<LoadUnfinishedCandidateReviewRunsOutcome>;
 }
 
-export type ApproveReviewedCandidateCommand = CandidateReviewActor &
+export type CandidateReviewDecisionCommand = CandidateReviewActor &
   Readonly<{
     roleId: string;
     runId: string;
@@ -80,6 +93,20 @@ export type ApproveReviewedCandidateCommand = CandidateReviewActor &
     expectedReviewDisposition: "pending" | "skipped";
     idempotencyKey: string;
     correlationId: string;
+    /** PRO-344. The list position the Member decided from. Stored beside the
+     * decision and part of its idempotency request, except `dwellMs`. */
+    context: CandidateDecisionContext;
+    /** PRO-347. The criteria the Member disagreed with the judge about, stored
+     * with the decision and part of its idempotency request. Empty when they
+     * agreed with every verdict. Each must belong to the evaluation the
+     * decision is fenced to. */
+    criterionCorrections: readonly CandidateReviewCriterionCorrection[];
+  }>;
+export type ApproveReviewedCandidateCommand = CandidateReviewDecisionCommand &
+  Readonly<{
+    /** PRO-346. Why the Member approved: one to three catalogue tags and an
+     * optional note. The door refuses an approval without one. */
+    reason: CandidateReviewApprovalReason;
   }>;
 export type CandidateApprovalReceipt = Readonly<{
   roleId: string;
@@ -94,50 +121,51 @@ export type CandidateApprovalReceipt = Readonly<{
   actorMemberId: string;
   occurredAt: Date;
   resultingLockVersion: string;
+  /** The `cpl_approval` or `cpl_rejection` feedback event that holds the
+   * decision's reason. */
+  feedbackEventId: string;
+  /** PRO-347. How many criterion corrections the decision stored. Zero for a
+   * receipt written before corrections existed. */
+  criterionCorrectionCount: number;
 }>;
+export type CandidateReviewDecisionRefusal =
+  | "invalid_request"
+  | "actor_forbidden"
+  | "not_found"
+  | "idempotency_conflict"
+  | "role_inactive"
+  | "role_brain_not_approved"
+  | "run_not_finished"
+  /** S5a (PRO-303): the named run has a completed child in its
+   * lineage, so a stale review tab cannot decide on a superseded
+   * row -- the lineage tip carries every decision this run's own
+   * carried rows already had. */
+  | "run_superseded"
+  | "evidence_conflict"
+  | "state_conflict"
+  | "ineligible"
+  | "suppressed"
+  /** PRO-346: the reason was missing, outside the catalogue, repeated, over
+   * three tags or too long. */
+  | "reason_required"
+  | "reason_invalid"
+  | "reason_too_long";
 export type ApproveReviewedCandidateOutcome =
   | Readonly<{
       outcome: "approved" | "replayed";
       receipt: CandidateApprovalReceipt;
     }>
-  | Readonly<{
-      outcome:
-        | "invalid_request"
-        | "actor_forbidden"
-        | "not_found"
-        | "idempotency_conflict"
-        | "role_inactive"
-        | "role_brain_not_approved"
-        | "run_not_finished"
-        /** S5a (PRO-303): the named run has a completed child in its
-         * lineage, so a stale review tab cannot decide on a superseded
-         * row -- the lineage tip carries every decision this run's own
-         * carried rows already had. */
-        | "run_superseded"
-        | "evidence_conflict"
-        | "state_conflict"
-        | "ineligible"
-        | "suppressed";
-    }>;
-export type RejectReviewedCandidateCommand = Omit<
-  ApproveReviewedCandidateCommand,
-  never
-> &
+  | Readonly<{ outcome: CandidateReviewDecisionRefusal }>;
+export type RejectReviewedCandidateCommand = CandidateReviewDecisionCommand &
   Readonly<{ reason: CandidateReviewRejectionReason }>;
-export type CandidateRejectionReceipt = CandidateApprovalReceipt &
-  Readonly<{ feedbackEventId: string }>;
+export type CandidateRejectionReceipt = CandidateApprovalReceipt;
 export type RejectReviewedCandidateOutcome =
   | Readonly<{
       outcome: "rejected" | "replayed";
       receipt: CandidateRejectionReceipt;
     }>
   | Readonly<{
-      outcome:
-        | ApproveReviewedCandidateOutcome["outcome"]
-        | "reason_required"
-        | "reason_invalid"
-        | "reason_too_long"
-        | "reason_stale";
+      outcome: CandidateReviewDecisionRefusal | "reason_stale";
     }>;
 export type CandidateReviewRunSummary = Readonly<{
   runId: string;
