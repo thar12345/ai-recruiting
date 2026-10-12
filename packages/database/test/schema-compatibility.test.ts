@@ -202,14 +202,14 @@ describe("schema compatibility", () => {
     // The starting mailbox allowance is a data-only policy change. Existing
     // runtimes read the same shape, so only the checked head advances.
     //
-    // 20261011030000 adds the post-introduction stage doors (PRO-349): a write
+    // 20261012150300 adds the post-introduction stage doors (PRO-349): a write
     // and a read that only the web adapter calls. No existing function or
     // table changes shape and no worker code calls either, so the stored
     // ledger floor and the worker minimum stay at 20261010000000, and only the
     // web minimum follows the head: a web build with the Candidates progress
     // section must not run against a database without the doors.
-    expect(MAX_SCHEMA_REVISION).toBe("20261011030000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261011030000");
+    expect(MAX_SCHEMA_REVISION).toBe("20261012150300");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012150300");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
   });
