@@ -201,7 +201,9 @@ describe("schema compatibility", () => {
     // head and every floor raise to it.
     // The starting mailbox allowance is a data-only policy change. Existing
     // runtimes read the same shape, so only the checked head advances.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012063651");
+    // Submission link normalization changes only execution scope. The Member
+    // command keeps its signature, outcomes and URL validation, so floors stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012080737");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261010000000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261010000000");
