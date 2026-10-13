@@ -31,6 +31,7 @@ import {
   rejectedStatus,
   reviewCandidateList,
   reviewCandidatesLink,
+  sourcingWorkspace,
 } from "./sourcing-review-locators";
 import {
   createSourcingFixture,
@@ -206,7 +207,9 @@ test.describe("the Sourcing tab's Run", () => {
 
     await page.reload();
     await expect(
-      page.getByText(sourcing.run.queued, { exact: true }),
+      (await sourcingWorkspace(page)).getByText(sourcing.run.queued, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: sourcing.run.runAgain }),
@@ -257,7 +260,10 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(candidateItem(page, "Candidate 1")).toBeVisible();
     await openSetupStep(page);
     await expect(
-      page.getByText("Found 1 new out of 1 returned.", { exact: true }),
+      (await sourcingWorkspace(page)).getByText(
+        "Found 1 new out of 1 returned.",
+        { exact: true },
+      ),
     ).toBeVisible();
   });
 
@@ -406,7 +412,9 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(page.getByText("Not fully scored")).toHaveCount(0);
     await openSetupStep(page);
     await expect(
-      page.getByText("Scoring candidates…", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Scoring candidates…", {
+        exact: true,
+      }),
     ).toBeVisible();
     await openReviewStep(page);
 
@@ -421,7 +429,9 @@ test.describe("the Sourcing tab's Run", () => {
     await expect(items.last()).toContainText("No Match Nadia");
     await openSetupStep(page);
     await expect(
-      page.getByText("Scoring candidates…", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Scoring candidates…", {
+        exact: true,
+      }),
     ).toHaveCount(0);
     await openReviewStep(page);
     const judgedMatch = await openCandidate(page, "Notion Match Priya");
@@ -486,7 +496,9 @@ test.describe("the Sourcing tab's Run", () => {
     expect(footprint.rows.every((row) => row.evaluationId !== null)).toBe(true);
     await page.reload();
     await openReviewStep(page);
-    await expect(page.getByText("Not fully scored")).toHaveCount(0);
+    await expect(
+      (await sourcingWorkspace(page)).getByText("Not fully scored"),
+    ).toHaveCount(0);
 
     await expectReviewProgress(page, { undecided: 2, ready: 0 });
     await expect(approveAndNextButton(page)).toBeEnabled();
@@ -597,7 +609,9 @@ test.describe("the Sourcing tab's Run", () => {
     // The action footer, on Set up, names the pass that is now running.
     await openSetupStep(page);
     await expect(
-      page.getByText("Scoring candidates…", { exact: true }),
+      (await sourcingWorkspace(page)).getByText("Scoring candidates…", {
+        exact: true,
+      }),
     ).toBeVisible();
     const scoringScreenshot = testInfo.outputPath(
       "synthetic-sourcing-scoring-repair-pending.png",

@@ -2,12 +2,26 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { approvalTags } from "./candidate-decision";
+import { waitForLandmark } from "./landmarks";
 
 const sourcingMessages = englishMessages.Product.Role.sourcing;
 const steps = sourcingMessages.steps;
 const review = sourcingMessages.review;
 const resultsView = sourcingMessages.results.view;
 const candidateStatusMessages = sourcingMessages.results.candidateStatus;
+
+/** The Sourcing tab's own region, once it is in the live document. Scope every
+ * page-wide text assertion that follows a load or a step switch through it:
+ * the streaming container that can still hold a second copy of the markup is
+ * outside this landmark (see `waitForLandmark`). */
+export function sourcingWorkspace(page: Page): Promise<Locator> {
+  return waitForLandmark(
+    page.getByRole("region", {
+      exact: true,
+      name: sourcingMessages.chat.title,
+    }),
+  );
+}
 
 /** The words a candidate's status reads once approved through the dialog
  * (PRO-370). `reason` is the approval tag the Member picked, the dialog's
