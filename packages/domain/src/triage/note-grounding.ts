@@ -41,6 +41,8 @@ export type TriageSubmissionNoteSources = Readonly<{
   profileSnapshotText: string;
   /** Every inbound message on the thread, not only the latest. */
   candidateMessages: readonly string[];
+  /** Role requirements inform fit and proper nouns, never establish candidate qualifications. */
+  roleBrainText?: string | null;
 }>;
 
 export type TriageSubmissionNoteViolation =
@@ -196,7 +198,9 @@ export function groundTriageSubmissionNote(
     unverifiedProperNouns: Object.freeze([
       ...findUnverifiedSpans(
         splitPlainTextSentences(note),
-        normalizeGroundingText(sourceTexts.join(" ")),
+        normalizeGroundingText(
+          [...sourceTexts, sources.roleBrainText ?? ""].join(" "),
+        ),
       ),
     ]),
   });

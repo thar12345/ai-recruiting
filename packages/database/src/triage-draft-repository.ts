@@ -201,11 +201,17 @@ function readRegeneration(
 }
 
 /**
- * The note drafter is grounded only in the profile snapshot and the candidate's
- * own inbound messages, so the claim may hand over nothing else.
+ * Original queued notes keep their input shape. New notes include the approved
+ * Role Brain separately so its requirements are not mistaken for candidate facts.
  */
 function readSubmissionNoteInput(value: unknown): SubmissionNoteDraftInput {
-  const input = readRecord(value, submissionNoteInputKeys);
+  const hasRoleBrain = isRecord(value) && "roleBrainText" in value;
+  const input = readRecord(
+    value,
+    hasRoleBrain
+      ? [...submissionNoteInputKeys, "roleBrainText"]
+      : submissionNoteInputKeys,
+  );
   if (input.draftKind !== "submission_note") fail();
   return Object.freeze({
     candidateMessages: readStringArray(input.candidateMessages),
@@ -213,6 +219,9 @@ function readSubmissionNoteInput(value: unknown): SubmissionNoteDraftInput {
     draftKind: "submission_note",
     profileSnapshotText: readNonEmptyString(input.profileSnapshotText),
     regeneration: readRegeneration(input.regeneration, "submission_note"),
+    ...(hasRoleBrain
+      ? { roleBrainText: readNullableString(input.roleBrainText) }
+      : {}),
     roleTitle: readString(input.roleTitle),
   });
 }

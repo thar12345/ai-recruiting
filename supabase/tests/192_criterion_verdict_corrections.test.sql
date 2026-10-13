@@ -37,7 +37,7 @@ select ok((pg_catalog.has_table_privilege('provena_backup', 'app.criterion_verdi
   and not pg_catalog.has_table_privilege('provena_backup', 'app.criterion_verdict_corrections', 'insert')), 'the backup role can read the corrections table and nothing else');
 select is((select pg_catalog.array_agg(policy.polname::text order by policy.polname collate pg_catalog."C")
   from pg_catalog.pg_policy as policy
-  where policy.polrelid = 'app.criterion_verdict_corrections'::pg_catalog.regclass), array['backup_select'], 'only the backup read policy exists on the corrections table');
+  where policy.polrelid = 'app.criterion_verdict_corrections'::pg_catalog.regclass), array['backup_select','criterion_verdict_corrections_dataset_reader_select'], 'only the backup and dataset reader read policies exist on the corrections table');
 select is((select pg_catalog.array_agg(c.conname::text order by c.conname::text)
   from pg_catalog.pg_constraint as c
   where c.conname in ('criterion_evaluations_id_candidate_evaluation_key', 'review_actions_id_actor_key')

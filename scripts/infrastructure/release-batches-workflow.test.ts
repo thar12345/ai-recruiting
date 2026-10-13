@@ -10,6 +10,10 @@ function workflow(name: string) {
 }
 const controller = workflow("release-batches");
 const observer = workflow("observe-release-batch");
+const health = readFileSync(
+  new URL("./observe-release-health.sh", import.meta.url),
+  "utf8",
+);
 const staging = workflow("deploy-staging");
 const production = workflow("deploy-production");
 
@@ -55,15 +59,15 @@ test("observation claims first, validates canonical identity and gates, then rec
       observer.indexOf("secrets.HEALTHCHECK_TOKEN"),
   );
   assert.ok(
-    observer.indexOf('test "${completed}" = true') <
-      observer.indexOf("release-batches-cli.ts observed"),
+    observer.indexOf("release-batches-cli.ts claim") <
+      observer.indexOf("Wake release controller"),
   );
-  assert.match(observer, /[.]meta[.]provenaReleaseSha == \$sha/u);
-  assert.match(observer, /[.]projectId == \$project/u);
-  assert.match(observer, /[.]schemaRevision == \$head/u);
-  assert.match(observer, /[.]sendingReleaseEnabled == \(\$sending == "1"\)/u);
-  assert.match(observer, /[.]latestSync[.]appVersion == \$app_version/u);
-  assert.match(observer, /[.]data[.]output == \{"status":"ok"\}/u);
+  assert.match(health, /[.]meta[.]provenaReleaseSha == \$sha/u);
+  assert.match(health, /[.]projectId == \$project/u);
+  assert.match(health, /[.]schemaRevision == \$head/u);
+  assert.match(health, /[.]sendingReleaseEnabled == \(\$sending == "1"\)/u);
+  assert.match(health, /[.]latestSync[.]appVersion == \$app_version/u);
+  assert.match(health, /[.]data[.]output == \{"status":"ok"\}/u);
   assert.doesNotMatch(
     observer,
     /DIRECT_URL|DATABASE_URL|INSTANTLY_API_KEY|SLACK_BOT_TOKEN|OPENAI_API_KEY|CRUSTDATA_API_KEY/u,
@@ -79,7 +83,20 @@ test("observations verify the same exact active registry and trigger inventory a
       .trim();
   }
   assert.ok(registry(staging).length > 1000);
-  assert.equal(registry(observer), registry(staging));
+  const staged = registry(staging)
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n");
+  const observed = health
+    .slice(health.indexOf("app_file="), health.indexOf("\ncheck=canary"))
+    .trim();
+  assert.equal(
+    observed
+      .split("\n")
+      .map((line) => line.trim())
+      .join("\n"),
+    staged,
+  );
 });
 
 test("maintenance and sending-health workflows cannot replace or mutate a healthy held batch", () => {
@@ -94,5 +111,42 @@ test("maintenance and sending-health workflows cannot replace or mutate a health
     assert.match(source, /group: release-lane\s+queue: max/u);
     assert.match(source, /deployments: read/u);
     assert.match(source, /release-batches-cli[.]ts manual/u);
+  }
+});
+
+test("every automated child explicitly wakes the controller even on failure", () => {
+  for (const source of [observer, staging, production]) {
+    assert.match(source, /actions: write/u);
+    assert.match(source, /name: Wake release controller\s+if: always\(\)/u);
+    assert.match(
+      source,
+      /actions\/workflows\/release-batches[.]yml\/dispatches/u,
+    );
+    assert.match(source, /"ref":"main","inputs":\{"operation":"tick"\}/u);
+  }
+  assert.match(observer, /timeout-minutes: 155/u);
+  assert.match(observer, /release-batches-cli[.]ts observe/u);
+  assert.match(health, /idempotencyKey:\$key/u);
+  assert.match(health, /OBSERVATION_SAMPLE/u);
+  assert.match(health, /completion_not_observed/u);
+});
+
+test("controller wake is queued before any hosted effect so a failed handoff cannot mislabel a cutover", () => {
+  assert.ok(
+    staging.indexOf("Wake release controller") <
+      staging.indexOf("Preflight staging release configuration"),
+  );
+  assert.ok(
+    production.indexOf("Wake release controller") <
+      production.indexOf("Preflight production release configuration"),
+  );
+  assert.ok(
+    observer.indexOf("Wake release controller") <
+      observer.indexOf("Observe the full staging health window"),
+  );
+  for (const source of [observer, staging, production]) {
+    const start = source.indexOf("- name: Wake release controller");
+    const end = source.indexOf("\n      - name:", start + 1);
+    assert.doesNotMatch(source.slice(start, end), /continue-on-error/u);
   }
 });

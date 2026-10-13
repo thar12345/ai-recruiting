@@ -1,0 +1,740 @@
+{
+  "hmacKey": "synthetic-fixture-key",
+  "pseudonyms": [
+    { "scope": "person", "id": "00000000-0000-4000-8000-000000000001" },
+    { "scope": "snapshot", "id": "00000000-0000-4000-8000-000000000001" },
+    { "scope": "person", "id": "00000000-0000-4000-8000-00000000000A" },
+    { "scope": "person", "id": "00000000-0000-4000-8000-00000000000a" },
+    { "scope": "review_action", "id": "00000000-0000-4000-8000-000000000101" }
+  ],
+  "roleIds": [
+    "00000000-0000-4000-8000-000000000201",
+    "00000000-0000-4000-8000-000000000202",
+    "00000000-0000-4000-8000-000000000203",
+    "00000000-0000-4000-8000-000000000204",
+    "00000000-0000-4000-8000-000000000205"
+  ],
+  "instants": [
+    "2026-10-12T14:03:22.123Z",
+    "2026-10-12T23:30:00-05:00",
+    "2026-02-28",
+    null
+  ],
+  "partialDates": [
+    { "precision": "day", "value": "2023-03-14" },
+    { "precision": "month", "value": "2021-01" },
+    { "precision": "year", "value": "2019" },
+    { "precision": "day", "value": "2026-02-30" },
+    null
+  ],
+  "titles": [
+    "Senior Software Engineer (Payments)",
+    "Head of Payments Infrastructure | Angel Investor",
+    "  STAFF   Engineer [Remote] ",
+    "| Associate Director",
+    "Co-Founder & CTO",
+    "Software Engineer II",
+    "Data Scientist",
+    "Product Design Intern",
+    "()",
+    null
+  ],
+  "freeText": {
+    "subject": {
+      "firstName": "Priya",
+      "lastName": "Raman",
+      "fullName": "Priya K. Raman",
+      "companyName": "Acme Payments Ltd",
+      "companyDomain": "www.acmepay.io"
+    },
+    "texts": [
+      "Strong systems background, would interview",
+      "Spoke to Priya about the role",
+      "PRIYA's work at Northwind stood out",
+      "Feedback from Rāman was positive",
+      "Reach me at synthetic.reviewer@example.com",
+      "See https://www.linkedin.com/in/synthetic-person",
+      "Call +1 (415) 555-0139 tomorrow",
+      "Pasted xoxb-0000000000-synthetic-slack-token by mistake",
+      "Previously consulted for Acme Payments",
+      "Knows the acmepay onboarding flow",
+      "Great fit for the Senior Payments Engineer role",
+      "Joined on 2021-03-14",
+      null
+    ]
+  },
+  "profiles": [
+    {
+      "subject": "00000000-0000-4000-8000-000000000001",
+      "countryCode": "GB",
+      "scrubSubject": {
+        "firstName": "Priya",
+        "lastName": "Raman",
+        "fullName": "Priya K. Raman",
+        "companyName": "Acme Payments Ltd",
+        "companyDomain": "acmepay.io"
+      },
+      "projection": {
+        "currentCompanyName": "Northwind Analytics",
+        "currentEmployment": [
+          {
+            "companyId": 5001,
+            "employerName": "Northwind Analytics",
+            "endDate": null,
+            "startDate": { "precision": "day", "value": "2023-03-14" },
+            "title": "Senior Software Engineer (Payments)"
+          }
+        ],
+        "currentTitle": "Senior Software Engineer (Payments)",
+        "headline": "Priya Raman | priya.raman@example.com",
+        "location": "Leeds, England",
+        "pastEmployment": [
+          {
+            "companyId": 5002,
+            "employerName": "Contoso Labs",
+            "endDate": { "precision": "day", "value": "2023-02-28" },
+            "startDate": { "precision": "month", "value": "2019-07" },
+            "title": "Head of Payments Infrastructure"
+          },
+          {
+            "companyId": null,
+            "employerName": "Raman Consulting",
+            "endDate": { "precision": "year", "value": "2019" },
+            "startDate": { "precision": "year", "value": "2017" },
+            "title": "Founder"
+          }
+        ],
+        "schools": [
+          {
+            "endDate": { "precision": "day", "value": "2016-06-30" },
+            "name": "University of Leeds",
+            "startDate": { "precision": "day", "value": "2013-09-20" }
+          }
+        ]
+      }
+    },
+    {
+      "subject": "00000000-0000-4000-8000-000000000002",
+      "countryCode": "gbr",
+      "scrubSubject": { "firstName": "Tomas", "lastName": "Okafor" },
+      "projection": {
+        "currentCompanyName": "Northwind Analytics",
+        "currentEmployment": [
+          {
+            "companyId": 5001,
+            "employerName": "Northwind Analytics",
+            "endDate": null,
+            "startDate": { "precision": "month", "value": "2022-05" },
+            "title": "Senior Software Engineer"
+          }
+        ],
+        "currentTitle": "Senior Software Engineer",
+        "headline": null,
+        "location": null,
+        "pastEmployment": [],
+        "schools": []
+      }
+    },
+    {
+      "subject": "00000000-0000-4000-8000-000000000003",
+      "countryCode": "DE",
+      "scrubSubject": { "firstName": "Lena", "lastName": "Vogel" },
+      "projection": {
+        "currentCompanyName": "Northwind Analytics",
+        "currentEmployment": [],
+        "currentTitle": "senior software engineer",
+        "headline": null,
+        "location": null,
+        "pastEmployment": [],
+        "schools": []
+      }
+    },
+    {
+      "subject": "00000000-0000-4000-8000-000000000004",
+      "countryCode": "US",
+      "scrubSubject": { "firstName": "Marcus", "lastName": "Hale" },
+      "projection": {
+        "currentCompanyName": "northwind  analytics",
+        "currentEmployment": [],
+        "currentTitle": "Senior Software Engineer | Payments",
+        "headline": null,
+        "location": null,
+        "pastEmployment": [],
+        "schools": []
+      }
+    },
+    {
+      "subject": "00000000-0000-4000-8000-000000000005",
+      "countryCode": "US",
+      "scrubSubject": { "firstName": "Ana", "lastName": "Ruiz" },
+      "projection": {
+        "currentCompanyName": "Northwind Analytics",
+        "currentEmployment": [],
+        "currentTitle": "Senior Software Engineer",
+        "headline": null,
+        "location": null,
+        "pastEmployment": [
+          {
+            "companyId": 5002,
+            "employerName": "Contoso Labs",
+            "endDate": null,
+            "startDate": null,
+            "title": "Software Engineer"
+          }
+        ],
+        "schools": []
+      }
+    },
+    {
+      "subject": "00000000-0000-4000-8000-000000000006",
+      "countryCode": "CA",
+      "scrubSubject": {
+        "firstName": "Noor",
+        "lastName": "Haddad",
+        "fullName": "Noor Haddad"
+      },
+      "projection": {
+        "currentCompanyName": "Fabrikam",
+        "currentEmployment": [
+          {
+            "companyId": 5003,
+            "employerName": "Fabrikam",
+            "endDate": null,
+            "startDate": { "precision": "day", "value": "2024-01-08" },
+            "title": "VP, Platform Engineering | Angel Investor"
+          }
+        ],
+        "currentTitle": "VP, Platform Engineering | Angel Investor",
+        "headline": "Building platforms",
+        "location": "Toronto, Canada",
+        "pastEmployment": [],
+        "schools": [
+          {
+            "endDate": { "precision": "year", "value": "2010" },
+            "name": "Noor Haddad Coding Bootcamp",
+            "startDate": null
+          }
+        ]
+      }
+    }
+  ],
+  "strategyFilters": {
+    "subject": {
+      "companyName": "Acme Payments Ltd",
+      "companyDomain": "acmepay.io"
+    },
+    "filtersJson": {
+      "kind": "checklist",
+      "schemaVersion": 1,
+      "filters": [
+        {
+          "companyIds": null,
+          "field": "current_title",
+          "max": null,
+          "min": null,
+          "mode": "include",
+          "radiusKm": null,
+          "values": ["software engineer"],
+          "origin": "agent"
+        },
+        {
+          "companyIds": null,
+          "derived": { "fromRequirementIds": ["under-40"] },
+          "field": "years_of_experience",
+          "max": 22,
+          "min": null,
+          "mode": "include",
+          "radiusKm": null,
+          "values": null
+        },
+        {
+          "companyIds": null,
+          "derived": { "fromRequirementIds": ["tenure-two-years"] },
+          "field": "current_role_tenure_months",
+          "max": null,
+          "min": 12,
+          "mode": "include",
+          "radiusKm": null,
+          "values": null
+        }
+      ],
+      "ranking": [
+        {
+          "companyIds": null,
+          "kind": "judgement",
+          "max": null,
+          "min": null,
+          "signal": null,
+          "text": "Has shipped payments infrastructure",
+          "values": null,
+          "weight": "high"
+        },
+        {
+          "companyIds": null,
+          "kind": "judgement",
+          "max": null,
+          "min": null,
+          "signal": null,
+          "text": "Previously worked with the Acme Payments team",
+          "values": null,
+          "weight": "medium"
+        }
+      ],
+      "sort": "stable",
+      "requirements": [
+        {
+          "id": "tenure-two-years",
+          "label": "Two years in role",
+          "rule": { "kind": "role_tenure_months", "min": 24, "max": null },
+          "allowance": { "min": null, "max": null },
+          "origin": "agent"
+        },
+        {
+          "id": "under-40",
+          "label": "Under 40",
+          "rule": { "kind": "estimated_age", "min": null, "max": 40 },
+          "allowance": { "min": null, "max": 2 },
+          "origin": "member"
+        },
+        {
+          "id": "women-in-eng",
+          "label": "Female engineers",
+          "rule": {
+            "kind": "group",
+            "op": "and",
+            "rules": [
+              { "kind": "inferred_gender", "value": "female" },
+              {
+                "kind": "title_held",
+                "values": ["engineer"],
+                "scope": "current"
+              }
+            ]
+          },
+          "allowance": { "min": null, "max": null },
+          "origin": "chosen"
+        },
+        {
+          "id": "recent-graduate",
+          "label": "Graduated within five years",
+          "rule": { "kind": "years_since_graduation", "min": null, "max": 5 },
+          "allowance": { "min": null, "max": null },
+          "origin": "agent"
+        },
+        {
+          "id": "payments-depth",
+          "label": "Payments depth",
+          "rule": {
+            "kind": "judgement",
+            "text": "Has led a payments migration for the Senior Payments Engineer role"
+          },
+          "allowance": { "min": null, "max": null },
+          "origin": "agent"
+        },
+        {
+          "id": "merchant-onboarding",
+          "label": "Merchant onboarding",
+          "rule": {
+            "kind": "judgement",
+            "text": "Understands how acmepay.io onboards merchants"
+          },
+          "allowance": { "min": null, "max": null },
+          "origin": "agent"
+        },
+        {
+          "id": "stripe-alumni",
+          "label": "Stripe alumni",
+          "rule": {
+            "kind": "employer",
+            "quantifier": "past",
+            "companyIds": [2135371],
+            "values": ["Stripe"]
+          },
+          "allowance": { "min": null, "max": null },
+          "origin": "agent"
+        }
+      ],
+      "definitions": [
+        {
+          "id": "high-growth",
+          "name": "High-growth startups",
+          "kind": "company_class",
+          "predicate": {
+            "notAcquired": true,
+            "notPublic": true,
+            "foundedAfter": 2015,
+            "minTotalRaisedUsd": 10000000,
+            "minHeadcountGrowthPctPerYear": 30,
+            "measured": "while_there",
+            "fundingStages": null,
+            "minHeadcount": null,
+            "maxHeadcount": null,
+            "raisedWithinMonths": null
+          }
+        }
+      ],
+      "notes": {
+        "assumptions": [
+          "Remote within the UK is fine",
+          "Questions go to hiring.manager@example.com"
+        ],
+        "answers": ["Acme Payments prefers fintech backgrounds"]
+      }
+    }
+  },
+  "evidence": {
+    "subject": {
+      "firstName": "Priya",
+      "lastName": "Raman",
+      "fullName": "Priya K. Raman",
+      "companyName": "Acme Payments Ltd",
+      "companyDomain": "acmepay.io"
+    },
+    "cases": [
+      { "label": "legacy result without checklist evidence", "json": null },
+      {
+        "label": "v1",
+        "json": {
+          "schemaVersion": 1,
+          "closeness": 0.9,
+          "requirements": [
+            {
+              "id": "tenure-two-years",
+              "status": "pass",
+              "closeness": 1,
+              "evidence": {
+                "employer": "Northwind Analytics",
+                "months": 30,
+                "promotions": null,
+                "truncated": null
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "v2",
+        "json": {
+          "schemaVersion": 2,
+          "closeness": 0.8,
+          "requirements": [
+            {
+              "id": "tenure-two-years",
+              "status": "near",
+              "closeness": 0.8,
+              "evidence": {
+                "employer": "Northwind Analytics",
+                "months": 20,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": 45.5,
+                "growthMeasured": "while_there",
+                "definitionId": "high-growth"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "v3",
+        "json": {
+          "schemaVersion": 3,
+          "closeness": 1,
+          "judgement": { "state": "complete" },
+          "requirements": [
+            {
+              "id": "payments-depth",
+              "status": "pass",
+              "closeness": 1,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null
+              },
+              "judgement": {
+                "explanation": "Led the card payments migration at Northwind Analytics.",
+                "verdict": "met"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "v4",
+        "json": {
+          "schemaVersion": 4,
+          "closeness": 0.7,
+          "judgement": { "state": "none" },
+          "requirements": [
+            {
+              "id": "under-40",
+              "status": "pass",
+              "closeness": 1,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": null,
+                "estimatedAge": 34,
+                "graduationYear": null,
+                "companyHeadcount": null,
+                "ageBasis": "degree_end",
+                "inferredGender": null,
+                "companyStage": null,
+                "stageMeasured": null
+              },
+              "judgement": null
+            },
+            {
+              "id": "tenure-two-years",
+              "status": "fail",
+              "closeness": 0.2,
+              "evidence": {
+                "employer": "Northwind Analytics",
+                "months": 6,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": null,
+                "estimatedAge": null,
+                "graduationYear": null,
+                "companyHeadcount": 420,
+                "ageBasis": null,
+                "inferredGender": null,
+                "companyStage": "series_c",
+                "stageMeasured": "today"
+              },
+              "judgement": null
+            }
+          ]
+        }
+      },
+      {
+        "label": "v5",
+        "json": {
+          "schemaVersion": 5,
+          "closeness": 0.6,
+          "judgement": { "state": "none" },
+          "requirements": [
+            {
+              "id": "women-in-eng",
+              "status": "pass",
+              "closeness": 1,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": null,
+                "estimatedAge": null,
+                "graduationYear": null,
+                "companyHeadcount": null,
+                "ageBasis": null,
+                "inferredGender": "female",
+                "companyStage": null,
+                "stageMeasured": null,
+                "companyRoundOn": null
+              },
+              "judgement": null
+            },
+            {
+              "id": "legacy-age-check",
+              "status": "near",
+              "closeness": 0.6,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": true,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": 19,
+                "estimatedAge": 41,
+                "graduationYear": null,
+                "companyHeadcount": null,
+                "ageBasis": "first_job",
+                "inferredGender": null,
+                "companyStage": null,
+                "stageMeasured": null,
+                "companyRoundOn": "2025-06-30"
+              },
+              "judgement": null
+            }
+          ]
+        }
+      },
+      {
+        "label": "v6",
+        "json": {
+          "schemaVersion": 6,
+          "closeness": 0.75,
+          "evaluatorVersion": 1,
+          "judgement": { "state": "complete" },
+          "requirements": [
+            {
+              "id": "recent-graduate",
+              "status": "fail",
+              "closeness": 0,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": null,
+                "estimatedAge": null,
+                "graduationYear": 2016,
+                "companyHeadcount": null,
+                "ageBasis": null,
+                "inferredGender": null,
+                "companyStage": null,
+                "stageMeasured": null,
+                "companyRoundOn": null
+              },
+              "judgement": null
+            },
+            {
+              "id": "payments-depth",
+              "status": "pass",
+              "closeness": 1,
+              "evidence": {
+                "employer": null,
+                "months": null,
+                "promotions": null,
+                "truncated": null,
+                "growthPctPerYear": null,
+                "growthMeasured": null,
+                "definitionId": null,
+                "years": null,
+                "estimatedAge": null,
+                "graduationYear": null,
+                "companyHeadcount": null,
+                "ageBasis": null,
+                "inferredGender": null,
+                "companyStage": null,
+                "stageMeasured": null,
+                "companyRoundOn": null
+              },
+              "judgement": {
+                "explanation": "Priya led the payments migration at Northwind Analytics.",
+                "verdict": "met"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "decisionContexts": [
+    {
+      "schemaVersion": 1,
+      "band": "match",
+      "review": "undecided",
+      "tier": "1",
+      "score": "80_plus",
+      "company": "name:Northwind Analytics",
+      "view": "table",
+      "page": 2,
+      "pageSize": 25,
+      "ordinalOnPage": 7,
+      "dwellMs": 18250
+    },
+    {
+      "schemaVersion": 2,
+      "band": "all",
+      "review": "all",
+      "tier": "all",
+      "score": "all",
+      "company": null,
+      "view": "cards",
+      "page": 1,
+      "pageSize": 50,
+      "ordinalOnPage": 1,
+      "dwellMs": null,
+      "firstReasonCode": "strong_domain",
+      "dialogOpenMs": 4200,
+      "unexpected": "dropped"
+    },
+    {
+      "schemaVersion": 1,
+      "band": "match",
+      "review": "undecided",
+      "tier": "1",
+      "score": "80_plus",
+      "company": { "name": "nested" },
+      "view": "table",
+      "page": 1,
+      "pageSize": 25,
+      "ordinalOnPage": 1,
+      "dwellMs": 1
+    },
+    { "schemaVersion": 3 },
+    null
+  ],
+  "structuredFeedback": [
+    {
+      "schemaVersion": 1,
+      "sourceKind": "brain",
+      "sourceCode": "role_brain_anti_pattern",
+      "sourceCatalogVersion": null,
+      "sourceItemId": "00000000-0000-4000-8000-000000000301",
+      "sourceVersionId": "00000000-0000-4000-8000-000000000302",
+      "sourceStableKey": "no-agency-only-backgrounds",
+      "sourceText": "No agency-only backgrounds",
+      "note": "Priya said she prefers in-house"
+    },
+    {
+      "schemaVersion": 2,
+      "sourceKind": "approval",
+      "sourceCatalogVersion": 2,
+      "tags": ["strong_domain", "Not A Code", "growth_trajectory"],
+      "sourceText": "Strong domain, Growth trajectory",
+      "note": null
+    },
+    {
+      "schemaVersion": 1,
+      "reasonCodes": ["not_senior_enough"],
+      "reasonLabels": ["Not senior enough"]
+    },
+    {
+      "schemaVersion": 1,
+      "sourceKind": "custom",
+      "sourceCode": "Free text!",
+      "sourceItemId": "not-a-uuid"
+    },
+    "not an object"
+  ],
+  "judgeOutputs": [
+    {
+      "attemptNumber": 1,
+      "diagnostics": { "refusals": 0, "note": "model text" },
+      "scoredCount": 25,
+      "settlementHash": "9f2c4e6a8b0d1f3e5a7c9b1d3f5e7a9c0b2d4f6e8a0c2e4b6d8f0a2c4e6b8d0f",
+      "projectionVersion": 1
+    },
+    {
+      "attemptNumber": 2,
+      "diagnostics": null,
+      "scoredCount": 3,
+      "settlementHash": "9f2c4e6a8b0d1f3e5a7c9b1d3f5e7a9c0b2d4f6e8a0c2e4b6d8f0a2c4e6b8d0f"
+    },
+    { "settlementHash": "not-a-hash", "projectionVersion": 0 },
+    null
+  ]
+}

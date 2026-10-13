@@ -1539,7 +1539,8 @@ test("candidate review operator window follows canonical readiness and precedes 
   );
   assert.match(wait, /deadline=\$\(\(SECONDS \+ 120\)\)/u);
   assert.match(wait, /attempt <= 60/u);
-  assert.match(wait, /--max-time "\$\{remaining\}"/u);
+  assert.match(wait, /request_timeout > 10/u);
+  assert.match(wait, /--max-time "\$\{request_timeout\}"/u);
   assert.doesNotMatch(wait, /--request|--data|PATCH|POST|DELETE/u);
 });
 
@@ -1553,9 +1554,14 @@ test("operator wait reads exact active app evidence and fails closed at its poll
   const root = mkdtempSync(path.join(tmpdir(), "provena-review-unarchive-"));
   const countFile = path.join(root, "count");
   const argumentsFile = path.join(root, "arguments");
-  writeFileSync(path.join(root, "sleep"), "#!/bin/sh\nexit 0\n", {
-    mode: 0o755,
-  });
+  const sleepFile = path.join(root, "sleeps");
+  writeFileSync(
+    path.join(root, "sleep"),
+    '#!/bin/sh\nprintf "%s\\n" "$1" >> "$SLEEP_FILE"\n',
+    {
+      mode: 0o755,
+    },
+  );
   writeFileSync(
     path.join(root, "curl"),
     `#!/bin/bash
@@ -1566,21 +1572,33 @@ count=$((count + 1))
 printf '%s' "$count" > "$COUNT_FILE"
 printf '%s\\n' "$@" >> "$ARGUMENTS_FILE"
 while (($#)); do
-  if [[ "$1" == "--output" ]]; then output="$2"; shift; fi
+  if [[ "$1" == "--dump-header" ]]; then printf 'Retry-After: %s\\r\\n' "$RETRY_AFTER" > "$2"; shift;
+  elif [[ "$1" == "--output" ]]; then output="$2"; shift; fi
   shift
 done
-if [[ "$MODE" == "active" && "$count" -ge 3 ]]; then
+if [[ "$MODE" != "fixed" && "$count" -ge 3 ]]; then
   printf '%s' '{"data":{"id":"provena-workflows","isArchived":false}}' > "$output"
 else
   printf '%s' "$RESPONSE" > "$output"
 fi
-printf '%s' "$HTTP_STATUS"
+if [[ "$MODE" == "transport" && "$count" -lt 3 ]]; then echo "untrusted provider transport detail" >&2; exit 28; fi
+if [[ "$MODE" != "fixed" && "$count" -ge 3 ]]; then
+  printf '200'
+else
+  printf '%s' "$HTTP_STATUS"
+fi
 `,
     { mode: 0o755 },
   );
-  const execute = (response: unknown, mode = "fixed", status = "200") => {
+  const execute = (
+    response: unknown,
+    mode = "fixed",
+    status = "200",
+    retryAfter = "",
+  ) => {
     rmSync(countFile, { force: true });
     writeFileSync(argumentsFile, "");
+    writeFileSync(sleepFile, "");
     return spawnSync("bash", ["-eu", "-c", script], {
       encoding: "utf8",
       timeout: 10_000,
@@ -1589,6 +1607,8 @@ printf '%s' "$HTTP_STATUS"
         RUNNER_TEMP: root,
         COUNT_FILE: countFile,
         ARGUMENTS_FILE: argumentsFile,
+        SLEEP_FILE: sleepFile,
+        RETRY_AFTER: retryAfter,
         INNGEST_API_KEY: "synthetic",
         INNGEST_ENVIRONMENT: "production",
         MODE: mode,
@@ -1608,19 +1628,55 @@ printf '%s' "$HTTP_STATUS"
       3,
     );
     assert.doesNotMatch(args, /--request|--data/u);
+    for (const response of [
+      { data: { id: "provena-workflows", isArchived: false } },
+      { data: { id: "provena-workflows" } },
+    ]) {
+      assert.equal(execute(response).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
     assert.notEqual(execute(archived).status, 0);
     assert.equal(readFileSync(countFile, "utf8"), "60");
     for (const response of [
       { data: { id: "another-app", isArchived: false } },
-      { data: { id: "provena-workflows" } },
+      { data: { id: "provena-workflows", isArchived: null } },
       { data: { id: "provena-workflows", isArchived: "false" } },
       null,
     ]) {
       assert.notEqual(execute(response).status, 0);
       assert.equal(readFileSync(countFile, "utf8"), "1");
     }
-    assert.notEqual(execute(archived, "fixed", "503").status, 0);
-    assert.equal(readFileSync(countFile, "utf8"), "1");
+    for (const status of ["429", "500", "502", "503", "504"]) {
+      assert.equal(execute(archived, "transient", status).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "3");
+      assert.notEqual(execute(archived, "fixed", status).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "60");
+    }
+    const transport = execute(archived, "transport");
+    assert.equal(transport.status, 0);
+    assert.doesNotMatch(
+      transport.stderr,
+      /untrusted provider transport detail/u,
+    );
+    assert.match(transport.stderr, /reason=transport_failed/u);
+    assert.equal(execute(archived, "transient", "429", "9").status, 0);
+    assert.equal(readFileSync(sleepFile, "utf8"), "9\n9\n");
+    assert.equal(
+      execute(archived, "transient", "429", "999999999999999999999").status,
+      0,
+    );
+    const delays = readFileSync(sleepFile, "utf8")
+      .trim()
+      .split("\n")
+      .map(Number);
+    assert.equal(delays.length, 2);
+    assert.ok(delays.every((delay) => delay > 0 && delay <= 120));
+    for (const status of ["400", "401", "403", "404"]) {
+      const result = execute(archived, "fixed", status);
+      assert.notEqual(result.status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+      assert.match(result.stderr, new RegExp(`http_status=${status}`));
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

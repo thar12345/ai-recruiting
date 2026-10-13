@@ -14,6 +14,10 @@ import {
   PRODUCTION_BACKUP_ENVIRONMENT_NAMES,
   PRODUCTION_BACKUP_RESTORE_ENVIRONMENT_NAMES,
 } from "../src/internal/backup-env.js";
+import {
+  DATASET_DATABASE_PROVISIONING_ENVIRONMENT_NAMES,
+  PRODUCTION_TRAINING_DATASET_ENVIRONMENT_NAMES,
+} from "../src/internal/dataset-env.js";
 import { HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES } from "../src/internal/release-env.js";
 import { WEB_READINESS_ENVIRONMENT_NAMES } from "../src/internal/web-readiness-env.js";
 import { WEB_PUBLIC_ENVIRONMENT_NAMES } from "../src/internal/web-public-env.js";
@@ -71,6 +75,7 @@ const REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS = new Map<
 const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/crust-probe.ts",
   "packages/config/src/backup.ts",
+  "packages/config/src/dataset.ts",
   "packages/config/src/staging-backup.ts",
   "packages/config/src/scoped-sending-health.ts",
   "packages/config/src/release.ts",
@@ -86,8 +91,12 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/infrastructure/observe-release-health.test.ts",
+    new Set(["execPath"]),
+  ],
+  [
     "scripts/infrastructure/release-batches-cli.ts",
-    new Set(["argv", "stderr", "exitCode"]),
+    new Set(["argv", "stdout", "stderr", "exitCode"]),
   ],
   [
     "apps/web/e2e/slack-phase1-journey-fixture.ts",
@@ -189,6 +198,12 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   ["scripts/backup/provision-database-login.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/dataset/provision-database-login.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  ["scripts/dataset/export-training-dataset.ts", new Set(["argv", "exitCode"])],
+  ["scripts/dataset/verify-training-dataset.ts", new Set(["argv", "exitCode"])],
   ["scripts/backup/create-production-backup.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/backup/download-production-backup.ts",
@@ -601,6 +616,13 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
       HOSTED_PRODUCTION_RECOVERY_ENVIRONMENT_NAMES,
       PRODUCTION_BACKUP_ENVIRONMENT_NAMES,
       PRODUCTION_BACKUP_RESTORE_ENVIRONMENT_NAMES,
+    ),
+  ],
+  [
+    "packages/config/src/dataset.ts",
+    expectedNames(
+      DATASET_DATABASE_PROVISIONING_ENVIRONMENT_NAMES,
+      PRODUCTION_TRAINING_DATASET_ENVIRONMENT_NAMES,
     ),
   ],
   [
