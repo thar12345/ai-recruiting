@@ -288,6 +288,29 @@ describe("schema compatibility", () => {
     // only an operator script calls. Neither runtime reads or writes anything
     // introduced here, so only the head moves.
     //
+    // 20261012231252 widens the stored decision context's view list with
+    // "focus" (PRO-370): a replaced validator with the same signature that
+    // accepts strictly more. A build from before it never sends "focus", so the
+    // stored ledger floor and the worker minimum stay at 20261012204221. A web build that sends
+    // it against a database without this revision would fail at the Member's
+    // decision, so the web minimum follows the head and readiness fails first.
+    //
+    // 20261013070000 revokes the web grant on the 17-argument pre-opt-in
+    // creation door (PRO-400). The function stays as the owner-run inner door
+    // of create_role_draft_with_company_policy_and_job_description, which the
+    // deployed web build already calls, and every build from before PRO-348 is
+    // already below the 20261012204221 floor. Nothing a runtime reads or
+    // writes changes shape, so only the head moves and every floor stays.
+    //
+    // 20261013071000 drops the 13- and 12-argument approve wrappers (PRO-355),
+    // the only path that approved without a reason, and removes the
+    // p_reason_optional argument from the approval body and its guard. Only web
+    // builds from before PRO-346 called those wrappers, and each of them is
+    // already below the 20261012204221 floor, so it fails readiness rather than
+    // a Member's click. The deployed web build calls the 17-argument door, whose
+    // signature and result shape are unchanged, so only the head moves and
+    // every floor and runtime minimum stays.
+    //
     // Sourcing prompt v20 corrects the provider schema for judgement ranking.
     // Both runtimes require this immutable prompt activation; older builds
     // must fail readiness against its schema floor.

@@ -186,10 +186,12 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   decision dialog was open, so a later reader can tell a considered label from a
   quick one. The idempotency request hash includes the context except `dwellMs`
   and `dialogOpenMs`, and includes the approval reason, so a retry replays. The
-  12- and 13-argument approve and the 18-argument reject remain as wrappers for
-  web builds from before the context or the reason. The approve wrappers record no
-  reason and leave `feedback_event_id` null. They are removed once the web floor
-  moves past `20261012150400`.
+  18-argument reject remains as a wrapper for web builds from before the context.
+  The 12- and 13-argument approve wrappers, the only path that approved without a
+  reason, were dropped in `20261013071000`: every approval now links a
+  `cpl_approval` event from `review_actions.feedback_event_id`, and a call with
+  null reason arguments is refused with `reason_required`. Approve rows written
+  before then may still carry a null `feedback_event_id`.
 - A Member can disagree with the judge about a checklist requirement's verdict
   chip before deciding. Each disagreement is `{criterionEvaluationId,
 humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
@@ -207,8 +209,8 @@ humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
   keys. The idempotency request includes the corrections as sent, with none and
   an empty list the same request. `private.load_sourcing_run_review_facets` with
   `p_include_criteria` returns each row's judged criteria and the correction
-  stored with its decision, which the chips show as words. The 16-, 13- and
-  12-argument approve and the 19- and 18-argument reject store none.
+  stored with its decision, which the chips show as words. The 16-argument
+  approve and the 19- and 18-argument reject store none.
 - Refusals: `actor_forbidden`, `run_not_finished`, `run_superseded`,
   `evidence_conflict`, `state_conflict`, `suppressed`, `idempotency_conflict`,
   `already_decided`, `role_inactive`, `role_brain_not_approved`, `ineligible`,

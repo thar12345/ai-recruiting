@@ -2136,9 +2136,21 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261012231252",
   }),
   Object.freeze({
+    filename: "20261013070000_revoke_pre_opt_in_company_creation.sql",
+    name: "revoke_pre_opt_in_company_creation",
+    statements: Object.freeze(["select 308"]),
+    version: "20261013070000",
+  }),
+  Object.freeze({
+    filename: "20261013071000_drop_reasonless_approve_wrappers.sql",
+    name: "drop_reasonless_approve_wrappers",
+    statements: Object.freeze(["select 309"]),
+    version: "20261013071000",
+  }),
+  Object.freeze({
     filename: "20261013194934_sourcing_chat_prompt_v20.sql",
     name: "sourcing_chat_prompt_v20",
-    statements: Object.freeze(["select 308"]),
+    statements: Object.freeze(["select 310"]),
     version: "20261013194934",
   }),
 ]);
@@ -2811,6 +2823,8 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261012204221", "20261012204221"],
       ["20261012220000", "20261012204221"],
       ["20261012231252", "20261012204221"],
+      ["20261013070000", "20261012204221"],
+      ["20261013071000", "20261012204221"],
       ["20261013194934", "20261013194934"],
     ]) {
       revision = head!;
@@ -2852,6 +2866,8 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261012150900", "20261009000000"],
       ["20261012151000", "20261009000000"],
       ["20261012231252", "20261009000000"],
+      ["20261013070000", "20261009000000"],
+      ["20261013071000", "20261009000000"],
     ]) {
       revision = head!;
       floor = minimum!;

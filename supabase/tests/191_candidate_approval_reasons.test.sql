@@ -2,13 +2,13 @@
 -- 16-argument approve door takes one to three catalogue version 2 tags in pick
 -- order and an optional note (required for "other"), writes a cpl_approval
 -- feedback event before the review action and links it. The 13- and 12-argument
--- signatures remain as rolling-compatibility wrappers that record no reason.
+-- wrappers that recorded no reason were dropped in 20261013071000 (PRO-355).
 -- Decision context version 2 adds firstReasonCode and dialogOpenMs; neither
 -- joins the idempotency request. The fixture uses the real request, claim,
 -- persist and completion doors.
 begin;
 
-select plan(117);
+select plan(119);
 
 \set k1 '{"schemaVersion":1,"band":"match","review":"all","tier":"all","score":"all","company":null,"view":"table","page":2,"pageSize":25,"ordinalOnPage":1,"dwellMs":5321}'
 \set k2 '{"schemaVersion":2,"band":"match","review":"all","tier":"all","score":"all","company":null,"view":"table","page":2,"pageSize":25,"ordinalOnPage":1,"dwellMs":5321,"firstReasonCode":"strong_trajectory","dialogOpenMs":4210}'
@@ -57,10 +57,10 @@ select has_function('private','approve_reviewed_candidate',array['uuid','uuid','
 select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text'],'provena_web',array['EXECUTE'],'the web runtime can execute the 16-argument Approve');
 select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text'],'provena_worker',array[]::text[],'the worker cannot execute the 16-argument Approve');
 select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text'],'authenticated',array[]::text[],'the browser role cannot execute the 16-argument Approve');
-select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb'],'provena_web',array['EXECUTE'],'the 13-argument wrapper keeps its web grant');
-select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'],'provena_web',array['EXECUTE'],'the 12-argument wrapper keeps its web grant');
-select function_privs_are('private','approve_reviewed_candidate_guarded',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean','jsonb'],'provena_web',array[]::text[],'the web runtime cannot call the guard');
-select function_privs_are('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean','jsonb'],'provena_web',array[]::text[],'the web runtime cannot call the unchecked approval');
+select hasnt_function('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb'],'the 13-argument wrapper is gone');
+select hasnt_function('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'],'the 12-argument wrapper is gone');
+select function_privs_are('private','approve_reviewed_candidate_guarded',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','jsonb'],'provena_web',array[]::text[],'the web runtime cannot call the guard');
+select function_privs_are('private','approve_reviewed_candidate_unchecked',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','jsonb'],'provena_web',array[]::text[],'the web runtime cannot call the unchecked approval');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as p
   join pg_catalog.pg_namespace as n on n.oid = p.pronamespace
   where n.nspname = 'private'
@@ -299,26 +299,37 @@ select is((select run_json->'rejectionReasons'->>'standardCatalogVersion' from p
     :'apr_run_id'::uuid, array[:'r1'::uuid], false) where run_json is not null),
   '1', 'the rejection standards keep speaking version 1');
 
--- The rolling-compatibility wrappers approve with no reason and record none.
-select is((select outcome from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019111','00000000-0000-4000-8000-000000019101','00000000-0000-4000-8000-000000019131',:'apr_run_id'::uuid,:'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000019171',0,'pending','00000000-0000-4000-8000-000000019185',pg_catalog.gen_random_uuid(),:'k1'::jsonb)),
-  'approved','the 13-argument wrapper still approves');
-select is((select outcome from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019111','00000000-0000-4000-8000-000000019101','00000000-0000-4000-8000-000000019131',:'apr_run_id'::uuid,:'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000019171',0,'pending','00000000-0000-4000-8000-000000019185',pg_catalog.gen_random_uuid(),:'k1'::jsonb)),
-  'replayed','the 13-argument wrapper replays its own key');
-select is((select outcome from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019111','00000000-0000-4000-8000-000000019101','00000000-0000-4000-8000-000000019131',:'apr_run_id'::uuid,:'r5'::uuid,:'c5'::uuid,:'p5'::uuid,'00000000-0000-4000-8000-000000019171',0,'pending','00000000-0000-4000-8000-000000019186',pg_catalog.gen_random_uuid())),
-  'approved','the 12-argument wrapper still approves');
-select is((select outcome from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019111','00000000-0000-4000-8000-000000019101','00000000-0000-4000-8000-000000019131',:'apr_run_id'::uuid,:'r5'::uuid,:'c5'::uuid,:'p5'::uuid,'00000000-0000-4000-8000-000000019171',0,'pending','00000000-0000-4000-8000-000000019186',pg_catalog.gen_random_uuid())),
-  'replayed','the 12-argument wrapper replays its own key');
-select is(public.t191_approve(:'r5'::uuid,:'c5'::uuid,:'p5'::uuid,'00000000-0000-4000-8000-000000019186',null,array['strong_trajectory'],2,null),
-  'idempotency_conflict','the 16-argument door cannot replay a key a wrapper used');
+-- No signature approves without a reason: the 16-argument wrapper and the
+-- 17-argument door refuse null reason arguments, and the 13- and 12-argument
+-- wrappers are gone.
+select is((select outcome from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019111','00000000-0000-4000-8000-000000019101','00000000-0000-4000-8000-000000019131',:'apr_run_id'::uuid,:'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000019171',0,'pending','00000000-0000-4000-8000-000000019185',pg_catalog.gen_random_uuid(),:'k1'::jsonb,null::text[],null::integer,null::text)),
+  'reason_required','the 16-argument wrapper refuses null reason arguments');
+select is((select outcome from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019111','00000000-0000-4000-8000-000000019101','00000000-0000-4000-8000-000000019131',:'apr_run_id'::uuid,:'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000019171',0,'pending','00000000-0000-4000-8000-000000019185',pg_catalog.gen_random_uuid(),:'k1'::jsonb,null::text[],null::integer,null::text,null::jsonb)),
+  'reason_required','the 17-argument door refuses null reason arguments');
+select is(public.t191_approve(:'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000019185',:'k1'::jsonb,array[]::text[],2,null),
+  'reason_required','an empty tag list is refused');
 set local role provena_migrator;
-select is((select pg_catalog.count(*)::integer from app.feedback_events where candidacy_id in (:'c4'::uuid, :'c5'::uuid)), 0, 'a wrapper approval writes no feedback event');
-select is((select pg_catalog.count(*)::integer from app.review_actions where sourcing_run_result_id in (:'r4'::uuid, :'r5'::uuid) and action = 'approve' and feedback_event_id is null), 2, 'a wrapper approval leaves feedback_event_id null');
-select is((select decision_context_json from app.review_actions where sourcing_run_result_id = :'r4'::uuid), :'k1'::jsonb, 'the 13-argument wrapper stores its version 1 context');
+select is((select pg_catalog.count(*)::integer from app.review_actions where sourcing_run_result_id = :'r4'::uuid)
+    + (select pg_catalog.count(*)::integer from app.idempotency_records where scope = 'candidate-review-approve:00000000-0000-4000-8000-000000019111'
+        and idempotency_key = '00000000-0000-4000-8000-000000019185')
+    + (select pg_catalog.count(*)::integer from app.feedback_events where candidacy_id = :'c4'::uuid),
+  0, 'the refused approvals left no review action, idempotency record or feedback event');
+set local role provena_web;
+select is(public.t191_approve(:'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000019185',:'k1'::jsonb,array['strong_trajectory'],2,null),
+  'approved','the same key approves once it states a reason');
+select is(public.t191_approve(:'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000019185',:'k1'::jsonb,array['strong_trajectory'],2,null),
+  'replayed','and replays its own receipt');
+select is(public.t191_approve(:'r5'::uuid,:'c5'::uuid,:'p5'::uuid,'00000000-0000-4000-8000-000000019186',null,array['exact_skill_match'],2,null),
+  'approved','a second approval with a reason and no context');
+set local role provena_migrator;
+select is((select pg_catalog.count(*)::integer from app.feedback_events where candidacy_id in (:'c4'::uuid, :'c5'::uuid) and kind = 'cpl_approval'), 2, 'each approval writes its cpl_approval feedback event');
+select is((select pg_catalog.count(*)::integer from app.review_actions where sourcing_run_result_id in (:'r4'::uuid, :'r5'::uuid) and action = 'approve' and feedback_event_id is null), 0, 'each approval links its feedback event');
+select is((select decision_context_json from app.review_actions where sourcing_run_result_id = :'r4'::uuid), :'k1'::jsonb, 'the 16-argument wrapper stores its version 1 context');
 select is((select pg_catalog.count(*)::integer from app.idempotency_records where scope = 'candidate-review-approve:00000000-0000-4000-8000-000000019111'
     and idempotency_key in ('00000000-0000-4000-8000-000000019185','00000000-0000-4000-8000-000000019186') and response_json ? 'feedbackEventId'),
-  0, 'a wrapper receipt keeps its pre-PRO-346 shape');
+  2, 'each receipt names its feedback event');
 select is((select pg_catalog.count(*)::integer from app.audit_events where action = 'candidate_review.approved' and resource_id in (:'r4'::uuid, :'r5'::uuid) and after_json ? 'feedbackEventId'),
-  0, 'a wrapper audit event keeps its pre-PRO-346 shape');
+  2, 'each audit event names its feedback event');
 
 -- A direct write cannot store a malformed approval.
 select throws_ok(format($sql$insert into app.feedback_events(company_id,role_id,candidacy_id,kind,reason_code,structured_feedback_json,actor_kind,actor_member_id,occurred_at,source_type,source_id)

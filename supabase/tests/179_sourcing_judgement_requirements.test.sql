@@ -260,7 +260,7 @@ from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
   '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid, :'eligible_id'::uuid,
   null, null, '00000000-0000-4000-8000-000000017908', 0, 'pending',
-  pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+  pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb
 ) \gset review_
 
 select isnt(
