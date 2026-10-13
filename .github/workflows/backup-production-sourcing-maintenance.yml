@@ -4,13 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       source_profile:
-        description: Exact reviewed source contract (October 7 Sourcing or October 8 candidate review)
+        description: Exact reviewed source contract (Sourcing, candidate review or October 10 lineage)
         required: true
         default: sourcing
         type: choice
         options:
           - sourcing
           - review
+          - lineage
       confirm_project_ref:
         description: Exact production Supabase project reference
         required: true

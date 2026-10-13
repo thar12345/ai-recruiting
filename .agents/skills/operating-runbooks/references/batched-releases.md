@@ -32,7 +32,7 @@ or repair a blocked batch. The state machine is
    legacy production branch policy, verifies exact candidate policies, sets the
    repository variable `RELEASE_BATCHES_ENABLED` to `1` and dispatches a tick.
 4. **approval: EXPLICIT.** Pause future transitions with
-   `gh variable set RELEASE_BATCHES_ENABLED --repo provena-eng/provena-os --body ''`.
+   `gh variable delete RELEASE_BATCHES_ENABLED --repo provena-eng/provena-os`.
    This does not cancel an already executing deployment. Wait for it to finish.
 5. **approval: EXPLICIT.** For maintenance on a held batch, dispatch
    `gh workflow run release-batches.yml --ref main -f operation=stop -f release_batch=<batch-id>`.

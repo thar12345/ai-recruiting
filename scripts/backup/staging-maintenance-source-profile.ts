@@ -18,6 +18,12 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261008010000",
     workerMinimum: "20261008010000",
   },
+  lineage: {
+    head: "20261010000000",
+    floor: "20261010000000",
+    webMinimum: "20261010000000",
+    workerMinimum: "20261010000000",
+  },
   slack: {
     head: "20261004050000",
     floor: "20261004050000",
@@ -36,7 +42,8 @@ export function stagingMaintenanceSourceProfile(
     value === "sending" ||
     value === "slack" ||
     value === "sourcing" ||
-    value === "review"
+    value === "review" ||
+    value === "lineage"
   )
     return value;
   throw new Error("staging_maintenance_source_profile_invalid");
@@ -46,7 +53,13 @@ export function stagingMaintenanceSourceFromLedger(
   head: string,
   floor: string,
 ): StagingMaintenanceSourceProfile {
-  for (const profile of ["sending", "slack", "sourcing", "review"] as const) {
+  for (const profile of [
+    "sending",
+    "slack",
+    "sourcing",
+    "review",
+    "lineage",
+  ] as const) {
     const source = stagingMaintenanceSources[profile];
     if (head === source.head && floor === source.floor) return profile;
   }
@@ -63,11 +76,15 @@ export function maintenanceEnvironmentMatches(
   return (
     (environment === "staging" &&
       ref === "refs/heads/main" &&
-      ((profile !== "sourcing" && profile !== "review") ||
+      ((profile !== "sourcing" &&
+        profile !== "review" &&
+        profile !== "lineage") ||
         projectRef === "awlmdhtbmdygijyshhyp")) ||
     (environment === "production" &&
       ref === "refs/heads/production-release" &&
-      (profile === "sourcing" || profile === "review") &&
+      (profile === "sourcing" ||
+        profile === "review" ||
+        profile === "lineage") &&
       projectRef === "rnhlaavrhzcjalzhsomi")
   );
 }
