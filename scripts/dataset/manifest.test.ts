@@ -31,7 +31,7 @@ function manifestFor(
     pseudonymKeyId: "0123456789abcdef",
     redactionVersion: 1,
     rowCounts: { decisionsSelected: 1, files: { "tables/decisions.jsonl": 1 } },
-    schemaRevision: "20261012190000",
+    schemaRevision: "20261012220000",
     selection: { asOf: "2026-10-12T00:00:00.000Z" },
     sourceEnvironment: "local",
     sourceProjectRef: null,
