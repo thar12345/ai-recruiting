@@ -12,6 +12,11 @@ import {
   throwForIssues,
   type ConfigIssue,
 } from "./errors.ts";
+import {
+  hostedDatabaseUrlPassword,
+  validateHostedDatabaseLoginUrl,
+  validateHostedOwnerUrl,
+} from "./hosted-database-url.ts";
 
 export const PRODUCTION_BACKUP_ENVIRONMENT_NAMES = [
   "APP_VERSION",
@@ -147,99 +152,16 @@ const hostedRecoverySchema = z.object({
   SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: nonEmptyStringSchema,
 });
 
-function decoded(value: string): string | undefined {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return undefined;
-  }
-}
-
-function tlsModeIsRequired(parsed: URL): boolean {
-  const values = parsed.searchParams.getAll("sslmode");
-  return values.length === 1 && values[0] === "require";
-}
-
 function validateBackupDatabaseUrl(
   value: string,
   projectRef: string,
 ): ConfigIssue | undefined {
-  const parsed = parseAbsoluteUrl(value);
-  if (
-    parsed === undefined ||
-    (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:")
-  ) {
-    return configIssue("BACKUP_DATABASE_URL", "must be a PostgreSQL URL");
-  }
-
-  const username = decoded(parsed.username);
-  const password = decoded(parsed.password);
-  const database = decoded(parsed.pathname.slice(1));
-  const directEndpoint =
-    username === "provena_backup_login" &&
-    parsed.hostname === `db.${projectRef}.supabase.co` &&
-    parsed.port === "5432";
-  const sessionPooler =
-    username === `provena_backup_login.${projectRef}` &&
-    /^[a-z0-9-]+[.]pooler[.]supabase[.]com$/u.test(parsed.hostname) &&
-    parsed.port === "5432";
-
-  if (
-    password === undefined ||
-    password === "" ||
-    password === "fake-local-only" ||
-    database !== "postgres" ||
-    parsed.hash !== "" ||
-    parsed.searchParams.size !== 1 ||
-    !tlsModeIsRequired(parsed) ||
-    (!directEndpoint && !sessionPooler)
-  ) {
-    return configIssue(
-      "BACKUP_DATABASE_URL",
+  return validateHostedDatabaseLoginUrl(value, projectRef, {
+    path: "BACKUP_DATABASE_URL",
+    login: "provena_backup_login",
+    requirement:
       "must use the target read-only backup login over a TLS direct or session connection",
-    );
-  }
-
-  return undefined;
-}
-
-function validateDirectUrl(
-  value: string,
-  projectRef: string,
-): ConfigIssue | undefined {
-  const parsed = parseAbsoluteUrl(value);
-  if (
-    parsed === undefined ||
-    (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:")
-  ) {
-    return configIssue("DIRECT_URL", "must be a PostgreSQL URL");
-  }
-  const username = decoded(parsed.username);
-  const password = decoded(parsed.password);
-  const directEndpoint =
-    username === "postgres" &&
-    parsed.hostname === `db.${projectRef}.supabase.co` &&
-    parsed.port === "5432";
-  const sessionPooler =
-    username === `postgres.${projectRef}` &&
-    /^[a-z0-9-]+[.]pooler[.]supabase[.]com$/u.test(parsed.hostname) &&
-    parsed.port === "5432";
-  if (
-    password === undefined ||
-    password === "" ||
-    password === "fake-local-only" ||
-    decoded(parsed.pathname.slice(1)) !== "postgres" ||
-    parsed.hash !== "" ||
-    parsed.searchParams.size !== 1 ||
-    !tlsModeIsRequired(parsed) ||
-    (!directEndpoint && !sessionPooler)
-  ) {
-    return configIssue(
-      "DIRECT_URL",
-      "must use the target Supabase owner connection with TLS",
-    );
-  }
-  return undefined;
+  });
 }
 
 function storageConfig(
@@ -439,7 +361,7 @@ export function parseHostedProductionRecoveryEnv(
       ),
     );
   }
-  const directIssue = validateDirectUrl(
+  const directIssue = validateHostedOwnerUrl(
     parsed.data.DIRECT_URL,
     parsed.data.SUPABASE_PROJECT_REF,
   );
@@ -468,7 +390,7 @@ export function parseBackupDatabaseProvisioningEnv(
     );
   }
   const issues: ConfigIssue[] = [];
-  const directIssue = validateDirectUrl(
+  const directIssue = validateHostedOwnerUrl(
     parsed.data.DIRECT_URL,
     parsed.data.SUPABASE_PROJECT_REF,
   );
@@ -479,12 +401,10 @@ export function parseBackupDatabaseProvisioningEnv(
   if (directIssue !== undefined) issues.push(directIssue);
   if (backupIssue !== undefined) issues.push(backupIssue);
 
-  const directParsed = parseAbsoluteUrl(parsed.data.DIRECT_URL);
-  const backupParsed = parseAbsoluteUrl(parsed.data.BACKUP_DATABASE_URL);
-  const directPassword =
-    directParsed === undefined ? undefined : decoded(directParsed.password);
-  const backupPassword =
-    backupParsed === undefined ? undefined : decoded(backupParsed.password);
+  const directPassword = hostedDatabaseUrlPassword(parsed.data.DIRECT_URL);
+  const backupPassword = hostedDatabaseUrlPassword(
+    parsed.data.BACKUP_DATABASE_URL,
+  );
   if (
     directPassword !== undefined &&
     backupPassword !== undefined &&

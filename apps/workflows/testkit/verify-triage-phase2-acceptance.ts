@@ -709,7 +709,11 @@ async function submitAndHold(harness: Harness): Promise<void> {
   const replyBody = "Yes please, and I asked about the team's build system.";
   const reply = await acceptedReply(harness, story, replyBody);
   const linkedinHandle = `tri12-${story.fixture.personId.slice(0, 8)}`;
-  await seedSubmissionInputs(harness, story, linkedinHandle);
+  const savedProfile = await seedSubmissionInputs(
+    harness,
+    story,
+    linkedinHandle,
+  );
   const pipelineBefore = await pipelineState(harness, story);
 
   const requested = await drafts(harness).requestMessageDraft({
@@ -752,7 +756,17 @@ async function submitAndHold(harness: Harness): Promise<void> {
     assert.ok(input.profileSnapshotText.includes("Platform Engineer"));
     assert.ok(input.profileSnapshotText.includes("Synthetic University"));
     assert.ok(input.profileSnapshotText.includes("Computer Science"));
-    assert.ok(!input.profileSnapshotText.includes("https://"));
+    const profileContext: unknown = JSON.parse(input.profileSnapshotText);
+    assert.deepEqual(profileContext, {
+      fullName: "TRI-12 candidate",
+      headline: "Leads platform work today at a payments company",
+      currentTitle: null,
+      currentCompanyName: null,
+      savedProfile: sourcingProfileV3Schema.parse(JSON.parse(savedProfile)),
+    });
+    assert.ok(input.roleBrainText);
+    const roleContext: unknown = JSON.parse(input.roleBrainText);
+    assert.deepEqual(roleContext, { sectionCoverage: {}, items: [] });
   }
 
   const state = await drafts(harness).loadMessageDraftState({
@@ -768,6 +782,7 @@ async function submitAndHold(harness: Harness): Promise<void> {
   assert.equal(state.included.profileSnapshotAvailable, true);
 
   const note = state.draft.text;
+  assert.ok(!note.includes("https://"));
   const submitted = await decisions(harness).submitFromTriage({
     actor: story.actor,
     conversationId: reply.conversationId,
@@ -858,7 +873,7 @@ export async function seedSubmissionInputs(
   harness: Harness,
   story: Story,
   linkedinHandle: string,
-): Promise<void> {
+): Promise<string> {
   const brainId = randomUUID();
   const versionId = randomUUID();
   const profile = JSON.stringify(
@@ -950,6 +965,7 @@ export async function seedSubmissionInputs(
       ],
     );
     await harness.owner.query("commit");
+    return profile;
   } catch (error) {
     await harness.owner.query("rollback").catch(() => undefined);
     throw error;

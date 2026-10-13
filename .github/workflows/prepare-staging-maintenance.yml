@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_profile:
-        description: Exact reviewed source contract (Sending, Slack, Sourcing or candidate review)
+        description: Exact reviewed schema contract before or after the judgement upgrade
         required: true
         default: sending
         type: choice
@@ -13,6 +13,8 @@ on:
           - slack
           - sourcing
           - review
+          - lineage
+          - judgement
       confirm_project_ref:
         description: Exact staging Supabase project reference
         required: true

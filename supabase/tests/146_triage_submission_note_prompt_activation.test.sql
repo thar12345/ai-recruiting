@@ -18,9 +18,9 @@ select is(
    where id = 'b7000000-0000-4000-8000-000000000002'
      and capability = 'triage_submission_note' and version_number = 1
      and provider = 'openai' and model_default = 'gpt-5.6-luna'
-     and activated_at is not null and retired_at is null),
+     and activated_at is not null and retired_at is not null),
   1,
-  'triage_submission_note v1 is active and not retired');
+  'triage_submission_note v1 remains activated and is retired by v2');
 
 select is(
   (select pg_catalog.array_agg(prompt_row.id order by prompt_row.id)
@@ -28,7 +28,7 @@ select is(
    where prompt_row.capability = 'triage_submission_note'
      and prompt_row.activated_at is not null
      and prompt_row.retired_at is null),
-  array['b7000000-0000-4000-8000-000000000002'::uuid],
+  array['b7000000-0000-4000-8000-000000000004'::uuid],
   'exactly the reviewed version is what a note draft request''s prompt lookup finds');
 
 select ok(

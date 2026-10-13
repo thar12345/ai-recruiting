@@ -39,6 +39,35 @@ function replySources(
 }
 
 describe("submission note grounding", () => {
+  it("accepts evidenced career progression and role terminology", () => {
+    expect(
+      groundTriageSubmissionNote(
+        "Dana moved from Sales Development Representative to Senior Sales Development Representative at Example Payments, relevant to outbound prospecting at Nimbus.",
+        noteSources({
+          candidateMessages: [],
+          profileSnapshotText:
+            "Dana Fox. Sales Development Representative at Example Payments, 2021–2022. Senior Sales Development Representative at Example Payments, 2022–2024.",
+          roleBrainText: "Nimbus requires outbound prospecting experience.",
+        }),
+      ),
+    ).toStrictEqual({ ok: true, unverifiedProperNouns: [] });
+  });
+
+  it("does not treat a role requirement as candidate experience", () => {
+    expect(
+      groundTriageSubmissionNote(
+        "Dana managed a team of twelve account executives.",
+        noteSources({
+          roleBrainText:
+            "Must have managed a team of twelve account executives.",
+        }),
+      ),
+    ).toMatchObject({
+      ok: false,
+      violations: [{ code: "unsupported_sentence" }],
+    });
+  });
+
   it("uses a three-word span", () => {
     expect(noteGroundingSpanWords).toBe(3);
   });

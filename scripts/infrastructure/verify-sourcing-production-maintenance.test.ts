@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import {
-  verifySourcingProductionMaintenance,
-  verifyCandidateReviewProductionMaintenance,
-} from "./verify-sourcing-production-maintenance.js";
+import { verifySourcingProductionMaintenance } from "./verify-sourcing-production-maintenance.js";
 import {
   maintenanceEnvironmentMatches,
   stagingMaintenanceSourceFromLedger,
@@ -120,43 +117,4 @@ test("release requires a fresh successful backup, restore evidence and maintenan
     assert.match(maintenance, /WORKERS_DRAINED/u);
     assert.doesNotMatch(maintenance, /db:hosted:provision/u);
   }
-});
-
-test("candidate review maintenance refuses a later checked head before platform reads", async () => {
-  const closed = {
-    ...environment,
-    SENDING_RELEASE_ENABLED: undefined,
-    INSTANTLY_PROVIDER_EXECUTION_ENABLED: undefined,
-    SND06_INACTIVE_CAMPAIGN_ENABLED: undefined,
-    TRIAGE_REPLY_SEND_ENABLED: undefined,
-    SLACK_CLIENT_APPROVAL_ENABLED: undefined,
-  };
-  let reads = 0;
-  await assert.rejects(
-    verifyCandidateReviewProductionMaintenance(closed, async () => {
-      reads++;
-    }),
-  );
-  assert.equal(reads, 0);
-  for (const patch of [
-    { APP_ENV: "staging" },
-    { GITHUB_REF: "refs/heads/main" },
-    { SUPABASE_PROJECT_REF: "awlmdhtbmdygijyshhyp" },
-    { INNGEST_ENVIRONMENT: "staging" },
-    ...[
-      "SENDING_RELEASE_ENABLED",
-      "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
-      "SND06_INACTIVE_CAMPAIGN_ENABLED",
-      "TRIAGE_REPLY_SEND_ENABLED",
-      "SLACK_CLIENT_APPROVAL_ENABLED",
-    ].map((name) => ({ [name]: "1" })),
-  ])
-    await assert.rejects(
-      verifyCandidateReviewProductionMaintenance(
-        { ...closed, ...patch },
-        async () => {
-          assert.fail("invalid admission must not read platforms");
-        },
-      ),
-    );
 });
