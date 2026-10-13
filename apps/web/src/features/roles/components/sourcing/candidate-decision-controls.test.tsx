@@ -11,15 +11,15 @@ vi.mock("@/features/roles/candidate-decision-actions", () => ({
   rejectCandidateFromResultsAction: mocks.reject,
 }));
 
+import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import type {
+  SourcingResultsDecisionPresentation,
   SourcingResultsDecisionView,
   SourcingResultsReviewRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
-import {
-  CandidateDecisionControls,
-  type CandidateDecisionShortcuts,
-} from "./candidate-decision-controls";
+import { approveThroughDialog } from "./approve-through-dialog";
+import { CandidateDecisionControls } from "./candidate-decision-controls";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const runId = "22222222-2222-4222-8222-222222222222";
@@ -55,6 +55,7 @@ const reviewable: SourcingResultsReviewRowView = Object.freeze({
   unavailableReason: null,
   decision: null,
   profile: null,
+  criteria: [],
 });
 const approvedDecision: SourcingResultsDecisionView = Object.freeze({
   action: "approve",
@@ -73,15 +74,44 @@ const rejectedDecision: SourcingResultsDecisionView = Object.freeze({
   reasonText: "Too senior",
 });
 
+const presentation: SourcingResultsDecisionPresentation = Object.freeze({
+  band: "match",
+  review: "all",
+  tier: "all",
+  score: "all",
+  company: null,
+  view: "cards",
+  page: 2,
+  pageSize: 25,
+  ordinalOnPage: 3,
+});
+const contextFieldNames = [
+  "contextBand",
+  "contextCompany",
+  "contextOrdinalOnPage",
+  "contextPage",
+  "contextPageSize",
+  "contextReview",
+  "contextScore",
+  "contextShownAt",
+  "contextTier",
+  "contextView",
+  "contextFirstReasonCode",
+  "contextDialogOpenedAt",
+];
+
 function render(
   row: SourcingResultsReviewRowView = reviewable,
   onDecided: (decision: SourcingResultsDecisionView) => void = vi.fn(),
+  corrections: readonly CriterionCorrectionDraft[] = [],
   approveLabel?: string,
 ) {
   return renderWithIntl(
     <CandidateDecisionControls
       approveLabel={approveLabel}
+      corrections={corrections}
       onDecided={onDecided}
+      presentation={presentation}
       reasons={reasons}
       roleId={roleId}
       row={row}
@@ -97,122 +127,28 @@ function submission(index: number) {
   return Object.fromEntries(posted.entries());
 }
 
-async function clickApprove() {
+async function openApproveDialog() {
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  });
+  return screen.findByRole("dialog");
+}
+
+/** Opens the dialog, picks tags in the order given and presses its Approve. */
+async function clickApprove(tags: readonly string[] = ["Strong trajectory"]) {
+  const dialog = await openApproveDialog();
+  for (const tag of tags)
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: tag }));
+    });
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
   });
 }
 
 beforeEach(() => {
   mocks.approve.mockReset();
   mocks.reject.mockReset();
-});
-
-describe("CandidateDecisionControls shortcuts", () => {
-  function renderWithShortcuts(onPendingChange = vi.fn()) {
-    const approveFormRef = createRef<HTMLFormElement>();
-    const rejectTriggerRef = createRef<HTMLButtonElement>();
-    const shortcuts: CandidateDecisionShortcuts = {
-      approveFormRef,
-      approveHint: (
-        <kbd aria-hidden="true" data-testid="approve-hint">
-          A
-        </kbd>
-      ),
-      onPendingChange,
-      rejectHint: (
-        <kbd aria-hidden="true" data-testid="reject-hint">
-          R
-        </kbd>
-      ),
-      rejectTriggerRef,
-    };
-    const result = renderWithIntl(
-      <CandidateDecisionControls
-        reasons={reasons}
-        roleId={roleId}
-        row={reviewable}
-        runId={runId}
-        shortcuts={shortcuts}
-        threadId={threadId}
-      />,
-    );
-    return { ...result, approveFormRef, onPendingChange, rejectTriggerRef };
-  }
-
-  it("prints no hint and reaches no ref without shortcuts", () => {
-    render();
-    expect(document.querySelector("kbd")).toBeNull();
-  });
-
-  it("prints the hints inside the buttons and points the refs at the form and the trigger", () => {
-    const { approveFormRef, rejectTriggerRef } = renderWithShortcuts();
-    const approve = screen.getByRole("button", { name: "Approve" });
-    const reject = screen.getByRole("button", { name: "Reject" });
-    expect(within(approve).getByTestId("approve-hint")).toBeInTheDocument();
-    expect(within(reject).getByTestId("reject-hint")).toBeInTheDocument();
-    expect(approveFormRef.current).toBe(approve.closest("form"));
-    expect(rejectTriggerRef.current).toBe(reject);
-  });
-
-  it("reports pending while an approval is being saved, then settled", async () => {
-    let settle: (value: unknown) => void = () => undefined;
-    mocks.approve.mockImplementation(
-      () => new Promise((resolve) => (settle = resolve)),
-    );
-    const { onPendingChange } = renderWithShortcuts();
-    expect(onPendingChange).toHaveBeenLastCalledWith(false);
-    await clickApprove();
-    expect(onPendingChange).toHaveBeenLastCalledWith(true);
-    expect(screen.queryByTestId("approve-hint")).toBeNull();
-    await act(async () => {
-      settle({ status: "success", decision: approvedDecision });
-    });
-    expect(onPendingChange).toHaveBeenLastCalledWith(false);
-  });
-
-  it("reports settled when the controls go away mid-save", async () => {
-    let settle: (value: unknown) => void = () => undefined;
-    mocks.approve.mockImplementation(
-      () => new Promise((resolve) => (settle = resolve)),
-    );
-    const { onPendingChange, unmount } = renderWithShortcuts();
-    await clickApprove();
-    expect(onPendingChange).toHaveBeenLastCalledWith(true);
-    unmount();
-    expect(onPendingChange).toHaveBeenLastCalledWith(false);
-    await act(async () => {
-      settle({ status: "error", code: "unavailable" });
-    });
-  });
-
-  it("leaves no ref behind on a decided row", () => {
-    const approveFormRef = createRef<HTMLFormElement>();
-    const rejectTriggerRef = createRef<HTMLButtonElement>();
-    renderWithIntl(
-      <CandidateDecisionControls
-        reasons={reasons}
-        roleId={roleId}
-        row={{
-          ...reviewable,
-          decision: approvedDecision,
-          reviewable: false,
-          reviewDisposition: "approved",
-          unavailableReason: "already_decided",
-        }}
-        runId={runId}
-        shortcuts={{
-          approveFormRef,
-          approveHint: null,
-          onPendingChange: vi.fn(),
-          rejectHint: null,
-          rejectTriggerRef,
-        }}
-      />,
-    );
-    expect(approveFormRef.current).toBeNull();
-    expect(rejectTriggerRef.current).toBeNull();
-  });
 });
 
 describe("CandidateDecisionControls", () => {
@@ -222,13 +158,34 @@ describe("CandidateDecisionControls", () => {
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
   });
 
+  it("posts the row's verdict corrections as one JSON field", async () => {
+    mocks.approve.mockResolvedValue({ status: "error", code: "unavailable" });
+    const drafts = [
+      {
+        criterionEvaluationId: "99999999-9999-4999-8999-999999999991",
+        humanVerdict: "partly" as const,
+        note: "Only adjacent work.",
+      },
+      {
+        criterionEvaluationId: "99999999-9999-4999-8999-999999999992",
+        humanVerdict: "not" as const,
+        note: null,
+      },
+    ];
+    render(reviewable, vi.fn(), drafts);
+    await clickApprove();
+    expect(JSON.parse(String(submission(0).criterionCorrections))).toEqual(
+      drafts,
+    );
+  });
+
   it("offers the same controls on a skipped row, which reads as undecided", () => {
     render({ ...reviewable, reviewDisposition: "skipped" });
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
   });
 
-  it("posts exactly the nine fence fields, then shows the stored decision in place of the buttons", async () => {
+  it("posts the nine fence fields, the twelve context fields and the reason, then shows the stored decision in place of the buttons", async () => {
     let settle: (value: unknown) => void = () => undefined;
     mocks.approve.mockImplementation(
       () => new Promise((resolve) => (settle = resolve)),
@@ -250,6 +207,11 @@ describe("CandidateDecisionControls", () => {
         "roleId",
         "runId",
         "strategyVersionId",
+        "criterionCorrections",
+        "reasonCodes",
+        "reasonCatalogVersion",
+        "reasonText",
+        ...contextFieldNames,
       ].sort(),
     );
     expect(posted).toMatchObject({
@@ -261,16 +223,42 @@ describe("CandidateDecisionControls", () => {
       roleId,
       runId,
       strategyVersionId: reviewable.strategyVersionId,
+      criterionCorrections: "[]",
     });
     expect(posted.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(posted).toMatchObject({
+      contextBand: "match",
+      contextCompany: "",
+      contextOrdinalOnPage: "3",
+      contextPage: "2",
+      contextPageSize: "25",
+      contextReview: "all",
+      contextScore: "all",
+      contextTier: "all",
+      contextView: "cards",
+    });
+    expect(posted.contextShownAt).toMatch(/^[1-9][0-9]{12}$/u);
+    expect(posted.contextDialogOpenedAt).toMatch(/^[1-9][0-9]{12}$/u);
+    expect(posted).toMatchObject({
+      contextFirstReasonCode: "strong_trajectory",
+      reasonCodes: "strong_trajectory",
+      reasonCatalogVersion: "2",
+      reasonText: "",
+    });
 
-    const pendingButton = screen.getByRole("button", { name: "Approving…" });
-    expect(pendingButton).toBeDisabled();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "Saving approval…",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Approve" }),
+    ).toBeDisabled();
     expect(onDecided).not.toHaveBeenCalled();
 
     await act(async () => {
       settle({ status: "success", decision: approvedDecision });
     });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
     expect(
       screen.getByText("by Synthetic Operator · Sep 21, 2026"),
@@ -335,23 +323,126 @@ describe("CandidateDecisionControls", () => {
     expect(container.querySelectorAll("svg")).toHaveLength(1);
   });
 
-  it("labels Approve with the label it is given and still reads Approving… while saving", async () => {
+  it("names the Approve trigger with the label it is given, and the dialog keeps its own buttons", async () => {
+    mocks.approve.mockResolvedValue({
+      status: "success",
+      decision: approvedDecision,
+    });
+    render(reviewable, vi.fn(), [], "Approve and next");
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    await approveThroughDialog(
+      screen.getByRole("button", { name: "Approve and next" }),
+    );
+    expect(mocks.approve).toHaveBeenCalledOnce();
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
+  });
+
+  it("hands both triggers to the caller for a keyboard shortcut", () => {
+    const approve = createRef<HTMLButtonElement>();
+    const reject = createRef<HTMLButtonElement>();
+    renderWithIntl(
+      <CandidateDecisionControls
+        approveTriggerRef={approve}
+        presentation={presentation}
+        reasons={reasons}
+        rejectTriggerRef={reject}
+        roleId={roleId}
+        row={reviewable}
+        runId={runId}
+      />,
+    );
+    expect(approve.current).toBe(
+      screen.getByRole("button", { name: "Approve" }),
+    );
+    expect(reject.current).toBe(screen.getByRole("button", { name: "Reject" }));
+  });
+
+  it("prints a hint after each trigger's label without renaming it", () => {
+    renderWithIntl(
+      <CandidateDecisionControls
+        approveHint={<kbd aria-hidden="true">A</kbd>}
+        presentation={presentation}
+        reasons={reasons}
+        rejectHint={<kbd aria-hidden="true">R</kbd>}
+        roleId={roleId}
+        row={reviewable}
+        runId={runId}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveTextContent(
+      "ApproveA",
+    );
+    expect(screen.getByRole("button", { name: "Reject" })).toHaveTextContent(
+      "RejectR",
+    );
+  });
+
+  it("prints no hint unless one is given", () => {
+    render();
+    expect(document.querySelector("kbd")).toBeNull();
+  });
+
+  it("reports pending while an approval is being saved, then settled", async () => {
     let settle: (value: unknown) => void = () => undefined;
     mocks.approve.mockImplementation(
       () => new Promise((resolve) => (settle = resolve)),
     );
-    render(reviewable, vi.fn(), "Approve and next");
-    expect(
-      screen.getByRole("button", { name: "Approve and next" }),
-    ).toBeEnabled();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Approve and next" }));
-    });
-    expect(screen.getByRole("button", { name: "Approving…" })).toBeDisabled();
+    const onPendingChange = vi.fn();
+    renderWithIntl(
+      <CandidateDecisionControls
+        onPendingChange={onPendingChange}
+        presentation={presentation}
+        reasons={reasons}
+        roleId={roleId}
+        row={reviewable}
+        runId={runId}
+      />,
+    );
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    await clickApprove();
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
     await act(async () => {
       settle({ status: "success", decision: approvedDecision });
     });
-    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("reports settled when the controls go away mid-save", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.approve.mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    const onPendingChange = vi.fn();
+    const { unmount } = renderWithIntl(
+      <CandidateDecisionControls
+        onPendingChange={onPendingChange}
+        presentation={presentation}
+        reasons={reasons}
+        roleId={roleId}
+        row={reviewable}
+        runId={runId}
+      />,
+    );
+    await clickApprove();
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    await act(async () => {
+      settle({ status: "error", code: "unavailable" });
+    });
+  });
+
+  it("folds an approval's reason into the badge", () => {
+    render({
+      ...reviewable,
+      decision: { ...approvedDecision, reasonText: "Strong trajectory" },
+      reviewable: false,
+      reviewDisposition: "approved",
+      unavailableReason: "already_decided",
+    });
+    expect(
+      screen.getByText("Approved · Strong trajectory · in the Ready pool"),
+    ).toBeVisible();
   });
 
   it("names a Member with no display name", () => {
@@ -365,7 +456,7 @@ describe("CandidateDecisionControls", () => {
     expect(screen.getByText("by a Member · Sep 21, 2026")).toBeVisible();
   });
 
-  it("shows the stored decision by name after a conflict and removes the buttons", async () => {
+  it("shows the stored decision by name after a conflict, inside the dialog", async () => {
     mocks.approve.mockResolvedValue({
       status: "error",
       code: "conflict",
@@ -373,11 +464,19 @@ describe("CandidateDecisionControls", () => {
     });
     render();
     await clickApprove();
+    const dialog = screen.getByRole("dialog");
     expect(
-      screen.getByText("This candidate was already rejected: Too senior"),
+      within(dialog).getByText(
+        "This candidate was already rejected: Too senior",
+      ),
     ).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Could not record the decision",
+    );
+    // A retry of the same approval cannot succeed once it is settled.
+    expect(
+      within(dialog).getByRole("button", { name: "Approve" }),
+    ).toBeDisabled();
   });
 
   it("reads an existing approval after a conflict", async () => {
@@ -389,7 +488,9 @@ describe("CandidateDecisionControls", () => {
     render();
     await clickApprove();
     expect(
-      screen.getByText("This candidate was already approved."),
+      within(screen.getByRole("dialog")).getByText(
+        "This candidate was already approved.",
+      ),
     ).toBeVisible();
   });
 
@@ -398,9 +499,10 @@ describe("CandidateDecisionControls", () => {
     render();
     await clickApprove();
     expect(
-      screen.getByRole("link", { name: "Go to the newest run" }),
+      within(screen.getByRole("dialog")).getByRole("link", {
+        name: "Go to the newest run",
+      }),
     ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
-    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
   it("retries an uncertain response under the same key and request", async () => {
@@ -418,6 +520,7 @@ describe("CandidateDecisionControls", () => {
       );
     });
     expect(submission(1)).toEqual(submission(0));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
   });
 
@@ -427,10 +530,15 @@ describe("CandidateDecisionControls", () => {
       .mockResolvedValueOnce({ status: "error", code: "forbidden" });
     render();
     await clickApprove();
+    const dialog = screen.getByRole("dialog");
     expect(
-      screen.getByText("Your Member access changed. Reload before continuing."),
+      within(dialog).getByText(
+        "Your Member access changed. Reload before continuing.",
+      ),
     ).toBeVisible();
-    await clickApprove();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    });
     expect(submission(1).idempotencyKey).not.toBe(submission(0).idempotencyKey);
     expect(submission(1)).toMatchObject({
       ...submission(0),
@@ -478,6 +586,16 @@ describe("CandidateDecisionControls", () => {
       );
     });
     expect(mocks.reject).toHaveBeenCalledOnce();
+    const rejection = Object.fromEntries(
+      (mocks.reject.mock.calls[0]?.[1] as FormData).entries(),
+    );
+    expect(rejection).toMatchObject({
+      contextBand: "match",
+      contextOrdinalOnPage: "3",
+      contextPage: "2",
+      contextView: "cards",
+    });
+    expect(rejection.contextShownAt).toMatch(/^[1-9][0-9]{12}$/u);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Rejected · Too senior")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();

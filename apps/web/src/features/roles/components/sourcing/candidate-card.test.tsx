@@ -23,6 +23,7 @@ import type {
   SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
+import { approveThroughDialog } from "./approve-through-dialog";
 import { CandidateCard } from "./candidate-card";
 import {
   loaded,
@@ -67,6 +68,17 @@ function Harness(
     <CandidateCard
       asOfUtc="2026-01-15"
       focusHref={focusHref}
+      presentation={{
+        band: "near_miss",
+        review: "undecided",
+        tier: "all",
+        score: "all",
+        company: "name:Ramp",
+        view: "cards",
+        page: 3,
+        pageSize: 50,
+        ordinalOnPage: 7,
+      }}
       requirementLabels={props.requirementLabels ?? {}}
       review={props.review === undefined ? reviewRun : props.review}
       roleId={roleId}
@@ -237,6 +249,7 @@ describe("CandidateCard", () => {
           ...riverRow,
           band: "match",
           checklistEvidence: {
+            evaluatorVersion: 1,
             closeness: 1,
             judgement: { state: "none" },
             requirements: [
@@ -248,7 +261,7 @@ describe("CandidateCard", () => {
                 status: "pass",
               },
             ],
-            schemaVersion: 5,
+            schemaVersion: 6,
           },
           displayedScore: 83.2,
           evaluationKind: "checklist",
@@ -480,11 +493,9 @@ describe("CandidateCard", () => {
   it("approves from the card", async () => {
     mocks.approve.mockResolvedValue({ decision, status: "success" });
     renderWithIntl(<Harness />);
-    await act(async () => {
-      fireEvent.click(
-        within(article()).getByRole("button", { name: "Approve" }),
-      );
-    });
+    await approveThroughDialog(
+      within(article()).getByRole("button", { name: "Approve" }),
+    );
     const card = within(article());
     expect(card.getByText("Approved · in the Ready pool")).toBeInTheDocument();
     expect(card.getByRole("status")).toBeInTheDocument();
@@ -500,6 +511,98 @@ describe("CandidateCard", () => {
       resultId: row.resultId,
       strategyVersionId: riverRow.review?.strategyVersionId,
     });
+    expect(posted).toMatchObject({
+      contextBand: "near_miss",
+      contextCompany: "name:Ramp",
+      contextOrdinalOnPage: "7",
+      contextPage: "3",
+      contextPageSize: "50",
+      contextReview: "undecided",
+      contextScore: "all",
+      contextTier: "all",
+      contextView: "cards",
+    });
+  });
+
+  it("holds a verdict correction on the card until Approve sends it", async () => {
+    mocks.approve.mockResolvedValue({ decision, status: "success" });
+    const criterionEvaluationId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
+    const emptyDetail = {
+      ageBasis: null,
+      companyHeadcount: null,
+      companyRoundOn: null,
+      companyStage: null,
+      definitionId: null,
+      employer: null,
+      estimatedAge: null,
+      graduationYear: null,
+      growthMeasured: null,
+      growthPctPerYear: null,
+      inferredGender: null,
+      months: null,
+      promotions: null,
+      stageMeasured: null,
+      truncated: null,
+      years: null,
+    };
+    renderWithIntl(
+      <Harness
+        requirementLabels={{ "req-1": "SDR title" }}
+        row={{
+          ...riverRow,
+          band: "match",
+          checklistEvidence: {
+            evaluatorVersion: 1,
+            closeness: 1,
+            judgement: { state: "complete" },
+            requirements: [
+              {
+                closeness: 1,
+                evidence: emptyDetail,
+                id: "req-1",
+                judgement: { explanation: "Held the title.", verdict: "met" },
+                status: "pass",
+              },
+            ],
+            schemaVersion: 6,
+          },
+          evaluationKind: "checklist",
+          review: reviewRow(row.resultId, {
+            criteria: [
+              {
+                correction: null,
+                criterionEvaluationId,
+                judgeVerdict: "met",
+                requirementId: "req-1",
+                role: "requirement",
+              },
+            ],
+            profile: loaded(),
+          }),
+        }}
+        run={{ ...run, judgementCriteriaCount: 1, kind: "checklist" }}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Disagree with the verdict for SDR title",
+        }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("radio", { name: "Not met" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    });
+    await approveThroughDialog(
+      within(article()).getByRole("button", { name: "Approve" }),
+    );
+    const posted = mocks.approve.mock.calls[0]?.[1] as FormData;
+    expect(JSON.parse(String(posted.get("criterionCorrections")))).toEqual([
+      { criterionEvaluationId, humanVerdict: "not", note: null },
+    ]);
   });
 
   it("has no contact, overview, logo or bulk controls", () => {

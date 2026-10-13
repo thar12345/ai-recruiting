@@ -6,6 +6,7 @@ import {
 } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { approvalTags, approveCandidate } from "./candidate-decision";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { describeOutreachRscRequest } from "./outreach-request";
@@ -34,6 +35,7 @@ import {
 const sourcing = englishMessages.Product.Role.sourcing;
 const review = sourcing.review;
 const shortcuts = review.shortcuts;
+const approveDialog = sourcing.results.decision.approveDialog;
 const view = sourcing.results.view;
 const rejection = englishMessages.Product.rejection;
 
@@ -177,23 +179,21 @@ function viewLink(page: Page, which: "cards" | "focus"): Locator {
     });
 }
 
-/** Counts the form submissions from now on. A shortcut submits the approve
- * form inside the key press, so the count is final once the press returns;
- * the stored footprint is not, because the save is asynchronous. */
-async function countSubmits(page: Page): Promise<() => Promise<number>> {
-  await page.evaluate(() => {
-    const root = document.documentElement;
-    root.dataset.submitCount = "0";
-    document.addEventListener(
-      "submit",
-      () => {
-        root.dataset.submitCount = String(Number(root.dataset.submitCount) + 1);
-      },
-      true,
-    );
+/** Approves the selected candidate with the keyboard alone: A opens the
+ * dialog, Space picks a tag and Enter approves, as the dialog's hint says. */
+async function approveWithKeyboard(page: Page): Promise<void> {
+  await page.keyboard.press("a");
+  const dialog = page.getByRole("dialog", { name: approveDialog.title });
+  await expect(dialog).toBeVisible();
+  const tag = dialog.getByRole("button", {
+    exact: true,
+    name: approvalTags.strong_trajectory,
   });
-  return () =>
-    page.evaluate(() => Number(document.documentElement.dataset.submitCount));
+  await tag.focus();
+  await page.keyboard.press("Space");
+  await expect(tag).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
 }
 
 function address(page: Page): Promise<string> {
@@ -267,9 +267,9 @@ test.describe("the Review step's Focus view", () => {
     // Approve and next: the stored footprint is the one a card writes, the
     // list says what was decided and the next candidate takes focus.
     const approvalBefore = await readCandidateApprovalFootprint(roleId);
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page));
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
       "aria-current",
@@ -320,7 +320,7 @@ test.describe("the Review step's Focus view", () => {
 
     // The last undecided candidate: nothing is left on the page, which says
     // so and offers Outreach for the two approved.
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page));
     await expect(
       candidateDetail(page).getByRole("heading", {
         level: 3,
@@ -328,7 +328,7 @@ test.describe("the Review step's Focus view", () => {
       }),
     ).toBeFocused();
     await expect(candidateItem(page, "Candidate 3")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     const send = candidateDetail(page).getByRole("link", {
       name: "Send 2 to Outreach",
@@ -363,13 +363,13 @@ test.describe("the Review step's Focus view", () => {
     // The stored decisions survive a reload.
     await page.reload();
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     await expect(candidateItem(page, "Candidate 2")).toContainText(
       rejectedStatus(rejection.standards.too_senior),
     );
     await expect(candidateItem(page, "Candidate 3")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
   });
 
@@ -495,7 +495,6 @@ test.describe("the Review step's Focus view", () => {
     await attachScreenshot(page, testInfo, "sourcing-review-keyboard-hints");
 
     // Outside the Review region the keys are the page's own.
-    const submits = await countSubmits(page);
     const startAddress = await address(page);
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) {
@@ -504,7 +503,6 @@ test.describe("the Review step's Focus view", () => {
     });
     for (const letter of ["a", "r", "j", "k"])
       await page.keyboard.press(letter);
-    expect(await submits()).toBe(0);
     expect(await address(page)).toBe(startAddress);
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -541,14 +539,45 @@ test.describe("the Review step's Focus view", () => {
 
     // A shortcut never fires with a modifier held.
     await page.keyboard.press("Shift+A");
-    expect(await submits()).toBe(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    // A approves and moves on, writing what the Approve button writes.
+    // A opens the Approve dialog and approves nothing by itself. Inside it
+    // the page's shortcuts are off: the letters do nothing on a tag and are
+    // typed into the note.
     const approvalBefore = await readCandidateApprovalFootprint(roleId);
     await page.keyboard.press("a");
-    expect(await submits()).toBe(1);
+    const approval = page.getByRole("dialog", { name: approveDialog.title });
+    await expect(approval).toBeVisible();
+    const addressInApproval = await address(page);
+    const approvalNote = approval.getByRole("textbox", {
+      name: approveDialog.noteLabel,
+    });
+    await approvalNote.focus();
+    await approvalNote.pressSequentially("ajkr");
+    await expect(approvalNote).toHaveValue("ajkr");
+    await approvalNote.fill("");
+    const strongTrajectory = approval.getByRole("button", {
+      exact: true,
+      name: approvalTags.strong_trajectory,
+    });
+    await strongTrajectory.focus();
+    for (const letter of ["a", "r", "j", "k"])
+      await page.keyboard.press(letter);
+    await expect(approval).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    expect(await address(page)).toBe(addressInApproval);
+    expect(await readCandidateApprovalFootprint(roleId)).toEqual(
+      approvalBefore,
+    );
+
+    // Space picks the tag and Enter approves, writing what the dialog's
+    // Approve button writes, and the next candidate takes focus.
+    await page.keyboard.press("Space");
+    await expect(strongTrajectory).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Enter");
+    await expect(approval).toBeHidden();
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     await expect(candidateItem(page, "Candidate 2")).toHaveAttribute(
       "aria-current",
@@ -558,6 +587,7 @@ test.describe("the Review step's Focus view", () => {
       detail.getByRole("heading", { level: 3, name: "Candidate 2" }),
     ).toBeFocused();
     expect(await readCandidateApprovalFootprint(roleId)).toEqual({
+      approvalFeedback: approvalBefore.approvalFeedback + 1,
       enrichmentOutbox: approvalBefore.enrichmentOutbox,
       memberships: approvalBefore.memberships,
       ready: approvalBefore.ready + 1,
@@ -582,7 +612,6 @@ test.describe("the Review step's Focus view", () => {
     await reason.focus();
     for (const letter of ["a", "r", "j", "k"])
       await page.keyboard.press(letter);
-    expect(await submits()).toBe(1);
     expect(await address(page)).toBe(addressInDialog);
     await expect(dialog).toBeVisible();
 
@@ -606,14 +635,13 @@ test.describe("the Review step's Focus view", () => {
       reviewActions: rejectionBefore.reviewActions + 1,
     });
 
-    // The last A leaves nothing to decide on the page.
-    await page.keyboard.press("a");
-    expect(await submits()).toBe(2);
+    // The last approval leaves nothing to decide on the page.
+    await approveWithKeyboard(page);
     await expect(
       detail.getByRole("heading", { level: 3, name: review.allDecided }),
     ).toBeFocused();
     await expect(candidateItem(page, "Candidate 3")).toContainText(
-      approvedStatus,
+      approvedStatus(),
     );
     await expectReviewProgress(page, {
       decided: { done: 3, of: 3 },
@@ -731,7 +759,7 @@ test.describe("the Review step's Focus view at phone width", () => {
 
     // Approving moves to the next candidate in the pane, not back to the list.
     await candidateItem(page, "River Bista").click();
-    await approveAndNextButton(page).click();
+    await approveCandidate(page, approveAndNextButton(page));
     await expect(
       candidateDetail(page).getByRole("heading", {
         level: 3,
@@ -766,7 +794,7 @@ test.describe("the Review step's Focus view in dark mode", () => {
       // One approved candidate beside undecided ones, so both statuses the
       // list can show are on screen.
       if (size.phone) await candidateItem(page, "Candidate 1").click();
-      await approveAndNextButton(page).click();
+      await approveCandidate(page, approveAndNextButton(page));
       await expect(
         candidateDetail(page).getByRole("heading", {
           level: 3,
@@ -784,7 +812,7 @@ test.describe("the Review step's Focus view in dark mode", () => {
         await expect(reviewCandidateList(page)).toBeVisible();
       }
       await expect(candidateItem(page, "Candidate 1")).toContainText(
-        approvedStatus,
+        approvedStatus(),
       );
       await expect(candidateItem(page, "Candidate 2")).toContainText(
         undecidedEligibleStatus,

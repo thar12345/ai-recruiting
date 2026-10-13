@@ -14,19 +14,20 @@ import {
   focusSelection,
   nextUndecidedResultId,
   sourcingCandidateHref,
+  toSourcingResultsDecisionPresentation,
   type SourcingResultsDecisionView,
   type SourcingResultsPageQuery,
   type SourcingResultsReviewRunView,
   type SourcingResultsView,
 } from "@/features/roles/sourcing-results-view-model";
 
-import type { CandidateDecisionShortcuts } from "./candidate-decision-controls";
 import {
   ReviewCandidateDetail,
   type ReviewDetailStepper,
 } from "./review-candidate-detail";
 import { ReviewCandidateList } from "./review-candidate-list";
 import { reviewShortcut } from "./review-shortcuts";
+import { useCriterionCorrections } from "./use-criterion-corrections";
 
 /** Tailwind's `lg`: where the list and the detail pane sit side by side. */
 const sideBySideQuery = "(min-width: 64rem)";
@@ -53,12 +54,16 @@ type PendingFocus = "detail" | "panel" | "item";
  * decision yet, so `decisions` holds the receipts. When nothing is left, the
  * pane says so and offers the next page and Outreach.
  *
+ * The verdicts the Member disagrees with are held here, once for the page, so
+ * a disagreement survives choosing another candidate and goes with the
+ * decision when this one is approved or rejected.
+ *
  * PRO-371. One key handler on this section carries the keyboard shortcuts, so
  * they work only while focus is inside the view and nothing listens on the
- * page. J and K move the selection, A submits the approve form and R opens
- * the rejection dialog, through refs into the decision controls; the Cards
- * view mounts none of this. `reviewShortcut` decides which keys count, and no
- * key counts while a decision is being saved.
+ * page. J and K move the selection; A and R press the Approve and Reject
+ * buttons through refs into the decision controls, which open their reason
+ * dialogs. The Cards view mounts none of this. `reviewShortcut` decides which
+ * keys count, and no key counts while a decision is being saved.
  */
 export function ReviewFocusView({
   asOfUtc,
@@ -89,7 +94,8 @@ export function ReviewFocusView({
   view: SourcingResultsView & Readonly<{ outcome: "loaded" }>;
 }>) {
   const t = useTranslations("Product.Role.sourcing");
-  const { rows, run } = view;
+  const { pagination, rows, run } = view;
+  const { draftsOf, forRow, markDecided } = useCriterionCorrections();
   const initial = focusSelection(rows, candidateId);
   const [selectedId, setSelectedId] = useState(initial.selectedId);
   const [explicit, setExplicit] = useState(initial.explicit);
@@ -101,7 +107,7 @@ export function ReviewFocusView({
   const pendingFocus = useRef<PendingFocus | null>(null);
   const adoptedFallbackFor = useRef<string | null>(null);
   const [decisionPending, setDecisionPending] = useState(false);
-  const approveFormRef = useRef<HTMLFormElement>(null);
+  const approveTriggerRef = useRef<HTMLButtonElement>(null);
   const rejectTriggerRef = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
   const detailHeading = useRef<HTMLHeadingElement>(null);
@@ -158,7 +164,7 @@ export function ReviewFocusView({
     if (decisionPending) return;
     switch (shortcut) {
       case "approve":
-        approveFormRef.current?.requestSubmit();
+        approveTriggerRef.current?.click();
         return;
       case "reject":
         rejectTriggerRef.current?.click();
@@ -183,6 +189,7 @@ export function ReviewFocusView({
   };
 
   const decided = (resultId: string, decision: SourcingResultsDecisionView) => {
+    markDecided(resultId);
     const receipts = new Map(decisions).set(resultId, decision);
     setDecisions(receipts);
     const next = nextUndecidedResultId(
@@ -243,13 +250,6 @@ export function ReviewFocusView({
       {letter}
     </Kbd>
   );
-  const shortcuts: CandidateDecisionShortcuts = {
-    approveFormRef,
-    approveHint: hint(t("review.shortcuts.approve")),
-    onPendingChange: setDecisionPending,
-    rejectHint: hint(t("review.shortcuts.reject")),
-    rejectTriggerRef,
-  };
   const stepper: ReviewDetailStepper = {
     disabled: decisionPending,
     hasNext: adjacentResultId(rows, effectiveId, 1) !== null,
@@ -333,18 +333,29 @@ export function ReviewFocusView({
             </section>
           ) : selected === null ? null : (
             <ReviewCandidateDetail
+              approveHint={hint(t("review.shortcuts.approve"))}
+              approveTriggerRef={approveTriggerRef}
               asOfUtc={asOfUtc}
+              correctionDrafts={draftsOf(selected)}
+              corrections={forRow(selected)}
               decision={decisions.get(selected.resultId) ?? null}
               headingRef={detailHeading}
               notOnPage={notOnPage}
               onBack={back}
               onDecided={(decision) => decided(selected.resultId, decision)}
+              onPendingChange={setDecisionPending}
+              presentation={toSourcingResultsDecisionPresentation(
+                { ...query, view: "focus" },
+                pagination,
+                rows.indexOf(selected) + 1,
+              )}
+              rejectHint={hint(t("review.shortcuts.reject"))}
+              rejectTriggerRef={rejectTriggerRef}
               requirementLabels={requirementLabels}
               review={review}
               roleId={roleId}
               row={selected}
               run={run}
-              shortcuts={shortcuts}
               stepper={stepper}
               threadId={threadId}
             />

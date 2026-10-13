@@ -1,38 +1,24 @@
 "use client";
 
-import { useId } from "react";
-
-import Link from "next/link";
-import type { Route } from "next";
-
 import type { CandidateReviewProfile } from "@provena/application";
-import { ExternalLinkIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-} from "@/components/ui/card";
-import { personInitials } from "@/features/roles/candidate-card-view-model";
 import {
   candidateStatus,
   decisionControlsShown,
+  type SourcingResultsDecisionPresentation,
   type SourcingResultsDecisionView,
   type SourcingResultsReviewRunView,
   type SourcingResultsRowView,
   type SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
-import { cn } from "@/lib/utils";
 
-import {
-  CandidateEducation,
-  CandidateExperience,
-} from "./candidate-profile-sections";
 import { CandidateDecisionControls } from "./candidate-decision-controls";
+import { CandidateProfileCard } from "./candidate-profile-card";
+import {
+  useCriterionCorrections,
+  type RowCriterionCorrections,
+} from "./use-criterion-corrections";
 import {
   CandidateStatus,
   CandidateStatusIcon,
@@ -51,6 +37,8 @@ export type CandidateCardProps = Readonly<{
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
   review: SourcingResultsReviewRunView | null;
+  /** PRO-344. Where this card sits in the page, stored with a decision. */
+  presentation: SourcingResultsDecisionPresentation;
   requirementLabels: Readonly<Record<string, string>>;
   roleId: string;
   threadId: string | null;
@@ -70,12 +58,14 @@ const termClassName = "type-caption text-muted-foreground";
 const valueClassName = "min-w-0 break-words";
 
 function MatchEvidence({
+  corrections,
   requirementLabels,
   row,
   run,
   t,
   tc,
 }: Readonly<{
+  corrections: RowCriterionCorrections;
   requirementLabels: Readonly<Record<string, string>>;
   row: SourcingResultsRowView;
   run: SourcingResultsRunView;
@@ -100,7 +90,12 @@ function MatchEvidence({
             </dd>
             <dt className={termClassName}>{t("results.columns.why")}</dt>
             <dd className="min-w-0">
-              <WhyChips requirementLabels={requirementLabels} row={row} t={t} />
+              <WhyChips
+                corrections={corrections}
+                requirementLabels={requirementLabels}
+                row={row}
+                t={t}
+              />
             </dd>
           </>
         ) : (
@@ -138,6 +133,7 @@ export function CandidateCard({
   asOfUtc,
   focusHref,
   onDecided,
+  presentation,
   requirementLabels,
   review,
   roleId,
@@ -147,8 +143,7 @@ export function CandidateCard({
   threadId,
 }: CandidateCardProps) {
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
-  const headingId = useId();
-  const focusHintId = useId();
+  const criterionCorrections = useCriterionCorrections();
   const profile: CandidateReviewProfile | null =
     row.review?.profile?.status === "loaded"
       ? row.review.profile.profile
@@ -163,7 +158,12 @@ export function CandidateCard({
     row.review !== null &&
     decisionControlsShown(review, row) ? (
       <CandidateDecisionControls
-        onDecided={onDecided}
+        corrections={criterionCorrections.draftsOf(row)}
+        onDecided={(decision) => {
+          criterionCorrections.markDecided(row.resultId);
+          onDecided?.(decision);
+        }}
+        presentation={presentation}
         reasons={review.rejectionReasons}
         roleId={roleId}
         row={row.review}
@@ -189,89 +189,25 @@ export function CandidateCard({
     );
 
   return (
-    <article
-      aria-labelledby={headingId}
-      className="flex h-full min-w-0 flex-col"
-    >
-      <Card className="h-full min-w-0 break-words">
-        <CardHeader>
-          <div className="flex min-w-0 items-start gap-3">
-            <Avatar size="lg">
-              <AvatarImage
-                alt=""
-                decoding="async"
-                referrerPolicy="no-referrer"
-                src={profile?.photoUrl ?? undefined}
-              />
-              <AvatarFallback>{personInitials(row.fullName)}</AvatarFallback>
-            </Avatar>
-            <div className="min-w-0 flex-1">
-              <h3 className="type-card-title break-words" id={headingId}>
-                <Link
-                  aria-describedby={focusHintId}
-                  className="underline-offset-2 hover:underline focus-visible:underline"
-                  href={focusHref as Route}
-                  prefetch={false}
-                >
-                  {row.fullName}
-                </Link>
-              </h3>
-              <span className="sr-only" id={focusHintId}>
-                {t("results.view.openInFocus")}
-              </span>
-              {row.headline === null ? null : (
-                <p className="type-caption break-words text-muted-foreground">
-                  {row.headline}
-                </p>
-              )}
-              {profile === null || profile.location === null ? null : (
-                <p className="type-caption break-words text-muted-foreground">
-                  {profile.location}
-                </p>
-              )}
-            </div>
-            {row.linkedinUrl === null ? null : (
-              <a
-                aria-label={t("results.linkedinLink", { name: row.fullName })}
-                className={cn(
-                  buttonVariants({ size: "sm", variant: "outline" }),
-                  "shrink-0",
-                )}
-                href={row.linkedinUrl}
-                rel="noreferrer"
-                target="_blank"
-              >
-                <ExternalLinkIcon aria-hidden="true" />
-                {tc("linkedin")}
-              </a>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-1 flex-col gap-4">
-          <MatchEvidence
-            requirementLabels={requirementLabels}
-            row={row}
-            run={run}
-            t={t}
-            tc={tc}
-          />
-          {profile === null ? (
-            <p className="text-sm text-muted-foreground">
-              {tc("profileUnavailable")}
-            </p>
-          ) : (
-            <>
-              <CandidateExperience asOfUtc={asOfUtc} profile={profile} />
-              <CandidateEducation profile={profile} />
-            </>
-          )}
-        </CardContent>
-        {/* The default muted footer fill drops the dark-mode Rejected badge's
-            contrast under 4.5:1, so the footer takes the card surface. */}
-        <CardFooter className="flex flex-wrap items-start gap-2 bg-card">
-          {footer}
-        </CardFooter>
-      </Card>
-    </article>
+    <CandidateProfileCard
+      asOfUtc={asOfUtc}
+      evidence={
+        <MatchEvidence
+          corrections={criterionCorrections.forRow(row)}
+          requirementLabels={requirementLabels}
+          row={row}
+          run={run}
+          t={t}
+          tc={tc}
+        />
+      }
+      footer={footer}
+      fullName={row.fullName}
+      headline={row.headline}
+      linkedinLabel={t("results.linkedinLink", { name: row.fullName })}
+      linkedinUrl={row.linkedinUrl}
+      nameLink={{ href: focusHref, hint: t("results.view.openInFocus") }}
+      profile={profile}
+    />
   );
 }

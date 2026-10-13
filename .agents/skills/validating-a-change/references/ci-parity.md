@@ -15,8 +15,8 @@ Contents:
 
 `scripts/infrastructure/database-workflow.test.ts` reads `package.json` and the workflow files and asserts:
 
-- `check:database:core` has exactly the `pnpm` steps of the Database workflow. The first step is `local:setup`. The steps before the second and third `local:setup` are `test:candidate-review-concurrency --confirm-disposable-local` and `db:drift`. The last step is `test:slack-decision-concurrency`. The fast workflow's `foundation` job does not contain `backup:recovery:smoke` or `test:integration`.
-- `check:foundation` is `check` followed by the exact steps of the Regression workflow. Its first 14 steps equal the Database workflow's first 14. The rest are `local:setup`, `test:sending-observation-concurrency`, `backup:recovery:smoke`, `local:setup`, `test:integration`, `test:enrollment-control-concurrency`, `test:triage-acceptance`, `test:slack-decision-concurrency`.
+- `check:database:core` has exactly the `pnpm` steps of the Database workflow. The first step is `local:setup`. The steps before the second and third `local:setup` are `test:candidate-stage-concurrency` (which follows `test:candidate-review-concurrency --confirm-disposable-local`) and `db:drift`. The last step is `test:slack-decision-concurrency`. The fast workflow's `foundation` job does not contain `backup:recovery:smoke` or `test:integration`.
+- `check:foundation` is `check` followed by the exact steps of the Regression workflow. Its first 15 steps equal the Database workflow's first 15. The rest are `local:setup`, `test:sending-observation-concurrency`, `backup:recovery:smoke`, `local:setup`, `test:integration`, `test:enrollment-control-concurrency`, `test:triage-acceptance`, `test:slack-decision-concurrency`.
 - The Regression workflow has `schedule` and `workflow_dispatch` triggers and runs `pnpm test:e2e:ci`.
 
 So these sequences are contracts. A change to `package.json` scripts or to a workflow must change the other side in the same diff, and this test must pass (`pnpm test:scripts`).

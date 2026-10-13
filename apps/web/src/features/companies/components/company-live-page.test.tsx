@@ -18,6 +18,7 @@ describe("CompanyLivePage", () => {
         }}
         brain={<section aria-label="brain-slot" />}
         roles={<section aria-label="roles-slot" />}
+        dataUse={<section aria-label="data-use-slot" />}
         operations={<section aria-label="operations-slot" />}
       />,
     );
@@ -28,6 +29,7 @@ describe("CompanyLivePage", () => {
     expect(screen.getByText("AS")).toBeVisible();
     expect(screen.getByLabelText("brain-slot")).toBeInTheDocument();
     expect(screen.getByLabelText("roles-slot")).toBeInTheDocument();
+    expect(screen.getByLabelText("data-use-slot")).toBeInTheDocument();
     expect(screen.getByLabelText("operations-slot")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Edit" }),

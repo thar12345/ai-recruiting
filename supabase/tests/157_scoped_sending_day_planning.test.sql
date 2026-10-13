@@ -239,11 +239,11 @@ begin
  return result;
 end
 $case$;
-select is(pg_temp.planning_case('fresh'),'{"candidate":"candidate","sourceAllowance":3,"authorityAllowance":3,"ledgerAllowance":3,"policyRamp":10}'::jsonb,'canonical Resume candidate caps new ledger to grant3 while preserving policy ramp10 and valid authority');
+select is(pg_temp.planning_case('fresh'),'{"candidate":"candidate","sourceAllowance":3,"authorityAllowance":3,"ledgerAllowance":3,"policyRamp":30}'::jsonb,'canonical Resume candidate caps new ledger to grant3 while preserving policy ramp30 and valid authority');
 select is(pg_temp.planning_case('repair'),'{"repair":"repaired","retry":"unchanged","oldPreserved":true,"newExact":true,"ledgerPreserved":true,"auditCount":1,"oldBlocked":true,"candidate":"candidate","sourceAllowance":3,"authorityAllowance":3}'::jsonb,'operator narrows unused10 ledger and supersedes old intent without erasing history or replenishing liability');
 select is(pg_temp.planning_case(name),'{"repair":"refused","untouched":true,"auditCount":0}'::jsonb,'planning repair refuses existing '||name) from unnest(array['counter','control','admission','effect','serialization','running']) name;
-select is(pg_temp.planning_case('renewal_waits'),'{"renewed":false,"ledgerAllowance":null,"policyRamp":10}'::jsonb,'scoped renewal respects pending interactive Resume ordering');
-select is(pg_temp.planning_case('renewal'),'{"renewed":true,"ledgerAllowance":3,"policyRamp":10}'::jsonb,'scoped renewal uses database clock and creates canonical grant-capped day after interactive completion');
+select is(pg_temp.planning_case('renewal_waits'),'{"renewed":false,"ledgerAllowance":null,"policyRamp":30}'::jsonb,'scoped renewal respects pending interactive Resume ordering');
+select is(pg_temp.planning_case('renewal'),'{"renewed":true,"ledgerAllowance":3,"policyRamp":30}'::jsonb,'scoped renewal uses database clock and creates canonical grant-capped day after interactive completion');
 select ok(has_function_privilege('provena_release_operator','private.repair_unused_scoped_sending_day_plan(uuid,text)','EXECUTE') and not has_function_privilege('provena_worker','private.repair_unused_scoped_sending_day_plan(uuid,text)','EXECUTE'),'unused historical plan repair is explicit operator-only');
 reset role;
 select * from finish();

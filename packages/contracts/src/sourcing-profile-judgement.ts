@@ -101,6 +101,16 @@ export const sourcingProfileJudgementJsonSchema = Object.freeze({
   type: "object",
 } as const);
 
+/**
+ * Version of the profile projection the judge sees (`toModelPreviewSample` in
+ * `@provena/application`). `settle_sourcing_judgement_batch` stores it as
+ * `ai_runs.output_json.projectionVersion`, so a judgement can be joined to the
+ * exact model input it was produced from. Any change to that projection's
+ * output must bump this constant; `sourcing-profile-projection.test.ts` pins
+ * the projection's bytes for a fixture so a silent change fails.
+ */
+export const sourcingJudgeProfileProjectionVersion = 1 as const;
+
 /** `thresholds_version` the database enforces; the blend never emits another. */
 export const sourcingProfileJudgementThresholdsVersion = 1 as const;
 

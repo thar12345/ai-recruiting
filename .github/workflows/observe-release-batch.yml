@@ -108,7 +108,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 59 and
+                .data.functionCount == 60 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -134,9 +134,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=59" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=60" && \
               jq --exit-status '
-                (.data | length) == 59 and
+                (.data | length) == 60 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -152,6 +152,7 @@ jobs:
               "dispatch-outbox-v1",
               "draft-campaign-copy-v1",
               "draft-campaign-copy-v1-failure",
+              "draw-sourcing-label-samples-v1",
               "enqueue-due-company-brain-refreshes-v1",
               "enrich-campaign-member-v1",
               "enrich-campaign-member-v1-failure",
@@ -213,6 +214,7 @@ jobs:
               ["dispatch-outbox-v1", 2],
               ["draft-campaign-copy-v1", 1],
               ["draft-campaign-copy-v1-failure", 1],
+              ["draw-sourcing-label-samples-v1", 1],
               ["enqueue-due-company-brain-refreshes-v1", 1],
               ["enrich-campaign-member-v1", 1],
               ["enrich-campaign-member-v1-failure", 1],

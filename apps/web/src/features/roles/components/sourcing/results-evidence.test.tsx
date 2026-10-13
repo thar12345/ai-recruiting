@@ -98,7 +98,11 @@ function Status({
 
 describe("CandidateStatus (PRO-357)", () => {
   it.each([
-    [{ kind: "approved" }, "Approved · in the Ready pool"],
+    [{ kind: "approved", reasonText: null }, "Approved · in the Ready pool"],
+    [
+      { kind: "approved", reasonText: "Strong fit" },
+      "Approved · Strong fit · in the Ready pool",
+    ],
     [{ kind: "rejected", reasonText: "Too senior" }, "Rejected · Too senior"],
     [{ kind: "rejected", reasonText: null }, "Rejected"],
     [{ kind: "undecided_eligible" }, "Undecided · eligible"],
@@ -191,7 +195,8 @@ function checklistRow(
       closeness: 1,
       judgement: { state: "none" },
       requirements,
-      schemaVersion: 5,
+      evaluatorVersion: 1,
+      schemaVersion: 6,
     },
     displayedScore: 90,
     evaluationKind: "checklist",
@@ -673,7 +678,8 @@ describe("ChecklistEvidenceList (PRO-370)", () => {
 
 describe("CandidateStatusIcon (PRO-370)", () => {
   it.each([
-    { kind: "approved" },
+    { kind: "approved", reasonText: null },
+    { kind: "approved", reasonText: "Strong trajectory" },
     { kind: "rejected", reasonText: null },
     { kind: "undecided_eligible" },
     { kind: "also_in", alsoIn: alsoIn("approved") },

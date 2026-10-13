@@ -279,7 +279,11 @@ test("new merges coalesce to the newest exact green main SHA", async () => {
 test("schema maintenance blocks before staging and creates an actionable issue", async () => {
   const api = new Fake();
   api.green.delete(C);
-  api.targetContract = contract.replaceAll("20261010000000", "20261011000000");
+  const nextRevision = schemaWindow(contract).maximum + 1;
+  api.targetContract = contract.replace(
+    /(export const (?:MAX_SCHEMA_REVISION|MINIMUM_RUNTIME_SCHEMA_REVISION) = )"[0-9]{14}"/gu,
+    `$1"${nextRevision}"`,
+  );
   await api.service().tick("1");
   assert.equal(api.records.at(-1)?.state.reason, "maintenance_required");
   assert.equal(api.writes("dispatches").length, 0);

@@ -184,7 +184,7 @@ const teamUsersPageSize = 200;
 const slackbotUserId = "USLACKBOT";
 
 /**
- * A team's people as a directory: deleted accounts, bots and Slackbot are
+ * The installation workspace's people as a directory: deleted accounts, bots and Slackbot are
  * dropped, and so is anyone with neither a real nor a display name, because
  * the one screen this serves must never offer a raw user id as a person.
  */
@@ -217,6 +217,7 @@ export function listTeamUsersWith(call: SlackCall) {
           return [
             Object.freeze({
               userId: member.id,
+              teamId: emptyToNull(member.team_id),
               realName,
               displayName,
               title: emptyToNull(member.profile?.title),
