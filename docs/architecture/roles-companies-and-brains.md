@@ -38,9 +38,13 @@
   `archived`, paired with `archived_at`), `time_zone`, `business_calendar_code`,
   `created_by_member_id`, `lock_version`.
 - Creation happens only inline during Role intake, in
-  `private.create_role_draft_with_company_policy_and_job_description`. It calls
-  `private.create_role_draft_with_company_and_job_description`, which derives
-  the slug and refuses `company_already_exists` and `company_inactive`.
+  `private.create_role_draft_with_company_policy_and_job_description`, the one
+  creation door `provena_web` may execute. It records the Company's training
+  opt-in in the same transaction and calls
+  `private.create_role_draft_with_company_and_job_description` as owner, which
+  derives the slug and refuses `company_already_exists` and `company_inactive`.
+  That inner door has no runtime grant, so a web session cannot create a
+  Company without a policy row.
 - The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
   job run, the outbox event `provena/company-brain.generate.requested.v1` and an
   audit row. Company research therefore starts automatically.
@@ -55,9 +59,8 @@
   when the policy in force at `at` is `allowed`. It never returns null and has
   no runtime grant, so only security definer doors call it.
 - A new Company records its required opt-in, `allowed` or `denied` with basis
-  `onboarding_clause`, in the creation transaction. The previous creation door
-  stays callable for the deployed web build and records no policy, so a Company
-  it creates starts `unknown`. An existing Company starts `unknown` too.
+  `onboarding_clause`, in the creation transaction. An existing Company that
+  predates the policy history starts `unknown`.
 - `private.record_company_data_use_policy` appends a policy for an active
   Company under the Company `lock_version` and an idempotency scope.
   `private.load_company_data_use_policies` reads the history for the page.

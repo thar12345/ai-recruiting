@@ -26,7 +26,7 @@ select has_function('private', 'create_role_draft_with_company_policy_and_job_de
   'the creation door with the opt-in exists');
 select has_function('private', 'create_role_draft_with_company_and_job_description',
   array['uuid', 'uuid', 'text', 'uuid', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'smallint', 'uuid', 'uuid'],
-  'the previous creation door stays for rolling compatibility');
+  'the pre-opt-in creation door stays as the owner-run inner door');
 
 select function_privs_are('private', 'load_company_data_use_policies',
   array['uuid', 'uuid', 'uuid'], 'provena_web', array['EXECUTE'],
@@ -422,12 +422,16 @@ select is((select created.outcome from private.create_role_draft_with_company_po
   3::smallint, '00000000-0000-4000-8000-000000019368', '00000000-0000-4000-8000-000000019376') as created),
   'created', 'an existing Company needs and records no opt-in');
 
--- Rolling compatibility: the previous door still creates, with no policy.
-select is((select created.outcome from private.create_role_draft_with_company_and_job_description(
-  '00000000-0000-4000-8000-000000019311', '00000000-0000-4000-8000-000000019301',
-  'new', null, 'Data Use Legacy Door Co', null, 'Legacy Door Role', null, null, 'none', null, null, null, null,
-  3::smallint, '00000000-0000-4000-8000-000000019369', '00000000-0000-4000-8000-000000019377') as created),
-  'created', 'the previous door still creates a Company for a build from before this change');
+-- The pre-opt-in door is owner-only: a web session cannot create a Company
+-- without recording its opt-in.
+select throws_ok(
+  $legacy$
+    select * from private.create_role_draft_with_company_and_job_description(
+      '00000000-0000-4000-8000-000000019311', '00000000-0000-4000-8000-000000019301',
+      'new', null, 'Data Use Legacy Door Co', null, 'Legacy Door Role', null, null, 'none', null, null, null, null,
+      3::smallint, '00000000-0000-4000-8000-000000019369', '00000000-0000-4000-8000-000000019377')
+  $legacy$,
+  '42501', null, 'the web runtime can no longer create a Company through the pre-opt-in door');
 
 reset role;
 set local role provena_migrator;
@@ -474,11 +478,12 @@ select is((
   join app.company_data_use_policies as policy_row on policy_row.company_id = company_row.id
   where company_row.name in ('Data Use Existing Co', 'Data Use Legacy Door Co', 'Data Use Revoked Creator Co',
     'Data Use Missing Co', 'Data Use Unknown Co', 'Data Use Maybe Co')),
-  0, 'an existing Company, the previous door and every refusal leave no policy row');
+  0, 'an existing Company, the refused pre-opt-in door and every refusal leave no policy row');
 
 select is((
   select pg_catalog.count(*)::integer from app.companies
-  where name in ('Data Use Revoked Creator Co', 'Data Use Missing Co', 'Data Use Unknown Co', 'Data Use Maybe Co')),
+  where name in ('Data Use Legacy Door Co', 'Data Use Revoked Creator Co', 'Data Use Missing Co',
+    'Data Use Unknown Co', 'Data Use Maybe Co')),
   0, 'a refused creation leaves no Company behind');
 
 select * from finish();

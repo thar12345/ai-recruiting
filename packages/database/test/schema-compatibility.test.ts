@@ -295,6 +295,13 @@ describe("schema compatibility", () => {
     // it against a database without this revision would fail at the Member's
     // decision, so the web minimum follows the head and readiness fails first.
     //
+    // 20261013070000 revokes the web grant on the 17-argument pre-opt-in
+    // creation door (PRO-400). The function stays as the owner-run inner door
+    // of create_role_draft_with_company_policy_and_job_description, which the
+    // deployed web build already calls, and every build from before PRO-348 is
+    // already below the 20261012204221 floor. Nothing a runtime reads or
+    // writes changes shape, so only the head moves and every floor stays.
+    //
     // 20261013071000 drops the 13- and 12-argument approve wrappers (PRO-355),
     // the only path that approved without a reason, and removes the
     // p_reason_optional argument from the approval body and its guard. Only web

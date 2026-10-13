@@ -86,13 +86,6 @@ select ok(
       || 'text,text,text,text,text,text,text,text,smallint,uuid,uuid)',
     'EXECUTE'
   )
-  and pg_catalog.has_function_privilege(
-    'provena_web',
-    'private.create_role_draft_with_company_and_job_description(uuid,uuid,'
-      || 'text,uuid,text,text,text,text,text,text,text,text,text,text,smallint,'
-      || 'uuid,uuid)',
-    'EXECUTE'
-  )
   and not exists (
     select 1
     from pg_catalog.unnest(
@@ -101,22 +94,30 @@ select ok(
         'supabase_auth_admin', 'provena_backup', 'provena_worker'
       ]
     ) as role_names(role_name)
-    cross join pg_catalog.unnest(
-      array[
-        'private.preflight_create_role_draft_with_company(uuid,uuid,text,'
-          || 'uuid,text,text,text,text,text,text,text,text,smallint,uuid,uuid)',
-        'private.create_role_draft_with_company_and_job_description(uuid,'
-          || 'uuid,text,uuid,text,text,text,text,text,text,text,text,text,text,'
-          || 'smallint,uuid,uuid)'
-      ]
-    ) as function_names(function_name)
     where pg_catalog.has_function_privilege(
       role_names.role_name,
-      function_names.function_name,
+      'private.preflight_create_role_draft_with_company(uuid,uuid,text,'
+        || 'uuid,text,text,text,text,text,text,text,text,smallint,uuid,uuid)',
+      'EXECUTE'
+    )
+  )
+  and not exists (
+    select 1
+    from pg_catalog.unnest(
+      array[
+        'public', 'anon', 'authenticated', 'service_role', 'authenticator',
+        'supabase_auth_admin', 'provena_backup', 'provena_worker', 'provena_web'
+      ]
+    ) as role_names(role_name)
+    where pg_catalog.has_function_privilege(
+      role_names.role_name,
+      'private.create_role_draft_with_company_and_job_description(uuid,'
+        || 'uuid,text,uuid,text,text,text,text,text,text,text,text,text,text,'
+        || 'smallint,uuid,uuid)',
       'EXECUTE'
     )
   ),
-  'only the web runtime may execute the inline Company wrappers'
+  'only the web runtime may preflight; the inner creation door has no runtime grant'
 );
 
 select ok(
@@ -384,7 +385,7 @@ select is(
 );
 
 reset role;
-set local role provena_web;
+set local role provena_migrator;
 
 select
   created.outcome as inline_outcome,
@@ -649,6 +650,9 @@ select is(
   'new-Company preflight replays from canonical intent without a caller Company id'
 );
 
+reset role;
+set local role provena_migrator;
+
 select
   replayed.outcome as replay_outcome,
   replayed.role_id as replay_role_id,
@@ -664,6 +668,9 @@ from private.create_role_draft_with_company_and_job_description(
   '00000000-0000-4000-8000-000000001549'
 ) as replayed
 \gset
+
+reset role;
+set local role provena_web;
 
 select is(
   pg_catalog.jsonb_build_object(
@@ -735,6 +742,9 @@ select is(
   'changing canonical new-Company intent conflicts under the original key'
 );
 
+reset role;
+set local role provena_migrator;
+
 select
   created.outcome as domain_outcome,
   created.company_id as domain_company_id
@@ -748,6 +758,9 @@ from private.create_role_draft_with_company_and_job_description(
   '00000000-0000-4000-8000-000000001551'
 ) as created
 \gset
+
+reset role;
+set local role provena_web;
 
 select is(
   :'domain_outcome'::text,
@@ -771,7 +784,7 @@ select is(
 );
 
 reset role;
-set local role provena_web;
+set local role provena_migrator;
 
 select
   created.outcome as space_base_outcome,
@@ -837,7 +850,7 @@ select ok(
 );
 
 reset role;
-set local role provena_web;
+set local role provena_migrator;
 
 select
   created.outcome as existing_outcome,
@@ -924,6 +937,9 @@ select is(
   'read-only preflight detects an active deterministic-slug collision'
 );
 
+reset role;
+set local role provena_migrator;
+
 select is(
   (
     select created.outcome
@@ -940,6 +956,9 @@ select is(
   'company_already_exists',
   'the final insert arbitrates an active slug collision without binding it'
 );
+
+reset role;
+set local role provena_web;
 
 reset role;
 set local role provena_migrator;
@@ -983,6 +1002,9 @@ select ok(
   'active collision claims finish failed and replay their typed outcome'
 );
 
+reset role;
+set local role provena_migrator;
+
 select coalesce(
   (
     select created.outcome = 'company_inactive'
@@ -999,6 +1021,9 @@ select coalesce(
   false
 ) as archived_collision_returned_inactive
 \gset
+
+reset role;
+set local role provena_web;
 
 reset role;
 set local role provena_migrator;
@@ -1042,7 +1067,7 @@ for each row
 execute function private.__fail_inline_company_role_audit_for_test();
 
 reset role;
-set local role provena_web;
+set local role provena_migrator;
 
 select throws_ok(
   $atomic_failure$
