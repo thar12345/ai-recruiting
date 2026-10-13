@@ -373,7 +373,7 @@ function isReviewedSlackContractBridge(
 ): boolean {
   if (
     toCurrent !== "20261012231252" ||
-    toMinimum !== "20261012150000" ||
+    toMinimum !== "20261012204221" ||
     fromCurrent === null ||
     fromMinimum === null ||
     fromCurrent < "20261001030000" ||
@@ -417,7 +417,10 @@ function isReviewedSlackContractBridge(
     ["20261012150800", "20261012150000"],
     ["20261012150900", "20261012150000"],
     ["20261012151000", "20261012150000"],
-    ["20261012231252", "20261012150000"],
+    ["20261012204026", "20261012150000"],
+    ["20261012204221", "20261012204221"],
+    ["20261012220000", "20261012204221"],
+    ["20261012231252", "20261012204221"],
   ] as const;
   return boundaries.some(
     ([revision, minimum]) =>
@@ -432,11 +435,13 @@ export function isReviewedCandidateReviewContractBridge(
   targetMinimumRuntimeRevision: string,
 ): boolean {
   return (
-    targetRevision === "20261010000000" &&
-    targetMinimumRuntimeRevision === targetRevision &&
-    currentRevision === minimumRuntimeRevision &&
-    ["20261008010000", "20261009000000", "20261010000000"].some(
-      (revision) => currentRevision === revision,
+    currentRevision !== null &&
+    currentRevision >= "20261010000000" &&
+    isReviewedSlackContractBridge(
+      currentRevision,
+      minimumRuntimeRevision,
+      targetRevision,
+      targetMinimumRuntimeRevision,
     )
   );
 }
@@ -483,7 +488,7 @@ export async function verifyHostedReleaseCompatibility(
     fail();
   if (
     slackContractBridge &&
-    (checkedHead !== "20261012231252" || checkedFloor !== "20261012150000")
+    (checkedHead !== "20261012231252" || checkedFloor !== "20261012204221")
   )
     fail();
   if (
@@ -498,8 +503,8 @@ export async function verifyHostedReleaseCompatibility(
     reviewContractBridge &&
     (config.environment !== "production" ||
       config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261010000000" ||
-      checkedFloor !== "20261010000000")
+      checkedHead !== "20261012204221" ||
+      checkedFloor !== "20261012204221")
   )
     fail();
   const versions = inventory.map(({ version }) => version);

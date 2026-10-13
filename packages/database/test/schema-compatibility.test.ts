@@ -278,17 +278,26 @@ describe("schema compatibility", () => {
     // key on a table nothing deployed reads, and two web-only doors no deployed
     // build calls. A web build from before it simply does not render the
     // Calibration card, so only the head moves and every floor stays.
+    // Scoped submission-link normalization changes only the private lookup,
+    // so the head advances while the existing runtime floors remain.
+    // Full saved-profile and Role Brain claims add a strict input key and
+    // activate prompt v2, so the coordinated runtime floor follows this head.
+    //
+    // 20261012220000 is the training dataset reader (PRO-359): a new NOLOGIN
+    // role, column grants and policies no runtime holds, a new table and a door
+    // only an operator script calls. Neither runtime reads or writes anything
+    // introduced here, so only the head moves.
     //
     // 20261012231252 widens the stored decision context's view list with
     // "focus" (PRO-370): a replaced validator with the same signature that
     // accepts strictly more. A build from before it never sends "focus", so the
-    // stored ledger floor and the worker minimum stay. A web build that sends
+    // stored ledger floor and the worker minimum stay at 20261012204221. A web build that sends
     // it against a database without this revision would fail at the Member's
     // decision, so the web minimum follows the head and readiness fails first.
     expect(MAX_SCHEMA_REVISION).toBe("20261012231252");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012231252");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012150000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012150000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012204221");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012204221");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

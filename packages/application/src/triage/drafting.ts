@@ -86,13 +86,15 @@ export type MessageDraftRegeneration = Readonly<{
   previousDraftText: string;
 }>;
 
-/** Grounded only in the profile snapshot and what the candidate wrote. */
+/** Candidate facts come from the saved profile and replies; the approved Brain explains role fit. */
 export type SubmissionNoteDraftInput = Readonly<{
   candidateMessages: readonly string[];
   companyName: string;
   draftKind: "submission_note";
   profileSnapshotText: string;
   regeneration: MessageDraftRegeneration | null;
+  /** Absent on jobs pinned to the original note prompt. */
+  roleBrainText?: string | null;
   roleTitle: string;
 }>;
 
@@ -432,6 +434,7 @@ function prepareDraft(claim: MessageDraftClaim, output: string): PreparedDraft {
     const grounded = groundTriageSubmissionNote(text, {
       candidateMessages: input.candidateMessages,
       profileSnapshotText: input.profileSnapshotText,
+      roleBrainText: input.roleBrainText ?? null,
     });
     return grounded.ok
       ? Object.freeze({

@@ -479,6 +479,7 @@ test("a successful healthy window completes one pinned staging-to-production bat
   assert.ok(
     api
       .writes("dispatches")
+      .filter((call) => !call.path.includes("release-batches.yml"))
       .every((call) => object(call.body).ref === branch(B)),
   );
 });
@@ -532,4 +533,62 @@ test("a child cannot claim a successful unrelated workflow as its execution", as
     /run_identity_mismatch/u,
   );
   assert.equal(api.records.at(-1)?.state.phase, "staging_dispatching");
+});
+
+test("one observer records the whole health window without scheduled ticks", async () => {
+  const api = new Fake({ phase: "observe_running", run: 7, attempt: 1 });
+  for (let sample = 0; sample <= 12; sample++) {
+    assert.equal(await api.service().sampled(42, 7, 1), sample === 12);
+    assert.equal(api.records.at(-1)?.state.phase, "observe_running");
+    api.now += sample < 12 ? 10 * 60_000 : 0;
+  }
+  await api.service().observed(42, 7, 1);
+  api.run.status = "completed";
+  await api.service().tick("1");
+  assert.equal(api.records.at(-1)?.state.phase, "production_dispatching");
+});
+test("sample gaps reset a continuous observer and other runs cannot contribute", async () => {
+  const api = new Fake({ phase: "observe_running", run: 7, attempt: 1 });
+  await assert.rejects(
+    api.service().sampled(42, 8, 1),
+    /observation_claim_denied/u,
+  );
+  assert.equal(await api.service().sampled(42, 7, 1), false);
+  api.now += SAMPLE_GAP_MS + 1;
+  assert.equal(await api.service().sampled(42, 7, 1), false);
+  assert.equal(api.records.at(-1)?.state.start, api.now);
+});
+test("a continuously observed run may remain active beyond ninety minutes", async () => {
+  const api = new Fake({ phase: "observe_running", run: 7, attempt: 1 });
+  api.run.status = "in_progress";
+  api.now += SOAK_MS;
+  await api.service().tick("1");
+  assert.equal(api.records.at(-1)?.state.phase, "observe_running");
+});
+test("production backup selects the released source even when main has advanced", async () => {
+  const api = new Fake();
+  assert.equal(await api.service().productionSource(), A);
+  assert.equal(api.writes("dispatches").length, 0);
+});
+
+test("production completion explicitly wakes admission for the next batch", async () => {
+  const api = new Fake({ phase: "production_running", run: 7, attempt: 1 });
+  await api.service().tick("1");
+  assert.equal(api.records.at(-1)?.state.phase, "complete");
+  assert.deepEqual(
+    object(api.writes("release-batches.yml/dispatches")[0]?.body),
+    { ref: "main", inputs: { operation: "tick" } },
+  );
+});
+test("backup source rejects a successful deployment outside main ancestry", async () => {
+  const api = new Fake();
+  const call = api.call.bind(api);
+  api.call = async (method, path, body) =>
+    path.includes("compare/")
+      ? { status: "diverged" }
+      : call(method, path, body);
+  await assert.rejects(
+    api.service().productionSource(),
+    /production_source_not_main/u,
+  );
 });

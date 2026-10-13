@@ -40,6 +40,8 @@ function noteClaim(
       companyName: "Warp",
       draftKind: "submission_note" as const,
       profileSnapshotText,
+      roleBrainText:
+        "Approved requirement: ownership of platform work and deployment pipelines.",
       regeneration: null,
       roleTitle: "Staff Platform Engineer",
     }),
