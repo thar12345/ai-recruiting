@@ -244,7 +244,7 @@ select lock_version as lv2 from app.candidacies where id = :'c2'::uuid \gset
 set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.tid(31), :'run'::uuid, :'r1'::uuid, :'c1'::uuid, :'p1'::uuid, pg_temp.tid(71), :'lv1'::bigint, 'pending',
-  pg_temp.tid(81), pg_catalog.gen_random_uuid())), 'approved', 'result 1 is approved');
+  pg_temp.tid(81), pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)), 'approved', 'result 1 is approved');
 select is((select outcome from private.reject_reviewed_candidate(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.tid(31), :'run'::uuid, :'r2'::uuid, :'c2'::uuid, :'p2'::uuid, pg_temp.tid(71), :'lv2'::bigint, 'pending',
   pg_temp.tid(82), pg_catalog.gen_random_uuid(), 'custom', null, null, null, null,

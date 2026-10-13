@@ -102,7 +102,7 @@ select is((select outcome from private.reject_reviewed_candidate(
   'standard','too_junior',1,null,null,'Leadership scope mismatch')),'idempotency_conflict','the same key cannot change rejection reason');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,
-  :'r1'::uuid,:'c1'::uuid,:'p1'::uuid,'00000000-0000-4000-8000-000000015771',0,'pending','00000000-0000-4000-8000-000000015781',pg_catalog.gen_random_uuid())),'idempotency_conflict','an old approval caller cannot reuse a rejection key');
+  :'r1'::uuid,:'c1'::uuid,:'p1'::uuid,'00000000-0000-4000-8000-000000015771',0,'pending','00000000-0000-4000-8000-000000015781',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'idempotency_conflict','an old approval caller cannot reuse a rejection key');
 select is((select count(*)::text from private.load_ready_pool('00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731') where row_json->>'candidacyId'=:'c1'::text),'0','a rejected candidacy is absent from Ready');
 set local role provena_migrator;
 select is((select current_pipeline_state::text||':'||lock_version from app.candidacies where id=:'other_candidacy_id'::uuid),'surfaced:0','rejecting one Role leaves the same Person candidacy on another Role unchanged');
@@ -165,8 +165,8 @@ select is((select reason_text from app.feedback_events where id=(:'custom_receip
 set local role provena_web;
 select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,
-  :'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000015771',0,'pending','00000000-0000-4000-8000-000000015788',pg_catalog.gen_random_uuid()) \gset approved_
-select is(:'approved_outcome'::text,'approved','legacy approval remains operational');
+  :'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000015771',0,'pending','00000000-0000-4000-8000-000000015788',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb) \gset approved_
+select is(:'approved_outcome'::text,'approved','approval with a reason remains operational');
 select is((select outcome from private.reject_reviewed_candidate(
   '00000000-0000-4000-8000-000000015711','00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015731',:'reject_run_id'::uuid,
   :'r4'::uuid,:'c4'::uuid,:'p4'::uuid,'00000000-0000-4000-8000-000000015771',0,'pending','00000000-0000-4000-8000-000000015788',pg_catalog.gen_random_uuid(),

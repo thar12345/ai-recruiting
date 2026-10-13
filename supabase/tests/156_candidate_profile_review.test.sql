@@ -5,7 +5,7 @@ select plan(62);
 select has_function('private','load_sourcing_run_results_for_run_page',array['uuid','uuid','uuid','uuid','integer','integer','integer'],'run-scoped results function exists');
 
 select function_privs_are('private','load_sourcing_run_results_for_run_page',array['uuid','uuid','uuid','uuid','integer','integer','integer'],'provena_web',array['EXECUTE'],'web can execute scoped results read');
-select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'],'provena_web',array['EXECUTE'],'only web receives the approval command');
+select function_privs_are('private','approve_reviewed_candidate',array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','jsonb'],'provena_web',array['EXECUTE'],'only web receives the approval command');
 
 grant provena_web to postgres with inherit false, set true;
 set local role provena_web;
@@ -111,7 +111,7 @@ from private.load_sourcing_run_review_facets('00000000-0000-4000-8000-0000000156
 select outcome,receipt_json from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid,
   :'approve_candidacy_id'::uuid,:'approve_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,0,'pending',
-  '00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015702') \gset approval_
+  '00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015702',null::jsonb,array['strong_trajectory'],2,null,null::jsonb) \gset approval_
 select is(:'approval_outcome'::text,'approved','an active Member approves the exact viewed candidate');
 reset role;
 select is((select current_pipeline_state::text||':'||lock_version from app.candidacies where id=:'approve_candidacy_id'::uuid),'cpl_approved:1','approval performs the protected surfaced to Ready transition');
@@ -124,15 +124,15 @@ set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid,
   :'approve_candidacy_id'::uuid,:'approve_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,0,'pending',
-  '00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015703')),'replayed','an exact lost-response retry returns its saved receipt after state changed');
+  '00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015703',null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'replayed','an exact lost-response retry returns its saved receipt after state changed');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,:'rank1_id'::uuid,
   :'approve_candidacy_id'::uuid,:'approve_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,1,'pending',
-  '00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015704')),'idempotency_conflict','a changed payload cannot reuse the completed key');
+  '00000000-0000-4000-8000-000000015701','00000000-0000-4000-8000-000000015704',null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'idempotency_conflict','a changed payload cannot reuse the completed key');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,'00000000-0000-4000-8000-000000015799',
   :'approve_candidacy_id'::uuid,:'approve_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,0,'pending',
-  '00000000-0000-4000-8000-000000015705','00000000-0000-4000-8000-000000015706')),'evidence_conflict','an unknown result is a typed evidence refusal');
+  '00000000-0000-4000-8000-000000015705','00000000-0000-4000-8000-000000015706',null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'evidence_conflict','an unknown result is a typed evidence refusal');
 reset role;
 select is((select count(*)::text from app.idempotency_records where idempotency_key='00000000-0000-4000-8000-000000015705'),'0','an evidence refusal leaves no idempotency residue');
 
@@ -147,50 +147,50 @@ set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015799','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'actor_forbidden','approval refuses a mismatched auth identity');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'actor_forbidden','approval refuses a mismatched auth identity');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015799',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'not_found','approval refuses a foreign Role');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'not_found','approval refuses a foreign Role');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631','00000000-0000-4000-8000-000000015799',
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'not_found','approval refuses a foreign run');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'not_found','approval refuses a foreign run');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   '00000000-0000-4000-8000-000000015799',:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'evidence_conflict','approval refuses a foreign result');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'evidence_conflict','approval refuses a foreign result');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,'00000000-0000-4000-8000-000000015799',:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'evidence_conflict','approval refuses a foreign candidacy');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'evidence_conflict','approval refuses a foreign candidacy');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,'00000000-0000-4000-8000-000000015799',:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'evidence_conflict','approval refuses a foreign profile');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'evidence_conflict','approval refuses a foreign profile');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,'00000000-0000-4000-8000-000000015799',
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'evidence_conflict','approval refuses a foreign strategy');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'evidence_conflict','approval refuses a foreign strategy');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  1,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'state_conflict','a stale candidacy lock refuses approval');
+  1,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'state_conflict','a stale candidacy lock refuses approval');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'approved','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'invalid_request','the command cannot approve a nonpending expected disposition');
+  0,'approved','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'invalid_request','the command cannot approve a nonpending expected disposition');
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  null,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'invalid_request','a missing expected lock fails closed');
+  null,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'invalid_request','a missing expected lock fails closed');
 set local role provena_migrator;
 update app.members set status='revoked',revoked_at=now() where id='00000000-0000-4000-8000-000000015611';
 set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'actor_forbidden','new approval refuses a revoked Member');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'actor_forbidden','new approval refuses a revoked Member');
 set local role provena_migrator;
 update app.members set status='active',revoked_at=null where id='00000000-0000-4000-8000-000000015611';
 set local role provena_web;
@@ -200,7 +200,7 @@ set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'not_found','new approval refuses an archived Company');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'not_found','new approval refuses an archived Company');
 set local role provena_migrator;
 update app.companies set status='active',archived_at=null where id='00000000-0000-4000-8000-000000015621';
 set local role provena_web;
@@ -210,7 +210,7 @@ set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'role_inactive','new approval refuses an archived Role');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'role_inactive','new approval refuses an archived Role');
 set local role provena_migrator;
 update app.roles set status='active',archived_at=null where id='00000000-0000-4000-8000-000000015631';
 set local role provena_web;
@@ -220,7 +220,7 @@ set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'role_brain_not_approved','new approval refuses an unapproved current Brain');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'role_brain_not_approved','new approval refuses an unapproved current Brain');
 set local role provena_migrator;
 update app.role_brains set latest_approved_version_id=current_version_id where id='00000000-0000-4000-8000-000000015641';
 set local role provena_web;
@@ -232,7 +232,7 @@ set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid())),'suppressed','fresh suppression refuses a pending approval');
+  0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'suppressed','fresh suppression refuses a pending approval');
 set local role provena_migrator;
 delete from app.company_suppressions where id='00000000-0000-4000-8000-000000015711';
 reset role;
@@ -254,7 +254,7 @@ $function$;
 create trigger __fail_candidate_review_audit_for_test before insert on app.audit_events
 for each row execute function private.__fail_candidate_review_audit_for_test();
 set local role provena_web;
-select throws_ok(format('select outcome from private.approve_reviewed_candidate(%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::bigint,%L::text,%L::uuid,%L::uuid)',
+select throws_ok(format('select outcome from private.approve_reviewed_candidate(%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::bigint,%L::text,%L::uuid,%L::uuid,null::jsonb,array[''strong_trajectory''],2,null,null::jsonb)',
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank3_id'::uuid,:'pending_candidacy_id'::uuid,:'pending_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
   0,'pending','00000000-0000-4000-8000-000000015710',pg_catalog.gen_random_uuid()),
@@ -272,7 +272,7 @@ set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank1_id'::uuid,:'approve_candidacy_id'::uuid,:'approve_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015712',pg_catalog.gen_random_uuid())),'state_conflict','a different key cannot approve a decided candidate again');
+  0,'pending','00000000-0000-4000-8000-000000015712',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'state_conflict','a different key cannot approve a decided candidate again');
 set local role provena_migrator;
 update app.roles set status='archived',archived_at=now() where id='00000000-0000-4000-8000-000000015631';
 update app.role_brains set latest_approved_version_id=null where id='00000000-0000-4000-8000-000000015641';
@@ -283,14 +283,14 @@ set local role provena_web;
 select is((select receipt_json from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank1_id'::uuid,:'approve_candidacy_id'::uuid,:'approve_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015701',pg_catalog.gen_random_uuid())),:'approval_receipt_json'::jsonb,'an exact retry preserves the original receipt after archival, Brain withdrawal and suppression');
+  0,'pending','00000000-0000-4000-8000-000000015701',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),:'approval_receipt_json'::jsonb,'an exact retry preserves the original receipt after archival, Brain withdrawal and suppression');
 set local role provena_migrator;
 update app.members set status='revoked',revoked_at=now() where id='00000000-0000-4000-8000-000000015611';
 set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(
   '00000000-0000-4000-8000-000000015611','00000000-0000-4000-8000-000000015601','00000000-0000-4000-8000-000000015631',:'review_run_id'::uuid,
   :'rank1_id'::uuid,:'approve_candidacy_id'::uuid,:'approve_profile_snapshot_id'::uuid,:'approve_strategy_version_id'::uuid,
-  0,'pending','00000000-0000-4000-8000-000000015701',pg_catalog.gen_random_uuid())),'actor_forbidden','lost read authorization prevents even an exact receipt replay');
+  0,'pending','00000000-0000-4000-8000-000000015701',pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)),'actor_forbidden','lost read authorization prevents even an exact receipt replay');
 set local role provena_migrator;
 update app.members set status='active',revoked_at=null where id='00000000-0000-4000-8000-000000015611';
 update app.roles set status='active',archived_at=null where id='00000000-0000-4000-8000-000000015631';

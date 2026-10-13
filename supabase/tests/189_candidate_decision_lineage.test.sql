@@ -162,21 +162,21 @@ values (:'a1'::uuid, :'ca1'::uuid, 'skip', pg_temp.tid(11), pg_catalog.now() - i
 set local role provena_web;
 select is((select outcome from private.approve_reviewed_candidate(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.tid(31), :'run_a'::uuid, :'a1'::uuid, :'ca1'::uuid, :'pa1'::uuid, pg_temp.tid(48), 0, 'pending',
-  pg_temp.tid(81), pg_catalog.gen_random_uuid())), 'approved', 'Role A result 1 is approved');
+  pg_temp.tid(81), pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)), 'approved', 'Role A result 1 is approved');
 select is((select outcome from private.reject_reviewed_candidate(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.tid(31), :'run_a'::uuid, :'a2'::uuid, :'ca2'::uuid, :'pa2'::uuid, pg_temp.tid(48), 0, 'pending',
   pg_temp.tid(82), pg_catalog.gen_random_uuid(), 'custom', null, null, null, null,
   'Zephyr reason for the rejection')), 'rejected', 'Role A result 2 is rejected');
 select is((select outcome from private.approve_reviewed_candidate(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.tid(32), :'run_b'::uuid, :'b1'::uuid, :'cb1'::uuid, :'pb1'::uuid, pg_temp.tid(53), 0, 'pending',
-  pg_temp.tid(83), pg_catalog.gen_random_uuid())), 'approved', 'Role B result 1 is approved');
+  pg_temp.tid(83), pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)), 'approved', 'Role B result 1 is approved');
 select is((select outcome from private.reject_reviewed_candidate(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.tid(32), :'run_b'::uuid, :'b2'::uuid, :'cb2'::uuid, :'pb2'::uuid, pg_temp.tid(53), 0, 'pending',
   pg_temp.tid(84), pg_catalog.gen_random_uuid(), 'custom', null, null, null, null,
   'Zephyr second reason')), 'rejected', 'Role B result 2 is rejected');
 select is((select outcome from private.approve_reviewed_candidate(pg_temp.tid(11), pg_temp.tid(1),
   pg_temp.tid(33), :'run_c'::uuid, :'c1'::uuid, :'cc1'::uuid, :'pc1'::uuid, pg_temp.tid(58), 0, 'pending',
-  pg_temp.tid(85), pg_catalog.gen_random_uuid())), 'approved', 'Role C result 1 is approved in another company');
+  pg_temp.tid(85), pg_catalog.gen_random_uuid(),null::jsonb,array['strong_trajectory'],2,null,null::jsonb)), 'approved', 'Role C result 1 is approved in another company');
 set local role provena_migrator;
 
 -- The doors stamp one transaction time on every decision, so spread them to
@@ -429,9 +429,11 @@ select is((select pg_catalog.jsonb_build_array(row_value ->> 'review_action_id',
     row_value ->> 'actor_member_id', row_value ->> 'decision_feedback_event_id', row_value ->> 'bulk_operation_id')
   from pg_catalog.jsonb_array_elements(:'lin_a'::jsonb) with ordinality as page(row_value, ordinality)
   where ordinality = 1),
-  (select pg_catalog.jsonb_build_array(review.id::text, 'approve', review.actor_member_id::text, null, null)
+  (select pg_catalog.jsonb_build_array(review.id::text, 'approve', review.actor_member_id::text,
+      (select feedback.id::text from app.feedback_events as feedback
+       where feedback.candidacy_id = :'ca1'::uuid and feedback.kind = 'cpl_approval'), null)
    from app.review_actions as review where review.sourcing_run_result_id = :'a1'::uuid and review.action = 'approve'),
-  'the Approve row names its review action and actor, with no decision feedback');
+  'the Approve row names its review action, actor and approval feedback event');
 select is((select (row_value ->> 'decided_at')::timestamptz
   from pg_catalog.jsonb_array_elements(:'lin_a'::jsonb) with ordinality as page(row_value, ordinality)
   where ordinality = 1),
@@ -498,7 +500,7 @@ select is((select pg_catalog.jsonb_build_array(row_value ->> 'reply_message_id',
 select is((select row_value -> 'feedback_kinds'
   from pg_catalog.jsonb_array_elements(:'lin_a'::jsonb) with ordinality as page(row_value, ordinality)
   where ordinality = 1),
-  '["manual_note", "candidate_not_interested"]'::jsonb,
+  '["manual_note", "candidate_not_interested", "cpl_approval"]'::jsonb,
   'the row lists the Candidacy feedback kinds in time order');
 
 select is((select pg_catalog.jsonb_build_array(row_value ->> 'action', row_value ->> 'decision_feedback_event_id')
@@ -526,7 +528,7 @@ select is((select row_value -> 'feedback_kinds'
 select is((select row_value -> 'feedback_kinds'
   from pg_catalog.jsonb_array_elements(:'lin_b'::jsonb) with ordinality as page(row_value, ordinality)
   where ordinality = 1),
-  '[]'::jsonb, 'a decision without feedback reports an empty list, not null');
+  '["cpl_approval"]'::jsonb, 'a decision with no other feedback lists only its own approval');
 
 -- ---------------------------------------------------------------------------
 -- Personal-data canary

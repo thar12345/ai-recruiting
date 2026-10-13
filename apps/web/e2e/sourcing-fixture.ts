@@ -318,8 +318,9 @@ export async function readCandidateRejectionFootprint(roleId: string) {
 /**
  * PRO-329 (P-15). A second active Member decides a row through the real
  * protected Approve command while the browser's Member still sees its controls.
- * The extra Member is revoked straight afterwards so it never counts as active
- * for a later spec; its decision keeps the name it was made under.
+ * The approval states the dialog's default tag, as every approval must. The
+ * extra Member is revoked straight afterwards so it never counts as active for
+ * a later spec; its decision keeps the name it was made under.
  */
 export async function decideSourcingResultAsAnotherMember(
   roleId: string,
@@ -379,7 +380,8 @@ export async function decideSourcingResultAsAnotherMember(
       const decided = await client.query<{ outcome: string }>(
         `select outcome from private.approve_reviewed_candidate(
            $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::uuid,
-           $8::uuid, $9::bigint, 'pending', $10::uuid, $11::uuid)`,
+           $8::uuid, $9::bigint, 'pending', $10::uuid, $11::uuid, null::jsonb,
+           $12::text[], 2, null::text, null::jsonb)`,
         [
           memberId,
           authUserId,
@@ -392,6 +394,7 @@ export async function decideSourcingResultAsAnotherMember(
           row.lockVersion,
           randomUUID(),
           randomUUID(),
+          ["strong_trajectory"],
         ],
       );
       if (decided.rows[0]?.outcome !== "approved") fail("decision");

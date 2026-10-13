@@ -2,14 +2,15 @@
 -- app.criterion_verdict_corrections holds one immutable row per judged criterion
 -- a Member disagreed with when approving or rejecting a candidate. The 17-argument
 -- approve door and the 20-argument reject door take them as p_criterion_corrections
--- and write them in the decision's own transaction; the 16-, 13-, 12-, 19- and
--- 18-argument signatures remain as wrappers that store none. The review facets
+-- and write them in the decision's own transaction; the 16-, 19- and
+-- 18-argument signatures remain as wrappers that store none, and the 13- and
+-- 12-argument approve wrappers are gone since 20261013071000 (PRO-355). The review facets
 -- gain a 7-argument overload that returns each row's judged criteria with the
 -- stored correction. The fixture uses the real request, claim, persist,
 -- judgement-settle and finalize doors.
 begin;
 
-select plan(160);
+select plan(159);
 
 \set k2 '{"schemaVersion":2,"band":"match","review":"all","tier":"all","score":"all","company":null,"view":"table","page":2,"pageSize":25,"ordinalOnPage":1,"dwellMs":5321,"firstReasonCode":"strong_trajectory","dialogOpenMs":4210}'
 
@@ -54,26 +55,26 @@ select is((select pg_catalog.count(*)::integer from pg_catalog.pg_constraint as 
     and c.confdeltype <> 'r'), 0, 'every correction foreign key restricts deletes');
 select has_function('private', 'approve_reviewed_candidate', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','jsonb'], 'the 17-argument approve exists');
 select has_function('private', 'approve_reviewed_candidate', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text'], 'the 16-argument approve exists');
-select has_function('private', 'approve_reviewed_candidate', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb'], 'the 13-argument approve exists');
-select has_function('private', 'approve_reviewed_candidate', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'], 'the 12-argument approve exists');
+select hasnt_function('private', 'approve_reviewed_candidate', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb'], 'the 13-argument approve is gone');
+select hasnt_function('private', 'approve_reviewed_candidate', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid'], 'the 12-argument approve is gone');
 select has_function('private', 'reject_reviewed_candidate', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','text','text','integer','uuid','uuid','text','jsonb','jsonb'], 'the 20-argument reject exists');
 select has_function('private', 'reject_reviewed_candidate', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','text','text','integer','uuid','uuid','text','jsonb'], 'the 19-argument reject exists');
 select has_function('private', 'reject_reviewed_candidate', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','text','text','integer','uuid','uuid','text'], 'the 18-argument reject exists');
 select has_function('private', 'load_sourcing_run_review_facets', array['uuid','uuid','uuid','uuid','uuid[]','boolean','boolean'], 'the 7-argument review facets exist');
 select has_function('private', 'load_sourcing_run_review_facets', array['uuid','uuid','uuid','uuid','uuid[]','boolean'], 'the 6-argument review facets exist');
-select has_function('private', 'approve_reviewed_candidate_unchecked', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean','jsonb'], 'the 18-argument approval body exists');
-select has_function('private', 'approve_reviewed_candidate_guarded', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean','jsonb'], 'the 18-argument approval guard exists');
-select hasnt_function('private', 'approve_reviewed_candidate_unchecked', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean'], 'the 17-argument approval body is gone');
-select hasnt_function('private', 'approve_reviewed_candidate_guarded', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean'], 'the 17-argument approval guard is gone');
+select has_function('private', 'approve_reviewed_candidate_unchecked', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','jsonb'], 'the 17-argument approval body exists');
+select has_function('private', 'approve_reviewed_candidate_guarded', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','jsonb'], 'the 17-argument approval guard exists');
+select hasnt_function('private', 'approve_reviewed_candidate_unchecked', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean'], 'the approval body with p_reason_optional is gone');
+select hasnt_function('private', 'approve_reviewed_candidate_guarded', array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','text','uuid','uuid','jsonb','text[]','integer','text','boolean'], 'the approval guard with p_reason_optional is gone');
 select is((select pg_catalog.count(*)::integer
-  from (values ('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,jsonb)'),('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text)'),('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb)'),('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text,jsonb,jsonb)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text,jsonb)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text)'),('private.load_sourcing_run_review_facets(uuid,uuid,uuid,uuid,uuid[],boolean,boolean)'),('private.load_sourcing_run_review_facets(uuid,uuid,uuid,uuid,uuid[],boolean)')) as f(signature)
-  where pg_catalog.has_function_privilege('provena_web', f.signature, 'EXECUTE')), 9, 'the web runtime can call every decision and facets signature');
+  from (values ('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,jsonb)'),('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text,jsonb,jsonb)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text,jsonb)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text)'),('private.load_sourcing_run_review_facets(uuid,uuid,uuid,uuid,uuid[],boolean,boolean)'),('private.load_sourcing_run_review_facets(uuid,uuid,uuid,uuid,uuid[],boolean)')) as f(signature)
+  where pg_catalog.has_function_privilege('provena_web', f.signature, 'EXECUTE')), 7, 'the web runtime can call every decision and facets signature');
 select is((select pg_catalog.count(*)::integer
-  from (values ('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,jsonb)'),('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text)'),('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb)'),('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text,jsonb,jsonb)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text,jsonb)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text)'),('private.load_sourcing_run_review_facets(uuid,uuid,uuid,uuid,uuid[],boolean,boolean)'),('private.load_sourcing_run_review_facets(uuid,uuid,uuid,uuid,uuid[],boolean)')) as f(signature),
+  from (values ('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,jsonb)'),('private.approve_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text,jsonb,jsonb)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text,jsonb)'),('private.reject_reviewed_candidate(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,integer,uuid,uuid,text)'),('private.load_sourcing_run_review_facets(uuid,uuid,uuid,uuid,uuid[],boolean,boolean)'),('private.load_sourcing_run_review_facets(uuid,uuid,uuid,uuid,uuid[],boolean)')) as f(signature),
     (values ('provena_worker'),('provena_backup'),('authenticated'),('anon'),('service_role')) as r(role_name)
   where pg_catalog.has_function_privilege(r.role_name, f.signature, 'EXECUTE')), 0, 'no other application role can call a decision or facets signature');
 select is((select pg_catalog.count(*)::integer
-  from (values ('private.approve_reviewed_candidate_unchecked(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,boolean,jsonb)'),('private.approve_reviewed_candidate_guarded(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,boolean,jsonb)'),('private.criterion_corrections_v1_valid(jsonb)'),('private.review_criterion_corrections_request_part(jsonb)')) as f(signature),
+  from (values ('private.approve_reviewed_candidate_unchecked(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,jsonb)'),('private.approve_reviewed_candidate_guarded(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,uuid,jsonb,text[],integer,text,jsonb)'),('private.criterion_corrections_v1_valid(jsonb)'),('private.review_criterion_corrections_request_part(jsonb)')) as f(signature),
     (values ('provena_web'),('provena_worker'),('provena_backup'),('authenticated'),('anon'),('service_role')) as r(role_name)
   where pg_catalog.has_function_privilege(r.role_name, f.signature, 'EXECUTE')), 0, 'no application role can call a body, a guard or a corrections helper');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as p
@@ -420,16 +421,13 @@ select is((select pg_catalog.count(*)::integer from app.feedback_events where ca
 set local role provena_web;
 select outcome, receipt_json from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019211', '00000000-0000-4000-8000-000000019201', '00000000-0000-4000-8000-000000019231', :'a_completed_run_id'::uuid, :'a4_id'::uuid, :'a4_cand'::uuid, :'a4_snap'::uuid, '00000000-0000-4000-8000-000000019271', :'a4_lock'::bigint, 'pending', '00000000-0000-4000-8000-000000192517', pg_catalog.gen_random_uuid(), :'k2'::jsonb, array['strong_trajectory'], 2, null) \gset w16_
 
-select outcome, receipt_json from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019211', '00000000-0000-4000-8000-000000019201', '00000000-0000-4000-8000-000000019231', :'a_completed_run_id'::uuid, :'a5_id'::uuid, :'a5_cand'::uuid, :'a5_snap'::uuid, '00000000-0000-4000-8000-000000019271', :'a5_lock'::bigint, 'pending', '00000000-0000-4000-8000-000000192518', pg_catalog.gen_random_uuid(), :'k2'::jsonb) \gset w13_
-
-select outcome, receipt_json from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019211', '00000000-0000-4000-8000-000000019201', '00000000-0000-4000-8000-000000019231', :'a_completed_run_id'::uuid, :'a6_id'::uuid, :'a6_cand'::uuid, :'a6_snap'::uuid, '00000000-0000-4000-8000-000000019271', :'a6_lock'::bigint, 'pending', '00000000-0000-4000-8000-000000192519', pg_catalog.gen_random_uuid()) \gset w12_
+select outcome, receipt_json from private.approve_reviewed_candidate('00000000-0000-4000-8000-000000019211', '00000000-0000-4000-8000-000000019201', '00000000-0000-4000-8000-000000019231', :'a_completed_run_id'::uuid, :'a5_id'::uuid, :'a5_cand'::uuid, :'a5_snap'::uuid, '00000000-0000-4000-8000-000000019271', :'a5_lock'::bigint, 'pending', '00000000-0000-4000-8000-000000192518', pg_catalog.gen_random_uuid(), :'k2'::jsonb, null::text[], null::integer, null::text, null::jsonb) \gset w13_
 
 select outcome, receipt_json from private.reject_reviewed_candidate('00000000-0000-4000-8000-000000019211', '00000000-0000-4000-8000-000000019201', '00000000-0000-4000-8000-000000019231', :'a_completed_run_id'::uuid, :'a7_id'::uuid, :'a7_cand'::uuid, :'a7_snap'::uuid, '00000000-0000-4000-8000-000000019271', :'a7_lock'::bigint, 'pending', '00000000-0000-4000-8000-000000192520', pg_catalog.gen_random_uuid(), 'standard', 'too_senior', 1, null, null, null, :'k2'::jsonb) \gset w19_
 
 set local role provena_migrator;
 select is((:'w16_outcome'::text), 'approved', 'the 16-argument signature still approves');
-select is((:'w13_outcome'::text), 'approved', 'the 13-argument signature still approves');
-select is((:'w12_outcome'::text), 'approved', 'the 12-argument signature still approves');
+select is((:'w13_outcome'::text), 'reason_required', 'the 17-argument door refuses null reason arguments');
 select is((:'w19_outcome'::text), 'rejected', 'the 19-argument signature still rejects');
 select is((select pg_catalog.count(*)::integer from app.criterion_verdict_corrections where review_action_id in (select id from app.review_actions where sourcing_run_result_id in (:'a4_id'::uuid, :'a5_id'::uuid, :'a6_id'::uuid, :'a7_id'::uuid))), 0, 'decisions through the wrappers store no corrections');
 select is((:'w16_receipt_json'::jsonb ->> 'criterionCorrectionCount'), '0', 'a wrapper receipt reports no corrections');

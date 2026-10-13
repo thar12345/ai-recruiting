@@ -205,7 +205,7 @@ async function approve(
   expectedDisposition = "pending",
 ) {
   return db.query<{ outcome: string }>(
-    "select outcome from private.approve_reviewed_candidate($1,$2,$3,$4,$5,$6,$7,$8,0,$9,$10,$11)",
+    "select outcome from private.approve_reviewed_candidate($1,$2,$3,$4,$5,$6,$7,$8,0,$9,$10,$11,null,array['strong_trajectory'],2,null,null)",
     [
       f.members[actor],
       f.auth[actor],
@@ -431,11 +431,11 @@ async function main(): Promise<void> {
             and e.metadata_json->>'sourcingRunResultId'=rr.id::text
             and e.metadata_json->>'profileSnapshotId'=rr.profile_snapshot_id::text
             and e.metadata_json->>'strategyVersionId'=rr.strategy_version_id::text
-            and (r.action='approve' and r.feedback_event_id is null or r.action='reject'
-              and f.actor_member_id=r.actor_member_id and f.candidacy_id=r.candidacy_id
-              and f.source_type='review_action' and f.source_id=r.id
-              and f.occurred_at=r.occurred_at
-              and e.metadata_json->>'feedbackEventId'=f.id::text)) terminal_lineage_count,
+            and f.actor_member_id=r.actor_member_id and f.candidacy_id=r.candidacy_id
+            and f.source_type='review_action' and f.source_id=r.id
+            and f.occurred_at=r.occurred_at
+            and (r.action='approve' and f.kind='cpl_approval' or r.action='reject'
+              and f.kind='cpl_rejection' and e.metadata_json->>'feedbackEventId'=f.id::text)) terminal_lineage_count,
         (select count(*)::text from app.review_actions where sourcing_run_result_id=any($2::uuid[]) and actor_member_id=$4) losing_action_count`,
       [fixture.role, fixture.results, fixture.members[0], fixture.members[1]],
     );

@@ -20,7 +20,6 @@ import { readSourcingScoringFootprint } from "./sourcing-scoring-fixture";
 import {
   actionFooter,
   approveAndNextButton,
-  approvedNoReasonStatus,
   approvedStatus,
   candidateDetail,
   candidateItem,
@@ -1441,7 +1440,7 @@ test.describe("the Sourcing tab's inline review across Members", () => {
 
     await page.reload();
     await expect(candidateItem(page, "Candidate 1")).toContainText(
-      approvedNoReasonStatus,
+      approvedStatus(),
     );
     await expect(
       (await openCandidate(page, "Candidate 1")).getByText(

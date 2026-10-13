@@ -32,10 +32,6 @@ export function approvedStatus(
   return candidateStatusMessages.approvedWithReason.replace("{reason}", reason);
 }
 
-/** The words a candidate's status reads when another Member approved without a
- * reason, as the fixtures do. */
-export const approvedNoReasonStatus = candidateStatusMessages.approved;
-
 /** The words a candidate's status reads once rejected for `reason`. */
 export function rejectedStatus(reason: string): string {
   return candidateStatusMessages.rejected.replace("{reason}", reason);
