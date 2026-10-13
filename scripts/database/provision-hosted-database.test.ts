@@ -2123,6 +2123,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 305"]),
     version: "20261012204221",
   }),
+  Object.freeze({
+    filename: "20261012220000_training_dataset_reader.sql",
+    name: "training_dataset_reader",
+    statements: Object.freeze(["select 306"]),
+    version: "20261012220000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -2791,6 +2797,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261012151000", "20261012150000"],
       ["20261012204026", "20261012150000"],
       ["20261012204221", "20261012204221"],
+      ["20261012220000", "20261012204221"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -2830,6 +2837,7 @@ test("current staging bridge accepts reviewed boundaries only", async () => {
       ["20261012150800", "20261009000000"],
       ["20261012150900", "20261009000000"],
       ["20261012151000", "20261009000000"],
+      ["20261012220000", "20261009000000"],
     ]) {
       revision = head!;
       floor = minimum!;
@@ -3659,7 +3667,7 @@ test("production Sourcing preview reads project and compatibility without changi
   ]);
 });
 
-test("production lineage bridge admits the reviewed source and refuses other targets", async () => {
+test("retired production lineage bridge stays closed once the head moves past its pinned target", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261008010000";
   let floor = revision;
@@ -3713,9 +3721,16 @@ test("production lineage bridge admits the reviewed source and refuses other tar
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),
     );
-    for (const target of ["20261010000000", MAX_SCHEMA_REVISION]) {
+    // The bridge was pinned to the judgement-lineage release it was reviewed
+    // for. Once the checked head moves past that release, every boundary it
+    // once admitted, including the current head, is refused.
+    for (const target of [
+      "20261010000000",
+      "20261012204221",
+      MAX_SCHEMA_REVISION,
+    ]) {
       revision = floor = target;
-      await verify();
+      await assert.rejects(verify());
     }
     for (const target of ["20261008010000", "20261009000000"]) {
       revision = floor = target;

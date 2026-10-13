@@ -22,10 +22,12 @@ const environment = {
   SUPABASE_PROJECT_REF: "rnhlaavrhzcjalzhsomi",
   INNGEST_ENVIRONMENT: "production",
 };
-test("judgement lineage admits only its exact source and reviewed forward recovery boundaries", () => {
+test("retired judgement lineage refuses its once-reviewed source and forward recovery boundaries", () => {
+  // The admission is pinned to the one reviewed production transition. A later
+  // migration retires it rather than letting it admit an unreviewed target.
   assert.equal(
     isReviewedCandidateReviewContractBridge(source, source, target, target),
-    true,
+    false,
   );
   assert.equal(
     isReviewedCandidateReviewContractBridge(
@@ -34,11 +36,11 @@ test("judgement lineage admits only its exact source and reviewed forward recove
       target,
       target,
     ),
-    true,
+    false,
   );
   assert.equal(
     isReviewedCandidateReviewContractBridge(target, target, target, target),
-    true,
+    false,
   );
   for (const [head, floor, targetHead, targetFloor] of [
     ["20261008010000", "20261008010000", target, target],
@@ -78,12 +80,15 @@ test("the October 10 source is preserved as a distinct maintenance snapshot prof
     false,
   );
 });
-test("production lineage maintenance verifies platforms only after all access and sending gates are closed", async () => {
+test("production lineage maintenance refuses once the checked head moves past the pinned target", async () => {
   let reads = 0;
-  await verifyCandidateReviewProductionMaintenance(environment, async () => {
-    reads++;
-  });
-  assert.equal(reads, 1);
+  await assert.rejects(
+    verifyCandidateReviewProductionMaintenance(environment, async () => {
+      reads++;
+    }),
+    /candidate_review_production_maintenance_preflight_failed/u,
+  );
+  assert.equal(reads, 0);
   for (const patch of [
     { APP_ENV: "staging" },
     { GITHUB_REF: "refs/heads/main" },

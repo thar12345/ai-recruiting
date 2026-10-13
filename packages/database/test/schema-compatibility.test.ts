@@ -282,7 +282,12 @@ describe("schema compatibility", () => {
     // so the head advances while the existing runtime floors remain.
     // Full saved-profile and Role Brain claims add a strict input key and
     // activate prompt v2, so the coordinated runtime floor follows this head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012204221");
+    //
+    // 20261012220000 is the training dataset reader (PRO-359): a new NOLOGIN
+    // role, column grants and policies no runtime holds, a new table and a door
+    // only an operator script calls. Neither runtime reads or writes anything
+    // introduced here, so only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261012220000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012204221");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012204221");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012204221");
