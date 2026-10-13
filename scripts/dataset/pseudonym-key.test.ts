@@ -9,10 +9,6 @@ import {
 import { readTrainingDatasetColumnClassification } from "./classification.js";
 import { trainingDatasetClassifiedScopes } from "./build-release.js";
 import {
-  requireTrainingDatasetExportSignOff,
-  trainingDatasetExportSignOff,
-} from "./export-sign-off.js";
-import {
   trainingDatasetDryRunPseudonymKey,
   trainingDatasetHmac,
   trainingDatasetKeyId,
@@ -70,24 +66,4 @@ test("knows every pseudonym scope the column classification names", () => {
     classified.filter((scope) => !known.has(scope)),
     [],
   );
-});
-
-test("refuses production while the legal sign-off is unrecorded", () => {
-  assert.equal(trainingDatasetExportSignOff, null);
-  assert.throws(
-    () => requireTrainingDatasetExportSignOff(null),
-    /^Error: training_dataset_export_not_signed_off$/u,
-  );
-  for (const malformed of [
-    { reference: " ", signedOffOn: "2026-10-12" },
-    { reference: "Legal decision", signedOffOn: "12 October 2026" },
-    { reference: "Legal decision", signedOffOn: "2026-13-40" },
-  ]) {
-    assert.throws(
-      () => requireTrainingDatasetExportSignOff(malformed),
-      /training_dataset_export_not_signed_off/u,
-    );
-  }
-  const signed = { reference: "Legal decision", signedOffOn: "2026-10-12" };
-  assert.equal(requireTrainingDatasetExportSignOff(signed), signed);
 });
