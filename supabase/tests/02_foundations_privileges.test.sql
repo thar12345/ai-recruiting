@@ -1,6 +1,6 @@
 begin;
 
-select plan(40);
+select plan(43);
 
 select is(
   (
@@ -24,11 +24,13 @@ select is(
       'provena_web',
       'provena_worker',
       'provena_backup',
-      'provena_release_operator'
+      'provena_release_operator',
+      'provena_dataset_reader'
     )
   ),
   '{
     "provena_backup": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1},
+    "provena_dataset_reader": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1},
     "provena_migrator": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1},
     "provena_release_operator": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1},
     "provena_web": {"login": false, "superuser": false, "create_db": false, "create_role": false, "inherit": false, "replication": false, "bypass_rls": false, "connection_limit": -1},
@@ -48,7 +50,8 @@ select ok(
       'provena_web',
       'provena_worker',
       'provena_backup',
-      'provena_release_operator'
+      'provena_release_operator',
+      'provena_dataset_reader'
     )
   )
     and not exists (
@@ -63,7 +66,8 @@ select ok(
         'provena_web',
         'provena_worker',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       )
         and not (
           member_role.rolname = 'postgres'
@@ -159,6 +163,38 @@ select ok(
 );
 
 select ok(
+  (select pg_catalog.count(*) from pg_catalog.pg_auth_members membership
+   where membership.roleid = 'provena_dataset_reader'::pg_catalog.regrole
+     and membership.member = 'postgres'::pg_catalog.regrole
+     and not membership.admin_option and not membership.inherit_option
+     and membership.set_option) = 1
+    and (select pg_catalog.count(*) from pg_catalog.pg_auth_members membership
+         where membership.roleid = 'provena_dataset_reader'::pg_catalog.regrole
+           and membership.admin_option and not membership.inherit_option
+           and not membership.set_option) <= 1
+    and not exists (
+      select 1 from pg_catalog.pg_auth_members membership
+      where membership.roleid = 'provena_dataset_reader'::pg_catalog.regrole
+        and (membership.member <> 'postgres'::pg_catalog.regrole
+          or membership.inherit_option
+          or not ((not membership.admin_option and membership.set_option)
+            or (membership.admin_option and not membership.set_option))))
+    and not exists (
+      select 1 from pg_catalog.pg_auth_members membership
+      where membership.member = 'provena_dataset_reader'::pg_catalog.regrole),
+  'postgres alone may administer or explicitly assume the dataset reader role'
+);
+
+select ok(
+  has_schema_privilege('provena_dataset_reader', 'app', 'USAGE')
+    and has_schema_privilege('provena_dataset_reader', 'private', 'USAGE')
+    and not has_schema_privilege('provena_dataset_reader', 'app', 'CREATE')
+    and not has_schema_privilege('provena_dataset_reader', 'private', 'CREATE')
+    and not has_schema_privilege('provena_dataset_reader', 'public', 'CREATE'),
+  'the dataset reader can resolve app tables and private functions but cannot create objects'
+);
+
+select ok(
   has_schema_privilege('provena_web', 'app', 'USAGE'),
   'the web role may resolve application objects'
 );
@@ -214,7 +250,8 @@ select ok(
         'provena_web',
         'provena_worker',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
     cross join unnest(array['app', 'private', 'public'])
@@ -244,7 +281,8 @@ select ok(
         'provena_web',
         'provena_worker',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
     cross join unnest(
@@ -296,7 +334,8 @@ select ok(
         'service_role',
         'authenticator',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
   ),
@@ -337,7 +376,8 @@ select ok(
         'service_role',
         'authenticator',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
   ),
@@ -377,6 +417,15 @@ select ok(
   'no API, web, or worker role may execute the backup schema state function'
 );
 
+select ok(
+  has_function_privilege(
+    'provena_dataset_reader',
+    'app.current_backup_schema_state()',
+    'EXECUTE'
+  ),
+  'the dataset reader may execute the backup schema state function'
+);
+
 set local search_path = public, app, pg_catalog, extensions;
 create table public.schema_revisions (revision text primary key);
 insert into public.schema_revisions (revision) values ('99999999999999');
@@ -398,7 +447,7 @@ reset role;
 
 select is(
   :'web_revision'::text,
-  '20261012150000',
+  '20261012204221',
   'the legacy web check returns the effective runtime floor'
 );
 
@@ -410,7 +459,7 @@ select is(
 
 select is(
   :'web_minimum_runtime_revision'::text,
-  '20261012150000',
+  '20261012204221',
   'the web role reads the runtime floor through the schema state function'
 );
 
@@ -432,7 +481,7 @@ reset role;
 
 select is(
   :'worker_revision'::text,
-  '20261012150000',
+  '20261012204221',
   'the legacy worker check returns the effective runtime floor'
 );
 
@@ -444,7 +493,7 @@ select is(
 
 select is(
   :'worker_minimum_runtime_revision'::text,
-  '20261012150000',
+  '20261012204221',
   'the worker role reads the runtime floor through the schema state function'
 );
 
@@ -465,7 +514,7 @@ select is(
 
 select is(
   :'backup_minimum_runtime_revision'::text,
-  '20261012150000',
+  '20261012204221',
   'the backup role reads the runtime floor without private-schema or table access'
 );
 
@@ -504,7 +553,8 @@ select ok(
         'provena_web',
         'provena_worker',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
     cross join unnest(
@@ -540,7 +590,8 @@ select ok(
         'provena_web',
         'provena_worker',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
     cross join unnest(array['SELECT', 'USAGE', 'UPDATE'])
@@ -567,7 +618,8 @@ select ok(
         'provena_web',
         'provena_worker',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
   ),
@@ -592,7 +644,8 @@ select ok(
         'provena_web',
         'provena_worker',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
   ),
@@ -635,7 +688,8 @@ select ok(
         'provena_web',
         'provena_worker',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
     cross join unnest(
@@ -672,7 +726,8 @@ select ok(
         'provena_web',
         'provena_worker',
         'provena_backup',
-        'provena_release_operator'
+        'provena_release_operator',
+        'provena_dataset_reader'
       ]
     ) as role_names(role_name)
     cross join unnest(array['SELECT', 'USAGE', 'UPDATE'])

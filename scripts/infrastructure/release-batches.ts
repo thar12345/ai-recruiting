@@ -376,6 +376,26 @@ export class Releases {
       throw new Error("baseline_branch_mismatch");
     return source;
   }
+  async productionSource(): Promise<string> {
+    const source = await this.baseline("deploy-production.yml");
+    const main = sha(
+      object(object(await this.call("GET", "git/ref/heads/main")).object).sha,
+    );
+    if (!(await this.ancestor(source, main)))
+      throw new Error("production_source_not_main");
+    return source;
+  }
+  async wake(): Promise<void> {
+    // Reconciliation is idempotent and serialized; dispatching it does not retry a deployment.
+    await this.call(
+      "POST",
+      "actions/workflows/release-batches.yml/dispatches",
+      {
+        ref: "main",
+        inputs: { operation: "tick" },
+      },
+    );
+  }
   async policy(): Promise<void> {
     for (const environment of ["staging", "production"]) {
       const config = object(
@@ -533,6 +553,31 @@ export class Releases {
         : {}),
     });
   }
+  async sampled(id: number, run: number, attempt: number): Promise<boolean> {
+    const batch = await this.active();
+    if (
+      !batch ||
+      batch.id !== id ||
+      batch.state.phase !== "observe_running" ||
+      batch.state.run !== run ||
+      batch.state.attempt !== attempt
+    )
+      throw new Error("observation_claim_denied");
+    const now = this.now();
+    const continuous =
+      batch.state.sample !== undefined &&
+      now >= batch.state.sample &&
+      now - batch.state.sample <= SAMPLE_GAP_MS;
+    const start = continuous ? (batch.state.start ?? now) : now;
+    await this.status(batch, {
+      phase: "observe_running",
+      run,
+      attempt,
+      start,
+      sample: now,
+    });
+    return now - start >= SOAK_MS;
+  }
   async observed(id: number, run: number, attempt: number): Promise<void> {
     const batch = await this.active();
     if (
@@ -679,7 +724,10 @@ export class Releases {
     }
     const run = await this.run(batch);
     if (run.status !== "completed") {
-      if (this.now() - batch.updated > 90 * 60 * 1000)
+      if (
+        this.now() - batch.updated >
+        (batch.state.phase === "observe_running" ? 160 : 90) * 60 * 1000
+      )
         await this.block(batch, "workflow_timed_out");
       return;
     }
@@ -694,6 +742,7 @@ export class Releases {
     }
     if (batch.state.phase === "production_running") {
       await this.status(batch, { phase: "complete" });
+      await this.wake();
       return;
     }
     if (batch.state.phase === "observe_running") {

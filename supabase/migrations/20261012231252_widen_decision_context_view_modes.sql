@@ -108,7 +108,7 @@ $check$;
 -- older build keeps running, while the web runtime's own minimum moves here so
 -- it fails readiness, not a click, against a database that lacks the view.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261012231252', '20261012150000', null);
+values ('20261012231252', '20261012204221', null);
 
 reset search_path;
 reset role;
