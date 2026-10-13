@@ -949,6 +949,45 @@ describe("SourcingResults inline review (PRO-329)", () => {
     }
     const janeId = reviewableRow.resultId;
 
+    it("keeps the advance when the page arrives with the address's resolved band in its signature and the decided candidate in its address", async () => {
+      const { rerender } = render(data({ rows: three }));
+      await approveSelected();
+      rerender(
+        <SourcingResults
+          candidateId={janeId}
+          data={data({
+            rows: three.map((candidate) =>
+              candidate.resultId === janeId
+                ? {
+                    ...candidate,
+                    review: reviewRow(janeId, {
+                      decision: decidedDecision,
+                      reviewable: false,
+                      reviewDisposition: "approved",
+                      unavailableReason: "already_decided",
+                    }),
+                  }
+                : candidate,
+            ),
+          })}
+          reviewRuns={noOtherRuns}
+          roleId={roleId}
+          query={query}
+          querySignature={sourcingResultsQuerySignature(
+            new URLSearchParams("resultsBand=match"),
+          )}
+        />,
+      );
+      expect(
+        candidateList().getByRole("button", { name: /Dana Second/u }),
+      ).toHaveAttribute("aria-current", "true");
+      expect(replaceState).toHaveBeenLastCalledWith(
+        null,
+        "",
+        `/roles/${roleId}/sourcing?candidate=${secondId}`,
+      );
+    });
+
     it("advances to the next undecided candidate at once and writes it to the address when the page carries the decision", async () => {
       const { rerender } = render(data({ rows: three }));
       await approveSelected();
