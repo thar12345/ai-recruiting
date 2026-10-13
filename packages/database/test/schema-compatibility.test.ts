@@ -288,16 +288,13 @@ describe("schema compatibility", () => {
     // only an operator script calls. Neither runtime reads or writes anything
     // introduced here, so only the head moves.
     //
-    // 20261012231252 widens the stored decision context's view list with
-    // "focus" (PRO-370): a replaced validator with the same signature that
-    // accepts strictly more. A build from before it never sends "focus", so the
-    // stored ledger floor and the worker minimum stay at 20261012204221. A web build that sends
-    // it against a database without this revision would fail at the Member's
-    // decision, so the web minimum follows the head and readiness fails first.
-    expect(MAX_SCHEMA_REVISION).toBe("20261012231252");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261012231252");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261012204221");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261012204221");
+    // Sourcing prompt v20 corrects the provider schema for judgement ranking.
+    // Both runtimes require this immutable prompt activation; older builds
+    // must fail readiness against its schema floor.
+    expect(MAX_SCHEMA_REVISION).toBe("20261013194934");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261013194934");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261013194934");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261013194934");
   });
   it.each([WEB_MIN_SCHEMA_REVISION, WORKER_MIN_SCHEMA_REVISION])(
     "requires draft-input contracts for runtime %s and accepts later additive changes",

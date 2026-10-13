@@ -15,6 +15,8 @@ flow around it is in [sourcing.md](sourcing.md). The adapter pattern is in
 - Output: `{reply, assumptions, spec | null, questions | null}`. The schema is
   `sourcingChatTurnOutputSchema` in
   `packages/contracts/src/sourcing-search-spec.ts` plus the checklist contract.
+- Judgement ranking preferences carry `signal: null` and their criterion in
+  `text`. The provider schema permits null and the runtime requires it.
 - Model, schema, template and reasoning effort come from the claimed
   `app.ai_prompt_versions` row, never from code.
 - Round loop: a bounded number of tool rounds, then a forced final round with

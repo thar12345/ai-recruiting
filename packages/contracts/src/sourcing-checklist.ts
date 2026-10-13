@@ -1470,6 +1470,7 @@ export const sourcingChecklistSpecJsonSchema = Object.freeze({
             "named_company_experience",
             "employer_growth",
             "current_company_tenure_sweet_spot",
+            null,
           ],
           type: ["string", "null"],
         },

@@ -3,7 +3,7 @@
 -- and a null-spec clarifying question that appends nothing.
 begin;
 
-select plan(32);
+select plan(33);
 
 select ok(
   exists (
@@ -100,6 +100,13 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
+select is(
+  (select count(*) from app.ai_prompt_versions where capability = 'sourcing_chat_turn'
+    and version_number = 19 and retired_at is not null),
+  1::bigint,
+  'the v19 prompt is retired rather than deleted'
+);
+
 -- Prompt v1 retired, v2 activated exactly once, then retired by F7's v3
 -- (20260919120000)
 -- ---------------------------------------------------------------------------
@@ -132,8 +139,8 @@ select is(
   -- and activates the teaching v16; M1 (PRO-316) retires v16 and activates
   -- the schema-only v17; M4 (PRO-319) retires v17 and activates the teaching
   -- v18; M7 (PRO-322) retires v18 and activates v19.
-  '19:openai:gpt-6-sol',
-  'the active prompt is version 19 on the reviewed provider and model, after M7 retires v18'
+  '20:openai:gpt-6-sol',
+  'the active prompt is version 20 on the reviewed provider and model'
 );
 
 select ok(

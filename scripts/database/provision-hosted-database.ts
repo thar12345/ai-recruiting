@@ -372,8 +372,8 @@ function isReviewedSlackContractBridge(
   toMinimum: string,
 ): boolean {
   if (
-    toCurrent !== "20261012231252" ||
-    toMinimum !== "20261012204221" ||
+    toCurrent !== "20261013194934" ||
+    toMinimum !== "20261013194934" ||
     fromCurrent === null ||
     fromMinimum === null ||
     fromCurrent < "20261001030000" ||
@@ -421,6 +421,7 @@ function isReviewedSlackContractBridge(
     ["20261012204221", "20261012204221"],
     ["20261012220000", "20261012204221"],
     ["20261012231252", "20261012204221"],
+    ["20261013194934", "20261013194934"],
   ] as const;
   return boundaries.some(
     ([revision, minimum]) =>
@@ -488,7 +489,7 @@ export async function verifyHostedReleaseCompatibility(
     fail();
   if (
     slackContractBridge &&
-    (checkedHead !== "20261012231252" || checkedFloor !== "20261012204221")
+    (checkedHead !== "20261013194934" || checkedFloor !== "20261013194934")
   )
     fail();
   if (

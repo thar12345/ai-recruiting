@@ -63,7 +63,8 @@ and scripts compute the SHA-256 of `prompt_template`.
   `scripts/local/verify-ai-prompt-lifecycle.ts`.
 - Drift guard: `scripts/database/sourcing-chat-prompt-schema-drift.test.ts` parses
   the newest sourcing chat prompt migration and asserts that the embedded schema
-  equals the contracts JSON schema. Other capabilities rely on hand-written JSON
+  equals the contracts JSON schema and semantically admits judgement preferences
+  with a null signal. Other capabilities rely on hand-written JSON
   schemas beside zod and contract tests in `packages/contracts/test/`.
 
 ## Adapter pattern

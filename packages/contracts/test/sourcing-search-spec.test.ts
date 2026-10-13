@@ -647,7 +647,7 @@ describe("sourcing search spec contract", () => {
       expect(
         sourcingSearchSpecJsonSchema.$defs.rankingCriterion.properties.signal
           .enum,
-      ).toEqual([...sourcingSearchSignals]);
+      ).toEqual([...sourcingSearchSignals, null]);
       expect(sourcingSearchSpecJsonSchema.properties.sort.enum).toEqual([
         ...sourcingSearchSorts,
       ]);
